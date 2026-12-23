@@ -1,0 +1,17 @@
+{
+  "engine": 1,
+  "template": "racer",
+  "title": "Cloudbreak Wing",
+  "tagline": "Guard the island from squadron after squadron.",
+  "controls": [
+    { "keys": "Mouse", "action": "Steer" },
+    { "keys": "W S", "action": "Speed" },
+    { "keys": "Left mouse", "action": "Guns" },
+    { "keys": "Right mouse", "action": "Rockets" },
+    { "keys": "Shift", "action": "Boost" },
+    { "keys": "Space", "action": "Roll out of the way" }
+  ],
+  "scoring": { "label": "Score", "maxPerSecond": 2500, "maxPerRun": 1500000 },
+  "theme": { "primary": "#2f7fb8", "secondary": "#f4e6c8", "accent": "#ffb238", "sky": "#58b4ee", "ground": "#69b36a", "fog": "#d3ecf5", "time": "day", "weather": "clear" },
+  "params": { "playerHealth": 120, "gunDamage": 7, "rocketDamage": 40, "rockets": 6, "foeHealth": 45, "foeDamage": 2, "firstWave": 2, "bossEvery": 4 }
+}

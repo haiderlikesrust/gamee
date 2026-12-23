@@ -1,0 +1,142 @@
+import type * as THREE from 'three'
+import type { Manifest } from '../../src/lib/types'
+import type { AudioEngine } from './audio'
+import type { BoardCtx } from './board'
+import type { CastCtx } from './cast'
+import type { Coin, Item } from './coin'
+import type { Effects } from './fx'
+import type { Hud } from './hud'
+import type { Input } from './input'
+import type { Rng, Vec3 } from './math'
+import type { Mobs, Nav, NavOptions, Pickups, WaveOptions, Waves } from './mobs'
+import type { ViewModel } from './hands'
+import type { WeaponColors, WeaponKind } from './models'
+import type { Movers } from './movers'
+import type { Physics } from './physics'
+import type { FirstPerson, FirstPersonOptions, Player, Runner, RunnerOptions, ThirdPerson, ThirdPersonOptions, TitleView, Vehicle, VehicleOptions } from './players'
+import type { Renderer } from './render'
+import type { Sky } from './sky'
+import type { Stand, StandOptions } from './spots'
+import type { World } from './world'
+
+export type { Manifest }
+
+export interface Time {
+  /** Seconds of play since the run started. Stops while paused. */
+  now: number
+  /** Length of one update, always 1/60. */
+  readonly dt: number
+  /** Real seconds since the page opened. */
+  real: number
+  /** Current speed of time. */
+  scale: number
+  /** Slow motion: slow(0.3, 0.8) runs at 30% for 0.8 real seconds. */
+  slow(scale: number, seconds: number): void
+  /** Freezes everything for a blink to sell a heavy hit. 0.05 is typical. */
+  hitStop(seconds: number): void
+  /** Runs fn once after some seconds of play. Returns a cancel function. */
+  after(seconds: number, fn: () => void): () => void
+  /** Runs fn again and again. Returns a cancel function. */
+  every(seconds: number, fn: () => void): () => void
+}
+
+export interface Run {
+  /** True from startRun until the run ends. */
+  readonly active: boolean
+  /** Points so far, multiplier included. */
+  readonly score: number
+  /** Seconds since the run started. */
+  readonly seconds: number
+  /** Holder tier bonus times any score boost used for this run. */
+  readonly multiplier: number
+  /** Spare lives. Starts at the tier's extra lives plus an extra life item if the player owns one. */
+  lives: number
+  /** Adds points times the multiplier and updates the display. Returns what was added. */
+  add(points: number): number
+  /** Uses one life. Returns false when there is none. player.hurt() does this for you. */
+  useLife(): boolean
+  /** Ends the run and shows the result. facts are extra lines, for example { Wave: 7, Accuracy: '62%' }. */
+  end(o?: { title?: string; facts?: Record<string, string | number> }): void
+  /** Removes an object, controller, sound loop or anything with dispose() when the next run starts. Returns it. */
+  own<T>(thing: T): T
+}
+
+export interface Bot {
+  /** True when a computer plays, for tests. */
+  readonly active: boolean
+  move(right: number, forward: number): void
+  /** Turns the view by radians. */
+  look(right: number, up: number): void
+  hold(action: string, on?: boolean): void
+  press(action: string): void
+  /** Turns the player's view toward a point. Returns the remaining angle. */
+  aimAt(point: THREE.Vector3, speed?: number): number
+  /** Moves toward a point whatever the view direction. */
+  goTo(point: { x: number; z: number }): number
+}
+
+export interface Ctx extends BoardCtx, CastCtx, Movers {
+  scene: THREE.Scene
+  camera: THREE.PerspectiveCamera
+  renderer: Renderer
+  input: Input
+  audio: AudioEngine
+  fx: Effects
+  hud: Hud
+  coin: Coin
+  /** Repeatable random numbers. Reseeded for every run. */
+  rng: Rng
+  time: Time
+  params: Manifest['params']
+  theme: Manifest['theme']
+  manifest: Manifest
+  bot: Bot
+  world: World
+  sky: Sky
+  physics: Physics
+  mobs: Mobs
+  pickups: Pickups
+  run: Run
+  /** The active controller. */
+  player: Player | null
+  firstPerson(o?: FirstPersonOptions): FirstPerson
+  thirdPerson(o: ThirdPersonOptions): ThirdPerson
+  vehicle(o: VehicleOptions): Vehicle
+  runner(o: RunnerOptions): Runner
+  /** Places the stand of a pack spot. The task names the id. It shows only while the creator has the spot switched on. */
+  spot(id: string, o: StandOptions): Stand
+  /** All vehicles in the world, the player's included. */
+  vehicles: Vehicle[]
+  /** First person weapon in the player's hands. Replaces the previous one. */
+  viewModel(kind: WeaponKind, colors?: WeaponColors & { sleeve?: THREE.ColorRepresentation; glove?: THREE.ColorRepresentation; cuff?: THREE.ColorRepresentation }): ViewModel
+  /** Builds the walking grid. Call it after the level exists. */
+  nav(o: NavOptions): Nav
+  navGrid: Nav | null
+  waves(o: WaveOptions): Waves
+  /** Blends an object you move in update() between updates, so it looks smooth on fast screens. */
+  smooth(o: THREE.Object3D): void
+  /** Loads an image from the game's assets folder: texture('assets/wall.webp'). */
+  texture(path: string, o?: { repeat?: boolean; color?: boolean }): THREE.Texture
+  /** Number from manifest.params. Throws a clear error when it is missing. */
+  num(name: string): number
+}
+
+export interface Game {
+  manifest: Manifest
+  /** Builds everything that stays for all runs: level, sky, static objects. May be async. */
+  setup(ctx: Ctx): void | Promise<void>
+  /** Prepares one run: player, enemies, counters. Runs again for every new run. */
+  startRun(ctx: Ctx): void
+  /** 60 times per second while playing. */
+  update(dt: number, ctx: Ctx): void
+  /** After a run ended, before the result shows. */
+  endRun?(ctx: Ctx): Record<string, string | number> | void
+  /** Runs instead of update() on the title and result screens. */
+  idle?(dt: number, ctx: Ctx): void
+  /** Plays the game by itself in tests. Called before each update. */
+  bot?(ctx: Ctx): void
+  /** Camera for the title screen. */
+  view?: TitleView & { /** Used instead when the screen is taller than wide. */ phone?: TitleView }
+  /** Shop items shown when the game is opened outside Coinop. */
+  practiceItems?: Item[]
+}

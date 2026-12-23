@@ -1,0 +1,36 @@
+{
+  "engine": 1,
+  "template": "runner",
+  "title": "Twenty-three Isles",
+  "tagline": "Hop to the last island.",
+  "controls": [
+    {
+      "keys": "A D",
+      "action": "Run"
+    },
+    {
+      "keys": "Space",
+      "action": "Jump, again in the air"
+    },
+    {
+      "keys": "Q",
+      "action": "Dash"
+    }
+  ],
+  "scoring": {
+    "label": "Score",
+    "maxPerSecond": 2600,
+    "maxPerRun": 100000
+  },
+  "theme": {
+    "primary": "#e2704a",
+    "secondary": "#f3e6cd",
+    "accent": "#ffd35a",
+    "sky": "#79c3ec",
+    "ground": "#74b356",
+    "fog": "#dceff3",
+    "time": "day",
+    "weather": "clear"
+  },
+  "params": {}
+}

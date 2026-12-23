@@ -1,0 +1,109 @@
+@import 'tailwindcss';
+
+/* Coinop design tokens.
+   Quiet, cool neutrals. Butter yellow means one thing: the coin, or the action
+   that puts a coin in. Never use it for decoration, status or plain links.
+   Separation comes from tone, not borders. One shadow, for things that float. */
+
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+:root {
+  color-scheme: light;
+  --bg: #f3f5f8;
+  --surface: #ffffff;
+  --sunken: #e9edf2;
+  --ink: #17191f;
+  --ink-2: #505866;
+  --ink-3: #646c79;
+  --line: #dce2ea;
+  --coin: #ffcf4a;
+  --coin-deep: #f2b61f;
+  --coin-ink: #2e2200;
+  --coin-soft: #fff3cf;
+  --up: #0f7a56;
+  --up-soft: #dcf3ea;
+  --down: #bd3a34;
+  --down-soft: #fbe5e3;
+  --float: 0 1px 2px rgb(23 25 31 / 0.04), 0 18px 40px -18px rgb(23 25 31 / 0.18);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #121419;
+  --surface: #1b1e25;
+  --sunken: #0d0f13;
+  --ink: #f1f3f6;
+  --ink-2: #aeb6c3;
+  --ink-3: #8d96a5;
+  --line: #2b303a;
+  --coin: #ffd25e;
+  --coin-deep: #f2b61f;
+  --coin-ink: #2e2200;
+  --coin-soft: #33290f;
+  --up: #55cda1;
+  --up-soft: #14322a;
+  --down: #f4928a;
+  --down-soft: #3a1f1f;
+  --float: 0 1px 2px rgb(0 0 0 / 0.3), 0 22px 48px -20px rgb(0 0 0 / 0.7);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-line: var(--line);
+  --color-coin: var(--coin);
+  --color-coin-deep: var(--coin-deep);
+  --color-coin-ink: var(--coin-ink);
+  --color-coin-soft: var(--coin-soft);
+  --color-up: var(--up);
+  --color-up-soft: var(--up-soft);
+  --color-down: var(--down);
+  --color-down-soft: var(--down-soft);
+  --font-display: var(--font-gabarito), ui-rounded, system-ui, sans-serif;
+  --font-sans: var(--font-figtree), system-ui, sans-serif;
+  --radius-card: 28px;
+  --radius-control: 16px;
+  --shadow-float: var(--float);
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  html { background: var(--bg); -webkit-text-size-adjust: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3 { font-family: var(--font-display); font-weight: 600; letter-spacing: -0.015em; line-height: 1.1; text-wrap: balance; }
+  p { text-wrap: pretty; }
+  button, [role='button'], a, summary, label[for] { -webkit-tap-highlight-color: transparent; }
+  button:not(:disabled), summary { cursor: pointer; }
+  :focus-visible { outline: 2.5px solid var(--ink); outline-offset: 3px; }
+  ::selection { background: var(--coin); color: var(--coin-ink); }
+  ::placeholder { color: var(--ink-3); opacity: 1; }
+}
+
+@utility num { font-variant-numeric: tabular-nums; }
+
+/* The coin that drops into the slot. Used once, when a prompt or launch is sent. */
+@keyframes coin-drop {
+  0% { transform: translateY(-140%) scaleX(1); }
+  55% { transform: translateY(0) scaleX(1); }
+  75% { transform: translateY(0) scaleX(0.18); }
+  100% { transform: translateY(140%) scaleX(0.18); }
+}
+@utility animate-coin-drop { animation: coin-drop 620ms var(--ease-soft) forwards; }
+
+@keyframes sheet-in { from { opacity: 0; transform: translateY(16px); } }
+@utility animate-sheet-in { animation: sheet-in 260ms var(--ease-soft); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; scroll-behavior: auto !important; }
+}

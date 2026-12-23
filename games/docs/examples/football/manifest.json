@@ -1,0 +1,16 @@
+{
+  "engine": 1,
+  "template": "slasher",
+  "title": "Cage Street Three",
+  "tagline": "Three against three, two minutes, no referee.",
+  "controls": [
+    { "keys": "W A S D", "action": "Run, the ball follows" },
+    { "keys": "Click", "action": "Hold and let go to shoot" },
+    { "keys": "E", "action": "Pass, or call for the ball" },
+    { "keys": "Space", "action": "Slide tackle" },
+    { "keys": "Shift", "action": "Sprint" }
+  ],
+  "scoring": { "label": "Score", "maxPerSecond": 2500, "maxPerRun": 60000 },
+  "theme": { "primary": "#2f7fd0", "secondary": "#f3ead8", "accent": "#ffc02e", "sky": "#66bdf0", "ground": "#6db35a", "fog": "#dcecf2", "time": "day", "weather": "clear" },
+  "params": { "matchSeconds": 120, "rivalSpeed": 5.6, "rivalSkill": 0.55, "shotSpeed": 19 }
+}

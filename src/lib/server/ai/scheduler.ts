@@ -1,0 +1,218 @@
+import { nanoid } from 'nanoid'
+import { MILESTONES, USD } from '../../types'
+import { addEvent, all, get, kvGet, kvSet, run, tx, type GameRow } from '../db'
+import { env } from '../env'
+import { playerState } from '../games'
+import { budget, milestoneCost, milestoneThreshold } from '../ledger'
+import { bugIsCredible, bugSignature } from '../play'
+import { createJob, failedTries, isBuilt, MAX_ATTEMPTS, MIN_JOB_USD, takenDown } from './jobs'
+import { aiPaused } from './openrouter'
+import { playtest, type PlaytestReport } from './playtest'
+import { rollback, versionDir } from './versions'
+
+// Decides what the builder works on next. Creates jobs, never runs them.
+
+const FIX_BUDGET = 3 * USD
+/** Wait before trying a failed milestone again. */
+const RETRY_AFTER = [0, 2 * 60_000, 10 * 60_000]
+const usd = (micros: number) => `$${(Math.max(0, micros) / USD).toFixed(2)}`
+
+const liveGames = () => all<GameRow>(`SELECT * FROM games WHERE status = 'live' AND version_n IS NOT NULL ORDER BY launched_at`)
+const busy = (gameId: string) => get(`SELECT 1 FROM jobs WHERE game_id = ? AND status IN ('queued','running')`, gameId) !== undefined
+
+// ---- Milestones -------------------------------------------------------------------
+
+/** The next milestone a game has paid for, if it can start now. */
+export function nextMilestone(g: GameRow) {
+  for (const m of MILESTONES) {
+    // Upkeep pays for fixes and creator requests. It is never a build.
+    if (m.id === 'upkeep') return null
+    if (isBuilt(g.id, m.id)) continue
+    const lost = takenDown(g.id, m.id)
+    // Built twice and taken down twice. A third time would only cost the game more.
+    if (lost.length > 1) continue
+    const tries = failedTries(g.id, m.id)
+    if (tries >= MAX_ATTEMPTS) continue
+    const last = get<{ t: number | null }>(`SELECT MAX(finished_at) t FROM jobs WHERE game_id = ? AND milestone = ? AND status = 'failed'`, g.id, m.id)?.t ?? 0
+    if (Date.now() < last + RETRY_AFTER[tries]!) return null
+    const b = budget(g.id)
+    const cost = milestoneCost(g.target_usd, m.id)
+    if (lost[0] !== undefined && lost[0] > g.version_n!) {
+      // The files are still there, so this is a repair and not a second build.
+      const enough = b.available >= Math.min(cost, m.id === 'playable' ? MIN_JOB_USD : USD)
+      return enough ? { milestone: m, budget: Math.min(cost, FIX_BUDGET, b.available), tries, lost: lost[0] } : null
+    }
+    if (m.id === 'playable') {
+      // The starter credit pays for this one, so it runs with whatever is there.
+      return b.available >= MIN_JOB_USD ? { milestone: m, budget: Math.min(cost, b.available), tries, lost: lost[0] } : null
+    }
+    // In order: a later milestone never overtakes one that is still waiting for money.
+    return b.earned >= milestoneThreshold(g.target_usd, m.id) && b.available >= cost ? { milestone: m, budget: cost, tries, lost: lost[0] } : null
+  }
+  return null
+}
+
+/** Queues the next funded milestone of every game that has nothing running. */
+export function scheduleBuilds(): void {
+  for (const g of liveGames()) {
+    // One bad game must not stop the others.
+    try { scheduleNext(g) } catch (e) { console.error(`[scheduler] schedule for ${g.slug}: ${(e as Error).message}`) }
+  }
+}
+
+const scheduleNext = (g: GameRow) => tx(() => {
+  if (busy(g.id)) return
+  const next = nextMilestone(g)
+  if (!next) return
+  const id = createJob({ gameId: g.id, kind: 'milestone', milestone: next.milestone.id, budget: next.budget })
+  if (!id) return
+  const { name } = next.milestone
+  addEvent(g.id, 'info', 'funded', next.lost !== undefined
+    ? `"${name}" is back in line with ${usd(next.budget)}, because version ${next.lost} was taken down.`
+    : next.tries ? `Trying "${name}" again.` : `"${name}" is funded with ${usd(next.budget)} and is next in line.`, id)
+})
+
+// ---- Hourly check -----------------------------------------------------------------
+
+/** The last version the bot itself saw a bug in. Browsers report crashes under the same name, and anybody can send such a report. */
+const seenByBot = (bugId: string) => `bug.bot.${bugId}`
+
+/** A fix costs the game real money, so a report alone does not order one. What the bot saw before a fix is no proof that the bug is back. */
+const worthFixing = (b: { id: string; version_n: number }) => (kvGet<number>(seenByBot(b.id)) ?? 0) >= b.version_n || bugIsCredible(b.id)
+
+/** True for a bug that was found in a version nobody plays any more. */
+const TAKEN_DOWN = `EXISTS (SELECT 1 FROM versions v WHERE v.game_id = bugs.game_id AND v.n = bugs.version_n AND v.status = 'rolled_back')`
+
+/** Records something a playtest found, or counts it again if it is known. */
+export function fileBug(gameId: string, version: number, message: string, detail: string) {
+  const now = Date.now()
+  const signature = bugSignature('auto', message, detail)
+  tx(() => {
+    const known = get<{ id: string; status: string; fixed_in: number | null }>('SELECT id, status, fixed_in FROM bugs WHERE game_id = ? AND signature = ?', gameId, signature)
+    const id = known?.id ?? nanoid()
+    kvSet(seenByBot(id), version)
+    if (!known) {
+      run('INSERT INTO bugs(id, game_id, version_n, source, signature, message, detail, first_seen, last_seen) VALUES(?,?,?,?,?,?,?,?,?)',
+        id, gameId, version, 'auto', signature, message.slice(0, 300), detail.slice(0, 2000) || null, now, now)
+    } else if (known.status === 'fixed' && version >= (known.fixed_in ?? 0)) {
+      run(`UPDATE bugs SET status = 'open', fixed_in = NULL, count = count + 1, version_n = ?, last_seen = ? WHERE id = ?`, version, now, id)
+    } else {
+      // Just seen in this version, so it did not leave with the version it was first found in.
+      run(`UPDATE bugs SET count = count + 1, last_seen = ?, version_n = CASE WHEN ${TAKEN_DOWN} THEN ? ELSE version_n END WHERE id = ?`, now, version, id)
+    }
+  })
+}
+
+function fileReport(gameId: string, version: number, r: PlaytestReport) {
+  for (const e of r.errors) fileBug(gameId, version, e.message, e.stack)
+  for (const reason of r.reasons) if (!reason.startsWith('Error (')) fileBug(gameId, version, reason.replace(/\d+(\.\d+)? frames/, 'too few frames'), '')
+}
+
+/** Queues a fix when a game has bugs worth fixing and can pay for it. The other reports stay open and cost nothing. */
+export function scheduleFix(g: GameRow): string | null {
+  return tx(() => {
+    if (busy(g.id)) return null
+    const bugs = all<{ id: string; version_n: number }>(`SELECT id, version_n FROM bugs WHERE game_id = ? AND status = 'open' AND NOT ${TAKEN_DOWN} ORDER BY source = 'auto' DESC, count DESC, last_seen DESC`, g.id)
+      .filter(worthFixing).slice(0, 8)
+    if (!bugs.length) return null
+    const { available } = budget(g.id)
+    if (available < MIN_JOB_USD) {
+      const day = new Date().toISOString().slice(0, 10)
+      const key = `autofix.broke.${g.id}`
+      if (kvGet<string>(key) !== day) {
+        kvSet(key, day)
+        addEvent(g.id, 'warn', 'no_funds', `${bugs.length === 1 ? 'One problem is' : `${bugs.length} problems are`} waiting to be fixed, but the game has only ${usd(available)} left. Trading fees will pay for the fix.`)
+      }
+      return null
+    }
+    // Paused jobs would only hold the budget. The next sweep picks these up.
+    if (env().AI_MODE === 'openrouter' && aiPaused()) return null
+    return createJob({ gameId: g.id, kind: 'autofix', instructions: JSON.stringify({ bugs: bugs.map((b) => b.id) }), budget: Math.min(FIX_BUDGET, available) })
+  })
+}
+
+/** Plays every live game that is due, files what breaks, and queues a fix the game can afford. */
+export async function autofixSweep(signal?: AbortSignal): Promise<void> {
+  const due = Date.now() - env().AUTOFIX_INTERVAL_MINUTES * 60_000
+  for (const g of liveGames()) {
+    if (signal?.aborted) return
+    if ((g.last_autofix_at ?? g.launched_at ?? g.created_at) > due || busy(g.id)) continue
+    const n = g.version_n!
+    try {
+      const { report } = await playtest(g.id, versionDir(g.id, n), { signal })
+      if (signal?.aborted) return
+      run('UPDATE games SET last_autofix_at = ? WHERE id = ?', Date.now(), g.id)
+      // It may have been replaced while it was being played.
+      if (get<{ n: number }>('SELECT version_n n FROM games WHERE id = ?', g.id)?.n !== n) continue
+      if (report.ok) addEvent(g.id, 'good', 'check_ok', `Played version ${n} for the regular check. No problems found.`)
+      else {
+        fileReport(g.id, n, report)
+        addEvent(g.id, 'warn', 'check_failed', `The regular check found a problem in version ${n}.`)
+      }
+      scheduleFix(g)
+    } catch (e) {
+      if (signal?.aborted) return
+      if ((e as Error).name === 'PlaytestUnavailable') throw e
+      // Move on, or one unplayable folder would be retried every minute forever.
+      run('UPDATE games SET last_autofix_at = ? WHERE id = ?', Date.now(), g.id)
+      console.error(`[scheduler] check of ${g.slug}: ${(e as Error).message}`)
+    }
+  }
+}
+
+// ---- Rollback ---------------------------------------------------------------------
+
+const MIN_SESSIONS = 20
+const MAX_CRASH_RATE = 0.15
+/** Holders whose browser has to say the same before it is believed without the bot. */
+const MIN_WITNESSES = 3
+const REPLAY_EVERY = 30 * 60_000
+
+/** The live version of a game, when clearly more sessions report a crash than in the version before it. */
+function suspect(g: GameRow): { n: number; rate: number } | null {
+  const [now, before] = all<{ n: number; sessions: number; crashed_sessions: number }>(
+    `SELECT n, sessions, crashed_sessions FROM versions WHERE game_id = ? AND status IN ('live','archived') AND n <= ? ORDER BY n DESC LIMIT 2`, g.id, g.version_n)
+  if (!now || !before || now.sessions < MIN_SESSIONS) return null
+  const rate = now.crashed_sessions / now.sessions
+  const earlier = before.sessions ? before.crashed_sessions / before.sessions : 0
+  return rate > MAX_CRASH_RATE && rate > earlier * 2 ? { n: now.n, rate } : null
+}
+
+/** A crash report is one web request, and a new wallet is free. Owning the coin is not. */
+async function enoughWitnesses(g: GameRow, n: number): Promise<boolean> {
+  const wallets = all<{ wallet: string }>('SELECT DISTINCT wallet FROM sessions WHERE game_id = ? AND version_n = ? AND crashed = 1 AND wallet IS NOT NULL LIMIT 20', g.id, n)
+  let holders = 0
+  for (const { wallet } of wallets) if ((await playerState(g, wallet)).balance > 0 && ++holders >= MIN_WITNESSES) return true
+  return false
+}
+
+/** Plays the version again. What breaks is filed, so the next build knows about it. */
+async function botCrashes(g: GameRow, n: number, signal?: AbortSignal): Promise<boolean> {
+  const key = `rollback.replay.${g.id}`
+  const last = kvGet<{ n: number; at: number }>(key)
+  if (last?.n === n && Date.now() - last.at < REPLAY_EVERY) return false
+  const { report } = await playtest(g.id, versionDir(g.id, n), { signal })
+  kvSet(key, { n, at: Date.now() })
+  if (!report.ok) fileReport(g.id, n, report)
+  return !report.ok
+}
+
+/**
+ * Takes down a new version that crashes. Reports from browsers only raise the suspicion:
+ * the bot has to see it too, or enough people who hold the coin.
+ */
+export async function rollbackCheck(signal?: AbortSignal): Promise<void> {
+  for (const g of liveGames()) {
+    if (signal?.aborted) return
+    try {
+      const s = suspect(g)
+      if (!s || !((await enoughWitnesses(g, s.n)) || (await botCrashes(g, s.n, signal)))) continue
+      // It may have been replaced while it was being played.
+      if (get<{ n: number }>('SELECT version_n n FROM games WHERE id = ?', g.id)?.n !== s.n) continue
+      rollback(g.id, `It crashed for ${Math.round(s.rate * 100)} percent of players.`)
+    } catch (e) {
+      if (signal?.aborted) return
+      console.error(`[scheduler] rollback for ${g.slug}: ${(e as Error).message}`)
+    }
+  }
+}

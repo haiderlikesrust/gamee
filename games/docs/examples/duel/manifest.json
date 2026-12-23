@@ -1,0 +1,17 @@
+{
+  "engine": 1,
+  "template": "slasher",
+  "title": "Lantern Pier",
+  "tagline": "Five fighters stand between you and the belt.",
+  "controls": [
+    { "keys": "A D", "action": "Walk, back away to block" },
+    { "keys": "W S", "action": "Jump, crouch" },
+    { "keys": "J", "action": "Hit" },
+    { "keys": "K", "action": "Kick" },
+    { "keys": "G", "action": "Special, needs a full bar" },
+    { "keys": "H", "action": "Throw" }
+  ],
+  "scoring": { "label": "Score", "maxPerSecond": 3000, "maxPerRun": 400000 },
+  "theme": { "primary": "#d0483e", "secondary": "#f2dfc0", "accent": "#ffc457", "sky": "#6a5aa8", "ground": "#a07048", "fog": "#d98f86", "time": "dusk", "weather": "clear" },
+  "params": { "firstSkill": 0.2, "skillStep": 0.16, "roundSeconds": 60, "playerHealth": 100 }
+}

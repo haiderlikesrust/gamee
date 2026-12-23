@@ -1,0 +1,178 @@
+import { randomUUID } from 'node:crypto'
+import { hostname } from 'node:os'
+import { env } from '../src/lib/server/env'
+import { all, get, kvGet, run, tx, type GameRow } from '../src/lib/server/db'
+import { claimJob, jobById, renewLease, requeueExpired } from '../src/lib/server/ai/jobs'
+import { runJob } from '../src/lib/server/ai/builder'
+import { aiPaused, siteRoom } from '../src/lib/server/ai/openrouter'
+import { autofixSweep, rollbackCheck, scheduleBuilds } from '../src/lib/server/ai/scheduler'
+import { claimGameFees, syncGame } from '../src/lib/server/chain/sync'
+import { sweepLaunches } from '../src/lib/server/launch'
+import { sweepOrders } from '../src/lib/server/plugins'
+import { payPendingRewards, runRewardRound } from '../src/lib/server/rewards'
+
+// The one process that does slow and scheduled work. Exactly one may run,
+// because two would claim fees and build games against each other.
+
+const SECOND = 1000
+const MINUTE = 60 * SECOND
+const LEASE_KEY = 'worker.lease'
+const LEASE_FOR = 20 * SECOND
+const BUILDS = 2
+
+interface Lease { id: string; pid: number; host: string; until: number; startedAt: number }
+const me = { id: randomUUID(), pid: process.pid, host: hostname(), startedAt: Date.now() }
+const stopping = new AbortController()
+const log = (line: string) => console.log(`${new Date().toISOString().slice(11, 19)} ${line}`)
+// RPC errors can contain a keyed URL. Print only its host.
+const oneLine = (e: unknown) => (e instanceof Error ? e.message : String(e)).split('\n')[0]!.replace(/\b(https?|wss?):\/\/([^\s/?#'"]+)[^\s'"]*/gi, '$1://$2').slice(0, 300)
+const pause = (ms: number) => new Promise<void>((resolve) => {
+  if (stopping.signal.aborted) return resolve()
+  const done = () => { clearTimeout(t); stopping.signal.removeEventListener('abort', done); resolve() }
+  const t = setTimeout(done, ms)
+  stopping.signal.addEventListener('abort', done, { once: true })
+})
+
+// ---- Single instance ----------------------------------------------------------
+
+const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM' } }
+
+/** Takes or renews the lease. False when another worker holds it. */
+function holdLease(): boolean {
+  return tx(() => {
+    const now = Date.now()
+    const held = kvGet<Lease>(LEASE_KEY)
+    // A dead process on this machine is not coming back, so do not wait for its lease to run out.
+    if (held && held.id !== me.id && held.until > now && !(held.host === me.host && !alive(held.pid))) return false
+    run('INSERT INTO kv(key, value, updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at',
+      LEASE_KEY, JSON.stringify({ ...me, until: now + LEASE_FOR } satisfies Lease), now)
+    return true
+  })
+}
+
+const dropLease = () => tx(() => { if (kvGet<Lease>(LEASE_KEY)?.id === me.id) run('DELETE FROM kv WHERE key = ?', LEASE_KEY) })
+
+// ---- Loops --------------------------------------------------------------------
+
+/** Runs fn, then waits. A slow round delays the next one instead of overlapping it. */
+async function loop(name: string, every: number, fn: () => unknown) {
+  let lastError = ''
+  let repeats = 0
+  while (!stopping.signal.aborted) {
+    try {
+      await fn()
+      lastError = ''
+      repeats = 0
+    } catch (e) {
+      const line = oneLine(e)
+      // The same failure every few seconds would bury everything else.
+      if (line !== lastError || ++repeats % 60 === 0) log(`[${name}] ${line}`)
+      lastError = line
+    }
+    await pause(every)
+  }
+}
+
+const live = () => all<GameRow>(`SELECT * FROM games WHERE status = 'live' ORDER BY launched_at DESC`)
+
+/** Does something for every live game, a few at a time. A failure is logged and skips only that game. */
+async function forLive(name: string, width: number, fn: (g: GameRow) => Promise<string | void>) {
+  const queue = live()
+  await Promise.all(Array.from({ length: width }, async () => {
+    for (let g = queue.shift(); g && !stopping.signal.aborted; g = queue.shift()) {
+      try {
+        const done = await fn(g)
+        if (done) log(`[${name}] ${g.slug}: ${done}`)
+      } catch (e) {
+        log(`[${name}] ${g.slug}: ${oneLine(e)}`)
+      }
+    }
+  }))
+}
+
+const running = new Map<string, Promise<void>>()
+
+function startBuilds() {
+  requeueExpired()
+  while (running.size < BUILDS && !stopping.signal.aborted) {
+    if (env().AI_MODE === 'openrouter' && aiPaused()) return
+    const job = claimJob()
+    if (!job) return
+    const slug = get<{ slug: string }>('SELECT slug FROM games WHERE id = ?', job.game_id)?.slug
+    log(`[build] ${slug}: started ${job.milestone ?? job.kind}`)
+    const lost = new AbortController()
+    // A build that is already live may still be making its cover, and nobody else can take that job.
+    const heartbeat = setInterval(() => { if (!renewLease(job.id) && jobById(job.id)?.status !== 'passed') lost.abort() }, 20 * SECOND)
+    const work = runJob(job.id, AbortSignal.any([stopping.signal, lost.signal]))
+      .catch((e: unknown) => log(`[build] ${slug}: ${oneLine(e)}`))
+      .finally(() => {
+        clearInterval(heartbeat)
+        running.delete(job.id)
+        const end = get<{ status: string; spent_usd: number }>('SELECT status, spent_usd FROM jobs WHERE id = ?', job.id)
+        log(`[build] ${slug}: ${end?.status} ${job.milestone ?? job.kind}, spent $${((end?.spent_usd ?? 0) / 1e6).toFixed(2)}`)
+      })
+    running.set(job.id, work)
+  }
+}
+
+// ---- Start and stop -------------------------------------------------------------
+
+async function main() {
+  const e = env()
+  let told = false
+  while (!holdLease()) {
+    if (stopping.signal.aborted) return
+    if (!told) log(`Another worker is running (process ${kvGet<Lease>(LEASE_KEY)?.pid}). Waiting for it to stop.`)
+    told = true
+    await pause(5 * SECOND)
+  }
+  const { left } = siteRoom()
+  log(`Worker started. Chain: ${e.CHAIN_MODE}, AI: ${e.AI_MODE}.${left < Infinity ? ` Play coins may still spend $${Math.max(0, left).toFixed(2)} on real AI.` : ''}`)
+  // Holding the lease means nobody else is running anything, so every "running" job is an orphan.
+  requeueExpired(true)
+
+  const heartbeat = setInterval(() => {
+    try {
+      if (holdLease()) return
+      log('Another worker took over. Stopping.')
+      stop()
+    } catch (err) { log(`[lease] ${oneLine(err)}`) }
+  }, 5 * SECOND)
+
+  await Promise.all([
+    loop('sync', 15 * SECOND, () => forLive('sync', 4, (g) => syncGame(g.id))),
+    loop('fees', 60 * SECOND, () => forLive('fees', 2, async (g) => ((await claimGameFees(g.id)) ? 'claimed trading fees' : undefined))),
+    loop('schedule', 5 * SECOND, scheduleBuilds),
+    loop('build', 2 * SECOND, startBuilds),
+    loop('autofix', MINUTE, () => autofixSweep(stopping.signal)),
+    loop('rollback', MINUTE, () => rollbackCheck(stopping.signal)),
+    loop('rewards', 5 * MINUTE, async () => {
+      await forLive('rewards', 1, (g) => runRewardRound(g.id))
+      if (!stopping.signal.aborted) await payPendingRewards()
+    }),
+    loop('launches', MINUTE, () => sweepLaunches()),
+    // Also while plugins are switched off, because paid packs still have to be opened.
+    loop('packs', 15 * SECOND, () => sweepOrders(stopping.signal)),
+  ])
+  // Builds notice the signal, put their job back in the queue and close their browser.
+  await Promise.all(running.values())
+  clearInterval(heartbeat)
+  dropLease()
+  log('Worker stopped.')
+}
+
+function stop() {
+  if (stopping.signal.aborted) return
+  stopping.abort()
+  // A hung RPC call must not keep the process alive for good.
+  setTimeout(() => { log('Stopped before everything finished.'); process.exit(1) }, 25 * SECOND).unref()
+}
+process.on('SIGINT', stop)
+process.on('SIGTERM', stop)
+// A browser or socket closing late must not take down every other game's work.
+process.on('unhandledRejection', (e) => log(`[worker] ${oneLine(e)}`))
+
+main().then(() => process.exit(0), (e: unknown) => {
+  console.error(e instanceof Error ? e.message : e)
+  process.exit(1)
+})

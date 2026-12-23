@@ -1,0 +1,94 @@
+# Template library
+
+24 bases. The server picks one from the prompt (see `planFor`). A template can only be picked once `games/templates/<id>/` holds main.js, a valid manifest.json with its own id, TEMPLATE.md and every file they import. Write TEMPLATE.md last, or build the folder elsewhere and move it in when it is finished. Every one is a complete, fun, original game on its own, and an easy starting point for the AI builder.
+
+What every template must have: `manifest.json`, `main.js` plus small modules, `TEMPLATE.md` (files, params, effect keys, extension points, and which of `games/docs/*.md` the AI needs), a bot that plays it, all tuning in `manifest.params`, all four permanent effect keys used (damage, speed, health, skin, each translated to something that makes sense in that genre), the `gold` unlock, and mouse and keyboard, gamepad and touch.
+
+**The coin is the money in every game.** Each template shows it: the balance and holder tier on the title screen, prices only ever in the launched coin (`coin.symbol`, never a made-up currency name), and one place inside the world where it is spent, such as a merchant, a vending machine or a pit stop, which opens the built-in shop when the player walks up to it or picks it between rounds. Things collected during a run are points, stars or parts. They are never called by the coin's name and never look like the coin, because they are not worth anything outside the run. Nothing that costs coins may be needed to finish.
+
+**Card packs are the one exception.** A creator can switch on pack spots (`docs/PLUGINS.md`): real cards, paid in USDC on our own sheet, never in the coin. They are exempt from "prices only ever in the launched coin" and from "no packs, no gambling" below, because the game neither sells them nor knows what was in them. The engine shows them in the title menu and the shop, and builds the stand for `ctx.spot(id, { at })`. A template never places one by itself. Leave free floor three to six metres ahead of the start, to one side and in view, where the AI can put it.
+
+**The shop has to do what it says.** The default shop of each genre is `GENRES[id].shop` in `src/lib/server/ai/genres.ts`. Make the effects do what those texts say. The ones that need care: dash damage = stronger power-ups; towers health = the gate; blocks damage = digging and hitting; farm and tycoon damage = work done by tools or machines; striker and golf damage = harder shots, golf speed = the ball rolls faster; puzzle damage = stronger special gems, speed = gems fall faster; party damage = harder shoves; rhythm damage = crowd reaction, health = the health bar; city speed = every vehicle; cards damage = creatures, health = the player's health; tactics damage and health = your units.
+
+**Same seed, same run.** Everything that changes play (levels, enemies, drops, card order) uses `ctx.rng`. `Math.random` is only for looks. Progress that would be worth keeping between visits lives in one plain object in one place, so saving can be added later without touching the rest.
+
+**Every game has its own full window page** at `/play/<slug>`. A template has to work there from a 360 px wide phone, upright and sideways, to an ultrawide screen: nothing important under a notch, no button covering another, the picture filling the window without black bars.
+
+**Three looks.** The owner does not want every game to look like a cartoon. A shooter has to feel like a modern military shooter, so each base has a default look, and a prompt can ask for another one where both exist.
+
+| Look | What it means | Bases |
+|---|---|---|
+| `real` | Photo-like materials, real human proportions, cinematic light, worn and dirty surfaces, muted colours | fps, slasher, racer, survivors, royale, skies, tanks, fighter, dungeon, horror, tactics, striker, city |
+| `blocky` | One metre blocks, 16 by 16 pixel textures without smoothing, box people and animals, square sun and clouds | blocks |
+| `soft` | Rounded clay forms and bright theme colours | runner, dash, towers, farm, tycoon, golf, puzzle, party, rhythm, cards |
+
+Original designs in all three: no real weapon or car brands, no uniforms, maps, characters, textures or names from an existing game.
+
+| id | Name | In one line | Prompts it should catch |
+|---|---|---|---|
+| fps | Arena shooter | First-person waves, weapons and headshots | shooter, call of duty, doom, sniper, military |
+| slasher | Myth slasher | Third-person combos, dodges and big bosses | god of war, souls, samurai, viking, boss fight |
+| racer | Drift racer | Boost, drift and beat the lap ghost | racing, kart, drift, f1, motorbike |
+| runner | Sky runner | Jump between islands, grab coins, do not fall | platformer, mario, parkour, obby, jump and run |
+| survivors | Horde night | Survive the swarm, level up, pick your powers | vampire survivors, zombies, roguelike, horde, bullet heaven |
+| royale | Last island | Land, loot and be the last one standing | battle royale, fortnite, pubg, last man standing, loot |
+| skies | Sky aces | Dogfights in planes or starships | plane, jet, pilot, space battle, starfighter |
+| tanks | Tank clash | Heavy guns, breakable cover, two teams | tank, world of tanks, artillery, mech, warship |
+| fighter | Rooftop duel | One on one: strike, block, throw, special | street fighter, tekken, mortal kombat, boxing, wrestling, karate |
+| dungeon | Deep dungeon | Isometric rooms, loot and a boss at the bottom | diablo, dungeon, rpg, loot, wizard, dragon |
+| horror | Lights out | Find the keys, mind the battery, do not be seen | horror, scary, ghost, escape, backrooms, stealth |
+| dash | Rooftop dash | Three lanes, endless speed, one more try | subway surfers, temple run, endless runner |
+| towers | Valley defence | Build towers, stop the march | tower defence, bloons, defend the base, waves of enemies strategy |
+| blocks | Block frontier | Dig, build and last the night | minecraft, voxel, crafting, survival, building, sandbox |
+| farm | Little farm | Plant, fish and sell before the season ends | farming, stardew, harvest, cosy, fishing, animals, gardening |
+| tycoon | Workshop tycoon | Start with one machine, end with a factory | tycoon, idle, business, factory, shop, restaurant |
+| tactics | Squad tactics | Four units, one grid, think before you move | chess, turn based, strategy, xcom, war strategy, fire emblem |
+| striker | Cage football | Four against four, first touch to top corner | football, soccer, fifa, world cup, basketball, hockey |
+| golf | Tiny golf | Nine odd holes, as few strokes as you can | golf, mini golf, bowling, billiards, marble |
+| puzzle | Gem trays | Match, chain and beat the goal | candy crush, match three, tetris, puzzle, brain |
+| party | Wobble run | Thirty racers, one obstacle course, few qualify | fall guys, party, obstacle course, battle of friends |
+| rhythm | Night beat | Hit the notes, keep the crowd dancing | guitar hero, music, dance, dj, beat |
+| city | Open town | Drive, walk, deliver, get away | gta, open world, taxi, delivery, police chase, driving |
+| cards | Card duel | Build a deck, summon, outsmart | hearthstone, trading cards, pokemon, deck, magic |
+
+## Briefs
+
+**survivors.** Top-down. A lantern-bearing ranger in a moonlit mushroom forest. Weapons fire by themselves (orbiting blades, bolts, frost rings, bees, falling stars, a boomerang), you only move and dash. Drops give experience, each level offers three cards, weapons evolve in pairs. Hundreds of enemies through the crowd renderer, five kinds, a mini boss every two minutes, a ten minute finale. Runs last 5 to 10 minutes.
+
+**royale.** Third person. A parachute drop onto a rugged island with four named places, crates and ground loot in three rarities, five weapons, shield and bandages, a storm that closes in five stages. 19 bots that loot, fight each other, use cover and rotate with the storm. Kill feed, players left, placement score. About 5 minutes.
+
+**skies.** Chase camera flight. Param `setting`: `sky` (clouds, mesas, airships) or `space` (asteroids, a ringed planet, a carrier). Guns with heat, lock-on missiles, flares, boost. Waves and mission goals: escort, destroy, ace duel, trench-like canyon run of its own design.
+
+**tanks.** Third person armour in a ruined town whose walls break. Your team of three against three, capture zones, penetration by angle shown clearly, three tank classes, shells that arc, artillery warning circles. Param `setting`: `land` or `sea` for warships.
+
+**fighter.** Side view, rooftop dojo at dusk. Four original fighters with different reach, speed and specials. Light, heavy, launcher, throw, block, meter special. A ladder of opponents with rising skill, best of three rounds, a mirror boss. Must feel responsive: hits land within 5 frames of the press for light attacks.
+
+**dungeon.** Isometric. Seeded floors of linked rooms with torches, traps, chests and secret walls. Three classes (blade, bow, staff). Gear with three stats and readable names, potions, a merchant between floors, a boss every third floor, a run ends in death or at floor nine.
+
+**horror.** First person, dark mansion. A flashlight with a battery, keys and fuses to find, notes with the story, hiding spots, a creature that hears and learns your routes, moments of safety. Fear through sound, light and pacing. No blood, no gore, no sudden loud sounds above the mix.
+
+**dash.** Three lanes over rooftops and freight wagons. Jump, slide, switch, wall run, ramps to an upper route. Power-ups (magnet, double, jetpack, shield), missions of three small goals, speed that keeps rising, a chaser that gives one second chance.
+
+**towers.** Winding valley path with a fork. Six towers with two upgrade branches each, 25 waves, flying and armoured and splitting enemies, two active powers, early-call bonus, a boss every eighth wave. Clear range and damage numbers. Fast forward button.
+
+**blocks.** The blocky one: pixel textures, box people, square clouds. A finite voxel world, 160 by 160, with caves, ores, forest, desert and snow. Dig, carry, craft at a bench (tools, torches, walls, a lantern beacon), plant, fight what comes at night. Goal: light four beacons before the seventh night. Building is free and saved for the session.
+
+**farm.** A small valley. Till, plant, water, harvest six crops, feed animals, fish with a timing game, sell at the stand, buy seeds and upgrades. Four seasons of three short days, orders from villagers with little stories, final score by coins and happiness. Calm, no fail state except time.
+
+**tycoon.** Walk your owner through an open-roof workshop. Pads buy machines, belts move goods, customers queue, staff can be hired, breakdowns to fix by hand, three floors to unlock, a prestige restart with a multiplier. Something new to buy at least every 20 seconds in the first five minutes. Money in the game is points, never the real coin.
+
+**tactics.** Square grid, seeded battlefields. Four units from six classes against a squad, height and cover, two actions each, clear hit chances and previews, undo a move, three objectives (defeat, hold, rescue), five battles in a run with one upgrade between them.
+
+**striker.** Four against four in a caged street court. Pass, through ball, shoot with charge and curl, tackle, sprint, switch player, keepers that make believable saves. Three minute match, golden goal, a cup of four rounds. Param `sport` picks football or a simple basketball variant with the same controls.
+
+**golf.** Nine handmade holes, each with one idea (windmill, loop, bridge, sand, ice, moving blocks, teleporter, volcano, a castle). Drag back to aim with a preview line, par scoring, best line replay, out of bounds. Param `sport`: `golf` or `bowling`.
+
+**puzzle.** A tray of 8 by 8 glossy gems in six shapes that differ by outline as well as colour. Swap, match three or more, line and burst gems, cascades with rising tones, 30 levels with goals (score, clear ice, bring down a key), hint after 6 seconds, never a dead board.
+
+**party.** Thirty wobbly racers. Three rounds: an obstacle race (half qualify), a survival platform with vanishing tiles, a final climb. Physics shoves, dives, checkpoints, bots with different skill and silly mistakes. Six obstacle kinds arranged by seed.
+
+**rhythm.** Four lanes of light. Songs come from the engine's song maker, five styles, three difficulties, holds and doubles, judged Perfect, Good, Miss, a crowd that reacts, a health bar that is generous. Keys D F J K, touch lanes, latency setting.
+
+**city.** The realistic open world. A coastal city with a harbour, a downtown, suburbs and hills outside, about 1.2 km across, loaded in pieces while you move. On foot or in any of six vehicles, traffic and people with instanced crowds, day turning into night. Jobs from phone boxes: deliveries, taxi fares, a race, a getaway from patrol cars with a heat level that cools when out of sight. No shooting of bystanders, no real brands.
+
+**cards.** A wooden table in lamplight. 40 cards across three temperaments, creatures that rise from the cards in 3D, one resource that grows each turn, a 20 card deck, keywords explained on hover. A ladder of six opponents, pick one of three cards after each win. An honest AI opponent that never sees your hand. No packs, no gambling.

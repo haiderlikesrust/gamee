@@ -1,0 +1,33 @@
+{
+  "engine": 1,
+  "template": "racer",
+  "title": "Saltwind Circuit",
+  "tagline": "Drift a hover kart around the cliffs at sunset.",
+  "controls": [
+    { "keys": "W S", "action": "Drive and brake" },
+    { "keys": "A D", "action": "Steer" },
+    { "keys": "Space", "action": "Hold in a bend to drift, let go to boost" },
+    { "keys": "E", "action": "Use your gadget" },
+    { "keys": "Space in the air", "action": "Trick for a landing boost" }
+  ],
+  "scoring": { "label": "Score", "maxPerSecond": 640, "maxPerRun": 60000 },
+  "theme": { "primary": "#e8553f", "secondary": "#fff0da", "accent": "#35e0d0", "sky": "#6c97dc", "ground": "#a9a44a", "fog": "#ffc79a", "time": "dusk", "weather": "clear" },
+  "params": {
+    "laps": 3,
+    "rivals": 7,
+    "topSpeed": 33,
+    "acceleration": 21,
+    "steering": 1.12,
+    "driftTurn": 1.85,
+    "driftCharge": 1,
+    "boostPower": 1.3,
+    "offRoad": 0.6,
+    "rivalPace": 0.95,
+    "rubberBand": 0.1,
+    "gadgetPower": 1,
+    "boxRefill": 4,
+    "trackWidth": 13,
+    "parTime": 45,
+    "lateSeconds": 25
+  }
+}

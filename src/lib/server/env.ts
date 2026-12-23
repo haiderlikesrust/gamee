@@ -1,0 +1,165 @@
+import { existsSync } from 'node:fs'
+import path from 'node:path'
+import { z } from 'zod'
+import { packIdSchema, type PluginId, type PluginState } from '../types'
+
+// Next loads .env.local itself. The worker and scripts do not, so load it here.
+// loadEnvFile never overrides variables that are already set.
+for (const file of ['.env.local', '.env']) {
+  const full = path.join(/* turbopackIgnore: true */ process.cwd(), file)
+  if (existsSync(/* turbopackIgnore: true */ full)) process.loadEnvFile(full)
+}
+
+const blankAsUndefined = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? undefined : v)
+const str = () => z.preprocess(blankAsUndefined, z.string().trim().optional())
+const num = (fallback: number, min: number, max: number) =>
+  z.preprocess(blankAsUndefined, z.coerce.number().min(min).max(max).default(fallback))
+const oneOf = <const T extends readonly [string, ...string[]]>(values: T, fallback: T[number]) =>
+  z.preprocess(blankAsUndefined, z.enum(values).default(fallback as never)) as unknown as z.ZodType<T[number]>
+
+const int = (fallback: number, min: number, max: number) =>
+  z.preprocess(blankAsUndefined, z.coerce.number().int().min(min).max(max).default(fallback))
+/** Comma separated. Left empty it is the fallback, never an empty list. */
+const list = (item: z.ZodType<string>, fallback: string, clean = (v: string) => v) =>
+  z.preprocess((v) => String(blankAsUndefined(v) ?? fallback).split(',').map((x) => clean(x.trim())).filter(Boolean), z.array(item).min(1))
+
+/**
+ * Countries where no pack is offered. The start is Jupiter's "Prohibited Localities" (terms of use, read 2026-12-22):
+ * US with its territories, which have codes of their own. "Republic of China" can be read two ways, so CN, HK, MO and TW.
+ * Crimea has no code and shows up as UA or RU. RU and BY are under sanctions. The rest is named there one by one.
+ */
+const BLOCKED = 'US,PR,GU,VI,AS,MP,UM,CN,HK,MO,TW,SG,MM,CI,CU,CD,IR,IQ,LY,ML,NI,KP,SO,SD,SY,YE,ZW,UA,RU,BY'
+
+const schema = z.object({
+  CHAIN_MODE: oneOf(['demo', 'devnet', 'mainnet'], 'demo'),
+  AI_MODE: oneOf(['demo', 'openrouter'], 'demo'),
+  SITE_URL: z.preprocess(blankAsUndefined, z.url().default('http://localhost:3000')),
+  SESSION_SECRET: str(),
+  ADMIN_WALLETS: str(),
+  OPS_WALLET: str(),
+  OPENROUTER_API_KEY: str(),
+  HIGGSFIELD_KEY_ID: str(),
+  HIGGSFIELD_KEY_SECRET: str(),
+  DEMO_AI_LIMIT_USD: num(5, 0, 1000),
+  MODEL_CLAUDE: z.preprocess(blankAsUndefined, z.string().default('anthropic/claude-opus-5.6')),
+  MODEL_CHATGPT: z.preprocess(blankAsUndefined, z.string().default('openai/gpt-6.2-sol')),
+  MODEL_PLANNER: z.preprocess(blankAsUndefined, z.string().default('anthropic/claude-haiku-5.5')),
+  MODEL_FIXER: z.preprocess(blankAsUndefined, z.string().default('anthropic/claude-sonnet-5.6')),
+  MODEL_IMAGE: z.preprocess(blankAsUndefined, z.string().default('google/gemini-nano-banana-3')),
+  RPC_URL: str(),
+  BROWSER_RPC_URL: str(),
+  KEEPER_KEYPAIR_PATH: z.preprocess(blankAsUndefined, z.string().default('./keys/keeper.json')),
+  TREASURY_SEED: str(),
+  PAYOUTS_ENABLED: z.preprocess((v) => String(v ?? '').trim().toLowerCase() === 'true', z.boolean()),
+  TRADE_FEE_BPS: num(300, 25, 1000),
+  START_CAP_USD: num(2000, 100, 1e7),
+  BOND_CAP_USD: num(30000, 1000, 1e9),
+  TARGET_BUDGET_USD: num(100, 5, 100000),
+  STARTER_BUDGET_USD: num(0.5, 0, 50),
+  OPS_HAIRCUT_BPS: num(1000, 0, 9000),
+  AUTOFIX_INTERVAL_MINUTES: num(60, 1, 10080),
+  DATA_DIR: z.preprocess(blankAsUndefined, z.string().default('./data')),
+  COLLECTOR_CRYPT_MODE: oneOf(['off', 'link', 'live'], 'off'),
+  COLLECTOR_CRYPT_API_KEY: str(),
+  COLLECTOR_CRYPT_APPROVAL: str(),
+  JUPITER_API_KEY: str(),
+  JUPITER_APPROVAL: str(),
+  COUNTRY_HEADER: z.preprocess(blankAsUndefined, z.string().trim().toLowerCase().regex(/^[a-z0-9-]+$/, 'must be the name of a request header').optional()),
+  BLOCKED_COUNTRIES: list(z.string().regex(/^[A-Z]{2}$/, 'must be two letter country codes with commas between them'), BLOCKED, (v) => v.toUpperCase()),
+  PACKS_ALLOWED: list(packIdSchema, 'pokemon_25,pokemon_50'),
+  PACKS_PER_DAY: int(3, 0, 1000),
+  PACK_USD_PER_DAY: num(100, 0, 100000),
+})
+
+/** An approval note says who agreed and on which day. "yes", "pending" or a day that has not come yet is no approval. */
+function agreed(note: string | undefined) {
+  const day = note?.match(/\b20\d\d-\d\d-\d\d\b/)?.[0]
+  if (!note || !day || !/\p{L}{2,}/u.test(note)) return false
+  // One day of room, because the owner's calendar can be ahead of the server's.
+  return Date.parse(day) <= Date.now() + 86_400_000
+}
+
+function load() {
+  const env = schema.parse(process.env)
+  const problems: string[] = []
+  if (env.BOND_CAP_USD <= env.START_CAP_USD) problems.push('BOND_CAP_USD must be higher than START_CAP_USD')
+  if (env.AI_MODE === 'openrouter' && !env.OPENROUTER_API_KEY) problems.push('AI_MODE=openrouter needs OPENROUTER_API_KEY')
+  if (!env.HIGGSFIELD_KEY_ID !== !env.HIGGSFIELD_KEY_SECRET) problems.push('HIGGSFIELD_KEY_ID and HIGGSFIELD_KEY_SECRET belong together: set both or neither')
+  if (env.CHAIN_MODE !== 'demo') {
+    if (!env.OPS_WALLET) problems.push('OPS_WALLET is required: it receives the expenses fee')
+    if (!env.TREASURY_SEED || env.TREASURY_SEED.length < 32) problems.push('TREASURY_SEED must be at least 32 characters')
+    if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32) problems.push('SESSION_SECRET must be at least 32 characters')
+    if (env.CHAIN_MODE === 'mainnet') {
+      if (!env.RPC_URL) problems.push('RPC_URL is required on mainnet')
+      if (!env.SITE_URL.startsWith('https://')) problems.push('SITE_URL must be your public https domain on mainnet')
+      if (env.COLLECTOR_CRYPT_MODE === 'live') {
+        if (!env.COLLECTOR_CRYPT_API_KEY) problems.push('COLLECTOR_CRYPT_MODE=live needs COLLECTOR_CRYPT_API_KEY')
+        if (!agreed(env.COLLECTOR_CRYPT_APPROVAL)) problems.push('COLLECTOR_CRYPT_MODE=live needs COLLECTOR_CRYPT_APPROVAL: who agreed in writing and when, for example "Jane Doe, 2027-01-15"')
+        if (!env.COUNTRY_HEADER) problems.push('COLLECTOR_CRYPT_MODE=live needs COUNTRY_HEADER: the header your proxy puts the visitor\'s country in')
+      }
+    }
+  }
+  if (problems.length) throw new Error(`Coinop is not configured correctly:\n- ${problems.join('\n- ')}`)
+  return env
+}
+
+export type Env = ReturnType<typeof load>
+
+let cached: Env | undefined
+/** Validated settings. Throws with every problem listed, so a half-configured mainnet never starts. */
+export function env(): Env {
+  return (cached ??= load())
+}
+
+export function dataPath(...parts: string[]) {
+  return path.resolve(/* turbopackIgnore: true */ process.cwd(), env().DATA_DIR, ...parts)
+}
+
+/** Demo mode signs sessions with a fixed key. Real modes refuse to start without a real one. */
+export function sessionSecret() {
+  return env().SESSION_SECRET ?? 'coinop-demo-mode-only-not-a-secret'
+}
+
+/**
+ * What the settings allow right now. The plugin code can only take away from this
+ * (the admin off switch, a site that is down), never add to it.
+ */
+export function pluginStates(): Record<PluginId, PluginState> {
+  const e = env()
+  const off = (why: string): PluginState => ({ mode: 'off', why })
+  // Play money first, whatever the other settings say: a demo site must never reach a real pack.
+  if (e.CHAIN_MODE === 'demo') return { jupiter: { mode: 'demo', why: null }, 'collector-crypt': { mode: 'demo', why: null } }
+
+  const packs = e.COLLECTOR_CRYPT_MODE
+  if (packs === 'off') return { jupiter: off('Swaps only pay for card packs, and card packs are off.'), 'collector-crypt': off('Card packs are not switched on for this site yet.') }
+  if (packs === 'link') return {
+    jupiter: off('Players pay for their pack on the official site, so there is nothing to swap here.'),
+    // The official site sells real packs, and a test wallet can neither buy nor show one. Unknown countries are blocked. Without the header that is everybody.
+    'collector-crypt': e.CHAIN_MODE !== 'mainnet' ? off('The official site only sells for real money, and this site runs on the test network.')
+      : e.COUNTRY_HEADER ? { mode: 'link', why: null } : off('Card packs need a country check, and it is not set up on this site yet.'),
+  }
+  return {
+    jupiter: e.CHAIN_MODE === 'devnet' ? off('Swaps have no test network, so they are off here.')
+      : e.JUPITER_API_KEY && agreed(e.JUPITER_APPROVAL) ? { mode: 'live', why: null }
+      : off('Jupiter has not agreed yet. Until then players bring their own USDC.'),
+    'collector-crypt': { mode: 'live', why: null },
+  }
+}
+
+/** The visitor's country as our proxy reports it, or null when it is not known. */
+export function countryOf(headers: Headers): string | null {
+  const name = env().COUNTRY_HEADER
+  const code = name ? headers.get(name)?.trim().toUpperCase() : undefined
+  // Proxies send XX, ZZ or T1 (Tor) when they do not know.
+  return code && /^[A-Z]{2}$/.test(code) && code !== 'XX' && code !== 'ZZ' ? code : null
+}
+
+/** An unknown country is blocked. Do not ask this in demo mode or for test money on devnet: there it would block everybody. */
+export function countryBlocked(country: string | null): boolean {
+  return country === null || env().BLOCKED_COUNTRIES.includes(country)
+}
+
+export function isAdmin(wallet: string | null | undefined) {
+  if (!wallet) return false
+  return (env().ADMIN_WALLETS ?? '').split(',').map((w) => w.trim()).filter(Boolean).includes(wallet)
+}

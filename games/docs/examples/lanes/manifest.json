@@ -1,0 +1,36 @@
+{
+  "engine": 1,
+  "template": "runner",
+  "title": "Pier Sprint",
+  "tagline": "Three lanes of crates above the sea.",
+  "controls": [
+    {
+      "keys": "A D",
+      "action": "Change lane"
+    },
+    {
+      "keys": "Space",
+      "action": "Jump"
+    },
+    {
+      "keys": "S",
+      "action": "Slide"
+    }
+  ],
+  "scoring": {
+    "label": "Score",
+    "maxPerSecond": 1200,
+    "maxPerRun": 1000000
+  },
+  "theme": {
+    "primary": "#3f8fc4",
+    "secondary": "#f2e3c8",
+    "accent": "#ff9a3c",
+    "sky": "#8fd0ef",
+    "ground": "#c9b48e",
+    "fog": "#e4f1f4",
+    "time": "dawn",
+    "weather": "clear"
+  },
+  "params": {}
+}

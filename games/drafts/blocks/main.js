@@ -1,0 +1,113 @@
+import { blockDrops, defineGame, inventory, titleButton } from '@coinop/engine'
+import { createBeacons } from './beacons.js'
+import { bot } from './bot.js'
+import { createCalm } from './calm.js'
+import { bindKeys, createHero } from './hero.js'
+import { createLand, LANDS } from './land.js'
+import { items, recipes } from './make.js'
+import manifest from './manifest.json'
+import { createNights } from './nights.js'
+import { createPoints, POINTS } from './points.js'
+import { createQuest, mark } from './quest.js'
+import { titleCast, VIEW } from './title.js'
+
+// Block frontier. Dig, make tools, light four beacons before the seventh night.
+// This file connects the parts and says what the E key does. The rules of each part
+// are in its own file.
+
+const PLACES = { tower: 'the watch tower', gate: 'the sun gate', ring: 'the ring of stones', hall: 'the hall of the mine', den: 'a wild cave' }
+let land, beacons, cast, calmButton, calm, g
+
+export default defineGame({
+  manifest,
+  view: VIEW,
+
+  setup(ctx) {
+    land = createLand(ctx)
+    beacons = createBeacons(ctx, land)
+    cast = titleCast(ctx, land)
+    calmButton = titleButton(ctx, { label: 'Build in peace' })
+    ctx.audio.music('calm', 0.3)
+  },
+
+  startRun(ctx) {
+    const { sky } = land, mode = calmButton.on ? 'calm' : 'run'
+    cast.show(false); calm = g = null; sky.onNight = sky.onDay = null
+    land.open(mode); beacons.reset(); bindKeys(ctx.input, mode === 'calm'); ctx.hud.crosshair('dot')
+    if (mode === 'calm') { calm = createCalm(ctx, land); return }
+    sky.day = 1; sky.hour = ctx.num('startHour')
+    const bag = inventory(ctx, { key: 'KeyQ', pad: 2, recipes, items }), drops = blockDrops(ctx, { bag }), points = createPoints(ctx, bag), nights = createNights(ctx, land, { drops, beacons, points })
+    const hero = createHero(ctx, land, { bag, drops, herd: nights.herd, points, onUse: (name) => use(ctx, name), onHit: (foe, damage) => nights.herd.strike(damage * nights.share(foe), 3.3, 5) })
+    g = { land, beacons, bag, drops, points, nights, hero, quest: createQuest(ctx, land, { bag, beacons, points, nights }), opened: new Set() }
+    ctx.hud.banner('Dawn', 'Light the four beacons', 4.5)
+    ctx.audio.music('calm', 0.4)
+  },
+
+  update(dt, ctx) {
+    beacons.update(dt)
+    if (calm) { calm.update(dt); return }
+    const { hero, quest, nights, points } = g, { hud } = ctx, night = land.sky.night
+    hero.update(dt); nights.update(dt); points.made()
+    quest.update(dt, hero.p.position, hint(ctx))
+    // A phone has room for one box.
+    const when = night ? 'Night' : 'Day', of = `${night ? nights.number : land.sky.day} of ${ctx.num('nights')}`, burn = `${lit()} of ${LANDS.length}`
+    if (ctx.input.touch) hud.stat('day', `${when} ${of}`, `${burn} lit`); else { hud.stat('day', when, of); hud.stat('lit', 'Beacons', burn) }
+    if (nights.beast && !nights.beast.dead && nights.beast.distance() > 12) mark(ctx, 'beast', nights.beast.center(), { icon: 'skull', color: '#ff6a5c' })
+    if (ctx.time.now % 1 < dt) for (const name in PLACES) { const at = land.world.places[name], p = hero.p.position; if (at && Math.hypot(at.x - p.x, at.z - p.z) < 9 && Math.abs(at.y - p.y) < 7) points.once(name, POINTS.place, `Found ${PLACES[name]}`) }
+  },
+
+  endRun() {
+    if (calm) { land.close('calm'); return calm.facts() }
+    const { tally } = g.points
+    land.close('run')
+    return { Beacons: `${lit()} of ${LANDS.length}`, Nights: tally.nights, Beaten: tally.beaten, 'Ore dug': tally.ore }
+  },
+
+  idle(dt) { cast.update(dt); beacons.update(dt) },
+
+  bot(ctx) { if (g) bot(ctx, g) },
+})
+
+const lit = () => LANDS.filter((l) => beacons.lit.has(l.id)).length
+const missing = (id) => `Needs ${beacons.needs(id).map((n) => `${n.of} ${g.bag.info(n.name).name.toLowerCase()}`).join(' and ')}`
+
+/** What E and the place button do with a block. Returns true when they did something. */
+function use(ctx, name) {
+  const { bag, points, hero, nights } = g, { world } = land
+  if (name === 'door') return world.use() === 'door'
+  if (name === 'workbench' || name === 'furnace') { bag.open(name); return true }
+  if (name === 'chest') return openChest(ctx)
+  const site = beacons.near(hero.p.position)
+  if (!site || (name && name !== 'old_stone' && !/_(cold|fire)$/.test(name))) return false
+  if (beacons.lit.has(site.id)) return false
+  if (site.id === 'home') {
+    if (!beacons.all) { ctx.hud.toast('It wakes when the four of the land burn'); return true }
+    beacons.light('home', bag); nights.call()
+    return true
+  }
+  if (!beacons.ready(site.id, bag)) { ctx.hud.toast(missing(site.id)); ctx.audio.play('deny', { volume: 0.5 }); return true }
+  beacons.light(site.id, bag); points.add(POINTS.beacon[site.id], site.at); hero.grow(ctx.num('beaconHealth'))
+  ctx.hud.banner(`${LANDS.find((l) => l.id === site.id).name} beacon lit`, beacons.all ? 'All four. Go back to the camp' : `${LANDS.length - lit()} to go. You feel stronger`, 4)
+  return true
+}
+function openChest(ctx) {
+  const { world, chests } = land, { x, y, z } = world.aimed, key = `${x},${y},${z}`, loot = chests.get(key)
+  if (!loot || g.opened.has(key)) return false
+  g.opened.add(key); world.breakAt(x, y, z)
+  const at = world.center(x, y, z)
+  for (const [name, n] of Object.entries(loot)) g.drops.pop(name, at, n)
+  ctx.fx.pickup(at, ctx.theme.accent); ctx.audio.play('chest', { volume: 0.8 }); g.points.add(POINTS.chest, at)
+  return true
+}
+
+/** The line that says what E does here. Returns true when there is one. */
+function hint(ctx) {
+  const seen = land.world.aimed?.name, key = ctx.input.touch ? 'Use' : ctx.input.device === 'pad' ? 'Y' : 'E', { hud } = ctx, site = beacons.near(g.hero.p.position)
+  if (seen === 'chest') hud.prompt(key, 'Open')
+  else if (seen === 'workbench' || seen === 'furnace') hud.prompt(key, seen === 'furnace' ? 'Furnace' : 'Workbench')
+  else if (seen === 'door') hud.prompt(key, 'Door')
+  else if (site && !beacons.lit.has(site.id) && site.id !== 'home') hud.prompt(key, beacons.ready(site.id, g.bag) ? 'Light the beacon' : missing(site.id))
+  else if (site?.id === 'home' && beacons.all && !beacons.lit.has('home')) hud.prompt(key, 'Wake the old beacon')
+  else return false
+  return true
+}

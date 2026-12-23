@@ -1,0 +1,37 @@
+import type { NextConfig } from 'next'
+
+// Games run inside a sandboxed iframe with an opaque origin, so every file a
+// game loads (engine, textures) is a cross-origin request and needs CORS.
+const openToGames = [
+  { key: 'Access-Control-Allow-Origin', value: '*' },
+  { key: 'Cross-Origin-Resource-Policy', value: 'cross-origin' },
+]
+
+const config: NextConfig = {
+  // Lets several dev servers run side by side (each needs its own build folder).
+  distDir: process.env.NEXT_DIST_DIR || '.next',
+  serverExternalPackages: ['playwright-core', 'esbuild', 'sharp', '@meteora-ag/dynamic-bonding-curve-sdk', '@meteora-ag/cp-amm-sdk'],
+  outputFileTracingExcludes: { '*': ['data/**'] },
+  // Logos arrive while the site is running. Next only serves files that were in public/ when it started.
+  async rewrites() {
+    return [{ source: '/uploads/:file', destination: '/api/uploads/:file' }]
+  },
+  async headers() {
+    return [
+      { source: '/engine/:path*', headers: openToGames },
+      { source: '/game-assets/:path*', headers: openToGames },
+      {
+        source: '/((?!api/play|engine|game-assets).*)',
+        headers: [
+          // frame-src 'self' is what stops a generated game from navigating its
+          // own frame to a phishing page. Do not widen it.
+          { key: 'Content-Security-Policy', value: "frame-src 'self'; frame-ancestors 'self'; object-src 'none'; base-uri 'self'" },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+        ],
+      },
+    ]
+  },
+}
+
+export default config

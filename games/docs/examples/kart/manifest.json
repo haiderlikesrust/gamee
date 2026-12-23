@@ -1,0 +1,32 @@
+{
+  "engine": 1,
+  "template": "racer",
+  "title": "Pinewood Two Laps",
+  "tagline": "Two laps, two rivals, one drift button.",
+  "controls": [
+    {
+      "keys": "W A S D",
+      "action": "Drive"
+    },
+    {
+      "keys": "Space",
+      "action": "Hold to drift, let go to boost"
+    }
+  ],
+  "scoring": {
+    "label": "Points",
+    "maxPerSecond": 3000,
+    "maxPerRun": 200000
+  },
+  "theme": {
+    "primary": "#e4572e",
+    "secondary": "#f4ead6",
+    "accent": "#ffcf4a",
+    "sky": "#6fbde8",
+    "ground": "#6fae4e",
+    "fog": "#d6ecf2",
+    "time": "day",
+    "weather": "clear"
+  },
+  "params": {}
+}

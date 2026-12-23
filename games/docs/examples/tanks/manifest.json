@@ -1,0 +1,16 @@
+{
+  "engine": 1,
+  "template": "fps",
+  "title": "Dust Quarry Duel",
+  "tagline": "Tank against tank between the stones. Each rival is tougher.",
+  "controls": [
+    { "keys": "W A S D", "action": "Drive" },
+    { "keys": "Mouse", "action": "Aim the turret" },
+    { "keys": "Left mouse", "action": "Cannon" },
+    { "keys": "Right mouse", "action": "Zoom" },
+    { "keys": "F", "action": "Machine gun" }
+  ],
+  "scoring": { "label": "Score", "maxPerSecond": 2000, "maxPerRun": 600000 },
+  "theme": { "primary": "#4f7d5a", "secondary": "#e6cfa6", "accent": "#ffa22e", "sky": "#7cc3ea", "ground": "#cf9a62", "fog": "#efd6b0", "time": "day", "weather": "clear" },
+  "params": { "playerHealth": 150, "shellDamage": 45, "shellEvery": 1.3, "gunDamage": 4, "foeHealth": 110, "foeGrowth": 35, "foeDamage": 18, "foeSkill": 0.35 }
+}

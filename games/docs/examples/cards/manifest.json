@@ -1,0 +1,14 @@
+{
+  "engine": 1,
+  "template": "runner",
+  "title": "Old Tollgate",
+  "tagline": "A deck of ten cards against everything that guards the road.",
+  "controls": [
+    { "keys": "Click twice, or drag", "action": "Play a card" },
+    { "keys": "1 to 9", "action": "Pick a card" },
+    { "keys": "T", "action": "End the turn" }
+  ],
+  "scoring": { "label": "Score", "maxPerSecond": 2000, "maxPerRun": 250000 },
+  "theme": { "primary": "#4b6fc4", "secondary": "#ecdcc0", "accent": "#ffbe45", "sky": "#8f7fc8", "ground": "#6d9a5c", "fog": "#d8a9a0", "time": "dusk", "weather": "clear" },
+  "params": { "playerHealth": 60, "energy": 3, "draw": 5, "healthGrowth": 0.35, "damageGrowth": 0.18 }
+}

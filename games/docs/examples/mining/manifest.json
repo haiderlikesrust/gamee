@@ -1,0 +1,17 @@
+{
+  "engine": 1,
+  "template": "fps",
+  "title": "Deep Seam",
+  "tagline": "Dig for gems, get back to the cart before the lamp goes out.",
+  "controls": [
+    { "keys": "W A S D", "action": "Walk" },
+    { "keys": "Mouse", "action": "Look, hold to dig" },
+    { "keys": "Right mouse, F", "action": "Place a block" },
+    { "keys": "Space", "action": "Jump" },
+    { "keys": "1 2 3", "action": "Plank, lamp or bomb" },
+    { "keys": "E", "action": "Sell at the cart" }
+  ],
+  "scoring": { "label": "Score", "maxPerSecond": 3000, "maxPerRun": 500000 },
+  "theme": { "primary": "#d9763c", "secondary": "#efdcb6", "accent": "#ffcc4a", "sky": "#6fbdec", "ground": "#86b85a", "fog": "#d6ecf4", "time": "day", "weather": "clear" },
+  "params": { "lampSeconds": 100, "refill": 45, "bag": 14, "gems": 420, "digPower": 2 }
+}

@@ -1,0 +1,226 @@
+import { randomBytes } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import path from 'node:path'
+import { chromium, type Browser, type Frame, type Page } from 'playwright-core'
+import sharp from 'sharp'
+import { parseGameMessage, type GameToHost } from '../src/lib/bridge'
+import { bundle, formatViolations, readManifest, scanSource } from '../src/lib/server/ai/policy'
+import { CONNECTIONS, gameCsp, SANDBOX } from '../src/lib/server/ai/shell'
+import { gameHtml } from '../src/lib/server/play'
+import type { GamePlayer, Item, Manifest, Tier } from '../src/lib/types'
+import { buildEngine, engineRoot } from './build-engine'
+
+// On Windows a mouse lock in a hidden browser grabs the real mouse of the person at the computer.
+const NO_MOUSE_LOCK = "Element.prototype.requestPointerLock = () => { document.dispatchEvent(new Event('pointerlockerror')); return Promise.reject(new DOMException('Off in tests', 'NotSupportedError')) }"
+
+// Plays every template the way a visitor gets it: same page, same policy, same
+// sandbox, with a stand-in for the Coinop page around it. Fails on any error,
+// a blank picture or a run that never starts. Pictures go to data/shots.
+//
+//   npm run templates:check                 all templates
+//   npm run templates:check -- fps          one template
+//   npm run templates:check -- --dir path   any folder with a game in it
+//   options: --seconds 20  --no-build  --desktop
+
+const root = path.resolve(import.meta.dirname, '..')
+const args = process.argv.slice(2)
+const flag = (n: string) => args.includes(`--${n}`)
+const value = (n: string) => { const i = args.indexOf(`--${n}`); return i < 0 ? undefined : args[i + 1] }
+const seconds = Number(value('seconds') ?? 20)
+const shots = path.join(root, 'data/shots')
+
+const DESKTOP = { name: 'desktop', viewport: { width: 1280, height: 720 }, options: {} }
+const PHONE = { name: 'phone', viewport: { width: 390, height: 844 }, options: { deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36' } }
+
+const ITEMS: Item[] = [
+  { id: 'dmg', name: 'Hot rounds', description: 'Every hit does 25 percent more damage.', price: 60_000, kind: 'unlock', effect: { key: 'damage', value: 1.25 } },
+  { id: 'spd', name: 'Light boots', description: 'Move 10 percent faster, always.', price: 45_000, kind: 'unlock', effect: { key: 'speed', value: 1.1 } },
+  { id: 'hp', name: 'Thick plating', description: 'Start every run with 40 more health.', price: 50_000, kind: 'unlock', effect: { key: 'health', value: 40 } },
+  { id: 'life', name: 'Extra life', description: 'One more try in your next run.', price: 25_000, kind: 'consumable', effect: { key: 'lives', value: 1 } },
+  { id: 'boost', name: 'Double shift', description: 'Score 20 percent more in your next run.', price: 20_000, kind: 'consumable', effect: { key: 'score', value: 1.2 } },
+  { id: 'look', name: 'Night shift suit', description: 'A darker look. Changes nothing else.', price: 80_000, kind: 'cosmetic', effect: { key: 'skin', value: 2 } },
+]
+const TIERS: Tier[] = [
+  { id: 'player', name: 'Player', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [] } },
+  { id: 'regular', name: 'Regular', minHold: 100_000, perks: { scoreMultiplier: 1.1, extraLives: 0, discount: 10, unlocks: [] } },
+  { id: 'owner', name: 'Owner', minHold: 1_000_000, perks: { scoreMultiplier: 1.25, extraLives: 1, discount: 25, unlocks: ['gold'] } },
+]
+const PLAYER: GamePlayer = { balance: 184_250, tier: TIERS[1]!, inventory: { spd: 1, life: 1 } }
+
+interface Entry { id: string; dir: string; manifest: Manifest; code: string }
+
+const MIME: Record<string, string> = { '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg' }
+
+function serve(entries: Map<string, Entry>) {
+  let origin = ''
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://x')
+    const send = (status: number, type: string, body: string | Buffer, extra: Record<string, string> = {}) => res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*', 'Cross-Origin-Resource-Policy': 'cross-origin', 'X-Content-Type-Options': 'nosniff', ...extra }).end(body)
+    const file = (base: string, rel: string) => {
+      const full = path.resolve(base, decodeURIComponent(rel))
+      if (!full.startsWith(path.resolve(base) + path.sep) || !statSync(full, { throwIfNoEntry: false })?.isFile()) return send(404, 'text/plain', 'Not found')
+      send(200, MIME[path.extname(full).toLowerCase()] ?? 'application/octet-stream', readFileSync(full))
+    }
+    if (url.pathname === '/host') return send(200, 'text/html; charset=utf-8', hostHtml(`/api/play/${url.searchParams.get('id')}/test/index.html${url.searchParams.get('q') ?? ''}`))
+    const play = url.pathname.match(/^\/api\/play\/([\w-]+)\/test\/(.+)$/)
+    if (play) {
+      const e = entries.get(play[1]!), nonce = randomBytes(16).toString('base64')
+      if (!e) return send(404, 'text/plain', 'Not found')
+      const csp = { 'Content-Security-Policy': gameCsp(origin, nonce), 'Connection-Allowlist': CONNECTIONS }
+      if (play[2] === 'index.html') return send(200, 'text/html; charset=utf-8', gameHtml(origin, e.manifest.title, e.manifest.theme.fog, nonce), csp)
+      if (play[2] === 'main.js') return send(200, MIME['.js']!, e.code, csp)
+      return file(e.dir, play[2]!)
+    }
+    for (const [p, dir] of [['/engine/', engineRoot], ['/game-assets/', path.join(root, 'public/game-assets')]] as const) if (url.pathname.startsWith(p)) return file(dir, url.pathname.slice(p.length))
+    send(404, 'text/plain', 'Not found')
+  })
+  return new Promise<{ origin: string; close: () => void }>((resolve) => server.listen(0, '127.0.0.1', () => { origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`; resolve({ origin, close: () => { server.closeAllConnections(); server.close() } }) }))
+}
+
+const hostHtml = (src: string) => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#fff}iframe{border:0;width:100vw;height:100dvh;display:block}</style>
+<iframe id="game" sandbox="${SANDBOX}" allow="autoplay; fullscreen; gamepad"></iframe>
+<script>
+const frame = document.getElementById('game'); let inbox = []
+addEventListener('message', (e) => { if (e.source === frame.contentWindow) inbox.push(e.data) })
+window.take = () => { const x = inbox; inbox = []; return JSON.stringify(x) }
+window.send = (m) => frame.contentWindow.postMessage(m, '*')
+frame.src = ${JSON.stringify(src).replace(/</g, '\\u003c')}
+</script>`
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
+/** Speaks for the Coinop page and collects everything that went wrong. */
+class Host {
+  problems: string[] = []
+  seen: GameToHost[] = []
+  perf: { fps: number; low: number; drawCalls: number; triangles: number }[] = []
+  player: GamePlayer = structuredClone(PLAYER)
+  constructor(readonly page: Page, private origin: string, private label: string) {
+    page.on('pageerror', (e) => this.fail(`uncaught: ${e.message}\n${e.stack ?? ''}`))
+    page.on('console', (m) => { if (m.location().url.endsWith('favicon.ico')) return; if (m.type() === 'error' || /shader|WebGL: INVALID|GL_INVALID/i.test(m.text())) this.fail(`console: ${m.text().slice(0, 1500)}`) })
+    page.on('response', (r) => { if (r.status() >= 400 && !r.url().endsWith('favicon.ico')) this.fail(`missing file: ${new URL(r.url()).pathname}`) })
+    page.on('request', (r) => { const u = r.url(); if (!u.startsWith(this.origin) && !u.startsWith('data:') && !u.startsWith('blob:')) this.fail(`request to the outside: ${u.slice(0, 120)}`) })
+  }
+  fail(m: string) { if (!this.problems.includes(m) && this.problems.length < 12) this.problems.push(m) }
+  send(m: unknown) { return this.page.evaluate((x) => (window as unknown as { send(m: unknown): void }).send(x), m) }
+  async pump() {
+    for (const raw of JSON.parse(await this.page.evaluate(() => (window as unknown as { take(): string }).take())) as unknown[]) {
+      const m = parseGameMessage(raw)
+      if (!m) { this.fail(`message the host does not accept: ${JSON.stringify(raw).slice(0, 200)}`); continue }
+      this.seen.push(m)
+      if (m.t === 'error') this.fail(`${m.phase} error: ${m.message}\n${m.stack.split('\n').slice(0, 6).join('\n')}`)
+      if (m.t === 'perf') this.perf.push(m)
+      if (m.t === 'ready') await this.send({ t: 'init', v: 1, symbol: 'TEST', player: this.player, items: ITEMS, tiers: TIERS, muted: true, practice: false, spots: [] })
+      if (m.t === 'buy') {
+        const known = ITEMS.some((i) => i.id === m.itemId)
+        if (known) { this.player.inventory[m.itemId] = (this.player.inventory[m.itemId] ?? 0) + 1; await this.send({ t: 'player', player: this.player }) }
+        await this.send({ t: 'purchase', requestId: m.requestId, ok: known, reason: known ? undefined : 'Unknown item' })
+      }
+    }
+  }
+  async until(t: GameToHost['t'], ms: number) { const end = Date.now() + ms; while (Date.now() < end) { await this.pump(); if (this.seen.some((m) => m.t === t)) return true; await sleep(60) } return false }
+  get frame(): Frame | undefined { return this.page.frames().find((f) => f !== this.page.mainFrame()) }
+  async shot(name: string) { const file = path.join(shots, `${this.label}-${name}.jpg`); await this.page.screenshot({ path: file, type: 'jpeg', quality: 88 }); return file }
+  /** How much the 3D picture varies. A blank canvas scores near zero. */
+  async variety() {
+    const url = await this.frame?.evaluate(() => new Promise<string>((done) => requestAnimationFrame(() => { const c = document.querySelector('canvas.cg-canvas') as HTMLCanvasElement | null, o = document.createElement('canvas'); o.width = 96; o.height = 54; if (!c) return done(''); o.getContext('2d')!.drawImage(c, 0, 0, 96, 54); done(o.toDataURL('image/png')) })))
+    if (!url) return 0
+    const s = await sharp(Buffer.from(url.slice(22), 'base64')).stats()
+    return Math.max(...s.channels.slice(0, 3).map((c) => c.stdev))
+  }
+}
+
+async function check(browser: Browser, origin: string, e: Entry, device: typeof DESKTOP | typeof PHONE) {
+  const label = device === DESKTOP ? e.id : `${e.id}-${device.name}`
+  const problems: string[] = []
+  const lines: string[] = []
+  const open = async (q: string) => { const ctx = await browser.newContext({ viewport: device.viewport, ...device.options }); await ctx.addInitScript(NO_MOUSE_LOCK); const page = await ctx.newPage(); const h = new Host(page, origin, label); const t = Date.now(); await page.goto(`${origin}/host?id=${e.id}&q=${encodeURIComponent(q)}`); const ok = await h.until('ready', 20_000); if (!ok) h.fail('the game never became ready'); return { ctx, h, ms: Date.now() - t, ok } }
+
+  // Menus by hand, like a person who opens the game and looks around.
+  const menus = async () => {
+    const { ctx, h, ms, ok } = await open('')
+    try {
+      lines.push(`ready in ${ms} ms`)
+      if (!ok) { await h.shot('failed'); return }
+      await sleep(900); await h.pump(); await h.shot('title')
+      const f = h.frame!
+      await f.locator('[data-a=shop]').first().click({ timeout: 5000 }); await sleep(500); await h.shot('shop')
+      await f.locator('[data-a=buy]').first().click({ timeout: 5000 }); await sleep(400); await h.pump(); await sleep(300)
+      if (!(await f.locator('.cg-item button.own').count())) h.fail('a bought item does not show as owned')
+      await f.locator('[data-a=close]').first().click(); await f.locator('[data-a=play]').first().click(); await sleep(1500); await h.pump()
+      if (!h.seen.some((m) => m.t === 'runStart')) h.fail('Play did not start a run')
+      await h.page.keyboard.press('Escape'); await sleep(500)
+      if (device === DESKTOP) { if (!(await f.locator('[data-a=resume]').count())) h.fail('Escape did not pause the game'); await h.shot('pause') }
+    } catch (x) { h.fail(`menus: ${(x as Error).message.split('\n')[0]}`); await h.shot('failed').catch(() => {}) } finally { problems.push(...h.problems); await ctx.close() }
+  }
+  // A whole run played by the bot.
+  const play = async () => {
+    const { ctx, h, ok } = await open(`?bot=1&limit=${seconds}`)
+    try {
+      if (!ok) return
+      if (!(await h.until('runStart', 6000))) { h.fail('no run started in bot mode'); await h.shot('failed'); return }
+      const start = Date.now(), at = [0.12, 0.35, 0.6, 0.88]
+      let variety = 0
+      for (let i = 0; i < at.length; i++) { while (Date.now() - start < at[i]! * seconds * 1000 && !h.seen.some((m) => m.t === 'runEnd')) { await h.pump(); await sleep(80) } if (h.seen.some((m) => m.t === 'runEnd')) break; variety = Math.max(variety, await h.variety()); await h.shot(`play${i + 1}`) }
+      if (!(await h.until('runEnd', seconds * 1500 + 8000))) h.fail('the run never ended')
+      await sleep(2700); await h.pump(); await h.shot('over')
+      const end = h.seen.find((m) => m.t === 'runEnd')
+      if (variety < 8) h.fail(`the picture is blank (variety ${variety.toFixed(1)})`)
+      if (end?.t === 'runEnd') { lines.push(`score ${end.score} in ${(end.durationMs / 1000).toFixed(1)} s`); if (end.score > e.manifest.scoring.maxPerSecond * Math.max(1, end.durationMs / 1000)) h.fail('the score is above scoring.maxPerSecond') }
+      const p = h.perf.at(-1)
+      if (p) lines.push(`${p.fps} fps (lowest ${Math.min(...h.perf.map((x) => x.low))}), ${Math.max(...h.perf.map((x) => x.drawCalls))} draw calls, ${Math.round(Math.max(...h.perf.map((x) => x.triangles)) / 1000)}k triangles`)
+    } catch (x) { h.fail(`play: ${(x as Error).message.split('\n')[0]}`) } finally { problems.push(...h.problems); await ctx.close() }
+  }
+  await Promise.all([menus(), play()])
+  return { label, problems: [...new Set(problems)], lines }
+}
+
+async function openBrowser() {
+  const why: string[] = []
+  for (const channel of ['chrome', 'msedge']) {
+    try { return await chromium.launch({ channel, headless: true, args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : [])] }) } catch (e) { why.push(`${channel}: ${(e as Error).message.split('\n')[0]}`) }
+  }
+  throw new Error(`Chrome or Edge is needed to check templates. ${why.join(' ')}`)
+}
+
+async function main() {
+  const began = Date.now()
+  mkdirSync(shots, { recursive: true })
+  if (!flag('no-build') || !existsSync(path.join(root, 'public/engine/v1/engine.js'))) { const b = await buildEngine(); console.log(`Engine built, ${Math.round(b.bytes / 1024)} KB`) }
+  const custom = value('dir'), base = path.join(root, 'games/templates')
+  const named = args.filter((a, i) => !a.startsWith('--') && !['--dir', '--seconds'].includes(args[i - 1] ?? ''))
+  const dirs = custom ? [path.resolve(custom)] : (existsSync(base) ? readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory() && (!named.length || named.includes(d.name))).map((d) => path.join(base, d.name)) : [])
+  if (!dirs.length) throw new Error('No template found in games/templates')
+  let failed = false
+  const entries = new Map<string, Entry>()
+  await Promise.all(dirs.map(async (dir) => {
+    const id = path.basename(dir), bad = (text: string) => { failed = true; console.error(`${id}: FAILED\n${text}`) }
+    const m = readManifest(dir)
+    if ('error' in m) return bad(m.error)
+    // The guide is for the builder and never becomes part of a game.
+    const rules = (await scanSource(dir)).filter((v) => !v.file.endsWith('.md'))
+    if (rules.length) return bad(formatViolations(rules))
+    const b = await bundle(dir)
+    if ('errors' in b) return bad(formatViolations(b.errors))
+    entries.set(id, { id, dir, manifest: m.manifest, code: b.code })
+  }))
+  const server = await serve(entries)
+  const browser = await openBrowser()
+  try {
+    const devices = flag('desktop') ? [DESKTOP] : [DESKTOP, PHONE]
+    const results = await Promise.all([...entries.values()].flatMap((e) => devices.map((d) => check(browser, server.origin, e, d))))
+    for (const r of results) {
+      if (r.problems.length) failed = true
+      console.log(`${r.label}: ${r.problems.length ? 'FAILED' : 'passed'} (${r.lines.join(', ')})`)
+      for (const p of r.problems) console.log(`  ${p.replaceAll('\n', '\n  ')}`)
+    }
+    writeFileSync(path.join(shots, 'last-check.json'), JSON.stringify({ at: new Date().toISOString(), results }, null, 2))
+  } finally { await browser.close(); server.close() }
+  console.log(`${failed ? 'Some checks failed' : 'All checks passed'} in ${((Date.now() - began) / 1000).toFixed(0)} s. Pictures are in data/shots.`)
+  // Importing the page shell leaves timers behind, so end here.
+  process.exit(failed ? 1 : 0)
+}
+void main().catch((e) => { console.error((e as Error).message); process.exit(1) })

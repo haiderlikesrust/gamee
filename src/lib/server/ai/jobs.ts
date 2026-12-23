@@ -1,0 +1,107 @@
+import { nanoid } from 'nanoid'
+import { MILESTONES, type JobKind, type MilestoneId } from '../../types'
+import { addEvent, all, get, run, tx, type JobRow } from '../db'
+import { publicText } from './tools'
+
+// Life of a job: queued -> running (held by a lease) -> passed | failed.
+// Money is reserved while a job is queued or running and freed when it ends.
+
+export const LEASE_MS = 90_000
+export const MAX_ATTEMPTS = 3
+/** A smaller job could pay for reading the game, but not for changing it. tests/builder-cost.test.ts does the sum. */
+export const MIN_JOB_USD = 250_000
+
+export const jobById = (id: string) => get<JobRow>('SELECT * FROM jobs WHERE id = ?', id)
+export const milestoneName = (id: string | null) => MILESTONES.find((m) => m.id === id)?.name ?? 'This build'
+
+/** Bug ids an autofix job was created for. */
+export function jobBugs(job: JobRow): string[] {
+  if (job.kind !== 'autofix' || !job.instructions) return []
+  return (JSON.parse(job.instructions) as { bugs: string[] }).bugs
+}
+
+/** Returns the new job id, or null when this game already has a job. */
+export function createJob(j: { gameId: string; kind: JobKind; milestone?: MilestoneId; instructions?: string; budget: number }): string | null {
+  const id = nanoid()
+  // The unique index on active jobs decides, so two callers cannot both win.
+  const r = run('INSERT OR IGNORE INTO jobs(id, game_id, kind, milestone, instructions, status, budget_usd, created_at) VALUES(?,?,?,?,?,?,?,?)',
+    id, j.gameId, j.kind, j.milestone ?? null, j.instructions ?? null, 'queued', Math.floor(j.budget), Date.now())
+  return r.changes === 1 ? id : null
+}
+
+/** Takes one job. Fixes for broken games go first, then what creators asked for. */
+export function claimJob(jobId?: string): JobRow | undefined {
+  return tx(() => {
+    const now = Date.now()
+    const next = jobId
+      ? get<{ id: string }>(`SELECT id FROM jobs WHERE id = ? AND status = 'queued'`, jobId)
+      : get<{ id: string }>(`SELECT id FROM jobs WHERE status = 'queued' AND COALESCE(lease_until, 0) <= ?
+          ORDER BY CASE kind WHEN 'autofix' THEN 0 WHEN 'request' THEN 1 ELSE 2 END, created_at LIMIT 1`, now)
+    if (!next) return undefined
+    run(`UPDATE jobs SET status = 'running', attempt = attempt + 1, started_at = COALESCE(started_at, ?), lease_until = ? WHERE id = ?`, now, now + LEASE_MS, next.id)
+    return jobById(next.id)
+  })
+}
+
+/** False when the job is no longer ours to run. */
+export const renewLease = (jobId: string) =>
+  run(`UPDATE jobs SET lease_until = ? WHERE id = ? AND status = 'running'`, Date.now() + LEASE_MS, jobId).changes === 1
+
+/** Puts a job back without counting it as a try. Its files and spending are kept. */
+export function postpone(jobId: string, waitMs: number) {
+  run(`UPDATE jobs SET status = 'queued', attempt = MAX(attempt - 1, 0), lease_until = ? WHERE id = ? AND status = 'running'`, Date.now() + waitMs, jobId)
+}
+
+/** Jobs whose worker died. After three crashes the job itself is the likely cause. */
+export function requeueExpired(everything = false) {
+  for (const j of all<JobRow>(`SELECT * FROM jobs WHERE status = 'running' AND (? OR COALESCE(lease_until, 0) < ?)`, everything ? 1 : 0, Date.now())) {
+    if (j.attempt >= MAX_ATTEMPTS) failJob(j, 'The builder stopped unexpectedly three times.', 'The builder stopped unexpectedly.')
+    else run(`UPDATE jobs SET status = 'queued', lease_until = NULL WHERE id = ? AND status = 'running'`, j.id)
+  }
+}
+
+export const failedTries = (gameId: string, milestone: string) =>
+  get<{ n: number }>(`SELECT COUNT(*) n FROM jobs WHERE game_id = ? AND milestone = ? AND status = 'failed'`, gameId, milestone)!.n
+
+/** Versions that finished this milestone and had to be taken down again, newest first. */
+export const takenDown = (gameId: string, milestone: string) =>
+  all<{ n: number }>(`SELECT v.n FROM versions v JOIN jobs j ON j.id = v.job_id WHERE j.game_id = ? AND j.milestone = ? AND v.status = 'rolled_back' ORDER BY v.n DESC`, gameId, milestone).map((v) => v.n)
+
+/** A milestone is done when a build for it passed and was not taken down later. */
+export const isBuilt = (gameId: string, milestone: string) =>
+  get(`SELECT 1 FROM jobs j WHERE j.game_id = ? AND j.milestone = ? AND j.status = 'passed'
+    AND NOT EXISTS (SELECT 1 FROM versions v WHERE v.game_id = j.game_id AND v.job_id = j.id AND v.status = 'rolled_back')`, gameId, milestone) !== undefined
+
+/** Ends a job without a new version. `reason` is a plain sentence, `error` is for the operator. */
+export function failJob(job: JobRow, error: string, reason: string) {
+  tx(() => {
+    const ended = run(`UPDATE jobs SET status = 'failed', error = ?, finished_at = ?, lease_until = NULL WHERE id = ? AND status IN ('queued','running')`, error.slice(0, 1000), Date.now(), job.id)
+    if (ended.changes !== 1) return
+    const live = get<{ n: number | null }>('SELECT version_n n FROM games WHERE id = ?', job.game_id)?.n
+    const kept = live ? `Version ${live} stays live.` : ''
+    if (job.kind === 'autofix') {
+      releaseBugs(job, jobBugs(job))
+      addEvent(job.game_id, 'warn', 'fix_failed', `A bug fix did not work out. ${reason} ${kept}`.trim(), job.id)
+    } else if (job.kind === 'request') {
+      addEvent(job.game_id, 'warn', 'request_failed', `The requested change did not work out. ${reason} ${kept} Unspent budget is back in the game's fund.`, job.id)
+    } else {
+      const left = MAX_ATTEMPTS - failedTries(job.game_id, job.milestone ?? '')
+      const next = left > 0 ? `It will try again, ${left} ${left === 1 ? 'try' : 'tries'} left.` : 'That was the last try, so building moves on to the next milestone.'
+      addEvent(job.game_id, left > 0 ? 'warn' : 'bad', 'build_failed', `${milestoneName(job.milestone)} did not pass. ${reason} ${kept} ${next}`, job.id)
+    }
+  })
+}
+
+/** Bugs a job did not fix go back in line, and are dropped after three tries. */
+export function releaseBugs(job: JobRow, ids: string[]) {
+  for (const id of ids) {
+    const bug = get<{ message: string; attempts: number }>(`SELECT message, attempts FROM bugs WHERE id = ? AND game_id = ? AND status = 'fixing'`, id, job.game_id)
+    if (!bug) continue
+    const attempts = bug.attempts + 1
+    const drop = attempts >= MAX_ATTEMPTS
+    run('UPDATE bugs SET attempts = ?, status = ? WHERE id = ?', attempts, drop ? 'ignored' : 'open', id)
+    // Reports are typed by strangers, so only plain sentences reach the public feed.
+    const label = drop ? publicText(bug.message, 160) : null
+    if (drop) addEvent(job.game_id, 'warn', 'bug_ignored', `Gave up on a bug after ${MAX_ATTEMPTS} tries${label ? `: ${label}` : '.'}`, job.id)
+  }
+}

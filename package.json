@@ -1,0 +1,57 @@
+{
+  "name": "coinop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n web,worker -c yellow,blue \"next dev\" \"npm run worker:dev\"",
+    "web": "next dev",
+    "worker": "tsx worker/index.ts",
+    "worker:dev": "tsx watch --clear-screen=false worker/index.ts",
+    "build": "npm run engine && next build",
+    "start": "concurrently -k -n web,worker \"next start\" \"npm run worker\"",
+    "engine": "tsx scripts/build-engine.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "chain:setup": "tsx scripts/chain-setup.ts",
+    "chain:check": "tsx scripts/chain-check.ts",
+    "templates:check": "tsx scripts/check-templates.ts",
+    "backup": "tsx scripts/backup.ts"
+  },
+  "dependencies": {
+    "@meteora-ag/cp-amm-sdk": "^1.6.0",
+    "@meteora-ag/dynamic-bonding-curve-sdk": "^2.0.1",
+    "@solana/spl-token": "^0.4.15",
+    "@solana/wallet-adapter-base": "^0.9.28",
+    "@solana/wallet-adapter-react": "^0.15.40",
+    "@solana/web3.js": "^1.99.0",
+    "bn.js": "^5.2.5",
+    "bs58": "^6.0.0",
+    "esbuild": "^0.28.2",
+    "nanoid": "^6.0.2",
+    "next": "^16.5.3",
+    "playwright-core": "^1.66.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sharp": "^0.35.6",
+    "three": "^0.188.0",
+    "tweetnacl": "^1.0.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/bn.js": "^5.2.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.188.0",
+    "concurrently": "^10.1.0",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

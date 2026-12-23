@@ -1,0 +1,129 @@
+'use client'
+
+import Link from 'next/link'
+import { usePathname } from 'next/navigation'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { BRAND } from '@/lib/types'
+import { ThemeToggle } from './theme'
+import { CoinMark, cx, Sheet, ToastProvider } from './ui'
+import { useWallet, WalletButton, WalletProvider, type ChainMode } from './wallet'
+
+const pageClass = 'mx-auto w-full max-w-[1280px] px-5 sm:px-8'
+
+/** Page width and side padding. Every full page uses this. */
+export function Page({ className, children }: { className?: string; children: ReactNode }) {
+  return <div className={cx(pageClass, className)}>{children}</div>
+}
+
+const NAV = [
+  { href: '/', label: 'Games' },
+  { href: '/create', label: 'Create' },
+  { href: '/how', label: 'How it works' },
+]
+
+export function Shell({ mode, children }: { mode: ChainMode; children: ReactNode }) {
+  return (
+    <ToastProvider>
+      <WalletProvider mode={mode}>
+        <a href="#main" className="sr-only z-50 rounded-control bg-ink px-5 py-3 font-semibold text-bg focus:not-sr-only focus:fixed focus:left-4 focus:top-4">Skip to content</a>
+        <Notice mode={mode} />
+        <Header />
+        <main id="main" tabIndex={-1} className="min-h-[70dvh] outline-none">{children}</main>
+        <Footer />
+      </WalletProvider>
+    </ToastProvider>
+  )
+}
+
+// Next leaves the scroll position alone when a route shows its loading state first,
+// so a game opened from further down a page would start halfway. Back and forward
+// keep the position the browser restores.
+function useStartAtTop(path: string) {
+  const last = useRef(path)
+  const travelled = useRef(false)
+  useEffect(() => {
+    const mark = () => { travelled.current = true }
+    window.addEventListener('popstate', mark)
+    return () => window.removeEventListener('popstate', mark)
+  }, [])
+  useLayoutEffect(() => {
+    if (last.current === path) return
+    last.current = path
+    if (!travelled.current && !window.location.hash) window.scrollTo(0, 0)
+    travelled.current = false
+  }, [path])
+}
+
+function Notice({ mode }: { mode: ChainMode }) {
+  if (mode === 'mainnet') return null
+  return (
+    <p role="note" className="bg-sunken px-4 py-2 text-center text-[13px] text-ink-2">
+      {mode === 'demo' ? <><b className="font-semibold text-ink">Demo.</b> Coins and SOL here are play money.</> : <><b className="font-semibold text-ink">Devnet.</b> Coins here are for testing and worth nothing.</>}
+    </p>
+  )
+}
+
+function useNav() {
+  const { admin } = useWallet()
+  return admin ? [...NAV, { href: '/admin', label: 'Admin' }] : NAV
+}
+
+function Header() {
+  const path = usePathname()
+  const nav = useNav()
+  const [menu, setMenu] = useState(false)
+  useEffect(() => setMenu(false), [path])
+  useStartAtTop(path)
+
+  return (
+    <header className={cx(pageClass, 'flex h-[72px] items-center gap-2')}>
+      <Link href="/" className="-ml-1 flex h-11 items-center gap-2.5 rounded-control px-1" aria-label={`${BRAND.name} home`}>
+        <CoinMark className="size-7" />
+        <span className="font-display text-2xl font-semibold tracking-[-0.02em]">{BRAND.name}</span>
+      </Link>
+      <nav aria-label="Main" className="ml-6 hidden items-center gap-1 md:flex">
+        {nav.map((n) => (
+          <Link key={n.href} href={n.href} aria-current={path === n.href ? 'page' : undefined}
+            className="flex h-11 items-center rounded-control px-3.5 text-[15px] font-medium text-ink-2 transition hover:text-ink aria-[current=page]:text-ink">
+            {n.label}
+          </Link>
+        ))}
+      </nav>
+      <div className="ml-auto flex items-center gap-1.5">
+        <div className="hidden md:block"><ThemeToggle /></div>
+        <WalletButton />
+        <button type="button" onClick={() => setMenu(true)} aria-label="Open menu" className="-mr-2 grid size-11 place-items-center rounded-full text-ink-2 hover:text-ink md:hidden">
+          <svg viewBox="0 0 20 20" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden><path d="M3 7h14M3 13h14" /></svg>
+        </button>
+      </div>
+      <Sheet open={menu} onClose={() => setMenu(false)} title="Menu">
+        <nav aria-label="Menu" className="-mx-2 flex flex-col">
+          {nav.map((n) => (
+            <Link key={n.href} href={n.href} onClick={() => setMenu(false)} aria-current={path === n.href ? 'page' : undefined}
+              className="flex h-14 items-center rounded-control px-3 font-display text-xl font-medium text-ink-2 aria-[current=page]:text-ink">
+              {n.label}
+            </Link>
+          ))}
+          <ThemeToggle label className="mt-2 h-14! justify-start! rounded-control! bg-sunken px-4 font-medium dark:bg-line/50" />
+        </nav>
+      </Sheet>
+    </header>
+  )
+}
+
+function Footer() {
+  const nav = useNav()
+  return (
+    <footer className={cx(pageClass, 'mt-24 pb-10')}>
+      <div className="flex flex-col gap-6 pt-8 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <div className="flex items-center gap-2.5"><CoinMark className="size-6" /><span className="font-display text-xl font-semibold">{BRAND.name}</span></div>
+          <p className="mt-3 max-w-md text-sm text-ink-3">Coins can lose all their value, and games are written by AI and can break. Only spend what you can afford to lose.</p>
+        </div>
+        <nav aria-label="Footer" className="-mx-3 flex flex-wrap">
+          {nav.map((n) => <Link key={n.href} href={n.href} className="flex h-11 items-center rounded-control px-3 text-sm font-medium text-ink-2 hover:text-ink">{n.label}</Link>)}
+        </nav>
+      </div>
+    </footer>
+  )
+}

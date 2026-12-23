@@ -1,0 +1,89 @@
+import type { QuoteView, Signable } from '../../types'
+
+// One interface, two implementations: meteora.ts (devnet and mainnet) and
+// demo.ts (simulated, using Meteora's own curve math). Nothing outside
+// src/lib/server/chain may import a Solana or Meteora package.
+
+/**
+ * What an intent can be. The plugin kinds are signed by the wallet but sent by
+ * our server, and settled by the plugin's order. /api/settle must refuse them.
+ */
+export const INTENT_KINDS = ['launch', 'swap', 'purchase', 'plugin_swap', 'plugin_pay'] as const
+export type IntentKind = (typeof INTENT_KINDS)[number]
+export const PLUGIN_INTENTS = { swap: 'plugin_swap', pay: 'plugin_pay' } as const satisfies Record<'swap' | 'pay', IntentKind>
+
+/** Said while a payment that was only prepared could still arrive without us seeing it. */
+export const STILL_OPEN = 'Your last payment request is still open for a minute or two. Nothing was sent. Press the button again in a moment.'
+
+export interface PoolState {
+  /** SOL per whole coin. */
+  priceQuote: number
+  /** Lamports raised so far and needed to bond. */
+  quoteRaised: bigint
+  quoteTarget: bigint
+  graduated: boolean
+  dammPool: string | null
+  /** Lifetime trading fees in lamports, before Meteora's share. Volume = fees / fee rate. */
+  totalFeesQuote: bigint
+  /** Claimable right now, lamports. */
+  claimableOps: bigint
+  claimableTreasury: bigint
+}
+
+export interface LaunchInput {
+  gameId: string
+  creator: string
+  name: string
+  symbol: string
+  metadataUri: string
+  /** Lamports the creator buys in the launch transaction. 0n for none. */
+  firstBuy: bigint
+}
+
+export interface LaunchPrepared { signable: Signable; mint: string; pool: string; config: string; quoteTarget: bigint }
+
+export interface GameRef {
+  gameId: string
+  mint: string
+  pool: string
+  config: string
+  dammPool: string | null
+}
+
+export interface ClaimResult { signature: string; ops: bigint; treasury: bigint }
+
+export interface ChainAdapter {
+  readonly mode: 'demo' | 'devnet' | 'mainnet'
+
+  solUsd(): Promise<number>
+  treasuryAddress(gameId: string): string
+  /** On-chain address that receives the expenses share. */
+  opsAddress(): string
+
+  prepareLaunch(input: LaunchInput): Promise<LaunchPrepared>
+  pool(ref: GameRef): Promise<PoolState | null>
+
+  quote(ref: GameRef, side: 'buy' | 'sell', amountIn: bigint, slippageBps: number): Promise<QuoteView>
+  prepareSwap(ref: GameRef, owner: string, side: 'buy' | 'sell', amountIn: bigint, slippageBps: number): Promise<{ signable: Signable; quote: QuoteView }>
+
+  /** Coin transfer from the player to the game treasury. */
+  preparePurchase(ref: GameRef, owner: string, coin: bigint, memo: string): Promise<Signable>
+
+  /**
+   * Sends (or, for wallets that already sent it, looks up) a prepared action and
+   * waits until it is confirmed. Must verify on-chain that the confirmed
+   * transaction did exactly what the intent said: right signer, right mint,
+   * right destination, right amount. Throws otherwise.
+   */
+  settle(intentId: string, signature: string): Promise<{ signature: string }>
+
+  coinBalance(owner: string, mint: string): Promise<bigint>
+  quoteBalance(owner: string): Promise<bigint>
+
+  /** Sends the ops share straight to OPS_WALLET and the treasury share to the treasury. Null when below the dust limit. */
+  claimFees(ref: GameRef): Promise<ClaimResult | null>
+  /** Treasury buys its own coin with SOL. Refuses above 5% price impact. */
+  buyback(ref: GameRef, quoteIn: bigint): Promise<{ signature: string; coinOut: bigint }>
+  /** Treasury pays coins to a player. `ref` makes retries safe. */
+  payReward(ref: GameRef, to: string, coin: bigint, rewardId: string): Promise<{ signature: string }>
+}

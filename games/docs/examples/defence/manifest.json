@@ -1,0 +1,16 @@
+{
+  "engine": 1,
+  "template": "runner",
+  "title": "Mill Road Watch",
+  "tagline": "Wolves on the road. Build towers, spend well, keep the mill standing.",
+  "controls": [
+    { "keys": "1 2 3", "action": "Pick a tower" },
+    { "keys": "Click", "action": "Build it, or improve one" },
+    { "keys": "Right click", "action": "Let go" },
+    { "keys": "Drag, wheel", "action": "Look around" },
+    { "keys": "Space", "action": "Call the next wave early" }
+  ],
+  "scoring": { "label": "Score", "maxPerSecond": 3000, "maxPerRun": 1500000 },
+  "theme": { "primary": "#3f7f9f", "secondary": "#ead9b8", "accent": "#ffb52e", "sky": "#7cc6ee", "ground": "#7db355", "fog": "#d5ecdc", "time": "day", "weather": "clear" },
+  "params": { "gold": 220, "lives": 20, "healthGrowth": 0.17, "waveSize": 8, "waveGrowth": 1.7, "waveRest": 9 }
+}
