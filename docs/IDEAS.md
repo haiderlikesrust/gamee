@@ -43,7 +43,7 @@ How to read it:
 
 **Why it matters:** It is a fair contest, a reason to return each day, and a link worth sending. Sharing a fixed seed for a day is a well tested idea [3]. In a Poki survey, 54% said they often play with friends or family [4].
 
-**How it fits:** The engine already has seeded randomness (`ctx.rng`), but seeds it from the clock (`boot.ts` line 181, also in `engine-next`). Send the seed in the `init` message instead, store it with the run in `runs`, add a daily board next to the normal one, and a route that draws the preview picture.
+**How it fits:** The engine already has seeded randomness (`ctx.rng`), but seeds it from the clock (`boot.ts`). Send the seed in the `init` message instead, store it with the run in `runs`, add a daily board next to the normal one, and a route that draws the preview picture.
 
 **Effort:** medium. **Running cost:** close to zero.
 
@@ -187,7 +187,7 @@ How to read it:
 ## 4. Quick wins (a day or less each)
 
 1. Rank the daily board and rewards by the score **without** tier and item multipliers.
-2. Use the newest playtest screenshot for link previews. Today it is the template's cover until the game has its own.
+2. Use the newest playtest screenshot for link previews. Today it is the cover of the coin, which is never the one of its template.
 3. Put "All checks passed" into one line in the build feed. The hourly check adds up to 24 equal lines a day, and the feed shows 6.
 4. Add a "Most played" order to the home page. Today there is new, market cap and building.
 5. Show old and new values when a creator changes prices, tiers or rewards. Today it only says that something changed.

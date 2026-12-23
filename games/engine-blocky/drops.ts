@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { Ctx } from '../engine-next/types'
+import type { Ctx } from '../engine/types'
 import { ART } from './art'
 import { itemMesh, type HeldMesh } from './held'
 import { Grid, lifeWorld, lightOf, type LifeWorld } from './life'

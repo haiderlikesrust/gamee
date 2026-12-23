@@ -6,7 +6,7 @@
 import { blockHand, blockSky, blockWorld, defineGame } from '@coinop/engine'
 import manifest from './manifest.json'
 
-const VALUE = { coal: 10, copper: 20, iron: 35, gold: 80, azure: 150 }
+const VALUE = { coal: 10, copper: 20, iron: 35, gold: 80, opal: 150 }
 let world, sky, p, hand, things
 
 export default defineGame({
@@ -17,7 +17,7 @@ export default defineGame({
   },
   startRun(ctx) {
     p = ctx.firstPerson({ at: world.start.at.toArray(), yaw: world.start.yaw })
-    hand = blockHand(ctx); sky.hour = 8
+    hand = blockHand(ctx); sky.start(8)
     things = [{ id: 'iron_pick', name: 'Pick', icon: 'pickaxe' }, { id: 'cobble', name: 'Stone', icon: 'stone', count: 20 }, { id: 'torch', name: 'Torch', icon: 'fire', count: 8 }]
     ctx.input.bind('fire', { touch: 'Dig', big: true }).bind('build', { keys: ['Mouse2', 'KeyF'], touch: 'Place' }).bind('jump', { touch: 'Jump' })
     ctx.hud.crosshair('dot')
@@ -66,15 +66,15 @@ Cells are whole numbers from a corner. Points are metres.
 
 `world.start` is `{ at, yaw }`. `world.places` has points: `cave` (mouth of the mine), `hall` (its end, with ore), `den` (a wild cave), `tower`, `gate`, `ring`, `lake`. Small lands lack some. `world.onChange = (x, y, z, now, was) => {}`.
 
-By itself: sand and gravel fall, water flows into holes, plants and torches need support, cactus and lava hurt, ladders climb, jump swims up, mobs hop up single blocks and find their way.
+By itself: sand and gravel fall, water flows into holes, plants and torches need support, cactus and lava hurt, breath runs out under water (`breath: 16`, 0 for ever), ladders climb, jump swims up and goes on while it is held, mobs hop up single blocks and find their way.
 
 ## Blocks
 
-grass dirt stone slate cobble moss_cobble sand sandstone snow snowy_grass ice gravel clay core, wood birch_wood pine_wood plank birch_plank pine_plank leaves birch_leaves pine_leaves cactus, coal_ore copper_ore iron_ore gold_ore azure_ore, brick stone_brick glass lamp torch workbench furnace chest ladder door fence, wool red_wool blue_wool yellow_wool green_wool, farmland wheat tall_grass dry_bush red_flower yellow_flower blue_flower mushroom, water lava. `set(x, y, z, 'wheat', 3)` is ripe. `core` never breaks.
+grass dirt stone slate cobble moss_cobble sand sandstone snow snowy_grass ice gravel clay core, wood birch_wood pine_wood plank birch_plank pine_plank leaves birch_leaves pine_leaves cactus, coal_ore copper_ore iron_ore gold_ore opal_ore, brick stone_brick glass lamp torch workbench furnace chest ladder door fence, wool red_wool blue_wool yellow_wool green_wool, farmland wheat tall_grass dry_bush red_flower yellow_flower blue_flower mushroom, water lava. `set(x, y, z, 'wheat', 3)` is ripe. `core` never breaks.
 
 ## The hand
 
-`blockHand(ctx, { skin, sleeve })` in `startRun`, after `ctx.firstPerson`. `hold(name)` takes a block or thing: `pick axe shovel sword hoe` with `wood_ stone_ copper_ iron_ gold_ azure_` before it, `bread bucket water_bucket stick coal copper iron gold azure wheat seeds apple meat roast leather bone feather coin`. `work(true)` keeps swinging, `swing()` strokes once. The right tool digs two to seven times faster. A torch in the hand lights the way.
+`blockHand(ctx, { skin, sleeve })` in `startRun`, after `ctx.firstPerson`. `hold(name)` takes a block or thing: `pick axe shovel sword hoe` with `wood_ stone_ copper_ iron_ opal_` before it, `bread bucket water_bucket stick coal copper iron gold opal wheat seeds apple meat roast leather bone feather coin`. `work(true)` keeps swinging, `swing()` strokes once. The right tool digs two to seven times faster. Stone and ore need a pick: `world.yields(name)` is false when nothing would be left. A torch in the hand lights the way.
 
 For a body: `body.hold(blockTool('iron_sword'))`. `blockPicture(name, 48)` is an `<img src>` for your own interface.
 

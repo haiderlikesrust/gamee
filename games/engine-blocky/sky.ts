@@ -1,14 +1,19 @@
 import * as THREE from 'three'
-import { clamp, lerp, noise, smooth, TAU, toColor, type ColorLike } from '../engine-next/math'
-import { shared } from '../engine-next/materials'
-import type { Sky } from '../engine-next/sky'
-import type { Ctx } from '../engine-next/types'
-import { glow, speck } from './life'
+import { clamp, lerp, noise, smooth, TAU, toColor, type ColorLike } from '../engine/math'
+import { shared } from '../engine/materials'
+import type { Sky, TimeOfDay, Weather } from '../engine/sky'
+import type { Ctx } from '../engine/types'
+import { glow, lifeWorld, speck } from './life'
 
 // Day and night of the blocky look: a square sun and a square moon that cross the
 // sky, square stars that turn with them, flat clouds made of blocks, and light and
 // fog that follow. Everything is worked out on the graphics card or from a few
 // colours, so a whole day costs no more than a still picture.
+//
+// The creator of a game can pick a light and a weather, and a rule can change both.
+// Weather lies over the colours of the hour. A light the creator picked stands still
+// while the clock goes on, and a rule moves the clock itself: "make it night" lets
+// the night begin.
 
 export interface BlockSkyOptions {
   /** Real minutes of a full day. Default 8. 0 stops the clock. */
@@ -41,7 +46,7 @@ vec3 air(vec3 d){
 const DOME = /* glsl */ `
 precision highp float;
 varying vec3 vDir;
-uniform vec3 uAxis, uLamp, uMoonColor; uniform float uStars, uTurn, uPhase, uTime, uSunUp;
+uniform vec3 uAxis, uLamp, uMoonColor; uniform float uStars, uTurn, uPhase, uTime, uSunUp, uVeil;
 ${COLORS}
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 void main(){
@@ -79,7 +84,8 @@ void main(){
       c = mix(c, mix(uTop * 1.3 + .01, uMoonColor * shade * 1.9, full), clear * smoothstep(.02, .3, uStars));
     }
   }
-  gl_FragColor = vec4(c, 1.);
+  // Behind fog and rain there is no sun, no moon and no star.
+  gl_FragColor = vec4(mix(c, air(d), uVeil), 1.);
 }`
 
 const CLOUD_VERT = /* glsl */ `
@@ -105,6 +111,18 @@ void main(){
 /** What the light does when the sun stands this high (sine of its height), from midnight to noon. */
 interface Mood { at: number; top: THREE.Color; far: THREE.Color; glow: THREE.Color; low: number; sun: THREE.Color; power: number; hemi: number; env: number; day: number; stars: number }
 
+/** What a weather does to the air: how much of the view is left, how much of its own colour it brings, how much light comes through and how much of the clouds stays. */
+const AIR: Record<Weather, { view: number; veil: number; light: number; solid: number; color: string }> = {
+  clear: { view: 1, veil: 0, light: 1, solid: 1, color: '#c4def2' },
+  fog: { view: 0.32, veil: 0.92, light: 0.55, solid: 0, color: '#bcc5cc' },
+  rain: { view: 0.6, veil: 0.8, light: 0.42, solid: 0.55, color: '#76838f' },
+  snow: { view: 0.5, veil: 0.75, light: 0.6, solid: 0.4, color: '#c3ccd8' },
+  embers: { view: 0.7, veil: 0.6, light: 0.6, solid: 0.5, color: '#8f5a43' },
+}
+/** Hour a picked light shows, and the hour a rule moves the clock to. */
+const SHOWN: Record<TimeOfDay, number> = { dawn: 6.7, day: 11, dusk: 17.35, night: 22.6 }, MOVED: Record<TimeOfDay, number> = { dawn: 5.8, day: 9, dusk: 17.4, night: 18.45 }
+const isLate = (hour: number) => hour < 5.75 || hour >= 18.4
+
 export class BlockSky {
   readonly object = new THREE.Group()
   private sample: THREE.SkinnedMesh | null = null
@@ -117,7 +135,10 @@ export class BlockSky {
   /** Called once when the sun sets and when it rises. */
   onNight: ((day: number) => void) | null = null
   onDay: ((day: number) => void) | null = null
-  private wasNight: boolean; private readonly engine: Sky; private readonly moods: Mood[]
+  /** The hour in the picture. It follows the clock and glides when the clock jumps. */
+  private shown: number
+  private readonly air = { view: 1, veil: 0, light: 1, solid: 1, color: new THREE.Color(AIR.clear.color) }; private readonly tint = new THREE.Color()
+  private wasNight: boolean; private readonly engine: Sky; private readonly view: number; private readonly moods: Mood[]
   private readonly axis = new THREE.Vector3(0.12, 0.62, 1).normalize(); private readonly east = new THREE.Vector3(); private readonly north = new THREE.Vector3(); private readonly toSun = new THREE.Vector3()
   private readonly u: Record<string, THREE.IUniform>; private readonly dome: THREE.Mesh; private readonly sheet: THREE.Mesh | null = null
   private readonly fog: THREE.Fog; private readonly was: { fog: THREE.Scene['fog']; env: number; rim: THREE.Color; hidden: THREE.Object3D[] }
@@ -125,7 +146,8 @@ export class BlockSky {
 
   constructor(private ctx: Ctx, o: BlockSkyOptions = {}) {
     const { theme, scene } = ctx, engine = (this.engine = ctx.sky), top = o.top ?? theme.sky, far = o.horizon ?? theme.fog, dark = clamp(o.dark ?? 0.4)
-    this.hour = o.start ?? 8; this.minutes = o.minutes ?? 8; this.wasNight = this.night
+    this.hour = o.start ?? 8; this.minutes = o.minutes ?? 8; this.wasNight = this.late; this.view = o.view ?? 78; this.shown = this.goal; this.weather(0)
+    engine.onTime = (time) => this.moveTo(time)
     this.east.crossVectors(new THREE.Vector3(0, 1, 0), this.axis).normalize(); this.north.crossVectors(this.axis, this.east).normalize()
     this.ground.set(theme.ground)
     const night = lerp(0.85, 0.12, dark)
@@ -138,7 +160,7 @@ export class BlockSky {
     ]
     this.moods = moods.map((m) => ({ ...m, top: toColor(m.top), far: toColor(m.far), glow: toColor(m.glow), sun: toColor(m.sun) }))
     const shareds = { uTop: { value: new THREE.Color() }, uFar: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uSun: { value: this.toSun }, uNight: { value: 0 } }
-    this.u = { ...shareds, uAxis: { value: this.axis }, uLamp: { value: new THREE.Color() }, uMoonColor: { value: new THREE.Color('#dfe8ff') }, uStars: { value: 0 }, uTurn: { value: 0 }, uPhase: { value: 0 }, uTime: shared.time, uSunUp: { value: 1 }, uDrift: { value: new THREE.Vector2() }, uSpan: { value: SPAN }, uHigh: { value: 0 }, uLit: { value: new THREE.Color() }, uSolid: { value: 1 } }
+    this.u = { ...shareds, uAxis: { value: this.axis }, uLamp: { value: new THREE.Color() }, uMoonColor: { value: new THREE.Color('#dfe8ff') }, uStars: { value: 0 }, uTurn: { value: 0 }, uPhase: { value: 0 }, uTime: shared.time, uSunUp: { value: 1 }, uVeil: { value: 0 }, uDrift: { value: new THREE.Vector2() }, uSpan: { value: SPAN }, uHigh: { value: 0 }, uLit: { value: new THREE.Color() }, uSolid: { value: 1 } }
     this.dome = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.ShaderMaterial({ uniforms: this.u, side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position * 50., 1.); }', fragmentShader: DOME }))
     this.dome.frustumCulled = false; this.dome.renderOrder = -1000; this.object.add(this.dome)
     if (o.clouds !== false) {
@@ -147,16 +169,23 @@ export class BlockSky {
       this.sheet.frustumCulled = false; this.object.add(this.sheet)
     }
     // The engine keeps its lamps, its own dome and round clouds step aside.
-    const own = engine as unknown as { dome: THREE.Object3D; clouds: THREE.Object3D | null }
+    const own = this.parts
     this.was = { fog: scene.fog, env: scene.environmentIntensity, rim: shared.rim.value.clone(), hidden: [own.dome, own.clouds].filter((x): x is THREE.Object3D => !!x && x.visible) }
     for (const x of this.was.hidden) x.visible = false
     if (!ctx.run.active) this.object.add((this.sample = speck()))
-    const view = o.view ?? 78
-    this.fog = new THREE.Fog('#ffffff', view * 0.42, view); scene.fog = this.fog
+    this.fog = new THREE.Fog('#ffffff', this.view * 0.42, this.view); scene.fog = this.fog
     this.paint()
   }
-  /** True from sunset to sunrise. */
-  get night() { return this.hour < 5.75 || this.hour >= 18.4 }
+  /** Sets the clock for a new run. onNight and onDay are not called for it, ask night instead. */
+  start(hour: number, day = 1) { this.hour = ((hour % 24) + 24) % 24; this.day = day; this.wasNight = this.late; this.shown = this.goal; return this }
+  /** True when the clock stands between sunset and sunrise. */
+  get late() { return isLate(this.hour) }
+  /** The light the creator picked for this game, or null. The clock goes on, so nights can be counted, only the light stands still. */
+  get still(): TimeOfDay | null { return this.engine.fixed ? this.engine.time : null }
+  /** True while it is dark: from sunset to sunrise, always when the creator picked night, and never when he picked day. */
+  get night() { const s = this.still; return s === 'night' || (s !== 'day' && this.late) }
+  /** How much of this day or this night is over, 0 to 1. */
+  get part() { return this.late ? (((this.hour - 18.4 + 24) % 24) / 11.35) : (this.hour - 5.75) / 12.65 }
   /** Daylight: 0 at night, 1 in the day. */
   get light() { return glow.day.value }
 
@@ -166,13 +195,35 @@ export class BlockSky {
     while (this.hour >= 24) { this.hour -= 24; this.day++ }
     if (this.sample) { if (this.ctx.run.active) this.dropSample(); else this.sample.position.copy(this.ctx.camera.getWorldDirection(this.way)).multiplyScalar(6).add(this.ctx.camera.position) }
     const d = this.u.uDrift!.value as THREE.Vector2; d.x = (d.x + dt * 0.9) % SPAN; d.y = (d.y + dt * 0.25) % SPAN
-    const n = this.night
+    const n = this.late
     if (n !== this.wasNight) { this.wasNight = n; if (n) this.onNight?.(this.day); else this.onDay?.(this.day) }
+    this.shown = (this.shown + (((this.goal - this.shown + 36) % 24) - 12) * Math.min(1, dt * 3.5) + 24) % 24
+    this.weather(dt)
     this.paint()
+  }
+  private get goal() { const s = this.still; return s ? SHOWN[s] : this.hour }
+  /** What the engine keeps to itself: its dome, its round clouds and the drops of rain. */
+  private get parts() { return this.engine as unknown as { dome: THREE.Object3D; clouds: THREE.Object3D | null; drops: THREE.Object3D | null } }
+
+  /** A rule asks for a time of day. A night can begin early and a morning can come early, both are told to the game. Back to dusk is not a new day. */
+  private moveTo(time: TimeOfDay) {
+    if (this.still) return
+    const late = this.late
+    if (time === 'night' && late) return
+    if (late && time !== 'dusk') { if (this.hour > 12) this.day++ } else if (late && this.hour < 12) this.day--
+    this.hour = MOVED[time]
+    if (time === 'dusk') this.wasNight = false
+  }
+  private weather(dt: number) {
+    const to = AIR[this.engine.weather], a = this.air, k = dt > 0 ? Math.min(1, dt * 1.4) : 1, own = this.parts
+    a.view += (to.view - a.view) * k; a.veil += (to.veil - a.veil) * k; a.light += (to.light - a.light) * k; a.solid += (to.solid - a.solid) * k; a.color.lerp(this.tint.set(to.color), k)
+    if (own.clouds) own.clouds.visible = false
+    // It does not rain in a cave or in a house.
+    if (own.drops) own.drops.visible = (lifeWorld()?.lightAt?.(this.ctx.camera.position).sky ?? 1) > 0.45
   }
 
   private paint() {
-    const { ctx, engine, u, moods, toSun } = this, turn = ((this.hour - 6) / 24) * TAU, up = Math.sin(turn)
+    const { ctx, engine, u, moods, toSun, air } = this, turn = ((this.shown - 6) / 24) * TAU, up = Math.sin(turn)
     // The day is a little longer than the night, as the sun moves around a leaning axis.
     toSun.copy(this.east).multiplyScalar(Math.cos(turn)).addScaledVector(this.north, up).normalize()
     let i = 0
@@ -180,6 +231,9 @@ export class BlockSky {
     const x = moods[i]!, y = moods[i + 1]!, t = smooth((toSun.y - x.at) / (y.at - x.at)), mix = (p: THREE.Color, q: THREE.Color, out: THREE.Color) => out.copy(p).lerp(q, t), num = (p: number, q: number) => lerp(p, q, t)
     mix(x.top, y.top, u.uTop!.value); mix(x.far, y.far, u.uFar!.value); mix(x.glow, y.glow, u.uGlow!.value); u.uNight!.value = num(x.low, y.low)
     const day = (glow.day.value = num(x.day, y.day)); (u.uTop!.value as THREE.Color).multiplyScalar(lerp(1, 1.2, day)); (u.uFar!.value as THREE.Color).multiplyScalar(lerp(1, 0.98, day))
+    // Weather has a colour of its own, as bright as the hour allows.
+    if (air.veil > 0.001) { this.tint.copy(air.color).multiplyScalar(lerp(0.055, 1, day)); (u.uFar!.value as THREE.Color).lerp(this.tint, air.veil); (u.uTop!.value as THREE.Color).lerp(this.tint.multiplyScalar(0.86), air.veil); (u.uGlow!.value as THREE.Color).lerp(u.uFar!.value, air.veil) }
+    u.uVeil!.value = clamp(air.veil * 1.1); u.uSolid!.value = air.solid
     u.uStars!.value = num(x.stars, y.stars); u.uTurn!.value = turn; u.uPhase!.value = ((this.day * 0.2) % 2) - 1 + 0.8; u.uSunUp!.value = clamp(toSun.y * 6 + 0.9)
     mix(x.sun, y.sun, this.a); (u.uLamp!.value as THREE.Color).copy(this.a)
     // By night the lamp of the engine is the moon, which stands opposite. Both are out while they change over.
@@ -187,11 +241,12 @@ export class BlockSky {
     engine.sunDirection.copy(toSun); if (moon) engine.sunDirection.negate()
     if (engine.sunDirection.y < 0.09) { engine.sunDirection.y = 0.09; engine.sunDirection.normalize() }
     const sun = engine.sun as THREE.DirectionalLight
-    sun.position.copy(engine.sunDirection); sun.color.copy(this.a); sun.intensity = (moon ? moods[0]!.power : num(x.power, y.power)) * clamp(high * (moon ? 7 : 12))
+    sun.position.copy(engine.sunDirection); sun.color.copy(this.a); sun.intensity = (moon ? moods[0]!.power : num(x.power, y.power)) * clamp(high * (moon ? 7 : 12)) * air.light
     if (moon) sun.color.copy(moods[0]!.sun)
     engine.hemi.color.copy(u.uTop!.value).lerp(WHITE, 0.42); engine.hemi.groundColor.copy(u.uFar!.value).multiplyScalar(0.62).lerp(this.ground, 0.3); engine.hemi.intensity = num(x.hemi, y.hemi)
     ctx.scene.environmentIntensity = num(x.env, y.env); shared.rim.value.copy(u.uTop!.value).multiplyScalar(0.3)
     ;(u.uLit!.value as THREE.Color).copy(WHITE).multiplyScalar(lerp(0.05, 1.12, day)).lerp(this.b.copy(u.uFar!.value), lerp(0.55, 0.12, day))
+    this.fog.near = this.view * air.view * lerp(0.42, 0.12, air.veil); this.fog.far = this.view * air.view
     // Fog has the colour of the air where the camera looks, so the end of the world melts into the sky at sunset too.
     ctx.camera.getWorldDirection(this.way); const l = Math.hypot(this.way.x, this.way.z) || 1, s = Math.hypot(toSun.x, toSun.z) || 1, near = (0.5 + (0.5 * (this.way.x * toSun.x + this.way.z * toSun.z)) / (l * s)) ** 1.6
     this.fog.color.copy(u.uFar!.value).lerp(u.uGlow!.value, near * u.uNight!.value)
@@ -202,6 +257,7 @@ export class BlockSky {
     this.dropSample(); this.object.removeFromParent()
     for (const m of [this.dome, this.sheet]) if (m) { m.geometry.dispose(); (m.material as THREE.Material).dispose() }
     for (const x of this.was.hidden) x.visible = true
+    this.engine.onTime = null
     this.ctx.scene.fog = this.was.fog; this.ctx.scene.environmentIntensity = this.was.env; shared.rim.value.copy(this.was.rim); glow.day.value = 1
     this.engine.set({})
   }
@@ -227,6 +283,6 @@ function sheet(cover: number) {
 
 /**
  * Day and night. Call it in setup, so shaders are built once, and set the hour in startRun:
- * sky = blockSky(ctx, { minutes: 8 }); ... sky.hour = 8. Read sky.night, sky.hour and sky.day.
+ * sky = blockSky(ctx, { minutes: 8 }); ... sky.start(8). Read sky.night, sky.hour and sky.day.
  */
 export const blockSky = (ctx: Ctx, o: BlockSkyOptions = {}) => ctx.add(new BlockSky(ctx, o))

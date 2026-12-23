@@ -38,14 +38,15 @@ export default defineGame({
     const { audio, run, hud } = ctx, seed = Math.round(ctx.num('seed'))
     cast.show(false)
     storm = { y: -ctx.num('stormGap'), gap: ctx.num('stormGap'), wait: 6, hit: 0 }
-    combo = { n: 0, left: 0, best: 1 }; stats = { height: 0, coins: 0, bops: 0, camps: 0 }
+    combo = { n: 0, left: 0, best: 1 }; stats = { height: 0, coins: 0, bops: 0, camps: 0, tens: 0 }
     // seed 0 gives a new course every run, any other number always the same one.
     course.begin(seed || ctx.rng.int(1, 1e9)); if (scenery.look) scenery.setSky(0); scenery.reset(course.list, storm)
     player = createPlayer(ctx, [0, 0, -1.5], 0)
+    player.onKick = () => ctx.moment('wall-kick')
     player.onFrame = (dt, alpha) => { stock.frame(alpha); scenery.frame(dt) }
     play = createBot(ctx, course, critters)
     course.onCoin = (c, p) => onCoin(ctx, c, p); course.onCamp = (p) => onCamp(ctx, p)
-    critters.onBop = (m, p, power) => { stats.bops++; const got = ctx.run.add(ctx.num('bopPoints') * power * chain(ctx)); ctx.fx.number(p.setY(p.y + 0.9), `+${got}`, { big: true }); note(ctx) }
+    critters.onBop = (m, p, power) => { stats.bops++; const got = ctx.run.add(ctx.num('bopPoints') * power * chain(ctx)); ctx.fx.number(p.setY(p.y + 0.9), `+${got}`, { big: true }); note(ctx); ctx.moment('critter-bopped') }
     wind = run.own(audio.loop('wind', 0)); audio.music('bright', 0.5)
     hud.banner('Climb!', 'The storm is rising', 1.8)
   },
@@ -79,7 +80,7 @@ export default defineGame({
 
 const multiplier = (ctx) => Math.min(ctx.num('comboMax'), 1 + Math.floor(combo.n / ctx.num('comboStep')))
 /** Adds one link to the chain and returns the multiplier. */
-function chain(ctx) { const was = multiplier(ctx); combo.n++; combo.left = ctx.num('comboSeconds'); const k = multiplier(ctx); if (k > was) { ctx.audio.play('powerup', { volume: 0.5, pitch: 0.9 + k * 0.1 }); combo.best = Math.max(combo.best, k) } return k }
+function chain(ctx) { const was = multiplier(ctx); combo.n++; combo.left = ctx.num('comboSeconds'); if (combo.n % 10 === 0) ctx.moment('chain-ten', combo.n); const k = multiplier(ctx); if (k > was) { ctx.audio.play('powerup', { volume: 0.5, pitch: 0.9 + k * 0.1 }); combo.best = Math.max(combo.best, k) } return k }
 /** Every link of the chain sounds a step higher. */
 const SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24]
 const note = (ctx) => ctx.audio.tone({ note: 67 + SCALE[Math.min(SCALE.length - 1, combo.n % 11)], seconds: 0.14, volume: 0.35 })
@@ -87,20 +88,22 @@ const note = (ctx) => ctx.audio.tone({ note: 67 + SCALE[Math.min(SCALE.length - 
 function onCoin(ctx, c, p) {
   const gem = c.kind === 'gem', got = ctx.run.add(ctx.num(gem ? 'gemPoints' : 'coinPoints') * chain(ctx))
   stats.coins++; ctx.fx.pickup(p, gem ? ctx.theme.accent : '#ffcf4a'); ctx.audio.play('coin', { volume: gem ? 0.9 : 0.45 }); note(ctx)
-  if (gem) ctx.fx.number(p, `+${got}`, { big: true, color: '#ffcf4a' })
+  ctx.moment('coin-taken')
+  if (gem) { ctx.fx.number(p, `+${got}`, { big: true, color: '#ffcf4a' }); ctx.moment('gem-found') }
 }
 
 function onCamp(ctx, piece) {
   stats.camps++; player.heal(ctx.num('campHeal')); storm.y = Math.min(storm.y, piece.y - ctx.num('stormGap') * 0.8)
   const got = ctx.run.add(ctx.num('campPoints') * chain(ctx))
   ctx.hud.banner(`Camp ${stats.camps}`, `+${got} points`, 1.8); ctx.audio.play('win', { volume: 0.8 }); player.body.play('cheer', { seconds: 0.9 })
-  if (ctx.params.skyChange) { ctx.fx.tint('#ffffff', 0.55, 0.9); scenery.next() }
+  if (ctx.params.skyChange && !ctx.sky.fixed) { ctx.fx.tint('#ffffff', 0.55, 0.9); scenery.next() }
+  ctx.moment('camp-reached', stats.camps); if (stats.camps === 5) ctx.moment('camp-five')
 }
 
 function score(dt, ctx) {
   const { hud, run } = ctx, seconds = ctx.num('comboSeconds')
   // Only ground under the feet counts, so a flower does not pay by itself.
-  if (player.grounded && player.ground) { const h = Math.floor(player.position.y); if (h > stats.height) { run.add((h - stats.height) * ctx.num('heightPoints')); stats.height = h } }
+  if (player.grounded && player.ground) { const h = Math.floor(player.position.y); if (h > stats.height) { run.add((h - stats.height) * ctx.num('heightPoints')); stats.height = h; const tens = Math.floor(h / 10); if (tens > stats.tens) { stats.tens = tens; ctx.moment('ten-metres', tens * 10) } } }
   combo.left = Math.max(0, combo.left - dt); if (combo.left <= 0) combo.n = 0
   hud.combo(multiplier(ctx), combo.left / seconds); hud.stat('height', 'Height', `${stats.height} m`)
 }
@@ -111,7 +114,7 @@ function saws(ctx) {
   const p = player.position
   for (const q of course.list) {
     if (!q.saws || Math.abs(q.z - p.z) > 14) continue
-    for (const s of q.saws) if (Math.hypot(s.x - p.x, s.z - p.z) < s.r * 0.75 + player.radius && p.y < s.y + s.r * 0.8 && p.y + player.height > s.y - s.r) { if (player.hurt(ctx.num('sawDamage'), { from: s, knock: 9 })) { player.locked = 0.2; combo.n = 0; ctx.audio.play('clang', { at: p }); ctx.fx.sparks(at.copy(p).setY(p.y + 0.6)) } }
+    for (const s of q.saws) if (Math.hypot(s.x - p.x, s.z - p.z) < s.r * 0.75 + player.radius && p.y < s.y + s.r * 0.8 && p.y + player.height > s.y - s.r) { if (player.hurt(ctx.num('sawDamage') * ctx.num('dangerDamage'), { from: s, knock: 9 })) { player.locked = 0.2; combo.n = 0; ctx.audio.play('clang', { at: p }); ctx.fx.sparks(at.copy(p).setY(p.y + 0.6)) } }
   }
 }
 
@@ -120,20 +123,20 @@ function weather(dt, ctx) {
   storm.wait -= dt
   // After the ramp it still gets a little faster every minute, so every run ends.
   const over = Math.max(0, ctx.time.now - n('stormRampSeconds')) / 60
-  if (storm.wait < 0) storm.y += (lerp(n('stormSpeed'), n('stormSpeedMax'), clamp(ctx.time.now / n('stormRampSeconds'))) + over * n('stormGrowth')) * dt
+  if (storm.wait < 0) storm.y += (lerp(n('stormSpeed'), n('stormSpeedMax'), clamp(ctx.time.now / n('stormRampSeconds'))) + over * n('stormGrowth')) * n('stormPace') * dt
   // It never falls hopelessly behind a fast climber.
   storm.y = Math.max(storm.y, damp(storm.y, ground - n('stormMaxGap'), 0.8, dt))
   storm.gap = Math.max(0, player.position.y - storm.y)
   scenery.update(dt, storm, course.list)
   ctx.hud.wave(storm.gap < 1 ? 'In the storm' : `Storm ${Math.round(storm.gap)} m`, clamp(1 - storm.gap / n('stormMaxGap')))
   ctx.audio.intensity(0.4 + scenery.dark * 0.5)
-  if (storm.gap < 0.4 && player.hurt(n('stormDamage'))) ctx.hud.toast('Climb out of the storm', { tone: 'bad', seconds: 1.4 })
+  if (storm.gap < 0.4 && player.hurt(n('stormDamage') * n('dangerDamage'))) ctx.hud.toast('Climb out of the storm', { tone: 'bad', seconds: 1.4 })
 }
 
 /** Falling costs health and brings the explorer back to the last island. */
 function fall(ctx) {
   const { fx, audio } = ctx, s = course.safe
-  combo.n = 0; audio.play('splash', { volume: 0.8 })
+  combo.n = 0; audio.play('splash', { volume: 0.8 }); ctx.moment('fall')
   player.hurt(ctx.num('fallDamage'), { always: true })
   if (player.dead) return
   storm.y = Math.min(storm.y, s.y - 7)

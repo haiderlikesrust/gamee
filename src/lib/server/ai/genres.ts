@@ -1,7 +1,4 @@
-import { readFileSync, statSync } from 'node:fs'
-import path from 'node:path'
-import { TEMPLATE_IDS, type EffectKey, type TemplateId } from '../../types'
-import { readManifest } from './policy'
+import type { EffectKey, TemplateId } from '../../types'
 
 // Everything the planner knows about each kind of game, one entry per template.
 // A new genre is one entry here and one in TEMPLATES in types.ts.
@@ -77,7 +74,7 @@ export const GENRES: Record<TemplateId, Genre> = {
   slasher: {
     near: ['dungeon', 'fighter', 'survivors', 'fps'],
     does: [
-      ['hack (?:and |n )?slash', 'slashers?', 'beat em ups?', 'souls ?likes?', 'boss rush', 'sword ?(?:fights?|fighting|play|games?)', 'fencing', 'jousting', '(?:third person|melee) (?:action|combat|sword \\w+)'],
+      ['hack (?:and |n )?slash', 'slashers?', 'beat (?:em|them) ups?', 'souls ?likes?', 'boss rush', 'sword ?(?:fights?|fighting|play|games?|duels?)', '(?:samurai|katana|knights?|blade) duels?', 'fencing', 'jousting', '(?:third person|melee) (?:action|combat|sword \\w+)'],
       ['melee', 'slash(?:es|ing)?', 'brawl(?:s|ers?|ing)?', 'joust(?:s|ing)?', 'dodge ?rolls?'],
       ['attack patterns?', 'counter ?attacks?', 'dodge and (?:roll|strike|parry|punish|counter)', 'parry(?:ing)?', 'parries', 'deflect(?:s|ing)? (?:\\w+ )?(?:blows?|attacks?|swords?)', 'roll(?:s|ing)? (?:out of the way|away|under)'],
       ['(?:long|broad|great) ?swords?', 'swords?', 'swordsm[ae]n', '(?:battle|big|giant|huge) ?axes?', 'axes?', '(?:two|2|twin|dual|double) (?:blades?|swords?|axes|katanas?)', 'katanas?', 'blades?', 'daggers?', 'spears?', 'sab(?:er|re)s?', 'light ?sab(?:er|re)s?', 'scythes?', 'machetes?', '(?:war|battle|giant|big|huge) ?hammers?', '(?:big|giant|two|2|huge) (?:giant |big |huge )?(?:knife|knives|cleavers?)', `swing(?:s|ing)? ${THE}(?:swords?|axes?|hammers?|katanas?|scythes?|clubs?)`],
@@ -134,7 +131,7 @@ export const GENRES: Record<TemplateId, Genre> = {
       ['grappling hooks?', 'swing(?:s|ing)? (?:between|from|across|through)', 'climb(?:s|ing|ers?)?', 'climb(?:s|ing)? (?:up )?(?:a|the|up|to the top of) (?:\\w+ )?(?:mountain|tower|tree|wall|cliff|building|volcano|skyscraper|beanstalk)', 'glid(?:e|es|ing|ers?)', 'wall ?run(?:s|ning)?'],
       ['(?:if|when|once) (?:\\w+ )?(?:you|he|she|they|it|i|\\w+) (?:miss|misses|falls?|slips?)', '(?:miss|slip|fall)(?:s|es)? once', 'one (?:slip|wrong (?:step|jump|move)|bad jump|mistake)', '(?:do not|don t|never|without|try not to) fall(?:ing)?(?: (?:off|down|in|into))?(?: the)?(?: \\w+)?', '(?:back|go back|start again|again|restarts?) (?:at|to|from) the (?:bottom|last (?:flag|checkpoint|save))', '(?:starts?|begins?) (?:at|from) the last (?:flag|checkpoint|save)', '(?:no )?check ?points?', 'fall(?:s|ing)? (?:off|down|into) (?:\\w+ ){0,2}(?:lava|water|void|abyss|space|hole|pit)'],
     ],
-    abroad: ['juego de plataformas', 'plataformas?', 'plateformes?', 'saltar', 'saltos', 'sauter', 'pular', 'springen', 'hupfen', 'saltare', 'платформер', 'паркур'],
+    abroad: ['juego de plataformas', 'plataformas?', 'plateformes?', 'plattform(?:er|spiele?)', 'saltar', 'saltos', 'sauter', 'pular', 'springen', 'hupfen', 'saltare', 'платформер', 'паркур'],
     about: [
       [1, 'gaps?', 'lava', 'ladders?', 'stomps?', 'bouncy', 'worlds', 'tight ?ropes?', 'acrobats?', 'balance'], [1, 'gravity', 'exit', 'springs?', 'vines?', 'speed ?runs?', 'blob', 'secret levels?', 'stars', 'rings'], [1, 'runs?', 'running'], [1, 'collect(?:s|ing)?', 'grab(?:s|bing)?', 'picks? up'], [1, 'adventures?', 'explor(?:e|es|ers?|ing|ation)'], [1, 'dodg(?:e|es|ing)', 'obstacles?', 'traps?', 'spikes?', 'dash(?:es|ing)?'], [1, 'islands?', 'clouds?', 'sky', 'floating'], [1, 'roblox'], [1, 'levels?', '(?:short|hard|small|\\d+) levels?'], [1, 'princess(?:es)?'], [1, 'slides?', 'slips?', 'falls?', 'falling'],
     ],
@@ -309,10 +306,20 @@ export const GENRES: Record<TemplateId, Genre> = {
       ['how (?:far|long) (?:can |do |will |does )?(?:the |my |your )?(?:\\w+)?(?: can)? ?(?:run|go|get|make it|come|slide|fly|roll|fall)(?: before)?(?: \\w+)?', '(?:score|points) (?:is |are |equals? |by |for )?(?:the |your )?distance', '(?:distance|met(?:er|re)s) (?:is|are) (?:the |your )?(?:score|points)'],
       ['avoid(?:s|ing)? (?:the |all |\\w+ )?(?:rocks|trees|obstacles|barriers|cars|trains|spikes|walls|cact(?:us|i)|traffic|stuff)', '(?:dodg(?:e|es|ing)|duck(?:s|ing)?) (?:the |\\w+ )?(?:cars|trains|traffic|barriers|obstacles|cact(?:us|i)|trees|rocks|branches|logs)', '(?:jump|slide|duck|roll|run) (?:and |or )?(?:slide|jump|duck|roll)', 'jet ?packs?', 'swip(?:e|es|ing) (?:left|right|up|down)(?: (?:and |or )?(?:left|right|up|down))*', 'tap to (?:jump|flap|fly)', '(?:duck|slide|slides|roll)(?:s|ing)? under(?: \\w+)?', 'jump(?:s|ing)? over (?:\\w+ ){0,2}(?:obstacles?|barriers?|cars|trains?|fences?|traps?|gaps?|logs?|hurdles?|pipes?|cact(?:us|i))'],
       ['(?:avoid|dodge)(?:s|ing)? \\w+ on the (?:way|road|tracks?)', '(?:three|3|two|2|five|5) lanes', '(?:chang(?:e|es|ing)|switch(?:es|ing)?|swap(?:s|ping)?|dodg(?:e|es|ing)|between) (?:\\w+ )?lanes?', 'left (?:and|or) right to dodge'],
+      ['(?:run|runs|running|sprints?|sprinting|flees?|fleeing|escapes?|escaping) (?:\\w+ ){0,4}(?:over|across|along|on) (?:\\w+ ){0,2}(?:roofs?|roof ?tops?|train tracks?|trains?|rails|wagons)', '(?:never|don t|doesn t|can t|must not) (?:ever )?stops?(?= (?:,|$))'],
       ['(?:gets?|getting|goes|going|always|run|runs|and|becomes?) (?:faster and faster|quicker and quicker|faster|quicker)', 'faster and faster', 'speed(?:s|ing)? (?:up|keeps rising|increases)', 'speeds? up (?:over time|every \\w+)'],
     ],
-    abroad: ['corre(?:r|dor)? (?:sin parar|infinit[oa]|sem parar)', 'course sans fin', 'endlos(?:es|er)? (?:laufen|rennen|laufer)', 'раннер'],
-    about: [[2, 'avalanches?', '(?:1|one) hit (?:and )?(?:dead|you re dead|game over)'], [2, 'dino(?:saur)? (?:run|runner|game)'], [2, 'swip(?:e|es|ing)', 'train tracks?'], [2, 'run(?:s|ning)? (?:away )?from (?:a |an |the |my )?\\w+', '(?:run|runs|running|sprints?|sprinting) (?:through|across|along) (?:a |the |\\w+ )?\\w+', 'don t stop'], [1, '(?:behind|chasing|after) (?:you|me|him|her)', 'personal best', 'last longer', 'sprint(?:s|ing)?', 'mobile game'], [2, 'endless', 'infinite', 'never ends?'], [1, 'forever'], [1, 'runs?', 'running'], [1, 'dodg(?:e|es|ing)', 'obstacles?', 'dash(?:es|ing)?', 'duck(?:s|ing)?'], [1, 'roof ?tops?', 'trains?', 'subways?'], [1, 'chas(?:e|es|ed|ing)', 'flee(?:s|ing)?'], [1, 'lanes?'], [1, 'one more try', 'high ?scores?', 'distance'], [1, 'trip(?:s|ping)?']],
+    abroad: [
+      'corr(?:e|er|es|iendo|edor|endo) (?:\\w+ ){0,3}(?:sin (?:parar|fin|descanso)|infinit[oa]|sem (?:parar|fim))', '(?:juego de )?carreras? (?:infinitas?|sin fin)', '(?:jogo de )?corrida (?:infinita|sem fim)', 'corre(?:r)? lo mas lejos(?: \\w+){0,2}', '(?:tres|3) (?:carriles|faixas)', 'esquiv(?:a|ar|as|ando) (?:los |las )?(?:trenes|obstaculos|vagones)', 'desvi(?:a|ar|e|ando) (?:dos|das|de) (?:trens|obstaculos|comboios)',
+      '(?:jeux? de )?cours(?:e|es) (?:infini(?:es?|te)|sans (?:fin|arret))', 'cour(?:ir|t|s|eur) (?:\\w+ ){0,4}(?:sans (?:fin|arret|s arreter)|(?:ne )?s arrete jamais)', '(?:trois|3) (?:voies|couloirs)', '(?:esquiver?|evite[rz]?) (?:les |des )?(?:trains|obstacles)',
+      'endlos(?:es|er|e|en)? (?:laufen|rennen|laufer|lauf|rutschen)', 'endlos ?(?:laufer|spiel|lauf)', '(?:drei|3) (?:spuren|bahnen)', '(?:zugen|hindernissen) (?:aus|ausweichen)', '(?:renn|lauf)(?:t|en|st)? (?:\\w+ ){0,3}(?:immer weiter|ohne (?:pause|ende))',
+      'cors(?:a|e) (?:infinit[ae]|senza (?:fine|sosta))', 'corr(?:e|i|ere) (?:\\w+ ){0,3}(?:all infinito|senza (?:fine|sosta|fermarsi))', '(?:tre|3) corsie', '(?:schiv|evit)(?:a|are|ando) (?:i |gli )?(?:treni|ostacoli)',
+      'раннер[^ ]*', 'бесконечн[^ ]+ (?:бег[^ ]*|раннер[^ ]*)', 'беж[^ ]+ (?:[^ ]+ ){0,5}по (?:рельсам|крышам)', 'бег[^ ]* (?:[^ ]+ ){0,2}(?:без остановки|по (?:рельсам|крышам))', '(?:уворачива|уклоня)[^ ]+ от (?:поезд|препятстви)[^ ]*',
+      'sonsuz kos[^ ]*', '(?:tren|engel)lerden kac[^ ]*', 'niekonczac[^ ]+ (?:sie )?bieg[^ ]*', 'bieg[^ ]* po dachach', 'omija[^ ]* (?:przeszkod|pociag)[^ ]*',
+      'lari (?:tanpa (?:henti|akhir)|terus)(?: menerus)?', 'hindari (?:kereta|rintangan)', 'chay (?:khong ngung|khong nghi|vo tan)', 'ne (?:tau hoa|chuong ngai vat)', 'الجري (?:بلا نهاية|بدون توقف|اللانهائي)',
+      '[^ ]*(?:跑酷|酷跑|无尽奔跑|無盡奔跑)[^ ]*', '[^ ]*(?:エンドレスラン|走り続け|無限に走)[^ ]*', '끝없이 (?:달리|뛰)[^ ]*', '(?:러너|러닝) (?:게임|액션)', '[^ ]*무한 ?질주[^ ]*',
+    ],
+    about: [[1, 'tejados', 'azoteas', 'telhados', 'toits', 'dacher', 'tetti', 'крыш[^ ]*', 'dachach', 'trenes', 'trens', 'treni', 'zuge', 'поезд[^ ]*'], [2, 'avalanches?', '(?:1|one) hit (?:and )?(?:dead|you re dead|game over)'], [2, 'dino(?:saur)? (?:run|runner|game)'], [2, 'swip(?:e|es|ing)', 'train tracks?'], [2, 'run(?:s|ning)? (?:away )?from (?:a |an |the |my )?\\w+', '(?:run|runs|running|sprints?|sprinting) (?:through|across|along) (?:a |the |\\w+ )?\\w+', 'don t stop'], [1, '(?:behind|chasing|after) (?:you|me|him|her)', 'personal best', 'last longer', 'sprint(?:s|ing)?', 'mobile game'], [2, 'endless', 'infinite', 'never ends?'], [1, 'forever'], [1, 'runs?', 'running'], [1, 'dodg(?:e|es|ing)', 'obstacles?', 'dash(?:es|ing)?', 'duck(?:s|ing)?'], [1, 'roof ?tops?', 'trains?', 'subways?'], [1, 'chas(?:e|es|ed|ing)', 'flee(?:s|ing)?'], [1, 'lanes?'], [1, 'one more try', 'high ?scores?', 'distance'], [1, 'trip(?:s|ping)?']],
     famous: [['sweet', 'blades of brim', 'sonic forces', 'ski safari', 'tiny wings', 'bit trip runner', 'color switch', 'snowboard kids', 'alto\\W?s (?:adventure|odyssey)', '(?:google|chrome) dino(?:saur)?(?: (?:game|run|runner))?', 'crossy road', 'frogger', 'subway surf(?:ers?)?', 'jetpack joyride', 'minion rush', 'sonic dash', 'cookie run', 'talking tom gold run', 'robot unicorn attack', 'helix jump'], ['jungle', 'temple run(?: \\d)?', 'alto s (?:adventure|odyssey)'], ['neon', 'geometry dash', 'canabalt', 'tomb of the mask', 'slope io']],
     titles: ['stack', 'zigzag', 'run 3', 'slope', 'vector', 'tunnel rush'],
     shop: [
@@ -326,12 +333,22 @@ export const GENRES: Record<TemplateId, Genre> = {
     has: ['tactics', 'survivors', 'fps'],
     does: [
       ['(?:tower|turret|lane|base|castle|wave) ?defen[cs]es?', 'defen[cs]e games?', 'td(?: games?)?', 'waves of enemies strategy', 'upgrade?able towers?'],
-      ['(?:protect|defend|guard|save)(?:s|ing)? (?:\\w+ ){1,5}(?:from|against) (?:the |many |endless |big )?(?:waves?|hordes?|invaders?|raiders?|attackers?|thieves|enemies)(?: of(?: \\w+)?)?', '(?:\\w+ )?that (?:shoots?|spits?|throws?|fires?|attacks?)(?: (?:at )?(?:them|enemies|\\w+))?', '(?:build|place|put|set|lay)(?:s|ing)? (?:\\w+ ){0,2}(?:traps?|barricades?|mages|snipers|units|walls|guards?|shooters?)(?: \\w+){0,2}', '(?:place|put)(?:s|ing)? (?:\\w+ ){1,2}(?:on|along|next to) (?:the |a )?\\w+', 'towers? (?:shoots?|attacks?|fires?)', '(?:build|place|upgrade|put|set up|drop|plant|buy)(?:s|ing)? (?:up |down )?(?:\\w+ ){0,2}(?:towers?|turrets?|cannons?|defen[cs]es|archers|catapults?)(?: \\w+)?', '(?:guns?|cannons?|shooters?|archers?|traps?|towers?|turrets?|\\w+) (?:next to|along|beside|by|around|near) (?:the |a )?(?:road|path|track|route|lane)', '(?:next to|along|beside|on the side of|near) (?:(?:the|a|their|my|your) )?(?:road|path|route|lane)'],
+      ['(?:protect|defend|guard|save)(?:s|ing)? (?:\\w+ ){1,5}(?:from|against) (?:the |many |endless |big )?(?:waves?|hordes?|invaders?|raiders?|attackers?|thieves|enemies)(?: of(?: \\w+)?)?', '(?:\\w+ )?that (?:shoots?|spits?|throws?|fires?|attacks?)(?: (?:at )?(?:them|enemies|\\w+))?', '(?:build|place|put|set|lay)(?:s|ing)? (?:\\w+ ){0,2}(?:(?:mouse ?|booby ?)?traps?|barricades?|mages|snipers|units|walls|guards?|shooters?)(?: \\w+){0,2}', '(?:place|put)(?:s|ing)? (?:\\w+ ){1,2}(?:on|along|next to) (?:the |a )?\\w+', 'towers? (?:shoots?|attacks?|fires?)', '(?:build|place|upgrade|put|set up|drop|plant|buy)(?:s|ing)? (?:up |down )?(?:\\w+ ){0,2}(?:towers?|turrets?|cannons?|defen[cs]es|archers|catapults?)(?: \\w+)?', '(?:guns?|cannons?|shooters?|archers?|traps?|towers?|turrets?|\\w+) (?:next to|along|beside|by|around|near) (?:the |a )?(?:road|path|track|route|lane)', '(?:next to|along|beside|on the side of|near) (?:(?:the|a|their|my|your) )?(?:road|path|route|lane)'],
       ['(?:don t|do not|never) let (?:them|any|the \\w+|anyone|\\w+) (?:reach|get|pass|through|past|in|cross|enter)(?: \\w+){0,2}', 'hold (?:the|my) (?:gate|castle|fort|wall|bridge)', '(?:walk|march|come|head|run|crawl|try to get|trying to get)(?:s|ing)? (?:to|towards?|into|at|for) (?:my|your|our|the) (?:house|base|castle|bank|village|cake|picnic|vault|gate|cheese|treasure|front door)', '(?:try|tries|trying|want|wants) to (?:steal|eat|reach|destroy|get|break) (?:into )?(?:my|your|our|the) \\w+', 'defend(?:s|ing)? (?:(?:the|your|my|our|a|an|his|her|their) )?(?:\\w+ )?(?:base|gates?|castles?|core|crystal|vault|treasury|treasure|kingdom|bank|nest|cake|picnic|garden|hive)', 'base defen[cs]e', 'protect(?:s|ing)? (?:(?:the|your|my|our|a|an|his|her|their) )?(?:\\w+ )?(?:base|gates?|castles?|core|crystal|vault|treasury|village|kingdom|bank|nest|cake|hive)', 'stop(?:s|ping)? (?:them|the \\w+|\\w+) (?:before|from (?:reaching|getting|entering|crossing))(?: they)?(?: \\w+)?', 'before (?:they|it|the \\w+|any|anyone) (?:reach(?:es)?|gets?|make it|arrives?|enters?)(?: \\w+){0,2}', '(?:so|that) (?:none|nobody|no one|nothing) (?:gets?|comes?) (?:in|through|past|inside)', '(?:get|slip|let) (?:them |any )?(?:past|through) (?:my|your|the) (?:towers?|gates?|defen[cs]es?|walls?)'],
-      ['\\d+ waves', '(?:walk|march|come|move|run|crawl|marching|walking)(?:s|es|ing)? (?:down|along|on|over|up) (?:a |the |one |my |your )?(?:\\w+ )?(?:road|path|lane|route)', '(?:money|gold|coins|points) (?:for|per|from) (?:each|every) (?:kill|one|enemy)', '(?:upgrade|sell) (?:or|and) (?:sell|upgrade)(?: (?:them|towers?))?', 'between (?:the )?waves'],
+      ['\\d+ waves', '(?:walk|march|follow|take)(?:s|ing)? (?:a|the|one) (?:\\w+ )?(?:path|route|road)(?: to(?: \\w+){1,2})?', '(?:walk|march|come|move|run|crawl|marching|walking)(?:s|es|ing)? (?:down|along|on|over|up) (?:a |the |one |my |your )?(?:\\w+ )?(?:road|path|lane|route)', '(?:money|gold|coins|points) (?:for|per|from) (?:each|every) (?:kill|one|enemy)', '(?:upgrade|sell) (?:or|and) (?:sell|upgrade)(?: (?:them|towers?))?', 'between (?:the )?waves'],
     ],
-    abroad: ['defensa de (?:la )?torres?', 'torres de defensa', 'turm ?verteidigung', 'defesa de torres', 'защита башн[^ ]+', 'kule savunma'],
-    about: [[1, 'wave after wave', 'gates?', 'walls?', 'invaders?', 'siege'], [2, 'hold the line', 'mazing', 'protect(?:s|ing)?'], [2, 'turrets?'], [2, 'defen[cs]es?', 'defenders?', 'defend(?:s|ing)?'], [1, 'towers'], [1, 'waves?'], [1, 'archers?', 'cannons?', 'catapults?'], [1, 'paths?', 'march(?:es|ing)?', 'roads?'], [1, 'upgrades?']],
+    abroad: [
+      'defensa de (?:la )?torres?', 'torres de defensa', '(?:construy[eo]|construir|coloc(?:a|o|ar)|pon|poner|pongo) (?:\\w+ ){0,2}(?:torres|torretas|canones)(?: (?:\\w+ ){1,3}(?:camino|carretera))?', 'defiend[^ ]+ (?:el|la|tu|mi) (?:castillo|puerta|muralla|aldea)',
+      'defesa de torres?', '(?:construa|coloque|colocar|ponha) (?:\\w+ ){0,2}(?:torres|torretas|canhoes)(?: (?:\\w+ ){1,3}(?:estrada|caminho))?', 'proteja (?:o|a|seu|sua) (?:portao|castelo|aldeia|vila)',
+      'defense de (?:la |votre |ta )?tours?', '(?:construi[st]|construisez|construire|place[rz]?|pose[rz]?) (?:\\w+ ){0,2}(?:tours|tourelles|canons)(?: le long (?:du|de la) \\w+)?', 'defend(?:s|re|ez) (?:le|la|ton|mon|votre) (?:chateau|porte|portail|village)',
+      'turm ?verteidigung(?:s ?spiel)?', '(?:bau|stell|setz)(?:e|en|t|st)? (?:\\w+ ){0,2}(?:turme|geschutze|kanonen)(?: (?:am|an den|entlang der|entlang des) \\w+)?', '(?:turme|geschutze|kanonen) (?:bauen|aufstellen|am (?:weg|wegrand|strassenrand))', 'verteidig(?:e|t|en|st) (?:das|die|den|dein|deine|mein|meine) (?:tor|stadttor|burg|schloss|dorf)',
+      'difesa (?:della|delle|di) torr[ei]', '(?:costrui(?:re|sci)|piazza(?:re)?|metti|mettere) (?:\\w+ ){0,2}(?:torri|torrette|cannoni)(?: lungo (?:la|il) \\w+)?', 'difend(?:i|ere) (?:il|la|lo|il tuo|la tua) (?:castello|porta|cancello|villaggio)',
+      'защит[^ ]+ баш[^ ]+', 'башенн[^ ]+ (?:защит|оборон)[^ ]+', 'тауэр ?дефенс', '(?:стро|постро|став|расстав)[^ ]* (?:[^ ]+ ){0,2}(?:башни|турел[^ ]*|пушки)(?: вдоль дорог[^ ]*)?', '(?:защищ|оборон)[^ ]+ (?:замок|ворота|крепост[^ ]*|деревн[^ ]*)',
+      'kule savun[^ ]*', 'kule(?:ler)? (?:dik|kur|insa)[^ ]*', 'kaleyi (?:savun|koru)[^ ]*', 'obron[^ ]* (?:wiez|zamk|bram)[^ ]*', '(?:bud|staw)[^ ]* (?:[^ ]+ )?wiez[^ ]*',
+      'pertahanan menara', '(?:bangun|pasang) (?:menara|meriam)', 'thu thanh', '(?:xay|dat) (?:thap|tru)', '(?:دفاع|الدفاع) عن (?:الأبراج|الابراج|البرج|القلعة)',
+      '[^ ]*(?:塔防|防御塔|守塔)[^ ]*', '[^ ]*タワー ?ディフェンス[^ ]*', '타워 ?디펜스[^ ]*',
+    ],
+    about: [[1, 'oleadas?', 'vagues', 'ondate', 'wellen', 'torri', 'turme', 'башни', 'башен'], [1, 'wave after wave', 'gates?', 'walls?', 'invaders?', 'siege'], [2, 'hold the line', 'mazing', 'protect(?:s|ing)?'], [2, 'turrets?'], [2, 'defen[cs]es?', 'defenders?', 'defend(?:s|ing)?'], [1, 'towers'], [1, 'waves?'], [1, 'archers?', 'cannons?', 'catapults?'], [1, 'paths?', 'march(?:es|ing)?', 'roads?'], [1, 'upgrades?']],
     famous: [['sweet', 'bloons(?: td)?(?: tower defen[cs]e)?(?: \\d)?', 'btd(?: ?\\d)?', 'plants (?:vs|versus|v) zombies', 'pvz', 'toilet tower defen[cs]e'], ['plain', 'infinitode', 'field ?runners', 'anime (?:defenders|vanguards)', 'sanctum 2', 'all star tower defen[cs]e', 'orcs must die(?: \\d)?', 'warcraft 3 td', 'age of war', 'kingdom rush', 'orcs must die', 'defen[cs]e grid', 'dungeon defenders', 'gemcraft', 'arknights', 'they are billions', 'thronefall', 'legion td', 'mindustry', 'rush royale']],
     titles: ['cursed treasure'],
     shop: [
@@ -351,8 +368,18 @@ export const GENRES: Record<TemplateId, Genre> = {
       ['survive (?:the |a )?(?:\\w+ )?winter', '(?:before|when|until|once) (?:it (?:gets|is) |it s |the )?(?:dark|night(?: ?(?:falls?|comes))?|sunset|sun ?(?:sets|goes down))', '(?:survive|last)(?:s|ing)? (?:the |\\w+ )?(?:first |cold |long |seven |\\d )nights?', '(?:day and night|night and day|days and nights)', 'when the (?:monsters|zombies|creatures) come'],
       ['crash(?:ed)? ?land(?:s|ed|ing)?(?: on)?(?: \\w+){0,2}', 'wake up on (?:a|the|an) (?:\\w+ )?(?:beach|island|planet)', 'stranded(?: on (?:a|an) \\w+)?', 'ship ?wreck(?:ed)?', 'castaways?', 'marooned', '(?:desert|deserted|lonely) islands?', 'on a raft', 'surviv(?:e|al|ing) on (?:a|an|the) (?:\\w+ )?(?:islands?|raft|planet|wilderness)', 'survive in the (?:\\w+ )?(?:wild|wilderness|forest|woods|desert|arctic)'],
     ],
-    abroad: ['construir', 'construccion', 'bloques', 'construire', 'blocos', 'klotzchen', 'bauen', 'bauspiel', 'майнкрафт', 'выживание'],
-    about: [[1, 'islands?', 'lonely', 'stranded'], [2, '(?:monsters|zombies|creatures|things|mobs|they) (?:come|spawn|attack|appear)(?: \\w+)? at night', 'at night (?:the |\\w+ )?(?:zombies|monsters|creatures|mobs|things|they) (?:come|attack|spawn|appear)'], [1, 'oxygen', 'hunt(?:s|ing)?', 'hungry', 'base', 'fire', 'home'], [2, 'surviv(?:e|es|ing) (?:the |at |every )?nights?'], [2, 'camp ?fires?', 'stone age', 'cave ?m[ae]n', 'wilderness', 'builders?'], [2, 'survival', 'survival games?'], [1, 'buildings?', 'build(?:s|ers?)?'], [2, 'min(?:e|es|ing|ers?)'], [1, 'blocks?', 'cubes?', 'bricks?'], [2, 'legos?'], [1, 'underground', 'caves?', 'tunnels?'], [1, 'wood', 'stones?', 'tools?'], [1, 'hunger', 'thirst'], [1, 'nights?']],
+    abroad: ['bloques', 'blocos', 'klotzchen', 'bauspiel', 'майнкрафт', 'выжива[^ ]*',
+      '(?:construir|hacer) (?:una |tu |su |mi )?(?:casa|cabana|refugio|base)', 'construir uma (?:casa|base|cabana)', 'construire (?:une |sa |ta )?(?:maison|cabane|base)', '(?:hauser|haus|hutten|hutte) bauen', 'costruire (?:una |la )?(?:casa|base|capanna)', '(?:строить|построить) (?:дом[^ ]*|баз[^ ]*|убежищ[^ ]*)', 'buduj dom[^ ]*', 'ev yap[^ ]*',
+      '(?:mundo|juego) de (?:bloques|cubos)', '(?:juego de )?supervivencia', 'mineria', 'cavar(?: (?:minas|tuneles|hoyos))?', '(?:cortar|talar) (?:madera|lena|arboles)', 'sobreviv\\w+ (?:en|a) (?:una isla|la noche|las noches)',
+      'mundo de blocos', 'sobrevivencia', 'mineracao', '(?:cortar|juntar) (?:madeira|lenha)', 'sobreviv\\w+ (?:numa|em uma|na|a) (?:ilha|noite)',
+      'monde (?:en|de) (?:blocs|cubes)', 'jeu de survie', 'creuser(?: des (?:mines|tunnels|trous))?', 'couper du bois', 'survivre (?:sur une ile|(?:a )?la nuit)',
+      'mondo di (?:blocchi|cubi)', 'scavare', 'sopravvivenza', 'tagli(?:a|are) (?:la )?(?:legna|alberi)',
+      'welt aus (?:blocken|klotzen|wurfeln)', '(?:holz|baume) (?:hacken|fallen|sammeln)', 'uberleben (?:auf|in) (?:einer|der) (?:insel|wildnis)', 'abbauen',
+      'блок(?:и|ов|ами|ах)', 'кубик[^ ]*', 'копать', 'песочниц[^ ]*', 'крафт[^ ]*',
+      'blok(?:lar|lardan|larla|lu)?', 'maden(?:ci|cilik)?(?: kaz[^ ]*)?', 'hayatta kal[^ ]*', 'swiat z klockow', 'klocki', 'kopanie', 'przetrwa[^ ]*',
+      'dunia balok', 'bangun rumah', 'bertahan hidup', 'sinh ton', 'xay nha', 'dao (?:mo|ham)',
+      '[^ ]*(?:我的世界|方块世界|沙盒|挖矿)[^ ]*', '[^ ]*(?:マインクラフト|マイクラ|サンドボックス|家を建て)[^ ]*', '[^ ]*(?:마인크래프트|샌드박스)[^ ]*', '(?:집을|기지를) (?:짓|지어|지을)[^ ]*', '블록으로'],
+    about: [[2, 'construir', 'construccion', 'construire', 'bauen', 'costrui(?:re|sci)', 'строи[^ ]*', 'построить', 'insa et[^ ]*', 'budowanie', 'budowac'], [1, 'islands?', 'lonely', 'stranded'], [2, '(?:monsters|zombies|creatures|things|mobs|they) (?:come|spawn|attack|appear)(?: \\w+)? at night', 'at night (?:the |\\w+ )?(?:zombies|monsters|creatures|mobs|things|they) (?:come|attack|spawn|appear)'], [1, 'oxygen', 'hunt(?:s|ing)?', 'hungry', 'base', 'fire', 'home'], [2, 'surviv(?:e|es|ing) (?:the |at |every )?nights?'], [2, 'camp ?fires?', 'stone age', 'cave ?m[ae]n', 'wilderness', 'builders?'], [2, 'survival', 'survival games?'], [1, 'buildings?', 'build(?:s|ers?)?'], [2, 'min(?:e|es|ing|ers?)'], [1, 'blocks?', 'cubes?', 'bricks?'], [2, 'legos?'], [1, 'underground', 'caves?', 'tunnels?'], [1, 'wood', 'stones?', 'tools?'], [1, 'hunger', 'thirst'], [1, 'nights?']],
     famous: [['jungle', 'core keeper', 'lego fortnite', 'enshrouded', 'craftopia', 'hytale', 'creativerse', 'v rising', 'don\\W?t starve(?: together)?', 'booga booga', 'garry\\W?s mod', 'gmod', 'dune awakening', '99 nights in the forest', 'once human', 'mine ?craft', 'terraria', 'valheim', 'don\\W?t starve', 'ark survival(?: evolved)?', 'sons of the forest', 'green hell', '7 days to die', 'palworld', 'bed ?wars', 'sky ?block', 'dragon quest builders', 'conan exiles', 'cube world', 'project zomboid', 'zomboid', 'day ?z'], ['space', 'astroneer'], ['sea', 'subnautica', 'stranded deep'], ['ice', 'the long dark', 'frostpunk']],
     titles: ['vintage story', 'teardown', 'rust', 'ark', 'raft', 'grounded', 'trove', 'the forest', 'lego'],
     shop: [
@@ -473,17 +500,27 @@ export const GENRES: Record<TemplateId, Genre> = {
       ['find (?:the )?(?:matching )?pairs?', '(?:match|swap|connect|crush|pop|burst|line up)(?:es|s|ing|ping|ping up)? (?:\\w+ ){0,4}(?:gems?|jewels?|cand(?:y|ies)|tiles?|colou?rs?|fruits?|shapes|bubbles|sweets|crystals|diamonds|icons|dots)'],
       ['(?:three|3|four|4|five|same) (?:in|of) a (?:row|line|kind|colou?r)', '(?:line|lining|lines|lined) up (?:three|3|four|4)', '(?:three|3|four|two|2) (?:or more )?(?:of the )?(?:same|identical|matching)(?: \\w+)?', '(?:same|matching) (?:colou?rs?|shapes?|symbols?|ones)', 'swap(?:s|ping)? (?:them|two|2|neighbou?rs|places)(?: \\w+)?', 'by swapping(?: them)?', '(?:bubbles?|balls?|ones) (?:that )?(?:are )?hang(?:ing)? (?:from|on) the (?:ceiling|top)', '(?:burst|pop)(?:s|ing)? in (?:bunches|groups|clusters)', 'chain reactions?', 'cascad(?:e|es|ing)'],
       ['(?:shapes?|blocks?|pieces|bricks|squares) (?:\\w+ )?(?:fall(?:s|ing)?|drop(?:s|ping)?|come|coming|stack)(?: down| from)?', 'falling (?:shapes?|blocks?|pieces|bricks|squares)', '(?:fill|clear|complete|finish|make)(?:s|ing)? (?:the |a |up |up the |full |whole |entire )*(?:rows?|lines?|board|trays?)', '(?:rows?|lines?) (?:\\w+ )?(?:disappears?|vanish(?:es)?|clears?|explodes?|dissapp?ears?)', 'rotat(?:e|es|ing) (?:the )?(?:shapes?|blocks?|pieces|tiles)'],
-      ['merg(?:e|es|ing)(?: \\w+)?', 'combin(?:e|es|ing) (?:two |2 |the |same )*(?:\\w+ )?(?:numbers|tiles|items|fruits?|blocks|same|equal)', 'number (?:tiles?|games?|blocks)', 'board (?:with|of|full of) (?:\\w+ )?(?:colou?rs|gems|tiles|cand(?:y|ies)|jewels|crystals|symbols|numbers|fruits?)', 'think outside the box'],
+      ['merg(?:e|es|ing)(?: \\w+)?', 'combin(?:e|es|ing) (?:two |2 |the |same )*(?:\\w+ )?(?:numbers|tiles|items|fruits?|blocks|same|equal)', 'number (?:tiles?|games?|blocks)', 'board (?:with|of|full of) (?:\\w+ )?(?:colou?rs|gems|tiles|cand(?:y|ies)|jewels|crystals|symbols|numbers|fruits?)', '(?:gems?|jewels?|crystals?|cand(?:y|ies)|sweets|fruits?|diamonds) (?:\\w+ )?on (?:a|an|the|my) (?:\\w+ )?(?:grid|board|trays?)', '(?:gem|jewel|diamond|candy|crystal) (?:puzzles?|trays?)', 'think outside the box'],
       ['push(?:es|ing)? (?:the )?(?:boxes|crates)', 'solv(?:e|es|ing) (?:\\w+ )?puzzles?'],
       ['pull(?:s|ing)? (?:the |out )?pins?', 'connect(?:s|ing)? (?:the )?(?:\\w+ )?(?:pipes?|dots|wires|colou?rs|tiles)', 'sort(?:s|ing)? (?:the )?(?:\\w+ )?(?:colou?rs|balls|marbles|beads|water|tubes|screws|bottles)', 'in the (?:right|correct) order', 'unblock', 'sliding (?:blocks?|tiles?|puzzle)', 'merge(?:s|ing)? (?:the |two |same )?\\w+', 'mirrors? and lasers?|lasers? and mirrors?', 'slide (?:the )?(?:blocks?|tiles?)'],
     ],
-    abroad: ['drei in einer reihe', 'tres en raya', 'trois en ligne', 'rompecabezas', 'quebra ?cabecas?', 'casse tete', 'ratsel(?:spiel)?', 'puzle', 'juego de (?:caramelos|gemas)', 'головоломк[^ ]+', 'три в ряд', 'bulmaca'],
+    abroad: ['drei in einer reihe', 'tres en raya', 'trois en ligne', 'rompecabezas', 'quebra ?cabecas?', 'casse tete', 'ratsel(?:spiel)?', 'puzle', 'juego de (?:caramelos|gemas)', 'головоломк[^ ]+', 'три в ряд', 'bulmaca',
+      'drei gewinnt', '(?:drei|vier|3|4) (?:gleiche|edelsteine|juwelen|steine|bonbons)(?: \\w+){0,3} (?:reihe|linie)', '(?:edelsteine|juwelen|steine|bonbons|kristalle) (?:tauschen|vertauschen|verbinden)', '(?:tausche|vertausche|verbinde)n? (?:\\w+ )?(?:edelsteine|juwelen|steine|bonbons|kristalle)', 'knobelspiel', 'denkspiel',
+      '(?:unir|juntar|alinear|combinar|conectar) (?:\\w+ )?(?:tres|3|cuatro|gemas|joyas|caramelos|fichas)(?: \\w+)?', '(?:intercambi[ao]r?|cambiar) (?:\\w+ )?(?:gemas|joyas|caramelos|fichas)', '(?:tres|3) (?:gemas|joyas|caramelos|fichas) iguales', '(?:tres|3) en linea',
+      '(?:juntar|combinar|alinhar|combine) (?:\\w+ )?(?:tres|3|joias|doces|pecas)(?: \\w+)?', '(?:troque|trocar) (?:\\w+ )?(?:joias|gemas|doces|pecas)', '(?:tres|3) (?:joias|gemas|doces|pecas) iguais',
+      'aligner? (?:\\w+ )?(?:trois|3|quatre|bijoux|gemmes|bonbons|pierres)(?: \\w+)?', '(?:echanger|echange) (?:\\w+ )?(?:bijoux|gemmes|bonbons|pierres)(?: precieuses)?', 'jeu de (?:reflexion|bonbons|bijoux)',
+      'rompicapo', '(?:allinea(?:re)?|allinei|abbina(?:re)?|unisci|unire) (?:\\w+ )?(?:tre|3|gemme|gioielli|caramelle)(?: \\w+)?', '(?:scambia(?:re)?) (?:\\w+ )?(?:gemme|gioielli|caramelle)', '(?:tre|3) (?:gemme|gioielli|caramelle) uguali',
+      '(?:собира|собер|состав)[^ ]* (?:\\S+ )?(?:три|3) (?:одинаков|камн|кристал|конфет)[^ ]*', '(?:меня|переставля)[^ ]* (?:\\S+ )?(?:камн|кристал|конфет|самоцвет)[^ ]*(?: местами)?', '(?:три|3) одинаков[^ ]*',
+      '(?:uc|3) (?:tas|sekeri?|mucevheri?|elmas|ayni)[^ ]*(?: eslestirme[^ ]*)?', '[^ ]*eslestirme (?:oyun[^ ]*|bulmaca[^ ]*)', 'zeka oyunu',
+      'gra logiczna', 'uk[lł]adank[^ ]*', 'lamiglowk[^ ]*', '(?:polacz|połącz|łącz|dopasuj) (?:trzy|3|klejnoty|cukierki)(?: [^ ]+)?',
+      'teka ?teki', 'mencocokkan (?:\\w+ )?(?:tiga|3|permata|permen)(?: \\w+)?', '(?:tiga|3) permata', 'xep (?:kim cuong|hinh|keo|ngoc)', 'xep (?:ba|3) vien[^ ]*(?: \\w+)?', 'giai do',
+      '[^ ]*(?:三消|消消乐|消除游戏|益智)[^ ]*', '[^ ]*(?:パズル|三つ揃え|3つ揃え|マッチ3)[^ ]*', '[^ ]*宝石を(?:入れ替え|揃え|消)[^ ]*', '[^ ]*(?:퍼즐|캔디 ?크러쉬|애니팡|3매치)[^ ]*', '보석(?:을)? (?:\\S+ )?(?:개를 )?맞추[^ ]*'],
     about: [[2, 'mazes?', 'colou?rful (?:stones|gems|blocks|tiles)'], [1, 'solv(?:e|es|ing)', 'mirrors?'], [2, 'brains?', 'brainy', 'logic'], [2, 'gems?', 'jewels?'], [1, 'blocks?', 'tiles?', 'shapes?'], [1, 'cand(?:y|ies)', 'crystals?', 'bubbles?'], [1, 'riddles?'], [1, 'rows?', 'lines?', 'board', 'numbers?'], [1, 'colou?rs?'], [1, 'match(?:es|ing)?', 'swap(?:s|ping)?']],
     famous: [['sweet', 'jewel quest', 'candy crush(?: saga)?', 'bejewell?ed', 'puyo puyo', 'dr mario', 'royal match', 'gardenscapes', 'homescapes', 'toon blast', 'toy blast', 'suika(?: game)?', 'watermelon game', 'merge mansion', 'puzzle (?:bobble|quest|and dragons)', 'bust a move', 'cut the rope', 'two dots', 'triple town'], ['neon', 'tetris(?: effect)?', 'lumines', 'block ?blast'], ['plain', 'where\\W?s my water', 'screw jam', 'bubble bobble', 'monument valley', 'baba is you', 'woodoku', 'talos principle', 'zuma', 'peggle', 'world of goo', 'professor layton']],
     titles: ['the room', 'water sort', 'flow free', 'lemmings', 'the witness', 'threes', 'portal', 'columns', '1010', 'dots'],
     shop: [
       ['Spare tray', TRY, 'lives', 1, 25_000], ['Polishing cloth', SCORE, 'score', 1.2, 40_000],
-      ['{a} chisel', 'Special gems are 20% stronger.', 'damage', 1.2, 350_000], ['Quick hands', 'Gems fall 10% faster.', 'speed', 1.1, 250_000], ['{a} cut', 'A new look for your gems.', 'skin', 1, 750_000],
+      ['{a} chisel', 'Special gems pay 20% more and break two layers.', 'damage', 1.2, 350_000], ['Quick hands', 'Everything on the tray moves 10% faster.', 'speed', 1.1, 250_000], ['{a} cut', 'A new look for your gems.', 'skin', 1, 750_000],
     ],
     ranks: ['Collector', 'Gem cutter', 'Master jeweller'],
   },
@@ -553,11 +590,15 @@ export const GENRES: Record<TemplateId, Genre> = {
     near: ['tactics', 'puzzle', 'runner'],
     has: ['tactics', 'survivors'],
     does: [
-      ['(?:trading |collectible |playing |battle )?cards? (?:games?|battles?|duels?|battlers?|fights?|rpgs?)', '(?:trading|collectible|playing) cards?', '(?:rogue ?(?:like|lite) )?deck ?build(?:s|ers?|ing)?', '(?:t|c)cgs?'],
-      ['cards?', 'build(?:s|ing)? (?:a |your |the |my )?(?:\\w+ )?decks?', 'decks?(?: of (?:\\w+ )?cards?)?', 'duels? with (?:\\w+ )?cards'],
-      ['pick one of (?:three|3) cards', 'cards? after (?:each|every) \\w+', '(?:in|from) (?:your|my|the) hand', 'cards? costs? \\w+', 'draw(?:s|ing)? (?:\\w+ ){0,2}cards?', 'draw(?:s|ing)? (?:one|1|a new one|two|2) (?:every|each|per) turn', '(?:play|collect|win|get|earn|trade|unlock)(?:s|ing)? (?:\\w+ ){0,2}cards?', 'for your deck', 'mana(?: (?:crystals?|cost|points))?', 'card packs?', '(?:creature|spell|monster) cards?'],
+      ['(?:trading |collectible |playing |battle )?cards? (?:games?|battles?|duels?|battlers?|fights?|rpgs?)', '(?:trading|collectible|playing) cards?', '(?:rogue ?(?:like|lite) )?deck ?build(?:s|ers?|ing)?(?: games?)?', '(?:t|c)cgs?', 'turn based (?:strategy )?card (?:games?|battles?|battlers?|duels?|combat|rpgs?)'],
+      ['cards?', 'build(?:s|ing)? (?:a |your |the |my )?(?:\\w+ )?decks?', 'decks?(?: of (?:\\w+ )?cards?)?', '(?:strategy|duels?|battles?|fight(?:s|ing)?) with (?:\\w+ )?cards'],
+      ['hand of (?:\\d|three|four|five|six|seven)(?: cards)?', 'play(?:s|ing)? (?:minions|creatures|spells)(?: (?:and|or) (?:minions|creatures|spells))?', 'pick one of (?:three|3) cards', 'cards? after (?:each|every) \\w+', '(?:in|from) (?:your|my|the) hand', 'cards? costs? \\w+', 'draw(?:s|ing)? (?:\\w+ ){0,2}cards?', 'draw(?:s|ing)? (?:one|1|a new one|two|2) (?:every|each|per) turn', '(?:play|collect|win|get|earn|trade|unlock)(?:s|ing)? (?:\\w+ ){0,2}cards?', 'for your deck', 'mana(?: (?:crystals?|cost|points))?', 'card packs?', '(?:creature|spell|monster) cards?'],
     ],
-    abroad: ['juego de cartas', 'cartas', 'jeu de cartes', 'cartes', 'karten(?:spiel|duell)?', 'gioco di carte', 'carte da gioco', 'baraja', 'baralho', 'карточ[^ ]+', 'карты'],
+    abroad: [
+      '(?:juego|jogo|duelo|batalla|batalha) de cartas', 'cartas', 'baraja', 'naipes', 'baralho', 'jeu de cartes', 'cartes', '(?:gioco|duello) di carte', 'carte (?:da gioco|collezionabili)', 'mazzo di carte',
+      '(?:sammel)?karten(?:spiele?|duelle?|kampf|schlacht)?', 'deck bauen', 'карточ[^ ]+', 'карты', 'колод[^ ]*', 'kart (?:oyun|savas|duello|deste)[^ ]*', 'karcian[^ ]*', 'tali[^ ]+ kart',
+      '(?:game|permainan|duel|pertarungan) kartu', 'the bai', '(?:لعبة|العاب|ألعاب) (?:ورق|بطاقات|كروت)', '[^ ]*(?:卡牌|集换式|组牌)[^ ]*', '[^ ]*(?:カードゲーム|カードバトル|デッキ構築|デッキを組)[^ ]*', '카드 ?(?:게임|배틀|대전|배틀러)[^ ]*', '덱 ?(?:빌딩|빌더|구성)[^ ]*',
+    ],
     about: [[2, 'jokers?'], [1, 'energy', 'your opponent'], [1, 'magic', 'spells?'], [2, 'summon(?:s|ed|ing)?'], [1, 'creatures?', 'minions?'], [1, 'duels?'], [1, '\\d+ (?:life|hp|health)(?: points)?'], [1, 'gym (?:leaders?|boss(?:es)?)']],
     famous: [['jungle', 'magic the gathering', 'mtg', 'pok[eé]mon(?: (?:tcg|cards?|pocket|trading cards?|trading card game))?', 'pikachu', 'charizard', 'legends of runeterra', 'lorcana'], ['dark', 'yu\\W?gi\\W?oh', 'blue eyes white dragon', 'exodia', 'slay the spire(?: \\d)?', 'inscryption', 'gwent', 'monster train', 'griftlands', 'shadowverse'], ['plain', 'star wars unlimited', 'one piece (?:tcg|card game)', 'duel masters', 'faeria', 'sorare', 'gods unchained', 'mtga?', 'digimon(?: tcg)?', 'hearth ?stone', 'balatro', 'marvel snap', 'triple triad', 'wildfrost', 'exploding kittens', 'cards against humanity', 'top trumps']],
     titles: ['uno', 'artifact', 'sts'],
@@ -585,7 +626,7 @@ export const ELSEWHERE: [near: TemplateId, points: 2 | 4, ...words: string[]][] 
   ['survivors', 4, 'pac ?man', 'snake game', 'classic snake', '(?:agar|slither|hole|snake) ?io'],
   ['towers', 4, 'clash (?:royale|of clans)'],
   ['striker', 4, 'tennis', 'baseball', 'volley ?ball', 'cricket', 'ping pong', 'rugby', 'water polo', 'badminton'],
-  ['golf', 4, 'angry birds', 'pinball', 'pong', 'arkanoid', 'brick ?breakers?', 'break ?out', 'darts', 'archery', 'curling'],
+  ['golf', 4, 'angry birds', 'pinball', 'pong', 'arkanoid', 'brick ?breakers?', 'break(?:s|ing)? (?:the |all (?:the )?)?bricks? with (?:a |the |your )?(?:ball|paddle)', 'break ?out', 'darts', 'archery', 'curling'],
   ['dash', 4, 'flappy(?: \\w+)?'],
   ['skies', 4, 'submarines?', 'air traffic control'],
   ['tanks', 4, 'godzilla', 'king kong', 'kaijus?', 'sail(?:s|ing|ors?)?'],
@@ -605,7 +646,7 @@ export const MISREAD = [
   'life ?hacks?', 'doom ?scroll(?:s|ing)?', 'shooting stars?', 'shoot(?:s|ing)? (?:up )?(?:to|for) the (?:moon|stars|sky)', 'photo ?shoots?', 'shoot(?:s|ing)? (?:photos?|pictures?|films?|movies?|a (?:film|movie))', 'glue guns?',
   'driv(?:e|es|ing) (?:me |you |him |her |everyone )?(?:crazy|mad|insane)', 'driv(?:e|es|ing) (?:up )?(?:the )?(?:prices?|volume|demand|value|fees|trading|engagement|holders)', 'boxing day',
   '(?:own|my|like a|office|mob|crime) boss', 'boss of', 'cod(?= .*(?:fish|salmon|tuna|trawler|chips))', '(?<=(?:fish|salmon|tuna|trawler|chips).* )cod',
-  '(?:fish|think|septic|gas|water) tanks?', 'tank tops?', '(?:fire|freedom|crime|bull) ?fighters?', '(?:credit|debit|graphics|gift|report|business|birthday|greeting|christmas|post|score|sim) ?cards?', '(?:on|below|upper|poop) deck', 'deck of (?:a|the) (?:\\w+ )?(?:ship|boat)',
+  '(?:fish|think|septic|gas|water) tanks?', 'tank tops?', '(?:fire|freedom|crime|bull) ?fighters?', '(?:credit|debit|graphics|gift|report|business|birthday|greeting|christmas|post|score|sim) ?cards?', 'house of cards', 'karten lesen', '(?:on|below|upper|poop) deck', 'deck of (?:a|the) (?:\\w+ )?(?:ship|boat)',
   'beat(?:s|ing)? (?:up|them|him|her|everyone|everybody|everything|all|each|other|others|\\d+|(?:the|a|an|your|my|his|their|every) (?!beat|music)\\w+)', '(?:friend|game|idea|one) of mine', 'land mines?', 'baseball bats?', 'marble (?:statues?|floors?|columns?|temples?|halls?)', 'political part(?:y|ies)', 'part(?:y|ies) of',
   '(?:the|in|at|from|item|coin|upgrade|weapon|skin|in ?game) shops?', 'shops? (?:where|to|for) (?:you |we |players |they )?(?:can )?(?:buy|spend|upgrades?|items)', '(?:a|the|old|tall|abandoned|office|burning|apartment|this|from|to) buildings?',
   '(?:loud|good|cool|epic|nice|great|background) music', 'wall street', 'street (?:food|art)', '(?:bear|mouse) traps?', 'crash courses?', 'power ?plants?',
@@ -625,54 +666,4 @@ const NEGATED = /(?:^| )(?:(?:no|not|nothing|without|never|avoid|isn t|aren t|do
 export function negatedIn(text: string, found: { at: number; end: number }[]) {
   const used = found.reduce((s, f) => s.slice(0, f.at) + '·'.repeat(f.end - f.at) + s.slice(f.end), text)
   return (f: { at: number }) => NEGATED.test(used.slice(0, f.at))
-}
-
-// ---- What exists -------------------------------------------------------------------
-
-export const templateDir = (id: TemplateId) => path.resolve(process.cwd(), 'games', 'templates', id)
-
-const IMPORT = /\b(?:from|import)\s*\(?\s*['"](\.\.?\/[^'"]+)['"]/g
-const changedAt = (dir: string, file: string) => statSync(path.join(dir, file), { throwIfNoEntry: false })?.mtimeMs
-/** Every file of the folders that were complete, with the time it last changed. */
-const complete = new Map<string, Map<string, number | undefined>>()
-
-/**
- * Why a template cannot start a game, or null when it can. Folders are written
- * file by file while the site runs, and a coin launched on half of one has no
- * game and cannot be taken back.
- */
-export function templateProblem(id: TemplateId): string | null {
-  const dir = templateDir(id)
-  const known = complete.get(dir)
-  if (known && [...known].every(([file, at]) => changedAt(dir, file) === at)) return null
-  complete.delete(dir)
-  const seen = new Map<string, number | undefined>()
-  // The builder cannot work without TEMPLATE.md. The set also visits the imports that are added on the way.
-  const files = new Set(['main.js', 'manifest.json', 'TEMPLATE.md'])
-  for (const file of files) {
-    seen.set(file, changedAt(dir, file))
-    let text = ''
-    try { text = readFileSync(path.join(dir, file), 'utf8') } catch { /* the same as empty */ }
-    if (!text.trim()) return `${file} is missing.`
-    if (file.endsWith('.js')) for (const [, to] of text.matchAll(IMPORT)) files.add(path.posix.join(path.posix.dirname(file), to!))
-  }
-  const read = readManifest(dir)
-  if ('error' in read) return read.error
-  if (read.manifest.template !== id) return `manifest.json belongs to the ${read.manifest.template} template.`
-  complete.set(dir, seen)
-  return null
-}
-
-/** Templates a game can start from right now. Asked every time, so a new one counts without a restart. */
-export const templatesOnDisk = () => TEMPLATE_IDS.filter((id) => templateProblem(id) === null)
-
-/** The template itself when it exists, otherwise its nearest neighbour that does, or a neighbour of a neighbour. */
-export function nearestOf(want: TemplateId, ready: readonly TemplateId[]): TemplateId | undefined {
-  const seen = new Set([want])
-  // A set also visits what is added while it is walked, which makes this a breadth first search.
-  for (const id of seen) {
-    if (ready.includes(id)) return id
-    for (const n of GENRES[id].near) seen.add(n)
-  }
-  return ready[0]
 }

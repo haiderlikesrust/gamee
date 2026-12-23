@@ -3,6 +3,8 @@ import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { blankEconomy } from '../src/lib/rules'
+import type { Economy } from '../src/lib/types'
 
 // A throwaway project folder with one tiny template, and fakes of both AI providers.
 
@@ -32,21 +34,37 @@ export function sandbox(env: Record<string, string> = {}) {
   return root
 }
 
-export const ECONOMY = {
+export const ECONOMY: Economy = {
+  ...blankEconomy(),
   items: [{ id: 'sharp-rounds', name: 'Sharp rounds', description: 'Hits harder.', price: 50_000, kind: 'unlock', effect: { key: 'damage', value: 1.25 } }],
-  tiers: [{ id: 'player', name: 'Player', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [] } }],
-  rewards: { enabled: true, dailyTreasuryPercent: 3, winners: 10, minHoldToWin: 10_000 },
+  tiers: [{ id: 'player', name: 'Player', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [], items: [] } }],
 }
 
-export type Reply = { status?: number; headers?: Record<string, string>; body?: unknown; sse?: unknown[]; cut?: boolean }
-export interface Seen { headers: IncomingMessage['headers']; body: { model: string; messages: { role: string; content: unknown }[]; max_tokens: number; tools?: unknown[]; cache_control?: unknown; prompt_cache_key?: string; session_id?: string; image_config?: { aspect_ratio: string } } }
+export type Reply = { status?: number; headers?: Record<string, string>; body?: unknown; sse?: unknown[]; /** Breaks the line instead of ending it. */ cut?: boolean; /** Says nothing more and keeps the line open. */ hang?: boolean }
+export interface Seen { headers: IncomingMessage['headers']; body: { model: string; messages: { role: string; content: unknown }[]; max_tokens: number; tools?: unknown[]; cache_control?: unknown; prompt_cache_key?: string; session_id?: string; prompt: string; stream?: boolean; quality?: string; aspect_ratio?: string; input_references?: { image_url: { url: string } }[] } }
 
 /** Dollars per token, as strings like the real list. */
 export const PRICE = { prompt: '0.000002', completion: '0.00001', input_cache_write: '0.0000025', input_cache_read: '0.0000001' }
 
-/** Scripted OpenRouter. Each chat request takes the next reply. */
+/** What OpenRouter says about its picture model: the shape and the prices of its answer in December 2026. */
+export const SUNBURST = {
+  provider_name: 'OpenAI', supports_streaming: true,
+  supported_parameters: {
+    aspect_ratio: { type: 'enum', values: ['1:1', '3:2', '16:9'] }, output_format: { type: 'enum', values: ['png', 'jpeg'] },
+    quality: { type: 'enum', values: ['auto', 'low', 'medium', 'high', 'xhigh', 'max'] }, input_references: { type: 'range', min: 0, max: 16 },
+  } as Record<string, object>,
+  pricing: [{ billable: 'input_image', unit: 'token', cost_usd: 0.000008 }, { billable: 'input_text', unit: 'token', cost_usd: 0.000005 }, { billable: 'output_image', unit: 'token', cost_usd: 0.00003 }],
+}
+
+/** Scripted OpenRouter. Each request for words or for a picture takes the next reply. */
 export class FakeRouter {
   chats: Seen[] = []
+  /** Requests for pictures. */
+  pictures: Seen[] = []
+  /** The providers of every picture model. */
+  painters: (typeof SUNBURST)[] = [SUNBURST]
+  /** Answers every request for a picture when there is no reply for it. */
+  paint: ((s: Seen) => Reply) | null = null
   replies: (Reply | ((s: Seen) => Reply))[] = []
   generations: Record<string, number> = {}
   lookups = 0
@@ -63,8 +81,9 @@ export class FakeRouter {
         const url = new URL(req.url!, 'http://x')
         const send = (status: number, body: unknown, headers: Record<string, string> = {}) => res.writeHead(status, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(body))
         if (url.pathname === '/models') {
-          return send(200, { data: ['anthropic/claude-opus-5.6', 'openai/gpt-6.2-sol', 'anthropic/claude-haiku-5.5', 'anthropic/claude-sonnet-5.6', 'google/gemini-nano-banana-3'].map((id) => ({ id, pricing: this.prices[id] ?? PRICE, top_provider: { max_completion_tokens: 64_000 } })) })
+          return send(200, { data: ['anthropic/claude-opus-5.6', 'openai/gpt-6.2-sol', 'anthropic/claude-haiku-5.5', 'anthropic/claude-sonnet-5.6'].map((id) => ({ id, pricing: this.prices[id] ?? PRICE, top_provider: { max_completion_tokens: 64_000 } })) })
         }
+        if (url.pathname.startsWith('/images/models/')) return this.painters.length ? send(200, { id: 'x', endpoints: this.painters }) : send(404, { error: { code: 404, message: 'No such model' } })
         if (url.pathname === '/key') return send(200, { data: { limit: 100, limit_remaining: this.limitRemaining } })
         if (url.pathname === '/generation') {
           this.lookups++
@@ -72,14 +91,16 @@ export class FakeRouter {
           return cost === undefined ? send(404, { error: { code: 404, message: 'Not found' } }) : send(200, { data: { total_cost: cost } })
         }
         const seen: Seen = { headers: req.headers, body: JSON.parse(Buffer.concat(chunks).toString()) as Seen['body'] }
-        this.chats.push(seen)
-        const next = this.replies.shift()
+        const forPicture = url.pathname === '/images'
+        ;(forPicture ? this.pictures : this.chats).push(seen)
+        const next = this.replies.shift() ?? (forPicture ? this.paint : undefined)
         const r = typeof next === 'function' ? next(seen) : next
         if (!r) return send(500, { error: { code: 500, message: 'The test has no reply left' } })
         if (!r.sse) return send(r.status ?? 200, r.body, r.headers)
         res.writeHead(200, { 'content-type': 'text/event-stream', ...r.headers })
         res.write(': OPENROUTER PROCESSING\n\n')
         for (const c of r.sse) res.write(`data: ${JSON.stringify(c)}\n\n`)
+        if (r.hang) return
         if (r.cut) return void setTimeout(() => res.destroy(), 60)
         res.end('data: [DONE]\n\n')
       })
@@ -107,12 +128,17 @@ export class FakeRouter {
   }
 }
 
-/** A picture the way the OpenRouter image model sends it. */
-export const pictureReply = (png: Buffer, cost = 0.039, id = 'gen-img'): Reply => ({
-  body: { id, usage: { prompt_tokens: 20, completion_tokens: 1290, cost }, choices: [{ finish_reason: 'stop', message: { content: '', images: [{ type: 'image_url', image_url: { url: `data:image/png;base64,${png.toString('base64')}` } }] } }] },
+/** A picture the way OpenRouter streams it: the id comes at once, the picture at the end. cost null: it says nothing about the price. */
+export const pictureReply = (png: Buffer, cost: number | null = 0.05, id = 'gen-img'): Reply => ({
+  headers: { 'x-generation-id': id },
+  sse: [{ type: 'image_generation.completed', b64_json: png.toString('base64'), media_type: 'image/png', created: 1, usage: { prompt_tokens: 1500, completion_tokens: 1372, total_tokens: 2872, ...(cost === null ? {} : { cost }) } }],
 })
+/** OpenRouter has the request, and then the line goes dead. */
+export const pictureLost = (id = 'gen-lost'): Reply => ({ headers: { 'x-generation-id': id }, sse: [], cut: true })
+/** An end without a picture. That is never billed. */
+export const pictureFailed = (message: string, code: number | string = 502, id = 'gen-failed'): Reply => ({ headers: { 'x-generation-id': id }, sse: [{ type: 'error', error: { code, message } }] })
 
-interface Order { id: string; body: { prompt: string; resolution: string; aspect_ratio: string }; polls: number }
+interface Order { id: string; body: { prompt: string; resolution: string; aspect_ratio: string; image_urls?: string[] }; polls: number }
 type Submit = 'lose' | { status: number; body?: unknown; headers?: Record<string, string> }
 
 /** Scripted Higgsfield. Keeps orders by idempotency key like the real one. */
@@ -125,6 +151,9 @@ export class FakeHiggsfield {
   /** What an order says each time it is asked. The last one repeats. */
   states = ['queued', 'in_progress', 'completed']
   picture: Buffer = Buffer.alloc(0)
+  /** What was put into the store. */
+  uploads: Buffer[] = []
+  storeWorks = true
   statusUrl = (own: string) => own
   pictureUrl = (own: string) => own
   url = ''
@@ -140,8 +169,10 @@ export class FakeHiggsfield {
         this.seen.push({ method: req.method!, path: at, auth: req.headers.authorization, key })
         const send = (status: number, body: unknown, headers: Record<string, string> = {}) => res.writeHead(status, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(body))
         if (at === '/files/picture.png') return res.writeHead(200, { 'content-type': 'image/png' }).end(this.picture)
-        if (at === '/estimate/meta/muse-image-2.0/text-to-image') return send(200, { usd: this.price })
-        if (at === '/meta/muse-image-2.0/text-to-image') {
+        if (at === '/files/generate-upload-url') return send(this.storeWorks ? 200 : 500, { upload_url: `${this.url}/store/ref`, public_url: 'https://store.test/ref.jpeg', content_type: 'image/jpeg', upload_headers: { 'Content-Type': 'image/jpeg', 'x-amz-tagging': 'retention=temporary' } })
+        if (at === '/store/ref') { this.uploads.push(Buffer.concat(chunks)); return res.writeHead(200).end() }
+        if (/^\/estimate\/meta\/muse-image-2\.0\/(text-to-image|edit)$/.test(at)) return send(200, { usd: this.price })
+        if (/^\/meta\/muse-image-2\.0\/(text-to-image|edit)$/.test(at)) {
           const next = this.submits.shift()
           if (next && next !== 'lose') return send(next.status, next.body ?? { detail: 'No' }, next.headers)
           const order = this.orders.get(key!) ?? { id: `req-${String(++this.made).padStart(8, '0')}`, body: JSON.parse(Buffer.concat(chunks).toString()) as Order['body'], polls: 0 }
@@ -159,7 +190,7 @@ export class FakeHiggsfield {
     this.url = `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`
   }
   reset() {
-    this.seen = []; this.orders.clear(); this.price = '0.01'; this.submits = []
+    this.seen = []; this.uploads = []; this.storeWorks = true; this.orders.clear(); this.price = '0.01'; this.submits = []
     this.states = ['queued', 'in_progress', 'completed']
     this.statusUrl = this.pictureUrl = (own) => own
   }

@@ -4,25 +4,29 @@ Facts checked 2026-12-22. **OPEN** means not proven. No real pack or swap was ru
 
 **Decision.** Collector Crypt's pack API answers any site, even without a key. But its terms allow only personal use unless the company agrees. So a plugin has modes:
 
-- `off`: no pack spot.
+- `off`: no packs anywhere.
 - `demo`: play money, invented cards.
 - `link`: no agreement needed. A link to the official site, then the cards in the player's wallet.
 - `live`: swap, payment and reveal in Coinop. Needs written approval.
 
-`collector-crypt` adds pack spots. `jupiter` turns SOL into the missing USDC. Packs are priced in USDC, public ones from 25. No source says SOL is accepted.
+`collector-crypt` lets a game offer packs. `jupiter` turns SOL into the missing USDC, and it follows packs by itself wherever it works on this site. Packs are priced in USDC, public ones from 25. No source says SOL is accepted.
+
+**Owner, 2026-12-23:** "when i say collecter crypt its not give a spot its like ill say in game do something in my prompt and then ai will use collecter crypt and jupityer". So nobody fills in places. Packs come from words, and the AI builds them into the game.
 
 **Owner, 2026-12-22:** "i have approval just use pokemon". So Collector Crypt's Pokemon packs are the default (`pokemon_25`, `pokemon_50`), and their names may be shown as plain text in the pack list, the sheet and the reveal. The owner confirmed that the approval is from Collector Crypt. `live` still starts only when the owner has filled in the key and the approval note (who agreed, when) in the settings file. Nobody else fills those in. That approval covers packs and cards, not Pokemon characters, logos or names inside games: those belong to The Pokemon Company, so games use original creatures.
 
 ## 1. What the player sees
 
 **Live**
-1. They reach the spot, or pick it in a menu. The game pauses, our sheet opens.
+1. The game offers a pack where it fits: in the menu, at a stand in the world, or on a small card after something good, with "Open a pack" and "Not now". The game goes on behind that card. Only a real press opens our sheet, and then the game pauses.
 2. First time: "I am 18 or older", and a country check.
 3. The sheet shows the pack, USDC price, live odds with value ranges, balance, today's limit, and: "You can get a card worth less than you pay. You never need this to finish the game."
 4. Short of USDC: "Swap up to 0.44 SOL. At least 25 USDC arrives." First wallet approval.
 5. "Open pack for 25 USDC". Second approval.
 6. Our page plays the rip and shows the real card: name, grade, value, picture, links to the card and its fairness proof (on chain after about 6 minutes).
 7. "Back to the game" restores fullscreen.
+
+8. The game hears the name and rarity of the card and can show it, for example on a shelf. It hears nothing about money.
 
 **Link:** same age and country check, then a text link to `https://collectorcrypt.com/gacha/<pack>` in a new tab. Their terms forbid frames, logo and pack art. Then "Show my cards" lists names from the chain, no pictures. New ones say "New in your wallet", never "You won".
 
@@ -38,29 +42,40 @@ Facts checked 2026-12-22. **OPEN** means not proven. No real pack or swap was ru
 
 ## 2. What the creator does
 
-A plugin list in the create flow and creator tools, off by default. Unavailable ones say why, like Higgsfield.
+They write it: "after every gym leader you rip a pack", "sobres de cartas en la tienda", "use Collector Crypt". `wantsPacks(prompt)` in `server/ai/plan-packs.ts` reads that in English, Spanish, French, German and Portuguese, and not when the cards are the game ("a card duel game") or the pack holds something else ("health packs"). The plan then says `packs: true`, and the page shows one sentence and a switch, with nothing to fill in.
 
-`collector-crypt` has up to 3 spots, each with:
-- **Pack:** from the owner's allowed list, with price and odds.
-- **Place:** `menu`, `shop` or `world`. The first two work at once. `world` is also in the shop, so it works before the AI has built a stand for it, and when nobody can reach that stand.
-- **Wording:** title and one line. No brands, no promises of winning.
+Three places can hold the words, and all of them reach the AI:
+- the prompt,
+- `idea`, up to 600 letters: where and when packs should come up,
+- a rule whose "then" is `pack`: "when a boss is beaten, the player gets an offer to open a card pack".
 
-`jupiter` has no settings.
+`packs` is the creator's choice from the owner's allowed list, with price and odds. Empty means the cheapest one.
+
+**Where packs are.** The AI writes up to 4 places into `manifest.packs`. The server pairs them with the allowed packs (`spotsOf` in `server/plugins/settings.ts`). Until a version offers any, the engine shows one entry in the menu, so packs work from the first minute. Places that a creator saved before 2026-12-23 stay until the game has its own.
+
+| place | Built by | Seen |
+|---|---|---|
+| `menu`, `shop` | the engine | at once |
+| `world` | the AI with `ctx.spot(id, { at })` | at the stand, and in the shop |
+| `moment` | the AI with `ctx.offerPack(id)`, or a rule | on the offer card, once a minute and five times a run at most |
+
+**Who sees them.** Players who may not buy, because of their country or because packs are off, never see a place or an offer. The page asks `GET /api/packs?ask=allowed` before it tells the game about any. A game has to be complete without packs.
 
 ## 3. The contract
 
-A plugin is a `PLUGINS` entry, a settings schema, a server module and a sheet drawn by our page. The game says only "open spot X":
+A plugin is a `PLUGINS` entry, a settings schema, a server module and a sheet drawn by our page. The game says only "open place X":
 
 ```ts
 // game to page
 {t: 'spot'; spotId: string}
 // page to game
 {t: 'spots'; spots: SpotInfo[]}
+{t: 'packOpened'; card: {name: string; rarity: string}}
 ```
 
-There is no answer to `spot`. Rewards go to top scores, so a game must not be able to reward a bought pack, let alone a lucky one. What the player should know, the page says itself: why a spot does not open, that a card is waiting, that an order is through.
+There is no other answer to `spot`. Rewards go to top scores, so a bought pack, let alone a lucky one, must never help a player. The schema refuses a rule that starts from an opened pack and gives points, strength, items or coins. It may change looks and words, or give a badge. What the player should know, the page says itself: why a place does not open, that a card is waiting, that an order is through.
 
-The engine sends `spot` only after a real key press, click or tap in the menu, in the shop or at a stand. The function that sends it cannot be reached from a game's code. The page checks again: a recent real press, the game in focus, no other sheet, and ten minutes of rest after three quick closes.
+The engine sends `spot` only after a real key press, click or tap in the menu, in the shop, at a stand or on the offer card. The function that sends it cannot be reached from a game's code. The page checks again: a recent real press, the game in focus, no other sheet, and ten minutes of rest after three quick closes.
 
 ```ts
 interface PluginModule {
@@ -115,13 +130,14 @@ Devnet uses `https://dev-gacha.collectorcrypt.com` with its own test USDC and ad
 
 ## 7. Rules for the AI and names
 
-Add to "Hard rules" in `builder.ts`:
+What the builder model is told is in `server/ai/prompts.ts`: where places go, that it writes no price, odds, brand or result, and that a pack never times, blocks, scores, heals or strengthens anybody. What it writes is checked again:
 
-> The only paid random thing is a pack spot listed in the task. Place it with `ctx.spot(id, { at })`, away from the path to the goal. Never write its price, odds, brand or result. Never reward, block or time the player because of it.
-
+- `placeProblem` (`server/ai/flavor.ts`) refuses titles with amounts, promises, brands and card names. The line under the title comes from `SPOT_LINES`.
+- `unwired` (`server/ai/wiring.ts`) refuses a place in the world or for a moment that the code never uses, and a place the manifest does not list.
+- The playtest opens a pretend pack once, so `ctx.onPack` has to work, and says whether a player can reach a stand.
 - Collecting original creatures is fine. Invented packs are earned, never sold.
-- No brand names, characters or logos: the plugin gives no licence. Real names and pictures appear only in our reveal. Refuse the plugin when name, ticker, description or wording hits `strictFranchisesIn`. A brand mentioned only in the prompt ("a game like Pokemon") does not block it: the AI builds original creatures and the pack spot works.
-- `TEMPLATES.md`: exempt the pack sheet from coin-only prices, and allow pack spots in "No packs, no gambling".
+- The plugin gives no licence for names, characters or logos. Real names and pictures appear only in our reveal. Packs are refused when the name, ticker or description of a game hits `strictFranchisesIn`. A brand mentioned only in the prompt ("a game like Pokemon") does not block them: the AI builds original creatures and packs work.
+- `TEMPLATES.md` exempts packs from coin-only prices and from "No packs, no gambling".
 
 ## 8. Contract changes
 
@@ -132,10 +148,11 @@ export type PluginId = (typeof PLUGIN_IDS)[number]
 export type PluginMode = 'off'|'demo'|'link'|'live'
 export const PLUGINS: Record<PluginId, {name: string; blurb: string}>
 export const spotSchema = z.object({id, pack: z.string().regex(/^[a-z0-9_]{1,40}$/),
-  place: z.enum(['menu','shop','world']), title: z.string().trim().min(1).max(24), line: z.string().trim().max(80)})
+  place: z.enum(['menu','shop','world','moment']), title: z.string().trim().min(1).max(24), line: z.string().trim().max(80)})
+// manifest.packs, written by the AI: spotSchema without pack, up to 4
 // present means on
 export const pluginsSchema = z.object({jupiter: z.object({}).optional(),
-  'collector-crypt': z.object({spots: z.array(spotSchema).min(1).max(3)}).optional()})
+  'collector-crypt': z.object({idea: z.string().max(600), packs: z.array(packId)}).optional()})
 export type SpotInfo = Omit<z.infer<typeof spotSchema>, 'pack'>
 export type GamePlayer = Omit<PlayerState, 'wallet'>
 export interface SpotOrder {
@@ -167,20 +184,9 @@ New intent kinds: `plugin_swap`, `plugin_pay`. `forget()` in `launch.ts` also de
 
 **next.config.ts:** no change. Keep `frame-src 'self'`. Card pictures use a plain `<img>`: `https://nft.collectorcrypt.com/front/<mint>?width=512`.
 
-**Engine:** `coin.spots`, `ctx.spot(id, { at })`, menu and shop entries. Asking the page is private to the engine (`askSpot` in `coin.ts`).
+**Engine:** `coin.spots`, `ctx.spot(id, { at })`, `ctx.offerPack(id)`, `ctx.onPack(fn)`, menu and shop entries, the offer card (`offer.ts`). Asking the page is private to the engine (`askSpot` in `coin.ts`).
 
 **Routes:** `PUT /api/games/[slug]/plugins`, `POST /api/games/[slug]/spots/[id]`, `GET /api/orders/[id]`, `POST /api/orders/[id]/[action]` (consent, swap, pay, signed, close), `POST /api/admin/plugins`.
-
-**Work packages**
-- **A, first:** `types.ts`, `bridge.ts`, `db.ts`, `env.ts`, `.env.example`, `chain/types.ts`.
-- **B, chain:** `chain/{index,meteora,demo}.ts`, new `chain/foreign.ts`.
-- **C, server:** new `server/plugins/*`, the routes, `config/route.ts`, `launch.ts`, `games.ts`, `worker/index.ts`.
-- **D, player:** `wallet.tsx` (`sign`), `game-host.tsx`, new `spot-sheet.tsx`, `card-reveal.tsx`.
-- **E, creator:** `create/*`, `creator-tools.tsx`, `app/admin/*`, `how/page.tsx`.
-- **F, engine:** `games/engine/{coin,hud,boot,types}.ts`, new `spots.ts`, `ENGINE.md`. Coordinate with `engine-next`.
-- **G, builder:** `builder.ts`, `playtest.ts` (says which stands a walking player can use), `shell.ts`, `play.ts`, `TEMPLATES.md`.
-
-Ship demo first, then devnet, `link`, `live`.
 
 **OPEN, test first:** do Phantom, Solflare and Backpack sign both transactions unchanged? Which chain calls find both collections? Does the header work in Firefox, Safari and real games? Does a player with 0.01 SOL or more get a payment our check accepts? (Answered on devnet on 2026-12-22: payments use only ComputeBudget, Memo and Token.)
 

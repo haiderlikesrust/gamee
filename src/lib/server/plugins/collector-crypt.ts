@@ -13,7 +13,7 @@ import {
 } from './orders'
 import { generatePack, machine, NoAnswer, OPEN_WITHIN, openPack, packRecord, soldOut, submitPayment, type Opening, type PackRecord } from './packs'
 import { drawCard, linkedPack, samplePack } from './sample'
-import { pluginsOf, siteStates } from './settings'
+import { pluginsOf, siteStates, spotsOf } from './settings'
 
 // Opening a card pack, from the first look to the card.
 //
@@ -43,11 +43,8 @@ type Step = 'swap' | 'pay'
 
 export const mode = () => siteStates()[PLUGIN].mode
 
-/** Play money is swapped in every game, because a demo player has no other way to get any. */
-const swapsIn = (gameId: string) => {
-  const { mode: now } = siteStates().jupiter
-  return now === 'demo' || (now !== 'off' && pluginsOf(gameId).jupiter !== undefined)
-}
+/** Jupiter follows packs by itself: wherever it works on this site, SOL can pay for a pack. */
+const swaps = () => siteStates().jupiter.mode !== 'off'
 
 /** A copy of a live database on a demo site must not touch real packs, and the other way round. */
 const belongsHere = (o: Order) => o.mode !== 'link' && (o.mode === 'demo') === (env().CHAIN_MODE === 'demo')
@@ -62,7 +59,7 @@ export async function open(row: GameRow, wallet: string, spotId: string, country
 
   const now = mode()
   if (now === 'off') fail(409, 'no_plugin', 'Card packs are paused right now.')
-  const spot = pluginsOf(row.id)[PLUGIN]?.spots.find((s) => s.id === spotId)
+  const spot = spotsOf(row.id).find((s) => s.id === spotId)
   if (!spot) fail(404, 'no_spot', 'There are no card packs here any more.')
   mustBeInCountry(now, country)
   const code = pack ?? spot.pack
@@ -80,15 +77,15 @@ export async function open(row: GameRow, wallet: string, spotId: string, country
     if (m.soldOut) return soldOut()
     info = m.info
   }
-  return startOrder({ ...offer, shown: { pack: info, ...(await funds(wallet, BigInt(info.usdc), swapsIn(row.id))) } })
+  return startOrder({ ...offer, shown: { pack: info, ...(await funds(wallet, BigInt(info.usdc))) } })
 }
 
 /** What the wallet holds, and the swap that would cover the rest. */
-async function funds(wallet: string, price: bigint, swaps: boolean): Promise<Omit<Shown, 'pack'>> {
+async function funds(wallet: string, price: bigint): Promise<Omit<Shown, 'pack'>> {
   const have = await balances(wallet)
   const need = price - have.usdc
   // Two percent on top, because Jupiter's price is not exactly the average one.
-  const swap = swaps && need > 0n ? { solMax: String(((await chain().estimateSwap(need)).solMax * 102n) / 100n), usdcMin: String(need) } : null
+  const swap = swaps() && need > 0n ? { solMax: String(((await chain().estimateSwap(need)).solMax * 102n) / 100n), usdcMin: String(need) } : null
   return { have: { sol: String(have.sol), usdc: String(have.usdc) }, swap, readAt: Date.now() }
 }
 
@@ -122,8 +119,9 @@ function mayPay(o: Order, country: string | null, step: Step) {
   if (o.status !== 'quoted') fail(409, 'closed', 'This order is closed. Nothing was sent. Open the pack spot again.')
   if (o.mode === 'link') fail(409, 'link_only', 'This pack is sold on the official site.')
   if (mode() !== o.mode) fail(409, 'no_plugin', 'Card packs are paused right now. Nothing was sent.')
-  if (!pluginsOf(o.game_id)[PLUGIN]?.spots.some((s) => s.id === o.spot_id)) fail(409, 'no_spot', 'There are no card packs here any more. Nothing was sent.')
-  if (step === 'swap' && !swapsIn(o.game_id)) {
+  // A new version can move or rename a spot while somebody reads the price. What counts is that this game still has packs.
+  if (!pluginsOf(o.game_id)[PLUGIN]) fail(409, 'no_spot', 'There are no card packs here any more. Nothing was sent.')
+  if (step === 'swap' && !swaps()) {
     // The page still offers it. The next look shows how much USDC is missing instead.
     stale(o)
     fail(409, 'no_plugin', 'Swapping is paused right now. Nothing was sent.')
@@ -221,7 +219,7 @@ function offerSwap(o: Order, swap: NonNullable<Shown['swap']>, have: Shown['have
 async function prepareSwap(o: Order): Promise<Signable> {
   const have = await balances(o.wallet)
   const need = o.usdc - have.usdc
-  if (need <= 0n || !swapsIn(o.game_id) || !o.shown.swap) {
+  if (need <= 0n || !swaps() || !o.shown.swap) {
     stale(o)
     return need <= 0n ? fail(409, 'no_swap_needed', 'You already have enough USDC. Nothing was swapped.') : fail(409, 'low_usdc', missingUsdc(need))
   }
@@ -364,7 +362,7 @@ export async function look(id: string): Promise<Order> {
 async function refresh(o: Order): Promise<Order> {
   if (!belongsHere(o) || Date.now() - o.shown.readAt < 5 * SECOND) return o
   try {
-    const f = await funds(o.wallet, o.usdc, swapsIn(o.game_id))
+    const f = await funds(o.wallet, o.usdc)
     // What the player reads and what they agree to must stay the same thing while the wallet is open.
     return change(o.id, (now) => (now.status === 'quoted' && now.shown.readAt === o.shown.readAt ? { shown: { ...now.shown, ...f, swap: f.swap && sameSwap(now.shown.swap, f.swap) } } : null))
   } catch (e) {

@@ -15,10 +15,10 @@ export const GET = route({ name: 'metadata', limits: [{ per: 'ip', max: 600, eve
     symbol: row.symbol,
     description: row.description,
     image,
-    external_url: `${origin}/g/${row.slug}`,
+    external_url: `${origin}/g/${row.mint}`,
     attributes: [],
     properties: { category: 'image', files: [{ uri: image, type: 'image/webp' }] },
     // Not part of the standard, but wallets and token lists read these.
-    extensions: { website: links.website ?? `${origin}/g/${row.slug}`, ...(links.x ? { twitter: links.x } : {}), ...(links.telegram ? { telegram: links.telegram } : {}) },
+    extensions: { website: links.website ?? `${origin}/g/${row.mint}`, ...(links.x ? { twitter: links.x } : {}), ...(links.telegram ? { telegram: links.telegram } : {}) },
   }, { headers: { 'Cache-Control': 'public, max-age=300', 'Access-Control-Allow-Origin': '*' } })
 })

@@ -12,7 +12,7 @@ const A = new THREE.Vector3(), B = new THREE.Vector3()
 export function createFoes(ctx, rules) {
   const { mobs, fx, audio, rng, time, hud, theme } = ctx, n = ctx.num, cold = ctx.params.foeGlow
   let winter = 1
-  const tough = () => 1 + (winter - 1) * n('winterHealth'), hard = () => 1 + (winter - 1) * n('winterDamage')
+  const tough = () => n('enemyHealth') * (1 + (winter - 1) * n('winterHealth')), hard = () => n('enemyDamage') * (1 + (winter - 1) * n('winterDamage')), quick = n('enemySpeed')
 
   // ---- Shared -----------------------------------------------------------------
 
@@ -89,7 +89,7 @@ export function createFoes(ctx, rules) {
     body.hold(blade ? weapon('sword', { metal: '#b9e8f7', trim: '#39425c', glow: cold }) : null)
     body.bones.chest.add(shards(cold, 0.16))
     const m = mobs.add({
-      kind: 'husk', body, at, yaw: facePlayer(at), health: n('huskHealth') * tough(), speed: n('huskSpeed') * rng.range(0.92, 1.1), turn: 9, color: cold, linger: 1.3, onDeath: died,
+      kind: 'husk', body, at, yaw: facePlayer(at), health: n('huskHealth') * tough(), speed: n('huskSpeed') * quick * rng.range(0.92, 1.1), turn: 9, color: cold, linger: 1.3, onDeath: died,
       think(m) {
         const p = m.target
         if (!p || rising(m)) return
@@ -117,7 +117,7 @@ export function createFoes(ctx, rules) {
     body.offhand.object.scale.multiplyScalar(1.42)
     body.define('bash', BASH)
     const m = mobs.add({
-      kind: 'bearer', body, at, yaw: facePlayer(at), health: n('bearerHealth') * tough(), speed: n('bearerSpeed'), turn: 4.4, weight: 0.35, color: cold, linger: 2, onDeath: died,
+      kind: 'bearer', body, at, yaw: facePlayer(at), health: n('bearerHealth') * tough(), speed: n('bearerSpeed') * quick, turn: 4.4, weight: 0.35, color: cold, linger: 2, onDeath: died,
       think(m) {
         const p = m.target
         if (!p || rising(m)) return
@@ -144,7 +144,7 @@ export function createFoes(ctx, rules) {
     const size = 2, body = creature({ kind: 'hound', size, colors: { main: '#4a5474', trim: '#93a6c9', dark: '#232a3d', glow: cold } })
     dressBeast(body, cold)
     const m = mobs.add({
-      kind: 'beast', body, at: [at[0], 7, at[2]], yaw: facePlayer(at), health: n('beastHealth') * tough(), speed: n('beastSpeed'), turn: 5, weight: 0.75, radius: 1, height: 1.9, color: cold, linger: 3, onHurt: (m) => hud.boss('Rimefang', m.health / m.maxHealth), onDeath: died,
+      kind: 'beast', body, at: [at[0], 7, at[2]], yaw: facePlayer(at), health: n('beastHealth') * tough(), speed: n('beastSpeed') * quick, turn: 5, weight: 0.75, radius: 1, height: 1.9, color: cold, linger: 3, onHurt: (m) => hud.boss('Rimefang', m.health / m.maxHealth), onDeath: died,
       think(m, dt) {
         const p = m.target, D = m.data
         if (!p) return
@@ -199,13 +199,13 @@ export function createFoes(ctx, rules) {
     const D = m.data
     if (m.dead || D.asleep) return null
     if (D.guard > 0 && D.guardUp !== false && m.stunned <= 0 && Math.abs(angleDelta(m.yaw, Math.atan2(o.from.x - m.position.x, o.from.z - m.position.z))) < 1.15) return onShield(m, o)
-    if (D.golem) { const r = D.golem.take(amount, o); if (r) return r; amount *= D.golem.armor() }
+    if (D.golem) { const r = D.golem.take(amount * ctx.run.boost('damage'), o); if (r) return r; amount *= D.golem.armor() }
     // A stunned or tired enemy takes more.
     const open = m.stunned > 0.15 || m.age < (D.tired ?? 0)
     if (o.stagger && m.o.weight !== 1 && !(D.heavy && !o.axe && o.stagger < 1)) interrupt(m, D.heavy ? 0.5 : o.stagger)
     else if (m.kind === 'husk') interrupt(m, 0.34)
     if (o.lift && !D.heavy && !D.golem) m.jump(o.lift, 0, 0)
-    const dead = m.hurt(amount * (open ? 1.35 : 1), { from: o.from, knock: o.knock, crit: open || !!o.crit, point: o.point })
+    const dead = m.hurt(amount * (open ? 1.35 : 1), { from: o.from, knock: o.knock, crit: open || !!o.crit, point: o.point, axe: o.axe })
     return dead ? 'kill' : 'hit'
   }
   const onShield = (m, o) => {
@@ -216,7 +216,7 @@ export function createFoes(ctx, rules) {
     if (D.guard > 0) { m.body.flash('#ffffff', 0.08, 0.35); m.velocity.addScaledVector(B.subVectors(m.position, o.from).setY(0).normalize(), 2.4); return 'block' }
     D.guardUp = false; m.body.holdLeft(null)
     fx.debris(A, { color: '#6d7fa8', count: 14, size: 0.26, speed: 7 }); fx.debris(A, { color: cold, count: 6, size: 0.12, speed: 8 }); fx.ring(A, { color: cold, radius: 3, life: 0.35, normal: B.clone() }); audio.play('explosion', { at: A, pitch: 1.5, volume: 0.7 })
-    interrupt(m, 1.9)
+    interrupt(m, 1.9); ctx.moment('shield-broken')
     return 'broken'
   }
 

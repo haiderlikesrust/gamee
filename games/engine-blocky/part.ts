@@ -1,4 +1,4 @@
-import type { Ctx } from '../engine-next/types'
+import type { Ctx } from '../engine/types'
 
 export interface PartLike { step?(dt: number): void; frame?(alpha: number): void; reset?(): void; warm?(on: boolean): void; dispose(): void }
 /**

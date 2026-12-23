@@ -1,7 +1,9 @@
 import { COIN_SUPPLY } from '../../types'
+import { followTrades, openCandles } from '../candles'
 import { addEvent, get, kvGet, run, tx, type GameRow } from '../db'
 import { env } from '../env'
 import { creditFees } from '../ledger'
+import { recordTrades } from '../traded'
 import { chain } from './index'
 import type { GameRef } from './types'
 
@@ -16,7 +18,7 @@ function launched(gameId: string): { row: GameRow; ref: GameRef } {
   const row = get<GameRow>('SELECT * FROM games WHERE id = ?', gameId)
   if (!row) throw new Error(`No game ${gameId}.`)
   if (!row.mint || !row.pool || !row.config) throw new Error(`${row.name} has no coin yet, so there is nothing to sync.`)
-  return { row, ref: { gameId: row.id, mint: row.mint, pool: row.pool, config: row.config, dammPool: row.damm_pool } }
+  return { row, ref: { gameId: row.id, mint: row.mint, pool: row.pool, config: row.config, dammPool: row.damm_pool, treasury: row.treasury } }
 }
 
 /** The fee this pool was created with. TRADE_FEE_BPS may have changed since. */
@@ -34,6 +36,8 @@ export async function syncGame(gameId: string): Promise<void> {
   // Every trade pays the same rate, so lifetime fees give the exact volume without reading old trades.
   const volume = (Number(state.totalFeesQuote) / 1e9 / (feeBpsOf(ref.config) / 10_000)) * solUsd
   const now = Date.now()
+  // Before the new price is written: a coin from before there were candles gets them from its old prices.
+  openCandles(gameId, state)
   tx(() => {
     run('UPDATE games SET price_quote = ?, market_cap_usd = ?, volume_usd = ?, quote_raised = ?, quote_target = ?, damm_pool = COALESCE(?, damm_pool) WHERE id = ?',
       state.priceQuote, cap, volume, String(state.quoteRaised), String(state.quoteTarget), state.dammPool, gameId)
@@ -45,7 +49,9 @@ export async function syncGame(gameId: string): Promise<void> {
     if (moved || now - last.ts >= QUIET_POINT_EVERY) {
       run('INSERT OR REPLACE INTO prices(game_id, ts, price_usd, market_cap_usd) VALUES(?,?,?,?)', gameId, Math.floor(now / MINUTE) * MINUTE, priceUsd, cap)
     }
+    recordTrades(gameId, row.launched_at, state.totalFeesQuote, feeBpsOf(ref.config), now)
   })
+  await followTrades({ ...ref, dammPool: state.dammPool }, state, solUsd, feeBpsOf(ref.config))
 }
 
 const dollars = (usd: number) => `$${usd < 10 ? usd.toFixed(2) : Math.round(usd).toLocaleString('en-US')}`

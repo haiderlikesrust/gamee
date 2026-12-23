@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { Ctx } from '../engine-next/types'
+import type { Ctx } from '../engine/types'
 import type { Block } from './blocks'
 import { cubeFaces, DIRS } from './mesh'
 import { looseMaterial, type LooseMaterial } from './shade'

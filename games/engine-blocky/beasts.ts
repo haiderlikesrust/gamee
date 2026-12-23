@@ -1,6 +1,6 @@
 import * as THREE from 'three'
-import { Creature } from '../engine-next/creatures'
-import { angleDelta, clamp, lerp, Rng, smooth, TAU, toColor, type ColorLike, type Vec3 } from '../engine-next/math'
+import { Creature } from '../engine/creatures'
+import { angleDelta, clamp, lerp, Rng, smooth, TAU, toColor, type ColorLike, type Vec3 } from '../engine/math'
 import { BODY_KINDS } from './body'
 import { asClay, blend, PX, reachOf, relight, skinMesh, skinOf, step, tint, type BoxPart, type Face, type LifeMaterial, type SkinPen, type Step } from './life'
 
@@ -86,9 +86,11 @@ export class BoxBeast extends Creature {
   /** Draws back for a little more than half of the time, then hits. The body flickers while it draws back. */
   override attack(seconds = 1, onHit?: () => void) { this.swingT = this.swingFor = seconds; this.swingHit = onHit ?? null; return seconds }
   get striking() { return this.swingT > 0 }
+  /** So large that a white flash would fill the picture. */
+  private get large() { return this.height > 2.4 || this.radius > 0.9 }
   /** Stops an attack before it lands. */
   calm() { this.swingT = 0; this.swingHit = null }
-  override flash(color: ColorLike = '#ffffff', seconds = 0.12, strength = 0.85) { const c = toColor(color); this.mat.flash.value.set(c.r, c.g, c.b, strength); this.flare = this.flareFor = seconds; this.flarePeak = strength; this.hurting = 1; return this }
+  override flash(color: ColorLike = '#ffffff', seconds = 0.12, strength = 0.85) { const c = toColor(color); if (this.large) { strength *= quiet.on ? 0.05 : 0.12; seconds *= 0.8 } else if (quiet.on) strength *= 0.4; this.mat.flash.value.set(c.r, c.g, c.b, strength); this.flare = this.flareFor = seconds; this.flarePeak = strength; this.hurting = 1; return this }
   /** Falls on its side and folds up. */
   override die() { this.gone_ = true; this.swingT = 0; this.swingHit = null; return this }
 
@@ -104,7 +106,7 @@ export class BoxBeast extends Creature {
       if (u >= 0.56 && this.swingHit) { const f = this.swingHit; this.swingHit = null; f() }
     }
     if (this.flare > 0) { this.flare -= dt; this.mat.flash.value.w = Math.max(0, this.flare / this.flareFor) * this.flarePeak }
-    else if (this.strike < 0) this.mat.flash.value.set(1, 0.42, 0.2, 0.3 * (0.5 - 0.5 * Math.cos(this.time * 22)))
+    else if (this.strike < 0) this.mat.flash.value.set(1, 0.42, 0.2, quiet.on ? 0.12 : this.large ? 0.1 * (0.5 - 0.5 * Math.cos(this.time * 10)) : 0.3 * (0.5 - 0.5 * Math.cos(this.time * 22)))
     else this.mat.flash.value.w = 0
     // Head toward what it watches, as far as a neck goes.
     let wx = 0, wy = 0
@@ -139,6 +141,8 @@ export class BoxBeast extends Creature {
 
 const eyes = (p: SkinPen, x: number, y: number, c: ColorLike, dark: ColorLike = '#1d1719', shine = 0) => { p.dot(x, y, dark).dot(p.w - 1 - x, y, dark).dot(x, y + 1, c, shine).dot(p.w - 1 - x, y + 1, c, shine) }
 const fur = (c: ColorLike, grain = 0.12): Paint => (p, f) => { p.cloth(c, grain, f === 'top' ? 0 : 0.18); if (f !== 'top' && f !== 'bottom') for (let x = 0; x < p.w; x++) if (p.rng.chance(0.45)) p.mul(x, p.h - 1, 0.8).mul(x, p.h - 2, 0.9) }
+/** Fewer and softer flashes, for people who asked their system or the game for less movement. blockHerd keeps it up to date. */
+export const quiet = { on: typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches }
 /** Legs of a four-legged animal: front pair, back pair. */
 const four = (x: number, front: number, back: number, len: number): Record<string, Bone> => ({ fl: ['root', x, len, front], fr: ['root', -x, len, front], bl: ['root', x, len, back], br: ['root', -x, len, back] })
 const TROT = [['fl', 0], ['br', 0.04], ['fr', 0.5], ['bl', 0.54]] as const
@@ -252,12 +256,12 @@ defineBeast('springer', {
   px: PX, height: 0.85, radius: 0.42, stride: 0.62, duty: 0.45, foot: 1.5, high: 0.12,
   bones: { root: [null, 0, 0, 0], body: ['root', 0, 9, 0], head: ['body', 0, 12, 8], jaw: ['head', 0, 10, 9], quills: ['body', 0, 14, -3], tail: ['body', 0, 12, -10], tip: ['tail', 0, 12, -18], ...four(4.4, 6, -7, 8) }, legs: [['fl', 0], ['fr', 0.14], ['bl', 0.52], ['br', 0.62]],
   skin(_, add) {
-    const c = '#3b3152', back = '#574a78', lit = '#ff5fae'
+    const c = '#a65a3a', back = '#5e3527', lit = '#ffe6a6'
     const hide: Paint = (p, f) => { p.cloth(c, 0.1, 0.2); if (f === 'top') { p.cloth(back, 0.12); for (let y = 1; y < p.h; y += 3) p.dot(p.w >> 1, y, lit, 0.5).dot((p.w >> 1) - 1, y, lit, 0.5) } else if (f !== 'bottom') for (let x = 0; x < p.w; x++) if (x % 3 === 0) p.dot(x, 1, back).dot(x, 2, back) }
     add('body', [0, 11, 1], [8, 6, 12], hide); add('body', [0, 11.4, -7.4], [7, 5, 6], hide)
-    add('head', [0, 13, 12], [9, 4, 8], (p, f) => { hide(p, f); if (f === 'front') { p.rect(1, 1, 2, 2, lit, 0.9).rect(6, 1, 2, 2, lit, 0.9).dot(2, 2, '#2a1022').dot(6, 2, '#2a1022') } if (f === 'bottom') p.cloth('#8f2f62') })
+    add('head', [0, 13, 12], [9, 4, 8], (p, f) => { hide(p, f); if (f === 'front') { p.rect(1, 1, 2, 2, lit, 0.9).rect(6, 1, 2, 2, lit, 0.9).dot(2, 2, '#2b1512').dot(6, 2, '#2b1512') } if (f === 'bottom') p.cloth('#6b1f24') })
     for (const x of [-3, -1, 1, 3]) add('head', [x, 10.6, 15.6], [1, 1, 1], '#f2ead8', 0.1)
-    add('jaw', [0, 10.2, 12.4], [8, 2, 7], (p, f) => { p.cloth(c, 0.1); if (f === 'top') p.cloth('#ff7fbf', 0.05).rect(1, 1, 6, 4, lit, 0.45) }); for (const s of [1, -1]) add('head', [s * 4.8, 16.4, 9], [1, 5, 3], back, 0, [-0.5, 0, s * -0.4])
+    add('jaw', [0, 10.2, 12.4], [8, 2, 7], (p, f) => { p.cloth(c, 0.1); if (f === 'top') p.cloth('#b8433c', 0.05).rect(1, 1, 6, 4, '#d8605a', 0.12) }); for (const s of [1, -1]) add('head', [s * 4.8, 16.4, 9], [1, 5, 3], back, 0, [-0.5, 0, s * -0.4])
     for (let i = 0; i < 5; i++) for (const s of [1, -1]) add('quills', [s * (1.6 + (i % 2)), 16.5 - i * 0.35, 3 - i * 3], [1, 7 - (i >> 1), 1], (p) => { p.cloth(back, 0.1); p.dot(0, 0, lit, 0.7).dot(0, 1, lit, 0.3) }, 0.05, [-0.75, 0, s * -0.3])
     add('tail', [0, 12, -14], [3, 3, 8], hide); add('tip', [0, 12, -20.5], [2, 2, 6], hide); add('tip', [0, 12, -24], [4, 4, 2], (p) => p.rect(0, 0, 4, 4, lit, 0.7))
     for (const [n, x, z] of [['fl', 4.4, 6], ['fr', -4.4, 6], ['bl', 4.4, -7], ['br', -4.4, -7]] as const) { const hind = n[0] === 'b'; add(n, [x, 6, z], [3, 8, hind ? 5 : 3], c, 0.1); add(n, [x, 1, z + 1], [3, 2, 5], (p, f) => { p.cloth(back, 0.08); if (f === 'front') p.dot(0, 1, '#f2ead8').dot(2, 1, '#f2ead8') }) }

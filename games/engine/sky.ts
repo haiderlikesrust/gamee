@@ -7,6 +7,7 @@ import { Sculpt } from './sculpt'
 
 export type TimeOfDay = 'dawn' | 'day' | 'dusk' | 'night'
 export type Weather = 'clear' | 'fog' | 'rain' | 'snow' | 'embers'
+export interface SkyOptions { time?: TimeOfDay; weather?: Weather; sky?: ColorLike; horizon?: ColorLike; ground?: ColorLike; /** Bigger is thicker. 0.005 is clear, 0.02 is dense. */ fog?: number; sunHeight?: number; sunTurn?: number; /** Strength of the sun, about 4 on a clear day. */ sunPower?: number; clouds?: number; /** false: the game draws its own rain, snow and embers and reads `weather` for them. */ drops?: boolean }
 export interface Theme { primary: string; secondary: string; accent: string; sky: string; ground: string; fog: string; time: TimeOfDay; weather: Weather }
 
 const TIMES: Record<TimeOfDay, { up: number; around: number; sun: string; power: number; hemi: number; env: number; sky: number; glow: number; stars: number; cloud: string; cloudGlow: number }> = {
@@ -83,7 +84,8 @@ export class Sky {
   private clouds: THREE.InstancedMesh | null = null
   private env: THREE.WebGLRenderTarget | null = null
 
-  constructor(private scene: THREE.Scene, private r: Renderer, private theme: Theme) {
+  /** picked: the light the creator chose for this game. It stays, whatever the game asks for. */
+  constructor(private scene: THREE.Scene, private r: Renderer, private theme: Theme, private picked: { time?: TimeOfDay; weather?: Weather } = {}) {
     const sun = new SunLight('#ffffff', 3) as unknown as THREE.DirectionalLight
     sun.castShadow = true
     const sh = sun.shadow
@@ -113,16 +115,47 @@ export class Sky {
     this.set({ time: theme.time, weather: theme.weather })
   }
 
+  /** Light and weather a rule has put over everything else, until the run is over. */
+  private over: { time?: TimeOfDay; weather?: Weather } = {}
+  /** What the game itself asked for last. */
+  private asked: SkyOptions = {}
+  private own: { time: TimeOfDay; weather: Weather } = { time: 'day', weather: 'clear' }
+
+  /**
+   * Called right after the light has changed, by set() and by a rule of the creator. A game with light of its own,
+   * a room or a cave, puts it on top here and reads `time` and `weather` to know what is asked for.
+   */
+  onChange: (() => void) | null = null
+
+  /** True when the creator picked a time of day. A game that lets the time pass keeps still then. */
+  get fixed() { return !!this.picked.time }
+  /** Set by a sky that has its own clock, like blockSky(). It hears which time of day a rule asks for. */
+  onTime: ((time: TimeOfDay) => void) | null = null
+
+  /** For rules. The game's own light comes back with null, also when the game has changed it meanwhile. */
+  look(over: { time?: TimeOfDay; weather?: Weather } | null) {
+    if (!over && !this.over.time && !this.over.weather) return
+    this.over = over ? { ...this.over, ...over } : {}; this.show()
+    if (over?.time) this.onTime?.(over.time)
+  }
+
   /** Changes time of day, weather, colours or fog. Everything is optional. */
-  set(o: { time?: TimeOfDay; weather?: Weather; sky?: ColorLike; horizon?: ColorLike; ground?: ColorLike; /** Bigger is thicker. 0.005 is clear, 0.02 is dense. */ fog?: number; sunHeight?: number; sunTurn?: number; clouds?: number }) {
-    this.time = o.time ?? this.time
-    this.weather = o.weather ?? this.weather
+  set(o: SkyOptions) {
+    this.own = { time: o.time ?? this.own.time, weather: o.weather ?? this.own.weather }; this.asked = o
+    return this.show()
+  }
+  private show() {
+    const { own, picked } = this, over = { ...picked, ...this.over }, o = { ...this.asked }
+    this.time = over.time ?? own.time; this.weather = over.weather ?? own.weather
+    // What the game asked for was meant for its own light.
+    if (this.time !== own.time) { delete o.sunHeight; delete o.sunPower; delete o.sky; delete o.horizon; delete o.ground }
+    if (this.weather !== own.weather) { delete o.fog; delete o.sunPower; if (o.clouds) delete o.clouds } // 0 means this game never has any.
     const t = TIMES[this.time], wet = this.weather === 'rain' || this.weather === 'fog' || this.weather === 'snow'
     const el = o.sunHeight ?? t.up, az = o.sunTurn ?? t.around
     this.sunDirection.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).normalize()
     this.sun.position.copy(this.sunDirection)
     this.sun.color.set(t.sun)
-    this.sun.intensity = t.power * (wet ? 0.45 : 1)
+    this.sun.intensity = o.sunPower ?? t.power * (wet ? 0.45 : 1)
     const top = toColor(o.sky ?? this.theme.sky), hor = toColor(o.horizon ?? this.theme.fog), ground = toColor(o.ground ?? this.theme.ground)
     if (wet) top.lerp(hor, 0.55)
     // Bright daytime palettes still have to read as night.
@@ -148,6 +181,7 @@ export class Sky {
     this.precipitation()
     this.makeClouds(o.clouds ?? (wet ? 0 : 16), t.cloud, t.cloudGlow)
     this.bake()
+    this.onChange?.()
     return this
   }
 
@@ -203,7 +237,7 @@ export class Sky {
       fog: { n: 60, box: [70, 9, 70], fall: [0.5, 0.02, 0.3], size: 7, long: 0, color: `#${toColor(this.theme.fog).getHexString()}`, gain: 1, alpha: 0.05, add: false },
     }
     const k = kinds[this.weather]
-    if (!k) return
+    if (!k || this.asked.drops === false) return
     const g = new THREE.InstancedBufferGeometry(), rng = new Rng(5), seeds = new Float32Array(k.n * 3)
     for (let i = 0; i < seeds.length; i++) seeds[i] = rng.next()
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3))

@@ -47,6 +47,7 @@ interface Bucket {
 const newBucket = (): Bucket => ({ pos: [], nor: [], col: [], mat: [], uvw: [], bi: [], bw: [], idx: [] })
 
 const v = new THREE.Vector3(), v2 = new THREE.Vector3(), nm = new THREE.Matrix3()
+const AX = new THREE.Vector3(), SIDE = new THREE.Vector3(), UP = new THREE.Vector3()
 const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1)
 
 const compose = (at?: Vec3, rot?: Vec3, scale?: Vec3 | number, out = new THREE.Matrix4()) => {
@@ -93,6 +94,16 @@ function rawBox(w: number, h: number, d: number, r: number, seg: number): Raw {
       out.idx.push(a, a + 1, a + n + 1, a, a + n + 1, a + n)
     }
   }
+  if (boxCache.size < 400) boxCache.set(key, out)
+  return out
+}
+
+/** The same with sharp edges: 12 triangles. */
+function rawBrick(w: number, h: number, d: number): Raw {
+  const key = `${w.toFixed(3)},${h.toFixed(3)},${d.toFixed(3)}`, hit = boxCache.get(key)
+  if (hit) return hit
+  const g = new THREE.BoxGeometry(w, h, d), out: Raw = { pos: [...g.getAttribute('position').array], nor: [...g.getAttribute('normal').array], idx: [...g.index!.array] }
+  g.dispose()
   if (boxCache.size < 400) boxCache.set(key, out)
   return out
 }
@@ -240,11 +251,25 @@ export class Sculpt {
     return this
   }
 
-  /** Rounded box. `at` is its centre. round is the edge radius. */
+  /** Rounded box. `at` is its centre. round is the edge radius. 0 gives a plain box of 12 triangles, a rounded one has 108 or more. */
   box(size: Vec3, o: ShapeOptions & { round?: number; seg?: number } = {}) {
+    if (o.round === 0) return this.push(rawBrick(size[0], size[1], size[2]), o)
     const min = Math.min(size[0], size[1], size[2])
     const r = clamp(o.round ?? Math.min(0.12, min * 0.22), 0.001, min / 2 - 0.0005)
     return this.push(rawBox(size[0], size[1], size[2], r, o.seg ?? (r > 0.1 ? 2 : 1)), o)
+  }
+
+  /** A pointed cone from `at`, leaning toward `to`: horns, claws, teeth, spikes, thorns. */
+  spike(at: Vec3, to: Vec3, r: number, o: ShapeOptions & { seg?: number; bend?: Vec3 } = {}) {
+    const n = o.seg ?? 7, b = o.bend ?? [0, 0, 0], pos: number[] = [], idx: number[] = []
+    AX.set(to[0] - at[0], to[1] - at[1], to[2] - at[2]).normalize(); SIDE.set(Math.abs(AX.y) > 0.9 ? 1 : 0, Math.abs(AX.y) > 0.9 ? 0 : 1, 0).cross(AX).normalize(); UP.crossVectors(AX, SIDE)
+    for (const [k, w, m] of [[-0.12, 0.6, 0], [0, 1, 0], [0.5, 0.62, 1]] as const) for (let i = 0; i < n; i++) { const a = (i / n) * TAU, c = Math.cos(a) * r * w, d = Math.sin(a) * r * w; for (let q = 0; q < 3; q++) pos.push(at[q]! + (to[q]! - at[q]!) * k + b[q]! * m + SIDE.getComponent(q) * c + UP.getComponent(q) * d) }
+    pos.push(...to)
+    for (let i = 0; i < n; i++) { const e = (i + 1) % n; for (const k of [0, n]) idx.push(k + i, k + e, k + n + e, k + i, k + n + e, k + n + i); idx.push(2 * n + i, 2 * n + e, 3 * n) }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals()
+    this.geometry(g, o); g.dispose()
+    return this
   }
 
   /** Cylinder or cone with soft rims, centred on `at`. */

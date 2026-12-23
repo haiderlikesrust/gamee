@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { briefSchema, fittingBrief } from './brief-shape'
+import { contestProblem, eventNeeds, KEPT_A_DAY, lasting, LIMIT_WINDOW, limitWindow, PAY_HOURS, SHORT, winnersAnHour, type PayHours } from './limits'
 
 // Shared by the browser, the API, the worker and the AI builder.
 // USD is always an integer number of micros (1 USD = 1_000_000).
@@ -6,8 +8,8 @@ import { z } from 'zod'
 
 export const BRAND = {
   name: 'Coinop',
-  tagline: 'Launch a coin. Get a game.',
-  description: 'Launch a coin and get a 3D browser game that uses it as its currency. Trading fees pay an AI to build it.',
+  tagline: 'Launch a game. Players earn its coin.',
+  description: 'Describe any kind of game, and an AI builds it in 3D for the browser. Every game has its own coin as its money, and players can earn it by playing.',
 } as const
 
 export const COIN_DECIMALS = 6
@@ -29,7 +31,7 @@ export const TEMPLATES = {
   fighter: { name: 'Rooftop duel', blurb: 'One on one: strike, block, throw, special.', cover: '/brand/covers/fighter.png' },
   dungeon: { name: 'Deep dungeon', blurb: 'Isometric rooms, loot and a boss at the bottom.', cover: '/brand/covers/dungeon.png' },
   horror: { name: 'Lights out', blurb: 'Find the keys, mind the battery, do not be seen.', cover: '/brand/covers/horror.png' },
-  dash: { name: 'Rooftop dash', blurb: 'Three lanes, endless speed, one more try.', cover: '/brand/covers/dash.png' },
+  dash: { name: 'Rooftop dash', blurb: 'Three lanes over roofs and trains, a drone behind you.', cover: '/brand/covers/dash.png' },
   towers: { name: 'Valley defence', blurb: 'Build towers, stop the march.', cover: '/brand/covers/towers.png' },
   blocks: { name: 'Block frontier', blurb: 'Dig, build and last the night.', cover: '/brand/covers/blocks.png' },
   farm: { name: 'Little farm', blurb: 'Plant, fish and sell before the season ends.', cover: '/brand/covers/farm.png' },
@@ -53,7 +55,7 @@ export type Builder = (typeof BUILDERS)[number]
 // Shares of the target budget. They add up to 100.
 
 export const MILESTONES = [
-  { id: 'playable', name: 'First playable', share: 1, goal: 'Turn the closest template into this game: name, theme, tuning, controls. It must be fun for one minute.' },
+  { id: 'playable', name: 'First own version', share: 1, goal: 'Turn the closest template into this game: name, theme, tuning, controls. It must be fun for one minute.' },
   { id: 'core', name: 'Core gameplay', share: 9, goal: 'Replace template behaviour with the mechanics the creator asked for. Clear goal, clear fail state, tight controls.' },
   { id: 'world', name: 'World and art', share: 20, goal: 'Build the setting: level layout, props, lighting, sky, textures. It should look like its own game, not a template.' },
   { id: 'economy', name: 'Coin economy', share: 15, goal: 'Wire the coin in: shop, item effects, holder tier perks, rewards screen. Nothing paid may be required to finish a run.' },
@@ -85,55 +87,341 @@ export const itemSchema = z.object({
   id,
   name: z.string().trim().min(1).max(40),
   description: z.string().trim().max(140),
-  /** Whole coins, for example 2500. */
+  /** Whole coins, for example 2500. With `usd` set this is only the price at launch. */
   price: z.number().int().positive().max(COIN_SUPPLY),
+  /** Keeps the item at this many dollars. The server turns it into coins at the current price, on every purchase. */
+  usd: z.number().min(0.01).max(1000).optional(),
+  /** How many can ever be sold, over all players. */
+  stock: z.number().int().min(1).max(1_000_000).optional(),
+  /** For sale from and until, in milliseconds. */
+  from: z.number().int().positive().optional(),
+  until: z.number().int().positive().optional(),
+  /** Id of the lowest holder tier that can buy it. */
+  tier: id.optional(),
   kind: z.enum(['unlock', 'consumable', 'cosmetic']),
   /** What the game code reads. For example effect "damage" with value 1.25. */
   effect: z.object({ key: id, value: z.number().min(-1000).max(1000) }),
 })
 export type Item = z.infer<typeof itemSchema>
 
+/** What a tier or a group gives. */
+export const perksSchema = z.object({
+  scoreMultiplier: z.number().min(1).max(3).default(1),
+  extraLives: z.number().int().min(0).max(5).default(0),
+  /** Discount on in-game items, percent. */
+  discount: z.number().int().min(0).max(90).default(0),
+  /** Free-form unlock keys the game code checks, for example "gold-skin" or "night-mode". */
+  unlocks: z.array(id).max(8).default([]),
+  /** Shop items these players can use for free, for as long as they belong here. Never one that is used up. */
+  items: z.array(id).max(12).default([]),
+})
+export type Perks = z.infer<typeof perksSchema>
+
 export const tierSchema = z.object({
   id,
   name: z.string().trim().min(1).max(24),
   /** Whole coins a wallet must hold. The first tier is always 0. */
   minHold: z.number().int().min(0).max(COIN_SUPPLY),
-  perks: z.object({
-    scoreMultiplier: z.number().min(1).max(3).default(1),
-    extraLives: z.number().int().min(0).max(5).default(0),
-    /** Discount on in-game items, percent. */
-    discount: z.number().int().min(0).max(90).default(0),
-    /** Free-form unlock keys the game code checks, for example "gold-skin" or "night-mode". */
-    unlocks: z.array(id).max(8).default([]),
-  }),
+  perks: perksSchema,
 })
 export type Tier = z.infer<typeof tierSchema>
 
-export const rewardsSchema = z.object({
-  enabled: z.boolean().default(true),
-  /** Share of the treasury paid out per daily round, percent. */
-  dailyTreasuryPercent: z.number().min(0).max(10).default(3),
+/** A wallet address as people paste it. */
+const walletSchema = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, 'Paste a Solana wallet address')
+/** Another coin on this site: its address, or the short name from before pages had one. */
+const OTHER_GAME = z.string().regex(/^(?:[1-9A-HJ-NP-Za-km-z]{32,44}|[a-z0-9][a-z0-9-]{0,63})$/, 'Pick a game')
+
+/** Who belongs to a group. Everything here is known to the server, so a game cannot fake it. */
+export const whoSchema = z.discriminatedUnion('kind', [
+  /** Played on this many different days in the last 30. */
+  z.object({ kind: z.literal('days'), days: z.number().int().min(2).max(30) }),
+  /** Spent this many whole coins in this shop, ever. */
+  z.object({ kind: z.literal('spent'), coins: z.number().int().min(1).max(COIN_SUPPLY) }),
+  /** One of the first wallets that finished a run. */
+  z.object({ kind: z.literal('early'), first: z.number().int().min(10).max(10_000) }),
+  /** Won this many contests or events of this game. */
+  z.object({ kind: z.literal('won'), times: z.number().int().min(1).max(20) }),
+  /** Holds the coin of another game on this site. The server writes the address and the name when it saves, whatever was sent. */
+  z.object({ kind: z.literal('holds'), game: OTHER_GAME, name: z.string().max(64).optional(), coins: z.number().int().min(1).max(COIN_SUPPLY) }),
+  /** Wallets the creator picked by hand. The page shows how many, never which. */
+  z.object({ kind: z.literal('wallets'), wallets: z.array(walletSchema).min(1).max(50) }),
+])
+export type Who = z.infer<typeof whoSchema>
+
+/** A special kind of player, next to the ladder of holder tiers. Somebody can be in several. The best perk of each kind counts. */
+export const groupSchema = z.object({ id, name: z.string().trim().min(1).max(24), who: whoSchema, perks: perksSchema })
+export type Group = z.infer<typeof groupSchema>
+
+// ---- The game treasury -------------------------------------------------------
+// Two streams come in: SOL from trading fees, and coins from the shop. The creator
+// decides how each is split. Money goes into its pot the moment it arrives and stays
+// there: a later change of plan only counts for new money.
+
+export const POTS = {
+  prizes: { name: 'Prizes', blurb: 'Pays the winners of your contests, and the coins that a rule gives.' },
+  events: { name: 'Events', blurb: 'Saved up for events you plan yourself.' },
+  build: { name: 'Building', blurb: 'Goes to the AI, so the game grows faster.' },
+  burn: { name: 'Burning', blurb: 'Takes coins out of the supply for good.' },
+} as const
+export type PotId = keyof typeof POTS
+export const POT_IDS = Object.keys(POTS) as [PotId, ...PotId[]]
+
+const share = z.number().int().min(0).max(100)
+const adds = (x: Record<string, number>) => Object.values(x).reduce((n, v) => n + v, 0) === 100
+
+/** How a prize is divided. ladder: 1, 1/2, 1/3 and so on. steep: every place gets half of the one above. */
+export const SPLITS = { ladder: 'Most for first place', steep: 'Half as much for every place down', even: 'The same for everybody' } as const
+export type SplitId = keyof typeof SPLITS
+
+/** What decides who wins. Shared by contests and events. */
+const contestRules = {
+  name: z.string().trim().min(1).max(32),
+  /** best: the best single run. total: all runs of the round added up. */
+  measure: z.enum(['best', 'total']).default('best'),
+  /** Whether score boosts from tiers, groups and items count. Off means everybody is ranked by the plain score. */
+  boosts: z.boolean().default(false),
   winners: z.number().int().min(1).max(50).default(10),
+  split: z.enum(['ladder', 'steep', 'even']).default('ladder'),
   /** Whole coins a wallet must hold to win. Raises the cost of farming with fresh wallets. */
-  minHoldToWin: z.number().int().min(0).max(COIN_SUPPLY).default(10_000),
+  minHold: z.number().int().min(0).max(COIN_SUPPLY).default(10_000),
+  /** Only players who reach this score can win. 0 is no limit. */
+  minScore: z.number().int().min(0).max(1_000_000_000).default(0),
+}
+
+/** Scores come from the player's browser, so one round never empties the pot. */
+export const MAX_SHARE = { minute: SHORT.share, hour: SHORT.share, day: 20, week: 50, event: 50 } as const
+/** How many places of a board are sent and shown. */
+export const BOARD_ROWS = 20
+
+export const contestSchema = z.object({
+  id,
+  ...contestRules,
+  every: z.enum(['minute', 'hour', 'day', 'week']),
+  /** "Every 30 minutes" is 30 of them. Left out: every one. */
+  step: z.number().int().min(1).max(1440).optional(),
+  /** Share of the prize pot paid out per round, percent. The most depends on the length, see limits.ts. */
+  share: z.number().min(0.5).max(MAX_SHARE.week),
+  /** A winner cannot win this contest again for this many rounds. */
+  sitOut: z.number().int().min(0).max(7).default(0),
+}).superRefine((c, ctx) => {
+  const wrong = contestProblem(c)
+  if (wrong) ctx.addIssue({ code: 'custom', message: wrong.text, path: [wrong.at] })
 })
-export type Rewards = z.infer<typeof rewardsSchema>
+export type Contest = z.infer<typeof contestSchema>
+
+export const treasurySchema = z.object({
+  /** Where the treasury's part of every trade goes. Whole percents that add up to 100. */
+  fees: z.object({ prizes: share, events: share, build: share, burn: share }).refine(adds, 'The parts must add up to 100%'),
+  /** Where the coins from the shop go. They cannot pay for building, because that would mean selling them. */
+  shop: z.object({ prizes: share, events: share, burn: share }).refine(adds, 'The parts must add up to 100%'),
+  contests: z.array(contestSchema).max(4).refine((cs) => winnersAnHour(cs) <= SHORT.winnersAnHour, `Contests shorter than a day can have ${SHORT.winnersAnHour} winners an hour together at most. Take fewer winners or longer rounds`),
+  /** What rules may pay in coins. share: most of the prize pot in 24 hours, over all rules and players. hours: how often it is paid, once a day when it is left out. */
+  rulePay: z.object({
+    share: z.number().min(0).max(MAX_SHARE.day).default(10), minHold: z.number().int().min(0).max(COIN_SUPPLY).default(10_000),
+    hours: z.literal(PAY_HOURS as unknown as [PayHours, ...PayHours[]]).optional(),
+  }).prefault({}),
+})
+export type Treasury = z.infer<typeof treasurySchema>
+
+// ---- Rules -------------------------------------------------------------------
+// "When this happens, for these players, do that." The ready-made parts work at once.
+// Parts written in words are built by the AI, and the rule waits until they are.
+
+/** What starts a rule. */
+export const whenSchema = z.discriminatedUnion('on', [
+  /** Something the game itself reports, from the list in its manifest. nth: only every nth time in a run. */
+  z.object({ on: z.literal('moment'), key: id, nth: z.number().int().min(1).max(100).default(1) }),
+  z.object({ on: z.literal('start') }),
+  z.object({ on: z.literal('end') }),
+  z.object({ on: z.literal('score'), points: z.number().int().min(1).max(1_000_000_000) }),
+  z.object({ on: z.literal('seconds'), seconds: z.number().int().min(5).max(3600) }),
+  /** Played on this many days in a row. */
+  z.object({ on: z.literal('streak'), days: z.number().int().min(2).max(60) }),
+  /** Bought something in the shop. Without an item: anything. */
+  z.object({ on: z.literal('buy'), item: id.optional() }),
+  /** Opened a card pack. */
+  z.object({ on: z.literal('pack') }),
+  /** In the creator's own words. The AI adds the moment to the game. */
+  z.object({ on: z.literal('words'), text: z.string().trim().min(4).max(200) }),
+])
+export type When = z.infer<typeof whenSchema>
+
+/** What a rule does. The first group happens in the game, the second is kept by the server. */
+export const thenSchema = z.discriminatedUnion('do', [
+  z.object({ do: z.literal('points'), points: z.number().int().min(1).max(1_000_000) }),
+  z.object({ do: z.literal('score'), times: z.number().min(1.1).max(3), seconds: z.number().int().min(5).max(120) }),
+  z.object({ do: z.literal('life'), lives: z.number().int().min(1).max(3) }),
+  z.object({ do: z.literal('heal'), percent: z.number().int().min(10).max(100) }),
+  z.object({ do: z.literal('boost'), what: z.enum(['damage', 'speed']), times: z.number().min(1.05).max(2), seconds: z.number().int().min(5).max(120) }),
+  z.object({ do: z.literal('say'), text: z.string().trim().min(1).max(80) }),
+  z.object({ do: z.literal('look'), time: z.enum(['dawn', 'day', 'dusk', 'night']).optional(), weather: z.enum(['clear', 'fog', 'rain', 'snow', 'embers']).optional() }),
+  /** Offers a card pack. Needs the Collector Crypt plugin. The player can always say no. */
+  z.object({ do: z.literal('pack') }),
+  /** In the creator's own words. The AI builds it. */
+  z.object({ do: z.literal('words'), text: z.string().trim().min(4).max(300) }),
+  /** A shop item for free. */
+  z.object({ do: z.literal('item'), item: id }),
+  /** A name that stands next to the player on the boards. Never sold. */
+  z.object({ do: z.literal('badge'), name: z.string().trim().min(1).max(24) }),
+  /** Whole coins from the prize pot, paid when the day is over or as often as the creator chose. Less for everybody if the limit is reached. */
+  z.object({ do: z.literal('coins'), coins: z.number().int().min(1).max(COIN_SUPPLY) }),
+])
+export type Then = z.infer<typeof thenSchema>
+/** Actions the server carries out and keeps. */
+export const KEPT_ACTIONS = ['item', 'badge', 'coins'] as const satisfies readonly Then['do'][]
+const isKept = (t: Then) => (KEPT_ACTIONS as readonly string[]).includes(t.do)
+
+export const ruleSchema = z.object({
+  id,
+  on: z.boolean().default(true),
+  when: whenSchema,
+  /** All of them must be true. Empty: everybody. */
+  who: z.object({ tier: id.optional(), group: id.optional() }).default({}),
+  then: z.array(thenSchema).min(1).max(3),
+  /** How often one player can get it. */
+  limit: z.object({
+    times: z.number().int().min(1).max(100), per: z.enum(['run', 'minute', 'hour', 'day', 'ever']),
+    /** "3 times in 30 minutes" is 30 of them. Only for minutes and hours, and a day at most. */
+    step: z.number().int().min(1).max(1440).optional(),
+  }).default({ times: 1, per: 'run' }),
+  /** first: only in the first so many minutes after the launch. until: only up to this moment. A run counts by its start. */
+  time: z.object({ first: z.number().int().min(10).max(30 * 24 * 60).optional(), until: z.number().int().positive().optional() }).optional(),
+}).superRefine((r, ctx) => {
+  const wrong = (message: string, path: (string | number)[]) => ctx.addIssue({ code: 'custom', message, path })
+  if (r.then.some(isKept) && (r.limit.per === 'run' || r.limit.times > KEPT_A_DAY)) wrong(`Coins, items and badges can be given ${KEPT_A_DAY} times a day at most`, ['limit'])
+  if (r.limit.step && !['minute', 'hour'].includes(r.limit.per)) wrong('Only minutes and hours can be counted in steps', ['limit'])
+  const window = limitWindow(r.limit)
+  if (window && (window < LIMIT_WINDOW.min || window > LIMIT_WINDOW.max)) wrong('Counted by the minute or by the hour, a limit is for 10 minutes at least and 24 hours at most', ['limit'])
+  // Bought luck must never turn into money or an advantage.
+  if (r.when.on === 'pack' && r.then.some((t) => !['say', 'look', 'words', 'badge'].includes(t.do))) wrong('Opening a pack can change how things look, but never the score, the strength or a prize', ['then'])
+  if (r.when.on === 'buy' && r.then.some((t) => t.do === 'coins')) wrong('Buying something cannot pay coins back', ['then'])
+  // These happen outside a run, so there is no game to change.
+  if ((r.when.on === 'streak' || r.when.on === 'buy' || r.when.on === 'end') && r.then.some((t) => ['points', 'score', 'life', 'heal', 'boost', 'look'].includes(t.do))) wrong('No run is going at that moment. Pick something the player keeps, a line of text or a pack', ['then'])
+})
+export type Rule = z.infer<typeof ruleSchema>
 
 export const economySchema = z
-  .object({ items: z.array(itemSchema).max(12), tiers: z.array(tierSchema).min(1).max(6), rewards: rewardsSchema })
+  .object({ items: z.array(itemSchema).max(12), tiers: z.array(tierSchema).min(1).max(6), groups: z.array(groupSchema).max(6).default([]), rules: z.array(ruleSchema).max(20).default([]), treasury: treasurySchema })
   .superRefine((e, ctx) => {
-    const unique = (xs: string[], label: string) => {
-      if (new Set(xs).size !== xs.length) ctx.addIssue({ code: 'custom', message: `${label} ids must be unique` })
+    const wrong = (message: string, path: (string | number)[]) => ctx.addIssue({ code: 'custom', message, path })
+    const unique = (xs: string[], label: string, at: string) => {
+      if (new Set(xs).size !== xs.length) wrong(`${label} ids must be unique`, [at])
     }
-    unique(e.items.map((i) => i.id), 'Item')
-    unique(e.tiers.map((t) => t.id), 'Tier')
-    if (e.tiers[0]?.minHold !== 0) ctx.addIssue({ code: 'custom', message: 'The first tier must be open to everyone (0 coins)' })
+    unique(e.items.map((i) => i.id), 'Item', 'items')
+    unique([...e.tiers, ...e.groups].map((t) => t.id), 'Tier and group', 'tiers')
+    unique(e.treasury.contests.map((c) => c.id), 'Contest', 'treasury')
+    if (e.tiers[0]?.minHold !== 0) wrong('The first tier must be open to everyone (0 coins)', ['tiers', 0, 'minHold'])
     e.tiers.forEach((t, i) => {
       const prev = e.tiers[i - 1]
-      if (prev && t.minHold <= prev.minHold) ctx.addIssue({ code: 'custom', message: `${t.name} must need more coins than ${prev.name}` })
+      if (prev && t.minHold <= prev.minHold) wrong(`${t.name} must need more coins than ${prev.name}`, ['tiers', i, 'minHold'])
+    })
+    const kept = new Map(e.items.map((i) => [i.id, i.kind !== 'consumable']))
+    for (const [part, rows] of [['tiers', e.tiers], ['groups', e.groups]] as const) {
+      rows.forEach((t, i) => t.perks.items.forEach((x) => {
+        if (!kept.has(x)) wrong(`${t.name} gives an item that is not in the shop`, [part, i, 'perks', 'items'])
+        else if (!kept.get(x)) wrong(`${t.name} cannot give an item that is used up`, [part, i, 'perks', 'items'])
+      }))
+    }
+    unique(e.rules.map((r) => r.id), 'Rule', 'rules')
+    e.rules.forEach((r, i) => {
+      if (r.who.tier && !e.tiers.some((t) => t.id === r.who.tier)) wrong('This rule is for a tier that does not exist', ['rules', i, 'who'])
+      if (r.who.group && !e.groups.some((g) => g.id === r.who.group)) wrong('This rule is for a group that does not exist', ['rules', i, 'who'])
+      // Otherwise a creator could pay the treasury to wallets of their own.
+      if (r.then.some((t) => t.do === 'coins') && e.groups.find((g) => g.id === r.who.group)?.who.kind === 'wallets') wrong('Coins cannot go to wallets you picked by hand', ['rules', i, 'who'])
+      if (r.when.on === 'buy' && r.when.item && !kept.has(r.when.item)) wrong('This rule waits for an item that is not in the shop', ['rules', i, 'when'])
+      for (const t of r.then) if (t.do === 'item' && !kept.has(t.item)) wrong('This rule gives an item that is not in the shop', ['rules', i, 'then'])
+    })
+    e.items.forEach((x, i) => {
+      if (x.tier && !e.tiers.some((t) => t.id === x.tier)) wrong(`${x.name} is for a tier that does not exist`, ['items', i, 'tier'])
+      if (x.from && x.until && x.until <= x.from) wrong(`${x.name} must end after it starts`, ['items', i, 'until'])
     })
   })
 export type Economy = z.infer<typeof economySchema>
+
+// ---- Game settings (creator controlled, free, no AI needed) ------------------
+
+export const TIMES = ['dawn', 'day', 'dusk', 'night'] as const
+export const WEATHERS = ['clear', 'fog', 'rain', 'snow', 'embers'] as const
+/** The looks a game can have. Each is a finished engine of its own, and games of all three import '@coinop/engine'. */
+export const LOOKS = ['soft', 'real', 'blocky'] as const
+export type GameLook = (typeof LOOKS)[number]
+/** The engine of a look, a file in public/engine/v1. The game page decides with it what '@coinop/engine' is. */
+export const ENGINE_FILES: Record<GameLook, string> = { soft: 'engine.js', real: 'engine-real.js', blocky: 'engine-blocky.js' }
+export const RUN_MINUTES = [0, 2, 3, 5, 10, 15] as const
+/**
+ * What a rule can change in most games and what means nothing in some. A gem tray under a lamp has no weather
+ * and no health. A game lists these in its manifest, and then the site does not offer them, the server does not
+ * take them and the engine leaves them alone.
+ */
+export const WITHOUT = ['time', 'weather', 'life', 'heal', 'damage', 'speed'] as const
+export type Without = (typeof WITHOUT)[number]
+
+/** A number of the game that its creator can turn. It lives in the manifest, next to the params it is about. */
+export const dialSchema = z.object({
+  /** A number in the manifest's params. */
+  key: z.string().regex(/^[A-Za-z][A-Za-z0-9]{0,39}$/),
+  label: z.string().trim().min(1).max(32),
+  hint: z.string().trim().max(80).default(''),
+  min: z.number().finite(),
+  max: z.number().finite(),
+  step: z.number().positive().finite(),
+})
+export type Dial = z.infer<typeof dialSchema>
+/** start: what the game itself uses. */
+export type DialView = Dial & { start: number }
+
+export const momentSchema = z.object({
+  /** "rule-<rule id>" is the moment the AI built for a rule in words. */
+  key: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
+  /** Ends the sentence "When ...", for example "a boss is beaten". */
+  label: z.string().trim().min(1).max(48),
+})
+export type Moment = z.infer<typeof momentSchema>
+
+const lookSchema = z.object({ time: z.enum(TIMES).optional(), weather: z.enum(WEATHERS).optional() })
+/** Only what differs from the game's own values. An unknown key is ignored, because a new version can drop a dial. */
+const dialValues = z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9]{0,39}$/), z.number().finite()).refine((d) => Object.keys(d).length <= 32, 'Too many dials')
+
+export const settingsSchema = z.object({
+  dials: dialValues.default({}),
+  look: lookSchema.default({}),
+  /** Longest run in minutes. 0 is no limit. */
+  minutes: z.union([z.literal(0), z.literal(2), z.literal(3), z.literal(5), z.literal(10), z.literal(15)]).default(0),
+  /** One line from the creator, shown next to the game. */
+  news: z.string().trim().max(140).default(''),
+  /** What the AI should do in each build step, in the creator's words. */
+  wishes: z.partialRecord(z.enum(MILESTONES.map((m) => m.id)), z.string().trim().max(400)).default({}),
+  /** What the AI must never put into this game. */
+  never: z.string().trim().max(300).default(''),
+})
+export type Settings = z.infer<typeof settingsSchema>
+
+/** An event the creator plans. The game can play differently while it runs. */
+export const cupSchema = z.object({
+  ...contestRules,
+  line: z.string().trim().max(120).default(''),
+  startsAt: z.number().int().positive(),
+  endsAt: z.number().int().positive(),
+  /** Share of the event pot, percent. Set aside when the event starts. */
+  share: z.number().min(1).max(MAX_SHARE.event),
+  twist: z.object({ dials: dialValues.default({}), look: lookSchema.default({}) }).prefault({}),
+})
+export type CupInput = z.infer<typeof cupSchema>
+/** Players must have time to hear about it. An hour is enough for every event. Smaller ones need less, see EVENT_STEPS in limits.ts. */
+export const CUP_LIMITS = { noticeHours: 1, aheadDays: 60, minHours: 1, maxDays: 14, waiting: 5 } as const
+
+/** An event that is planned together with the coin. It gets its real times when the launch goes through. */
+export const launchCupSchema = cupSchema.omit({ startsAt: true, endsAt: true }).extend({
+  /** Minutes after the launch. */
+  after: z.number().int().min(10).max(CUP_LIMITS.aheadDays * 24 * 60),
+  /** Minutes. */
+  lasts: z.number().int().min(10).max(CUP_LIMITS.maxDays * 24 * 60),
+}).superRefine((c, ctx) => {
+  const need = eventNeeds(c.share), text = `An event that pays ${c.share}% needs ${lasting(need * 60_000)}`
+  if (c.after < need) ctx.addIssue({ code: 'custom', message: `${text} after the launch before it starts`, path: ['after'] })
+  if (c.lasts < need) ctx.addIssue({ code: 'custom', message: `${text} at least`, path: ['lasts'] })
+})
+export type LaunchCup = z.infer<typeof launchCupSchema>
 
 // ---- Plugins (creator controlled, see docs/PLUGINS.md) ----------------------
 
@@ -165,7 +453,8 @@ export const spotSchema = z.object({
   id,
   pack: packIdSchema,
   /** world: shown in the shop until the AI has placed it. */
-  place: z.enum(['menu', 'shop', 'world']),
+  /** moment: offered by a rule or by the game when something happens. */
+  place: z.enum(['menu', 'shop', 'world', 'moment']),
   title: z.string().trim().min(1).max(24),
   /** One of SPOT_LINES, or nothing. */
   line: z.string().trim().max(80),
@@ -214,8 +503,10 @@ export const pluginsSchema = z.object({
   jupiter: z.object({}).optional(),
   'collector-crypt': z
     .object({
-      spots: z.array(spotSchema).min(1).max(3)
-        .refine((spots) => new Set(spots.map((s) => s.id)).size === spots.length, 'Spot ids must be unique'),
+      /** What packs do in this game, in the creator's own words. The AI works out where and when. Empty: it follows the game's prompt. */
+      idea: z.string().trim().max(600).default(''),
+      /** The packs the AI may use. Empty: the cheapest one on offer. */
+      packs: z.array(packIdSchema).max(3).default([]),
     })
     .optional(),
 })
@@ -259,6 +550,8 @@ const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/)
 export const manifestSchema = z.object({
   engine: z.literal(1),
   template: z.enum(TEMPLATE_IDS),
+  /** Which engine the game runs on. Games from before there was a choice have none written down and are soft. */
+  look: z.enum(LOOKS).default('soft'),
   title: z.string().trim().min(1).max(48),
   tagline: z.string().trim().max(120),
   controls: z.array(z.object({ keys: z.string().max(24), action: z.string().max(40) })).max(12),
@@ -266,18 +559,27 @@ export const manifestSchema = z.object({
   scoring: z.object({ label: z.string().max(20), maxPerSecond: z.number().positive().max(100_000), maxPerRun: z.number().positive().max(1e9) }),
   theme: z.object({
     primary: hex, secondary: hex, accent: hex, sky: hex, ground: hex, fog: hex,
-    time: z.enum(['dawn', 'day', 'dusk', 'night']),
-    weather: z.enum(['clear', 'fog', 'rain', 'snow', 'embers']),
+    time: z.enum(TIMES),
+    weather: z.enum(WEATHERS),
   }),
   /** Template specific tuning. Each template documents its own keys. */
   params: z.record(z.string(), z.union([z.number(), z.string(), z.boolean()])),
+  /** The params a creator can turn without an AI. A range must stay playable from end to end. */
+  dials: z.array(dialSchema).max(16).default([]),
+  /** Things that happen in this game and can start a rule. The game reports them with ctx.moment(key). */
+  moments: z.array(momentSchema).max(24).default([]),
+  /** Where this game offers card packs. The AI writes it from the creator's words, the server checks every line and picks the pack. */
+  packs: z.array(spotSchema.omit({ pack: true })).max(4).default([]),
+  /** What makes no sense in this game, see WITHOUT. */
+  without: z.array(z.enum(WITHOUT)).max(WITHOUT.length).default([]),
 })
 export type Manifest = z.infer<typeof manifestSchema>
 
 // ---- Draft (what the create page collects before launch) --------------------
 // Two steps, in this order: the coin, then the game. The dev buy travels next to
-// the draft. There is no template field on purpose: the server picks it, so
-// nobody pays an AI to turn a racing base into a shooter.
+// the draft. The server picks the base game from the prompt, so nobody pays an
+// AI to turn a racing base into a shooter. Only somebody who came from a base
+// game brings one along, and hears it when the prompt asks for something else.
 
 export const draftSchema = z.object({
   // Step 1: the coin
@@ -289,21 +591,45 @@ export const draftSchema = z.object({
   links: z.object({ x: z.string().max(200).optional(), telegram: z.string().max(200).optional(), website: z.string().max(200).optional() }).default({}),
   // Step 2: the game
   prompt: z.string().trim().min(8, 'Say a little more about the game').max(2000),
+  /** The base game the creator chose to start from. Without it the prompt decides. */
+  start: z.enum(TEMPLATE_IDS).optional(),
   builder: z.enum(BUILDERS),
   /** Make this game's pictures with Higgsfield instead of the OpenRouter image model. */
   higgsfield: z.boolean().default(false),
+  /** What came out of the questions about the game. Nobody has to answer them, and a line that does not fit is left out and never stops a launch. */
+  brief: briefSchema.optional().catch((ctx) => fittingBrief(ctx.value)),
   economy: economySchema,
+  settings: settingsSchema.prefault({}),
   plugins: pluginsSchema.default({}),
+  /** Events counted from the launch. */
+  events: z.array(launchCupSchema).max(CUP_LIMITS.waiting).optional(),
 })
 export type Draft = z.infer<typeof draftSchema>
 
 /** What the server works out from the prompt. Free for most prompts: a model is only asked when the words do not settle it. */
 export interface GamePlan {
   template: TemplateId
-  /** loose: nothing in the library is close, so the AI has more to rebuild. */
+  /** loose: the words do not settle it, or nothing in the library is close. A model is asked then. */
   fit: 'good' | 'loose'
-  /** Suggested tiers, shop and rewards. The creator can edit them. */
+  /** For the pages: what was described is a kind of game we have. Decided by the rule a launch is held to, see ask/kinds.ts. */
+  ours?: boolean
+  /** The creator chose this base, so the prompt did not decide. */
+  chosen?: boolean
+  /** The prompt clearly asks for another kind of game than the chosen one. This base is closer to it. */
+  closer?: TemplateId
+  /** Suggested tiers, shop and treasury plan. The creator can edit them. */
   economy: Economy
+  /** What can be turned in the game it starts from, and what happens in it. */
+  dials: DialView[]
+  moments: Moment[]
+  /** What a rule cannot change in this game, because it is not in it. */
+  without: Without[]
+  /** The prompt asks for card packs. */
+  packs: boolean
+  /** Rules that stand in the prompt. They are only offered, because a creator says what is paid. */
+  said: Rule[]
+  /** Contests and events that stand in the prompt with a time, offered the same way. */
+  timed?: { contests: Contest[]; events: LaunchCup[] }
 }
 
 // ---- Status enums ----------------------------------------------------------
@@ -335,22 +661,30 @@ export interface PublicConfig {
   autofixMinutes: number
   opsWallet: string | null
   payoutsEnabled: boolean
+  /** Stopped for a while, by the owner's hand or because the books are being checked. What is owed is paid later. */
+  paused: { payouts: boolean; launches: boolean; building: boolean }
   plugins: Record<PluginId, PluginState>
 }
 
 export interface GameCard {
   id: string
+  /** The short name from before pages had the address of the coin. Links use `mint`. */
   slug: string
   name: string
   symbol: string
   description: string
   /** Square coin picture. */
   logo: string
-  /** Wide game picture: the template's until the game has its own. */
+  /** Wide game picture of its own, from the first second on. Never the one of its template, see first-cover.ts. */
   cover: string
+  /** painting: an AI is painting a new cover right now. soon: a better one is expected. Null: this one stays. */
+  coverComing: 'painting' | 'soon' | null
   template: TemplateId
   creator: string
-  mint: string | null
+  /** The address of the coin. Its page is /g/<mint> and its game /play/<mint>. */
+  mint: string
+  /** The site's own coin. Decided on the server by its address. Show it with the pieces from components/gold.tsx. */
+  platform: boolean
   status: GameStatus
   marketCapUsd: number
   change24h: number | null
@@ -362,6 +696,10 @@ export interface GameCard {
   milestone: { id: MilestoneId; name: string; state: 'locked' | 'building' | 'done' }
   versionN: number | null
   players24h: number
+  /** What somebody can win right now, in dollars: the event that is on, otherwise the largest contest. */
+  prize: { name: string; usd: number; endsAt: number; event: boolean } | null
+  /** The most that one rule pays a player today, in whole coins and in dollars. Null when no rule pays coins here right now. */
+  rulePay: { coins: number; usd: number; endsAt: number } | null
   createdAt: number
 }
 
@@ -377,9 +715,67 @@ export interface MilestoneView {
 }
 
 export interface BuildEvent { id: number; ts: number; level: EventLevel; type: string; message: string; jobId: string | null }
-export interface VersionView { n: number; status: VersionStatus; notes: string; createdAt: number; jobKind: JobKind | null }
+export interface VersionView { n: number; status: VersionStatus; notes: string; createdAt: number; jobKind: JobKind | null; /** Which part of the plan it was built for. */ milestone: MilestoneId | null; /** A picture from its last test. */ picture: string | null }
 export interface BugView { id: string; message: string; source: 'auto' | 'player'; count: number; status: BugStatus; fixedIn: number | null; lastSeen: number }
-export interface ScoreRow { wallet: string; score: number; tier: string; ts: number }
+export interface ScoreRow { wallet: string; score: number; tier: string; ts: number; /** The newest badge this player was given. */ badge?: string }
+
+/** Money in a pot. usd is what it is worth now, in dollars. */
+export interface PotView { usd: number; quote: string; coin: string }
+/** One round of a contest or one event, as everybody sees it. Its rules were fixed when it started. */
+export interface ContestView extends Omit<Contest, 'every' | 'sitOut'> {
+  every: Contest['every'] | 'event'
+  sitOut: number
+  /** Rounds in a row that could not pay and passed their prize on to this one. */
+  passed?: number
+  /** Contests shorter than a day: the most that all of them together can pay in 24 hours, an estimate like the prize. */
+  dayUsd?: number
+  /** false: as it stands, this is too little to send to its winners, so the round would pass it on. */
+  pays?: boolean
+  /** What a player should know about the prize right now, in a sentence. */
+  note?: string | null
+  /** An event only. */
+  line: string
+  twist: CupInput['twist'] | null
+  state: 'waiting' | 'running' | 'paying' | 'done' | 'called_off'
+  startsAt: number
+  endsAt: number
+  /** What the winners share. An estimate until the round has ended, or until an event has started. */
+  prizeUsd: number
+  board: ScoreRow[]
+}
+/** What rules can pay in coins today, from the money that is really there. An estimate until the day is over. */
+export interface RulePot {
+  /** The ids of the rules that pay coins and are switched on and built. */
+  rules: string[]
+  /** All rules together, in whole coins and in dollars. */
+  coins: number
+  usd: number
+  /** What players have been promised of it so far today, in whole coins. It can be more than there is: then everybody gets a part. */
+  promised: number
+  /** What a player has to hold, now and when the day ends. */
+  minHold: number
+  endsAt: number
+}
+export interface RoundResult {
+  id: string
+  name: string
+  endedAt: number
+  /** When the last of these coins was sent. Null while some are on their way. */
+  paidAt?: number | null
+  winners: {
+    wallet: string; rank: number; coin: string; paid: boolean
+    /** Still owed, but the treasury does not hold enough coins right now. */
+    short?: true
+    /** Of the payment on the chain. The demo has none. */
+    signature?: string
+  }[]
+}
+/** A round that ended while somebody was still playing. next: their run counts for the round that came after it. */
+export interface RoundNews { name: string; next: boolean }
+/** A change of the rules, in a sentence. */
+export interface RuleChange { ts: number; text: string }
+/** An item with what counts right now. price is already in coins of today. */
+export interface ShopItem extends Item { /** How many can still be sold. */ left: number | null; /** Why nobody can buy it right now. */ closed: string | null }
 
 export interface GameDetail extends GameCard {
   prompt: string
@@ -393,27 +789,115 @@ export interface GameDetail extends GameCard {
   scoreLabel: string
   milestones: MilestoneView[]
   budget: { earnedUsd: number; spentUsd: number; availableUsd: number; targetUsd: number }
-  treasury: { address: string; usd: number; quote: string; coin: string; earnedUsd: number }
+  shop: ShopItem[]
+  settings: Settings
+  dials: DialView[]
+  moments: Moment[]
+  /** What a rule cannot change in this game, because it is not in it. */
+  without: Without[]
+  /** Rules that wait for the AI, by id. */
+  waitingRules: string[]
+  /** Rules that were only for a while, and that time is over. */
+  closedRules?: string[]
+  /** How many wallets are in each hand-picked group, by group id. The wallets themselves are left out of `economy`. */
+  handPicked: Record<string, number>
+  treasury: {
+    address: string; usd: number; quote: string; coin: string; earnedUsd: number
+    pots: Record<PotId, PotView>
+    /** What it has done so far. coins are whole coins. */
+    done: { prizeCoins: number; burnedCoins: number; buildUsd: number }
+  }
+  /** What is running, then what waits: planned events, and contests whose first round has not started. Empty while treasuries are locked. */
+  contests: ContestView[]
+  /** Null when no rule pays coins right now. */
+  rulePot: RulePot | null
+  /** The owner of the site has stopped payouts for a while. What is won stays owed, but nobody knows when it is paid, so no page may name a time. */
+  payoutsPaused: boolean
+  /** Rounds that are over and whose winners are being worked out or whose coins are being bought. */
+  counting?: { id: string; name: string; endedAt: number }[]
+  results: RoundResult[]
+  changes: RuleChange[]
   pool: { address: string | null; dammPool: string | null; priceUsd: number; priceQuote: number; quoteRaised: number; quoteTarget: number }
   versions: VersionView[]
   bugs: BugView[]
   leaderboard: ScoreRow[]
   nextAutofixAt: number | null
-  nextRewardAt: number | null
   plugins: Plugins
+  /** Where card packs are offered right now, worked out by the server from the live version. */
+  spots: Spot[]
 }
 
 export interface PlayerState {
   wallet: string | null
   /** Whole coins, rounded down. */
   balance: number
+  /** The holder tier. Its perks already include those of the player's groups. */
   tier: Tier
-  /** itemId -> how many the player owns. Unlocks and cosmetics are 1. */
+  /** Names of the groups the player belongs to, and badges they were given. */
+  groups: string[]
+  badges: string[]
+  /** itemId -> how many the player owns or may use for free. Unlocks and cosmetics are 1. */
   inventory: Record<string, number>
+  /**
+   * Rules that can still count for this player, and how often: right tier, right group, limit not used up, built into the game.
+   * The second argument of gameRule() in bridge.ts. A rule that is not here must not reach the game.
+   */
+  rules: Record<string, number>
+  /** Coins on their way to this player. */
+  coming: Coming[]
+  /** How often rules can still pay this player coins today, over all rules together. */
+  coinRules?: number
 }
 
-/** What a game may know about its player. Never the wallet address: passing a whole PlayerState does not compile. */
-export type GamePlayer = Omit<PlayerState, 'wallet'> & { wallet?: never }
+export interface Coming {
+  /** Why, as a sentence, for example "When a boss is beaten" or "Best of the day, place 2". */
+  text: string
+  /** Whole coins. */
+  coins: number
+  /** It can still become less: the run is not over, or the day's limit may be reached. */
+  upTo: boolean
+  /** When it is paid. */
+  at: number
+  /** What the player has to do first, as a sentence. */
+  needs?: string
+}
+
+/** Coins that a treasury has sent to a player. */
+export interface Payment { /** Why, for example "Best of the day, place 2". */ text: string; coins: number; at: number }
+/** Everything one wallet has earned in one game. */
+export interface EarnedIn {
+  game: Pick<GameCard, 'slug' | 'mint' | 'name' | 'symbol' | 'logo'>
+  /** What has been sent, in whole coins, and in dollars at the price of today. */
+  paid: number
+  paidUsd: number
+  /** The newest first, five at most. */
+  payments: Payment[]
+  coming: Coming[]
+}
+/** What GET /api/earned answers, the game with the newest coins first. */
+export interface Earned { games: EarnedIn[]; paidUsd: number }
+
+/** What the server made of a rule that came true. The page around the game shows it and does the rest, like a line of text or the offer of a pack. */
+export interface RuleHit {
+  rule: string
+  /** What the player got. coins are whole coins, paid when the day is over. */
+  given: ({ do: 'item'; item: string; name: string } | { do: 'badge'; name: string } | { do: 'coins'; coins: number })[]
+  /** Why something was not given, as a sentence for the player. */
+  note: string | null
+}
+
+/** What a game may know about its player. Never the wallet address or money that is on its way: passing a whole PlayerState does not compile. */
+export type GamePlayer = Omit<PlayerState, 'wallet' | 'rules' | 'coming'> & { wallet?: never; rules?: never; coming?: never }
+
+export type PlaySettings = Pick<Settings, 'dials' | 'look' | 'minutes'>
+/** What POST /api/games/[slug]/session answers. */
+export interface PlaySession {
+  sessionId: string
+  version: number
+  player: PlayerState
+  /** The creator's values, with the twist of a running event on top. This is what the game plays with. */
+  settings: PlaySettings
+}
 
 /**
  * What the browser signs. In demo mode there is no chain, so it confirms an intent instead.
@@ -425,6 +909,6 @@ export type Signable =
   | { kind: 'sign'; base64: string; intent: string }
   | { kind: 'demo'; intent: string }
 
-export interface QuoteView { side: 'buy' | 'sell'; amountIn: string; amountOut: string; minOut: string; feeQuote: string; priceImpact: number; newMarketCapUsd: number }
+export interface QuoteView { side: 'buy' | 'sell'; amountIn: string; amountOut: string; minOut: string; feeQuote: string; priceImpact: number }
 
 export interface ApiError { error: string; code?: string }

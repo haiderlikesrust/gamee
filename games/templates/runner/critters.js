@@ -21,7 +21,7 @@ const WEAR = {
 }
 
 export function createCritters(ctx, theme) {
-  const { mobs, fx, audio, coin } = ctx, n = ctx.num, live = [], power = () => clamp(coin.effect('damage'), 0.5, 2)
+  const { mobs, fx, audio, coin } = ctx, n = ctx.num, live = [], power = () => clamp(coin.effect('damage') * ctx.run.boost('damage'), 0.5, 3)
   const KINDS = {
     puff: { kind: 'blob', size: 1.05, speed: 1, bounce: 11.5, colors: { main: mix('#9f86f5', theme.primary, 0.18), trim: '#ffe28a', dark: '#33254f', glow: '#fff3d6' } },
     nipper: { kind: 'blob', size: 0.9, speed: 1.7, bounce: 13, colors: { main: shade(theme.accent, 0.12), trim: theme.secondary, dark: '#183a40', glow: '#ffe28a' } },
@@ -66,7 +66,7 @@ export function createCritters(ctx, theme) {
       if (d > near + 1.4 || up > m.height + 0.6 || up < -1.6) continue
       if (player.dashT > 0 && d < near + 0.35 * wide) bop(m, player, true)
       else if (d < near * 1.05 * wide && player.velocity.y < 1 && up > m.height * 0.35 && up < m.height + 0.18) bop(m, player, false)
-      else if (d < near * 0.86 && Math.abs(up) < m.height * 0.5) { if (player.hurt(n('critterDamage'), { from: m.position, knock: 8 })) player.locked = 0.18 }
+      else if (d < near * 0.86 && Math.abs(up) < m.height * 0.5) { if (player.hurt(n('critterDamage') * n('dangerDamage'), { from: m.position, knock: 8 })) player.locked = 0.18 }
     }
   }
   /** Removes the ones that live on a piece. */

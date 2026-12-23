@@ -4,7 +4,7 @@ import type { AudioEngine } from './audio'
 import { askSpot, type Coin, type Item } from './coin'
 import type { Effects } from './fx'
 import { CSS } from './hud.css'
-import { esc, ICON, icon, inkOn, num, Pieces, short, svg, type HudActions, type Screen } from './hud2'
+import { esc, ICON, icon, inkOn, mmss, num, Pieces, short, svg, type HudActions, type Screen } from './hud2'
 import type { Input } from './input'
 import { clamp, hex, shade, toColor, toVec, type PointLike } from './math'
 import type { Physics } from './physics'
@@ -36,6 +36,16 @@ export class Hud extends Pieces {
   /** Dots on the minimap: { x, z, color, big }. Replace the list every update. */
   blips: { x: number; z: number; color?: string; big?: boolean }[] = []
   private busy = ''
+  /** What to do on a phone, for the Controls page: a sentence, or rows such as [['Drag a card', 'Play it'], ['Tap a creature', 'Attack']]. Without it the page goes by the keys in manifest.json. */
+  touchHelp: string | readonly (readonly [string, string])[] | null = null
+  /** More ways to play, as buttons under Play. Set it in setup, for example [{ id: 'calm', label: 'Build in peace' }], and ask ctx.run.mode in startRun. */
+  modes: readonly { id: string; label: string; /** Default: on the title and on the result. */ on?: readonly ('title' | 'over')[]; /** Nothing counts in it: no points, no rules of the creator, no time limit, and no item is used up. */ casual?: boolean }[] = []
+  /** The way the player chose last. '' for the Play button. */
+  mode = ''
+  /** Nothing counts in the way the player chose. */
+  get casual() { return !!this.modes.find((m) => m.id === this.mode)?.casual }
+  /** True from the moment a menu opens until it is pressed. A finger that was already down then does not count. */
+  private fresh = false
   private fx!: Effects
   private scoreShown = 0; private scoreGoal = 0
 
@@ -46,11 +56,10 @@ export class Hud extends Pieces {
     const root = this.root
     root.className = `cg${t.time === 'night' || t.time === 'dusk' ? ' dark' : ''}`
     root.style.setProperty('--a', t.accent); root.style.setProperty('--a2', hex(shade(t.accent, lum > 0.2 ? -0.1 : 0.12))); root.style.setProperty('--ai', lum > 0.22 ? '#1d1a14' : '#ffffff'); root.style.setProperty('--bg', t.fog)
-    root.style.setProperty('--inv', root.classList.contains('dark') ? '#17191f' : '#ffffff')
     root.innerHTML = `<div class="cg-hud"><div class="cg-nums"></div><div class="cg-marks"></div>
 <div class="cg-tl"><canvas class="cg-map" width="276" height="276" hidden></canvas><div class="cg-stats" style="display:grid;gap:10px;justify-items:start"></div></div>
 <div class="cg-tc"><div class="cg-panel cg-wave" hidden><span></span><div class="cg-bar" hidden><i></i></div></div><div class="cg-panel cg-boss" hidden><span></span><div class="cg-bar" style="--c:#e8564a"><u></u><i></i></div></div></div>
-<div class="cg-tr"><div class="cg-panel cg-pts" hidden><small></small><div class="num">0</div></div><div class="cg-combo" hidden><span></span><i></i></div></div>
+<div class="cg-tr"><div class="cg-panel cg-pts" hidden><small></small><div class="num">0</div></div><div class="cg-combo" hidden><span></span><i></i></div><div class="cg-panel cg-clock" hidden><small>Time left</small><b class="num"></b></div><div class="cg-fx"></div></div>
 <div class="cg-bl"><div class="cg-panel cg-lives" hidden></div><div class="cg-panel cg-hp cg-main" hidden>${svg(ICON.heart, 26, true)}<div class="num">0</div><div class="cg-meters"><div class="cg-bar cg-sh" style="--c:#4aa3ef" hidden><i></i></div><div class="cg-bar cg-life" style="--c:#ec5b52"><u></u><i></i></div></div><span class="cg-more" hidden></span></div><div class="cg-pausebtn"><button type="button" aria-label="Pause" data-a="pause">${svg(ICON.pause)}</button></div></div>
 <div class="cg-br"><div class="cg-slots" hidden></div><div class="cg-panel cg-am" hidden><small></small><div class="cg-ammo"><span class="num"></span><span class="num"></span></div></div></div>
 <div class="cg-cross" hidden><b></b><b></b><b></b><b></b><b></b></div><div class="cg-hit"><b></b><b></b><b></b><b></b></div><div class="cg-hurt"><i></i><i></i><i></i></div>
@@ -58,16 +67,20 @@ export class Hud extends Pieces {
 <div class="cg-screen" role="dialog" aria-modal="true"></div><div class="cg-toasts" aria-live="polite"></div><div class="cg-load"><div></div></div>`
     parent.appendChild(root)
     const q = (s: string) => root.querySelector(s) as HTMLElement
-    for (const [k, s] of Object.entries({ hud: '.cg-hud', screen: '.cg-screen', toasts: '.cg-toasts', load: '.cg-load', wave: '.cg-wave', boss: '.cg-boss', pts: '.cg-pts', combo: '.cg-combo', hp: '.cg-main', sh: '.cg-sh', lives: '.cg-lives', more: '.cg-more', am: '.cg-am', slots: '.cg-slots', cross: '.cg-cross', hit: '.cg-hit', prompt: '.cg-prompt', banner: '.cg-banner', practice: '.cg-practice', lock: '.cg-lock', nums: '.cg-nums', marks: '.cg-marks', stats: '.cg-stats', map: '.cg-map', tl: '.cg-tl', tr: '.cg-tr' })) this.el[k] = q(s)
+    for (const [k, s] of Object.entries({ hud: '.cg-hud', screen: '.cg-screen', toasts: '.cg-toasts', load: '.cg-load', wave: '.cg-wave', boss: '.cg-boss', pts: '.cg-pts', combo: '.cg-combo', hp: '.cg-main', sh: '.cg-sh', lives: '.cg-lives', more: '.cg-more', am: '.cg-am', slots: '.cg-slots', cross: '.cg-cross', hit: '.cg-hit', prompt: '.cg-prompt', banner: '.cg-banner', practice: '.cg-practice', lock: '.cg-lock', nums: '.cg-nums', marks: '.cg-marks', stats: '.cg-stats', map: '.cg-map', tl: '.cg-tl', tr: '.cg-tr', clock: '.cg-clock', fx: '.cg-fx' })) this.el[k] = q(s)
     this.hurts = [...root.querySelectorAll('.cg-hurt i')].map((el) => ({ el: el as HTMLElement, yaw: 0, t: 0 }))
     for (let i = 0; i < 18; i++) { const el = document.createElement('b'); this.el.nums!.appendChild(el); this.nums.push({ el, at: new THREE.Vector3(), t: 9, dx: 0, big: false }) }
     this.el.pts!.querySelector('small')!.textContent = manifest.scoring.label
-    this.el.screen!.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('[data-a]') as HTMLElement | null; if (b) this.click(b.dataset.a!, b.dataset.id, e.isTrusted) })
+    this.el.screen!.addEventListener('pointerdown', () => { this.fresh = false })
+    // detail is 0 for a key, a screen reader and code. Those never began before the menu was there.
+    this.el.screen!.addEventListener('click', (e) => { if (this.fresh && e.isTrusted && e.detail > 0) return; const b = (e.target as HTMLElement).closest('[data-a]') as HTMLElement | null; if (b) this.click(b.dataset.a!, b.dataset.id, e.isTrusted) })
     this.el.screen!.addEventListener('input', (e) => this.setting(e.target as HTMLInputElement))
     q('.cg-pausebtn button').addEventListener('click', () => this.pauseTap?.())
     this.build()
     coin.on('change', () => { if (this.screen === 'shop' || this.screen === 'title') this.draw(); this.practiceNote() })
     addEventListener('keydown', (e) => this.menuKey(e))
+    // The page may get the keyboard only after the menu was drawn. Then Enter has to work on Play all the same.
+    addEventListener('focus', () => { if (this.input && !this.refocus()) this.wake() })
   }
   onSettings: ((s: Settings) => void) | null = null
   /** Wired by the engine once the other systems exist. */
@@ -84,17 +97,53 @@ export class Hud extends Pieces {
     if (s === 'pause' && this.quiet) return
     if (s === 'title' || s === 'over' || s === 'error') this.dropModals()
     if (s === 'title' || s === 'pause' || s === 'over') this.from = s
+    if (s !== this.screen) this.fresh = true
     this.screen = s
     this.draw()
     const first = this.el.screen!.querySelector<HTMLElement>('.go, button')
-    if (s && !this.input?.touch && document.hasFocus()) first?.focus({ preventScroll: true })
+    if (s && this.input?.device !== 'touch' && document.hasFocus()) first?.focus({ preventScroll: true })
     if (!s && this.modal) this.redraw()
   }
   showOver(score: number, best: boolean, title: string, facts: [string, string][]) { this.audio.stopSong(); this.over = { score, best, facts, title }; this.show('over'); this.countUp(score) }
   showError(text: string) { this.error = text; this.show('error') }
   private countUp(to: number) { const el = this.el.screen!.querySelector('.cg-score'); if (!el) return; const t0 = performance.now(), run = () => { if (!el.isConnected) return; const k = clamp((performance.now() - t0) / 900); el.textContent = num(to * (1 - (1 - k) ** 3)); if (k < 1) requestAnimationFrame(run) }; run() }
 
-  private keysHtml(limit = 12) { return `<div class="cg-keys">${this.manifest.controls.slice(0, limit).map((c) => `<span>${c.keys.split(/\s*[+/,]\s*|\s+or\s+/i).filter(Boolean).map((k) => `<kbd>${esc(k)}</kbd>`).join('')}</span><span>${esc(c.action)}</span>`).join('')}</div>` }
+  /** Opens the shop in the middle of a run: from a button of your base, a merchant or between two waves. The game stands still. Closing the shop goes straight back into it, then onClose runs. False when there is nothing to buy or no run. */
+  openShop(onClose?: () => void): boolean {
+    if (!this.hasShop || this.screen) return false
+    if (!this.modal && !this.still()) return false
+    this.from = null; this.closed = onClose ?? null
+    this.show('shop'); this.age = 0
+    return true
+  }
+  private closed: (() => void) | null = null
+  /** False when this coin sells nothing. Then hide your own shop button. */
+  get hasShop() { return this.coin.items.length > 0 || this.coin.spotsIn('shop').length > 0 }
+  /** Leaves a page of the menu: to the menu it came from, or back into the game. */
+  private leave() {
+    if (this.from !== null) return this.show(this.from)
+    const fn = this.closed; this.closed = null
+    if (fn) this.next(fn)
+    if (this.modal) this.show(null); else this.act.resume()
+  }
+  protected override leaveShop() { if (this.screen === 'shop' && this.from === null) this.leave() }
+
+  private keysHtml(limit = 99) { const all = this.manifest.controls, n = all.length > limit ? limit - 1 : limit; return `<div class="cg-keys">${all.slice(0, n).map((c) => `<span>${c.keys.split(/\s*[+/,]\s*|\s+or\s+/i).filter(Boolean).map((k) => `<kbd>${esc(k)}</kbd>`).join('')}</span><span>${esc(c.action)}</span>`).join('')}</div><p class="cg-rest" data-n="${Math.max(0, all.length - n)}">${rest(all.length - n)}</p>` }
+  /** The first card shows as many keys as fit and says how many more there are. */
+  private fitKeys() {
+    const card = this.el.screen!.querySelector<HTMLElement>('.cg-card'), list = card?.querySelector<HTMLElement>('.cg-keys'), note = card?.querySelector<HTMLElement>('.cg-rest')
+    if (!card || !list || !note) return
+    let left = Number(note.dataset.n)
+    while (list.children.length > 6 && card.scrollHeight > card.clientHeight + 1) { list.lastElementChild!.remove(); list.lastElementChild!.remove(); note.textContent = rest(++left) }
+  }
+  private touchHtml() {
+    const h = this.touchHelp
+    if (typeof h === 'string') return `<p>${esc(h)}</p>`
+    if (h) return `<div class="cg-keys">${h.map(([k, v]) => `<span><kbd>${esc(k)}</kbd></span><span>${esc(v)}</span>`).join('')}</div>`
+    // Only a game with a figure to walk with has a stick and a side to look around on.
+    const all = this.manifest.controls, moves = all.some((c) => /\bW\b|\bA\s*[,/ ]?\s*D\b|WASD/i.test(c.keys)), looks = all.some((c) => /mouse/i.test(c.keys) && /look|aim|turn/i.test(c.action))
+    return `<p style="margin-bottom:18px">${moves ? `Left thumb moves.${looks ? ' Drag on the right to look.' : ''} Buttons do the rest.` : 'Tap and drag on the picture. The buttons on the screen do the rest.'}</p>${this.keysHtml()}`
+  }
   private head(title: string, extra = '') { return `<div class="cg-head"><h2>${esc(title)}</h2><div class="cg-row" style="flex-wrap:nowrap">${extra}<button type="button" class="icon" data-a="close" aria-label="Close">${svg(ICON.close)}</button></div></div>` }
   private purse() { const c = this.coin; return c.hosted ? `<span class="cg-pill"><span class="cg-coin"></span><span class="num">${short(c.balance)} ${esc(c.symbol)}</span><small>${esc(c.tier.name)}</small></span>` : `<span class="cg-pill"><span class="cg-coin"></span>Practice<small>no coins used</small></span>` }
 
@@ -108,19 +157,20 @@ export class Hud extends Pieces {
     const scroll = e.querySelector('.cg-card')?.scrollTop ?? 0
     // Drawing again replaces every button, so the one the keyboard was on gets the focus back.
     const at = e.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset : null
-    const shop = this.coin.items.length || this.coin.spotsIn('shop').length ? `<button type="button" data-a="shop">Shop</button>` : '', packs = this.packsHtml()
-    if (s === 'title') e.innerHTML = `<div class="cg-card"><div class="cg-stack" style="gap:13px"><h1>${esc(m.title)}</h1>${m.tagline ? `<p>${esc(m.tagline)}</p>` : ''}</div><button type="button" class="go" data-a="play">Play</button><div class="cg-row">${shop}<button type="button" data-a="controls">Controls</button></div>${packs}${touch ? '' : this.keysHtml(5)}</div><div class="cg-top">${this.purse()}<button type="button" class="icon" data-a="mute" aria-label="${this.audio?.muted ? 'Turn sound on' : 'Turn sound off'}">${svg(this.audio?.muted ? ICON.mute : ICON.sound)}</button><button type="button" class="icon" data-a="settings" aria-label="Settings">${svg(ICON.gear)}</button></div>`
+    const shop = this.hasShop ? `<button type="button" data-a="shop">Shop</button>` : '', packs = this.packsHtml()
+    if (s === 'title') e.innerHTML = `<div class="cg-card"><div class="cg-stack" style="gap:13px"><h1>${esc(m.title)}</h1>${m.tagline ? `<p>${esc(m.tagline)}</p>` : ''}</div><button type="button" class="go" data-a="play">Play</button>${this.modesHtml()}<div class="cg-row">${shop}<button type="button" data-a="controls">Controls</button></div>${packs}${touch ? '' : this.keysHtml(6)}</div><div class="cg-top">${this.purse()}<button type="button" class="icon" data-a="mute" aria-label="${this.audio?.muted ? 'Turn sound on' : 'Turn sound off'}">${svg(this.audio?.muted ? ICON.mute : ICON.sound)}</button><button type="button" class="icon" data-a="settings" aria-label="Settings">${svg(ICON.gear)}</button></div>`
     else if (s === 'pause') e.innerHTML = `<div class="cg-card"><div class="cg-head"><h2>Paused</h2></div><div class="cg-stack"><button type="button" class="go" data-a="resume">Resume</button><div class="cg-row">${shop}<button type="button" data-a="controls">Controls</button></div>${packs}<div class="cg-row"><button type="button" data-a="settings">Settings</button><button type="button" data-a="end">End run</button></div></div></div>`
-    else if (s === 'over') e.innerHTML = `<div class="cg-card cg-stack" style="gap:20px"><div class="cg-stack" style="gap:6px"><p style="font-size:17px;font-weight:600">${esc(this.over.title)}</p><div class="cg-score num">${num(this.over.score)}</div><div class="cg-row" style="align-items:center"><p>${esc(m.scoring.label)}</p>${this.over.best ? '<span class="cg-tag" style="background:var(--a);color:var(--ai)">Your best</span>' : ''}${this.coin.practice ? '<span class="cg-tag">Practice, not ranked</span>' : ''}</div></div>${this.over.facts.length ? `<div class="cg-facts">${this.over.facts.slice(0, 6).map(([k, v]) => `<div><b class="num">${esc(v)}</b><small>${esc(k)}</small></div>`).join('')}</div>` : ''}<div class="cg-stack"><button type="button" class="go" data-a="play">Play again</button><div class="cg-row">${shop}${this.coin.hosted ? '<button type="button" data-a="board">Leaderboard</button>' : '<button type="button" data-a="title">Menu</button>'}</div></div></div>`
-    else if (s === 'controls') e.innerHTML = `<div class="cg-card">${this.head('Controls')}${touch ? '<p style="margin-bottom:18px">Left thumb moves. Drag on the right to look. Buttons do the rest.</p>' : ''}${this.keysHtml()}${touch ? '' : '<p style="margin-top:20px;font-size:14.5px">A gamepad works too. Press any button on it to start using it.</p>'}</div>`
+    else if (s === 'over') e.innerHTML = `<div class="cg-card cg-stack" style="gap:20px"><div class="cg-stack" style="gap:6px"><p style="font-size:17px;font-weight:600">${esc(this.over.title)}</p>${this.casual ? '<div class="cg-row"><span class="cg-tag">Not ranked</span></div>' : `<div class="cg-score num">${num(this.over.score)}</div><div class="cg-row" style="align-items:center"><p>${esc(m.scoring.label)}</p>${this.over.best ? '<span class="cg-tag" style="background:var(--a);color:var(--ai)">Your best</span>' : ''}${this.coin.practice ? '<span class="cg-tag">Practice, not ranked</span>' : ''}</div>`}</div>${this.over.facts.length ? `<div class="cg-facts">${this.over.facts.slice(0, 6).map(([k, v]) => `<div><b class="num">${esc(v)}</b><small>${esc(k)}</small></div>`).join('')}</div>` : ''}<div class="cg-stack"><button type="button" class="go" data-a="play">Play again</button>${this.modesHtml()}<div class="cg-row">${shop}${this.coin.hosted ? '<button type="button" data-a="board">Leaderboard</button>' : '<button type="button" data-a="title">Menu</button>'}</div></div></div>`
+    else if (s === 'controls') e.innerHTML = `<div class="cg-card">${this.head('Controls')}${touch ? this.touchHtml() : this.keysHtml()}${touch ? '' : '<p style="margin-top:20px;font-size:14.5px">A gamepad works too. Press any button on it to start using it.</p>'}</div>`
     else if (s === 'settings') { const v = this.settings, r = (k: string, label: string, x: number, max = 1) => `<label>${label}<input type="range" min="0" max="${max}" step="${max < 1 ? 0.01 : 0.05}" value="${x}" data-s="${k}" style="--v:${(x / max) * 100}%"></label>`, c = (k: string, label: string, on: boolean) => `<label class="sw">${label}<input type="checkbox" data-s="${k}" ${on ? 'checked' : ''}></label>`; e.innerHTML = `<div class="cg-card">${this.head('Settings')}<div class="cg-set">${r('volume', 'Sound', v.volume)}${r('music', 'Music', v.music)}${r('look', 'Look speed', v.look, 2)}${this.audio.current ? r('delay', 'Sound delay, for wireless headphones', v.delay, 0.4) : ''}${c('invert', 'Invert up and down', v.invert)}${c('shake', 'Screen shake', v.shake)}</div></div>` }
     else if (s === 'shop') e.innerHTML = `<div class="cg-card wide">${this.head('Shop', this.purse().replace('cg-pill"', 'cg-pill" style="background:var(--sunk)"'))}${this.shopNote()}<div class="cg-items">${this.coin.items.map((i) => this.itemHtml(i)).join('')}${this.coin.spotsIn('shop').map((s) => `<div class="cg-item"><div><i>${svg(ICON.card, 34)}</i><div><b>${esc(s.title)}</b><small>Paid in USDC</small></div></div><p>${esc(s.line || 'Open a pack of collectible cards.')}</p><button type="button" data-a="spot" data-id="${esc(s.id)}">See the pack</button></div>`).join('')}</div>${this.coin.hosted ? `<div class="cg-row" style="margin-top:18px"><button type="button" data-a="more">Get more ${esc(this.coin.symbol)}</button></div>` : ''}</div>`
     else e.innerHTML = `<div class="cg-card cg-stack" style="gap:16px" role="alert"><h2>This game hit a problem</h2><p>${esc(this.error)}</p><div class="cg-row"><button type="button" class="go" data-a="play">Try again</button></div></div>`
     e.setAttribute('aria-label', { title: m.title, pause: 'Paused', over: 'Run finished', controls: 'Controls', settings: 'Settings', shop: 'Shop', error: 'Problem' }[s])
     const card = e.querySelector('.cg-card'); if (card) card.scrollTop = scroll
     if (at?.a) [...e.querySelectorAll<HTMLElement>(`[data-a="${at.a}"]`)].find((b) => b.dataset.id === at.id)?.focus({ preventScroll: true })
-    if (s === 'shop') this.loadPictures()
+    if (s === 'shop') this.loadPictures(); else if (s === 'title') this.fitKeys()
   }
+  private modesHtml() { return this.modes.filter((m) => !m.on || (m.on as readonly unknown[]).includes(this.screen)).map((m) => `<button type="button" class="cg-mode" data-a="play" data-id="${esc(m.id)}">${esc(m.label)}</button>`).join('') }
   /** Pack spots for the menu. The page around the game shows what is in a pack and what it costs. */
   private packsHtml() { const l = this.coin.spotsIn('menu'); return l.length ? `<div class="cg-row cg-packs">${l.map((s) => `<button type="button" data-a="spot" data-id="${esc(s.id)}">${svg(ICON.card, 24)}<span>${esc(s.title)}${s.line ? `<small>${esc(s.line)}</small>` : ''}</span></button>`).join('')}</div>` : '' }
   private shopNote() { const c = this.coin, d = c.tier.perks.discount; if (!c.hosted) return '<div class="cg-note">Practice mode. These are sample items and cost nothing.</div>'; if (c.practice) return `<div class="cg-note">You are in practice. Connect a wallet on the page around the game to buy items with ${esc(c.symbol)}.</div>`; return d > 0 ? `<div class="cg-note">${esc(c.tier.name)} holders pay ${d}% less. Prices below include it.</div>` : '' }
@@ -143,7 +193,7 @@ export class Hud extends Pieces {
   private click(a: string, id?: string, real = false) {
     this.used = { a, id }
     this.audio?.unlock(); this.audio?.play('click')
-    if (a === 'play') this.act.play(); else if (a === 'resume') { if (this.modal) this.show(null); else this.act.resume() } else if (a === 'end') this.act.end(); else if (a === 'close') this.show(this.from); else if (a === 'title') this.show('title')
+    if (a === 'play') { if (this.screen !== 'error') this.mode = id ?? ''; this.act.play() } else if (a === 'resume') { if (this.modal) this.show(null); else this.act.resume() } else if (a === 'end') this.act.end(); else if (a === 'close') this.leave(); else if (a === 'title') this.show('title')
     else if (a === 'shop' || a === 'controls' || a === 'settings') this.show(a); else if (a === 'more') this.coin.open('trade'); else if (a === 'board') this.coin.open('leaderboard'); else if (a === 'mute') { this.audio.mute(!this.audio.muted); this.coin.send({ t: 'muted', muted: this.audio.muted }); this.draw() }
     // Code can press a button too, but only a person may ask for a pack.
     else if (a === 'spot' && id) { if (real) askSpot(this.coin, id) }
@@ -157,8 +207,12 @@ export class Hud extends Pieces {
     // Nothing else may hear a key that answered a choice, or the player would jump as well.
     if (this.modalKey(e)) { e.stopImmediatePropagation(); return }
     if (!this.screen) return
+    // A key that is still held from the game must not press the first button.
+    if (e.repeat && (e.code === 'Enter' || e.code === 'Space')) { e.preventDefault(); return }
     const list = [...this.el.screen!.querySelectorAll<HTMLElement>('button:not([disabled]),input')], i = list.indexOf(document.activeElement as HTMLElement)
     const go = (d: number) => { e.preventDefault(); list[(i + d + list.length) % list.length]?.focus() }
+    // A tablet with a keyboard has no button in focus. Enter presses the main one there.
+    if (i < 0 && (e.code === 'Enter' || e.code === 'Space')) { e.preventDefault(); this.el.screen!.querySelector<HTMLElement>('.go')?.click(); return }
     if ((document.activeElement as HTMLInputElement)?.type === 'range' && /Left|Right/.test(e.code)) return
     if (e.code === 'ArrowDown' || e.code === 'ArrowRight') go(1); else if (e.code === 'ArrowUp' || e.code === 'ArrowLeft') go(-1); else if (e.code === 'Tab' && list.length && !this.coin.hosted) {
       // On its own the game keeps the focus. Inside the page Tab goes on to the page's own buttons, or a keyboard could never get back there.
@@ -168,13 +222,13 @@ export class Hud extends Pieces {
   refocus() {
     if (!this.screen) return false
     const e = this.el.screen!
-    if (this.input.touch || !document.hasFocus() || e.contains(document.activeElement)) return true
+    if (this.input.device === 'touch' || !document.hasFocus() || e.contains(document.activeElement)) return true
     const was = [...e.querySelectorAll<HTMLElement>('[data-a]')].find((b) => b.dataset.a === this.used?.a && b.dataset.id === this.used?.id);
     (was ?? e.querySelector<HTMLElement>('.go, button'))?.focus({ preventScroll: true })
     return true
   }
   /** Escape or the pause key inside a sub screen goes back one level. */
-  back() { if (this.backModal()) return true; if (this.screen === 'shop' || this.screen === 'controls' || this.screen === 'settings') { this.show(this.from); return true } return false }
+  back() { if (this.backModal()) return true; if (this.screen === 'shop' || this.screen === 'controls' || this.screen === 'settings') { this.leave(); return true } return false }
 
   // ---- In game --------------------------------------------------------------
 
@@ -183,13 +237,16 @@ export class Hud extends Pieces {
 
   /** Clears every display. Called when a run starts. */
   reset() {
-    this.asked = [null, '']; this.clearPieces(); this.cache.clear(); for (const k of ['wave', 'boss', 'pts', 'combo', 'hp', 'sh', 'lives', 'am', 'slots', 'cross', 'prompt', 'lock']) this.el[k]!.hidden = true
-    this.el.stats!.innerHTML = ''; this.el.marks!.innerHTML = ''; this.marks.clear(); this.blips = []; this.scoreShown = this.scoreGoal = 0; for (const n of this.nums) { n.t = 9; n.el.style.opacity = '0' } this.el.banner!.classList.remove('on')
+    this.asked = [null, '']; this.clearPieces(); this.cache.clear(); for (const k of ['wave', 'boss', 'pts', 'combo', 'hp', 'sh', 'lives', 'am', 'slots', 'cross', 'prompt', 'lock', 'clock']) this.el[k]!.hidden = true
+    this.el.fx!.replaceChildren()
+    this.el.stats!.innerHTML = ''; this.el.marks!.innerHTML = ''; this.marks.clear(); this.blips = []; this.scoreShown = this.scoreGoal = 0; for (const n of this.nums) { n.t = 9; n.el.style.opacity = '0' } this.el.banner!.classList.remove('on'); this.root.style.removeProperty('--bn')
   }
   health(v: number, max = 100) { const k = clamp(v / max), n = Math.max(0, Math.ceil(v)); this.once('hp', `${n}/${max}`, () => { const e = this.el.hp!; if (e.hidden) { e.hidden = false; this.el.lives!.hidden = true } e.querySelector('.num')!.textContent = String(n); (e.querySelector('.cg-life') as HTMLElement).style.setProperty('--k', String(k)); e.classList.toggle('cg-low', k <= 0.3 && n > 0) }) }
   shield(v: number, max = 100) { const k = clamp(v / max); this.once('sh', Math.round(k * 100), () => { this.el.sh!.hidden = v <= 0; this.el.sh!.style.setProperty('--k', String(k)) }) }
+  /** What a spare life is called here and its picture, for example { icon: 'shield', one: 'escape', many: 'escapes' }. */
+  lifeAs: { icon?: string; one: string; many: string } = { one: 'life', many: 'lives' }
   /** Spare lives: beside the health bar, or as hearts when the game has no health bar. */
-  lives(n: number) { this.once('lives', n, () => { const bar = !this.el.hp!.hidden; this.el.more!.hidden = n <= 0; this.el.more!.textContent = `+${n} ${n === 1 ? 'life' : 'lives'}`; this.el.lives!.hidden = n <= 0 || bar; this.el.lives!.innerHTML = svg(ICON.heart, 22, true).repeat(Math.min(8, Math.max(0, n))) }) }
+  lives(n: number) { this.once('lives', n, () => { const a = this.lifeAs, bar = !this.el.hp!.hidden; this.el.more!.hidden = n <= 0; this.el.more!.innerHTML = `+${n}<span> ${esc(n === 1 ? a.one : a.many)}</span>`; this.el.lives!.hidden = n <= 0 || bar; this.el.lives!.innerHTML = (a.icon ? icon(a.icon, 22, true) : svg(ICON.heart, 22, true)).repeat(Math.min(8, Math.max(0, n))) }) }
   /** Magazine, reserve and weapon name. Pass null to hide. Reserve Infinity hides the second number. */
   ammo(mag: number | null, reserve = Infinity, name = '') { this.once('am', `${mag}/${reserve}/${name}`, () => { const e = this.el.am!, n = e.querySelectorAll('.num'); e.hidden = mag === null; if (mag === null) return; n[0]!.textContent = String(mag); n[1]!.textContent = Number.isFinite(reserve) ? `/ ${reserve}` : ''; e.querySelector('small')!.textContent = name }) }
   /** Weapon or ability slots: slots(['Rifle', 'Pistol'], 0). */
@@ -200,8 +257,15 @@ export class Hud extends Pieces {
   boss(name: string | null, health01 = 1) { this.once('boss', `${name}|${Math.round(health01 * 300)}`, () => { const e = this.el.boss!; e.hidden = !name; e.querySelector('span')!.textContent = name ?? ''; (e.querySelector('.cg-bar') as HTMLElement).style.setProperty('--k', String(clamp(health01))) }) }
   /** Multiplier badge. left is the time remaining, 0 to 1. Hidden at 1 or less. */
   combo(mult: number, left = 1) { this.once('combo', mult, () => { this.el.combo!.hidden = mult <= 1; this.el.combo!.querySelector('span')!.textContent = `x${Number.isInteger(mult) ? mult : mult.toFixed(1)}` }); this.once('comboT', Math.round(left * 60), () => this.el.combo!.style.setProperty('--k', String(clamp(left)))) }
+  /** Time until the run ends by itself. The engine shows it when the creator has set a longest run. Null hides it. */
+  clock(seconds: number | null) { const s = seconds === null ? null : Math.max(0, Math.ceil(seconds)); this.once('clock', s, () => { const e = this.el.clock!; e.hidden = s === null; if (s === null) return; e.querySelector('b')!.textContent = mmss(s); e.classList.toggle('cg-low', s <= 10 && s > 0) }) }
+  /** Boosts from rules that run out. left is 0 to 1. */
+  boosts(list: readonly { kind: 'damage' | 'speed' | 'score'; times: number; left: number }[]) {
+    this.once('fx', list.map((b) => b.kind + b.times).join(), () => { this.el.fx!.innerHTML = list.map((b) => `<div>${svg(ICON[({ damage: 'bolt', speed: 'wind', score: 'star' } as const)[b.kind]], 18)}<span>${{ damage: 'Damage', speed: 'Speed', score: 'Score' }[b.kind]} x${+b.times.toFixed(2)}</span><i></i></div>`).join(''); this.tidyT = 0 })
+    list.forEach((b, i) => { const k = Math.round(clamp(b.left) * 80) / 80; this.once(`fx${i}`, k, () => (this.el.fx!.children[i] as HTMLElement | undefined)?.style.setProperty('--k', String(k))) })
+  }
   /** Small labelled number at the top left: stat('speed', 'Speed', '124'). Pass null to remove. */
-  stat(id: string, label: string, value: string | number | null) { this.once(`st-${id}`, value, () => { let e = this.el.stats!.querySelector<HTMLElement>(`[data-id="${CSS_escape(id)}"]`); if (value === null) { e?.remove(); return } if (!e) { e = document.createElement('div'); e.className = 'cg-panel cg-stat'; e.dataset.id = id; e.innerHTML = '<small></small><b class="num"></b>'; this.el.stats!.appendChild(e) } e.querySelector('small')!.textContent = label; e.querySelector('b')!.textContent = String(value) }) }
+  stat(id: string, label: string, value: string | number | null) { this.once(`st-${id}`, value === null ? null : `${label}|${value}`, () => { let e = this.el.stats!.querySelector<HTMLElement>(`[data-id="${CSS_escape(id)}"]`); if (value === null) { e?.remove(); return } if (!e) { e = document.createElement('div'); e.className = 'cg-panel cg-stat'; e.dataset.id = id; e.innerHTML = '<small></small><b class="num"></b>'; this.el.stats!.appendChild(e) } e.querySelector('small')!.textContent = label; e.querySelector('b')!.textContent = String(value) }) }
   /** 'cross', 'dot', 'circle' or null. */
   crosshair(kind: 'cross' | 'dot' | 'circle' | null) { this.once('cross', kind, () => { this.el.cross!.hidden = !kind; this.el.cross!.className = `cg-cross ${kind ?? ''}` }) }
   /** Crosshair gap in pixels. */
@@ -222,7 +286,9 @@ export class Hud extends Pieces {
   }
   private hint(key: string | null, text: string) { this.once('prompt', key === null ? null : key + text, () => { this.el.prompt!.hidden = key === null; this.el.prompt!.innerHTML = key === null ? '' : `${key ? `<kbd>${esc(key)}</kbd>` : ''}${esc(text)}` }) }
   /** Big centred announcement. */
-  banner(title: string, sub = '', seconds = 2.2) { const e = this.el.banner!; e.querySelector('b')!.textContent = title; e.querySelector('span')!.textContent = sub; e.style.setProperty('--t', `${seconds}s`); e.classList.remove('on'); void e.offsetWidth; e.classList.add('on') }
+  banner(title: string, sub = '', seconds = 2.2) { const e = this.el.banner!; e.querySelector('b')!.textContent = title; e.querySelector('span')!.textContent = sub; e.style.setProperty('--t', `${seconds}s`); e.classList.remove('on'); void e.offsetWidth; e.classList.add('on')
+    // On phones messages stand below the banner for as long as it is there.
+    const s = this.root.style; s.setProperty('--bn', `${e.offsetTop + e.offsetHeight + 12}px`); e.onanimationend = () => { e.classList.remove('on'); s.removeProperty('--bn') } }
   toast(text: string, o: { tone?: 'plain' | 'good' | 'bad'; seconds?: number } = {}) { const d = document.createElement('div'); d.className = o.tone ?? 'plain'; d.textContent = text; const t = this.el.toasts!; while (t.children.length > 2) t.firstChild!.remove(); t.appendChild(d); setTimeout(() => d.remove(), (o.seconds ?? 3.2) * 1000) }
   /** Floating marker over a place in the world. Call every update to keep it. Off-screen markers stick to the edge. icon shows a badge, bar a small bar from 0 to 1. */
   marker(id: string, at: PointLike | null, o: { label?: string; color?: string; edge?: boolean; icon?: string; bar?: number } = {}) {
@@ -279,4 +345,6 @@ export class Hud extends Pieces {
   }
 }
 const V = new THREE.Vector3()
+/** The line below a list of keys that is not complete. */
+const rest = (n: number) => (n > 0 ? `${n} more under Controls` : '')
 const CSS_escape = (s: string) => s.replace(/["\\]/g, '')

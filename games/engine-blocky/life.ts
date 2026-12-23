@@ -1,6 +1,6 @@
 import * as THREE from 'three'
-import { clamp, Rng, toColor, type ColorLike, type Vec3 } from '../engine-next/math'
-import type { ClayMaterial } from '../engine-next/materials'
+import { clamp, Rng, toColor, type ColorLike, type Vec3 } from '../engine/math'
+import type { ClayMaterial } from '../engine/materials'
 
 // What people, animals and creatures of the blocky look share: a pen that
 // paints pixels, a builder that turns painted boxes into one skinned mesh, a
@@ -21,6 +21,8 @@ export interface LifeWorld {
 }
 
 let world: LifeWorld | null = null
+/** Light that is there without sun and torch, for land, bodies and loose things alike. Dark, but a wall is still a wall. open is GLSL for how much sky there is: the night outside has its own light. */
+export const floorLight = (open: string) => `(vec3(1.0, 1.06, 1.24) * (1. - .52 * ${open}))`
 /** Tells bodies which world lights them. blockWorld() calls it by itself. Pass null at the end. */
 export const useWorld = (w: LifeWorld | null) => { world = w }
 export const lifeWorld = () => world
@@ -199,7 +201,7 @@ export function lifeMaterial(map: THREE.Texture): LifeMaterial {
         float open = uLit.x * uLit.x;
         reflectedLight.directDiffuse *= smoothstep(.02, .5, uLit.x);
         vec3 torch = uTorch * (uLit.y * uLit.y) * (1. - .72 * uDay * open) * (.82 + .18 * normalize(vNormal).y);
-        reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * mix(.03, 1., open) + BRDF_Lambert(diffuseColor.rgb) * (torch * 4.2 + vec3(.26, .29, .37));
+        reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * mix(.03, 1., open) + BRDF_Lambert(diffuseColor.rgb) * (torch * 4.2 + ${floorLight('open')});
         totalEmissiveRadiance += diffuseColor.rgb * gShine * 2.6;
         totalEmissiveRadiance = mix(totalEmissiveRadiance, uFlash.rgb * .9, uFlash.a);
         reflectedLight.directDiffuse *= 1. - uFlash.a; reflectedLight.indirectDiffuse *= 1. - uFlash.a * .8;`)

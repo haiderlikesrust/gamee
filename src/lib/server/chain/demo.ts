@@ -3,14 +3,16 @@ import BN from 'bn.js'
 import bs58 from 'bs58'
 import { MigrationOption, getMigrationBaseToken, getMigrationThresholdPrice, type ConfigParameters, type QuotePoolConfig } from '@meteora-ag/dynamic-bonding-curve-sdk'
 import { getFeeMode, getSwapResultFromExactInput, getSwapResultFromPartialInput } from '@meteora-ag/dynamic-bonding-curve-sdk/math'
-import { COIN_DECIMALS, COIN_SUPPLY, type QuoteView } from '../../types'
-import { get, kvGet, kvSet, run, tx } from '../db'
+import { COIN_DECIMALS, type QuoteView } from '../../types'
+import { all, get, kvGet, kvSet, run, tx } from '../db'
 import { assertAlone, assertPromise, finish, foreignIntent, isForeign, keepForeign, keepSignature, savedState, swapEstimate, usdcFor } from './foreign'
-import type { FullAdapter } from './index'
+import type { TreasuryTx } from './history'
+import { mayLeaveTreasury, type FullAdapter } from './index'
 import { ChainError, closeIntent, createIntent, getIntent, type Intent } from './intents'
-import { isAddress, opsAddress, treasuryAddress } from './keys'
-import { MAX_BUYBACK_IMPACT, MIN_CLAIM_USD, assertTrade, big, bn, curveConfig, curveSettings, impactOf, metadataUriFor, priceFromSqrt, purchaseIntent } from './meteora'
+import { isAddress, newCoin, opsAddress, treasuryAddress } from './keys'
+import { MAX_BUYBACK_IMPACT, MIN_CLAIM_USD, assertTrade, big, bn, curveConfig, curveSettings, impactOf, metadataUriFor, priceFromSqrt, purchaseIntent, purchaseMemo } from './meteora'
 import { solUsd } from './price'
+import type { ChainTrade, TradeMark } from './trades'
 import type { ClaimResult, GameRef } from './types'
 
 // A pretend chain in SQLite. Trades use Meteora's own curve math with the same
@@ -41,6 +43,8 @@ export interface DemoPool {
   totalFees: string
   /** Set once bonded: the constant product pool that took over. */
   damm: { address: string; coin: string; quote: string } | null
+  /** What a real chain remembers about a launch. Coins from before this was kept have none. */
+  launch?: { wallet: string; signature: string; at: number; name: string; symbol: string; uri: string; treasury: string }
 }
 
 export interface DemoTrade {
@@ -175,6 +179,27 @@ function mustExist(mint: string): DemoPool {
 const save = (mint: string, p: DemoPool) =>
   run('INSERT INTO demo_pools(mint, state) VALUES(?,?) ON CONFLICT(mint) DO UPDATE SET state = excluded.state', mint, JSON.stringify(p))
 
+/** Remembers what touched a treasury, like the chain does for every address. */
+function remember(treasury: string, t: Pick<TreasuryTx, 'signature' | 'signed' | 'memo'> & Partial<TreasuryTx>) {
+  const tx = { quote: String(t.quote ?? 0n), coin: String(t.coin ?? 0n), ops: String(t.ops ?? 0n), others: (t.others ?? []).map((o) => ({ wallet: o.wallet, coin: String(o.coin) })), signed: t.signed, memo: t.memo }
+  run('INSERT INTO demo_txs(treasury, signature, tx, at) VALUES(?,?,?,?)', treasury, t.signature, JSON.stringify(tx), Date.now())
+}
+
+/**
+ * Somebody sends play money from one wallet to another with a wallet app, past this site. Both ends may be treasuries.
+ * memo: only for our own tools, without the "coinop:" in front.
+ */
+export function demoSend(mint: string, from: string, to: string, what: { quote?: bigint; coin?: bigint }, memo: string | null = null): string {
+  const [quote, coin] = [what.quote ?? 0n, what.coin ?? 0n]
+  const signature = `demo-sent:${randomAddress()}`
+  tx(() => {
+    for (const [m, amount] of [[SOL, quote], [mint, coin]] as const) if (amount > 0n) { move(from, m, -amount); move(to, m, amount) }
+    remember(from, { signature, signed: true, memo, quote: -quote, coin: -coin, others: coin ? [{ wallet: to, coin }] : [] })
+    remember(to, { signature, signed: false, memo, quote, coin, others: coin ? [{ wallet: from, coin: -coin }] : [] })
+  })
+  return signature
+}
+
 /** Trades for real, at whatever the price is now, or throws and changes nothing. */
 function execute(mint: string, owner: string, side: 'buy' | 'sell', amountIn: bigint, minOut: bigint): DemoTrade {
   const t = demoTrade(mustExist(mint), side, amountIn)
@@ -182,7 +207,18 @@ function execute(mint: string, owner: string, side: 'buy' | 'sell', amountIn: bi
   move(owner, side === 'buy' ? SOL : mint, -t.paid)
   move(owner, side === 'buy' ? mint : SOL, t.received)
   save(mint, t.next)
+  // Like the event that every real swap leaves behind.
+  const volume = side === 'buy' ? t.paid : t.received + t.fee
+  run('INSERT INTO demo_trades(mint, price, volume, fee, at) VALUES(?,?,?,?,?)', mint, demoPrice(t.next), String(volume), String(t.fee), Date.now())
   return t
+}
+
+/** Somebody trades with another app, past this site. The most that fits: nobody spends more than they hold. */
+export function demoSwap(mint: string, owner: string, side: 'buy' | 'sell', amountIn: bigint): void {
+  tx(() => {
+    const held = balance(owner, side === 'buy' ? SOL : mint)
+    execute(mint, owner, side, amountIn < held ? amountIn : held, 0n)
+  })
 }
 
 function apply(intent: Intent) {
@@ -190,15 +226,17 @@ function apply(intent: Intent) {
   if (intent.kind === 'launch') {
     const pool = intent.data.state as DemoPool
     if (stored(d.mint!)) throw new ChainError('intent_closed', 'This coin already exists.')
-    save(d.mint!, pool)
+    save(d.mint!, { ...pool, launch: { wallet: intent.wallet, signature: `demo:${intent.id}`, at: Date.now(), name: d.name!, symbol: d.symbol!, uri: d.uri!, treasury: d.treasury! } })
     move(d.treasury!, SOL, -balance(d.treasury!, SOL))
     if (BigInt(d.firstBuy!) > 0n) execute(d.mint!, intent.wallet, 'buy', BigInt(d.firstBuy!), BigInt(d.minOut!))
   } else if (intent.kind === 'swap') {
     execute(d.mint!, intent.wallet, d.side === 'sell' ? 'sell' : 'buy', BigInt(d.amountIn!), BigInt(d.minOut!))
   } else if (intent.kind === 'purchase') {
     mustExist(d.mint!)
-    move(intent.wallet, d.mint!, -BigInt(d.coin!))
-    move(d.treasury!, d.mint!, BigInt(d.coin!))
+    const coin = BigInt(d.coin!)
+    move(intent.wallet, d.mint!, -coin)
+    move(d.treasury!, d.mint!, coin)
+    remember(d.treasury!, { signature: `demo:${intent.id}`, signed: false, memo: purchaseMemo(intent.id), coin, others: [{ wallet: intent.wallet, coin: -coin }] })
   } else {
     throw new ChainError('mismatch', 'Unknown request type.')
   }
@@ -206,14 +244,36 @@ function apply(intent: Intent) {
 
 interface Recorded extends Record<string, string> { signature: string }
 
+/**
+ * Does something once per id. A repeat gets the first answer, and other terms under a known id are refused.
+ * act moves the money and says what the treasury has more or less of.
+ */
+function once(kind: string, id: string, treasury: string, terms: Record<string, string>, act: () => Partial<TreasuryTx> & { more?: Record<string, string> }): Recorded {
+  const key = `${kind}:${id}`
+  return tx(() => {
+    const prior = kvGet<Recorded>(key)
+    if (prior) {
+      if (Object.keys(terms).some((k) => prior[k] !== terms[k])) throw new ChainError('mismatch', 'This was already done with different terms.')
+      return prior
+    }
+    // After looking for the first one: what was sent before payouts were stopped still has to be booked.
+    mayLeaveTreasury()
+    const signature = `demo-${kind}:${id}`
+    const { more, ...did } = act()
+    remember(treasury, { signature, signed: true, memo: `${kind}:${id}`, ...did })
+    const out: Recorded = { signature, ...terms, ...more }
+    kvSet(key, out)
+    return out
+  })
+}
+
 export function demoAdapter(): FullAdapter {
   async function quote(ref: GameRef, side: 'buy' | 'sell', amountIn: bigint, slippageBps: number): Promise<QuoteView> {
     assertTrade(amountIn, slippageBps)
-    const price = await solUsd()
     const t = demoTrade(mustExist(ref.mint), side, amountIn)
     return {
       side, amountIn: String(t.paid), amountOut: String(t.received), minOut: String((t.received * BigInt(10_000 - slippageBps)) / 10_000n), feeQuote: String(t.fee),
-      priceImpact: t.impact, newMarketCapUsd: demoPrice(t.next) * COIN_SUPPLY * price,
+      priceImpact: t.impact,
     }
   }
   const wallet = (address: string) => {
@@ -227,6 +287,8 @@ export function demoAdapter(): FullAdapter {
     opsAddress,
     quote,
     coinBalance: async (owner, mint) => balance(owner, mint),
+    // Play money has no accounts and no rent.
+    opensAccount: async () => false,
     quoteBalance: async (owner) => balance(owner, SOL),
     usdcBalance: async (owner) => balance(owner, USDC),
     // Invented cards live in the pack orders. They are on no chain, so there is nothing to read here.
@@ -281,8 +343,8 @@ export function demoAdapter(): FullAdapter {
       if (balance(input.creator, SOL) < input.firstBuy) throw new ChainError('low_balance', NOT_ENOUGH_SOL)
       const settings = curveSettings()
       const params = curveConfig(await solUsd(), settings)
-      const mint = randomAddress()
-      metadataUriFor(input.metadataUri, mint)
+      const { mint } = input.coin ?? newCoin()
+      const uri = metadataUriFor(input.metadataUri, mint)
       const state = newDemoPool(params, settings.feeBps)
       let minOut = 0n
       if (input.firstBuy > 0n) {
@@ -290,11 +352,11 @@ export function demoAdapter(): FullAdapter {
         if (t.paid !== input.firstBuy) throw new ChainError('bad_amount', `The first buy can be at most ${(Number(t.paid) / 1e9).toFixed(2)} SOL: that already buys the whole curve.`)
         minOut = (t.received * 99n) / 100n
       }
-      const prepared = { mint, pool: state.pool, config: state.config }
+      const prepared = { mint, treasury: treasuryAddress(mint), pool: state.pool, config: state.config }
       kvSet(`fee-bps:${state.config}`, settings.feeBps)
       const intent = createIntent({
         kind: 'launch', gameId: input.gameId, wallet: input.creator, ttlMs: 10 * 60_000,
-        data: { ...prepared, treasury: treasuryAddress(input.gameId), firstBuy: String(input.firstBuy), minOut: String(minOut), state },
+        data: { ...prepared, name: input.name, symbol: input.symbol, uri, firstBuy: String(input.firstBuy), minOut: String(minOut), state },
       })
       return { ...prepared, signable: { kind: 'demo', intent }, quoteTarget: BigInt(state.curve.quoteTarget) }
     },
@@ -303,7 +365,8 @@ export function demoAdapter(): FullAdapter {
       const p = stored(ref.mint)
       if (!p) return null
       return {
-        priceQuote: demoPrice(p), quoteRaised: p.damm ? BigInt(p.curve.quoteTarget) : BigInt(p.quoteReserve), quoteTarget: BigInt(p.curve.quoteTarget),
+        priceQuote: demoPrice(p), startPrice: priceFromSqrt(new BN(p.curve.sqrtStartPrice)), bondPrice: priceFromSqrt(quoteConfig(p).migrationSqrtPrice as BN),
+        quoteRaised: p.damm ? BigInt(p.curve.quoteTarget) : BigInt(p.quoteReserve), quoteTarget: BigInt(p.curve.quoteTarget),
         graduated: p.damm !== null, dammPool: p.damm?.address ?? null, totalFeesQuote: BigInt(p.totalFees),
         claimableOps: BigInt(p.opsFees), claimableTreasury: BigInt(p.treasuryFees),
       }
@@ -326,7 +389,7 @@ export function demoAdapter(): FullAdapter {
       wallet(owner)
       if (coin <= 0n) throw new ChainError('bad_amount', 'This item has no price.')
       if (balance(owner, ref.mint) < coin) throw new ChainError('low_balance', 'This wallet does not hold enough coins for this item.')
-      return { kind: 'demo', intent: purchaseIntent(ref, owner, coin, treasuryAddress(ref.gameId), note) }
+      return { kind: 'demo', intent: purchaseIntent(ref, owner, coin, ref.treasury, note) }
     },
 
     async settle(intentId, signature) {
@@ -357,39 +420,84 @@ export function demoAdapter(): FullAdapter {
         if (!opts.force && (Number(ops + treasury) / 1e9) * price < MIN_CLAIM_USD) return null
         const signature = `demo-claim:${randomAddress()}`
         move(opsAddress(), SOL, ops)
-        move(treasuryAddress(ref.gameId), SOL, treasury)
+        move(ref.treasury, SOL, treasury)
         save(ref.mint, { ...p, opsFees: '0', treasuryFees: '0' })
         kvSet(key, { signature, ops: String(ops), treasury: String(treasury) } satisfies Recorded)
+        remember(ref.treasury, { signature, signed: true, memo: null, quote: treasury, ops })
         return { signature, ops, treasury }
       })
     },
 
-    async buyback(ref, quoteIn) {
+    spendable: async (ref) => balance(ref.treasury, SOL),
+
+    async buyback(ref, quoteIn, id) {
       if (quoteIn <= 0n) throw new ChainError('bad_amount', 'Enter an amount above zero.')
-      return tx(() => {
+      const r = once('buyback', id, ref.treasury, { quoteIn: String(quoteIn), mint: ref.mint }, () => {
         const preview = demoTrade(mustExist(ref.mint), 'buy', quoteIn)
         if (preview.paid !== quoteIn) throw new ChainError('too_big', 'There is not that much left on the curve. Use a smaller amount.')
-        if (preview.impact > MAX_BUYBACK_IMPACT) throw new ChainError('too_big', `This buyback would move the price by ${(preview.impact * 100).toFixed(1)}%. The limit is 5%, so use a smaller amount.`)
-        return { signature: `demo-buyback:${randomAddress()}`, coinOut: execute(ref.mint, treasuryAddress(ref.gameId), 'buy', quoteIn, preview.received).received }
+        if (preview.impact > MAX_BUYBACK_IMPACT) throw new ChainError('too_big', `This purchase would move the price by ${(preview.impact * 100).toFixed(1)}%. The limit is 5%, so use a smaller amount.`)
+        const { received } = execute(ref.mint, ref.treasury, 'buy', quoteIn, preview.received)
+        return { quote: -quoteIn, coin: received, more: { coinOut: String(received) } }
+      })
+      return { signature: r.signature, coinOut: BigInt(r.coinOut!) }
+    },
+
+    async payReward(ref, to, coin, id) {
+      wallet(to)
+      if (coin <= 0n) throw new ChainError('bad_amount', 'A reward must be above zero.')
+      const { signature } = once('reward', id, ref.treasury, { to, coin: String(coin), mint: ref.mint }, () => {
+        mustExist(ref.mint)
+        move(ref.treasury, ref.mint, -coin)
+        move(to, ref.mint, coin)
+        return { coin: -coin, others: [{ wallet: to, coin }] }
+      })
+      return { signature }
+    },
+
+    async burn(ref, coin, id) {
+      if (coin <= 0n) throw new ChainError('bad_amount', 'There is nothing to burn.')
+      const { signature } = once('burn', id, ref.treasury, { coin: String(coin), mint: ref.mint }, () => {
+        mustExist(ref.mint)
+        move(ref.treasury, ref.mint, -coin)
+        return { coin: -coin }
+      })
+      return { signature }
+    },
+
+    async fundBuild(ref, quote, id) {
+      if (quote <= 0n) throw new ChainError('bad_amount', 'There is nothing to send.')
+      const { signature } = once('build', id, ref.treasury, { quote: String(quote) }, () => {
+        move(ref.treasury, SOL, -quote)
+        move(opsAddress(), SOL, quote)
+        return { quote: -quote, ops: quote }
+      })
+      return { signature }
+    },
+
+    async mentions(ref, since) {
+      const from = since.wallet ? get<{ id: number }>('SELECT id FROM demo_txs WHERE treasury = ? AND signature = ?', ref.treasury, since.wallet)?.id ?? 0 : 0
+      return all<{ signature: string; at: number }>('SELECT signature, at FROM demo_txs WHERE treasury = ? AND id > ? ORDER BY id', ref.treasury, from)
+        .map((t) => ({ ...t, final: true, in: ['wallet', 'coins'] }))
+    },
+
+    async readTreasury(ref, signatures) {
+      return signatures.map((signature) => {
+        const r = get<{ tx: string }>('SELECT tx FROM demo_txs WHERE treasury = ? AND signature = ?', ref.treasury, signature)
+        if (!r) throw new ChainError('pending', 'This demo transaction does not exist.')
+        const t = JSON.parse(r.tx) as { signed: boolean; memo: string | null; quote: string; coin: string; ops: string; others: { wallet: string; coin: string }[] }
+        return { signature, signed: t.signed, memo: t.memo, quote: BigInt(t.quote), coin: BigInt(t.coin), ops: BigInt(t.ops), others: t.others.map((o) => ({ wallet: o.wallet, coin: BigInt(o.coin) })) }
       })
     },
 
-    async payReward(ref, to, coin, rewardId) {
-      wallet(to)
-      if (coin <= 0n) throw new ChainError('bad_amount', 'A reward must be above zero.')
-      const key = `reward:${rewardId}`
-      return tx(() => {
-        const prior = kvGet<Recorded>(key)
-        if (prior) {
-          if (prior.to !== to || prior.coin !== String(coin) || prior.mint !== ref.mint) throw new ChainError('mismatch', 'This reward was already paid with different terms.')
-          return { signature: prior.signature }
-        }
-        mustExist(ref.mint)
-        move(treasuryAddress(ref.gameId), ref.mint, -coin)
-        move(to, ref.mint, coin)
-        const signature = `demo-reward:${rewardId}`
-        kvSet(key, { signature, to, coin: String(coin), mint: ref.mint } satisfies Recorded)
-        return { signature }
+    async newTrades(ref, from) {
+      const list = all<{ id: number; at: number }>('SELECT id, at FROM demo_trades WHERE mint = ? AND id > ? ORDER BY id', ref.mint, from.slot)
+      return { marks: list.map((t): TradeMark => ({ signature: String(t.id), slot: t.id, at: t.at, pool: ref.pool })), whole: true }
+    },
+
+    async readTrades(_ref, marks) {
+      return marks.map((m): ChainTrade[] => {
+        const t = get<{ price: number; volume: string; fee: string; at: number }>('SELECT price, volume, fee, at FROM demo_trades WHERE id = ?', m.slot)!
+        return [{ price: t.price, volume: BigInt(t.volume), fee: BigInt(t.fee), at: t.at }]
       })
     },
 

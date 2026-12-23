@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { Character } from './character'
+import { canOpen, THIN, Window } from './cutaway'
 import { angleDelta, approach, clamp, damp, dampAngle, lerp, toVec, type Vec3 } from './math'
 import type { VehicleModel } from './models'
 import type { Collider } from './physics'
@@ -38,8 +39,10 @@ export abstract class Player {
   grounded = true
   /** false freezes movement (cutscenes, death). */
   enabled = true
-  /** Multiplies every movement speed. Set it from coin.effect('speed') and power ups. */
-  speedScale = 1
+  /** Multiplies every movement speed. Set it from coin.effect('speed') and power ups. While a rule makes the player faster it reads higher, so set it and never multiply it by itself. */
+  get speedScale() { return this.pace_ * (this.ctx?.player === this ? this.ctx.run.boost('speed') : 1) }
+  set speedScale(v: number) { this.pace_ = v }
+  private pace_ = 1
   radius: number
   height: number
   health: number
@@ -272,6 +275,8 @@ export interface ThirdPersonOptions extends BaseOptions {
   strafe?: boolean
   /** Dodge roll with the dodge action. false turns it off. */
   dodge?: boolean
+  /** Posts and thin trees between the camera and the body open up by this many metres instead of pulling the camera in. 0 turns it off. */
+  window?: number
 }
 
 export class ThirdPerson extends Player {
@@ -287,13 +292,14 @@ export class ThirdPerson extends Player {
   rooted = 0
   dodging = 0
   onDodge: (() => void) | null = null
-  private canDodge: boolean; private coyote = 0; private buffer = 0; private jumps = 0; private dodgeWait = 0; private far: number; private dashX = 0; private dashZ = 0; private dashT = 0; private camY: number; private idleLook = 0; private fovNow: number; private zoom = 0
+  private canDodge: boolean; private coyote = 0; private buffer = 0; private jumps = 0; private dodgeWait = 0; private far: number; private dashX = 0; private dashZ = 0; private dashT = 0; private camY: number; private idleLook = 0; private fovNow: number; private zoom = 0; private hole: Window | null
 
   constructor(ctx: Ctx, o: ThirdPersonOptions) {
     super(ctx, { ...o, radius: o.radius ?? o.body.radius, height: o.height ?? o.body.height }, 0.4, 1.8)
     this.body = o.body
     this.walk = o.walk ?? 5.2; this.run = o.run ?? 7.6; this.jump = o.jump ?? 8.4; this.airJumps = o.airJumps ?? 0; this.distance = this.far = o.distance ?? 5.6; this.shoulder = o.shoulder ?? 0; this.fov = this.fovNow = o.fov ?? 58; this.pitch = o.pitch ?? -0.26; this.strafe = o.strafe ?? false; this.canDodge = o.dodge ?? true
     this.facing = this.yaw; this.camY = this.position.y
+    this.hole = canOpen() && (o.window ?? 0.85) > 0 ? new Window(ctx.physics, o.window ?? 0.85, true) : null
     if (!this.body.object.parent) ctx.scene.add(this.body.object)
     this.body.onStep ??= () => { ctx.audio.play('step', { at: this.position, volume: 0.8 }); this.onStep?.() }
     ctx.smooth(this.body.object)
@@ -354,7 +360,7 @@ export class ThirdPerson extends Player {
     // Three rays so the camera does not clip corners.
     let want = this.distance * (1 - this.zoom * 0.35)
     tmp2.copy(tmp).negate()
-    for (const s of [0, 0.32, -0.32]) { V.set(pivot.x + rx * s, pivot.y, pivot.z + rz * s); const h = p.raycast(V, tmp2, want + 0.35, { layers: 'world' }); if (h) want = Math.min(want, Math.max(0.7, h.distance - 0.35)) }
+    for (const s of [0, 0.32, -0.32]) { V.set(pivot.x + rx * s, pivot.y, pivot.z + rz * s); const h = p.raycast(V, tmp2, want + 0.35, this.hole ? PAST_THIN : WORLD); if (h) want = Math.min(want, Math.max(0.7, h.distance - 0.35)) }
     this.far = want < this.far ? damp(this.far, want, 30, dt) : damp(this.far, want, 5, dt)
     cam.position.copy(pivot).addScaledVector(tmp2, this.far)
     const floor = p.groundAt(cam.position.x, cam.position.z, cam.position.y + 0.6) + 0.3
@@ -363,10 +369,11 @@ export class ThirdPerson extends Player {
     this.fovNow = damp(this.fovNow, this.fov + (this.speed > this.walk * 1.15 ? 5 : 0), 6, dt)
     if (Math.abs(cam.fov - this.fovNow) > 0.01) { cam.fov = this.fovNow; cam.updateProjectionMatrix() }
     this.body.object.visible = this.far > 0.95
+    this.hole?.frame(dt, this.body.object.position, this.height, cam.position)
   }
-  override dispose() { super.dispose(); this.body.dispose() }
+  override dispose() { super.dispose(); this.hole?.dispose(); this.body.dispose() }
 }
-const V = new THREE.Vector3()
+const V = new THREE.Vector3(), WORLD = { layers: 'world' } as const, PAST_THIN = { layers: 'world', thicker: THIN } as const
 
 // ---- Vehicles ---------------------------------------------------------------
 

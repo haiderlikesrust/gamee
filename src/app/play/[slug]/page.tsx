@@ -3,12 +3,14 @@ import { notFound } from 'next/navigation'
 import { cache } from 'react'
 import { installScript } from '@/components/game/install-script'
 import { PlayerWindow } from '@/components/game/player-window'
-import { gameBySlug, gameDetail, publishedManifest } from '@/lib/server/games'
+import { InlineScript } from '@/components/inline-script'
+import { findGame, gameDetail, payoutsOn, publishedManifest } from '@/lib/server/games'
+import { sharePicture } from '@/lib/server/share'
 import { BRAND } from '@/lib/types'
 
 const load = cache((slug: string) => {
-  const row = gameBySlug(slug)
-  return row?.status === 'live' ? gameDetail(row) : null
+  const row = findGame(slug)
+  return row ? gameDetail(row) : null
 })
 
 /** The game's own background colour. A damaged build has none, and its page still has to open. */
@@ -34,21 +36,19 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const game = load((await params).slug)
   if (!game) return { title: 'Game not found' }
   const title = `Play ${game.name}`
-  const description = game.description || `Play ${game.name} in a full window.`
-  const url = `/play/${game.slug}`
-  const cover = { url: game.cover, alt: `${game.name}, a 3D browser game` }
+  const description = game.description || `Play ${game.name} free in a full window. ${game.symbol} is the money in it.`
+  const url = `/play/${game.mint}`
   return {
     title,
     description,
     // Its own address, not the game page's. Phones share the canonical address of a page
     // from their browser menu, and that link has to open the game.
     alternates: { canonical: url },
-    manifest: `/api/pwa/${game.slug}`,
+    manifest: `/api/pwa/${game.mint}`,
     appleWebApp: { capable: true, title: game.name },
-    // The first line repeats the site's own icon, which naming any icon here would drop.
-    icons: { icon: { url: '/icon.svg', type: 'image/svg+xml' }, apple: `/api/pwa/${game.slug}/icon-192.png` },
-    openGraph: { type: 'website', siteName: BRAND.name, title, description, url, images: [cover] },
-    twitter: { card: 'summary_large_image', title, description, images: [cover] },
+    icons: { icon: `/api/pwa/${game.mint}/icon-192.png`, apple: `/api/pwa/${game.mint}/icon-192.png` },
+    openGraph: { type: 'website', siteName: BRAND.name, title, description, url, images: [sharePicture(url, game)] },
+    twitter: { card: 'summary_large_image', title, description },
   }
 }
 
@@ -64,8 +64,8 @@ export default async function Page({ params }: Props) {
     <>
       {/* Goes away with this page. */}
       <style>{css}</style>
-      <script dangerouslySetInnerHTML={{ __html: installScript }} />
-      <PlayerWindow initial={game} behind={backgroundOf(game)} />
+      <InlineScript code={installScript} />
+      <PlayerWindow initial={game} behind={backgroundOf(game)} payouts={payoutsOn()} />
     </>
   )
 }

@@ -17,11 +17,13 @@ ctx.commander({ fit: map, yaw: tall ? Math.PI / 2 : Math.PI })
 ```
 
 Options: `fit: board | [width, depth]`, or without it `at, distance 26`; `pitch 0.95, yaw Math.PI, fov 38, zoom [near, far], bounds: half size | [x0, z0, x1, z1], edge true, pan true, rotate true, drag 'pan' | 'turn' | false, fixed false`. `fixed: true` for cards and puzzles.
-Use: `focus(point, { distance, yaw, pitch }), follow(thing | null), turn(radians), snap(), distance, yaw, enabled`. Players pan by drag or WASD, zoom by wheel, turn by right drag, Q or E.
+- `margin: { top: 0.1, bottom: 0.25, side: 0.04 }` keeps that share of the screen free around `fit`, for your bars and buttons. A number adds to the engine's own room. `slack: 0.2` lets players push a view that already shows all of it.
+- `keys: 'cells'`: arrow keys, WASD and the gamepad cross choose cells of the board (`hover`, Enter taps) and the view follows. A `fixed` camera does that by itself.
+Use: `focus(point, { distance, yaw, pitch }), show(point)` (only if it is near the edge or outside)`, follow(thing | null), turn(radians), snap(), distance, yaw, enabled`. Players pan by drag or WASD, zoom by wheel, turn by right drag, Q or E.
 
 ## ctx.pointer
 
-Read in `update`: `tapped, pressed, down, released, held` (long press), `dragging, alt` (right click or two-finger tap: cancel), `ground` (point), `onGround, over` (target below), `grabbed`. `claim()`: the camera ignores this press. To tap or carry a model:
+Read in `update`: `tapped, pressed, down, released, held` (long press), `dragging, alt` (right click or two-finger tap: cancel), `ground` (point), `onGround, over` (target below), `grabbed`. `claim()`: the camera ignores this press. A quick tap can be `pressed` and `released` in the same update, so test both without `else`. `cursor = false` takes the free gamepad cursor away when your game has its own frame. To tap or carry a model:
 
 ```js
 // startRun
@@ -93,12 +95,12 @@ for (const t of towers) {
 }
 ```
 
-Options: `width 2, round, closed, look 'dirt' | 'stone' | 'none', color, kinds` (every creature or look that will come, so none causes a stutter).
-- `send(kind, { speed, health, scale, side, tint, start, onEnd(w), onDeath(w), data })`. Kinds: any creature or look, the simple `grunt, runner, brute, beetle, flyer`, or a `humanoid()` for one boss.
+Options: `width 2, round, closed, look 'dirt' | 'stone' | 'none', color, kinds` (every creature or look that will come, so none causes a stutter). A look or creature you defined goes before a ready walker of that name.
+- `send(kind, { speed, health, scale, side, tint, start, onEnd(w), onDeath(w), onHurt(w, damage, kind), data })`. `onHurt` returns the damage that counts, for armour: `w.hurt(10, { kind: 'fire' })`. Kinds: any creature or look, the simple `grunt, runner, brute, beetle, flyer`, or a `humanoid()` for one boss.
 - `pick(point, range, 'first' | 'last' | 'strong' | 'near'), blast(point, radius, damage), walkers, point(0 to 1), nearest(x, z)`. `fx.shoot` hits walkers too.
 - Walker: `position, progress` (0 to 1), `health, speed, hurt(n), slow(factor, seconds), stun(seconds), knock(metres), remove(), data`.
 
-`ctx.copies((s) => s.ball(0.3))` draws one model many times (towers, crops, gems): `add({ at, turn, scale, color })` returns `position, rotation, scale, visible, remove()`.
+`ctx.copies((s) => s.ball(0.3))` draws one model many times (towers, crops, gems): `add({ at, turn, scale, color })` returns `position, rotation, scale, visible, remove()`. For a material of your own set it on each of `copies.meshes`.
 
 ## ctx.voxels(options): world of blocks
 

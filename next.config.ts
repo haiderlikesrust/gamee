@@ -12,14 +12,16 @@ const config: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR || '.next',
   serverExternalPackages: ['playwright-core', 'esbuild', 'sharp', '@meteora-ag/dynamic-bonding-curve-sdk', '@meteora-ag/cp-amm-sdk'],
   outputFileTracingExcludes: { '*': ['data/**'] },
-  // Logos arrive while the site is running. Next only serves files that were in public/ when it started.
+  // Pictures arrive while the site is running. Next only serves files that were in public/ when it started.
   async rewrites() {
-    return [{ source: '/uploads/:file', destination: '/api/uploads/:file' }]
+    return [{ source: '/uploads/:file', destination: '/api/uploads/:file' }, { source: '/covers/:file', destination: '/api/covers/:file' }]
   },
   async headers() {
     return [
       { source: '/engine/:path*', headers: openToGames },
       { source: '/game-assets/:path*', headers: openToGames },
+      // A clip keeps its name when a game changes, so a visitor may see the old one for a day more.
+      { source: '/brand/clips/:file', headers: [{ key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' }] },
       {
         source: '/((?!api/play|engine|game-assets).*)',
         headers: [

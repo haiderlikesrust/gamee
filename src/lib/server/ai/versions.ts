@@ -6,9 +6,10 @@ import { manifestSchema, TEMPLATE_IDS, TEMPLATES, type Manifest } from '../../ty
 import { addEvent, all, get, run, tx, type GameRow } from '../db'
 import { dataPath } from '../env'
 import { strictFranchisesIn, themeFor } from './flavor'
-import { templateDir, templateProblem } from './genres'
 import { playtest, type PlaytestReport } from './playtest'
 import { ASSET_EXT, bundle, formatViolations, listFiles, readManifest, scanSource } from './policy'
+import { templateDir, templateProblem } from './templates'
+import { droppedBy } from './wiring'
 
 // Published versions are never changed. A version folder appears complete or not
 // at all, and the database points at it only after it is in place.
@@ -33,6 +34,9 @@ function moveDir(from: string, to: string) {
   }
 }
 export const removeDir = (dir: string) => rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 80 })
+
+/** For a launch that never happened. */
+export const removeGameFiles = (gameId: string) => removeDir(gameDir(gameId))
 
 /** Copies game files only: code, manifest and images. */
 export function copySource(from: string, to: string) {
@@ -73,14 +77,16 @@ export function hashSource(dir: string) {
   return h.digest('hex')
 }
 
-/** Scans and bundles src into out, in the layout a published version has. */
-export async function build(src: string, out: string): Promise<{ manifest: Manifest } | { problems: string }> {
+/** Scans and bundles src into out, in the layout a published version has. A build must keep what its creator's rules and settings use. */
+export async function build(src: string, out: string, gameId: string): Promise<{ manifest: Manifest } | { problems: string }> {
   const violations = await scanSource(src)
   if (violations.length) return { problems: formatViolations(violations) }
   const b = await bundle(src)
   if ('errors' in b) return { problems: formatViolations(b.errors) }
   const m = readManifest(src)
   if ('error' in m) return { problems: m.error }
+  const dropped = droppedBy(gameId, m.manifest, b.code)
+  if (dropped.length) return { problems: dropped.join('\n') }
   removeDir(out)
   mkdirSync(out, { recursive: true })
   writeFileSync(path.join(out, 'main.js'), b.code)
@@ -114,7 +120,7 @@ export async function publish(p: PublishInput): Promise<number> {
     copySource(p.src, path.join(staging, 'src'))
     const hash = hashSource(path.join(staging, 'src'))
     const out = path.join(staging, 'out')
-    const built = await build(path.join(staging, 'src'), out)
+    const built = await build(path.join(staging, 'src'), out, p.gameId)
     if ('problems' in built) throw new Error(`The build breaks the rules for games:\n${built.problems}`)
 
     let tested = p.tested?.hash === hash && p.tested.report.ok ? p.tested : undefined
@@ -163,7 +169,7 @@ export async function publishTemplate(row: GameRow): Promise<number> {
     copySource(templateDir(template), work)
     const base = readManifest(work)
     if ('error' in base) throw new Error(`The ${template} template is broken. ${base.error}`)
-    const manifest = manifestSchema.parse({ ...base.manifest, title: row.name.slice(0, 48), tagline: tagline(row, base.manifest.tagline), theme: themeFor(`${row.name}. ${row.description} ${row.prompt}`, row.id, base.manifest.theme) })
+    const manifest = manifestSchema.parse({ ...base.manifest, title: row.name.slice(0, 48), tagline: tagline(row, base.manifest.tagline), theme: themeFor(`${row.name}. ${row.description} ${row.prompt}`, row.id, base.manifest.theme, base.manifest.without) })
     writeFileSync(path.join(work, 'manifest.json'), JSON.stringify(manifest, null, 2))
     const n = await publish({ gameId: row.id, src: work, jobId: null, notes: `First version, ready to play. Built from the ${TEMPLATES[template].name} base in this game's colours.`, trustedTemplate: true })
     addEvent(row.id, 'good', 'published', `Version ${n} is live. It is a playable starting point while the first build gets funded.`)

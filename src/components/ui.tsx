@@ -73,7 +73,7 @@ export function Meter({ value, label, className }: { value: number; label: strin
   )
 }
 
-const inputClass = 'w-full rounded-control bg-sunken px-4 text-ink outline-none transition focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ink aria-invalid:outline-2 aria-invalid:outline-down dark:bg-line/50'
+const inputClass = 'w-full rounded-control bg-sunken px-4 text-ink outline-none transition focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-0 focus-visible:outline-ink aria-invalid:outline-2 aria-invalid:outline-solid aria-invalid:outline-down dark:bg-line/50'
 
 export function Field({ label, hint, error, children }: { label: string; hint?: ReactNode; error?: string | null; children: (p: { id: string; 'aria-describedby'?: string; 'aria-invalid'?: true; className: string }) => ReactNode }) {
   const id = useId()
@@ -111,7 +111,8 @@ export function Sheet({ open, onClose, title, children, wide, calm }: { open: bo
     if (!open && d.open) d.close()
   }, [open, calm])
   return (
-    <dialog ref={ref} aria-label={title} onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}
+    // The browser reports a close a moment later. Then another sheet may already be open, and that one stays.
+    <dialog ref={ref} aria-label={title} onClose={() => { if (open) onClose() }} onClick={(e) => e.target === ref.current && onClose()}
       className={cx('m-0 mt-auto max-h-[88dvh] w-full max-w-none rounded-t-[32px] bg-surface p-0 text-ink shadow-float backdrop:bg-ink/30 backdrop:backdrop-blur-[2px] open:animate-sheet-in sm:m-auto sm:rounded-[32px] dark:backdrop:bg-black/60', wide ? 'sm:w-[640px]' : 'sm:w-[440px]')}>
       {open && (
         <div className="p-6">
@@ -145,9 +146,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={show}>
       {children}
-      <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex flex-col items-center gap-2 px-4">
+      <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-[calc(1.25rem+var(--dock,0px))] z-50 flex flex-col items-center gap-2 px-4">
         {items.map((t) => (
-          <div key={t.id} className={cx('animate-sheet-in max-w-md rounded-2xl px-5 py-3 text-[15px] font-medium shadow-float', t.tone === 'bad' ? 'bg-down-soft text-down' : 'bg-ink text-bg')}>{t.text}</div>
+          <div key={t.id} className={cx('animate-sheet-in max-w-[min(28rem,100%)] rounded-2xl px-5 py-3 text-[15px] font-medium shadow-float wrap-anywhere', t.tone === 'bad' ? 'bg-down-soft text-down' : 'bg-ink text-bg')}>{t.text}</div>
         ))}
       </div>
     </ToastContext.Provider>

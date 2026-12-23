@@ -1,9 +1,9 @@
 import * as THREE from 'three'
-import { Character, type Clip, type JointName } from '../engine-next/character'
-import type { Creature } from '../engine-next/creatures'
-import { angleDelta, clamp, lerp, Rng, smooth, TAU, type ColorLike, type Vec3 } from '../engine-next/math'
-import type { Weapon } from '../engine-next/models'
-import { STANCES, type StancePose } from '../engine-next/weapons-kit'
+import { Character, type Clip, type JointName } from '../engine/character'
+import type { Creature } from '../engine/creatures'
+import { angleDelta, clamp, lerp, Rng, smooth, TAU, type ColorLike, type Vec3 } from '../engine/math'
+import type { Weapon } from '../engine/models'
+import { STANCES, type StancePose } from '../engine/weapons-kit'
 import { asClay, blend, SkinPen, PX, reachOf, relight, skinMesh, skinOf, step, tint, type BoxPart, type Face, type LifeMaterial, type Step } from './life'
 
 // People made of boxes. A BoxBody is a Character: every clip, weapon, camera and
@@ -183,7 +183,7 @@ export class BoxBody extends Character {
   }
 }
 for (const [name, value] of Object.entries({ computeBase, apply, solveArm })) {
-  if (!OLD.every((n) => n in Character.prototype)) throw new Error('games/engine-next/character.ts changed: BoxBody needs computeBase, apply and solveArm')
+  if (!OLD.every((n) => n in Character.prototype)) throw new Error('games/engine/character.ts changed: BoxBody needs computeBase, apply and solveArm')
   Object.defineProperty(BoxBody.prototype, name, { value, writable: true, configurable: true })
 }
 

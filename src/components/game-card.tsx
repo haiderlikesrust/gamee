@@ -2,133 +2,108 @@
 
 import Image from 'next/image'
 import Link from 'next/link'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { compact, gamePath, playPath, useApi, usd } from '@/lib/client'
+import type { ReactNode } from 'react'
+import { coins, compact, gamePath, playPath, usd } from '@/lib/client'
 import type { GameCard as Game } from '@/lib/types'
-import { PlayIcon } from './game/icons'
-import { Button, cx, Meter, Pill, Tabs } from './ui'
+import { Cover } from './cover'
+import { StillLeft } from './game/bits'
+import { allDay, cardEarning, cents } from './game/earn'
+import { CalendarIcon, PlayIcon, TrophyIcon, WrenchIcon } from './game/icons'
+import { inADay } from './game/units'
+import { GoldPlate, GoldTag } from './gold'
+import { cx } from './ui'
 
 /** What the builder is doing, in the words a visitor would use. */
 export function buildLine(game: Pick<Game, 'milestone' | 'status'>): string {
   if (game.status === 'launching') return 'Launching now'
   if (game.status === 'failed') return 'Launch failed'
   const { state, name } = game.milestone
-  if (state === 'building') return `Building now: ${name}`
-  if (state === 'done') return 'Fully built, fixed every hour'
+  if (state === 'building') return `Being built: ${name}`
+  if (state === 'done') return 'Fully built, checked for bugs every hour'
   return `Saving up for: ${name}`
 }
 
+/** What can be earned in a game right now, in one line. The sums are what is there, however small. */
+export function EarnLine({ game, brief }: { game: Pick<Game, 'prize' | 'rulePay' | 'symbol'>; /** For a small place. */ brief?: boolean }) {
+  const now = cardEarning(game)
+  const strong = (text: string) => <span className="font-semibold text-ink">{text}</span>
+  const today = now.is === 'earn' && allDay(now.endsAt) && ' today'
+  switch (now.is) {
+    case 'win': return <>{strong(usd(cents(now.usd)))} in {!brief && `${game.symbol} `}prizes, <StillLeft ts={now.endsAt} /></>
+    case 'earn': return brief ? <>Earn up to {strong(`${compact(now.coins)} ${game.symbol}`)}{today}</> : <>Play and earn up to {strong(`${coins(now.coins)} ${game.symbol}`)}{today}</>
+    case 'empty': return <>{now.event ? 'An event' : 'A contest'} is on, but its pot is still empty</>
+    case 'nothing': return <>Nothing to earn now</>
+  }
+}
+
 /** Two links that never sit inside each other: the name covers the whole card, and Play lies on top of it. */
-export function GameCard({ game, priority }: { game: Game; priority?: boolean }) {
+export function GameCard({ game, className }: { game: Game; className?: string }) {
   const change = game.change24h
+  const building = game.milestone.state === 'building'
+  const now = cardEarning(game)
+  const event = game.prize?.event ? game.prize : null
   return (
-    <article className="group relative">
-      <div className="relative overflow-hidden rounded-card bg-sunken">
-        <Image src={game.cover} alt="" width={800} height={520} loading={priority ? 'eager' : 'lazy'} sizes="(min-width: 1024px) 400px, (min-width: 640px) 50vw, 100vw"
-          className="aspect-[20/13] w-full object-cover transition duration-500 ease-soft group-hover:scale-[1.03]" />
-        {game.graduated && <Pill className="absolute left-3 top-3 bg-surface! text-ink!">Bonded</Pill>}
+    <article className={cx('group relative min-w-0', game.platform && 'on-gold', className)}>
+      {game.platform && <GoldPlate className="-inset-3 rounded-[36px]" />}
+      <div className="relative aspect-[16/9] overflow-hidden rounded-card bg-sunken">
+        <Cover game={game} label sizes="(min-width: 1024px) 400px, (min-width: 640px) 50vw, 100vw" className="group-hover:scale-[1.03]" />
+        {event ? <Tag right={game.platform} icon={<CalendarIcon className="size-4" />}>{event.name}</Tag> : building && <Tag right={game.platform} icon={<WrenchIcon className="size-4 animate-working" />}>Being built</Tag>}
       </div>
       {game.versionN !== null && (
-        // The cover is 20 by 13, so this is its lower right corner.
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex aspect-[20/13] items-end justify-end p-3">
-          <a href={playPath(game.slug)} aria-label={`Play ${game.name}`} className="pointer-events-auto inline-flex h-11 items-center gap-1.5 rounded-full bg-surface pl-3.5 pr-5 text-[15px] font-semibold text-ink shadow-float transition duration-200 ease-soft hover:bg-ink hover:text-bg active:scale-[0.98]"><PlayIcon />Play</a>
+        // The cover is 16 by 9, so this is its lower right corner.
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex aspect-[16/9] items-end justify-end p-3">
+          <a href={playPath(game.mint)} aria-label={`Play ${game.name}`} className="pointer-events-auto inline-flex h-11 items-center gap-1.5 rounded-full bg-surface pl-3.5 pr-5 text-[15px] font-semibold text-ink shadow-float transition duration-200 ease-soft hover:bg-ink hover:text-bg active:scale-[0.98]"><PlayIcon />Play</a>
         </div>
       )}
-      <div className="mt-4 flex items-center gap-3.5">
-        <Image src={game.logo} alt="" width={96} height={96} loading={priority ? 'eager' : 'lazy'} className="size-12 shrink-0 rounded-full bg-sunken object-cover" />
+      {game.platform && <GoldTag className="absolute -top-3.5 left-4 z-10" />}
+      <div className="mt-4 flex items-center gap-3">
+        <Image src={game.logo} alt="" width={96} height={96} className="size-12 shrink-0 rounded-full bg-sunken object-cover" />
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between gap-3">
-            <h3 className="min-w-0 text-xl"><Link href={gamePath(game.slug)} className="block truncate after:absolute after:inset-0 after:rounded-card after:outline-offset-8 after:outline-ink focus-visible:outline-none focus-visible:after:outline-[2.5px]">{game.name}</Link></h3>
+            <h3 className="min-w-0 text-xl"><Link href={gamePath(game.mint)} className="block truncate after:absolute after:inset-0 after:rounded-card after:outline-offset-8 after:outline-ink focus-visible:outline-none focus-visible:after:outline-[2.5px]">{game.name}</Link></h3>
             <span className="num shrink-0 font-display text-xl font-semibold">{usd(game.marketCapUsd)}</span>
           </div>
-          <div className="mt-0.5 flex items-baseline justify-between gap-3 text-sm text-ink-2">
+          <div className="flex items-baseline justify-between gap-3 text-[15px] text-ink-2">
             <span className="num truncate">${game.symbol}{game.players24h > 0 && <span className="text-ink-3">{`, ${compact(game.players24h)} ${game.players24h === 1 ? 'player' : 'players'} today`}</span>}</span>
-            {change === null ? <span className="shrink-0 text-ink-3">market cap</span> : (
-              <span className={cx('num shrink-0 font-medium', change > 0 ? 'text-up' : change < 0 ? 'text-down' : 'text-ink-3')}>
-                <span className="sr-only">Last 24 hours: </span>{change > 0 ? '+' : ''}{change.toFixed(1)}%
+            {change === null ? <span className="shrink-0 text-sm text-ink-3">market cap</span> : (
+              <span className={cx('num shrink-0 text-sm font-medium', change > 0 ? 'text-up' : change < 0 ? 'text-down' : 'text-ink-3')}>
+                <span className="sr-only">{inADay(game.createdAt)}: </span>{change > 0 ? '+' : ''}{change.toFixed(1)}%
               </span>
             )}
           </div>
         </div>
       </div>
-      <Meter value={game.budgetProgress} label="Build budget earned" className="mt-3.5 h-1.5!" />
-      <p className="mt-2 truncate text-sm text-ink-2">{buildLine(game)}</p>
+      {/* What can be earned here now. A game that pays nothing says so, and how far its build is. */}
+      <div className="mt-3 flex h-6 items-center gap-2 text-[15px] text-ink-2">
+        {now.is !== 'nothing' && <TrophyIcon className="size-4.5 shrink-0 text-ink-3" />}
+        <p className="num truncate"><EarnLine game={game} />{now.is === 'nothing' && `. ${buildLine(game)}`}</p>
+      </div>
     </article>
   )
+}
+
+function Tag({ icon, right, children }: { icon: ReactNode; /** The corner on the left is taken. */ right?: boolean; children: ReactNode }) {
+  return <span className={cx('absolute top-3 inline-flex h-8 max-w-[calc(100%-1.5rem)] items-center gap-1.5 rounded-full bg-surface pl-2.5 pr-3.5 text-sm font-semibold', right ? 'right-3' : 'left-3')}>{icon}<span className="truncate">{children}</span></span>
 }
 
 export function GameCardSkeleton() {
   return (
     <div aria-hidden className="animate-pulse">
-      <div className="aspect-[20/13] w-full rounded-card bg-sunken" />
-      <div className="mt-4 flex items-center gap-3.5">
+      <div className="aspect-[16/9] w-full rounded-card bg-sunken" />
+      <div className="mt-4 flex items-center gap-3">
         <div className="size-12 shrink-0 rounded-full bg-sunken" />
         <div className="flex-1"><div className="flex justify-between gap-6"><div className="h-6 w-2/5 rounded-lg bg-sunken" /><div className="h-6 w-1/5 rounded-lg bg-sunken" /></div><div className="mt-2 h-4 w-1/4 rounded-lg bg-sunken" /></div>
       </div>
-      <div className="mt-4 h-1.5 w-full rounded-full bg-sunken" />
+      <div className="mt-4 h-4 w-3/5 rounded-lg bg-sunken" />
     </div>
   )
 }
 
-// ---- The list on the home page ----------------------------------------------
-
-type Sort = 'building' | 'top' | 'new'
-const SORTS: { id: Sort; label: string }[] = [
-  { id: 'building', label: 'Building now' },
-  { id: 'top', label: 'Top' },
-  { id: 'new', label: 'New' },
-]
-const GRID = 'grid gap-x-7 gap-y-11 sm:grid-cols-2 lg:grid-cols-3'
-
-export function GameList() {
-  const [sort, setSort] = useState<Sort>('building')
-  const [text, setText] = useState('')
-  const [q, setQ] = useState('')
-  useEffect(() => {
-    const t = setTimeout(() => setQ(text.trim()), 250)
-    return () => clearTimeout(t)
-  }, [text])
-
-  const { data, error, refresh } = useApi<{ games: Game[] }>(`/api/games?sort=${sort}${q ? `&q=${encodeURIComponent(q)}` : ''}`, { every: 15_000 })
-  // Keep the old list on screen while a new sort or search loads.
-  const last = useRef<Game[] | undefined>(undefined)
-  if (data) last.current = data.games
-  const games = data?.games ?? last.current
-  const stale = !data && !error && !!games
-
-  return (
-    <section aria-labelledby="games-title">
-      <div className="mb-7 flex flex-col gap-4 md:flex-row md:items-center">
-        <h2 id="games-title" className="text-3xl">Games</h2>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center md:ml-auto">
-          <label className="relative block sm:w-64">
-            <span className="sr-only">Search games by name or ticker</span>
-            <svg viewBox="0 0 20 20" className="pointer-events-none absolute left-4 top-1/2 size-[18px] -translate-y-1/2 text-ink-3" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden><circle cx="9" cy="9" r="5.5" /><path d="m13.2 13.2 3.6 3.6" /></svg>
-            <input type="search" value={text} maxLength={60} onChange={(e) => setText(e.target.value)} placeholder="Name or ticker"
-              className="h-11 w-full rounded-[18px] bg-sunken pl-11 pr-4 text-[15px] outline-none transition focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ink dark:bg-line/50" />
-          </label>
-          <Tabs value={sort} onChange={setSort} options={SORTS} label="Sort games" />
-        </div>
-      </div>
-
-      {error && !games ? (
-        <Nothing title="The game list did not load" text={error.message} action={<Button tone="ink" onClick={() => void refresh()}>Try again</Button>} />
-      ) : !games ? (
-        <div className={GRID} role="status" aria-label="Loading games">{[0, 1, 2].map((i) => <GameCardSkeleton key={i} />)}</div>
-      ) : games.length === 0 ? (
-        q ? <Nothing title={`Nothing called “${q}”`} text="Check the spelling, or search by ticker." action={<Button tone="ink" onClick={() => { setText(''); setQ('') }}>Clear search</Button>} />
-          : <Nothing title="No games yet" text="The first one appears here the moment its coin launches." />
-      ) : (
-        <div className={cx(GRID, 'transition-opacity', stale && 'opacity-55')} aria-busy={stale}>{games.map((g, i) => <GameCard key={g.id} game={g} priority={i < 3} />)}</div>
-      )}
-    </section>
-  )
-}
-
-function Nothing({ title, text, action }: { title: string; text: string; action?: ReactNode }) {
+/** Nothing to show, said with the empty slot of the machine. */
+export function Nothing({ title, text, action }: { title: string; text: string; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center gap-x-10 gap-y-4 rounded-[36px] bg-sunken px-6 py-10 text-center sm:flex-row sm:justify-center sm:text-left">
-      <Image src="/brand/empty.png" alt="" width={550} height={616} className="h-44 w-auto" />
+      <Image src="/brand/empty.png" alt="" width={550} height={616} sizes="160px" className="h-44 w-auto" />
       <div className="max-w-sm">
         <h3 className="text-2xl">{title}</h3>
         <p className="mt-2 text-ink-2">{text}</p>

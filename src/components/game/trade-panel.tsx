@@ -1,12 +1,14 @@
 'use client'
 
-import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
+import { useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
 import { Button, Card, cx, Tabs, useToast } from '@/components/ui'
 import { useWallet } from '@/components/wallet'
 import { api, ApiFailure, coins, errorText, parseUnits, sol, usd, useConfig } from '@/lib/client'
-import { COIN_DECIMALS, QUOTE_DECIMALS, type GameDetail, type QuoteView, type Signable } from '@/lib/types'
+import { COIN_DECIMALS, QUOTE_DECIMALS, type GameDetail, type PlayerState, type QuoteView, type Signable } from '@/lib/types'
 import { CoinLogo } from './bits'
+import { waysOf } from './earn'
 import { SlidersIcon } from './icons'
+import { goalsOf } from './prices'
 import { cleanAmount, fromUnits } from './units'
 import { useProblem, useSettle, type PlayerAccount } from './use-player'
 
@@ -24,7 +26,7 @@ const HIGH_IMPACT = 0.15
 
 export interface TradeHandle { fillFor: (wholeCoins: number) => Promise<void>; focus: () => void }
 
-const quotePath = (slug: string, side: Side, amount: bigint, slippageBps: number) => `/api/games/${slug}/quote?side=${side}&amount=${amount}&slippageBps=${slippageBps}`
+const quotePath = (mint: string, side: Side, amount: bigint, slippageBps: number) => `/api/games/${mint}/quote?side=${side}&amount=${amount}&slippageBps=${slippageBps}`
 /** A share of the balance in round coins. All of it is exact, so no dust stays behind. */
 const part = (balance: bigint, percent: bigint) => {
   const units = (balance * percent) / 100n
@@ -33,8 +35,8 @@ const part = (balance: bigint, percent: bigint) => {
 const percent = (x: number) => `${(x * 100).toLocaleString('en-US', { maximumFractionDigits: x < 0.01 ? 2 : 1 })}%`
 
 /** A quote for what is typed, asked for after a short pause and kept fresh while the tab is visible. */
-function useQuote(slug: string, side: Side, amount: bigint | null, slippageBps: number) {
-  const key = amount && amount > 0n ? quotePath(slug, side, amount, slippageBps) : null
+function useQuote(mint: string, side: Side, amount: bigint | null, slippageBps: number) {
+  const key = amount && amount > 0n ? quotePath(mint, side, amount, slippageBps) : null
   const [state, setState] = useState<{ key: string | null; quote?: QuoteView; error?: string }>({ key: null })
   useEffect(() => {
     if (!key) return
@@ -55,7 +57,7 @@ function useQuote(slug: string, side: Side, amount: bigint | null, slippageBps: 
   return state.key === key ? { ...state, loading: false } : { quote: undefined, error: undefined, loading: key !== null }
 }
 
-export function TradePanel({ game, account, onDone, ref, className, bare }: {
+export function TradePanel({ game, account, onDone, ref, className, bare, wanted }: {
   game: GameDetail
   account: PlayerAccount | null
   onDone: () => void
@@ -63,6 +65,8 @@ export function TradePanel({ game, account, onDone, ref, className, bare }: {
   className?: string
   /** Inside a sheet there is already a surface. */
   bare?: boolean
+  /** Starts with the price of this many coins. */
+  wanted?: number
 }) {
   const wallet = useWallet()
   const toast = useToast()
@@ -75,12 +79,13 @@ export function TradePanel({ game, account, onDone, ref, className, bare }: {
   const [settings, setSettings] = useState(false)
   const [step, setStep] = useState<Step>(null)
   const input = useRef<HTMLInputElement>(null)
+  const id = useId()
 
   const buying = side === 'buy'
   const decimals = buying ? QUOTE_DECIMALS : COIN_DECIMALS
   const unit = buying ? 'SOL' : game.symbol
   const amount = parseUnits(text, decimals)
-  const { quote, error, loading } = useQuote(game.slug, side, amount, slippageBps)
+  const { quote, error, loading } = useQuote(game.mint, side, amount, slippageBps)
 
   const signedIn = wallet.session !== null && account?.player.wallet === wallet.session
   const balance = signedIn && account ? BigInt(buying ? account.quoteBalance : account.coinBalance) : null
@@ -91,30 +96,34 @@ export function TradePanel({ game, account, onDone, ref, className, bare }: {
 
   const pick = (next: Side) => { setSide(next); setText('') }
 
-  useImperativeHandle(ref, () => ({
-    focus: () => input.current?.focus(),
-    // The quote API takes the amount paid in, so walk towards the wanted amount out.
-    fillFor: async (wholeCoins) => {
-      setSide('buy')
-      const want = BigInt(Math.ceil(wholeCoins)) * COIN_UNIT
-      const fee = (config?.fees.totalBps ?? 300) / 10_000
-      let pay = BigInt(Math.max(1000, Math.ceil((wholeCoins * game.pool.priceQuote * 1e9) / (1 - fee))))
-      try {
-        for (let i = 0; i < 5; i++) {
-          const q = await api<QuoteView>(quotePath(game.slug, 'buy', pay, slippageBps))
-          const out = BigInt(q.minOut)
-          if (out >= want) break
-          pay = out > 0n ? (pay * want * 1005n) / (out * 1000n) + 1n : pay * 2n
-        }
-      } catch (e) {
-        toast(errorText(e), 'bad')
-        return
+  // The quote API takes the amount paid in, so walk towards the wanted amount out.
+  const fillFor = async (wholeCoins: number) => {
+    setSide('buy')
+    const want = BigInt(Math.ceil(wholeCoins)) * COIN_UNIT
+    const fee = (config?.fees.totalBps ?? 300) / 10_000
+    let pay = BigInt(Math.max(1000, Math.ceil((wholeCoins * game.pool.priceQuote * 1e9) / (1 - fee))))
+    // Round up at the 4th decimal so the typed amount still reaches the goal.
+    const show = () => setText(fromUnits((pay / 100_000n + 1n) * 100_000n, QUOTE_DECIMALS))
+    // The estimate is there at once, and the exact amount a moment later.
+    show()
+    input.current?.focus()
+    try {
+      for (let i = 0; i < 5; i++) {
+        const q = await api<QuoteView>(quotePath(game.mint, 'buy', pay, slippageBps))
+        const out = BigInt(q.minOut)
+        if (out >= want) break
+        pay = out > 0n ? (pay * want * 1005n) / (out * 1000n) + 1n : pay * 2n
       }
-      // Round up at the 4th decimal so the typed amount still reaches the goal.
-      setText(fromUnits((pay / 100_000n + 1n) * 100_000n, QUOTE_DECIMALS))
-      input.current?.focus()
-    },
-  }), [config, game.pool.priceQuote, game.slug, slippageBps, toast])
+    } catch (e) {
+      toast(errorText(e), 'bad')
+      return
+    }
+    show()
+  }
+  const newest = useRef(fillFor)
+  useEffect(() => { newest.current = fillFor })
+  useImperativeHandle(ref, () => ({ focus: () => input.current?.focus(), fillFor: (n) => newest.current(n) }), [])
+  useEffect(() => { if (wanted) void newest.current(wanted) }, [wanted])
 
   const submit = async () => {
     if (step) return
@@ -127,7 +136,7 @@ export function TradePanel({ game, account, onDone, ref, className, bare }: {
     setStep('preparing')
     try {
       await wallet.signIn()
-      const { signable, quote: q } = await api<{ signable: Signable; quote: QuoteView }>(`/api/games/${game.slug}/swap`, { body: { side, amount: amount.toString(), slippageBps } })
+      const { signable, quote: q } = await api<{ signable: Signable; quote: QuoteView }>(`/api/games/${game.mint}/swap`, { body: { side, amount: amount.toString(), slippageBps } })
       setStep('wallet')
       await settle(signable, () => setStep('confirming'))
       toast(buying ? `Bought about ${coins(q.amountOut)} ${game.symbol}` : `Sold ${coins(amount)} ${game.symbol} for about ${sol(q.amountOut)} SOL`, 'good')
@@ -161,6 +170,8 @@ export function TradePanel({ game, account, onDone, ref, className, bare }: {
   const feeSplit = fees
     ? `Of each trade, ${fees.treasuryBps / 100}% goes to the game treasury, ${fees.opsBps / 100}% pays the AI that builds it and ${fees.meteoraBps / 100}% goes to Meteora.`
     : 'Fees from every trade pay the AI that builds this game.'
+  // Not in a sheet: there the panel would change its height while somebody types. And not when the place above it already says what can be earned here.
+  const goals = buying && !text && !bare && waysOf(game).length === 0 ? goalsOf(game, account?.player ?? null) : []
   const Shell = bare ? 'div' : Card
   const inputDollars = amount && buying && config ? usd((Number(amount) / 1e9) * config.solUsd) : null
 
@@ -190,12 +201,12 @@ export function TradePanel({ game, account, onDone, ref, className, bare }: {
 
       <form className="mt-4 flex flex-1 flex-col" onSubmit={(e) => { e.preventDefault(); void submit() }}>
         <div className="rounded-[20px] bg-sunken px-4 pb-3 pt-3.5 transition has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-ink dark:bg-line/50">
-          <label htmlFor="trade-amount" className="flex justify-between text-[13px] text-ink-2">
+          <label htmlFor={id} className="flex justify-between text-[13px] text-ink-2">
             <span>{buying ? 'You pay' : 'You sell'}</span>
             {balance !== null && <span className="num">You have {buying ? sol(balance) : coins(balance)}</span>}
           </label>
           <div className="mt-0.5 flex items-baseline gap-2">
-            <input ref={input} id="trade-amount" inputMode="decimal" autoComplete="off" placeholder="0" value={text} aria-describedby="trade-note"
+            <input ref={input} id={id} inputMode="decimal" autoComplete="off" placeholder="0" value={text} aria-describedby={`${id}-note`}
               onChange={(e) => setText(cleanAmount(e.target.value, decimals))}
               className={cx('num h-12 w-full min-w-0 bg-transparent font-display font-semibold outline-none', text.length > 13 ? 'text-xl' : text.length > 9 ? 'text-[26px]' : 'text-[34px]')} />
             <span className="flex shrink-0 items-center gap-1.5 self-center font-semibold text-ink-2">{!buying && <CoinLogo src={game.logo} size={24} />}{unit}</span>
@@ -216,7 +227,7 @@ export function TradePanel({ game, account, onDone, ref, className, bare }: {
             : <Preset disabled={!text} onClick={() => setText('')}>Clear</Preset>}
         </div>
 
-        <div id="trade-note" aria-live="polite" className={cx('mt-5 min-h-[124px] text-[15px] transition-opacity', loading && 'opacity-50')}>
+        <div id={`${id}-note`} aria-live="polite" className={cx('mt-4 text-[15px] transition-opacity', goals.length === 0 && (bare ? 'min-h-[124px]' : 'min-h-[118px]'), loading && 'opacity-50')}>
           {error ? <p className="text-down">{error}</p>
             : quote ? (
               <dl className="space-y-1.5">
@@ -230,6 +241,23 @@ export function TradePanel({ game, account, onDone, ref, className, bare }: {
             : <p className="text-ink-2">{buying ? feeSplit : 'Selling below a tier removes its perks right away. Items you bought stay yours.'}</p>}
         </div>
 
+        {goals.length > 0 && (
+          <div className="mb-5 mt-auto pt-5">
+            <h2 className="text-[15px]">What {game.symbol} gets you here</h2>
+            <ul className="mt-1.5 divide-y divide-line">
+              {goals.map((g) => (
+                <li key={g.name}>
+                  <button type="button" onClick={() => void fillFor(Number((g.coins + COIN_UNIT - 1n) / COIN_UNIT))} aria-label={`${g.name}, ${g.what.replace(/\.$/, '')}. Fill in the price of ${coins(g.coins)} ${game.symbol}`}
+                    className="-mx-2 flex min-h-12 w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-xl px-2 py-1.5 text-left transition hover:bg-sunken dark:hover:bg-line/60">
+                    <span className="min-w-0"><span className="block truncate font-semibold">{g.name}</span><span className="block truncate text-[13px] text-ink-2">{g.what}</span></span>
+                    <span className="num shrink-0 text-right"><span className="block font-semibold">{coins(g.coins)}</span><span className="block text-[13px] text-ink-2">{usd((Number(g.coins) / Number(COIN_UNIT)) * game.pool.priceUsd)}</span></span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {taken && !error && <p className="num mb-3 text-[14px] text-ink-2">Only {buying ? `${sol(taken)} SOL` : `${coins(taken)} ${game.symbol}`} of this gets used, because it completes the curve. The rest stays in your wallet.</p>}
         {impact >= WARN_IMPACT && !error && (
           <p className="mb-3 rounded-2xl bg-down-soft px-4 py-3 text-[14px] text-down">
@@ -237,7 +265,7 @@ export function TradePanel({ game, account, onDone, ref, className, bare }: {
           </p>
         )}
 
-        <Button type="submit" size="lg" tone={buying ? 'coin' : 'ink'} busy={step !== null || wallet.connecting} className="mt-auto w-full"
+        <Button type="submit" size="lg" tone={buying ? 'coin' : 'ink'} busy={step !== null || wallet.connecting} className={cx('w-full', goals.length === 0 && 'mt-auto')}
           disabled={wallet.address !== null && (!amount || short || !!error)}>
           {label}
         </Button>

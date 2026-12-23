@@ -1,6 +1,6 @@
 # A blocky game
 
-A world of one metre blocks with pixel textures, box people, box beasts, day and night, a bag and a workbench. Every part works without options and collides, lights and draws itself. `ctx.fx`, `ctx.audio`, `ctx.hud`, `ctx.mobs` and the players work as always. Use only blocky things in it: smooth models from `ctx.shapes` look foreign.
+A world of one metre blocks with pixel textures, box people, box beasts, day and night, a bag and a workbench. Every part works without options and collides, lights and draws itself. `ctx.fx`, `ctx.audio`, `ctx.hud`, `ctx.mobs` and the players work as always. Use only blocky things in it: smooth models from `ctx.shapes` look foreign. The manifest says `"look": "blocky"`, or these parts do not exist.
 
 ```js
 import { blockDrops, blockHand, blockHerd, blockSky, blockWorld, defineGame, inventory } from '@coinop/engine'
@@ -16,7 +16,7 @@ export default defineGame({
     sky = blockSky(ctx, { minutes: 8 })
   },
   startRun(ctx) {
-    sky.hour = 8; sky.day = 1; next = 0
+    sky.start(8); next = 0
     p = ctx.firstPerson({ at: world.start.at.toArray(), yaw: world.start.yaw, walk: 4.6, sprint: 6.8, slide: false })
     hand = blockHand(ctx)
     bag = inventory(ctx, { key: 'KeyQ', start: { wood_pick: 1, wood_sword: 1, torch: 8, bread: 3 } })
@@ -55,6 +55,7 @@ An island with plains, forest, desert, snow, a mountain with a mine, a lake and 
 - `colors: { grass: '#c9873a', leaves: '#d2552a' }` recolours ready blocks.
 - `palette: { ruby_ore: { color: '#e03050', pattern: 'ore', hard: 2, tool: 'pick', light: 5, drops: ['ruby', 2] } }` adds blocks. `pattern` is also `'brick'` or `'boards'`. `paint: (p) => p.fill('#667').rect(4, 4, 8, 8, '#fd8')` paints one yourself, 16 by 16 pixels. `hard: Infinity` never breaks.
 - `keep: true`: what a player built stays for the next run. Without it every run starts fresh.
+- `breath: 16`: seconds under water before it hurts, 0 is for ever.
 
 Cells are whole numbers from a corner. Points are metres. The ground is near y 28, so never guess a height.
 
@@ -66,23 +67,24 @@ Cells are whole numbers from a corner. Points are metres. The ground is near y 2
 | `dig(seconds, reach = 5)` | digs the aimed block, returns its name when it breaks. Every update, with 0 while the button is up |
 | `build(name, reach = 5)` | on the aimed side, false when it cannot stand there |
 | `aim(reach)`, `ray(from, along, reach)` | `{ x, y, z, name, distance, point }` or null, reused by the next call |
+| `yields(name)` | false when nothing would be left of the block with this in the hand: stone and ore need a pick, and take three times as long without one |
 | `use()`, `breakAt(x, y, z)` | opens a door, breaks a block with pieces and sound |
 | `biomeAt(x, z)`, `lightAt(point)`, `inLiquid(point)` | region, `{ sky, block }` from 0 to 1, water or lava |
 | `spawnSpots({ count, near, min, max, dark, cave, biome })` | free places to stand |
 | `route(from, to, near = 1.5)` | points to walk along, or null. For a new goal, not in every update. A fourth argument `(name) => cost` lets the way lead through blocks |
 | `save()`, `load(edits)` | changes as a list of numbers |
 
-`world.start` is `{ at, yaw }`. `world.places`: `cave` (mouth of the mine), `hall`, `den`, `tower`, `gate`, `ring`, `lake`. Small lands lack some. `world.onChange = (x, y, z, now, was) => {}`.
+`world.start` is `{ at, yaw }`. `world.places`: `cave` (mouth of the mine), `hall`, `den`, `tower`, `gate`, `ring`, `lake`. Small lands lack some. `world.onChange = (x, y, z, now, was) => {}`. `world.hurtBy` is what hurt the player last (`'trudger'`, `'lava'`, `'cactus'`, `'water'`), for the title at the end.
 
-By itself: sand falls, water flows, plants and torches need support, cactus and lava hurt, ladders climb, jump swims up, mobs hop up blocks and find their way.
+By itself: sand falls, water flows, plants and torches need support, cactus and lava hurt, ladders climb, jump swims up and goes on while it is held, breath runs out under water, the camera from behind stays out of walls, mobs hop up blocks and find their way. Markers go around the panels, `hud.toast` with `tone: 'good'` waits in a row at the top right, any other toast is one line under the middle of the view. `world.screen.fill('day', sky.part)` draws a thin bar into a `hud.stat` box.
 
-**Blocks:** grass dirt stone slate cobble moss_cobble sand sandstone snow snowy_grass ice gravel clay core, wood birch_wood pine_wood plank birch_plank pine_plank leaves birch_leaves pine_leaves cactus, coal_ore copper_ore iron_ore gold_ore azure_ore, brick stone_brick glass lamp torch workbench furnace chest ladder door fence, wool red_wool blue_wool yellow_wool green_wool, farmland wheat tall_grass dry_bush red_flower yellow_flower blue_flower mushroom, water lava.
+**Blocks:** grass dirt stone slate cobble moss_cobble sand sandstone snow snowy_grass ice gravel clay core, wood birch_wood pine_wood plank birch_plank pine_plank leaves birch_leaves pine_leaves cactus, coal_ore copper_ore iron_ore gold_ore opal_ore, brick stone_brick glass lamp torch workbench furnace chest ladder door fence, wool red_wool blue_wool yellow_wool green_wool, farmland wheat tall_grass dry_bush red_flower yellow_flower blue_flower mushroom, water lava.
 
-**Things:** `pick axe shovel sword hoe` with `wood_ stone_ copper_ iron_ gold_ azure_` before it, bread bucket stick coal copper iron gold azure wheat seeds apple meat roast leather bone feather coin.
+**Things:** `pick axe shovel sword hoe` with `wood_ stone_ copper_ iron_ opal_` before it, bread bucket stick coal copper iron gold opal wheat seeds apple meat roast leather bone feather coin.
 
 ## blockSky(ctx, { minutes: 8, start: 8, view: 78 })
 
-`minutes` is a full day, 0 stops the clock. `view` is where fog ends the world, `cover: 0.42` how much of the sky the clouds take. `sky.hour` can be set. `sky.day`, `sky.night` (18:24 to 5:45), `sky.onNight = (day) => {}`, `sky.onDay`. Never call `ctx.sky.set` with it.
+`minutes` is a full day, 0 stops the clock. `view` is where fog ends the world, `cover: 0.42` how much of the sky the clouds take. `sky.start(hour)` in `startRun`. `sky.hour` can be set. `sky.part` is how much of this day or night is over. `sky.day`, `sky.night` (18:24 to 5:45), `sky.onNight = (day) => {}`, `sky.onDay`. A light the creator picked stands still while the clock goes on: `sky.still` is that light or null, `sky.late` is night by the clock, `sky.night` is night by the light. The weather comes by itself. Never call `ctx.sky.set` with it.
 
 ## Hands and bodies
 
@@ -92,7 +94,7 @@ From behind: `body = boxBody({ look })`, `ctx.thirdPerson({ body, at, yaw, dista
 
 ## inventory(ctx, { key: 'KeyE', pad: 3, start, items, recipes, near: 5 })
 
-Draws the bar (nine places, seven on a phone), binds its key and buttons, stops the game while the bag is open. Do not use `hud.bar` or a `bag` key next to it.
+Draws the bar (eight places, seven on a phone), binds its key and buttons, stops the game while the bag is open. Do not use `hud.bar` or a `bag` key next to it.
 
 | Call | Does |
 | --- | --- |
@@ -111,11 +113,11 @@ Recipes for tools, torches, furniture and food are ready. More: `recipes: [...RE
 
 ## blockHerd(ctx, options)
 
-Keeps beasts around the player. By day woolly, rootling, clucker, longear. At night trudger (slow), springer (leaps), lampling (throws fire). In caves lurker (looks like a rock). All warn before they hit, burn at sunrise and stay away from torches.
+Keeps beasts around the player. By day woolly, rootling, clucker, longear. At night trudger (slow), springer (leaps), lampling (throws fire). In caves lurker (looks like a rock). All warn before they hit, never through a wall, burn at sunrise and stay away from torches.
 
 - `sky`, `drops`, `day: 8`, `night: 6`, `cave: 4` (how many near the player, 0 for none), `kinds: { night: ['trudger'] }`, `power: 1` or a function, `onBeaten(kind, mob)`, `names`.
 - `herd.spawn(kind, at, { yaw, health, speed })`, `herd.ahead(reach = 3)`, `herd.strike(damage, reach = 3)`.
-- The finale comes only when called: `herd.spawn('mossback', world.spawnSpots({ min: 18, max: 30 })[0])`. It breaks walls.
+- The finale comes only when called: `herd.spawn('mossback', world.spawnSpots({ min: 18, max: 30 })[0])`. It breaks walls and fights in three parts, faster each time. Its health is 420, give 800 or more for a finale.
 - `defineMind('trudger', { health: 40, speed: 2, damage: 8, loot: [['iron', 0, 2]] })` changes a kind.
 
 **A new creature** has a body and a mind. All numbers of a body are pixels, 16 to a metre, measured in the standing body with +Z in front: `bones` are `[parent, x, y, z]`, `add(bone, middle, size, paint)` hangs a box on a bone.
@@ -132,13 +134,13 @@ defineBeast('duster', {
   },
   pose(b) { b.rot('head', b.lookX * 0.8 + b.strike * 0.4, b.lookY); b.rot('body', b.strike * 0.5) },
 })
-defineMind('duster', { like: 'trudger', health: 30, damage: 6, loot: [['azure', 0, 1]] })
+defineMind('duster', { like: 'trudger', health: 30, damage: 6, loot: [['opal', 0, 1]] })
 // blockHerd(ctx, { sky, drops, kinds: { night: ['duster', 'trudger'] } })
 ```
 
 ## A second way to play
 
-`calm = titleButton(ctx, { label: 'Build in peace' })` in `setup` puts a button under Play. Ask `calm.on` in `startRun`: no herd, all blocks, no points. A run without points is not ranked.
+`calm = titleButton(ctx, { label: 'Build in peace', casual: true })` in `setup` puts a button under Play. Ask `calm.on` in `startRun`: no herd, all blocks. `casual` means that nothing counts: no points, no rules of the creator, no time limit, no item used up. A run without points is not ranked.
 
 ## Rules that make it good
 

@@ -104,7 +104,7 @@ varying vec2 vP; varying vec4 vC; varying vec2 vK;
 void main(){
   float r = length(vP), a;
   if (vK.x < .5) { a = 1. - smoothstep(.35, 1., r + .12 * sin(atan(vP.y, vP.x) * 7.)); }
-  else if (vK.x < 1.5) a = smoothstep(.55, .92, r) * (1. - smoothstep(.93, 1., r));
+  else if (vK.x < 1.5) { float k = (vK.x - 1.) * 2.04; a = smoothstep(mix(.55, .94, k), mix(.92, .97, k), r) * (1. - smoothstep(mix(.93, .975, k), 1., r)); }
   else a = (1. - smoothstep(.93, 1., r)) * (.22 + .78 * smoothstep(.7, .96, r));
   a *= vC.a; if (a < .003) discard; gl_FragColor = vec4(vC.rgb * a, vK.y > .5 ? 0. : a);
 }`
@@ -274,8 +274,12 @@ export class Effects {
 
   /** Mark on a surface. Fades out by itself. */
   decal(at: THREE.Vector3, normal: THREE.Vector3, o: { color?: ColorLike; size?: number; life?: number; alpha?: number } = {}) { this.mark(at, normal, 0, o.color ?? '#241f1d', o.size ?? 0.12, 1, o.life ?? 12, o.alpha ?? 0.7, false) }
-  /** Expanding ring on the ground: shockwaves, landings, pickups. */
-  ring(at: THREE.Vector3, o: { color?: ColorLike; radius?: number; life?: number; glow?: number; normal?: THREE.Vector3 } = {}) { this.mark(at, o.normal ?? UP, 1, o.color ?? '#ffffff', (o.radius ?? 3) * 0.2, 5, o.life ?? 0.5, 1, true, o.glow ?? 1.6) }
+  /** Expanding ring on the ground: shockwaves, landings, pickups. width is how broad the line is in metres. Small rings are broad, large ones stay a line. */
+  ring(at: THREE.Vector3, o: { color?: ColorLike; radius?: number; life?: number; glow?: number; normal?: THREE.Vector3; width?: number } = {}) {
+    const r = o.radius ?? 3, w = o.width ?? (r <= 4 ? r * 0.45 : 1.8 + (r - 4) * 0.12)
+    // The kind of mark carries the width in its fraction: 0 is the broad band, .49 a thin line.
+    this.mark(at, o.normal ?? UP, 1 + clamp(1 - w / (r * 0.45)) * 0.49, o.color ?? '#ffffff', r * 0.2, 5, o.life ?? 0.5, 1, true, o.glow ?? 1.6)
+  }
   /** Warning circle on the ground, for attacks the player should dodge. */
   warn(at: THREE.Vector3, radius: number, seconds: number, color: ColorLike = '#ff5a3c') { this.mark(at, UP, 2, color, radius, 1, seconds, 0.75, true, 1.6) }
   private mark(at: THREE.Vector3, n: THREE.Vector3, kind: number, color: ColorLike, size: number, grow: number, life: number, alpha: number, add: boolean, gain = 1) {

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { clamp } from './math'
 import { setAnisotropy } from './materials'
+import { Pace } from './pace'
 
 // Draws the scene in HDR, then: ambient occlusion, bloom, ACES tone mapping,
 // colour grade, vignette. Resolution and quality follow the frame rate.
@@ -150,7 +151,7 @@ export class Renderer {
   private quadScene = new THREE.Scene()
   private quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   private mAO; private mBlur; private mDown; private mUp; private mFinal
-  private slow = 0; private fast = 0; private ema = 16; private upWait = 5; private settle = 2.5
+  private pace!: Pace
 
   constructor(parent: HTMLElement) {
     this.canvas = document.createElement('canvas')
@@ -173,6 +174,7 @@ export class Renderer {
     const ext = gl.getExtension('WEBGL_debug_renderer_info')
     const gpu = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
     if (/swiftshader|llvmpipe|software|basic render/i.test(gpu)) { this.software = true; this.quality = 0; this.scale = 0.5 } else if (this.touch) this.quality = 1
+    this.pace = new Pace({ scale: this.scale, quality: this.quality })
 
     this.mAO = pass(AO, { tDepth: { value: null }, uTan: { value: new THREE.Vector2() }, uNF: { value: new THREE.Vector2() }, uPx: { value: new THREE.Vector2() }, uRadius: { value: 0.75 } })
     this.mBlur = pass(AO_BLUR, { tAO: { value: null }, uDir: { value: new THREE.Vector2() } })
@@ -273,27 +275,14 @@ export class Renderer {
 
   /** Called once per frame with the real frame time and the time spent in scripts, in milliseconds. */
   adapt(frame: number, script: number) {
-    if (frame > 250) return
-    if (this.settle > 0) { this.settle -= frame / 1000; this.ema = 16; return }
-    this.ema += (frame - this.ema) * 0.05
-    const dt = frame / 1000
-    if (this.ema > 18.4 && script < 11) { this.slow += dt; this.fast = 0 } else if (this.ema < 17.2) { this.fast += dt; this.slow = 0 } else this.slow = this.fast = 0
-    if (this.slow > 1) {
-      if (this.scale > 0.62) this.scale = Math.max(0.6, this.scale * 0.85)
-      else if (this.quality > 0) this.setQuality(this.quality - 1)
-      else if (this.scale > 0.5) this.scale = 0.5
-      else return
-      this.upWait = Math.min(60, this.upWait * 2)
-      this.changed()
-    } else if (this.fast > this.upWait && this.scale < 1) {
-      this.scale = clamp(this.scale / 0.85, 0.5, 1)
-      this.changed()
-    }
+    const p = this.pace, what = p.step(frame, script)
+    if (!what) return
+    this.scale = p.scale
+    if (what === 'quality') this.setQuality(p.quality); else this.allocate()
   }
-  private changed() { this.slow = this.fast = 0; this.settle = 0.5; this.allocate() }
 
   setQuality(q: number) {
-    this.quality = clamp(Math.round(q), 0, 2)
+    this.quality = this.pace.quality = clamp(Math.round(q), 0, 2)
     this.shadowIn = 0
     this.onQuality?.(this.quality)
     this.allocate()

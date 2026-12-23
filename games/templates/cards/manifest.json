@@ -1,0 +1,72 @@
+{
+  "engine": 1,
+  "template": "cards",
+  "look": "soft",
+  "without": ["weather"],
+  "title": "Lamplight",
+  "tagline": "A card duel in an old inn. Six people at the table, one night.",
+  "controls": [
+    { "keys": "Mouse or finger", "action": "Drag cards and creatures, or tap them" },
+    { "keys": "Arrows", "action": "Choose a card or creature" },
+    { "keys": "Enter or Space", "action": "Pick up, then play or strike" },
+    { "keys": "T", "action": "End your turn" },
+    { "keys": "Backspace", "action": "Put it back" },
+    { "keys": "1 to 8", "action": "Pick up that card" }
+  ],
+  "scoring": { "label": "Points", "maxPerSecond": 1500, "maxPerRun": 100000 },
+  "theme": {
+    "primary": "#7a2f1c", "secondary": "#c9b083", "accent": "#e0a24a",
+    "sky": "#121722", "ground": "#20150e", "fog": "#0b0908",
+    "time": "night", "weather": "clear"
+  },
+  "params": {
+    "health": 100,
+    "rivals": 6,
+    "firstRival": 1,
+    "rivalHealth": 1,
+    "rivalSkill": 1,
+    "openingCards": 4,
+    "cardsPerTurn": 1,
+    "firstCandles": 2,
+    "maxCandles": 8,
+    "restHealth": 10,
+    "nightDamage": 10,
+    "pace": 1,
+    "rivalThinkSeconds": 0.55,
+    "showRivalCardSeconds": 0.95,
+    "lampPower": 1
+  },
+  "dials": [
+    { "key": "health", "label": "Player health", "hint": "Health at the start of the first duel.", "min": 40, "max": 300, "step": 10 },
+    { "key": "rivals", "label": "Rivals in a run", "hint": "Duels to win, one after the other.", "min": 1, "max": 6, "step": 1 },
+    { "key": "rivalHealth", "label": "Rival health", "hint": "2 gives every rival twice the health.", "min": 0.4, "max": 2.5, "step": 0.1 },
+    { "key": "rivalSkill", "label": "How well rivals play", "hint": "0 is a beginner, 2 makes no mistakes.", "min": 0, "max": 2, "step": 0.1 },
+    { "key": "openingCards", "label": "Cards at the start of a duel", "hint": "The same for both sides.", "min": 2, "max": 7, "step": 1 },
+    { "key": "cardsPerTurn", "label": "Cards drawn each turn", "hint": "The same for both sides.", "min": 1, "max": 3, "step": 1 },
+    { "key": "firstCandles", "label": "Candles in the first round", "hint": "Candles pay for cards, one more comes each round, up to 8.", "min": 1, "max": 8, "step": 1 },
+    { "key": "restHealth", "label": "Health gained after a win", "hint": "Added to the health of the next duel.", "min": 0, "max": 50, "step": 5 },
+    { "key": "nightDamage", "label": "Damage of an empty deck", "hint": "Hurts more with every card that cannot be drawn.", "min": 5, "max": 50, "step": 5 },
+    { "key": "pace", "label": "Speed of the table", "hint": "How fast cards and creatures move.", "min": 0.7, "max": 2, "step": 0.1 }
+  ],
+  "moments": [
+    { "key": "rival-sits", "label": "a rival sits down" },
+    { "key": "creature-played", "label": "a creature is played" },
+    { "key": "spell", "label": "a spell is cast" },
+    { "key": "kindred", "label": "a Kindred card wakes up" },
+    { "key": "full-table", "label": "the player has five creatures" },
+    { "key": "creature-beaten", "label": "an enemy creature falls" },
+    { "key": "guard-beaten", "label": "an enemy guard falls" },
+    { "key": "table-cleared", "label": "the rival has no creatures left" },
+    { "key": "creature-lost", "label": "the player loses a creature" },
+    { "key": "big-blow", "label": "one blow does 30 damage" },
+    { "key": "late-round", "label": "a duel reaches round 10" },
+    { "key": "duel-won", "label": "a rival is beaten" },
+    { "key": "quick-win", "label": "a duel is won within 7 rounds" },
+    { "key": "close-win", "label": "a duel is won with little health left" },
+    { "key": "full-health-win", "label": "a duel is won with full health" },
+    { "key": "last-rival", "label": "the last rival is beaten" },
+    { "key": "duel-lost", "label": "a duel is lost" },
+    { "key": "fresh-start", "label": "a fresh start is used" },
+    { "key": "card-taken", "label": "the player takes a new card after a win" }
+  ]
+}

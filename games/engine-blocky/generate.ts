@@ -1,4 +1,4 @@
-import { clamp, fbm, noise, noise3, Rng, smooth } from '../engine-next/math'
+import { clamp, fbm, noise, noise3, Rng, smooth } from '../engine/math'
 import type { Blocks } from './blocks'
 
 // Makes the land: an island with plains in the middle and forest, lake, desert,
@@ -152,7 +152,7 @@ export function makeLand(w: number, h: number, d: number, seed: number, sea: num
       for (let s = rng.int(Math.ceil(size / 2), size); s > 0; s--) { const now = get(x, y, z); if (now === B.stone || now === B.slate) put(x, y, z, c); const q = rng.int(0, 5); if (q < 2) x += q * 2 - 1; else if (q < 4) z += q * 2 - 5; else y += q * 2 - 9 }
     }
   }
-  if (o.ores !== 0) { lump('gravel', 60, 6, sea + 6, 22); lump('dirt', 50, 8, sea + 4, 20); lump('coal_ore', 520, 8, sea + 22, 11); lump('copper_ore', 360, 6, sea + 12, 9); lump('iron_ore', 340, 4, sea + 2, 8); lump('gold_ore', 170, 3, Math.round(sea * 0.6), 7); lump('azure_ore', 150, 2, Math.round(sea * 0.45), 7) }
+  if (o.ores !== 0) { lump('gravel', 60, 6, sea + 6, 22); lump('dirt', 50, 8, sea + 4, 20); lump('coal_ore', 520, 8, sea + 22, 11); lump('copper_ore', 360, 6, sea + 12, 9); lump('iron_ore', 340, 4, sea + 2, 8); lump('gold_ore', 170, 3, Math.round(sea * 0.6), 7); lump('opal_ore', 150, 2, Math.round(sea * 0.45), 7) }
 
   if (o.ruins !== false) old()
   if (o.trees !== false) trees()
@@ -193,7 +193,7 @@ export function makeLand(w: number, h: number, d: number, seed: number, sea: num
     const hx = Math.round(x), hy = Math.round(y), hz = Math.round(z)
     const light = (i: number, k: number) => { for (let j = hy + 5; j > 1; j--) if (get(i, j, k) === 0 && blocks.list[get(i, j - 1, k)]?.opaque) return put(i, j, k, torch) }
     light(hx - 3, hz - 2); light(hx + 5, hz + 4); light(hx - 5, hz + 5); light(hx + 3, hz - 3); light(hx, hz + 6)
-    for (const [ore, n] of [['azure_ore', 9], ['gold_ore', 8], ['copper_ore', 10]] as const) for (let k = 0; k < n * 5; k++) { const i = hx + rng.int(-10, 10), j = hy + rng.int(-2, 7), q = hz + rng.int(-8, 10), now = get(i, j, q); if ((now === B.stone || now === B.slate) && [get(i + 1, j, q), get(i - 1, j, q), get(i, j + 1, q), get(i, j, q + 1), get(i, j, q - 1)].includes(0) && rng.chance(0.4)) put(i, j, q, id(ore)) }
+    for (const [ore, n] of [['opal_ore', 9], ['gold_ore', 8], ['copper_ore', 10]] as const) for (let k = 0; k < n * 5; k++) { const i = hx + rng.int(-10, 10), j = hy + rng.int(-2, 7), q = hz + rng.int(-8, 10), now = get(i, j, q); if ((now === B.stone || now === B.slate) && [get(i + 1, j, q), get(i - 1, j, q), get(i, j + 1, q), get(i, j, q + 1), get(i, j, q - 1)].includes(0) && rng.chance(0.4)) put(i, j, q, id(ore)) }
     // Wild tunnels, some of them open to the sky.
     for (let t = 0; t < Math.round((7 * step) / 25600); t++) {
       let i = rng.range(w * 0.16, w * 0.84), k = rng.range(d * 0.16, d * 0.84), a = rng.range(0, 6.28), p = -0.5
@@ -258,7 +258,7 @@ export function makeLand(w: number, h: number, d: number, seed: number, sea: num
       // Ring of standing stones around a cold blue light.
       const { x, y, z } = r
       for (let a = 0; a < 9; a++) { const q = (a / 9) * 6.283, i = x + Math.round(Math.cos(q) * 6), k = z + Math.round(Math.sin(q) * 6), low = topOf(i, k), tall = a === 4 ? 1 : 3 + (a % 3); for (let v = 1; v <= tall; v++) put(i, low + v, k, B.slate); if (a % 3 === 0 && tall > 1) put(i, low + tall + 1, k, B.snow) }
-      floor(x - 1, z - 1, x + 1, z + 1, y, B.slate); put(x, y + 1, z, id('azure_ore')); put(x, y + 2, z, id('azure_ore')); put(x, y + 3, z, B.slate)
+      floor(x - 1, z - 1, x + 1, z + 1, y, B.slate); put(x, y + 1, z, id('opal_ore')); put(x, y + 2, z, id('opal_ore')); put(x, y + 3, z, B.slate)
       places.ring = { x, y: y + 1, z: z - 4 }
     }
   }

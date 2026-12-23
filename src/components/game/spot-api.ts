@@ -26,7 +26,7 @@ const post = <T,>(path: string, body: unknown = {}) => api<T>(path, { body })
 const only = ({ order }: { order: PackOrder }) => order
 
 /** Opens a new order or gives back the one that is still going. `pack` asks for another allowed pack when this one is sold out. */
-export const openOrder = (slug: string, spotId: string, pack?: string) => post<{ order: PackOrder }>(`/api/games/${slug}/spots/${spotId}`, { pack }).then(only)
+export const openOrder = (mint: string, spotId: string, pack?: string) => post<{ order: PackOrder }>(`/api/games/${mint}/spots/${spotId}`, { pack }).then(only)
 /** Also what to ask after a refusal: an order whose price moved answers with the one that has the new numbers. */
 export const readOrder = (id: string) => api<{ order: PackOrder }>(`/api/orders/${id}`).then(only)
 /** The player confirmed `ask`. */
@@ -74,7 +74,7 @@ export const isLocked = (o: PackOrder | null) => o !== null && (o.status === 'sw
 // Only a shortcut back to an order. The server and its worker finish it without this.
 
 const ORDER_KEY = 'coinop:pack-order'
-export interface Remembered { id: string; slug: string; spotId: string; wallet: string }
+export interface Remembered { id: string; mint: string; spotId: string; wallet: string }
 
 const read = () => { try { return JSON.parse(localStorage.getItem(ORDER_KEY) ?? 'null') as Remembered | null } catch { return null } }
 

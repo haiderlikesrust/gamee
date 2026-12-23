@@ -1,23 +1,24 @@
 'use client'
 
-import Image from 'next/image'
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react'
+import { Cover } from '@/components/cover'
 import { Button, cx, Spinner } from '@/components/ui'
 import { useWallet } from '@/components/wallet'
-import { api, ApiFailure, coins, errorText } from '@/lib/client'
-import { BRIDGE_VERSION, gamePlayer, parseGameMessage, type GameToHost, type HostToGame } from '@/lib/bridge'
-import type { GameDetail, Item, PlayerState } from '@/lib/types'
+import { api, errorText } from '@/lib/client'
+import { BRIDGE_VERSION, gamePlayer, parseGameMessage, type GameRule, type GameToHost, type HostToGame } from '@/lib/bridge'
+import type { GameDetail, Item, PlayerState, PlaySession, PlaySettings } from '@/lib/types'
 import { useBrowser } from './bits'
+import type { RunResult } from './earn'
 import { PurchaseSheet } from './purchase-sheet'
+import { rulesFor, useRuns } from './run-host'
 import { useSpots } from './spot-host'
 import { SpotSheet } from './spot-sheet'
-import { ordinal } from './units'
 import type { PlayerAccount } from './use-player'
 
 // The page side of src/lib/bridge.ts. The game is a stranger's code: it may ask,
 // report and score, and everything it says is checked here and again on the server.
 
-interface Session { id: string; version: number; player: PlayerState }
+interface Session { id: string; version: number; player: PlayerState; settings: PlaySettings }
 interface Notice { id: number; text: string; tone: 'plain' | 'bad' }
 
 /** What the strip above the game has to tell, so that nothing lands on the game's own buttons. */
@@ -43,14 +44,12 @@ export type Dock = 'top' | 'left' | false
 /** After this the player hears that it is still on its way, and later gets a way to start over. */
 const WAITING_MS = 8000
 const SLOW_MS = 25_000
-/** Plain news is short. A problem needs time to read. */
+/** Plain news is short. A problem needs time to read, and so does a long sentence. */
 const NOTICE_MS = { plain: 5000, bad: 8000 }
 const BUG_LIMIT = 6
 const BUG_GAP_MS = 2000
 /** Ignore a new purchase request this soon after the last one closed, so a game cannot trap the player in dialogs. */
 const BUY_COOLDOWN_MS = 1500
-/** A run uses one of each consumable. Anything faster than this is a broken game, and it is not listened to. */
-const USES_PER_SECOND = 4
 
 // ---- Sound preference, shared by every host on the page --------------------
 
@@ -78,8 +77,10 @@ export const useCanFullscreen = () => useBrowser<boolean | null>(canFullscreen, 
 
 /** The engine or the game's own code did not arrive. That is the connection, not a bug in the game. */
 const UNREACHED = /engine did not load|dynamically imported module|importing a module script/i
+/** The site itself has no engine for this game's look. Neither the player nor the AI can do anything about it. */
+export const NO_ENGINE = /^The engine file \S+ is missing on this site\./
 
-export function GameHost({ game, account, paused = false, strip, docked = false, autoFocus, onOpen, onChanged, onRunning, ref, className, noticeClassName, children }: {
+export function GameHost({ game, account, paused = false, strip, docked = false, autoFocus, onOpen, onChanged, onRunning, onResult, ref, className, noticeClassName, children }: {
   game: GameDetail
   account: PlayerAccount | null
   /** Something on the page covers the game or needs the player's attention. */
@@ -96,6 +97,8 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
   /** Coins, items or scores changed. */
   onChanged: () => void
   onRunning?: (running: boolean) => void
+  /** A run is over, and this is what it was worth. */
+  onResult?: (r: RunResult) => void
   ref?: Ref<GameHostHandle>
   className?: string
   noticeClassName?: string
@@ -108,7 +111,7 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
   const [session, setSession] = useState<Session | null>(null)
   /** What the frame shows. A session can be renewed during a run, and that must never swap the game under the player. */
   const [playing, setPlaying] = useState<{ version: number; load: number } | null>(null)
-  const [phase, setPhase] = useState<'loading' | 'waiting' | 'slow' | 'ready' | 'crashed' | 'unreached'>('loading')
+  const [phase, setPhase] = useState<'loading' | 'waiting' | 'slow' | 'ready' | 'crashed' | 'unreached' | 'missing'>('loading')
   const [failure, setFailure] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
   /** Without a requestId the purchase was started on the page, and no game is waiting for an answer. */
@@ -124,25 +127,25 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
   const say = useCallback((text: string, tone: Notice['tone'] = 'plain') => setNotice({ id: Date.now(), text, tone }), [])
   useEffect(() => {
     if (!notice) return
-    const t = setTimeout(() => setNotice(null), NOTICE_MS[notice.tone])
+    const t = setTimeout(() => setNotice(null), Math.max(NOTICE_MS[notice.tone], notice.text.length * 70))
     return () => clearTimeout(t)
   }, [notice])
 
   // ---- Session --------------------------------------------------------------
 
-  const { slug } = game
+  const { mint } = game
   const opening = useRef<Promise<Session> | null>(null)
   const openSession = useCallback(() => {
-    opening.current ??= api<{ sessionId: string; version: number; player: PlayerState }>(`/api/games/${slug}/session`, { method: 'POST' })
+    opening.current ??= api<PlaySession>(`/api/games/${mint}/session`, { method: 'POST' })
       .then((s) => {
-        const next = { id: s.sessionId, version: s.version, player: s.player }
+        const next = { id: s.sessionId, version: s.version, player: s.player, settings: s.settings }
         setSession(next)
         setFailure(null)
         return next
       })
       .finally(() => { opening.current = null })
     return opening.current
-  }, [slug])
+  }, [mint])
 
   /** The card pack sheet. One sheet at a time: while this one is open, nothing else opens. */
   const { open: pack, ask: askPack, close: closePack, first: firstSpots } = useSpots({ game, ready: phase === 'ready', running, post, say })
@@ -151,6 +154,8 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
   const live = useRef({ session, version, game, player: account?.player ?? null, muted, running, buying, pack, paused })
   useEffect(() => { live.current = { session, version, game, player: account?.player ?? null, muted, running, buying, pack, paused } })
 
+  /** The creator's numbers the game on screen was built with. */
+  const built = useRef<string | null>(null)
   const show = useCallback((v: number) => {
     setPhase('loading')
     setPlaying((p) => ({ version: v, load: (p?.load ?? 0) + 1 }))
@@ -166,6 +171,8 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
       setFailure(errorText(e))
     }
   }, [openSession, show])
+
+  const reopen = useCallback(() => void start(), [start])
 
   const playable = game.versionN !== null
   useEffect(() => { if (playable) void start() }, [playable, start])
@@ -192,7 +199,7 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
     // Signing out clears the cookie a moment after the address disappears.
     const t = setTimeout(() => {
       known.current = key
-      openSession().then((s) => { if (s.version !== live.current.version) show(s.version) }, (e: unknown) => say(errorText(e), 'bad'))
+      openSession().then((s) => { if (s.version !== live.current.version || JSON.stringify(s.settings) !== built.current) show(s.version) }, (e: unknown) => say(errorText(e), 'bad'))
     }, identity ? 0 : 800)
     return () => clearTimeout(t)
   }, [identity, tier, running, session, openSession, show, say])
@@ -201,6 +208,8 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
 
   /** The sound setting the game already has, so its own button is never answered with an echo. */
   const toldMuted = useRef<boolean | null>(null)
+  /** The rules it has, so it only hears of real changes. */
+  const toldRules = useRef('')
   /** The newest state of the player this session belongs to. */
   const playerOf = useCallback((s: Session) => {
     const { player } = live.current
@@ -209,8 +218,9 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
   const init = useCallback((s: Session) => {
     const { game: g, muted: m } = live.current
     toldMuted.current = m
-    const p = playerOf(s)
-    post({ t: 'init', v: BRIDGE_VERSION, symbol: g.symbol, player: gamePlayer(p), items: g.economy.items, tiers: g.economy.tiers, muted: m, practice: p.wallet === null, spots: firstSpots() })
+    const p = playerOf(s), rules = rulesFor(p, g)
+    toldRules.current = JSON.stringify(rules)
+    post({ t: 'init', v: BRIDGE_VERSION, symbol: g.symbol, player: gamePlayer(p), items: g.economy.items, tiers: g.economy.tiers, muted: m, practice: p.wallet === null, spots: firstSpots(), rules })
     if (m) post({ t: 'player', player: gamePlayer(p) })
   }, [post, playerOf, firstSpots])
 
@@ -228,6 +238,13 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
   useEffect(() => {
     if (phase === 'ready' && playerKey) post({ t: 'player', player: gamePlayer(JSON.parse(playerKey) as PlayerState) })
   }, [phase, playerKey, post])
+  /** A rule is used up, or the creator changed one. The game goes by it from the next run. */
+  const rulesKey = session && phase === 'ready' ? JSON.stringify(rulesFor(player && player.wallet === session.player.wallet ? player : session.player, game)) : null
+  useEffect(() => {
+    if (rulesKey === null || sentTo.current === null || toldRules.current === rulesKey) return
+    toldRules.current = rulesKey
+    post({ t: 'rules', rules: JSON.parse(rulesKey) as GameRule[] })
+  }, [rulesKey, post])
   useEffect(() => {
     if (phase !== 'ready' || toldMuted.current === muted) return
     toldMuted.current = muted
@@ -253,79 +270,7 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
 
   // ---- Runs -----------------------------------------------------------------
 
-  /** The run being played. Null inside when the server did not count it. A run belongs to the session that started it. */
-  const current = useRef<Promise<{ sessionId: string; runId: string } | null> | null>(null)
-  /** Items used in runs, reported one after another. */
-  const uses = useRef({ last: Promise.resolve(), times: [] as number[] })
-
-  /** Why the server did not count this run. Told in full when it is over, because there is no room to read during one. */
-  const uncounted = useRef<string | null>(null)
-
-  const startRun = useCallback(() => {
-    uncounted.current = null
-    const begin = async (sessionId: string) => ({ sessionId, runId: (await api<{ runId: string }>(`/api/games/${slug}/run`, { body: { sessionId, action: 'start' } })).runId })
-    current.current = (async () => {
-      const id = live.current.session?.id
-      if (!id) return null
-      try {
-        return await begin(id)
-      } catch (e) {
-        // Sessions run out when a tab stays open for long. One new session is enough to go on.
-        if (e instanceof ApiFailure && (e.status === 404 || e.status === 410)) return begin((await openSession()).id)
-        throw e
-      }
-    })().catch((e: unknown) => {
-      uncounted.current = errorText(e)
-      say('This run is not being counted.', 'bad')
-      return null
-    })
-  }, [slug, openSession, say])
-
-  const endRun = useCallback(async (score: number) => {
-    const pending = current.current
-    current.current = null
-    const played = await pending
-    if (!played) {
-      if (uncounted.current) say(`That run was not counted. ${uncounted.current}`, 'bad')
-      return
-    }
-    // A run that has ended takes no more items, so what was used in it goes first.
-    await uses.current.last
-    try {
-      const r = await api<{ accepted: boolean; reason?: string; rank?: number }>(`/api/games/${slug}/run`, { body: { ...played, action: 'end', score } })
-      if (r.accepted && score > 0) say(r.rank ? `${coins(score)} points. You are ${ordinal(r.rank)} today.` : `${coins(score)} points, saved.`)
-      else if (!r.accepted) say(r.reason ?? 'That run was not ranked.')
-      if (r.accepted) onChanged()
-    } catch (e) {
-      say(`Your score did not reach the leaderboard. ${errorText(e)}`, 'bad')
-    }
-  }, [slug, say, onChanged])
-
-  const reportUse = useCallback((itemId: string) => {
-    const run = current.current
-    const { session: s, game: g, player: mine } = live.current
-    const item = g.economy.items.find((i) => i.id === itemId && i.kind === 'consumable')
-    const now = Date.now()
-    const u = uses.current
-    u.times = u.times.filter((t) => now - t < 1000)
-    // Practice runs cost nothing, and nobody can use what they do not have.
-    if (!run || !item || !s?.player.wallet || !(mine ?? s.player).inventory[itemId] || u.times.length >= USES_PER_SECOND) return
-    u.times.push(now)
-    u.last = u.last.then(async () => {
-      // Often still on its way: a game uses its items the moment a run starts.
-      const playing = await run
-      if (!playing) return
-      try {
-        const { player: left } = await api<{ player: PlayerState }>(`/api/games/${slug}/run`, { body: { ...playing, action: 'use', itemId } })
-        post({ t: 'player', player: gamePlayer(left) })
-        onChanged()
-      } catch (e) {
-        // The game used more than there was. Nothing is left to take, so there is nothing to tell.
-        if (e instanceof ApiFailure && e.code === 'none_left') return
-        say(`${item.name} was not taken from your items. ${errorText(e)}`, 'bad')
-      }
-    })
-  }, [slug, post, say, onChanged])
+  const { start: startRun, end: endRun, use, rule } = useRuns({ mint, live, openSession, reopen, post, say, onChanged, onResult })
 
   // ---- Crash reports --------------------------------------------------------
 
@@ -343,9 +288,9 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
     const detail = [m.stack.slice(0, 1500), `Phase ${m.phase}, version ${live.current.version}, ${Math.round(b.fps)} fps, window ${window.innerWidth}x${window.innerHeight}`, navigator.userAgent].join('\n').slice(0, 2000)
     setTimeout(() => {
       // Nobody is waiting for this one, and telling the player that a crash report failed helps nobody.
-      api(`/api/games/${slug}/bugs`, { body: { sessionId: s.id, source: 'auto', message: m.message, detail } }).catch((e: unknown) => console.warn('Crash report was not sent:', errorText(e)))
+      api(`/api/games/${mint}/bugs`, { body: { sessionId: s.id, source: 'auto', message: m.message, detail } }).catch((e: unknown) => console.warn('Crash report was not sent:', errorText(e)))
     }, wait)
-  }, [slug])
+  }, [mint])
 
   // ---- What the game says ---------------------------------------------------
 
@@ -362,6 +307,11 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
       const s = live.current
       const focused = document.activeElement === frame.current
       switch (m.t) {
+        case 'hello':
+          if (!s.session) break
+          built.current = JSON.stringify(s.session.settings)
+          post({ t: 'setup', ...s.session.settings })
+          break
         case 'ready':
           sentTo.current = null
           wasHalted.current = false
@@ -374,7 +324,7 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
           break
         case 'runEnd':
           setRunning(false)
-          void endRun(m.score)
+          void endRun(m)
           break
         case 'buy': {
           const item = s.game.economy.items.find((i) => i.id === m.itemId)
@@ -390,7 +340,10 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
           askPack(m.spotId, { focused, busy: s.paused || s.buying !== null })
           break
         case 'use':
-          reportUse(m.itemId)
+          use(m.itemId)
+          break
+        case 'rule':
+          rule(m.ruleId)
           break
         case 'muted':
           if (!focused) break
@@ -404,6 +357,7 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
           }
           break
         case 'error':
+          if (m.phase === 'load' && NO_ENGINE.test(m.message)) { setPhase('missing'); break }
           if (m.phase === 'load' && UNREACHED.test(m.message)) {
             setPhase('unreached')
             // Being offline is nothing the AI could fix.
@@ -418,13 +372,13 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
     }
     window.addEventListener('message', listen)
     return () => window.removeEventListener('message', listen)
-  }, [post, startRun, endRun, reportUse, reportCrash, askPack])
+  }, [post, startRun, endRun, use, rule, reportCrash, askPack])
 
   const closePurchase = (bought: boolean, reason?: string) => {
     if (!buying) return
     lastBuy.current = Date.now()
     if (buying.requestId) post({ t: 'purchase', requestId: buying.requestId, ok: bought, reason })
-    if (bought) onChanged()
+    if (bought) { post({ t: 'bought', itemId: buying.item.id }); onChanged() }
     setBuying(null)
   }
 
@@ -463,13 +417,15 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
       )}
 
       {covered && (
-        <div className="absolute inset-0 grid place-items-center">
-          <Image src={game.cover} alt="" fill sizes={strip ? '100vw' : '(min-width: 1024px) 840px, 100vw'} preload className="object-cover" />
+        // Below the middle, where the logo or the hero of the cover is.
+        <div className="absolute inset-0 grid items-end justify-items-center pb-[max(1rem,5%)]">
+          <Cover game={game} sizes={strip ? '100vw' : '(min-width: 1024px) 840px, 100vw'} preload />
           <div role="status" className="relative mx-4 max-w-sm rounded-3xl bg-surface px-6 py-5 text-center text-ink shadow-float">
             {!playable ? <p>The first version is being published, which takes a minute or two. It starts here on its own.</p>
               : failure ? <CoverMessage text={failure} action="Try again" onClick={start} />
               : phase === 'crashed' ? <CoverMessage text={`Version ${version} crashed while starting. The AI has the crash report, and a fixed version starts here on its own.`} action="Load it again" onClick={start} />
               : phase === 'unreached' ? <CoverMessage text="Part of the game did not arrive. Check your connection, then load it again." action="Load it again" onClick={start} />
+              : phase === 'missing' ? <CoverMessage text="This game needs a part of our site that is not there yet. Your connection is fine. Please come back later." action="Try again" onClick={start} />
               : phase === 'slow' ? <CoverMessage text="Still loading. It starts on its own once everything has arrived. If nothing happens, load it again." action="Load it again" onClick={start} />
               : <>
                 <span className="flex items-center gap-3 font-semibold"><Spinner className="shrink-0" /> Loading {game.name}</span>
@@ -493,7 +449,7 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
       {children}
 
       <PurchaseSheet game={game} item={buying?.item ?? null} account={account} onClose={closePurchase} onTrade={() => { closePurchase(false, `You need more ${game.symbol} first.`); onOpen('trade') }} />
-      <SpotSheet slug={slug} spot={pack?.spot ?? null} resume={pack?.resume} muted={muted} onClose={closePack} />
+      <SpotSheet mint={mint} spot={pack?.spot ?? null} resume={pack?.resume} muted={muted} onClose={closePack} />
     </div>
   )
 }

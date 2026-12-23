@@ -5,6 +5,7 @@ import { env } from '../env'
 import { playerState } from '../games'
 import { budget, milestoneCost, milestoneThreshold } from '../ledger'
 import { bugIsCredible, bugSignature } from '../play'
+import { DAY } from '../rate'
 import { createJob, failedTries, isBuilt, MAX_ATTEMPTS, MIN_JOB_USD, takenDown } from './jobs'
 import { aiPaused } from './openrouter'
 import { playtest, type PlaytestReport } from './playtest'
@@ -77,8 +78,10 @@ const scheduleNext = (g: GameRow) => tx(() => {
 /** The last version the bot itself saw a bug in. Browsers report crashes under the same name, and anybody can send such a report. */
 const seenByBot = (bugId: string) => `bug.bot.${bugId}`
 
-/** A fix costs the game real money, so a report alone does not order one. What the bot saw before a fix is no proof that the bug is back. */
-const worthFixing = (b: { id: string; version_n: number }) => (kvGet<number>(seenByBot(b.id)) ?? 0) >= b.version_n || bugIsCredible(b.id)
+/** What the bot saw before a fix is no proof that the bug is back. */
+const isProven = (b: { id: string; version_n: number }) => (kvGet<number>(seenByBot(b.id)) ?? 0) >= b.version_n
+/** When this game last paid for bugs that only players have seen. */
+const lastTold = (gameId: string) => `autofix.told.${gameId}`
 
 /** True for a bug that was found in a version nobody plays any more. */
 const TAKEN_DOWN = `EXISTS (SELECT 1 FROM versions v WHERE v.game_id = bugs.game_id AND v.n = bugs.version_n AND v.status = 'rolled_back')`
@@ -108,12 +111,17 @@ function fileReport(gameId: string, version: number, r: PlaytestReport) {
   for (const reason of r.reasons) if (!reason.startsWith('Error (')) fileBug(gameId, version, reason.replace(/\d+(\.\d+)? frames/, 'too few frames'), '')
 }
 
-/** Queues a fix when a game has bugs worth fixing and can pay for it. The other reports stay open and cost nothing. */
+/**
+ * Queues a fix when a game has bugs worth fixing and can pay for it. The other reports stay open and cost nothing.
+ * A fix costs the game real money, so one report alone does not order one. Two wallets are easily made as well,
+ * so what only players have seen is fixed once a day, all of it together.
+ */
 export function scheduleFix(g: GameRow): string | null {
   return tx(() => {
     if (busy(g.id)) return null
+    const mayAsk = Date.now() - (kvGet<number>(lastTold(g.id)) ?? 0) >= DAY
     const bugs = all<{ id: string; version_n: number }>(`SELECT id, version_n FROM bugs WHERE game_id = ? AND status = 'open' AND NOT ${TAKEN_DOWN} ORDER BY source = 'auto' DESC, count DESC, last_seen DESC`, g.id)
-      .filter(worthFixing).slice(0, 8)
+      .map((b) => ({ ...b, proven: isProven(b) })).filter((b) => b.proven || (mayAsk && bugIsCredible(b.id))).slice(0, 8)
     if (!bugs.length) return null
     const { available } = budget(g.id)
     if (available < MIN_JOB_USD) {
@@ -127,7 +135,9 @@ export function scheduleFix(g: GameRow): string | null {
     }
     // Paused jobs would only hold the budget. The next sweep picks these up.
     if (env().AI_MODE === 'openrouter' && aiPaused()) return null
-    return createJob({ gameId: g.id, kind: 'autofix', instructions: JSON.stringify({ bugs: bugs.map((b) => b.id) }), budget: Math.min(FIX_BUDGET, available) })
+    const id = createJob({ gameId: g.id, kind: 'autofix', instructions: JSON.stringify({ bugs: bugs.map((b) => b.id) }), budget: Math.min(FIX_BUDGET, available) })
+    if (id && bugs.some((b) => !b.proven)) kvSet(lastTold(g.id), Date.now())
+    return id
   })
 }
 

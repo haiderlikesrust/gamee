@@ -1,16 +1,17 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
-import type { GamePlan, TemplateId } from '../src/lib/types'
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
+import { economySchema, EFFECTS, manifestSchema, TEMPLATE_IDS, TEMPLATES, UNLOCKS, type GamePlan, type TemplateId } from '../src/lib/types'
 import { FakeRouter, MANIFEST, sandbox } from './builder-helpers'
 
+const shooter = manifestSchema.parse(JSON.parse(readFileSync('games/templates/fps/manifest.json', 'utf8')))
 const root = sandbox()
 const D = await import('../src/lib/server/db')
 const O = await import('../src/lib/server/ai/openrouter')
 const { effectProblems, planFor, planIsFree, templateFromWords } = await import('../src/lib/server/ai/plan')
 const { settingFor, strictFranchisesIn, themeFor } = await import('../src/lib/server/ai/flavor')
 const { GENRES } = await import('../src/lib/server/ai/genres')
-const { economySchema, EFFECTS, TEMPLATE_IDS, TEMPLATES, UNLOCKS } = await import('../src/lib/types')
+const { wantsPacks } = await import('../src/lib/server/ai/plan-packs')
 
 const router = new FakeRouter()
 beforeAll(async () => { await router.start(); O.useFakeOpenRouter(router.url) })
@@ -330,6 +331,7 @@ test('a launched game keeps strong colours', () => {
   // Nothing about a place in the words: the template's own palette stays, a little turned.
   expect(themeFor(plain, 'a', own)).toMatchObject({ sky: own.sky, fog: own.fog, secondary: own.secondary, time: 'day', weather: 'clear' })
   expect(themeFor('lava and volcanoes', 'a', own)).toMatchObject({ time: 'dusk', weather: 'embers' })
+  expect(themeFor('lava and volcanoes', 'a', own, ['time', 'weather'])).toMatchObject({ time: own.time, weather: own.weather })
   expect(themeFor(plain, 'a', own)).toEqual(themeFor(plain, 'a', own))
   expect(new Set(['a', 'b', 'c', 'd'].map((seed) => themeFor(plain, seed, own).primary)).size).toBe(4)
   for (const words of [plain, 'frozen winter', 'lava', 'neon', 'space', 'jungle', 'desert', 'beach', 'haunted', 'candy', 'soldiers']) for (let i = 0; i < 30; i++) {
@@ -510,7 +512,7 @@ test('a stored plan for a base that is gone is not used', async () => {
   library(...ready4)
   expect(await planFor('golf on the moon', words)).toMatchObject({ template: 'runner', fit: 'loose' })
   library()
-  await expect(planFor('golf on the moon', words)).rejects.toThrow('no templates')
+  await expect(planFor('golf on the moon', words)).rejects.toThrow('None of our games runs right now')
 })
 
 test('the model hears only about bases that exist, and cannot pick another one', async () => {
@@ -530,4 +532,40 @@ test('the model hears only about bases that exist, and cannot pick another one',
   router.replies = [answer(modelSays(base))]
   await planFor('ping pong with explosions', model)
   expect(String(router.chats[2]!.body.messages[0]!.content).length).toBeLessThan(5000)
+})
+
+describe('card packs come from words', () => {
+  test.each([
+    'After every gym leader you rip a pack', 'open packs when you beat a boss', 'a shop where people pull boosters', 'use Collector Crypt', 'collectorcrypt packs after each level', 'win graded cards', 'I want booster packs in the shop',
+    'a farm game with a card pack stand', 'you can open a pack of pokemon cards at the inn', 'rip and ship stand', 'pack opening after every race', 'PSA 10 cards', 'a racing game with trading cards as prizes', 'card duel game where you rip real packs between duels',
+    'abre un sobre al ganar', 'sobres de cartas en la tienda', 'después de cada jefe puedes abrir un sobre de cartas', 'ouvrir des boosters après chaque boss', 'tu peux ouvrir un paquet de cartes', 'nach jedem Boss ein Kartenpack öffnen', 'man kann Booster öffnen', 'abrir pacotes de cartas depois do chefe',
+    'when u kill the boss u get a pokemon pack', 'they get 1 pokemon pack', 'pokemon cards', 'pull a pokemon card after winning', 'every winner gets a pokemon tcg booster',
+  ])('asks for them: %s', (p) => expect(wantsPacks(p)).toBe(true))
+  test.each([
+    'a card duel game', 'a trading card game with elves', 'a deck builder roguelike', 'solitaire', 'collectible card game with dragons', 'a card battle with goblins', 'jeu de cartes', 'un juego de cartas', 'ein Kartenspiel',
+    'a wolf pack hunts you', 'open world with packs of wolves', 'pick up health packs', 'jetpack game', 'a game with power packs and ammo packs', 'open battery packs to get power', 'backpack full of loot', 'open the door and find boosters for your ship', 'speed boosters on the track',
+    'yellow cards in a football game', 'no card packs please, just racing', 'a racing game without packs', 'a pokemon card game', 'monsters like pokemon in a forest', 'nunca abrir un sobre, solo carreras', 'a shooter in the snow',
+  ])('does not: %s', (p) => expect(wantsPacks(p)).toBe(false))
+})
+
+test.each([
+  ['make me a shooting game where toast fights butter and when u kill the boss u get a pokemon pack', 'fps'], ['a racing game, use jupiter and collector crypt after every race', 'racer'],
+  ['a hack and slash game with dragons where you rip card packs', 'slasher'], ['open packs of pokemon cards', 'cards'], ['use collector crypt', 'runner'],
+])('card packs do not decide what kind of game it is: %s', (prompt, template) => expect(templateFromWords(prompt).template).toBe(template))
+
+test('a plan brings the dials and moments of its template, says whether packs were asked for, and suggests a rulebook that fits', async () => {
+  writeFileSync(file('fps', 'manifest.json'), JSON.stringify(shooter))
+  for (const [prompt, packs] of [['Doom like shooter in a canyon, after every boss you rip a pack', true], ['a wave shooter in the snow', false]] as const) {
+    const p = await planFor(prompt, { mayUseModel: false })
+    expect(p.packs).toBe(packs)
+    expect(p.dials).toEqual(shooter.dials.map((d) => ({ ...d, start: shooter.params[d.key] })))
+    expect(p.moments).toEqual(shooter.moments)
+    const e = economySchema.parse(p.economy)
+    expect(e.items.length).toBeGreaterThan(0)
+    expect(e.tiers.length).toBeGreaterThan(1)
+    expect(e.rules.length).toBeGreaterThanOrEqual(2)
+    // Nobody may get a rule that waits for something this game does not have.
+    for (const r of e.rules) if (r.when.on === 'moment') expect(p.moments.map((m) => m.key)).toContain(r.when.key)
+    expect(Object.values(e.treasury.fees).reduce((a, b) => a + b, 0)).toBe(100)
+  }
 })

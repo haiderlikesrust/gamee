@@ -114,7 +114,7 @@ export class Pointer {
   present = false
   /** Held down now. */
   down = false
-  /** True for one update when it goes down. */
+  /** True for one update when it goes down. A quick tap can go down and up within one update: then pressed, released and tapped are all true at once. */
   pressed = false
   released = false
   /** True for one update after a short press that did not move. */
@@ -136,6 +136,8 @@ export class Pointer {
   readonly start = new THREE.Vector3()
   /** Pixels moved since the press began. */
   readonly moved = new THREE.Vector2()
+  /** With a gamepad the engine moves a free cursor: the left stick steers it, A presses. Set this to false when the game has a frame of its own that the cross moves. Then A does nothing by itself. */
+  cursor = true
   /** Height used where the ray meets no collider. */
   plane = 0
   /** Give every touch to the pointer, even while a controller is active. By default touches steer the controller and only short taps count. */
@@ -154,7 +156,7 @@ export class Pointer {
   private touches = new Map<number, { x: number; y: number }>(); private main = -1; private multi = false
   private targets: Target[] = []; private gliding: { t: Target; k: number; from: THREE.Vector3 }[] = []
   private tick = 0; private hitTick = -1; private hitNow: Hit | null = null; private groundNow = new THREE.Vector3(); private solid = false
-  private pressed_: Target | null = null; private grip = new THREE.Vector3(); private cursor: HTMLElement | null = null; private stick: HTMLElement | null = null; private css = ''
+  private pressed_: Target | null = null; private grip = new THREE.Vector3(); private ring: HTMLElement | null = null; private stick: HTMLElement | null = null; private css = ''
   private shells = new Map<THREE.Object3D, THREE.Mesh[]>(); private paints = new Map<string, THREE.ShaderMaterial>(); private hovered: Target | null = null
   private script: { at: number; to: Point; down: boolean }[] = []; private clock = 0
 
@@ -355,9 +357,9 @@ export class Pointer {
       if (s.down !== this.down && s.down !== this.scriptDown) { this.scriptDown = s.down; this.queue.push({ down: s.down, x: this.live.x, y: this.live.y }) }
     }
     if (input.device === 'pad' && this.kind !== 'bot') this.kind = 'pad'
-    if (this.kind === 'pad') this.steerCursor(dt)
+    if (this.kind === 'pad' && this.cursor) this.steerCursor(dt)
     if (this.locked) this.live.set(innerWidth / 2, innerHeight / 2)
-    this.present = this.kind === 'touch' ? this.touches.size > 0 || this.queue.length > 0 : this.kind === 'mouse' ? this.inside || this.locked || this.down : true
+    this.present = this.kind === 'touch' ? this.touches.size > 0 || this.queue.length > 0 : this.kind === 'mouse' ? this.inside || this.locked || this.down : this.kind !== 'pad' || this.cursor
     if (this.queue.length) { for (const e of this.queue) this.press(e); this.queue.length = 0 }
     this.aim(this.live.x, this.live.y)
     if (this.down) {
@@ -429,8 +431,8 @@ export class Pointer {
   private steerCursor(dt: number) {
     const { input, player } = this.ctx
     if (player) return
-    if (!this.cursor) {
-      const c = (this.cursor = document.createElement('div'))
+    if (!this.ring) {
+      const c = (this.ring = document.createElement('div'))
       c.setAttribute('aria-hidden', 'true')
       c.style.cssText = 'position:absolute;left:0;top:0;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:4px solid #fff;box-shadow:0 0 0 2.5px rgba(16,19,27,.65),inset 0 0 0 2px rgba(16,19,27,.5);pointer-events:none;z-index:8'
       this.root.appendChild(c); this.live.set(innerWidth / 2, innerHeight / 2)
@@ -445,7 +447,7 @@ export class Pointer {
   /** Called by the engine for every drawn frame. */
   frame() {
     res.value.set(innerWidth, innerHeight)
-    if (this.cursor) { const on = this.kind === 'pad' && !this.ctx.player && this.ctx.input.enabled; this.cursor.style.display = on ? '' : 'none'; if (on) this.cursor.style.transform = `translate(${this.live.x}px,${this.live.y}px)${this.down ? ' scale(.8)' : ''}` }
+    if (this.ring) { const on = this.kind === 'pad' && this.cursor && !this.ctx.player && this.ctx.input.enabled; this.ring.style.display = on ? '' : 'none'; if (on) this.ring.style.transform = `translate(${this.live.x}px,${this.live.y}px)${this.down ? ' scale(.8)' : ''}` }
     for (const [o, list] of this.shells) if ((o as CopyLike).isCopy) for (const m of list) { m.matrix.copy(o.matrix); m.visible = o.visible; m.matrixWorldNeedsUpdate = true }
   }
 

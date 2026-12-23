@@ -62,6 +62,9 @@ const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12)
 /** Rising steps for combos, a scale in which every note fits every other. */
 const STEPS = [0, 2, 4, 7, 9]
 
+/** A sound that is not finished yet. */
+interface Making { key: string; r: Recipe; rate: number; b: AudioBuffer; g: ReturnType<Recipe['make']>; i: number; top: number }
+
 export interface Loop { volume(v: number): void; pitch(v: number): void; stop(): void }
 
 export class AudioEngine {
@@ -108,15 +111,47 @@ export class AudioEngine {
   }
 
   private buffer(name: string, kind: '' | 'loop:' | 'inst:' = ''): AudioBuffer | null {
-    const c = this.ctx!, key = kind + name, hit = this.buffers.get(key)
+    // A sound of the game is the same whether it plays once or in a loop.
+    const key = kind !== 'inst:' && this.custom.has(name) ? name : kind + name, hit = this.buffers.get(key)
     if (hit) return hit
+    if (this.making?.key === key) { const m = this.making; this.making = null; return this.write(m, Infinity) }
+    const m = this.begin(name, kind, key)
+    return m && this.write(m, Infinity)
+  }
+  /** The sound that is being calculated ahead of time, a few milliseconds per frame. */
+  private making: Making | null = null
+  /** Keys of what comes next: the plain name, 'loop:' or 'inst:' in front. */
+  private ahead: string[] = []
+  private queue(key: string, first = false) { if (this.buffers.has(key) || this.ahead.includes(key)) return; if (first) this.ahead.unshift(key); else this.ahead.push(key) }
+  private begin(name: string, kind: '' | 'loop:' | 'inst:', key: string): Making | null {
     const r = kind === 'inst:' ? INST[name] : this.custom.get(name) ?? (kind === 'loop:' ? LOOPS2[name] : undefined) ?? R[name]
-    if (!r) return null
-    const n = Math.floor(r.seconds * c.sampleRate), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0), g = r.make(c.sampleRate)
-    let top = 0
-    for (let i = 0; i < n; i++) { const v = g(i / c.sampleRate, i); d[i] = Number.isFinite(v) ? (r.even ? v : clamp(v, -1, 1)) : 0; top = Math.max(top, Math.abs(d[i]!)) }
+    // Before the first click there is no audio yet. A sound made then is at most converted once when it plays.
+    const rate = this.ctx?.sampleRate ?? 48000
+    return r ? { key, r, rate, b: new AudioBuffer({ numberOfChannels: 1, length: Math.max(1, Math.floor(r.seconds * rate)), sampleRate: rate }), g: r.make(rate), i: 0, top: 0 } : null
+  }
+  /**
+   * Calculates sounds before they are needed, a little in every frame, so that their first play does not hold up
+   * the picture. Call it in setup with the sounds a run will use. What you add with define() is prepared by itself.
+   */
+  prepare(names: readonly (SoundName | LoopName | (string & {}))[]) {
+    for (const n of names) { if (!this.custom.has(n) && !R[n] && !LOOPS2[n]) throw new Error(`Unknown sound "${n}". Built in: ${Object.keys(R).join(', ')}`); this.queue(this.custom.has(n) || R[n] ? n : `loop:${n}`) }
+    return this
+  }
+  private work() {
+    if (typeof AudioBuffer === 'undefined') { this.ahead.length = 0; return }
+    if (!this.making) { const key = this.ahead.shift(); if (key === undefined) return; if (this.buffers.has(key)) return; const [, kind, n] = /^(loop:|inst:)?(.*)$/.exec(key)!; this.making = this.begin(n!, (kind ?? '') as '' | 'loop:' | 'inst:', key) }
+    if (this.making && this.write(this.making, performance.now() + 2.5)) this.making = null
+  }
+  /** Goes on with a sound until the clock says stop. The buffer once it is finished. */
+  private write(m: Making, until: number): AudioBuffer | null {
+    const { b, r, g, rate, key } = m, n = b.length, d = b.getChannelData(0)
+    let top = m.top
+    for (let i = m.i; i < n; i++) {
+      const v = g(i / rate, i); d[i] = Number.isFinite(v) ? (r.even ? v : clamp(v, -1, 1)) : 0; top = Math.max(top, Math.abs(d[i]!))
+      if ((i & 255) === 255 && performance.now() > until) { m.i = i + 1; m.top = top; return null }
+    }
     if (r.even && top > 0) for (let i = 0; i < n; i++) d[i]! *= 0.85 / top
-    if (r.loop) { const f = Math.floor(n * 0.08); for (let i = 0; i < f; i++) { const k = i / f; d[i] = d[i]! * k + d[n - f + i]! * (1 - k) } const cut = c.createBuffer(1, n - f, c.sampleRate); cut.getChannelData(0).set(d.subarray(0, n - f)); this.buffers.set(key, cut); return cut }
+    if (r.loop) { const f = Math.floor(n * 0.08); for (let i = 0; i < f; i++) { const k = i / f; d[i] = d[i]! * k + d[n - f + i]! * (1 - k) } const cut = new AudioBuffer({ numberOfChannels: 1, length: n - f, sampleRate: rate }); cut.getChannelData(0).set(d.subarray(0, n - f)); this.buffers.set(key, cut); return cut }
     for (let i = 0; i < 200 && i < n; i++) d[n - 1 - i]! *= i / 200
     this.buffers.set(key, b)
     return b
@@ -143,7 +178,7 @@ export class AudioEngine {
   }
 
   /** Adds your own sound. make receives the sample rate and returns a function of time giving -1 to 1. */
-  define(name: string, seconds: number, make: (sampleRate: number) => (t: number) => number, volume = 0.4) { this.custom.set(name, { seconds, make, volume }); this.buffers.delete(name); this.buffers.delete(`loop:${name}`) }
+  define(name: string, seconds: number, make: (sampleRate: number) => (t: number) => number, volume = 0.4) { this.custom.set(name, { seconds, make, volume }); this.buffers.delete(name); if (this.making?.key === name) this.making = null; this.queue(name) }
 
   /** The sound of a growing streak: each step is one note higher, up to 14. */
   combo(step: number, volume = 1) { const n = clamp(Math.floor(step), 0, 14); this.play('combo', { pitch: 2 ** ((STEPS[n % 5]! + 12 * Math.floor(n / 5)) / 12), vary: 0, volume }) }
@@ -165,6 +200,7 @@ export class AudioEngine {
     let src: AudioBufferSourceNode | null = null, gain: GainNode | null = null, vol = volume, rate = 1, dead = false
     const entry = { start: () => { const c = this.ctx; if (!c || dead || src) return; src = c.createBufferSource(); gain = c.createGain(); src.buffer = this.buffer(name, 'loop:'); src.loop = true; src.playbackRate.value = rate; gain.gain.value = vol * (known.volume ?? 0.3); src.connect(gain); gain.connect(this.loops_); src.start() } }
     this.loops.add(entry); entry.start()
+    if (!src) this.queue(this.custom.has(name) ? name : `loop:${name}`)
     return {
       volume: (v) => { vol = v; if (gain && this.ctx) gain.gain.setTargetAtTime(v * (known.volume ?? 0.3), this.ctx.currentTime, 0.05) }, pitch: (v) => { rate = v; if (src && this.ctx) src.playbackRate.setTargetAtTime(v, this.ctx.currentTime, 0.04) },
       stop: () => { dead = true; this.loops.delete(entry); if (src && gain && this.ctx) { gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05); src.stop(this.ctx.currentTime + 0.3) } },
@@ -174,15 +210,16 @@ export class AudioEngine {
   /** Starts background music in a mood, or stops it with null. */
   music(mood: Mood | null, intensity?: number) {
     if (mood !== null && !(mood in MOODS) && !(mood in MOODS2)) throw new Error(`Unknown mood "${String(mood)}". Built in: ${[...Object.keys(MOODS), ...Object.keys(MOODS2)].join(', ')}`)
-    if (mood !== this.mood) { this.mood = mood; this.beat = 0; if (this.ctx) { this.nextAt = this.ctx.currentTime + 0.15; this.tune() } }
+    if (mood !== this.mood) { this.mood = mood; this.beat = 0; for (const n of this.players(mood)) this.queue(`inst:${n}`); if (this.ctx) { this.nextAt = this.ctx.currentTime + 0.15; this.tune() } }
     if (intensity !== undefined) this.energy = clamp(intensity)
     return this
   }
+  private players(mood: Mood | null): readonly string[] { return !mood ? [] : (MOODS2[mood as Mood2] as Written | undefined)?.insts ?? ['pad', 'bass', 'pluck', 'kick', 'snare', 'hat'] }
   /** Gets the instruments and the room of the current mood ready. */
   private tune() {
     if (this.live_) return
     const m = this.mood ? MOODS2[this.mood as Mood2] as Written | undefined : undefined
-    this.warm = m ? [...m.insts] : []
+    this.warm = [...this.players(this.mood)]
     if (this.ctx) { this.room.gain.setTargetAtTime(m?.room ?? 0, this.ctx.currentTime, 0.2); this.written.gain.setTargetAtTime(1, this.ctx.currentTime, 0.02) }
   }
 
@@ -224,8 +261,9 @@ export class AudioEngine {
     const c = this.ctx
     this.energyNow += (this.energy - this.energyNow) * (1 - Math.exp(-1.2 * dt))
     const on = c?.state === 'running', song = this.live_
-    // One instrument per frame, so starting the music never makes the picture stutter.
-    if (on && this.warm.length) { this.buffer(this.warm.pop()!, 'inst:'); this.nextAt = Math.max(this.nextAt, c!.currentTime + 0.08) }
+    if (this.making || this.ahead.length) this.work()
+    // The instruments are made a little in every frame, so starting the music never makes the picture stutter.
+    if (on && this.warm.length) { this.warm = this.warm.filter((n) => INST[n] && !this.buffers.has(`inst:${n}`)); for (const n of this.warm) if (this.making?.key !== `inst:${n}`) this.queue(`inst:${n}`, true); this.nextAt = Math.max(this.nextAt, c!.currentTime + 0.08) }
     if (song) { song.offset = this.delay; song.frame(dt, on ? c!.currentTime : null, (c?.outputLatency || c?.baseLatency) ?? 0, this.paused); if (song.done) this.stopSong() }
     if (!c || !on || !this.mood || song?.playing || this.warm.length) return
     if (this.fadeBack > 0) { this.fadeBack -= dt; if (this.fadeBack > 0) return; this.beat = 0; this.tune(); this.nextAt = c.currentTime + 0.1; return }

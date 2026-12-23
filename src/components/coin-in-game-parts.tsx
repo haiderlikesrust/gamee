@@ -3,8 +3,8 @@
 import Image from 'next/image'
 import { useEffect, useRef, useState } from 'react'
 import { coins } from '@/lib/client'
+import { describePerks } from '@/lib/rules'
 import { EFFECTS, type Economy, type Item, type Tier } from '@/lib/types'
-import { perksOf } from './game/players-section'
 import { Button, CoinMark, cx } from './ui'
 
 export type Goods = Pick<Economy, 'items' | 'tiers'>
@@ -21,18 +21,19 @@ export const SAMPLE_GOODS: Goods = {
     { id: 'moth-jacket', name: 'Moth jacket', description: 'A blue jacket for your character.', price: 750_000, kind: 'cosmetic', effect: { key: 'skin', value: 1 } },
   ],
   tiers: [
-    { id: 'everyone', name: 'Everyone', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [] } },
-    { id: 'keeper', name: 'Keeper', minHold: 250_000, perks: { scoreMultiplier: 1.1, extraLives: 0, discount: 0, unlocks: [] } },
-    { id: 'night-watch', name: 'Night watch', minHold: 2_500_000, perks: { scoreMultiplier: 1.25, extraLives: 1, discount: 10, unlocks: [] } },
+    { id: 'everyone', name: 'Everyone', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [], items: [] } },
+    { id: 'keeper', name: 'Keeper', minHold: 250_000, perks: { scoreMultiplier: 1.1, extraLives: 0, discount: 0, unlocks: [], items: [] } },
+    { id: 'night-watch', name: 'Night watch', minHold: 2_500_000, perks: { scoreMultiplier: 1.25, extraLives: 1, discount: 10, unlocks: [], items: [] } },
   ],
 }
 /** Enough to buy one of everything, which costs the player their tier. */
 const PRETEND_BALANCE = 1_300_000
 
-const listed = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`)
+/** What the rule of the pretend game pays for a boss, once a day. */
+const BOSS_PAYS = 10_000
 
-/** "1.25x score, 1 extra life and 10% off items". Empty when the tier gives nothing yet. */
-export const perkLine = (tier: Tier) => listed(perksOf(tier).map((p) => (/^\d/.test(p) ? p : p.toLowerCase())))
+/** "25% more score, an extra life and 10% off in the shop". */
+export const perkLine = (tier: Tier, items: Item[] = []) => describePerks(tier.perks, { economy: { items, tiers: [], groups: [] } })
 
 /** How long an item lasts. Never "for good": a creator can still change or remove it. */
 export const KIND: Record<Item['kind'], string> = { unlock: 'Bought once', consumable: 'One use', cosmetic: 'Looks only' }
@@ -80,20 +81,25 @@ const { items, tiers } = SAMPLE_GOODS
 const tierAt = (balance: number) => tiers.findLast((t) => balance >= t.minHold)!
 
 /**
- * A pretend game with its shop open: what the player holds, and what it buys. Buying works,
- * because watching the balance drop explains it faster than text.
+ * A pretend game: what a player earns in it, what they hold, and what that buys. Earning and buying work,
+ * because watching the balance move explains it faster than text.
  */
-export function GameScreen({ name, symbol, sample }: {
+export function GameScreen({ name, symbol, sample, payouts, paused }: {
   name: string
   /** Empty while somebody has typed a name but no ticker. Amounts then stand next to the coin alone. */
   symbol: string
   /** Nobody chose this coin, so the text does not mention it. */
   sample?: boolean
+  /** False: nothing is paid on this site, so the sample does not pretend it is. */
+  payouts: boolean
+  /** Payouts stand still for a while, so no time is named. */
+  paused: boolean
 }) {
   const [bought, setBought] = useState<Record<string, number>>({})
+  const [earned, setEarned] = useState(false)
   const [said, setSaid] = useState('')
   const shop = useRef<HTMLUListElement>(null)
-  const left = items.reduce((sum, i) => sum - i.price * (bought[i.id] ?? 0), PRETEND_BALANCE)
+  const left = items.reduce((sum, i) => sum - i.price * (bought[i.id] ?? 0), PRETEND_BALANCE + (earned ? BOSS_PAYS : 0))
   const shown = useRunning(left)
   const tier = tierAt(left)
   const long = symbol.length > 7
@@ -109,8 +115,14 @@ export function GameScreen({ name, symbol, sample }: {
     ].filter(Boolean).join(' '))
   }
 
+  const beat = () => {
+    setEarned(true)
+    setSaid(`You earned ${amountOf(BOSS_PAYS, symbol)}. In a real game it is paid ${paused ? 'when payouts run again' : 'once a day or more often'}, and it can be less when the pot is small.`)
+  }
+
   const reset = () => {
     setBought({})
+    setEarned(false)
     setSaid('')
     // The reset button goes away, so the keyboard continues at the first item.
     shop.current?.querySelector('button')?.focus()
@@ -118,9 +130,9 @@ export function GameScreen({ name, symbol, sample }: {
 
   return (
     <div className="@container flex min-w-0 flex-col">
-      <p className="mb-3 text-ink-2">Try the shop{!sample && symbol && ` with ${symbol}`}. These coins are pretend.</p>
-      <div className="relative isolate flex min-h-[520px] flex-1 flex-col justify-between gap-48 overflow-hidden rounded-card p-3 @2xl:p-4">
-        <Image src="/brand/covers/survivors.png" alt="" fill sizes="(min-width: 640px) 860px, 900px" className="-z-10 object-cover object-[52%_35%]" />
+      <p className="mb-3 text-ink-2">{payouts ? 'Beat the boss, then spend what you earned' : 'Try the shop'}{!sample && symbol && ` in ${symbol}`}. These coins are pretend.</p>
+      <div className="relative isolate flex min-h-[520px] flex-1 flex-col justify-between gap-8 overflow-hidden rounded-card p-3 @2xl:p-4">
+        <Image src="/brand/shop-scene.webp" alt="" fill sizes="(min-width: 640px) 860px, 900px" className="-z-10 object-cover object-[64%_40%]" />
         {/* The name gives way first. Only when almost nothing of it is left does the balance move under it. */}
         <div className="flex flex-wrap items-start justify-between gap-2">
           <p className="flex min-h-11 min-w-0 max-w-max grow basis-28 items-center rounded-[22px] bg-surface px-4.5 font-display text-lg font-semibold"><span className="truncate">{name || 'Your game'}</span></p>
@@ -133,6 +145,16 @@ export function GameScreen({ name, symbol, sample }: {
             {tier !== tiers[0] && <span className="ml-2 shrink-0 text-[15px] text-ink-2 @max-2xl:hidden">{tier.name} tier</span>}
           </p>
         </div>
+        {payouts && (
+          // It stands under the giant in the picture.
+          <div className="flex max-w-full items-center gap-3 self-end rounded-[22px] bg-surface py-2.5 pl-4 pr-2.5 max-@2xl:mt-24">
+            <span className="min-w-0">
+              <span className="block text-[13px] leading-tight text-ink-2">When a boss is beaten</span>
+              <span className="mt-0.5 flex min-w-0 items-baseline gap-1.5 font-display text-[17px] font-semibold">up to <Price amount={BOSS_PAYS} unit={symbol} /></span>
+            </span>
+            <Button size="sm" tone="ink" aria-disabled={earned || undefined} className={cx('h-10! shrink-0', earned && 'cursor-default! bg-transparent! px-2! text-up!')} onClick={() => { if (!earned) beat() }}>{earned ? 'Earned today' : 'Beat it'}</Button>
+          </div>
+        )}
         <ul ref={shop} aria-label="Sample shop" className="grid gap-2 @2xl:grid-cols-3 @2xl:gap-3">
           {items.map((item) => {
             const count = bought[item.id] ?? 0

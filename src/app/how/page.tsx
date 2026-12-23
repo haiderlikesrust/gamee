@@ -1,88 +1,127 @@
 import type { Metadata } from 'next'
 import type { ReactNode } from 'react'
-import { CoinInGameDetails } from '@/components/coin-in-game'
+import { MoneyFlow } from '@/components/money-flow'
+import { RuleBuilder } from '@/components/rule-sentence'
 import { Page } from '@/components/shell'
 import { ButtonLink } from '@/components/ui'
+import { ROUND_LENGTH } from '@/lib/limits'
+import { COIN_RULES_A_DAY, POT_RULE } from '@/lib/rules'
 import { env } from '@/lib/server/env'
-import { payoutsOn } from '@/lib/server/games'
+import { tradeFees } from '@/lib/server/fees'
+import { ofTrades } from '@/components/rules/split'
+import { payoutsOn, payoutsPaused } from '@/lib/server/games'
+import { DUST } from '@/lib/server/treasury'
 import { siteStates } from '@/lib/server/plugins/settings'
 import { GAMES_SHOW_SPOTS } from '@/lib/types'
-import { FeeSplit } from './fee-split'
 import { Milestones } from './milestones'
 
 export const metadata: Metadata = {
   title: 'How it works',
-  description: 'Where the trading fee goes, what each build step costs, how holder tiers and rewards work, and what can go wrong.',
+  description: 'Where the coins that players earn come from, what a trade pays for, how a rule works, what each build step costs, and what can go wrong.',
 }
 
 const dollars = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`
 
 export default function HowPage() {
   const e = env()
+  const fees = tradeFees()
   const packs = GAMES_SHOW_SPOTS ? siteStates()['collector-crypt'].mode : 'off'
   const every = e.AUTOFIX_INTERVAL_MINUTES === 60 ? 'Every hour' : `Every ${e.AUTOFIX_INTERVAL_MINUTES} minutes`
   return (
-    <Page className="pt-4">
-      <h1 className="max-w-3xl text-5xl tracking-[-0.025em] sm:text-6xl">The coin pays for the game. The game gives the coin a use.</h1>
-
-      <ol className="mt-12 grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-4">
-        <Step title="Launch the coin">You enter its name, ticker, logo and links, and can buy first yourself. It goes live on Meteora at a {dollars(e.START_CAP_USD)} market cap.</Step>
-        <Step title="Describe the game">You write what it is. Coinop picks the closest game from its library to start from, so no budget is spent turning the wrong one around. That version is playable at launch.</Step>
-        <Step title="People trade">Every buy and sell pays a small fee. Part of it is set aside for this game only.</Step>
-        <Step title="The AI builds">Each time enough has come in, the AI builds the next part, tests it in a real browser and publishes it.</Step>
+    <Page className="pt-4 sm:pt-6">
+      <h1 className="max-w-4xl text-[44px] leading-none tracking-[-0.03em] sm:text-6xl lg:text-[68px]">The coin pays for the game. The game gives the coin a use.</h1>
+      <ol className="mt-10 grid gap-x-10 gap-y-7 sm:grid-cols-2 lg:grid-cols-4">
+        <Step title="Launch the coin">It goes live on Meteora at a {dollars(e.START_CAP_USD)} market cap. You can buy first.</Step>
+        <Step title="Describe the game">Coinop starts from the closest game in its library, so there is something to play at once.</Step>
+        <Step title="People trade">Every buy and sell pays a {fees.totalBps / 100}% fee. Most of it belongs to this game.</Step>
+        <Step title="Players earn, the AI builds">One part of the fee pays the AI for the next piece of the game. The creator decides how much of another part players can earn, in the coin.</Step>
       </ol>
 
-      <section className="mt-24" aria-labelledby="fee">
-        <h2 id="fee" className="text-3xl sm:text-4xl">Where the fee goes</h2>
-        <p className="mb-8 mt-3 max-w-2xl text-lg text-ink-2">Meteora&apos;s program splits the fee on-chain, before Coinop touches it. The second bar is the thin slice, enlarged.</p>
-        <FeeSplit />
-      </section>
+      <Chapter id="money" title="Follow a trade" text="Meteora’s program splits the fee on-chain, before Coinop touches it. The second bar is the thin slice, enlarged.">
+        <MoneyFlow fees={fees} />
+        <div className="mt-8 grid gap-x-12 gap-y-7 px-1 md:grid-cols-3">
+          <Point title="Pots never mix">Each part goes into a pot of its own in the moment it comes in. Neither the creator nor the AI can turn prize money into something else later.</Point>
+          <Point title="Players are paid in the coin">The pot first buys the game’s coin on the market, then pays it to the players who earned it. {payoutsOn() ? 'Everybody can see each payment on the game’s page.' : 'Payouts are switched off on this site right now.'}</Point>
+          <Point title="Burning">The pot buys coins and takes them out of the supply for good. Coins that players spend in the shop can do the same.</Point>
+        </div>
+      </Chapter>
 
-      <section className="mt-24" aria-labelledby="build">
-        <h2 id="build" className="text-3xl sm:text-4xl">What each part costs</h2>
-        <p className="mb-8 mt-3 max-w-2xl text-lg text-ink-2">
-          A full build has a budget of {dollars(e.TARGET_BUDGET_USD)}, earned in steps. {e.STARTER_BUDGET_USD > 0 && `Coinop puts in the first ${dollars(e.STARTER_BUDGET_USD)}. `}A coin that never trades keeps its template game and nothing more.
-        </p>
-        <Milestones haircutBps={e.OPS_HAIRCUT_BPS} />
-      </section>
+      <Chapter id="earn" title="Where do the coins that players earn come from?" text="Only from two places: the fees that people pay when they trade the coin, and what players spend in the shop of the game. No new coins are made for it.">
+        <div className="grid gap-x-12 gap-y-7 rounded-card bg-surface p-5 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+          <div>
+            <h3 className="text-2xl">Little trading, little to earn</h3>
+            <p className="mt-2 max-w-[56ch] text-ink-2">Two games with the same rules: both put half of their share into prizes, and a contest pays a tenth of that pot each day. This is what the first day pays, before the {fees.totalBps / 100}% fee for buying the coins.</p>
+            <p className="mt-3 max-w-[56ch] text-ink-2">These are examples, not a forecast. A small game pays cents or nothing: with less than {Number(DUST) / 1e9} SOL no coins are bought, and the money stays in the pot. Every game shows what is really in it at that moment.</p>
+          </div>
+          <dl className="num grid content-center gap-3 sm:grid-cols-2">
+            {[100, 10_000].map((traded) => (
+              <div key={traded} className="rounded-[22px] bg-sunken px-5 py-4 dark:bg-line/50">
+                <dt className="text-[15px] text-ink-2">{dollars(traded)} traded</dt>
+                <dd className="mt-1 font-display text-3xl font-semibold leading-tight">{dollars(ofTrades(50, traded, fees.treasuryBps) / 10)}</dd>
+                <dd className="mt-1 text-[15px] leading-snug text-ink-2">for all winners of the day together, out of a prize pot of {dollars(ofTrades(50, traded, fees.treasuryBps))}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+        <div className="mt-8 grid gap-x-12 gap-y-7 px-1 md:grid-cols-3">
+          <Point title="Three ways to earn">Win a place in a contest, win one in an event, or do what a rule asks for. The creator decides which of them a game has. Some games have none.</Point>
+          <Point title="What you need">A wallet that is connected before the run. Most games also want you to hold some of their coin until the payout, which makes it cost more to play with a hundred new wallets.</Point>
+          <Point title="When it is paid">{payoutsPaused() ? 'Payouts are paused right now. Contests and events still end on time, but what they and the rules pay is only written down until payouts run again. So keep the coins that a game wants you to hold.' : 'Contests and events pay when they end, most of them within a minute. Rules pay when the day ends at midnight UTC, or as often as the creator says, up to every hour.'} {payoutsOn() ? 'The coins come to your wallet, and you do not have to claim them. Only a very small prize waits until you hold some of the coin.' : 'Payouts are switched off on this site right now, so nothing is sent yet.'}</Point>
+        </div>
+      </Chapter>
 
-      <div className="mt-24"><CoinInGameDetails payouts={payoutsOn()} /></div>
+      <Chapter id="rules" title="Write a rule" text="A game can have 20 of these. Tap a part of the sentence, then choose what should stand there.">
+        <RuleBuilder />
+        <div className="mt-8 grid gap-x-12 gap-y-7 px-1 md:grid-cols-3">
+          <Point title="Your own words work too">Write what you want to happen. The AI adds it to the game, and the page of the game says when it is in.</Point>
+          <Point title="Rules can pay coins">Always “up to” an amount. All rules together have a limit per day, and one player gets coins from them {COIN_RULES_A_DAY} times a day at most. The creator says how often they are sent, from every hour to once a day.</Point>
+          <Point title="Everybody can read them">Every rule stands on the game’s page as the sentence you see here, together with a list of all changes.</Point>
+        </div>
+      </Chapter>
 
-      <div className="mt-24 grid gap-x-16 gap-y-14 md:grid-cols-2">
-        <Topic title="Who makes what">
-          <p>Claude or ChatGPT writes the game. The creator chooses which one at launch. The cover and textures come from Higgsfield if the creator asks for it, or from a standard image model. All of it is paid from that coin&apos;s own fees, never from another coin&apos;s.</p>
-        </Topic>
-        <Topic title={`${every}, a bug check`}>
-          <p>Coinop plays the live version with a bot and reads crash reports and bug reports from players. If something is broken and the game can pay for a fix, the AI repairs it. A fix only goes live when it passes the same tests as a build. If a new version crashes more than the old one, the old one comes back.</p>
-        </Topic>
-        <Topic title={`At ${dollars(e.BOND_CAP_USD)}, the coin bonds`}>
-          <p>Until then it trades on a bonding curve, where the price follows from how much has been bought. At a {dollars(e.BOND_CAP_USD)} market cap the money in the curve becomes a regular Meteora pool. That liquidity is locked for good, so nobody can pull it, and the same fee keeps paying the game.</p>
-        </Topic>
-        <Topic title="Playing without a coin">
-          <p>Every game is free to open in a browser, with no wallet. Without one, scores are not ranked and there are no perks. Games can also be installed from the browser and opened like a PC app.</p>
-        </Topic>
-        {packs !== 'off' && (
-          <Topic title="Card packs">
-            <p>A creator can add places where players open a card pack. {packs === 'demo' ? 'On this demo site that is play money and invented cards.' : 'The cards are real and graded, and Collector Crypt sells them. Players must be 18 or older, and some countries are left out.'} Packs cost USDC, never the coin of the game. A card can be worth less than the pack. Nobody needs one to finish a game, and neither the creator nor Coinop gets a share.</p>
-          </Topic>
-        )}
-      </div>
+      <Chapter id="freedom" title="What a creator decides" text="A new game starts empty. All of this can be set before launch and changed at any time after it, for free.">
+        <dl className="grid gap-x-12 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
+          <Choice title="Contests">Up to four, from every {ROUND_LENGTH.min / 60_000} minutes to every {ROUND_LENGTH.max / 604_800_000} weeks: how much is paid, to how many players, and what counts. A round that has started finishes by the rules it started with. {POT_RULE}</Choice>
+          <Choice title="Events">Ten minutes to two weeks long. The more one pays, the longer ahead it is announced and the longer it lasts. The prize is set aside at the start, and the game can be different while it runs: always night, thick fog, twice as fast.</Choice>
+          <Choice title="Holding the coin">Tiers with more score, extra lives, lower prices or items for free. Nothing is locked. The tier goes when the coins do.</Choice>
+          <Choice title="Other kinds of players">Perks for those who come back often, the first ones who played, past winners, or holders of another coin from here.</Choice>
+          <Choice title="The shop">What it sells, for how many coins, how many there are and until when. What somebody bought cannot be taken away or made weaker.</Choice>
+          <Choice title="How it feels">The numbers the game runs on, its light and weather, and how long a run lasts. That works at once, without the AI.</Choice>
+          {packs !== 'off' && <Choice title="Card packs">Write “rip a pack after every boss” and the AI works it in. {packs === 'demo' ? 'On this demo site that is play money and invented cards.' : 'The cards are real and graded, and Collector Crypt sells them.'} Packs cost USDC, never the coin, and can never give an advantage in the game.</Choice>}
+          <Choice title="What the AI builds">A wish for every step, changes you ask for later, and a list of things it must never add.</Choice>
+          <Choice title="Not on offer">Interest for holding, raffles, entry fees, and paying yourself. The creator’s wallet gets nothing from the treasury.</Choice>
+        </dl>
+      </Chapter>
 
-      <section className="mt-24 rounded-[36px] bg-surface p-6 sm:p-10" aria-labelledby="risks">
-        <h2 id="risks" className="text-3xl sm:text-4xl">What can go wrong</h2>
-        <dl className="mt-8 grid gap-x-16 gap-y-7 md:grid-cols-2">
-          <Risk title="The coin can go to zero">Most new coins lose most of their value. Early buyers and the creator can sell at any time. Never spend money you need.</Risk>
-          <Risk title="A build can fail">The AI sometimes breaks things or runs out of budget. Failed versions are not published, but the money they used is gone.</Risk>
-          <Risk title="Scores can be cheated">Games run in the player&apos;s browser. Coinop rejects impossible scores, but not every trick, which is why rewards are capped and need a holding.</Risk>
-          <Risk title="A game can stop growing">No trades means no fees, and no fees means no new builds or fixes. The last working version stays online.</Risk>
-          <Risk title="Names can be taken down">Coins and games that use somebody else&apos;s name or characters can be removed. The AI builds something original in the same genre.</Risk>
-          <Risk title="Code can have holes">Generated games run in a locked box with no access to your wallet. Read what your wallet shows you before you sign, every time.</Risk>
+      <Chapter id="build" title="How far does trading carry a game?" text={<>A full build has a budget of {dollars(e.TARGET_BUDGET_USD)}, earned in steps. {e.STARTER_BUDGET_USD > 0 && `Coinop puts in the first ${dollars(e.STARTER_BUDGET_USD)}. `}Move the slider.</>}>
+        <Milestones opsBps={fees.opsBps} haircutBps={e.OPS_HAIRCUT_BPS} targetUsd={e.TARGET_BUDGET_USD} starterUsd={e.STARTER_BUDGET_USD} />
+        <div className="mt-8 grid gap-x-12 gap-y-7 px-1 md:grid-cols-3">
+          <Point title="Who writes it">Claude or ChatGPT, whichever the creator picked. The work is paid from this coin’s own fees, never from another coin’s.</Point>
+          <Point title={`${every}, a bug check`}>A bot plays the live version and reads the crash reports. If something is broken and the game can pay for it, the AI repairs it. If a new version crashes more than the old one, the old one comes back.</Point>
+          <Point title={`At ${dollars(e.BOND_CAP_USD)}, the coin bonds`}>Until then the price follows from how much has been bought. After that the money moves to a regular Meteora pool and is locked there for good, and the same fee keeps paying the game.</Point>
+        </div>
+      </Chapter>
+
+      <section id="risks" className="mt-28 scroll-mt-6 sm:mt-36" aria-labelledby="risks-title">
+        <h2 id="risks-title" className="text-4xl sm:text-5xl">What can go wrong</h2>
+        <dl className="mt-9 grid gap-x-12 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
+          <Choice title="The coin can go to zero">Most new coins lose most of their value. Early buyers and the creator can sell at any time. Never spend money you need.</Choice>
+          <Choice title="What you earn can shrink">A prize follows the trading until its round ends, and it is paid in the coin. The price of that coin can fall before you get it and after.</Choice>
+          <Choice title="A build can fail">The AI sometimes breaks things or runs out of budget. A failed version is not published, but the money it used is gone.</Choice>
+          <Choice title="Scores can be cheated">Games run in the player’s browser. Coinop refuses impossible scores, but not every trick, which is why payouts have limits.</Choice>
+          <Choice title="Rules can change">The creator can change prices, tiers and rules after you bought the coin. Running rounds and things you own are safe, and every change is listed.</Choice>
+          <Choice title="A game can stop growing">No trades means no fees, and no fees means no new builds, fixes or prizes. The last working version stays online.</Choice>
+          <Choice title="A creator can play too">The creator’s own wallet cannot win or earn anything. Nobody can prove who owns a second one.</Choice>
+          <Choice title="Coinop holds the treasuries">Every game has a treasury wallet of its own, and Coinop keeps its key. It uses that key only for what the rules say, and the creator’s wallet gets nothing from it. In an emergency Coinop can stop payouts or move a treasury by hand, and the page of the game says so.</Choice>
+          <Choice title="Names can be taken down">Coins and games that use somebody else’s name or characters can be removed.</Choice>
+          <Choice title="Code can have holes">Games run in a locked box with no access to your wallet. Read what your wallet shows you before you sign, every time.</Choice>
+          {packs !== 'off' && <Choice title="A pack can disappoint">A card can be worth less than its pack. Players must be 18, some countries are left out, and nobody needs a pack to finish a game.</Choice>}
         </dl>
       </section>
 
-      <div className="mt-16 flex flex-wrap items-center gap-3">
+      <div className="mt-24 flex flex-wrap items-center gap-3">
         <ButtonLink href="/create" tone="ink" size="lg">Launch a coin</ButtonLink>
-        <ButtonLink href="/" tone="ghost" size="lg">See live games</ButtonLink>
+        <ButtonLink href="/#games" tone="ghost" size="lg">Play a game first</ButtonLink>
       </div>
     </Page>
   )
@@ -92,25 +131,35 @@ function Step({ title, children }: { title: string; children: ReactNode }) {
   return (
     <li>
       <h2 className="text-xl">{title}</h2>
-      <p className="mt-2 text-ink-2">{children}</p>
+      <p className="mt-1.5 text-ink-2">{children}</p>
     </li>
   )
 }
 
-function Topic({ title, children }: { title: string; children: ReactNode }) {
+function Chapter({ id, title, text, children }: { id: string; title: string; text: ReactNode; children: ReactNode }) {
   return (
-    <section>
-      <h2 className="text-2xl">{title}</h2>
-      <div className="mt-3 max-w-[58ch] space-y-3 text-[17px] text-ink-2">{children}</div>
+    <section id={id} className="mt-28 scroll-mt-6 sm:mt-36" aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`} className="text-4xl sm:text-5xl">{title}</h2>
+      <p className="mb-9 mt-4 max-w-2xl text-lg text-ink-2">{text}</p>
+      {children}
     </section>
   )
 }
 
-function Risk({ title, children }: { title: string; children: ReactNode }) {
+function Point({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div>
+      <h3 className="text-xl">{title}</h3>
+      <p className="mt-1.5 text-ink-2">{children}</p>
+    </div>
+  )
+}
+
+function Choice({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div>
       <dt className="font-display text-xl font-semibold">{title}</dt>
-      <dd className="mt-1.5 max-w-[58ch] text-ink-2">{children}</dd>
+      <dd className="mt-1.5 max-w-[52ch] text-ink-2">{children}</dd>
     </div>
   )
 }

@@ -138,6 +138,8 @@ export class Creature {
   private peak = 1
   /** Plays the death animation: falls and shrinks over about a second. */
   die() { this.isDead = true; return this }
+  /** Stands up again, as if nothing had happened, so a figure can be used for the next guest or round. */
+  revive() { this.isDead = false; this.dead = this.hurt = this.attackT = this.flashLeft = 0; this.attackHit = null; this.material.flash.value.w = 0; this.update(0); return this }
 
   update(dt: number) {
     const b = this.bones, k = (r: number) => 1 - Math.exp(-r * dt)

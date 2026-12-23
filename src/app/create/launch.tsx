@@ -18,13 +18,15 @@ const STEPS: { id: Step; title: string; text: string }[] = [
 ]
 
 /** A launch that was signed. Kept until the server confirms it, so a closed tab never loses a coin. */
-interface Pending { gameId: string; slug: string; name: string; signature: string }
+interface Pending { gameId: string; mint: string; name: string; signature: string }
 const PENDING = 'coinop:pending-launch'
 
 function readPending(): Pending | null {
   try {
-    const p = JSON.parse(localStorage.getItem(PENDING) ?? 'null') as Pending | null
-    return p?.gameId && p.signature && p.slug ? p : null
+    const p = JSON.parse(localStorage.getItem(PENDING) ?? 'null') as (Partial<Pending> & { slug?: string }) | null
+    // A launch from before pages had the address of the coin only knows the short name, which the server still understands.
+    const mint = p?.mint ?? p?.slug
+    return p?.gameId && p.signature && mint ? { gameId: p.gameId, signature: p.signature, mint, name: p.name ?? '' } : null
   } catch {
     return null
   }
@@ -39,7 +41,7 @@ const writePending = (p: Pending | null) => {
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** `code` is the server's reason, so the page can point at the field behind it. */
-export type LaunchState = { step: Step; error: string | null; code?: string; pending: Pending | null; live?: { slug: string; name: string } } | null
+type LaunchState = { step: Step; error: string | null; code?: string; pending: Pending | null; live?: { mint: string; name: string } } | null
 
 export function useLaunch(onDone: () => void) {
   const { signIn, send, isDemo } = useWallet()
@@ -55,12 +57,12 @@ export function useLaunch(onDone: () => void) {
     // Only a dropped connection or a busy server is worth repeating. The server ignores repeats of a finished launch.
     for (let attempt = 0; ; attempt++) {
       try {
-        const { slug } = await api<{ slug: string }>('/api/launch/confirm', { body: { gameId: p.gameId, signature: p.signature } })
+        const { mint } = await api<{ mint: string }>('/api/launch/confirm', { body: { gameId: p.gameId, signature: p.signature } })
         writePending(null)
         setUnfinished(null)
         clearSaved()
         onDone()
-        setState({ step: 'done', error: null, pending: null, live: { slug, name: p.name } })
+        setState({ step: 'done', error: null, pending: null, live: { mint, name: p.name } })
         return
       } catch (e) {
         const again = e instanceof ApiFailure && (e.status === 0 || e.status === 429 || e.status >= 502)
@@ -92,10 +94,10 @@ export function useLaunch(onDone: () => void) {
     await signIn()
     setState({ step: 'prepare', error: null, pending: null })
     const { draft, firstBuy } = await ready()
-    const prepared = await api<{ gameId: string; slug: string; mint: string; signable: Signable }>('/api/launch/prepare', { body: { draft, firstBuy: String(firstBuy) } })
+    const prepared = await api<{ gameId: string; mint: string; signable: Signable }>('/api/launch/prepare', { body: { draft, firstBuy: String(firstBuy) } })
     setState({ step: 'sign', error: null, pending: null })
     const signature = await send(prepared.signable)
-    const p: Pending = { gameId: prepared.gameId, slug: prepared.slug, name: draft.name, signature }
+    const p: Pending = { gameId: prepared.gameId, mint: prepared.mint, name: draft.name, signature }
     writePending(p)
     setUnfinished(p)
     await confirm(p)
@@ -118,7 +120,7 @@ export function useLaunch(onDone: () => void) {
       if (!(e instanceof ApiFailure)) throw e
       if (e.status === 403) {
         // Signed with another wallet, so only the public page can tell. It exists once the coin does.
-        const live = await api(`/api/games/${p.slug}`).then(() => true, (x: unknown) => { if (x instanceof ApiFailure && x.status === 404) return false; throw x })
+        const live = await api(`/api/games/${p.mint}`).then(() => true, (x: unknown) => { if (x instanceof ApiFailure && x.status === 404) return false; throw x })
         if (!live) throw e
       } else if (e.status !== 404 && e.status !== 409) throw new Error(`${e.message} This launch is kept until we know.`)
       writePending(null)
@@ -132,7 +134,7 @@ export function useLaunch(onDone: () => void) {
 }
 
 /** `onFix` is set when the reason sits in a field of the form. */
-export function LaunchSheet({ state, name, isDemo, onClose, onRetry, onCheck, onForget, onFix }: { state: LaunchState; name: string; isDemo: boolean; onClose: () => void; onRetry: () => void; onCheck: (p: Pending) => void; onForget: (p: Pending) => void; onFix?: () => void }) {
+export function LaunchSheet({ state, name, isDemo, onClose, onRetry, onCheck, onForget, onFix, fix = 'Go to that field' }: { fix?: string; state: LaunchState; name: string; isDemo: boolean; onClose: () => void; onRetry: () => void; onCheck: (p: Pending) => void; onForget: (p: Pending) => void; onFix?: () => void }) {
   const router = useRouter()
   const [hidden, setHidden] = useState(false)
   const live = state?.live
@@ -142,7 +144,7 @@ export function LaunchSheet({ state, name, isDemo, onClose, onRetry, onCheck, on
   const at = STEPS.findIndex((s) => s.id === state?.step)
   const close = () => {
     // The draft on the page behind is spent. Nobody may end up there and launch it a second time.
-    if (live) router.push(gamePath(live.slug))
+    if (live) router.push(gamePath(live.mint))
     // While a launch is running, closing only hides the panel. The button on the page brings it back.
     else if (busy) setHidden(true)
     else onClose()
@@ -182,7 +184,7 @@ export function LaunchSheet({ state, name, isDemo, onClose, onRetry, onCheck, on
           ) : (
             <div className="mt-5 grid grid-cols-2 gap-2">
               <Button onClick={onFix ? onRetry : onClose}>{onFix ? 'Try again' : 'Back to the draft'}</Button>
-              <Button tone="ink" onClick={onFix ?? onRetry}>{onFix ? 'Go to that field' : 'Try again'}</Button>
+              <Button tone="ink" onClick={onFix ?? onRetry}>{onFix ? fix : 'Try again'}</Button>
             </div>
           ))}
         </>
@@ -192,19 +194,20 @@ export function LaunchSheet({ state, name, isDemo, onClose, onRetry, onCheck, on
 }
 
 /** The end of a launch: into the game, to its page, or pass the link on. */
-function Finished({ slug, name }: { slug: string; name: string }) {
+function Finished({ mint, name }: { mint: string; name: string }) {
   const copy = useCopy()
   const [copied, setCopied] = useState(false)
   const top = useRef<HTMLParagraphElement>(null)
   // The steps this replaces were being read out. Going on from here needs no searching.
   useEffect(() => top.current?.focus(), [])
-  const link = playLink(slug)
+  const link = playLink(mint)
   return (
     <>
       <p ref={top} tabIndex={-1} className="text-ink-2 outline-none">Your coin is trading. Play the first version of {name} now, or pass the link on.</p>
       <div className="mt-6 grid gap-2">
-        <PlayFullScreen slug={slug}>Play it full screen</PlayFullScreen>
-        <ButtonLink href={gamePath(slug)} size="lg">Open the game page</ButtonLink>
+        <PlayFullScreen mint={mint}>Play it full screen</PlayFullScreen>
+        <ButtonLink href={gamePath(mint)} size="lg">Open the game page</ButtonLink>
+        <ButtonLink href={`${gamePath(mint)}/studio`} tone="ghost" size="lg">Open your studio</ButtonLink>
       </div>
       <div className="mt-6 flex items-center gap-2 rounded-control bg-sunken py-1.5 pl-4 pr-1.5 dark:bg-line/50">
         <span className="min-w-0 flex-1 select-all truncate text-[15px] text-ink-2">{link.replace(/^https?:\/\//, '')}</span>

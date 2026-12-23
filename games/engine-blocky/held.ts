@@ -1,8 +1,8 @@
 import * as THREE from 'three'
-import { clamp, damp, smooth, type ColorLike } from '../engine-next/math'
-import type { Weapon } from '../engine-next/models'
-import { drawOnTop } from '../engine-next/render'
-import type { Ctx } from '../engine-next/types'
+import { clamp, damp, smooth, type ColorLike } from '../engine/math'
+import type { Weapon } from '../engine/models'
+import { drawOnTop } from '../engine/render'
+import type { Ctx } from '../engine/types'
 import { Blocks } from './blocks'
 import { lifeWorld, lightOf } from './life'
 import { cubeGeometry } from './matter'
@@ -59,7 +59,7 @@ function shapeFor(name: string): THREE.BufferGeometry {
   if (of && cubic(name)) g = cubeGeometry(of, 1)
   else {
     const paint = of ? null : itemPaint(name), p = new Pen(16, 5)
-    if (paint) paint(p); else if (of) p.data.set(tiles.pens[of.top]!.data); else throw new Error(`Unknown thing "${name}". Use a block, a tool like iron_pick, or: bread, bucket, stick, coal, copper, iron, gold, azure, wheat, seeds, apple, meat, roast, leather, bone, feather, coin`)
+    if (paint) paint(p); else if (of) p.data.set(tiles.pens[of.top]!.data); else throw new Error(`Unknown thing "${name}". Use a block, a tool like iron_pick, or: bread, bucket, stick, coal, copper, iron, gold, opal, wheat, seeds, apple, meat, roast, leather, bone, feather, coin`)
     g = extrude(p, of && of.light && of.shape === 'torch' ? (_x, y) => (y < 8 ? 1 : 0) : () => 0)
   }
   g.computeBoundingSphere(); shapes.set(key, g)

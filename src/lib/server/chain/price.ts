@@ -4,6 +4,8 @@ import { ChainError } from './intents'
 
 // SOL price in USD. Curve targets, budgets and milestones all depend on it, so
 // one source is never trusted alone: two must agree or the price is refused.
+// Demo coins have a price of their own that never moves. With the real one, a database made on
+// another day would open with every coin fallen or risen by the same amount at once.
 
 const CACHE_MS = 30_000
 const FRESH_MS = 5 * 60_000
@@ -44,7 +46,8 @@ export function agree(prices: number[]): number | null {
 let memory: Quote | undefined
 let inflight: Promise<number> | undefined
 
-async function refresh(): Promise<number> {
+/** The price on the market. Demo mode never asks for it. */
+export async function marketPrice(): Promise<number> {
   const results = await Promise.allSettled(SOURCES.map(ask))
   const prices = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
   const usd = agree(prices)
@@ -55,11 +58,12 @@ async function refresh(): Promise<number> {
   }
   const last = kvGet<Quote>(KEY)
   if (last && Date.now() - last.ts < FRESH_MS) return last.usd
-  if (env().CHAIN_MODE === 'demo') return DEMO_PRICE
   throw new ChainError('no_price', prices.length > 1
     ? 'Price sources disagree about SOL right now, so nothing was priced. Try again in a minute.'
     : 'The SOL price is unavailable right now, so nothing was priced. Try again in a minute.')
 }
+
+const refresh = async () => (env().CHAIN_MODE === 'demo' ? DEMO_PRICE : marketPrice())
 
 export async function solUsd(): Promise<number> {
   if (memory && Date.now() - memory.ts < CACHE_MS) return memory.usd

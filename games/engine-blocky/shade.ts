@@ -1,6 +1,6 @@
 import * as THREE from 'three'
-import { shared } from '../engine-next/materials'
-import { glow } from './life'
+import { shared } from '../engine/materials'
+import { floorLight, glow } from './life'
 
 // How blocks are lit. A face is four numbers on the graphics card, its shape comes
 // from a small table and its light from the bytes in light.ts, blended over the
@@ -92,7 +92,7 @@ const FINISH = /* glsl */ `
   if (uHeld.w > .5) blockL = max(blockL, held / 15. * (.86 + .14 * max(dot(normal, normalize(uHeld.xyz + vViewPosition)), 0.)));
   reflectedLight.directDiffuse = reflectedLight.directDiffuse * smoothstep(.02, .5, skyL) * mix(1., shutL, .55) + lamps * shutL;
   vec3 torch = uTorch * (blockL * blockL * 4.2 * (1. - .72 * uDay * open));
-  reflectedLight.indirectDiffuse = (reflectedLight.indirectDiffuse * mix(.03, 1., open) + BRDF_Lambert(diffuseColor.rgb) * (torch + vec3(.26, .29, .37))) * shutL * vDim;
+  reflectedLight.indirectDiffuse = (reflectedLight.indirectDiffuse * mix(.03, 1., open) + BRDF_Lambert(diffuseColor.rgb) * (torch + ${floorLight('open')})) * shutL * vDim;
   totalEmissiveRadiance += diffuseColor.rgb * shine * 2.6;
 }`
 
@@ -191,7 +191,7 @@ export function looseMaterial(tiles: { value: THREE.Texture | null }, bits = fal
         { vec2 l = ${bits ? 'vLit' : 'uLit'}; vec3 up = transformNormalByInverseViewMatrix(normal, viewMatrix);
         float dim = up.y > .5 ? 1. : up.y < -.5 ? .6 : .72 + .16 * abs(up.z);
         reflectedLight.directDiffuse *= smoothstep(.02, .5, l.x);
-        reflectedLight.indirectDiffuse = (reflectedLight.indirectDiffuse * mix(.03, 1., l.x * l.x) + BRDF_Lambert(diffuseColor.rgb) * (uTorch * (l.y * l.y * 4.2) + vec3(.26, .29, .37))) * dim;
+        reflectedLight.indirectDiffuse = (reflectedLight.indirectDiffuse * mix(.03, 1., l.x * l.x) + BRDF_Lambert(diffuseColor.rgb) * (uTorch * (l.y * l.y * 4.2) + ${floorLight('(l.x * l.x)')})) * dim;
         totalEmissiveRadiance += diffuseColor.rgb * shine * 2.6; }`],
     ])
   }

@@ -11,7 +11,7 @@ import { Cell, Table } from './table'
 
 /** One thing that has to be there before a plugin works with real money. */
 export interface Need { done: boolean; what: string; how: string }
-export interface OrderLine { id: string; slug: string; game: string; wallet: string; mode: PluginMode; status: OrderStatus; pack: string; usdc: string; memo: string | null; error: string | null; at: number }
+export interface OrderLine { id: string; mint: string; game: string; wallet: string; mode: PluginMode; status: OrderStatus; pack: string; usdc: string; memo: string | null; error: string | null; at: number }
 export interface PluginView {
   plugins: { id: PluginId; state: PluginState; stopped: boolean; needs: Need[] }[]
   limits: { packs: number; usd: number; countries: number }
@@ -58,7 +58,7 @@ export function PluginSection({ view: v }: { view: PluginView }) {
       <Table title="Pack orders that need a look" empty={v.attention.length === 0 ? 'None right now.' : null} label="Pack orders that need a look" head={['Game', 'Player', 'Pack', 'State', 'Price', 'Since', 'Why', 'Order']}>
         {v.attention.map((o) => (
           <tr key={o.id}>
-            <Cell left><Link href={gamePath(o.slug)} className="inline-flex min-h-10 items-center font-semibold underline-offset-4 hover:underline">{o.game}</Link></Cell>
+            <Cell left><Link href={gamePath(o.mint)} className="inline-flex min-h-10 items-center font-semibold underline-offset-4 hover:underline">{o.game}</Link></Cell>
             <Cell text><span title={o.wallet}>{shortAddress(o.wallet)}</span></Cell>
             <Cell text>{o.pack}{o.mode === 'demo' && <span className="text-ink-3">, demo</span>}</Cell>
             <Cell text><span className={cx((o.status === 'refund_due' || o.status === 'opened') && 'font-medium text-down')}>{STATE[o.status] ?? o.status}</span></Cell>

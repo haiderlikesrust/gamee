@@ -1,22 +1,18 @@
 'use client'
 
 import { useEffect, useId, useSyncExternalStore, type ReactNode } from 'react'
-import { coins } from '@/lib/client'
-import { COIN_DECIMALS, type Item, type Tier } from '@/lib/types'
-import { amountOf, Art, GameScreen, KIND, perkLine, Price, SAMPLE_GOODS, type Goods } from './coin-in-game-parts'
+import { amountOf, Art, GameScreen, perkLine, SAMPLE_GOODS, type Goods } from './coin-in-game-parts'
 import { cx } from './ui'
 
-// What a launched coin is for, said the same way everywhere: players spend it, hold it and win it.
+// What a launched coin is for, said the same way everywhere: players earn it, spend it and hold it.
 //   CoinInGame         the home page section
-//   CoinInGameTyped    the same, following what is typed into the coin box
-//   CoinInGameDetails  the longer version for How it works
+//   CoinInGameTyped    the same, following the name that is typed at the top
 //   CoinInGameCard     next to the launch summary of the create page
-//   CoinUse            under the buy panel of a game
 
 /** Either part can be empty while somebody is still typing. */
 export interface Coin { name: string; symbol: string }
 
-/** The coin box has the same name and ticker as its placeholders. */
+/** The field at the top has the same name as its placeholder. */
 export const SAMPLE_COIN: Coin = { name: 'Lamp Oil', symbol: 'LAMP' }
 
 // ---- The coin somebody is typing ---------------------------------------------
@@ -39,16 +35,18 @@ export const useTypedCoin = (): Coin | null => useSyncExternalStore(listen, () =
 
 // ---- Home page ---------------------------------------------------------------
 
-export function CoinInGameTyped({ payouts }: { payouts: boolean }) {
+export function CoinInGameTyped({ payouts, paused }: { payouts: boolean; paused: boolean }) {
   const coin = useTypedCoin()
-  return <CoinInGame {...(coin ?? SAMPLE_COIN)} sample={!coin} payouts={payouts} />
+  return <CoinInGame {...(coin ?? SAMPLE_COIN)} sample={!coin} payouts={payouts} paused={paused} />
 }
 
-export function CoinInGame({ name, symbol, sample, payouts }: Coin & {
+export function CoinInGame({ name, symbol, sample, payouts, paused }: Coin & {
   /** Nobody chose this coin. The picture shows it, and the text only says "your coin". */
   sample?: boolean
-  /** Whether daily rewards are paid on this site right now. */
+  /** Whether prizes are paid on this site right now. */
   payouts: boolean
+  /** They are, but they stand still for a while. */
+  paused: boolean
 }) {
   const id = useId()
   const ticker = sample ? '' : symbol
@@ -57,13 +55,13 @@ export function CoinInGame({ name, symbol, sample, payouts }: Coin & {
   return (
     <section aria-labelledby={id}>
       <h2 id={id} className="max-w-3xl text-4xl sm:text-5xl">Your coin is the money in your game</h2>
-      <p className="mb-8 mt-4 max-w-2xl text-lg text-ink-2">You set the prices, and players pay in your coin. Every game is free to play without a wallet, and it must be possible to finish it without buying anything.</p>
+      <p className="mb-8 mt-4 max-w-2xl text-lg text-ink-2">Players earn it by playing and pay with it. Every game is free to play without a wallet, and it must be possible to finish it without buying anything.</p>
       <div className="grid gap-x-12 gap-y-7 lg:grid-cols-[minmax(0,1fr)_330px]">
-        <GameScreen name={name} symbol={symbol} sample={sample} />
+        <GameScreen name={name} symbol={symbol} sample={sample} payouts={payouts} paused={paused} />
         <ul className="grid content-start gap-x-8 gap-y-8 md:grid-cols-3 lg:grid-cols-1 lg:gap-y-10 lg:pt-11">
-          <Fact title="Players spend it">In the sample, an extra life costs {amountOf(life.price, ticker)}. What players spend goes to the game&apos;s treasury.</Fact>
+          <Fact title={payouts ? 'Players earn it' : 'Earning it is switched off'}>{payouts ? `Contests, events and rules pay ${yours}` : `Payouts are switched off on this site right now. When they are on, contests, events and rules pay ${yours}`} to people who play, from the game&apos;s treasury. You decide which of them your game has. Trading fills the treasury, so little trading pays little.</Fact>
+          <Fact title="Players spend it">In the sample, an extra life costs {amountOf(life.price, ticker)}. What players spend goes to the game&apos;s treasury, not to you.</Fact>
           <Fact title="Players hold it">In the sample, {amountOf(tier.minHold, ticker)} in a wallet gives {perkLine(tier)}. Holding is enough. Coins spent in the shop no longer count.</Fact>
-          <Fact title={winTitle(payouts)}>{payouts ? `The best scores of the day can win ${yours}` : `${PAYOUTS_OFF} When they are on, the best scores of the day can win ${yours}`} from the game&apos;s treasury. The creator sets how much a winner must still hold.</Fact>
         </ul>
       </div>
     </section>
@@ -76,60 +74,6 @@ function Fact({ title, children }: { title: string; children: ReactNode }) {
       <h3 className="text-2xl">{title}</h3>
       <p className="num mt-2 text-[17px] text-ink-2 [overflow-wrap:anywhere] lg:text-lg">{children}</p>
     </li>
-  )
-}
-
-/** With payouts off, the first thing said about winning is that it is off. */
-const winTitle = (payouts: boolean) => (payouts ? 'Players win it' : 'Winning it is switched off')
-const PAYOUTS_OFF = 'Payouts are switched off on this site right now.'
-
-// ---- How it works --------------------------------------------------------------
-
-interface Row { name: string; value: ReactNode; text: string }
-
-const ITEMS: Row[] = SAMPLE_GOODS.items.map((i) => ({ name: i.name, value: <Price amount={i.price} unit="coins" />, text: `${KIND[i.kind]}. ${i.description}` }))
-const PRIZES: Row[] = [
-  { name: 'Paid each day', value: 'Up to 10%', text: 'Of the treasury, paid in the coin' },
-  { name: 'Winners each day', value: '1 to 50', text: 'First place gets the most' },
-  { name: 'Coins to hold', value: 'Creator decides', text: 'A winner must still have them at payout' },
-]
-const tierRow = (t: Tier): Row => ({ name: t.name, value: t.minHold ? <Price amount={t.minHold} unit="coins" /> : 'No coins needed', text: perkLine(t) || 'The full game' })
-
-export function CoinInGameDetails({ payouts, tiers = SAMPLE_GOODS.tiers }: { payouts: boolean; tiers?: Tier[] }) {
-  const id = useId()
-  return (
-    <section aria-labelledby={id}>
-      <h2 id={id} className="text-3xl sm:text-4xl">The coin is the money in the game</h2>
-      <p className="mt-3 max-w-2xl text-lg text-ink-2">Points in a run are a score, and they are separate from the coin. After launch the creator can change prices, items and tiers. The AI cannot.</p>
-      <div className="mt-10 grid gap-x-10 gap-y-12 lg:grid-cols-3">
-        <Detail title="Players spend it" label="Example items" rows={ITEMS}>The creator sets every price. The player approves each purchase in their wallet, and the coins go to that game&apos;s treasury. It must be possible to finish a run without buying anything. Once somebody owns an item, the creator cannot remove it or make it weaker.</Detail>
-        <Detail title="Players hold it" label="Example tiers" rows={tiers.map(tierRow)}>A wallet with enough coins gets a tier with perks. Coinop reads the balance when somebody plays, and nothing is locked. The tier drops when the balance does, whether the coins were sold or spent in the shop.</Detail>
-        <Detail title={winTitle(payouts)} label="Reward rules" rows={PRIZES}>{payouts ? 'Each day' : `${PAYOUTS_OFF} When they are on,`} the best scores share part of the treasury. The creator can switch this off for their game, and cannot win from it.</Detail>
-      </div>
-    </section>
-  )
-}
-
-function Detail({ title, label, rows, children }: { title: string; label: string; rows: Row[]; children: ReactNode }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-x-10 gap-y-6 md:max-lg:grid md:max-lg:grid-cols-2">
-      <div>
-        <h3 className="text-2xl">{title}</h3>
-        <p className="mt-2 max-w-[58ch] text-[17px] text-ink-2">{children}</p>
-      </div>
-      <div className="mt-auto rounded-card bg-surface p-5 sm:p-6">
-        <h4 className="mb-4 text-sm font-semibold text-ink-3">{label}</h4>
-        <dl className="space-y-4">
-          {rows.map((r) => (
-            <div key={r.name} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4">
-              <dt className="truncate font-display text-[17px] font-semibold">{r.name}</dt>
-              <dd className="num font-display text-[17px] font-semibold">{r.value}</dd>
-              <dd className="col-span-2 text-[15px] text-ink-2">{r.text}</dd>
-            </div>
-          ))}
-        </dl>
-      </div>
-    </div>
   )
 }
 
@@ -171,48 +115,5 @@ function Priced({ art, label, value }: { art: string; label: string; value: stri
       <dt className="flex min-w-0 max-w-full items-center gap-2.5 text-ink-2"><Art of={art} className="size-8" /><span className="min-w-0 [overflow-wrap:anywhere]">{label}</span></dt>
       <dd className="ml-auto min-w-0 text-right font-semibold [overflow-wrap:anywhere]">{value}</dd>
     </div>
-  )
-}
-
-// ---- Game page ---------------------------------------------------------------------
-
-/** What an item costs in this tier, in base units and rounded up, like the shop and the server do. */
-const priceIn = (item: Item, tier: Tier | undefined) => (BigInt(item.price) * 10n ** BigInt(COIN_DECIMALS) * BigInt(100 - (tier?.perks.discount ?? 0)) + 99n) / 100n
-
-/** What the coin does here, for somebody about to buy it. The page needs elements with the ids "shop" and "tiers". */
-export function CoinUse({ symbol, economy, tier, onGo, className }: {
-  symbol: string
-  economy: Goods
-  /** The tier of the connected wallet, so the lowest price is the one the shop shows. */
-  tier?: Tier
-  /** Called just before the jump, for a page that keeps those parts behind a tab. */
-  onGo?: () => void
-  className?: string
-}) {
-  const id = useId()
-  const cheapest = economy.items.toSorted((a, b) => a.price - b.price)[0]
-  const first = economy.tiers[1]
-  const links = [
-    ...(cheapest ? [{ part: 'shop', title: 'Spend in the shop', from: coins(priceIn(cheapest, tier)) }] : []),
-    ...(first ? [{ part: 'tiers', title: 'Hold for a tier', from: coins(first.minHold) }] : []),
-  ]
-  return (
-    <section aria-labelledby={id} className={cx('rounded-card bg-surface p-5 sm:p-6', className)}>
-      <h2 id={id} className="text-lg leading-snug tracking-normal">{roleOf(symbol, 'this game', economy) ?? 'This game has no shop or tiers right now'}</h2>
-      {links.length > 0 && (
-        <ul className="-mx-2 -mb-2 mt-1">
-          {links.map((l) => (
-            <li key={l.part}>
-              <a href={`#${l.part}`} onClick={onGo} className="flex min-h-11 items-center gap-3 rounded-xl px-2 py-1.5 text-[15px] transition hover:bg-sunken dark:hover:bg-line/60">
-                <span className="shrink-0 font-semibold">{l.title}</span>
-                <span className="num ml-auto min-w-0 text-right text-ink-2 [overflow-wrap:anywhere]">From {l.from} {symbol}</span>
-                {/* On a phone those parts are in another tab, on a wide screen they are further down. */}
-                <svg viewBox="0 0 16 16" className="size-4 shrink-0 text-ink-3 max-lg:-rotate-90" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M8 3.5v9m4-4-4 4-4-4" /></svg>
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
   )
 }

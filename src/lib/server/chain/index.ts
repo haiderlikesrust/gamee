@@ -1,4 +1,6 @@
 import { env } from '../env'
+import { payoutsHeld } from '../stops'
+import { ChainError } from './intents'
 import * as keys from './keys'
 import { solUsd } from './price'
 import type { Signable } from '../../types'
@@ -108,6 +110,15 @@ export function browserRpc(): string | null {
   return null
 }
 
+/**
+ * Both adapters ask this right before anything leaves a treasury. The code tells treasury.ts and rounds.ts that nothing
+ * was sent and that it has to be tried again, so what was written down must stay.
+ */
+export function mayLeaveTreasury(): void {
+  const why = payoutsHeld()
+  if (why) throw new ChainError('payouts_stopped', `${why} Nothing was sent. It is tried again when payouts go on.`)
+}
+
 let adapter: Promise<FullAdapter> | undefined
 
 function load(): Promise<FullAdapter> {
@@ -133,10 +144,18 @@ const lazy: FullAdapter = {
   preparePurchase: async (...a) => (await load()).preparePurchase(...a),
   settle: async (...a) => (await load()).settle(...a),
   coinBalance: async (...a) => (await load()).coinBalance(...a),
+  opensAccount: async (...a) => (await load()).opensAccount(...a),
   quoteBalance: async (...a) => (await load()).quoteBalance(...a),
   claimFees: async (...a) => (await load()).claimFees(...a),
+  spendable: async (...a) => (await load()).spendable(...a),
   buyback: async (...a) => (await load()).buyback(...a),
   payReward: async (...a) => (await load()).payReward(...a),
+  burn: async (...a) => (await load()).burn(...a),
+  fundBuild: async (...a) => (await load()).fundBuild(...a),
+  mentions: async (...a) => (await load()).mentions(...a),
+  readTreasury: async (...a) => (await load()).readTreasury(...a),
+  newTrades: async (...a) => (await load()).newTrades(...a),
+  readTrades: async (...a) => (await load()).readTrades(...a),
   graduate: async (...a) => (await load()).graduate(...a),
   usdcBalance: async (...a) => (await load()).usdcBalance(...a),
   cards: async (...a) => (await load()).cards(...a),
@@ -152,4 +171,4 @@ export function chain(): FullAdapter {
   return lazy
 }
 
-export { ChainError } from './intents'
+export { ChainError }

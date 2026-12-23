@@ -9,7 +9,7 @@ Two rules cover all of it:
 
 Data comes in as `{ name, text, icon, color, cost, count, disabled }` with only the fields you need. Keep your own objects in the lists: you get the same object back.
 
-**Icons** are a name, a picture `'assets/x.png'`, or up to two letters. Names: `heart shield bolt blade wind star gift coin key lock talk question alert bow bomb fire snow skull clock flag home cart hammer pickaxe axe leaf sprout wheat drop fish food egg milk wood stone gem pin box ammo target eye boot magic potion scroll crown note ball car tank plane rocket tower wall trap turret book moon sun battery light door up plus check refresh person team card trophy bag paw`. An unknown name throws.
+**Icons** are a name, a picture `'assets/x.png'`, or up to two letters. Names: `heart shield bolt blade wind star gift coin key lock talk question alert bow bomb fire snow skull clock flag home cart hammer pickaxe axe leaf sprout wheat drop fish food egg milk wood stone gem pin box ammo target eye boot magic potion scroll crown note ball car tank plane rocket tower wall trap turret book moon sun battery light door up plus check refresh person team card trophy bag paw`. An unknown name throws. A canvas picture works too: `canvas.toDataURL('image/webp')`.
 
 ## Bar of things to build, tools or skills
 
@@ -26,6 +26,7 @@ if (pick) ctx.hud.stat('build', 'Building', pick.name)
 - `keep: true`: one item is always selected, for tools and blocks. `count` shows how many are left.
 - `tap: true`: returns an item only in the update it was pressed, for skills. `cool: 1` down to `0` draws the cooldown and blocks it.
 - `wheel: true`: the wheel changes the item. Not with a camera that zooms on the wheel.
+- `onPress(id, on)` hears every press, also the one that lets go (`on` is false), and lets a gamepad press the lit item again.
 - `hud.select(id)` selects from code, `hud.select(null)` lets go after placing.
 
 Do not use digits of the bar together with weapon slots.
@@ -75,7 +76,7 @@ if (played) HAND.splice(played.i, 1) // you take it out
 if (ctx.hud.turn({ n: 1, points: 2, max: 3, mine: true })) ctx.hud.toast('Enemy turn')
 ```
 
-A card is played by tapping it twice, by its digit twice, or by dragging it up. `played.dragged` with `x, y` in pixels tells where it was dropped, and `hud.held` is the card in the air, for highlighting a target. `turn` returns true when the player ends the turn. Pass `mine: false` while others move. In `bot`: `hud.playCard(i)`, and `ctx.bot.press('endTurn')` once `turn` was shown.
+Creature cards: `attack: 3, health: 4` stand in the lower corners. A card is played by tapping it twice, by its digit twice, or by dragging it up. `played.dragged` with `x, y` in pixels tells where it was dropped, and `hud.held` is the card in the air, for highlighting a target. `turn` returns true when the player ends the turn. Pass `mine: false` while others move. In `bot`: `hud.playCard(i)`, and `ctx.bot.press('endTurn')` once `turn` was shown.
 
 ## Fights, teams, races
 

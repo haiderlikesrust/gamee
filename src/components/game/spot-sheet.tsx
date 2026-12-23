@@ -30,14 +30,15 @@ const solText = (lamports: string | bigint, mode: PackOrder['mode']) => `${sol(l
 
 /** How things stand, for the moment somebody closes. used: they went to the official site or looked at their cards. */
 interface Now { order: PackOrder | null; sending: boolean; used: boolean; /** The card has been turned over in this visit. */ shown: boolean }
+type Card = NonNullable<PackOrder['card']>
 
 /** seen: they looked at their card. sealed: it is still in its pack. waiting: the order goes on. */
 export type SpotEnd = 'seen' | 'sealed' | 'waiting' | 'closed'
-/** How the visit ended, and the order it is about. Null when the player only looked. For our page, never for the game. */
-export type SpotClosed = (end: SpotEnd, orderId: string | null) => void
+/** How the visit ended, and the order it is about. Null when the player only looked. card: the one they turned over just now. */
+export type SpotClosed = (end: SpotEnd, orderId: string | null, card?: Card) => void
 
-export function SpotSheet({ slug, spot, resume = null, muted, onClose }: {
-  slug: string
+export function SpotSheet({ mint, spot, resume = null, muted, onClose }: {
+  mint: string
   /** Null while closed. */
   spot: Spot | null
   /** An order from an earlier visit to show instead of a new one. */
@@ -58,7 +59,7 @@ export function SpotSheet({ slug, spot, resume = null, muted, onClose }: {
     full.current = null
     // Only works right after a click. Escape leaves the window as it is.
     if (back?.isConnected && !document.fullscreenElement) back.requestFullscreen({ navigationUI: 'hide' }).catch(() => { /* the browser said no, and the game still fits its window */ })
-    if (order?.status === 'opened') return onClose(order.seen || shown ? 'seen' : 'sealed', order.id)
+    if (order?.status === 'opened') return onClose(order.seen || shown ? 'seen' : 'sealed', order.id, shown && order.card ? order.card : undefined)
     if (sending || isLocked(order)) return onClose('waiting', order?.id ?? null)
     // An order in link mode knows which cards were in the wallet before, so it stays open.
     if (order?.mode === 'link') return onClose('closed', used ? order.id : null)
@@ -70,7 +71,7 @@ export function SpotSheet({ slug, spot, resume = null, muted, onClose }: {
   return (
     // Our own words only. What the creator calls this place is shown in the game, never next to a price.
     <Sheet open={spot !== null} onClose={close} title="Card pack" wide calm>
-      {spot && <Visit key={`${spot.id} ${resume}`} slug={slug} spot={spot} resume={resume} muted={muted} close={close} now={now} full={full} />}
+      {spot && <Visit key={`${spot.id} ${resume}`} mint={mint} spot={spot} resume={resume} muted={muted} close={close} now={now} full={full} />}
     </Sheet>
   )
 }
@@ -78,8 +79,8 @@ export function SpotSheet({ slug, spot, resume = null, muted, onClose }: {
 interface Refusal { code?: string; text: string }
 interface Said { text: string; bad: boolean }
 
-function Visit({ slug, spot, resume, muted, close, now, full }: {
-  slug: string; spot: Spot; resume: string | null; muted: boolean; close: () => void
+function Visit({ mint, spot, resume, muted, close, now, full }: {
+  mint: string; spot: Spot; resume: string | null; muted: boolean; close: () => void
   now: { current: Now }
   full: { current: Element | null }
 }) {
@@ -114,11 +115,11 @@ function Visit({ slug, spot, resume, muted, close, now, full }: {
       // They may have paid in another browser, or cleared this one.
       const first = pack || past ? null : await orderFirst()
       if (first) return setOrder(first)
-      setOrder(await openOrder(slug, spot.id, pack))
+      setOrder(await openOrder(mint, spot.id, pack))
     } catch (e) {
       refuse(e)
     }
-  }, [session, resume, slug, spot.id, refuse])
+  }, [session, resume, mint, spot.id, refuse])
 
   useEffect(() => { void start() }, [start])
 
@@ -176,7 +177,7 @@ function Visit({ slug, spot, resume, muted, close, now, full }: {
       if (!here.current) return
       // Wallet windows open behind a fullscreen page.
       if (signable.kind !== 'demo' && document.fullscreenElement) { full.current = document.fullscreenElement; await document.exitFullscreen() }
-      if (what === 'pay') remember({ id: order.id, slug, spotId: spot.id, wallet: session })
+      if (what === 'pay') remember({ id: order.id, mint, spotId: spot.id, wallet: session })
       setStep('wallet')
       const tx = await wallet.sign(signable)
       // They closed the sheet and said yes in the wallet after that. Only our server sends anything, so this goes nowhere.

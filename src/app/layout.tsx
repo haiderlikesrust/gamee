@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next'
 import { Figtree, Gabarito } from 'next/font/google'
 import type { ReactNode } from 'react'
+import { InlineScript } from '@/components/inline-script'
 import { Shell } from '@/components/shell'
 import { themeScript } from '@/components/theme'
 import type { ChainMode } from '@/components/wallet'
@@ -40,7 +41,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${gabarito.variable} ${figtree.variable}`} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        <InlineScript code={themeScript} />
       </head>
       <body>
         <Shell mode={env().CHAIN_MODE as ChainMode}>{children}</Shell>

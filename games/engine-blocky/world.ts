@@ -1,11 +1,12 @@
 import * as THREE from 'three'
-import { clamp, damp, type ColorLike, type PointLike, Rng, toVec, type Vec3 } from '../engine-next/math'
-import { textureLoads } from '../engine-next/materials'
-import type { Collider } from '../engine-next/physics'
-import { FirstPerson } from '../engine-next/players'
-import type { Ctx } from '../engine-next/types'
+import { clamp, damp, type ColorLike, type PointLike, Rng, toVec, type Vec3 } from '../engine/math'
+import { textureLoads } from '../engine/materials'
+import type { Collider } from '../engine/physics'
+import { FirstPerson } from '../engine/players'
+import type { Ctx } from '../engine/types'
 import { Blocks, type Block, type BlockOptions, type Sound } from './blocks'
 import { BlockPhysics, shapeOf, type CellHit } from './collide'
+import { Feel } from './feel'
 import { BIOMES, emptyLand, makeLand, type Biome, type Land, type LandOptions } from './generate'
 import { glow, useWorld } from './life'
 import { Light } from './light'
@@ -13,6 +14,7 @@ import { cubeGeometry, FLIMSY, Matter } from './matter'
 import { DIRS, WorldMesh } from './mesh'
 import { BlockNav, route, type DigCost } from './nav'
 import { attach } from './part'
+import { BlockScreen } from './screen'
 import { looseMaterial, type LooseMaterial } from './shade'
 import { CRACKS, itemPaint, Pen, pixels, tiles } from './textures'
 
@@ -53,15 +55,21 @@ export interface BlockWorldOptions extends LandOptions {
   nav?: boolean
   /** Keeps what players built when a new run starts. Default false: every run gets the fresh world. */
   keep?: boolean
+  /** Seconds a player can stay under water. Default 16, 0 is for ever. */
+  breath?: number
 }
 export interface SpotOptions { /** How many. Default 1. */ count?: number; /** Around this point. Default the player. */ near?: PointLike; /** Distance in metres. Default 12 to 40. */ min?: number; max?: number; /** Only where it is dark (true) or bright (false). */ dark?: boolean; /** Only in caves (true) or under the open sky (false). */ cave?: boolean; biome?: Biome | readonly Biome[]; /** Free cells above the ground. Default 2. */ room?: number }
 
 const dir = new THREE.Vector3(), eye = new THREE.Vector3(), tmp = new THREE.Vector3(), spot = new THREE.Vector3()
-const FACTOR: Record<string, number> = { wood: 2.2, stone: 3.2, iron: 4.6, gold: 7, azure: 6, copper: 3.8 }
+const FACTOR: Record<string, number> = { wood: 2.2, stone: 3.2, iron: 4.6, opal: 6.4, copper: 3.8 }
+/** How much slower stone and ore give way to anything but a pick. */
+const NO_PICK = 3
 const now = () => performance.now()
 
 export class BlockWorld {
   readonly size: readonly [number, number, number]
+  /** Height of the sea in blocks. */
+  get sea() { return this.land.sea }
   /** Edge of a block. Always one metre. */
   readonly cell = 1
   readonly blocks: Blocks
@@ -73,6 +81,12 @@ export class BlockWorld {
   tool: string | null = null
   /** Light of the thing in the hand, 0 to 15. A torch in the hand lights the way. blockHand sets it. */
   carried = 0
+  /** What hurt the player last: the kind of a creature, the name of a block, or what the game writes here, like 'fall'. For the words at the end. */
+  hurtBy: string | null = null
+  /** Swimming, breath and the view of the player. feel.breath can change during a run. */
+  readonly feel: Feel
+  /** Markers and messages of this look. screen.tell(text) puts one line under the middle of the view. */
+  readonly screen: BlockScreen
   /** A good place to begin: open grass, looking at the mountain. */
   readonly start: { at: THREE.Vector3; yaw: number }
   /** Places worth a visit: cave, hall, den, tower, gate, ring, lake. Only those this land has. */
@@ -87,8 +101,8 @@ export class BlockWorld {
   private fresh: Uint8Array; private firstMeta: Uint8Array; private grown: Uint8Array; private begun = false
   private changed: number[] = []; private was: number[] = []
   private walls: Collider[] = []; private floor: Collider; private group = new THREE.Group()
-  private outline: THREE.Group; private crack: THREE.Mesh; private crackLooks: THREE.MeshBasicMaterial[]; private veil: THREE.Mesh
-  private digging = -1; private dug = 0; private showFor = 0; private tapT = 0; private hurtT = 0
+  private outline: THREE.Group; private crack: THREE.Mesh; private crackLooks: THREE.MeshBasicMaterial[]
+  private digging = -1; private dug = 0; private showFor = 0; private tapT = 0
   private sample: THREE.Mesh<THREE.BufferGeometry, LooseMaterial> | null = null
   private hits: BlockHit = { x: 0, y: 0, z: 0, name: '', nx: 0, ny: 0, nz: 0, distance: 0, point: new THREE.Vector3() }
   private glowing = { sky: 1, block: 0 }
@@ -127,14 +141,14 @@ export class BlockWorld {
     this.start = { at: this.center(s.x, o.generate ? sy : s.y, s.z).setY(this.origin.y + (o.generate ? sy : s.y)), yaw: s.yaw }
     for (const [k, p] of Object.entries(this.land.places)) this.places[k] = this.center(p.x, p.y, p.z).setY(this.origin.y + p.y)
 
-    // The frame around the aimed block, its cracks, and the colour before the eyes under water.
+    // The frame around the aimed block and its cracks.
     this.outline = new THREE.Group()
     const line = new THREE.MeshBasicMaterial({ color: '#08080b', transparent: true, opacity: 0.6, fog: false }), k = 0.022
     for (const a of [-0.5, 0.5]) for (const b of [-0.5, 0.5]) for (const [size, p] of [[[1 + k, k, k], [0, a, b]], [[k, 1 + k, k], [a, 0, b]], [[k, k, 1 + k], [a, b, 0]]] as const) { const m = new THREE.Mesh(new THREE.BoxGeometry(...(size as [number, number, number])), line); m.position.set(...(p as [number, number, number])); this.outline.add(m) }
     this.crackLooks = Array.from({ length: CRACKS }, (_, n) => { const p = tiles.paint(`crack${n}`); return new THREE.MeshBasicMaterial({ map: pixels(`crack${n}`, (q) => q.data.set(p.data)), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }) })
     this.crack = new THREE.Mesh(new THREE.BoxGeometry(1.002, 1.002, 1.002), this.crackLooks[0]!); this.crack.renderOrder = 4
     this.outline.visible = this.crack.visible = false; ctx.scene.add(this.outline, this.crack)
-    this.veil = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthTest: false, depthWrite: false, fog: false })); this.veil.position.z = -0.12; this.veil.renderOrder = 900; this.veil.visible = false; ctx.camera.add(this.veil)
+    this.feel = new Feel(ctx, this, this.solids, o.breath ?? 16); this.screen = new BlockScreen(ctx)
 
     sounds(ctx); glow.torch.value.setRGB(1.75, 1.12, 0.58)
     const post = ctx.renderer.post; post.ao = 0; post.vignette = Math.min(post.vignette, 0.16); post.saturation = 1; post.contrast = 0.1; post.lift.setRGB(0.24, 0.25, 0.29)
@@ -289,7 +303,9 @@ export class BlockWorld {
   }
   private frameOn(m: THREE.Object3D, x: number, y: number, z: number, more: number) { const s = shapeOf(this.block(x, y, z)!, this.metaOf(x, y, z)), o = this.origin; m.position.set(o.x + x + (s[0] + s[3]) / 2, o.y + y + (s[1] + s[4]) / 2, o.z + z + (s[2] + s[5]) / 2); m.scale.set(s[3] - s[0] + more, s[4] - s[1] + more, s[5] - s[2] + more) }
   /** Seconds a block takes with the thing in the hand. */
-  digTime(name: string, tool = this.tool) { const b = this.blocks.of(name), m = tool?.match(/^(?:(\w+)_)?(pick|axe|shovel)$/); return m && m[2] === b.tool ? b.hard / (FACTOR[m[1] ?? 'stone'] ?? 3) : b.hard }
+  digTime(name: string, tool = this.tool) { const b = this.blocks.of(name), m = tool?.match(/^(?:(\w+)_)?(pick|axe|shovel)$/); return m && m[2] === b.tool ? b.hard / (FACTOR[m[1] ?? 'stone'] ?? 3) : b.tool === 'pick' && b.sound === 'stone' ? b.hard * NO_PICK : b.hard }
+  /** Is something left of a block that is dug with this in the hand? Stone and ore break to dust without a pick. */
+  yields(name: string, tool = this.tool): boolean { const b = this.blocks.of(name); return b.tool !== 'pick' || b.sound !== 'stone' || b.faces || /pick$/.test(tool ?? '') }
   /** Digs the aimed block. Call it every update, with dt while the button is held and 0 otherwise. Returns the name of a block that broke. */
   dig(work: number, reach = 5): string | null {
     const h = this.aim(reach), key = h ? this.index(h.x, h.y, h.z) : -1
@@ -362,7 +378,7 @@ export class BlockWorld {
     const held = this.mesh.shades.u.uHeld.value
     held.w = damp(held.w, Math.max(0, this.carried - 1), 10, dt)
     this.showFor -= dt; this.matter.step(dt); this.nav?.step(dt)
-    this.body(dt)
+    this.feel.step(dt)
     if (this.o.hop === false) return
     const jump = Math.sqrt(2 * this.ctx.physics.gravity * 1.35)
     for (const m of this.ctx.mobs.list) if (!m.dead && !m.o.fly) {
@@ -374,27 +390,6 @@ export class BlockWorld {
     }
     const p = this.ctx.player
     if (p && p.grounded && !p.dead && this.ctx.input.device === 'touch' && this.ctx.input.move.length() > 0.4) { const m = this.ctx.input.move, s = Math.sin(p.yaw), c = Math.cos(p.yaw); if (this.ledge(p.position, s * m.y - c * m.x, c * m.y + s * m.x, p.radius, p.height)) p.push(0, jump, 0) }
-  }
-  /** Swimming, ladders and blocks that hurt. */
-  private body(dt: number) {
-    const p = this.ctx.player
-    if (!p || p.dead) return
-    const { input } = this.ctx, v = p.velocity, x = p.position.x - this.origin.x, y = p.position.y - this.origin.y, z = p.position.z - this.origin.z, cx = Math.floor(x), cz = Math.floor(z), low = this.block(cx, Math.floor(y + 0.1), cz), mid = this.block(cx, Math.floor(y + p.height * 0.55), cz)
-    if (low?.liquid || mid?.liquid) {
-      const deep = !!mid?.liquid, slow = Math.exp(-(deep ? 3.2 : 1.6) * dt)
-      v.x *= slow; v.z *= slow; v.y += this.ctx.physics.gravity * (deep ? 0.86 : 0.4) * dt
-      if (deep) v.y = Math.max(v.y * Math.exp(-2.4 * dt), -2.6)
-      if (input.down('jump')) { p.grounded = false; v.y = Math.min(v.y + 34 * dt, deep ? 3.4 : 5.6) }
-    } else if (low?.shape === 'ladder' || mid?.shape === 'ladder') {
-      const want = input.down('jump') || input.move.y > 0.3 ? (p.pitch < -0.75 && !input.down('jump') ? -3 : 3.2) : input.down('crouch') ? 0 : -1.6
-      v.x *= Math.exp(-6 * dt); v.z *= Math.exp(-6 * dt)
-      if (want > 0 || !p.grounded) { v.y = want + this.ctx.physics.gravity * dt; if (want > 0) p.grounded = false }
-    }
-    if ((this.hurtT -= dt) > 0) return
-    // A little beyond the body, so leaning on a cactus counts.
-    let worst = low?.hurts ?? 0
-    for (const [i, k] of DIRS) for (const up of [0.1, 1.1]) worst = Math.max(worst, this.block(Math.floor(x + i * (p.radius + 0.08)), Math.floor(y + up), Math.floor(z + k * (p.radius + 0.08)))?.hurts ?? 0)
-    if (worst) { this.hurtT = 0.5; p.hurt(worst) }
   }
   /** One block in the way with room above it. */
   private ledge(p: { x: number; y: number; z: number }, x: number, z: number, radius: number, height: number) {
@@ -416,7 +411,7 @@ export class BlockWorld {
   /** Called by the engine for every drawn frame. */
   frame(alpha: number) {
     const { camera, renderer } = this.ctx, t = this.changed.length ? now() : 0
-    this.showcase(camera)
+    this.showcase(camera); this.feel.frame()
     this.settle(); this.mesh.flush(renderer.three)
     if (t) this.times.change = now() - t
     if (this.mesh.waiting) this.mesh.grow(5, camera.position.x - this.origin.x, camera.position.z - this.origin.z)
@@ -424,14 +419,13 @@ export class BlockWorld {
     this.outline.visible = this.showFor > 0
     if (this.outline.visible) {
       // A black frame would not show in the dark.
-      const l = this.lightAt(this.outline.position), bright = Math.max(l.sky * l.sky * (0.25 + 0.75 * glow.day.value), l.block * l.block * 1.5)
+      const l = this.lightAt(this.outline.position), bright = Math.max(l.sky * l.sky * (0.25 + 0.75 * glow.day.value), l.block * l.block * 1.5), thin = clamp(eye.distanceTo(this.outline.position) * 0.3 - 0.06, 0.12, 1)
+      // As thin close by as it is at arm's length.
+      for (let i = 0; i < 12; i++) { const n = i % 3; this.outline.children[i]!.scale.set(n === 0 ? 1 : thin, n === 1 ? 1 : thin, n === 2 ? 1 : thin) }
       ;((this.outline.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial).color.setScalar(damp(0.3, 0.003, 14, bright))
     }
     const held = this.mesh.shades.u.uHeld.value, player = this.ctx.player
     if (this.carried && player) { spot.copy(player.eye); if (player instanceof FirstPerson) spot.copy(eye); spot.applyMatrix4(camera.matrixWorldInverse); held.x = spot.x; held.y = spot.y; held.z = spot.z }
-    const b = this.block(Math.floor(eye.x - this.origin.x), Math.floor(eye.y - this.origin.y), Math.floor(eye.z - this.origin.z)), veil = this.veil, m = veil.material as THREE.MeshBasicMaterial
-    veil.visible = !!b?.liquid && (eye.y - this.origin.y) % 1 < (this.block(Math.floor(eye.x - this.origin.x), Math.floor(eye.y - this.origin.y) + 1, Math.floor(eye.z - this.origin.z))?.liquid ? 1 : 0.87)
-    if (veil.visible) { const l = this.lightAt(eye), k = 0.05 + l.sky * l.sky * Math.min(1, this.ctx.sky.hemi.intensity * 0.55) + l.block * 0.2; m.color.set(tiles.color(b!.name)).multiplyScalar(b!.name === 'lava' ? 1.4 : k); m.opacity = b!.name === 'lava' ? 0.86 : 0.58 }
   }
   /** The engine's own view of the title is made for ground at height 0. A game that sets no view gets a look over the land. */
   private showcase(camera: THREE.PerspectiveCamera) {
@@ -446,22 +440,22 @@ export class BlockWorld {
   get stats() { return { ...this.mesh.stats, ...this.times, waiting: this.mesh.waiting } }
   /** Draws everything rare once behind the title, so its shader is ready. */
   warm(on: boolean) {
-    this.outline.visible = this.crack.visible = this.veil.visible = on; this.matter.warm(on)
+    this.outline.visible = this.crack.visible = on; this.matter.warm(on); this.feel.warm(on)
     // One loose block stands for everything that is held, dropped or falls later.
     if (!this.sample) { const m = (this.sample = new THREE.Mesh(cubeGeometry(this.blocks.of('stone'), 1), looseMaterial(this.tiles))); m.scale.setScalar(1e-4); m.position.copy(this.start.at); m.castShadow = true; m.frustumCulled = false }
     if (on) this.group.add(this.sample); else this.sample.removeFromParent()
-    for (const m of [this.outline, this.crack, this.veil]) { m.scale.setScalar(on ? 0 : 1); m.traverse((c) => { c.frustumCulled = !on }) }
+    for (const m of [this.outline, this.crack]) { m.scale.setScalar(on ? 0 : 1); m.traverse((c) => { c.frustumCulled = !on }) }
   }
   /** Called before a new run. What setup() dug and built belongs to the world. */
   reset() {
     if (!this.begun) { this.begun = true; this.fresh.set(this.land.cells); this.firstMeta.set(this.land.meta) }
-    this.digging = -1; this.dug = 0; this.aimed = null; this.showFor = 0; this.crack.visible = false; this.tool = null
+    this.digging = -1; this.dug = 0; this.aimed = null; this.showFor = 0; this.crack.visible = false; this.tool = this.hurtBy = null; this.carried = 0; this.feel.reset()
     if (!this.o.keep) this.load(); else this.matter.clear()
   }
   dispose() {
-    this.group.removeFromParent(); this.outline.removeFromParent(); this.crack.removeFromParent(); this.veil.removeFromParent()
+    this.group.removeFromParent(); this.outline.removeFromParent(); this.crack.removeFromParent(); this.feel.dispose(); this.screen.dispose()
     this.mesh.dispose(); this.matter.dispose(); this.solids.dispose(); for (const w of this.walls) w.remove(); this.floor.remove()
-    for (const m of [...(this.outline.children as THREE.Mesh[]), this.crack, this.veil]) { m.geometry.dispose(); (m.material as THREE.Material).dispose() }
+    for (const m of [...(this.outline.children as THREE.Mesh[]), this.crack]) { m.geometry.dispose(); (m.material as THREE.Material).dispose() }
     for (const m of this.crackLooks) m.dispose()
     if (this.sample) { this.sample.geometry.dispose(); this.sample.material.dispose() }
     if (this.nav && (this.ctx.navGrid as unknown) === this.nav) this.ctx.navGrid = null

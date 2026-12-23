@@ -8,7 +8,7 @@ import { keeperPath, keeperSecretKey, opsAddress } from '../src/lib/server/chain
 // Run once before the first launch, and any time to check the setup.
 // Safe to repeat: it never replaces a key and only creates a curve config when none fits.
 
-/** Enough for a curve config and a few hundred claims and rewards. */
+/** Enough for a curve config and a few hundred claims and prizes. */
 const WANT_SOL = 0.1
 const LOW_SOL = 0.05
 
@@ -58,7 +58,7 @@ Each trade pays ${percent(config.feeBps)}
   ${percent(config.feeBps * 0.4)} to the game's own treasury
   ${percent(config.feeBps * 0.2)} to Meteora
 
-Payouts        ${env().PAYOUTS_ENABLED ? 'on: treasuries can buy back coins and pay rewards' : 'off: set PAYOUTS_ENABLED=true to allow buybacks and rewards'}
+Payouts        ${env().PAYOUTS_ENABLED ? 'on: treasuries pay prizes, burn coins and pay for building' : 'off: nothing leaves a treasury until PAYOUTS_ENABLED=true'}
 ${balance < LOW_SOL ? `\nThe keeper is a little low. Top it up to ${WANT_SOL} SOL so claims keep running.\n` : '\nReady to launch.\n'}`)
 }
 

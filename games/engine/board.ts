@@ -405,9 +405,9 @@ export class Board extends Grid {
     // Without a movable camera the arrow keys walk over the cells and Space taps.
     if (this.enabled && this.keys) {
       const dx = (input.pressed('right') ? 1 : 0) - (input.pressed('left') ? 1 : 0), dz = (input.pressed('down') ? 1 : 0) - (input.pressed('up') ? 1 : 0)
-      if ((dx || dz) && p.kind !== 'pad') { const h = this.at_ ?? this.get(this.cols >> 1, this.rows >> 1)!; this.at_ = this.cursor ? this.get(h.c + dx, h.r + dz) ?? h : this.hover ?? h; this.cursor = true; this.last.copy(p.live) }
+      if ((dx || dz) && (p.kind !== 'pad' || !p.cursor)) { const h = this.at_ ?? this.get(this.cols >> 1, this.rows >> 1)!; this.at_ = this.cursor ? this.get(h.c + dx, h.r + dz) ?? h : this.hover ?? h; this.cursor = true; this.last.copy(p.live) }
       if (this.cursor && (this.last.distanceTo(p.live) > 4 || p.down)) this.cursor = false
-      if (this.cursor) { this.hover = this.at_; if (input.pressed('jump')) this.tapped = this.at_ }
+      if (this.cursor) { this.hover = this.at_; if (this.at_ && (dx || dz)) this.onWalk?.(this.at_); if (input.pressed('jump')) this.tapped = this.at_ }
     }
     if (p.pressed) this.pressed = this.hover
     if (p.tapped && this.enabled) this.tapped = this.hover
@@ -428,6 +428,8 @@ export class Board extends Grid {
   private at_: Cell | null = null; private last = new THREE.Vector2(); private swept = false
   /** Set by the engine: whether arrow keys choose cells. */
   keys = true
+  /** Set by the engine: hears of each cell the keys went to. */
+  onWalk: ((cell: Cell) => void) | null = null
 
   private under(): Cell | null {
     const p = this.pointer
@@ -566,11 +568,14 @@ export class BoardKit {
     part.dispose = () => { this.parts = this.parts.filter((p) => p.part !== part); end() }
     return part
   }
+  /** On the title and behind the result the game moves its own things. Bars are asked for anew each time. */
+  rest() { this.bars_?.begin() }
+  private show = (cell: Cell) => this.camera?.show(cell)
   /** Before the game's update. */
   step(dt: number) {
     this.bars_?.begin(); this.pointer_?.step(dt); this.camera?.step(dt)
-    const table = !this.camera?.enabled || this.camera.fixed
-    for (const { part } of this.parts) { part.before?.(); if (part instanceof Board) part.keys = table && !this.ctx.player }
+    const cam = this.camera, table = !cam?.enabled || cam.fixed || !cam.pan || cam.keys === 'cells'
+    for (const { part } of this.parts) { part.before?.(); if (part instanceof Board) { part.keys = table && !this.ctx.player; part.onWalk = cam?.keys === 'cells' ? this.show : null } }
     for (let i = 0; i < this.parts.length; i++) this.parts[i]!.part.step?.(dt)
     this.balls_?.step(dt)
   }

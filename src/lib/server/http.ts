@@ -1,5 +1,6 @@
 import { isIPv6 } from 'node:net'
 import type { z } from 'zod'
+import { TIME_HEADER } from '../clock'
 import { env } from './env'
 
 /** An error whose message was written for the person using the site. Anything else is logged and hidden. */
@@ -15,7 +16,7 @@ export function fail(status: number, code: string, message: string): never {
 }
 
 export function json(data: unknown, init: { status?: number; headers?: Record<string, string> } = {}) {
-  return Response.json(data, { status: init.status ?? 200, headers: { 'Cache-Control': 'no-store', ...init.headers } })
+  return Response.json(data, { status: init.status ?? 200, headers: { 'Cache-Control': 'no-store', [TIME_HEADER]: String(Date.now()), ...init.headers } })
 }
 
 /** RPC and API errors can carry a keyed URL. Keep only its host. */

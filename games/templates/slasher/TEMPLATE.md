@@ -58,6 +58,14 @@ All are read at the start of a run.
 
 Points are in `POINTS` in `main.js` and are multiplied by the chain and by the winter. If you raise points, add enemies or make them weaker, raise `scoring` too. The limits must hold for a perfect player: every point of all winters, times `comboMax`, times 1.9 for the best tier and score item, divided by the seconds a very fast run takes.
 
+## Dials and moments
+
+The creator turns the dials in `manifest.json` without a build, and makes rules that wait for its moments. Keep their keys, keep each one read or called in the code, and add new ones for what you add. `playerSpeed`, `axePower`, `enemyHealth`, `enemyDamage` and `enemySpeed` are 1 and multiply the numbers of the hero or of every enemy, so a new enemy has to use `tough()`, `hard()` and `quick` from `foes.js` too.
+
+- `main.js`: a death: `enemy-beaten`, `axe-kill`, `beast-beaten`, `golem-beaten`; `onParry`: `parry`; `onCloseCall`: `close-call`; `onHit`: `chain-twenty`; `onRage`: `rage`; `onCrystal`: `crystal-broken`; `onCourt`: `court-cleared`; `onWinter`: `winter`; `onWin`: `won`
+- `player.js`: the axe returns: `axe-caught`
+- `foes.js`: the shield bearer: `shield-broken`
+
 ## Coin effects the code reads
 
 | Key | Where | What it does |

@@ -39,7 +39,7 @@ export const GET = route({ name: 'admin', auth: 'admin', limits: [{ per: 'ip', m
       spentUsd: sum((g) => g.spentUsd),
       treasuryEarnedUsd: sum((g) => g.treasuryEarnedUsd),
       volumeUsd: sum((g) => g.volumeUsd),
-      players24h: count('SELECT COUNT(DISTINCT COALESCE(wallet, visitor, id)) n FROM sessions WHERE started_at > ?', Date.now() - DAY),
+      players24h: count('SELECT COUNT(DISTINCT COALESCE(wallet, visitor, id)) n FROM sessions WHERE started_at > ? AND runs > 0', Date.now() - DAY),
       openBugs: sum((g) => g.openBugs),
       activeJobs: sum((g) => (g.job ? 1 : 0)),
       pendingRewards: count(`SELECT COUNT(*) n FROM rewards WHERE status = 'pending'`),

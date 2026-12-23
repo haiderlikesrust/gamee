@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Button, Sheet, Spinner } from '@/components/ui'
 import { useWallet, WalletCancelled } from '@/components/wallet'
 import { api, ApiFailure, coins, errorText } from '@/lib/client'
+import { describeSplit } from '@/lib/rules'
 import { COIN_DECIMALS, type GameDetail, type Item, type Signable } from '@/lib/types'
 import { CoinLogo } from './bits'
 import { lasts } from './shop'
@@ -52,11 +53,11 @@ function Offering({ game, item, account, onClose, onTrade }: { game: GameDetail;
   const session = expired ? null : wallet.session
 
   const prepare = useCallback(async () => {
-    const o = await api<Omit<Offer, 'at'>>(`/api/games/${game.slug}/purchase`, { body: { itemId: item.id } })
+    const o = await api<Omit<Offer, 'at'>>(`/api/games/${game.mint}/purchase`, { body: { itemId: item.id } })
     const next = { ...o, at: Date.now() }
     setOffer(next)
     return next
-  }, [game.slug, item.id])
+  }, [game.mint, item.id])
 
   useEffect(() => {
     if (!session) return
@@ -147,7 +148,7 @@ function Offering({ game, item, account, onClose, onTrade }: { game: GameDetail;
               {step === 'confirming' || (step && wallet.isDemo) ? 'Confirming' : step === 'wallet' ? 'Approve in your wallet' : price === null ? 'Pay' : `Pay ${coins(price)} ${game.symbol}`}
             </Button>
           )}
-          <p className="mt-3 text-center text-[13px] text-ink-3">The coins go to the {game.name} treasury{game.economy.rewards.enabled ? ', which pays the daily rewards' : ''}.</p>
+          <p className="mt-3 text-center text-[13px] text-ink-3">The coins go to the treasury of {game.name}. {describeSplit(game.economy.treasury.shop, 'shop')}</p>
         </>
       )}
     </div>

@@ -1,86 +1,76 @@
-import { coins, parseUnits } from '@/lib/client'
-import {
-  COIN_SUPPLY, EFFECTS, GAMES_SHOW_SPOTS, NO_SPOTS_YET, QUOTE_DECIMALS, SPOT_LINES, UNLOCKS, draftSchema, spotTitleProblem,
-  type Draft, type Item, type PluginId, type Plugins, type PluginState, type PublicConfig, type Tier,
-} from '@/lib/types'
+import { drop, finalEconomy, fromOldDraft, isBlank, knownDials, load, reviveEvents, reviveSettings, save } from '@/components/rules/draft'
+import type { PlannedCup } from '@/components/rules/lengths'
+import { revivePlugins, usablePlugins } from '@/components/rules/plugins'
+import { problemsOf, type Problems } from '@/components/rules/problems'
+import type { Suggested } from '@/components/rules/suggest'
+import { parseUnits } from '@/lib/client'
+import { blankEconomy } from '@/lib/rules'
+import { COIN_SUPPLY, QUOTE_DECIMALS, TEMPLATE_IDS, draftSchema, settingsSchema, type DialView, type Draft, type PublicConfig, type TemplateId } from '@/lib/types'
 
-/** The page has two steps. The address bar says which one is open, so back, forward and reload all work. */
-export type Step = 'coin' | 'game'
+/** The page has three steps. The address bar says which one is open, so back, forward and reload all work. */
+export const STEPS = ['coin', 'game', 'rules'] as const
+export type Step = (typeof STEPS)[number]
 
 export interface Form extends Draft {
   /** SOL as typed. Empty means no dev buy. */
   firstBuy: string
+  /** What stood in the description until an idea from the home page took its place. */
+  before?: string
+  events: PlannedCup[]
 }
 
-/** The parts we suggest from the prompt. Once the creator changes one by hand, we leave it alone. */
-export type Part = 'tiers' | 'items' | 'rewards'
-export type Touched = Partial<Record<Part, true>>
-/** Every row of step 2 that opens. */
-export type RowId = Part | 'plugins'
-
-export interface Saved { form: Form; touched: Touched }
+export interface Saved {
+  form: Form
+  /** What came from our suggestions, so that it can be taken out again in one press. */
+  suggested: Suggested
+  /** The creator decided about card packs. Until then the prompt decides. */
+  packsSet: boolean
+}
 
 const KEY = 'coinop:draft'
 export const MIN_PROMPT = 8
 
-// What the page shows until there is a prompt to work from.
-const TIERS: Tier[] = [
-  { id: 'everyone', name: 'Everyone', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [] } },
-  { id: 'regular', name: 'Regular', minHold: 500_000, perks: { scoreMultiplier: 1.1, extraLives: 0, discount: 5, unlocks: [] } },
-  { id: 'veteran', name: 'Veteran', minHold: 5_000_000, perks: { scoreMultiplier: 1.25, extraLives: 1, discount: 10, unlocks: [] } },
-]
-const ITEMS: Item[] = [
-  { id: 'extra-life', name: 'Extra life', description: 'One more try in your next run.', price: 25_000, kind: 'consumable', effect: { key: 'lives', value: 1 } },
-  { id: 'heavy-hit', name: 'Heavy hit', description: 'You do 25% more damage.', price: 250_000, kind: 'unlock', effect: { key: 'damage', value: 1.25 } },
-]
+/** Nothing is decided for anybody: no shop, no tiers, no rules, and the treasury saves what comes in. */
+export function blankForm(name = '', symbol = '', start?: TemplateId): Form {
+  return { name, symbol, start, logo: '', description: '', links: {}, firstBuy: '', prompt: '', builder: 'claude', higgsfield: false, plugins: {}, economy: blankEconomy(), settings: settingsSchema.parse({}), events: [] }
+}
 
-export function blankForm(name = '', symbol = ''): Form {
+/** A sentence from the home page becomes the description. What was there is kept, and of several the longest, because it was the most work. */
+export function withIdea(form: Form, idea: string): Form {
+  const had = form.prompt.trim()
+  if (had === idea) return form
+  return { ...form, prompt: idea, before: [had, form.before ?? ''].sort((a, b) => b.length - a.length)[0] || undefined }
+}
+
+/** Reads what this browser remembers, also from before there was a rulebook. */
+export function readSaved(raw: unknown): Saved | null {
+  const s = raw as { form?: Partial<Form>; touched?: Partial<Record<string, unknown>>; suggested?: Suggested; packsSet?: boolean } | null
+  if (!s?.form || typeof s.form !== 'object') return null
+  const f = s.form
+  const blank = blankForm()
+  const text = (k: 'name' | 'symbol' | 'logo' | 'description' | 'prompt' | 'firstBuy') => (typeof f[k] === 'string' ? f[k] : '')
+  const old = !!s.touched
+  const plugins = revivePlugins(f.plugins)
   return {
-    name, symbol, logo: '', description: '', links: {}, firstBuy: '',
-    prompt: '', builder: 'claude', higgsfield: false, plugins: {},
-    economy: { tiers: structuredClone(TIERS), items: structuredClone(ITEMS), rewards: { enabled: true, dailyTreasuryPercent: 3, winners: 10, minHoldToWin: 10_000 } },
+    form: {
+      ...blank, name: text('name'), symbol: text('symbol'), logo: text('logo'), description: text('description'), prompt: text('prompt'), firstBuy: text('firstBuy'),
+      links: f.links && typeof f.links === 'object' ? f.links : {}, builder: f.builder === 'chatgpt' ? 'chatgpt' : 'claude', higgsfield: f.higgsfield === true,
+      start: TEMPLATE_IDS.find((t) => t === f.start), before: typeof f.before === 'string' ? f.before : undefined,
+      economy: fromOldDraft(f.economy, s.touched ?? {}), settings: reviveSettings(f.settings), plugins, events: reviveEvents(f.events),
+    },
+    suggested: s.suggested ?? {},
+    packsSet: old ? !!plugins['collector-crypt'] : s.packsSet === true,
   }
 }
+export const loadSaved = () => readSaved(load(KEY))
+export const saveDraft = (s: Saved) => save(KEY, s)
+export const clearSaved = () => drop(KEY)
 
-export function loadSaved(): Saved | null {
-  try {
-    const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Saved | null
-    // A damaged draft is dropped rather than half restored.
-    if (!s?.form || typeof s.form.logo !== 'string' || typeof s.form.prompt !== 'string' || !Array.isArray(s.form.economy?.tiers) || !Array.isArray(s.form.economy.items) || !s.form.economy.rewards) return null
-    return { form: { ...blankForm(), ...s.form }, touched: s.touched ?? {} }
-  } catch {
-    return null
-  }
-}
-export function saveDraft(s: Saved) {
-  try { localStorage.setItem(KEY, JSON.stringify(s)) } catch { /* private mode: the draft just does not survive a reload */ }
-}
-export function clearSaved() {
-  try { localStorage.removeItem(KEY) } catch { /* nothing to clear */ }
-}
-
-// ---- Ids ------------------------------------------------------------------
-
-const slugify = (text: string) => text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 28)
-
-export const newId = () => `new-${Math.random().toString(36).slice(2, 8)}`
-
-/** Game code reads these ids, so rows added by hand get readable ones just before launch. */
-function finalIds<T extends { id: string; name: string }>(rows: T[]): T[] {
-  const taken = new Set(rows.filter((r) => !r.id.startsWith('new-')).map((r) => r.id))
-  return rows.map((r) => {
-    if (!r.id.startsWith('new-')) return r
-    const base = slugify(r.name) || 'extra'
-    let id = base
-    for (let n = 2; taken.has(id); n++) id = `${base}-${n}`
-    taken.add(id)
-    return { ...r, id }
-  })
-}
+export const hasRules = (f: Form) => !isBlank(f) || f.events.length > 0
 
 // ---- The dev buy ----------------------------------------------------------
 
-export interface BuyEstimate { usd: number; coins: number; /** 0 to 1 of the supply. */ share: number; /** The most SOL the curve can take. */ maxSol: number }
+interface BuyEstimate { usd: number; coins: number; /** 0 to 1 of the supply. */ share: number; /** The most SOL the curve can take. */ maxSol: number }
 
 /**
  * What a buy gets in the launch transaction, where nobody has traded yet. Same curve as the launch:
@@ -100,10 +90,6 @@ export function estimateBuy(lamports: bigint, c: PublicConfig): BuyEstimate {
 
 // ---- Checks ---------------------------------------------------------------
 
-export type Problems = Record<string, string>
-
-const between = (v: number, min: number, max: number) => Number.isFinite(v) && v >= min && v <= max
-const wholeCoins = (v: number, min: number) => Number.isInteger(v) && between(v, min, COIN_SUPPLY)
 const asUrl = (text: string) => URL.parse(/^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`)
 
 /** A handle or a link to one of the given sites, as the server accepts them. */
@@ -142,152 +128,24 @@ export function checkCoin(form: Form, config: PublicConfig | undefined): Problem
   return p
 }
 
-/** What a creator can do with a plugin, or null while that is not known yet. */
-export function pluginState(config: PublicConfig | undefined, id: PluginId): PluginState | null {
-  if (!config) return null
-  return GAMES_SHOW_SPOTS ? config.plugins[id] : { mode: 'off', why: NO_SPOTS_YET }
-}
-
-/** What this site can do right now. The rest stays in the draft, so it is still there when a plugin comes back. */
-export function usablePlugins(plugins: Plugins | undefined, config: PublicConfig | undefined): Plugins {
-  const can = (id: PluginId) => (pluginState(config, id)?.mode ?? 'off') !== 'off'
-  const packs = plugins?.['collector-crypt']
-  if (!packs || !can('collector-crypt')) return {}
-  return { 'collector-crypt': packs, ...(plugins.jupiter && can('jupiter') && { jupiter: {} }) }
-}
-
-/** Players read the title inside the game. The server asks the same question again. */
-function titleProblem(title: string): string | null {
-  if (!between(title.trim().length, 1, 24)) return 'Give it a title of up to 24 characters.'
-  const [name] = borrowedNames(title)
-  return name ? `“${name}” belongs to someone else. Use your own words.` : spotTitleProblem(title)
-}
-
-/** What is wrong with the pack spots. Also used while typing. */
-export function spotProblems(plugins: Plugins | undefined): Problems {
-  const p: Problems = {}
-  for (const s of plugins?.['collector-crypt']?.spots ?? []) {
-    const at = `plugins.${s.id}`
-    const title = titleProblem(s.title)
-    if (title) p[`${at}.title`] = title
-    // From a draft that was written when this was still free text.
-    if (s.line && !(SPOT_LINES as readonly string[]).includes(s.line)) p[`${at}.line`] = 'Pick one of these lines.'
-    if (!s.pack) p[`${at}.pack`] = 'Pick a pack.'
-  }
-  return p
-}
-
-/** The same for step 2. */
-export function checkGame(form: Form, config: PublicConfig | undefined): Problems {
-  const p: Problems = {}
-  const { tiers, items, rewards } = form.economy
-  if (form.prompt.trim().length < MIN_PROMPT) p.prompt = 'Say a little more about the game.'
-
-  tiers.forEach((t, i) => {
-    const at = `tiers.${t.id}`
-    if (!between(t.name.trim().length, 1, 24)) p[`${at}.name`] = 'Name this tier, up to 24 characters.'
-    const before = tiers[i - 1]
-    if (!wholeCoins(t.minHold, 0)) p[`${at}.minHold`] = 'Enter a whole number of coins, up to the full supply.'
-    else if (before && t.minHold <= before.minHold) p[`${at}.minHold`] = `Must be more than ${before.name || 'the tier above'}.`
-    if (!between(t.perks.scoreMultiplier, 1, 3)) p[`${at}.score`] = 'Between 1 and 3.'
-    if (!Number.isInteger(t.perks.extraLives) || !between(t.perks.extraLives, 0, 5)) p[`${at}.lives`] = 'Between 0 and 5.'
-    if (!Number.isInteger(t.perks.discount) || !between(t.perks.discount, 0, 90)) p[`${at}.discount`] = 'Between 0 and 90.'
-  })
-  items.forEach((x) => {
-    const at = `items.${x.id}`
-    if (!between(x.name.trim().length, 1, 40)) p[`${at}.name`] = 'Name this item, up to 40 characters.'
-    if (!wholeCoins(x.price, 1)) p[`${at}.price`] = 'Enter a whole number of coins, 1 or more.'
-    if (x.description.length > 140) p[`${at}.description`] = 'Keep it under 140 characters.'
-    const effect = effectOf(x)
-    if (!effect) p[`${at}.effect`] = 'Pick what this item does.'
-    else if (!between(x.effect.value, effect.min, effect.max)) p[`${at}.value`] = `${effect.min} to ${effect.max}.`
-  })
-  if (rewards.enabled) {
-    if (!between(rewards.dailyTreasuryPercent, 0, 10)) p['rewards.percent'] = 'Between 0 and 10.'
-    if (!Number.isInteger(rewards.winners) || !between(rewards.winners, 1, 50)) p['rewards.winners'] = 'Between 1 and 50.'
-    if (!wholeCoins(rewards.minHoldToWin, 0)) p['rewards.minHold'] = 'Enter a whole number of coins.'
-  }
-  return { ...p, ...spotProblems(usablePlugins(form.plugins, config)) }
-}
+/** The same for the game. Only the prompt can be wrong here. */
+export const checkGame = (form: Form): Problems => (form.prompt.trim().length < MIN_PROMPT ? { prompt: 'Say a little more about the game.' } : {})
+export const checkRules = (form: Form, dials: DialView[]): Problems => problemsOf(form, dials)
 
 export interface Ready { draft: Draft; firstBuy: bigint }
 
-/** Call after both checks pass. Throws a sentence for the creator if the draft still does not hold up. */
-export function finish(form: Form, config: PublicConfig): Ready {
+/** Call after all checks pass. Throws a sentence for the creator if the draft still does not hold up. */
+export function finish(form: Form, config: PublicConfig, dials: DialView[]): Ready {
   const { firstBuy, ...rest } = form
   const parsed = draftSchema.safeParse({
     ...rest,
     higgsfield: form.higgsfield && config.higgsfield,
     plugins: usablePlugins(form.plugins, config),
-    // The kind follows the effect. An older draft can still hold a wrong one, and the server would refuse it.
-    economy: { ...form.economy, tiers: finalIds(form.economy.tiers), items: finalIds(form.economy.items.map((x) => ({ ...x, kind: effectOf(x)?.kind ?? x.kind }))) },
+    settings: knownDials(form.settings, dials),
+    // A twist can come from before the prompt was changed to another kind of game.
+    events: form.events.map((e) => ({ ...e, twist: { ...e.twist, dials: Object.fromEntries(Object.entries(e.twist.dials).filter(([k]) => dials.some((d) => d.key === k))) } })),
+    economy: finalEconomy(form.economy),
   })
   if (!parsed.success) throw new Error(`${parsed.error.issues[0]?.message ?? 'Something in the form is not valid'}. Change it and launch again.`)
   return { draft: parsed.data, firstBuy: parseUnits(firstBuy || '0', QUOTE_DECIMALS) ?? 0n }
-}
-
-// ---- Names that belong to somebody else -----------------------------------
-
-const KNOWN = [
-  'call of duty', 'cod', 'warzone', 'battlefield', 'counter[- ]?strike', 'csgo', 'valorant', 'overwatch', 'apex legends', 'fortnite', 'pubg', 'halo', 'half[- ]?life',
-  'god of war', 'gow', 'kratos', 'dark souls', 'elden ring', 'bloodborne', 'sekiro', 'assassin\'?s creed', 'witcher', 'skyrim', 'diablo', 'warcraft', 'zelda', 'final fantasy', 'hollow knight',
-  'mario', 'luigi', 'bowser', 'sonic the hedgehog', 'need for speed', 'gran turismo', 'forza', 'rocket league', 'grand theft auto', 'gta', 'red dead', 'cyberpunk 2077', 'tomb raider',
-  'subway surfers', 'temple run', 'flappy bird', 'angry birds', 'minecraft', 'roblox', 'pac-?man', 'tetris', 'donkey kong', 'kirby', 'metroid', 'pok[eé]mon', 'pikachu', 'among us', 'league of legends',
-  'nintendo', 'playstation', 'xbox', 'disney', 'marvel', 'spider-?man', 'batman', 'superman', 'star wars', 'harry potter', 'lego', 'naruto', 'dragon ?ball', 'one piece',
-  'tesla', 'ferrari', 'nike', 'coca[- ]?cola', 'mcdonald\'?s', 'chatgpt', 'openai',
-]
-const KNOWN_RE = new RegExp(`(?<![\\p{L}\\p{N}])(?:${KNOWN.join('|')})(?![\\p{L}\\p{N}])`, 'giu')
-
-/** Well known names in these texts, as the creator typed them. */
-export function borrowedNames(...texts: string[]): string[] {
-  const found = new Map<string, string>()
-  for (const text of texts) for (const m of text.matchAll(KNOWN_RE)) found.set(m[0].toLowerCase(), found.get(m[0].toLowerCase()) ?? m[0])
-  return [...found.values()].slice(0, 3)
-}
-
-// ---- Words ----------------------------------------------------------------
-
-type Effect = (typeof EFFECTS)[keyof typeof EFFECTS]
-export const effectOf = (item: Item): Effect | undefined => (EFFECTS as Record<string, Effect>)[item.effect.key]
-
-const listed = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)
-
-export function perkText(t: Tier): string {
-  const { scoreMultiplier: s, extraLives: l, discount: d, unlocks } = t.perks
-  const parts = [
-    s > 1 && `${s}x score`,
-    l > 0 && `${l} extra ${l === 1 ? 'life' : 'lives'}`,
-    d > 0 && `${d}% off in the shop`,
-    unlocks.includes('gold') && UNLOCKS.gold.toLowerCase(),
-  ].filter(Boolean)
-  if (!parts.length) return t.minHold > 0 ? 'No perks yet' : 'Plays the whole game'
-  const text = parts.join(', ')
-  return text.charAt(0).toUpperCase() + text.slice(1)
-}
-
-/** One readable sentence per part, for the closed rows. */
-export function partText(part: Part, form: Form): string {
-  const { tiers, items, rewards } = form.economy
-  if (part === 'tiers') {
-    const paid = tiers.slice(1)
-    if (!paid.length) return 'Everyone plays the same. Holding the coin gives nothing extra.'
-    return `${listed(paid.map((t) => t.name || 'a tier without a name'))}. Perks start at ${coins(paid[0]!.minHold || 0)} coins.`
-  }
-  if (part === 'items') {
-    if (!items.length) return 'Nothing for sale.'
-    const names = items.map((x) => x.name || 'an item without a name')
-    const shown = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names
-    return `${listed(shown)}. From ${coins(Math.min(...items.map((x) => x.price || 0)))} coins.`
-  }
-  if (!rewards.enabled) return 'Off. Nothing is paid out.'
-  return `${rewards.dailyTreasuryPercent || 0}% of the treasury goes to the ${rewards.winners === 1 ? 'best player' : `${rewards.winners || 0} best players`} every day.`
-}
-
-/** The same for the plugins. */
-export function pluginText(form: Form, config: PublicConfig | undefined): string {
-  const { 'collector-crypt': packs, jupiter } = usablePlugins(form.plugins, config)
-  const state = pluginState(config, 'collector-crypt')
-  if (!packs) return state?.mode !== 'off' ? 'Off. Players can open card packs in your game if you want.' : GAMES_SHOW_SPOTS ? 'None can be used on this site right now.' : NO_SPOTS_YET
-  const n = packs.spots.length
-  return `Card packs in ${n} ${n === 1 ? 'spot' : 'spots'}${jupiter ? ', with a swap to USDC' : ''}.${state?.mode === 'demo' ? ' Demo cards only.' : ''}`
 }

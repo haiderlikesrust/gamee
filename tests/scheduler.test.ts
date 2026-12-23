@@ -200,6 +200,24 @@ test('a report that nobody backs up stays open and costs nothing, one that is ba
   expect(J.jobBugs(J.jobById(job)!)).toEqual([real])
 })
 
+test('two wallets are easily made, so reports alone cost a game one fix a day', () => {
+  const g = newGame({ earned: 20_000_000 })
+  const both = (text: string) => { for (const _ of [1, 2]) P.reportBug(row(g), visit(g), 'player', text) }
+  both('Something is wrong with the water near the bridge')
+  expect(S.scheduleFix(row(g))).toBeTruthy()
+  D.run(`UPDATE jobs SET status = 'failed' WHERE game_id = ?`, g)
+  both('Something is wrong with the fire near the bridge')
+  expect(S.scheduleFix(row(g))).toBeNull()
+  // What the bot sees for itself never waits.
+  S.fileBug(g, 1, 'wheel is not defined', 'at update (main.js:1:1)')
+  const proven = D.get<{ id: string }>(`SELECT id FROM bugs WHERE game_id = ? AND source = 'auto'`, g)!.id
+  const job = S.scheduleFix(row(g))!
+  expect(J.jobBugs(J.jobById(job)!)).toEqual([proven])
+  D.run(`UPDATE jobs SET status = 'failed' WHERE game_id = ?`, g)
+  D.kvSet(`autofix.told.${g}`, Date.now() - 24 * 3_600_000)
+  expect(S.scheduleFix(row(g))).toBeTruthy()
+})
+
 test('"Me too" sends the text of the list again and counts as the second person', () => {
   const g = newGame({ earned: 20_000_000 })
   P.reportBug(row(g), visit(g), 'player', '  The  Gate at 12:30\nstays shut, "even" with 3 keys!  ', 'Version 1, window 1440x900')

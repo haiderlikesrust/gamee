@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto'
 import { env } from '../env'
 import { BudgetError, holdRoom, reportCharge, siteRoom, StoppedError, type ChatInput } from './openrouter'
 
-// Higgsfield client for one thing: a picture from a prompt. A request is priced
+// Higgsfield client for one thing: a picture from a prompt, and from another picture when there is one. A request is priced
 // before it is sent, sent under one idempotency key however often that takes,
 // and charged once: when it completed, or when nobody can tell whether it did.
 
 const MODEL = 'meta/muse-image-2.0/text-to-image'
+/** The same model at the same price, with a picture to go by. */
+const EDIT = 'meta/muse-image-2.0/edit'
 /** The listed price is one cent. A price far above that is a mistake somewhere, not a picture worth buying. */
 const MAX_PRICE_USD = 0.2
 const DEADLINE_MS = 180_000
@@ -30,8 +32,11 @@ export class HiggsfieldError extends Error { override name = 'HiggsfieldError' }
 export class ImageRefused extends Error { override name = 'ImageRefused' }
 
 export interface HiggsfieldInput {
-  prompt: string
-  aspect: '1:1' | '3:2'
+  /** Asked for once it is known whether the reference goes along. */
+  prompt: (hasReference: boolean) => string
+  /** A JPEG to go by. */
+  reference?: Buffer
+  aspect: '1:1' | '16:9'
   budgetUsd: () => number
   onCharge: ChatInput['onCharge']
   signal?: AbortSignal
@@ -88,10 +93,12 @@ function problem(status: number): HiggsfieldError {
 /** Returns the picture file as Higgsfield made it. Not decoded yet, so treat it as untrusted. */
 export async function higgsfieldImage(input: HiggsfieldInput): Promise<Buffer> {
   const { signal } = input
-  const body = { prompt: input.prompt, resolution: '1k', aspect_ratio: input.aspect }
   const until = Date.now() + DEADLINE_MS * timeScale
+  const seen = input.reference ? await upload(input.reference, signal) : null
+  const model = seen ? EDIT : MODEL
+  const body = { prompt: input.prompt(seen !== null), ...(seen ? { image_urls: [seen] } : {}), resolution: '1k', aspect_ratio: input.aspect }
 
-  const price = await estimate(body, signal)
+  const price = await estimate(model, body, signal)
   if (price > MAX_PRICE_USD) throw new HiggsfieldError(`Higgsfield asks $${price.toFixed(2)} for one picture. That is far above the listed price, so it was not bought.`)
   const release = Math.min(input.budgetUsd(), siteRoom().free) < price ? null : holdRoom(price)
   if (!release) throw new BudgetError('Not enough budget left for a picture')
@@ -99,7 +106,7 @@ export async function higgsfieldImage(input: HiggsfieldInput): Promise<Buffer> {
   // Made before the first try, so every repeat asks for the same picture.
   const order: Order = { key: randomUUID(), ref: '', open: false }
   try {
-    const url = await finished(await submit(body, order, until, signal), order, until, signal)
+    const url = await finished(await submit(model, body, order, until, signal), order, until, signal)
     reportCharge(input.onCharge, order.ref, price, 'quoted')
     return await download(url, signal)
   } catch (e) {
@@ -115,9 +122,28 @@ export async function higgsfieldImage(input: HiggsfieldInput): Promise<Buffer> {
 /** open: Higgsfield may have accepted this order and it has not ended yet. */
 interface Order { key: string; ref: string; open: boolean }
 
-async function estimate(body: object, signal?: AbortSignal): Promise<number> {
+/** Higgsfield only takes addresses, so the picture goes into its own store first. Null when that does not work: then the words have to do. */
+async function upload(picture: Buffer, signal?: AbortSignal): Promise<string | null> {
+  const a = await call(`${base}/files/generate-upload-url`, { body: { content_type: 'image/jpeg' }, signal })
+  if (signal?.aborted) throw new StoppedError('Stopped')
+  const { upload_url: to, public_url: at, upload_headers: more } = a.body
+  if (a.status !== 200 || typeof to !== 'string' || typeof at !== 'string' || !safe(to) || !safe(at)) return null
+  try {
+    // Without the key: the store is somebody else's, and the address itself is the permission.
+    const res = await fetch(to, {
+      method: 'PUT', redirect: 'error', body: new Uint8Array(picture), headers: { 'Content-Type': 'image/jpeg', ...(more as Record<string, string> | undefined) },
+      signal: AbortSignal.any([AbortSignal.timeout(REQUEST_MS), ...(signal ? [signal] : [])]),
+    })
+    return res.ok ? at : null
+  } catch {
+    if (signal?.aborted) throw new StoppedError('Stopped')
+    return null
+  }
+}
+
+async function estimate(model: string, body: object, signal?: AbortSignal): Promise<number> {
   for (let tries = 1; ; tries++) {
-    const a = await call(`${base}/estimate/${MODEL}`, { body, signal })
+    const a = await call(`${base}/estimate/${model}`, { body, signal })
     if (signal?.aborted) throw new StoppedError('Stopped')
     if (a.status === 200) {
       const usd = typeof a.body.usd === 'string' || typeof a.body.usd === 'number' ? Number(a.body.usd) : NaN
@@ -131,9 +157,9 @@ async function estimate(body: object, signal?: AbortSignal): Promise<number> {
 }
 
 /** Sends the order until there is a clear answer. Returns the address to ask for its state. */
-async function submit(body: object, order: Order, until: number, signal?: AbortSignal): Promise<string> {
+async function submit(model: string, body: object, order: Order, until: number, signal?: AbortSignal): Promise<string> {
   for (let tries = 1; ; tries++) {
-    const a = await call(`${base}/${MODEL}`, { body, key: order.key, signal })
+    const a = await call(`${base}/${model}`, { body, key: order.key, signal })
     let wait = 1000 * 2 ** (tries - 1) + jitter()
     if (a.status === 0) order.open ||= a.sent
     else if (a.status >= 200 && a.status < 300) {
@@ -176,10 +202,11 @@ async function finished(statusUrl: string, order: Order, until: number, signal?:
   }
 }
 
+const safe = (address: string) => { const u = URL.parse(address); return u !== null && (u.protocol === 'https:' || u.origin === new URL(base).origin) }
+
 /** Without the key: pictures are stored on a public file host. */
 async function download(url: string, signal?: AbortSignal): Promise<Buffer> {
   const broken = new HiggsfieldError('Higgsfield made a picture, but it could not be downloaded.')
-  const safe = (address: string) => { const u = URL.parse(address); return u !== null && (u.protocol === 'https:' || u.origin === new URL(base).origin) }
   if (!safe(url)) throw broken
   for (let tries = 1; ; tries++) {
     try {

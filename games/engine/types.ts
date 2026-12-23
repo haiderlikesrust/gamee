@@ -1,6 +1,7 @@
 import type * as THREE from 'three'
 import type { Manifest } from '../../src/lib/types'
 import type { AudioEngine } from './audio'
+import type { TextureOptions } from './materials'
 import type { BoardCtx } from './board'
 import type { CastCtx } from './cast'
 import type { Coin, Item } from './coin'
@@ -8,6 +9,8 @@ import type { Effects } from './fx'
 import type { Hud } from './hud'
 import type { Input } from './input'
 import type { Rng, Vec3 } from './math'
+import type { OpenedCard } from '../../src/lib/bridge'
+import type { BoostKind, Happening } from './rules'
 import type { Mobs, Nav, NavOptions, Pickups, WaveOptions, Waves } from './mobs'
 import type { ViewModel } from './hands'
 import type { WeaponColors, WeaponKind } from './models'
@@ -43,12 +46,19 @@ export interface Time {
 export interface Run {
   /** True from startRun until the run ends. */
   readonly active: boolean
+  /** Which of hud.modes the player started with. Empty for the plain Play button. */
+  readonly mode: string
   /** Points so far, multiplier included. */
   readonly score: number
   /** Seconds since the run started. */
   readonly seconds: number
-  /** Holder tier bonus times any score boost used for this run. */
+  /** Holder tier bonus times any score boost that counts right now. */
   readonly multiplier: number
+  /**
+   * How much stronger or faster a rule makes the player right now, 1 when it does not. Damage dealt to mobs, crowds, walkers,
+   * machines and fighters, and every player's movement, have it in them already. Multiply only your own numbers with it.
+   */
+  boost(what: BoostKind): number
   /** Spare lives. Starts at the tier's extra lives plus an extra life item if the player owns one. */
   lives: number
   /** Adds points times the multiplier and updates the display. Returns what was added. */
@@ -56,7 +66,7 @@ export interface Run {
   /** Uses one life. Returns false when there is none. player.hurt() does this for you. */
   useLife(): boolean
   /** Ends the run and shows the result. facts are extra lines, for example { Wave: 7, Accuracy: '62%' }. */
-  end(o?: { title?: string; facts?: Record<string, string | number> }): void
+  end(o?: { title?: string; facts?: Record<string, string | number>; /** Seconds until the result shows, 0 to 6. Default 1.5. */ hold?: number; /** How fast time runs until then. Default 0.35, 1 is normal. */ slow?: number }): void
   /** Removes an object, controller, sound loop or anything with dispose() when the next run starts. Returns it. */
   own<T>(thing: T): T
 }
@@ -103,6 +113,19 @@ export interface Ctx extends BoardCtx, CastCtx, Movers {
   thirdPerson(o: ThirdPersonOptions): ThirdPerson
   vehicle(o: VehicleOptions): Vehicle
   runner(o: RunnerOptions): Runner
+  /**
+   * Says that something from manifest.moments happened, at the very moment it does. Rules of the creator start from it.
+   * value is for rules in words, for example the wave or the name of the boss.
+   */
+  moment(key: string, value?: number | string): void
+  /** Carries out the "then" of a rule in words. The task names the id. Call it in setup, or in startRun for what lives in one run. */
+  onRule(id: string, fn: (h: Happening) => void): void
+  /** For a game without a player who has health: what a rule does that gives health back. share is 0.1 to 1. */
+  onHeal(fn: (share: number) => void): void
+  /** Offers a card pack from manifest.packs at a good moment. The engine asks the player, at most once a minute and five times per run. True when it did. */
+  offerPack(id?: string): boolean
+  /** The player opened a card pack. Show the card in the world if it fits. It may change how things look, never the score or the strength. */
+  onPack(fn: (card: OpenedCard) => void): void
   /** Places the stand of a pack spot. The task names the id. It shows only while the creator has the spot switched on. */
   spot(id: string, o: StandOptions): Stand
   /** All vehicles in the world, the player's included. */
@@ -116,7 +139,7 @@ export interface Ctx extends BoardCtx, CastCtx, Movers {
   /** Blends an object you move in update() between updates, so it looks smooth on fast screens. */
   smooth(o: THREE.Object3D): void
   /** Loads an image from the game's assets folder: texture('assets/wall.webp'). */
-  texture(path: string, o?: { repeat?: boolean; color?: boolean }): THREE.Texture
+  texture(path: string, o?: TextureOptions): THREE.Texture
   /** Number from manifest.params. Throws a clear error when it is missing. */
   num(name: string): number
 }
@@ -131,7 +154,7 @@ export interface Game {
   update(dt: number, ctx: Ctx): void
   /** After a run ended, before the result shows. */
   endRun?(ctx: Ctx): Record<string, string | number> | void
-  /** Runs instead of update() on the title and result screens. */
+  /** Runs instead of update() on the title, while a run comes to its end and behind the result. ctx.run.active is false. */
   idle?(dt: number, ctx: Ctx): void
   /** Plays the game by itself in tests. Called before each update. */
   bot?(ctx: Ctx): void

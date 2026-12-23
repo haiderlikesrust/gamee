@@ -13,7 +13,7 @@ export function createPlayer(ctx, foes, rules, at) {
   const { input, fx, audio, time, theme, coin, hud, mobs, scene } = ctx, n = ctx.num
   const { body, axe } = createHero(ctx)
   const p = ctx.thirdPerson({ body, at, yaw: 0, health: n('playerHealth') + coin.bonus('health'), regen: n('playerRegen'), grace: 0.35, walk: n('walkSpeed'), run: n('sprintSpeed'), jump: 0, distance: 6, fov: 60, pitch: -0.24, radius: 0.42 })
-  const power = coin.effect('damage'), pace = coin.effect('speed')
+  const power = coin.effect('damage') * n('axePower'), pace = coin.effect('speed') * n('playerSpeed')
   p.speedScale = pace
   input.bind('attack', { touch: 'Hit', big: true }).bind('heavy', { touch: 'Heavy' }).bind('dodge', { touch: 'Roll' })
   input.bind('block', { keys: ['KeyE', 'KeyL'], pad: [6], touch: 'Parry' }).bind('throw', { keys: ['KeyR', 'KeyV'], pad: [7], touch: 'Axe' }).bind('ability', { touch: 'Rage', pad: [4] }).bind('lock', { keys: ['KeyT', 'Mouse1'], pad: [11] })
@@ -167,7 +167,7 @@ export function createPlayer(ctx, foes, rules, at) {
   const caught = () => {
     const f = flight; flight = null; endTrail(f.trail); f.group.removeFromParent()
     body.hold(axe); if (!attack && p.dodging <= 0 && !guard) body.play('caught'); else if (body.isPlaying('call')) body.stop()
-    body.jointPosition('handR', A); fx.sparks(A, theme.accent, 12); fx.flashLight(A, theme.accent, 30, 0.12); fx.shake(0.12); p.punch(0.2); audio.play('clang', { pitch: 1.35, volume: 0.7 })
+    body.jointPosition('handR', A); fx.sparks(A, theme.accent, 12); fx.flashLight(A, theme.accent, 30, 0.12); fx.shake(0.12); p.punch(0.2); audio.play('clang', { pitch: 1.35, volume: 0.7 }); ctx.moment('axe-caught')
   }
   const fly = (dt) => {
     const f = flight, g = f.group.position; f.t += dt
@@ -197,7 +197,7 @@ export function createPlayer(ctx, foes, rules, at) {
   // ---- Rage --------------------------------------------------------------------------------
 
   const unleash = () => {
-    raging = n('rageSeconds'); told.add('rage'); attack = null; dropGuard(); p.rooted = 0.62; p.safe = Math.max(p.safe, 0.9)
+    raging = n('rageSeconds'); told.add('rage'); rules.onRage(); attack = null; dropGuard(); p.rooted = 0.62; p.safe = Math.max(p.safe, 0.9)
     audio.play('roar', { pitch: 1.5 }); ctx.audio.intensity(1)
     body.play('roar', { onHit() {
       foes.blast(A.copy(p.position).setY(p.position.y + 0.6), 1.5, theme.accent); fx.ring(A.copy(p.position).setY(p.position.y + 0.08), { color: theme.accent, radius: 7, life: 0.5, glow: 2.6 }); p.punch(0.7); fx.tint(theme.accent, 0.4, 0.7)

@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import { Character } from './character'
 import { Creature } from './creatures'
 import { Crowd, type CrowdMember } from './crowd'
+import { CREATURES } from './creatures-kit'
+import { LOOKS } from './looks-kit'
 import { clamp, damp, dampAngle, mix, Rng, shade, TAU, toColor, toVec, type ColorLike, type PointLike, type Vec3 } from './math'
 import { surface, type SurfaceName } from './materials'
 import type { Collider } from './physics'
@@ -35,7 +37,8 @@ export class Copies {
   readonly geometries: THREE.BufferGeometry[]
   readonly box = new THREE.Box3()
   private names: SurfaceName[]
-  private meshes: THREE.InstancedMesh[] = []
+  /** One mesh per surface, for example to give all copies a material of your own. The list is new after the copies had to make more room. */
+  meshes: THREE.InstancedMesh[] = []
   private room = 0
   private scene: THREE.Scene
   constructor(private ctx: Ctx, draw: ((s: Sculpt) => void) | Sculpt, o: { max?: number; shadow?: boolean } = {}) {
@@ -224,8 +227,8 @@ export function walkerKind(name: WalkerName, color: ColorLike | undefined, glow:
 }
 
 /** Drawn as copies of a body and its legs, or as an animated crowd. */
-interface Kind { o: WalkerKind; body: Copies | null; legs: Copies | null; crowd: Crowd | null; keep: boolean }
-/** Most walkers of one creature kind at a time. */
+interface Kind { o: WalkerKind; body: Copies | null; legs: Copies | null; crowd: Crowd | null; keep: boolean; /** Set for a second crowd of the same kind: the key of the first. */ of?: string | WalkerKind }
+/** Walkers in one crowd. More of the same kind get a crowd of their own. */
 const CROWD = 300
 
 export interface SendOptions {
@@ -242,6 +245,8 @@ export interface SendOptions {
   /** Reached the end. */
   onEnd?: (w: Walker) => void
   onDeath?: (w: Walker) => void
+  /** Hears every hit before it counts and may change it: armour, weak spots, a shield. Return the damage that is left. kind is what hurt() was given. */
+  onHurt?: (w: Walker, damage: number, kind: string | undefined) => number
   data?: any
 }
 
@@ -270,7 +275,7 @@ export class Walker {
     this.side = o.side ?? ctx.rng.range(-0.5, 0.5) * Math.max(0, route.width - this.radius * 2.4)
     if (kind) {
       const c = o.tint !== undefined ? toColor(o.tint) : null
-      if (kind.crowd) { this.member = kind.crowd.add({ scale: s, tint: c ?? undefined }); if (!this.member) throw new Error(`More than ${CROWD} walkers of one kind at a time`) }
+      if (kind.crowd) { this.member = kind.crowd.add({ scale: s, tint: c ?? undefined }); }
       else this.body = kind.body!.add({ scale: s, color: c ?? undefined })
       if (kind.legs) for (let i = 0; i < k!.hips!.length; i++) this.legs.push(kind.legs.add({ scale: s, color: c ?? undefined }))
     } else if (actor) { actor.object.rotation.reorder('YXZ'); ctx.scene.add(actor.object); ctx.smooth(actor.object) }
@@ -282,8 +287,10 @@ export class Walker {
   /** Middle of the body. */
   center(out = new THREE.Vector3()) { return out.set(this.position.x, this.position.y + (this.kind?.o.hover ? 0 : this.height * 0.5), this.position.z) }
   /** Takes health. Returns true when it died. */
-  hurt(amount: number, o: { from?: { x: number; z: number }; crit?: boolean; number?: boolean } = {}): boolean {
+  hurt(amount: number, o: { from?: { x: number; z: number }; crit?: boolean; number?: boolean; /** What hurts it, for onHurt: 'fire', 'arrow'. */ kind?: string } = {}): boolean {
     if (this.dead || this.gone || !(amount > 0)) return false
+    amount *= this.ctx.run.boost('damage')
+    if (this.o.onHurt) { amount = this.o.onHurt(this, amount, o.kind); if (!(amount > 0)) return false }
     this.health -= amount; this.flash = 0.1; this.actor?.flash('#ffffff', 0.1); this.member?.flash()
     if (o.crit || o.number) this.ctx.fx.number(this.center(P).setY(this.position.y + this.height), amount, { big: o.crit, color: o.crit ? '#ffcf4a' : undefined })
     if (this.health > 0) return false
@@ -403,11 +410,16 @@ export class Route {
   private prepare(kind: string | WalkerKind, color?: ColorLike, keep = false): Kind {
     const key = typeof kind === 'string' ? `${kind}${color ?? ''}` : kind
     let k = this.kinds.get(key)
-    if (k) return k
-    if (typeof kind === 'string' && !(NAMES as readonly string[]).includes(kind)) {
+    if (k && !k.crowd?.full) return k
+    // More than one crowd can hold: the full one stays, a second one takes the rest.
+    if (k) for (const [other, x] of this.kinds) if (x.of === key && !x.crowd!.full) return this.kinds.get(other)!
+    const more = k !== undefined
+    // A look or creature the game made itself goes before the ready-made walker of that name.
+    if (typeof kind === 'string' && (!(NAMES as readonly string[]).includes(kind) || kind in LOOKS || kind in CREATURES)) {
       const crowd = new Crowd(kind, CROWD, { colors: color === undefined ? undefined : { main: color } })
       crowd.byEngine = crowd.steady = true; this.ctx.scene.add(crowd.object)
       k = { o: { draw() {}, height: crowd.height, radius: crowd.radius, hover: crowd.air ? 1.7 : undefined }, body: null, legs: null, crowd, keep }
+      if (more) { k.of = key; k.keep = false; this.kinds.set(`${String(key)}#${this.kinds.size}`, k); return k }
     } else { const m = typeof kind === 'string' ? walkerKind(kind as WalkerName, color, this.ctx.theme.accent) : kind; k = { o: m, body: this.copies(m.draw), legs: m.leg && m.hips?.length ? this.copies(m.leg) : null, crowd: null, keep: false } }
     this.kinds.set(key, k)
     return k

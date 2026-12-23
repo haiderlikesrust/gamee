@@ -1,0 +1,146 @@
+import { ruleOpenAt } from '@/lib/limits'
+import { describeLimit, describeThen, describeWhen, describeWho, NOT_IN_GAME, ruleNotInGame, type Terms } from '@/lib/rules'
+import { KEPT_ACTIONS, type Economy, type Rule, type Then, type When, type Without } from '@/lib/types'
+import type { Game } from './context'
+import { paidWhen } from './lengths'
+
+// A rule as a sentence with parts that can be tapped, and what each part can be changed into.
+
+export type PartId = 'when' | 'who' | 'limit' | 'time' | number
+
+const dots = (s: string) => s.replace(/\bNaN\b/g, '...')
+const low = (s: string) => (/^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s)
+
+/** lead: the word in front that is not part of the button. */
+export function whenPart(w: When, g: Terms): { lead: string; text: string } {
+  if (w.on === 'words' && !w.text.trim()) return { lead: 'When', text: 'something you describe' }
+  const said = dots(describeWhen(w, g))
+  return said.startsWith('When ') ? { lead: 'When', text: said.slice(5) } : { lead: '', text: said }
+}
+export const whoPart = (who: Rule['who'], g: Terms) => describeWho(who, g)
+export function thenPart(t: Then, g: Terms): string {
+  if ((t.do === 'words' && !t.text.trim())) return 'something you describe happens'
+  if (t.do === 'say' && !t.text.trim()) return 'the game says something'
+  if (t.do === 'badge' && !t.name.trim()) return 'give a badge without a name'
+  const { get, text } = describeThen(t, g)
+  return dots(get ? `give ${text}` : low(text))
+}
+export const limitPart = (r: Rule) => describeLimit(r) || 'every time'
+
+// ---- What can be picked -----------------------------------------------------------
+
+export interface Option { id: string; name: string; group: string; /** Why it cannot be picked right now. */ off?: string }
+
+const isKept = (t: Then) => (KEPT_ACTIONS as readonly string[]).includes(t.do)
+export const keeps = (r: Pick<Rule, 'then'>) => r.then.some(isKept)
+
+export const whenId = (w: When | undefined) => (!w ? null : w.on === 'moment' ? `moment:${w.key}` : w.on)
+
+export function whenOptions(game: Pick<Game, 'moments'>, e: Pick<Economy, 'items'>, packs: boolean): Option[] {
+  return [
+    ...game.moments.map((m) => ({ id: `moment:${m.key}`, name: m.label, group: 'In your game' })),
+    { id: 'start', name: 'a run starts', group: 'In every run' },
+    { id: 'end', name: 'a run ends', group: 'In every run' },
+    { id: 'score', name: 'a score is reached', group: 'In every run' },
+    { id: 'seconds', name: 'a run has lasted some time', group: 'In every run' },
+    { id: 'streak', name: 'somebody plays several days in a row', group: 'Around the game' },
+    { id: 'buy', name: 'somebody buys something in the shop', group: 'Around the game', ...(!e.items.length && { off: 'Your shop is empty.' }) },
+    { id: 'pack', name: 'somebody opens a card pack', group: 'Around the game', ...(!packs && { off: 'Card packs are off.' }) },
+  ]
+}
+
+export function whenOf(id: string, before: When | undefined): When {
+  if (before && whenId(before) === id) return before
+  if (id.startsWith('moment:')) return { on: 'moment', key: id.slice(7), nth: 1 }
+  switch (id) {
+    case 'score': return { on: 'score', points: 1000 }
+    case 'seconds': return { on: 'seconds', seconds: 60 }
+    case 'streak': return { on: 'streak', days: 3 }
+    case 'words': return { on: 'words', text: '' }
+    default: return { on: id } as When
+  }
+}
+
+const NO_RUN = 'No run is going at that moment.'
+const NO_LUCK = 'Opening a pack never gives an advantage.'
+
+export function thenOptions(when: When | undefined, e: Pick<Economy, 'items'>, packs: boolean, without: readonly Without[] = []): Option[] {
+  /** Greyed out when the game has none of these. */
+  const none = (...parts: Without[]) => (parts.every((p) => without.includes(p)) ? NOT_IN_GAME[parts[0]!] : undefined)
+  const inRun = when?.on === 'pack' ? NO_LUCK : when && ['streak', 'buy', 'end'].includes(when.on) ? NO_RUN : undefined
+  const kept = when?.on === 'pack' ? NO_LUCK : undefined
+  const row = (id: Then['do'], name: string, group: string, off?: string): Option => ({ id, name, group, ...(off && { off }) })
+  return [
+    row('points', 'give points', 'In the run', inRun),
+    row('score', 'give more score for a while', 'In the run', inRun),
+    row('life', 'give an extra life', 'In the run', none('life') ?? inRun),
+    row('heal', 'give health back', 'In the run', none('heal') ?? inRun),
+    row('boost', 'make them stronger or faster', 'In the run', none('damage', 'speed') ?? inRun),
+    row('look', 'change the light or the weather', 'In the run', none('time', 'weather') ?? (when?.on === 'pack' ? undefined : inRun)),
+    row('say', 'say something', 'In the run'),
+    row('coins', 'give coins from the prize pot', 'To keep', kept ?? (when?.on === 'buy' ? 'Buying never pays coins back.' : undefined)),
+    row('item', 'give an item from the shop', 'To keep', kept ?? (e.items.length ? undefined : 'Your shop is empty.')),
+    row('badge', 'give a badge', 'To keep'),
+    row('pack', 'offer a card pack', 'To keep', when?.on === 'pack' ? 'One pack never leads to the next.' : packs ? undefined : 'Card packs are off.'),
+  ]
+}
+
+export function thenOf(id: Then['do'], e: Pick<Economy, 'items'>, before?: Then, without: readonly Without[] = []): Then {
+  if (before?.do === id) return before
+  switch (id) {
+    case 'points': return { do: 'points', points: 500 }
+    case 'score': return { do: 'score', times: 2, seconds: 10 }
+    case 'life': return { do: 'life', lives: 1 }
+    case 'heal': return { do: 'heal', percent: 50 }
+    case 'boost': return { do: 'boost', what: without.includes('speed') ? 'damage' : 'speed', times: 1.25, seconds: 10 }
+    case 'say': return { do: 'say', text: '' }
+    case 'look': return without.includes('time') ? { do: 'look', weather: 'fog' } : { do: 'look', time: 'night' }
+    case 'coins': return { do: 'coins', coins: 500 }
+    case 'item': return { do: 'item', item: e.items[0]?.id ?? '' }
+    case 'badge': return { do: 'badge', name: '' }
+    case 'pack': return { do: 'pack' }
+    case 'words': return { do: 'words', text: '' }
+  }
+}
+
+/** Something a player keeps cannot be given in every run, so the limit follows. */
+export function withLimit(r: Rule): Rule {
+  if (!keeps(r)) return r
+  const badge = r.then.every((t) => t.do === 'badge')
+  if (r.limit.per === 'run') return { ...r, limit: badge ? { times: 1, per: 'ever' } : { times: 1, per: 'day' } }
+  return r.limit.times > 5 ? { ...r, limit: { ...r.limit, times: 5 } } : r
+}
+
+// ---- Does it work? -------------------------------------------------------------------
+
+export type Status = { is: 'works' | 'waits' | 'never' | 'off'; why: string }
+
+/** The same, in whatever order the parts of an object were written. */
+const sameParts = (a: unknown, b: unknown): boolean => typeof a !== 'object' || a === null || typeof b !== 'object' || b === null ? a === b
+  : [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => sameParts((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
+
+const quote = (text: string) => `“${text.trim().replace(/[.!?\s]+$/, '')}”`
+
+/** Whether a rule does something from the first minute on, and why not if it does not. */
+export function ruleStatus(r: Rule, game: Pick<Game, 'moments' | 'without' | 'live'>, packs: boolean, /** Something goes to prizes, so coins can be paid. */ pays: boolean, /** Between two payments. */ hours = 24): Status {
+  if (!r.on) return { is: 'off', why: 'Switched off.' }
+  if (!ruleOpenAt(r.time, Date.now(), game.live?.createdAt ?? Date.now())) return { is: 'never', why: 'Its time is over.' }
+  if (!packs && (r.when.on === 'pack' || r.then.some((t) => t.do === 'pack'))) return { is: 'never', why: 'Card packs are off, so this never happens.' }
+  const lack = ruleNotInGame(r, game.without)
+  if (lack) return { is: 'never', why: `${NOT_IN_GAME[lack]} ${r.then.length > 1 ? 'So a part of this rule does nothing.' : 'So this rule does nothing.'}` }
+  const coins = r.then.some((t) => t.do === 'coins')
+  if (coins && !pays) return { is: 'never', why: 'Nothing goes to prizes yet, so there are no coins to give.' }
+  const later = coins ? ` The coins are paid ${paidWhen(hours, game.live?.payoutsPaused)}.` : ''
+  const words = [...(r.when.on === 'words' ? [r.when.text] : []), ...r.then.flatMap((t) => (t.do === 'words' ? [t.text] : []))].filter((t) => t.trim())
+  const { when: w } = r
+  const missing = w.on === 'moment' && !game.moments.some((m) => m.key === w.key)
+  // A rule in words that is not among the waiting ones has been built, as long as nobody changed its words since.
+  const same = (a: Rule) => JSON.stringify([a.when.on === 'words' ? a.when.text : 0, a.then.map((t) => (t.do === 'words' ? t.text : 0))]) === JSON.stringify([w.on === 'words' ? w.text : 0, r.then.map((t) => (t.do === 'words' ? t.text : 0))])
+  const saved = game.live?.economy.rules.find((x) => x.id === r.id)
+  // Changed in a part that needs no building. It works like this only once it is saved.
+  const asSaved = (a: Rule) => [a.on, a.when, a.who, a.then, a.limit].every((x, i) => sameParts(x, [r.on, w, r.who, r.then, r.limit][i]))
+  if (saved && same(saved) && game.live && !game.live.waitingRules.includes(r.id)) return { is: 'works', why: `${asSaved(saved) ? 'Works now.' : 'Works as soon as you save.'}${later}` }
+  if (words.length) return { is: 'waits', why: `Waits for the AI. It has to build ${words.map(quote).join(' and ')} first.` }
+  if (missing) return { is: 'waits', why: 'Waits for the AI. This game does not have that moment yet.' }
+  return { is: 'works', why: `${game.live ? 'Works as soon as you save.' : 'Works from the first run.'}${later}` }
+}

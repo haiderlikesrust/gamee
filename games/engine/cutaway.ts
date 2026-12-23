@@ -3,8 +3,9 @@ import { damp } from './math'
 import { surface, TEXTURES, type ClayMaterial, type SurfaceName } from './materials'
 import type { Physics } from './physics'
 
-// Opens a soft round window in whatever stands between a high camera and the
-// hero: walls, roofs, tree tops. Shadows and physics stay as they are.
+// Opens a soft round window in whatever stands between the camera and the hero:
+// walls, roofs and tree tops for a high camera, posts and thin trees for one that
+// follows from behind. Shadows and physics stay as they are.
 
 /** xyz: middle of the hero, w: radius of the window at the hero. */
 const hole = { value: new THREE.Vector4(0, 0, 0, 0) }
@@ -54,32 +55,41 @@ export function cutaway(m: THREE.Material) {
 }
 
 const NAMES: SurfaceName[] = [...TEXTURES, 'plain', 'leaf']
-/** Prepares every surface of the world. */
-export const openWorld = () => { for (const n of NAMES) cutaway(surface(n) as ClayMaterial) }
+let open = false
+/** True once the world's surfaces can open up. */
+export const canOpen = () => open
+/** Prepares every surface of the world. It changes their shaders, so call it in setup and not in a run. */
+export const openWorld = () => { open = true; for (const n of NAMES) cutaway(surface(n) as ClayMaterial) }
+/** Colliders narrower than this do not pull the camera behind the hero in. They open up instead. */
+export const THIN = 0.75
 const A = new THREE.Vector3(), D = new THREE.Vector3()
 const LAYERS = ['world', 'prop'] as const
 
 /** Decides how far the window is open. One per camera. */
 export class Window {
   private want = 0; private wait = 0
-  /** Largest radius in metres. 0 keeps everything solid. */
-  constructor(private physics: Physics, readonly size: number) { if (size > 0) openWorld() }
+  /** Largest radius in metres. 0 keeps everything solid. `behind` is for a camera at the hero's back: only what is thin opens, from the ground up. */
+  constructor(private physics: Physics, readonly size: number, private behind = false) { if (size > 0 && !behind) openWorld() }
   frame(dt: number, hero: THREE.Vector3, height: number, camera: THREE.Vector3) {
     if (this.size <= 0) return
     if ((this.wait -= dt) <= 0) {
       this.wait = 0.08
       let hits = 0
+      const side = this.behind ? 0.3 : 0.6
       for (let i = 0; i < 4; i++) {
-        A.set(hero.x + (i === 2 ? 0.6 : i === 3 ? -0.6 : 0), hero.y + height * (i === 0 ? 0.25 : 0.85), hero.z)
-        D.subVectors(camera, A); const l = D.length()
-        if (this.physics.raycast(A, D, l, { layers: LAYERS, sight: true })) hits++
+        A.set(hero.x + (i === 2 ? side : i === 3 ? -side : 0), hero.y + height * (i === 0 ? 0.25 : 0.85), hero.z)
+        D.subVectors(camera, A); const l = D.length(), h = this.physics.raycast(A, D, l, { layers: LAYERS, sight: true })
+        if (h && !(this.behind && this.physics.raycast(A, D, l, { layers: LAYERS, sight: true, thicker: THIN }))) hits++
       }
+      if (this.behind) this.want = hits ? this.size : 0
+      else {
       // Under a roof the whole room should be readable, not only the hero.
       const roof = this.physics.ceilingAt(hero.x, hero.z, hero.y + height * 0.9, 0.2) < hero.y + 9
       this.want = roof ? this.size * 1.7 : hits ? this.size : 0
+      }
     }
     hole.value.set(hero.x, hero.y + height * 0.55, hero.z, damp(hole.value.w, this.want, this.want > hole.value.w ? 9 : 4, dt))
-    rule.value.set(hero.y + height * 0.32, this.size * 0.75)
+    rule.value.set(hero.y + (this.behind ? 0.05 : height * 0.32), this.behind ? 0 : this.size * 0.75)
   }
   dispose() { hole.value.w = 0; rule.value.y = 0 }
 }

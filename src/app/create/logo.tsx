@@ -5,6 +5,8 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 import { Button, cx, Sheet, useToast } from '@/components/ui'
 import { useWallet, WalletCancelled } from '@/components/wallet'
 import { api, errorText } from '@/lib/client'
+import { TextButton } from '@/components/rules/fields'
+import { letterLogo, letterOf } from './letter-logo'
 
 // The logo is stored square, as coin metadata expects, and shown round, as wallets draw it.
 
@@ -24,10 +26,25 @@ export function CoinFace({ logo, className, onMissing }: { logo: string; classNa
   return <Image src={logo} alt="" width={256} height={256} loading="eager" onError={onMissing} className={cx('shrink-0 rounded-full bg-sunken object-cover', className)} />
 }
 
-export function LogoField({ logo, error, onChange }: { logo: string; error?: string; onChange: (path: string) => void }) {
+/** Saves a square picture and says where it is. The upload belongs to a wallet, so somebody without one is asked to connect first. */
+function useUpload() {
+  const { signIn } = useWallet()
+  return async (picture: Blob): Promise<string> => {
+    const body = new FormData()
+    body.append('file', picture, picture.type === 'image/webp' ? 'logo.webp' : 'logo.png')
+    await signIn()
+    return (await api<{ path: string }>('/api/upload', { method: 'POST', body })).path
+  }
+}
+const whyNot = (e: unknown) => (e instanceof WalletCancelled ? 'Connect a wallet to upload. It only signs you in.' : errorText(e))
+
+export function LogoField({ logo, name, error, onChange }: { logo: string; /** What a letter is taken from when there is no picture. */ name: string; error?: string; onChange: (path: string) => void }) {
   const file = useRef<HTMLInputElement>(null)
+  const change = useRef<HTMLButtonElement>(null)
   const [source, setSource] = useState<{ url: string; w: number; h: number } | null>(null)
+  const [drawing, setDrawing] = useState(false)
   const toast = useToast()
+  const upload = useUpload()
 
   useEffect(() => () => { if (source) URL.revokeObjectURL(source.url) }, [source])
 
@@ -48,12 +65,30 @@ export function LogoField({ logo, error, onChange }: { logo: string; error?: str
     }
   }
 
+  /** The ready-made one is a finished logo, so there is nothing to crop. */
+  const takeLetter = async () => {
+    if (drawing) return
+    setDrawing(true)
+    try {
+      const picture = await letterLogo(name, SIZE)
+      if (!picture) throw new Error('This browser could not draw the letter. Upload a picture instead.')
+      onChange(await upload(picture))
+      // The line that was pressed is gone now.
+      change.current?.focus()
+    } catch (e) {
+      toast(whyNot(e), 'bad')
+    } finally {
+      setDrawing(false)
+    }
+  }
+
   return (
     <div className="flex items-center gap-5 sm:w-52 sm:flex-col sm:gap-4 sm:text-center">
       <CoinFace logo={logo} className="size-24 sm:size-32" onMissing={() => onChange('')} />
       <div>
-        <Button onClick={() => file.current?.click()} data-problem={error ? '' : undefined} aria-describedby="logo-note" className={cx(error && 'outline-2 outline-down')}>{logo ? 'Change logo' : 'Upload a logo'}</Button>
-        <p id="logo-note" className={cx('mt-2 text-[13px]', error ? 'text-down' : 'text-ink-3')}>{error ?? (logo ? 'How your coin looks in wallets.' : 'A square PNG, JPG or WebP.')}</p>
+        <Button ref={change} onClick={() => file.current?.click()} data-problem={error ? '' : undefined} aria-describedby="logo-note" className={cx(error && 'outline-2 outline-down')}>{logo ? 'Change logo' : 'Upload a logo'}</Button>
+        <p id="logo-note" className={cx('mt-2 text-[13px]', error ? 'text-down' : 'text-ink-3')}>{error ?? (logo ? 'How your coin looks in wallets.' : 'Every coin needs one. PNG, JPG or WebP.')}</p>
+        {!logo && letterOf(name) && <TextButton aria-busy={drawing || undefined} onClick={() => void takeLetter()}>{drawing ? 'Making your logo' : <>No picture? Use the letter {letterOf(name)}</>}</TextButton>}
       </div>
       <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" tabIndex={-1} aria-label="Logo file" onChange={(e) => void pick(e.target.files?.[0])} />
       <Sheet open={!!source} onClose={() => setSource(null)} title="Crop your logo">
@@ -64,7 +99,7 @@ export function LogoField({ logo, error, onChange }: { logo: string; error?: str
 }
 
 function Cropper({ source, onDone }: { source: { url: string; w: number; h: number }; onDone: (path: string) => void }) {
-  const { signIn } = useWallet()
+  const save = useUpload()
   const [view, setView] = useState({ zoom: 1, x: 0.5, y: 0.5 })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -109,12 +144,9 @@ function Cropper({ source, onDone }: { source: { url: string; w: number; h: numb
       ctx.drawImage(img, left * SIZE, top * SIZE, w * SIZE, h * SIZE)
       const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/webp', 0.92))
       if (!blob) throw new Error('This browser could not save the crop. Try a smaller picture.')
-      const body = new FormData()
-      body.append('file', blob, blob.type === 'image/webp' ? 'logo.webp' : 'logo.png')
-      await signIn()
-      onDone((await api<{ path: string }>('/api/upload', { method: 'POST', body })).path)
+      onDone(await save(blob))
     } catch (e) {
-      setError(e instanceof WalletCancelled ? 'Connect a wallet to upload. It only signs you in.' : errorText(e))
+      setError(whyNot(e))
       setBusy(false)
     }
   }

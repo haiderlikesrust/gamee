@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { missingKind } from '@/lib/server/ai/ask/kinds'
 import { planFor, planIsFree } from '@/lib/server/ai/plan'
 import { clientIp } from '@/lib/server/http'
 import { DAY, HOUR, limit, MINUTE } from '@/lib/server/rate'
@@ -19,13 +20,15 @@ export const POST = route({
     { per: 'wallet', max: 40, every: MINUTE },
     { per: 'site', max: 20_000, every: DAY },
   ],
-  body: z.object({ prompt: draftSchema.shape.prompt, final: z.boolean().optional() }),
+  body: z.object({ prompt: draftSchema.shape.prompt, final: z.boolean().optional(), start: draftSchema.shape.start }),
 }, async ({ req, wallet, body }) => {
   const mayUseModel = body.final === true && wallet !== null
   // These cost real money that no coin has earned yet. planFor() also has a daily ceiling for the whole site.
-  if (mayUseModel && !planIsFree(body.prompt)) {
+  if (mayUseModel && !body.start && !planIsFree(body.prompt)) {
     limit(`plan-model:wallet:${wallet}`, 10, HOUR, ENOUGH)
     limit(`plan-model:ip:${clientIp(req)}`, 20, HOUR, ENOUGH)
   }
-  return { plan: await planFor(body.prompt, { mayUseModel }) }
+  const plan = await planFor(body.prompt, { mayUseModel, start: body.start })
+  // The page says the same about it as the lock of a launch.
+  return { plan: { ...plan, ours: await missingKind(body.prompt) === null } }
 })

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { Collider, type Hit, type Physics } from '../engine-next/physics'
+import { Collider, type Hit, type Physics } from '../engine/physics'
 import type { Block, Blocks } from './blocks'
 import { DIRS, doorSide } from './mesh'
 

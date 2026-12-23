@@ -118,9 +118,10 @@ const textures = new Map<string, THREE.Texture>()
 let anisotropy = 4
 export const setAnisotropy = (n: number) => { anisotropy = n }
 
-/** Loads an image once. Works for '/game-assets/...' and for the game's own 'assets/...' files. */
-export function loadTexture(path: string, opts: { repeat?: boolean; color?: boolean } = {}): THREE.Texture {
-  const key = `${path}|${opts.repeat ?? true}|${opts.color ?? true}`
+export interface TextureOptions { /** false: the picture is there once and not tiled. */ repeat?: boolean; /** false for pictures that hold numbers, such as roughness. */ color?: boolean; /** How often it repeats: a number, or [across, up]. */ times?: number | readonly [number, number]; /** Turns it, in radians. */ turn?: number }
+/** Loads an image once. Works for '/game-assets/...' and for the game's own 'assets/...' files. The same picture with other times or another turn is a texture of its own. */
+export function loadTexture(path: string, opts: TextureOptions = {}): THREE.Texture {
+  const [tx, ty] = typeof opts.times === 'number' ? [opts.times, opts.times] : opts.times ?? [1, 1], key = `${path}|${opts.repeat ?? true}|${opts.color ?? true}|${tx}|${ty}|${opts.turn ?? 0}`
   const known = textures.get(key)
   if (known) return known
   let done: () => void = () => {}
@@ -134,6 +135,7 @@ export function loadTexture(path: string, opts: { repeat?: boolean; color?: bool
   t.colorSpace = opts.color === false ? THREE.NoColorSpace : THREE.SRGBColorSpace
   if (opts.repeat !== false) t.wrapS = t.wrapT = THREE.RepeatWrapping
   t.anisotropy = anisotropy
+  t.repeat.set(tx, ty); if (opts.turn) { t.center.set(0.5, 0.5); t.rotation = opts.turn }
   textures.set(key, t)
   return t
 }

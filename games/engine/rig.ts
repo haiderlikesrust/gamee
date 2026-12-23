@@ -41,21 +41,8 @@ export class RigSculpt extends Sculpt {
   /** Small boxes bevel with one face per edge: a third of the triangles, same soft look. */
   override box(size: Vec3, o: ShapeOptions & { round?: number; seg?: number } = {}) {
     const min = Math.min(size[0], size[1], size[2]), r = clamp(o.round ?? Math.min(0.12, min * 0.22), 0.001, min / 2 - 0.0005)
-    if (o.seg || r > 0.06) return super.box(size, o)
+    if (o.seg || r > 0.06 || o.round === 0) return super.box(size, o)
     const g = bevel(size, r); this.geometry(g, o); g.dispose()
-    return this
-  }
-
-  /** A pointed cone from `at`, leaning toward `to`: horns, claws, teeth, spikes, thorns. */
-  spike(at: Vec3, to: Vec3, r: number, o: ShapeOptions & { seg?: number; bend?: Vec3 } = {}) {
-    const n = o.seg ?? 7, b = o.bend ?? [0, 0, 0], pos: number[] = [], idx: number[] = []
-    AX.set(to[0] - at[0], to[1] - at[1], to[2] - at[2]).normalize(); SIDE.set(Math.abs(AX.y) > 0.9 ? 1 : 0, Math.abs(AX.y) > 0.9 ? 0 : 1, 0).cross(AX).normalize(); UP.crossVectors(AX, SIDE)
-    for (const [k, w, m] of [[-0.12, 0.6, 0], [0, 1, 0], [0.5, 0.62, 1]] as const) for (let i = 0; i < n; i++) { const a = (i / n) * TAU, c = Math.cos(a) * r * w, d = Math.sin(a) * r * w; for (let q = 0; q < 3; q++) pos.push(at[q]! + (to[q]! - at[q]!) * k + b[q]! * m + SIDE.getComponent(q) * c + UP.getComponent(q) * d) }
-    pos.push(...to)
-    for (let i = 0; i < n; i++) { const e = (i + 1) % n; for (const k of [0, n]) idx.push(k + i, k + e, k + n + e, k + i, k + n + e, k + n + i); idx.push(2 * n + i, 2 * n + e, 3 * n) }
-    const g = new THREE.BufferGeometry()
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals()
-    this.geometry(g, o); g.dispose()
     return this
   }
 
@@ -71,7 +58,6 @@ export class RigSculpt extends Sculpt {
   }
 }
 
-const AX = new THREE.Vector3(), SIDE = new THREE.Vector3(), UP = new THREE.Vector3()
 /** Box of 24 corners with face normals, so the cut edges shade round. */
 function bevel(size: Vec3, r: number) {
   const pos: number[] = [], nor: number[] = [], idx: number[] = []

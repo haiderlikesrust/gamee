@@ -276,8 +276,10 @@ export const agree = (wallet: string, plugin: PluginId, country: string | null) 
   void run('INSERT OR IGNORE INTO plugin_consents(wallet, plugin, wording, country, created_at) VALUES(?,?,?,?,?)', wallet, plugin, AGE_WORDING, country, Date.now())
 
 /** Play money and the test network are open to everybody. The link goes to the real site even from there. */
+/** Whether somebody from here may buy a pack at all. Play money and test money are for everybody. */
+export const soldIn = (mode: PluginMode, country: string | null) => mode === 'demo' || (mode === 'live' && env().CHAIN_MODE === 'devnet') || !countryBlocked(country)
 export function mustBeInCountry(mode: PluginMode, country: string | null) {
-  if (mode === 'demo' || (mode === 'live' && env().CHAIN_MODE === 'devnet') || !countryBlocked(country)) return
+  if (soldIn(mode, country)) return
   fail(403, 'country', country === null ? 'We cannot tell which country you are in, so card packs are not offered here.' : 'Card packs are not offered in your country.')
 }
 

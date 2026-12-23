@@ -77,7 +77,7 @@ export function createPieces(ctx, stock, theme) {
     const p = base('bloom', x, y, z, 1.35, { power }), body = add(p, 'bloom', x, y, z, turn, 1), at = new THREE.Vector3(x, y, z)
     disc(p, 1.32, 0.5)
     let squash = 0, v = 0
-    p.land = (player) => { player.bounce(power); squash = 0.42; v = 0; audio.play('boost', { at, volume: 0.8, pitch: 1.35 }); fx.ring(at, { color: theme.secondary, radius: 2.6, life: 0.4 }) }
+    p.land = (player) => { player.bounce(power); ctx.moment('flower-bounce'); squash = 0.42; v = 0; audio.play('boost', { at, volume: 0.8, pitch: 1.35 }); fx.ring(at, { color: theme.secondary, radius: 2.6, life: 0.4 }) }
     p.step = (t, dt) => {
       if (Math.abs(squash) + Math.abs(v) < 0.002) return
       v += (-squash * 260 - v * 11) * dt; squash += v * dt

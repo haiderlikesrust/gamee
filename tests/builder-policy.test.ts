@@ -94,7 +94,7 @@ test('paths from the model cannot leave the game folder', () => {
 
 test('file tools: exact unique edits, protected files, manifest rules', async () => {
   const dir = project('tools', { 'main.js': 'let a = 1\nlet b = 1\n' })
-  const ws = { root: dir, original: MANIFEST as never, lockScoring: true, editOnly: false }
+  const ws = { root: dir, original: { ...MANIFEST, look: 'blocky' } as never, lockScoring: true, editOnly: false }
   await expect(fileTool(ws, 'edit_file', { path: 'main.js', old: '= 1', new: '= 2' })).rejects.toThrow('appears 2 times')
   await expect(fileTool(ws, 'edit_file', { path: 'main.js', old: 'let c', new: '' })).rejects.toThrow('not in main.js')
   expect(await fileTool(ws, 'edit_file', { path: 'main.js', old: 'let b = 1', new: 'let b = "$&"' })).toBe('Saved main.js.')
@@ -106,6 +106,10 @@ test('file tools: exact unique edits, protected files, manifest rules', async ()
   expect(() => checkManifest(ws, m({ maxPerRun: 50_001 }))).toThrow('may not raise')
   expect(() => checkManifest(ws, m({ maxPerSecond: 101 }))).toThrow('may not raise')
   expect(() => checkManifest(ws, m({}, { template: 'racer' }))).toThrow('must stay')
+  // The look names the engine. The one of the template stays, also when a build forgets to write it down.
+  expect(() => checkManifest(ws, m({}, { look: 'real' }))).toThrow('look must stay "blocky"')
+  expect(() => checkManifest(ws, m({}, { look: 'photo' }))).toThrow(/look: /)
+  expect(JSON.parse(checkManifest(ws, m({})))).toMatchObject({ look: 'blocky' })
   expect(() => checkManifest(ws, m({ maxPerRun: 40_000 }))).not.toThrow()
   expect(() => checkManifest({ ...ws, lockScoring: false }, m({ maxPerRun: 60_000 }))).not.toThrow()
 })

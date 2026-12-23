@@ -2,6 +2,7 @@ import { nanoid } from 'nanoid'
 import { USD } from '../../types'
 import { addEvent, all, get, kvGet, kvSet, run, tx } from '../db'
 import { env } from '../env'
+import { stoppedSince } from '../stops'
 
 // OpenRouter client. Four promises to the rest of the app:
 // - a request is never sent unless its worst case fits in the budget given
@@ -9,6 +10,7 @@ import { env } from '../env'
 //   once, keyed by its generation id, so retries cannot bill a game twice
 // - when the shared credit runs out, every AI job stops, not just this one
 // - play money never spends more than DEMO_AI_LIMIT_USD on real AI
+// Pictures have an address of their own, see openrouter-images.ts. It keeps the same promises with what is exported here.
 
 // ---- Messages ---------------------------------------------------------------
 
@@ -41,8 +43,6 @@ export interface ChatInput {
   known?: { tokens: number; messages: number }
   effort?: 'low' | 'medium' | 'high'
   responseFormat?: Record<string, unknown>
-  /** Ask for a picture back. Sent without streaming. */
-  image?: { aspect: '1:1' | '3:2' }
   /**
    * For conversations. `session` keeps every request on the provider that holds the cache.
    * `shared` names what opens the prompt, so later conversations can reuse it too.
@@ -56,7 +56,6 @@ export type ChargeSource = 'usage' | 'generation' | 'estimate' | 'quoted' | 'unk
 export interface ChatResult {
   id: string
   message: Extract<Message, { role: 'assistant' }>
-  images: string[]
   finishReason: string
   usage: Usage | null
   costUsd: number
@@ -91,13 +90,14 @@ const IDLE_MS = 120_000
 const TOTAL_MS = 15 * 60_000
 const ATTEMPTS = 4
 
-function headers() {
+export const address = (path: string) => base + path
+export function headers() {
   const key = env().OPENROUTER_API_KEY
   if (!key) throw new RequestError('OPENROUTER_API_KEY is not set. Add it to .env.local and restart the worker.')
   return { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-Title': 'Coinop' }
 }
 
-const sleep = (ms: number, signal?: AbortSignal) =>
+export const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
     if (signal?.aborted) return reject(new StoppedError('Stopped'))
     const stop = () => { clearTimeout(t); reject(new StoppedError('Stopped')) }
@@ -105,7 +105,7 @@ const sleep = (ms: number, signal?: AbortSignal) =>
     signal?.addEventListener('abort', stop, { once: true })
   })
 
-async function getJson(path: string): Promise<unknown> {
+export async function getJson(path: string): Promise<unknown> {
   const res = await fetch(base + path, { headers: headers(), signal: AbortSignal.timeout(20_000) })
   if (!res.ok) throw Object.assign(new Error(`OpenRouter ${path.split('?')[0]} answered ${res.status}`), { status: res.status })
   return res.json()
@@ -211,14 +211,17 @@ const RETRY_MS = 5 * 60_000
  * provider: OpenRouter refused. The next request that works ends it.
  * floor: our own $2 reserve. Only a higher balance ends it, because requests still work.
  * limit: DEMO_AI_LIMIT_USD is used up. Only a different limit ends it.
+ * owner: the stop switch, see stops.ts. It is never stored here, and only "go" ends it.
  */
-type PauseCause = 'provider' | 'floor' | 'limit'
+type PauseCause = 'provider' | 'floor' | 'limit' | 'owner'
 export interface PauseState { reason: string; since: number; retryAt: number; games: string[]; cause: PauseCause; limitUsd: number | null }
 
 const limitChanged = (p: PauseState) => p.cause === 'limit' && p.limitUsd !== siteLimit()
 
 /** The pause in force right now, or null. After retryAt one job may try again. */
 export function aiPaused(): PauseState | null {
+  const since = stoppedSince('building')
+  if (since !== null) return { reason: 'The owner of this site has paused building.', since, retryAt: Infinity, games: [], cause: 'owner', limitUsd: null }
   const p = kvGet<PauseState>(PAUSE_KEY)
   return p && Date.now() < p.retryAt && !limitChanged(p) ? p : null
 }
@@ -238,7 +241,7 @@ export function pauseAi(reason: string, cause: PauseCause = 'provider') {
 }
 
 /** Called with proof that credit is back: a request that succeeded, or a balance above the floor. */
-function resumeAi(proof: 'request' | 'balance') {
+export function resumeAi(proof: 'request' | 'balance') {
   const p = kvGet<PauseState>(PAUSE_KEY)
   if (!p) return
   if (p.cause === 'limit' ? !limitChanged(p) : (p.cause === 'floor') !== (proof === 'balance')) return
@@ -299,7 +302,7 @@ export function reportCharge(onCharge: ChatInput['onCharge'], ref: string, usd: 
   })
 }
 
-function limitReached(): never {
+export function limitReached(): never {
   const limit = siteLimit() ?? 0
   const reason = `The site has used $${siteSpendUsd().toFixed(2)} of the $${limit.toFixed(2)} it may spend on real AI in demo mode. To go on, raise DEMO_AI_LIMIT_USD in .env.local and restart.`
   pauseAi(reason, 'limit')
@@ -353,8 +356,8 @@ function rejectKey(): never {
 // ---- Chat -------------------------------------------------------------------
 
 interface RawUsage { prompt_tokens?: number; completion_tokens?: number; cost?: number | null; prompt_tokens_details?: { cached_tokens?: number } | null }
-interface ApiFailure { code?: number | string; message?: string; metadata?: { limit_source?: string; error_type?: string } }
-interface Partial { id: string; content: string; calls: ToolCall[]; reasoning: Record<string, unknown>[]; images: string[]; finish: string; usage: RawUsage | null; failure: ApiFailure | null }
+export interface ApiFailure { code?: number | string; message?: string; metadata?: { limit_source?: string; error_type?: string } }
+interface Partial { id: string; content: string; calls: ToolCall[]; reasoning: Record<string, unknown>[]; finish: string; usage: RawUsage | null; failure: ApiFailure | null }
 
 /** Sends one request, with retries. Resolves only with a complete reply. */
 export async function chat(input: ChatInput): Promise<ChatResult> {
@@ -403,7 +406,7 @@ export async function chat(input: ChatInput): Promise<ChatResult> {
       resumeAi('request')
       const p = outcome.partial
       return {
-        id: p.id, images: p.images, finishReason: p.finish, costUsd,
+        id: p.id, finishReason: p.finish, costUsd,
         usage: p.usage ? { promptTokens: p.usage.prompt_tokens ?? 0, completionTokens: p.usage.completion_tokens ?? 0, cachedTokens: p.usage.prompt_tokens_details?.cached_tokens ?? 0 } : null,
         message: {
           role: 'assistant', content: p.content || null,
@@ -417,43 +420,54 @@ export async function chat(input: ChatInput): Promise<ChatResult> {
     if (input.signal?.aborted) throw new StoppedError('Stopped')
     const { status, failure, retryAfter } = outcome
     lastError = failure?.message?.slice(0, 200) || (status ? `status ${status}` : 'connection lost')
-    const source = failure?.metadata?.limit_source
-    if (status === 401) rejectKey()
-    // 402 is an empty balance, unless only the requests running right now fill it. 403 can be the key's own spending cap.
-    if ((status === 402 && source !== 'openrouter_in_flight_budget') || (status === 403 && source === 'openrouter_key_limit')) {
-      const reason = 'The platform is topping up its AI credit.'
-      pauseAi(reason)
-      throw new AiPausedError(reason)
-    }
-    const retry = status === undefined || status === 402 || status === 408 || status === 409 || status === 429 || status >= 500
-    if (!retry) throw new RequestError(`The AI provider refused the request: ${lastError}`)
-    if (attempt < ATTEMPTS) await sleep(Math.min(retryAfter ?? 1500 * 2 ** attempt, 60_000) + Math.random() * 500, input.signal)
+    if (!mayRetry(status, failure)) throw new RequestError(`The AI provider refused the request: ${lastError}`)
+    if (attempt < ATTEMPTS) await sleep(retryPause(attempt, retryAfter), input.signal)
   }
   throw new Error(`The AI provider did not answer after ${ATTEMPTS} tries: ${lastError}`)
+}
+
+/** Whether the same request may work in a moment. When the key or the credit is the problem, all AI work pauses. */
+export function mayRetry(status: number | undefined, failure: ApiFailure | null | undefined): boolean {
+  const source = failure?.metadata?.limit_source
+  if (status === 401) rejectKey()
+  // 402 is an empty balance, unless only the requests running right now fill it. 403 can be the key's own spending cap.
+  if ((status === 402 && source !== 'openrouter_in_flight_budget') || (status === 403 && source === 'openrouter_key_limit')) {
+    const reason = 'The platform is topping up its AI credit.'
+    pauseAi(reason)
+    throw new AiPausedError(reason)
+  }
+  return status === undefined || status === 402 || status === 408 || status === 409 || status === 429 || status >= 500
+}
+
+export const retryPause = (attempt: number, retryAfter?: number) => Math.min(retryAfter ?? 1500 * 2 ** attempt, 60_000) + Math.random() * 500
+
+/** What a refused request says about itself. */
+export async function readFailure(res: Response): Promise<{ status: number; failure?: ApiFailure; retryAfter?: number }> {
+  const body = (await res.json().catch(() => null)) as { error?: ApiFailure } | null
+  const after = Number(res.headers.get('retry-after'))
+  return { status: res.status, failure: body?.error, retryAfter: after > 0 ? after * 1000 : undefined }
 }
 
 type Outcome = { partial: Partial; reached: boolean; ok: boolean; status?: number; failure?: ApiFailure | null; retryAfter?: number }
 
 async function attemptOnce(input: ChatInput, maxTokens: number): Promise<Outcome> {
-  const partial: Partial = { id: '', content: '', calls: [], reasoning: [], images: [], finish: '', usage: null, failure: null }
+  const partial: Partial = { id: '', content: '', calls: [], reasoning: [], finish: '', usage: null, failure: null }
   const abort = new AbortController()
   const stop = () => abort.abort()
   input.signal?.addEventListener('abort', stop, { once: true })
   const total = setTimeout(stop, TOTAL_MS)
-  let idle = setTimeout(stop, input.image ? 3 * CONNECT_MS : CONNECT_MS)
+  let idle = setTimeout(stop, CONNECT_MS)
   // Once OpenRouter has accepted the request, assume the model ran and may be billed.
   let reached = false
   try {
-    const stream = !input.image
     const claude = input.model.startsWith('anthropic/')
     const res = await fetch(`${base}/chat/completions`, {
       method: 'POST', headers: headers(), signal: abort.signal,
       body: JSON.stringify({
-        model: input.model, messages: input.messages, max_tokens: maxTokens, stream,
+        model: input.model, messages: input.messages, max_tokens: maxTokens, stream: true,
         ...(input.tools?.length ? { tools: input.tools } : {}),
         ...(input.effort ? { reasoning: { effort: input.effort } } : {}),
         ...(input.responseFormat ? { response_format: input.responseFormat } : {}),
-        ...(input.image ? { modalities: ['image', 'text'], image_config: { aspect_ratio: input.image.aspect } } : {}),
         ...(input.cache ? {
           session_id: input.cache.session,
           // Claude: moves the cache point along as the conversation grows.
@@ -463,18 +477,10 @@ async function attemptOnce(input: ChatInput, maxTokens: number): Promise<Outcome
       }),
     })
     partial.id = res.headers.get('x-generation-id') ?? ''
-    if (!res.ok) {
-      const body = (await res.json().catch(() => null)) as { error?: ApiFailure } | null
-      const after = Number(res.headers.get('retry-after'))
-      return { partial, reached: false, ok: false, status: res.status, failure: body?.error, retryAfter: after > 0 ? after * 1000 : undefined }
-    }
+    if (!res.ok) return { partial, reached: false, ok: false, ...(await readFailure(res)) }
     reached = true
-    if (!stream) {
-      readWhole(partial, await res.json())
-    } else {
-      if (!res.body) throw new Error('empty reply')
-      for await (const data of sse(res.body, () => { clearTimeout(idle); idle = setTimeout(stop, IDLE_MS) })) readChunk(partial, data)
-    }
+    if (!res.body) throw new Error('empty reply')
+    for await (const data of sse(res.body, () => { clearTimeout(idle); idle = setTimeout(stop, IDLE_MS) })) readChunk(partial, data)
     if (partial.failure) {
       const code = Number(partial.failure.code)
       return { partial, reached: Boolean(partial.id), ok: false, status: Number.isFinite(code) && code >= 400 ? code : undefined, failure: partial.failure }
@@ -492,7 +498,7 @@ async function attemptOnce(input: ChatInput, maxTokens: number): Promise<Outcome
   }
 }
 
-async function* sse(body: ReadableStream<Uint8Array>, onData: () => void): AsyncGenerator<Record<string, unknown>> {
+export async function* sse(body: ReadableStream<Uint8Array>, onData: () => void): AsyncGenerator<Record<string, unknown>> {
   const decoder = new TextDecoder()
   let buffer = ''
   for await (const bytes of body as unknown as AsyncIterable<Uint8Array>) {
@@ -545,30 +551,28 @@ function readChunk(p: Partial, chunk: Record<string, unknown>) {
   }
 }
 
-function readWhole(p: Partial, body: unknown) {
-  const b = body as { id?: string; usage?: RawUsage; error?: ApiFailure; choices?: { finish_reason?: string; message?: { content?: string | null; images?: { image_url?: { url?: string } }[] } }[] }
-  if (b.id) p.id = b.id
-  p.usage = b.usage ?? null
-  p.failure = b.error ?? null
-  const c = b.choices?.[0]
-  if (!c) return
-  p.finish = c.finish_reason ?? 'stop'
-  p.content = c.message?.content ?? ''
-  p.images = (c.message?.images ?? []).map((i) => i.image_url?.url ?? '').filter((u) => u.startsWith('data:image/'))
+/**
+ * What a generation cost, looked up by its id. 'none': there is no record of it, so it was not billed, or not yet.
+ * 'unknown': nobody could be asked. The record appears a moment after the request ends.
+ */
+export async function generationCost(id: string, waits = [400, 1200, 2500, 5000]): Promise<number | 'none' | 'unknown'> {
+  let last: 'none' | 'unknown' = 'unknown'
+  for (const wait of waits) {
+    await sleep(wait)
+    try {
+      const body = (await getJson(`/generation?id=${encodeURIComponent(id)}`)) as { data?: { total_cost?: number } }
+      if (typeof body.data?.total_cost === 'number') return body.data.total_cost
+    } catch (e) { last = (e as { status?: number }).status === 404 ? 'none' : 'unknown' }
+  }
+  return last
 }
 
 /** The exact charge when OpenRouter tells us, otherwise the most it can have been. */
 async function settleCost(p: Partial, tier: PriceTier, worstCase: number): Promise<{ ref: string; usd: number; source: ChargeSource }> {
   if (typeof p.usage?.cost === 'number') return { ref: p.id || `unknown-${nanoid()}`, usd: p.usage.cost, source: 'usage' }
   if (p.id.startsWith('gen-')) {
-    // The record appears a moment after the request ends.
-    for (const wait of [400, 1200, 2500, 5000]) {
-      await sleep(wait)
-      try {
-        const body = (await getJson(`/generation?id=${encodeURIComponent(p.id)}`)) as { data?: { total_cost?: number } }
-        if (typeof body.data?.total_cost === 'number') return { ref: p.id, usd: body.data.total_cost, source: 'generation' }
-      } catch { /* not there yet */ }
-    }
+    const cost = await generationCost(p.id)
+    if (typeof cost === 'number') return { ref: p.id, usd: cost, source: 'generation' }
   }
   const usd = p.usage
     ? (p.usage.prompt_tokens ?? 0) * tier.prompt + (p.usage.completion_tokens ?? 0) * tier.completion

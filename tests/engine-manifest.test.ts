@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { checkManifest } from '../games/engine/manifest'
-import { manifestSchema } from '../src/lib/types'
+import { LOOKS, manifestSchema } from '../src/lib/types'
 
 // The engine checks manifests by hand to stay small. It must agree with the schema of the server.
 const good = JSON.parse(readFileSync('games/templates/fps/manifest.json', 'utf8'))
@@ -29,7 +29,10 @@ describe('manifest check of the engine', () => {
     walk(good, (v) => v)
     for (const v of VALUES) agree(v)
     for (const c of [[{ keys: 'W', action: 'Go' }], [{ keys: 'W' }], [{ keys: 'x'.repeat(25), action: '' }], Array(13).fill({ keys: 'a', action: 'b' }), [null]]) agree({ ...good, controls: c })
+    for (const look of [...LOOKS, 'photo', 'Soft', ...VALUES]) agree({ ...good, look })
+    for (const without of [...VALUES, ['time'], ['weather', 'heal', 'life'], ['snow'], ['time', 'time'], [null], Array(7).fill('time')]) agree({ ...good, without })
     agree({ ...good, extra: 1, theme: { ...good.theme, extra: 1 } })
   })
+  it('takes a game from before there were looks as soft', () => { const { look: _, ...old } = good; expect(checkManifest(old).look).toBe('soft'); expect(manifestSchema.parse(old).look).toBe('soft') })
   it('names everything that is wrong at once', () => { expect(() => checkManifest({ ...good, title: '', theme: { ...good.theme, sky: 'blue' } })).toThrow(/title: .*; .*|theme\.sky: .*; title: /) })
 })

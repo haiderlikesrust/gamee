@@ -4,11 +4,16 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { BRAND } from '@/lib/types'
+import { holdPlace } from './hold-place'
 import { ThemeToggle } from './theme'
+import { WIDE } from './game/wide'
 import { CoinMark, cx, Sheet, ToastProvider } from './ui'
 import { useWallet, WalletButton, WalletProvider, type ChainMode } from './wallet'
 
 const pageClass = 'mx-auto w-full max-w-[1280px] px-5 sm:px-8'
+
+/** Only the page of a game itself and the list of all of them. A studio is a page like any other. */
+const wide = (path: string) => /^\/(g\/[^/]+|explore)$/.test(path) && WIDE
 
 /** Page width and side padding. Every full page uses this. */
 export function Page({ className, children }: { className?: string; children: ReactNode }) {
@@ -16,7 +21,8 @@ export function Page({ className, children }: { className?: string; children: Re
 }
 
 const NAV = [
-  { href: '/', label: 'Games' },
+  { href: '/explore', label: 'Explore' },
+  { href: '/stats', label: 'Stats' },
   { href: '/create', label: 'Create' },
   { href: '/how', label: 'How it works' },
 ]
@@ -42,7 +48,7 @@ function useStartAtTop(path: string) {
   const last = useRef(path)
   const travelled = useRef(false)
   useEffect(() => {
-    const mark = () => { travelled.current = true }
+    const mark = () => { travelled.current = true; holdPlace() }
     window.addEventListener('popstate', mark)
     return () => window.removeEventListener('popstate', mark)
   }, [])
@@ -71,20 +77,22 @@ function useNav() {
 function Header() {
   const path = usePathname()
   const nav = useNav()
+  /** An admin has one entry more, and a small tablet just fits the others. */
+  const tight = nav.length > NAV.length
   const [menu, setMenu] = useState(false)
   useEffect(() => setMenu(false), [path])
   useStartAtTop(path)
 
   return (
-    <header className={cx(pageClass, 'flex h-[72px] items-center gap-2')}>
+    <header className={cx(pageClass, wide(path), 'flex h-[72px] items-center gap-2')}>
       <Link href="/" className="-ml-1 flex h-11 items-center gap-2.5 rounded-control px-1" aria-label={`${BRAND.name} home`}>
         <CoinMark className="size-7" />
         <span className="font-display text-2xl font-semibold tracking-[-0.02em]">{BRAND.name}</span>
       </Link>
-      <nav aria-label="Main" className="ml-6 hidden items-center gap-1 md:flex">
+      <nav aria-label="Main" className={cx('hidden items-center md:flex lg:ml-6 lg:gap-1', !tight && 'ml-2')}>
         {nav.map((n) => (
           <Link key={n.href} href={n.href} aria-current={path === n.href ? 'page' : undefined}
-            className="flex h-11 items-center rounded-control px-3.5 text-[15px] font-medium text-ink-2 transition hover:text-ink aria-[current=page]:text-ink">
+            className={cx('flex h-11 items-center whitespace-nowrap rounded-control text-[15px] font-medium text-ink-2 transition hover:text-ink aria-[current=page]:text-ink lg:px-3.5', tight ? 'px-2' : 'px-3')}>
             {n.label}
           </Link>
         ))}
@@ -113,8 +121,10 @@ function Header() {
 
 function Footer() {
   const nav = useNav()
+  const path = usePathname()
   return (
-    <footer className={cx(pageClass, 'mt-24 pb-10')}>
+    // --dock: the bar a page keeps at the bottom of a small screen.
+    <footer className={cx(pageClass, wide(path), 'mt-24 pb-[calc(2.5rem+var(--dock,0px))]')}>
       <div className="flex flex-col gap-6 pt-8 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="flex items-center gap-2.5"><CoinMark className="size-6" /><span className="font-display text-xl font-semibold">{BRAND.name}</span></div>

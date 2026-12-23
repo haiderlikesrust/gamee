@@ -4,7 +4,9 @@ import type { ReactNode } from 'react'
 import { cx } from '@/components/ui'
 import { coins, parseUnits, sol, usd } from '@/lib/client'
 import { COIN_SUPPLY, MILESTONES, QUOTE_DECIMALS, type PublicConfig } from '@/lib/types'
-import { usablePlugins, type Form } from './form'
+import { earnPlan, earnSummary } from '@/components/rules/earn-ways'
+import { usablePlugins } from '@/components/rules/plugins'
+import { hasRules, type Form } from './form'
 import { CoinFace } from './logo'
 
 const pct = (bps: number) => `${Number((bps / 100).toFixed(2))}%`
@@ -21,7 +23,8 @@ function starterText(c: PublicConfig): string {
   }
   const money = usd(c.starterBudgetUsd)
   if (covered.length) return `We add ${money} to start. It covers: ${covered.join(', ').toLowerCase()}.`
-  return `We add ${money} towards the first AI build, which costs ${usd((c.targetBudgetUsd * MILESTONES[0].share) / 100)}.`
+  // The first build runs with whatever is there, see the scheduler.
+  return `We add ${money}, so the AI starts on it right after the launch. Trading fees pay for the rest.`
 }
 
 function Line({ label, children, sub }: { label: string; children: ReactNode; sub?: boolean }) {
@@ -37,7 +40,8 @@ export function Summary({ form, base, config, children }: { form: Form; /** Name
   const buy = parseUnits(form.firstBuy || '0', QUOTE_DECIMALS) ?? 0n
   const cost = BigInt(config.launchCost)
   const real = config.chainMode !== 'demo'
-  const spots = usablePlugins(form.plugins, config)['collector-crypt']?.spots.length
+  const packs = !!usablePlugins(form.plugins, config)['collector-crypt']
+  const set = form.economy.rules.length
   return (
     <>
       <div className="flex items-center gap-4">
@@ -49,11 +53,13 @@ export function Summary({ form, base, config, children }: { form: Form; /** Name
       </div>
 
       <dl className="mt-6 space-y-2.5">
-        <Line label="Supply, fixed forever">{coins(COIN_SUPPLY)}</Line>
+        <Line label="Supply, it never grows">{coins(COIN_SUPPLY)}</Line>
         <Line label="Starts at">{usd(config.startCapUsd)} market cap</Line>
         <Line label="Bonds at">{usd(config.bondCapUsd)} market cap</Line>
         {base && <Line label="Game starts from">{base}</Line>}
-        {spots && <Line label="Card packs">{spots} {spots === 1 ? 'spot' : 'spots'}</Line>}
+        {packs && <Line label="Card packs">On</Line>}
+        {hasRules(form) && <Line label="Your rules">{set ? `${set} written` : 'Set'}</Line>}
+        <Line label={`Ways to earn ${form.symbol || 'the coin'}`}>{earnSummary(earnPlan(form.economy, null, form.events)) ?? 'None yet'}</Line>
         <div className="space-y-1.5 pt-1.5">
           <Line label="Fee on every trade">{pct(config.fees.totalBps)}</Line>
           <Line sub label="Game treasury">{pct(config.fees.treasuryBps)}</Line>
@@ -61,7 +67,8 @@ export function Summary({ form, base, config, children }: { form: Form; /** Name
           <Line sub label="Meteora">{pct(config.fees.meteoraBps)}</Line>
         </div>
       </dl>
-      <p className="mt-4 text-sm text-ink-2">{starterText(config)} The game is playable from the first minute.</p>
+      <p className="mt-4 text-sm text-ink-2">The game is playable from the first minute. {starterText(config)}</p>
+      <p className="num mt-2 text-sm text-ink-2">Bonding at {usd(config.bondCapUsd)} means that the coin moves to an open market and the money behind it is locked there for good.</p>
 
       <dl className="mt-4 space-y-2.5 rounded-[20px] bg-sunken px-4 py-3.5 dark:bg-line/50">
         <Line label="Dev buy">{buy > 0n ? `${sol(buy)} SOL` : 'None'}</Line>

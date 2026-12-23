@@ -1,6 +1,7 @@
-import type { GameToHost, HostToGame } from '../../src/lib/bridge'
+import type { GameRule, GameSetup, GameToHost, HostToGame, OpenedCard } from '../../src/lib/bridge'
 import type { GamePlayer, Item, SpotInfo, Tier } from '../../src/lib/types'
 import { clamp } from './math'
+import { readSetup, ruleList } from './rules'
 
 // The game's side of src/lib/bridge.ts. The game only listens to the window
 // that framed it, and never decides a price, a balance or a tier.
@@ -8,7 +9,7 @@ import { clamp } from './math'
 export type { GamePlayer, Item, Tier }
 
 const V = 1 as const
-const OPEN_TIER: Tier = { id: 'player', name: 'Player', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [] } }
+const OPEN_TIER: Tier = { id: 'player', name: 'Player', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [], items: [] } }
 /** Shown only when no Coinop page is around the game. */
 const SAMPLES: Item[] = [
   { id: 'practice-power', name: 'Sample power', description: 'Practice item. Hits 25% harder.', price: 2500, kind: 'unlock', effect: { key: 'damage', value: 1.25 } },
@@ -16,13 +17,15 @@ const SAMPLES: Item[] = [
   { id: 'practice-boots', name: 'Sample boots', description: 'Practice item. Move 10% faster.', price: 1500, kind: 'unlock', effect: { key: 'speed', value: 1.1 } },
   { id: 'practice-gold', name: 'Sample gold look', description: 'Practice item. Looks only.', price: 5000, kind: 'cosmetic', effect: { key: 'gold-skin', value: 1 } },
 ]
-const spotList = (v: unknown): SpotInfo[] => list<SpotInfo>(v).filter((s) => typeof s?.id === 'string').slice(0, 3).map((s) => ({ id: s.id, place: s.place, title: String(s.title ?? 'Card packs').slice(0, 24), line: String(s.line ?? '').slice(0, 80) }))
+const spotList = (v: unknown): SpotInfo[] => list<SpotInfo>(v).filter((s) => typeof s?.id === 'string').slice(0, 5).map((s) => ({ id: s.id, place: s.place, title: String(s.title ?? 'Card packs').slice(0, 24), line: String(s.line ?? '').slice(0, 80) }))
 const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : [])
 
 export interface BuyResult { ok: boolean; reason?: string }
 
 /** Seconds after which a use the page never answered no longer counts. */
 const FORGET = 10
+/** Milliseconds between two hellos, and how long the page has to answer one. */
+const HELLO = 120, HELLO_FOR = 2000
 /**
  * What the player owns. The page is always right. A use only lowers the page's
  * number until the page has counted it too, so nothing is taken off twice.
@@ -64,7 +67,10 @@ export class Coin {
   tier: Tier = OPEN_TIER
   tiers: Tier[] = [OPEN_TIER]
   items: Item[] = SAMPLES
-  /** Pack spots the creator has switched on. The engine shows them. A game only places the ones for the world, with ctx.spot. */
+  /** Names of badges the player was given, and of groups they belong to, for example "Regulars". */
+  badges: string[] = []
+  groups: string[] = []
+  /** Where card packs are offered. The engine shows them. A game places the ones for the world with ctx.spot, and brings up the others with ctx.offerPack. */
   spots: SpotInfo[] = []
   /** True when runs do not count: signed out, or opened outside Coinop. */
   practice = true
@@ -79,9 +85,23 @@ export class Coin {
   private n = 0
   /** Wired by the engine. */
   onMessage: ((m: HostToGame) => void) | null = null
+  onRules: ((rules: GameRule[]) => void) | null = null
+  onPackOpened: ((card: OpenedCard) => void) | null = null
+  /** Tells whoever asked for the setup that it is here, or that nobody will answer. */
+  private answered: ((s: unknown) => void) | null = null
 
   constructor() {
     if (this.hosted) addEventListener('message', (e) => { if (e.source === window.parent) this.receive(e.data) })
+  }
+
+  /** What the creator has set. Without a page, or without an answer in time, the game's own values stay. */
+  setup(): Promise<GameSetup> {
+    if (!this.hosted) return Promise.resolve(readSetup(null))
+    return new Promise((done) => {
+      const hello = () => this.send({ t: 'hello', v: V }), again = setInterval(hello, HELLO), end = setTimeout(() => this.answered?.(null), HELLO_FOR)
+      this.answered = (s) => { this.answered = null; clearInterval(again); clearTimeout(end); done(readSetup(s)) }
+      hello()
+    })
   }
 
   /** Talks to the Coinop page. The game's own code does not need this. */
@@ -94,15 +114,18 @@ export class Coin {
   private receive(data: unknown) {
     if (typeof data !== 'object' || data === null) return
     const m = data as HostToGame
-    if (m.t === 'init') { this.connected = true; this.symbol = String(m.symbol ?? 'COIN').slice(0, 12); this.items = list<Item>(m.items); this.tiers = list<Tier>(m.tiers).length ? list<Tier>(m.tiers) : [OPEN_TIER]; this.practice = !!m.practice; this.spots = spotList(m.spots); this.setPlayer(m.player) }
+    if (m.t === 'init') { this.connected = true; this.symbol = String(m.symbol ?? 'COIN').slice(0, 12); this.items = list<Item>(m.items); this.tiers = list<Tier>(m.tiers).length ? list<Tier>(m.tiers) : [OPEN_TIER]; this.practice = !!m.practice; this.spots = spotList(m.spots); this.setPlayer(m.player); this.onRules?.(ruleList(m.rules)) }
+    else if (m.t === 'setup') this.answered?.(m)
     else if (m.t === 'player') this.setPlayer(m.player)
     else if (m.t === 'purchase') { const w = this.waiting.get(m.requestId); if (w) { this.waiting.delete(m.requestId); w({ ok: !!m.ok, reason: m.reason }) } }
     else if (m.t === 'spots') { this.spots = spotList(m.spots); this.emit() }
+    else if (m.t === 'rules') this.onRules?.(ruleList(m.rules))
+    else if (m.t === 'packOpened') this.onPackOpened?.({ name: String(m.card?.name ?? '').slice(0, 80), rarity: String(m.card?.rarity ?? '').slice(0, 24) })
     this.onMessage?.(m)
   }
   private setPlayer(p: GamePlayer | undefined) {
     if (!p) return
-    this.balance = Number(p.balance) || 0; this.tier = p.tier ?? OPEN_TIER; this.stock.set(p.inventory ?? {}, performance.now() / 1000)
+    this.balance = Number(p.balance) || 0; this.tier = p.tier ?? OPEN_TIER; this.badges = list<string>(p.badges); this.groups = list<string>(p.groups); this.stock.set(p.inventory ?? {}, performance.now() / 1000)
     this.emit()
   }
   private emit() { for (const f of this.listeners) f() }
@@ -158,9 +181,8 @@ export class Coin {
       this.send({ t: 'buy', requestId, itemId })
     })
   }
-  /** Spots for the title menu, or for the shop. One for the world is in the shop too, so a stand nobody can reach never hides it. */
+  /** Spots for the title menu, or for the shop. The others are in the shop too, so a stand nobody can reach never hides one. */
   spotsIn(place: 'menu' | 'shop') { return this.spots.filter((s) => (s.place === 'menu') === (place === 'menu')) }
-  // No answer comes back. What happened to the pack is between the player and the page.
   #ask(spotId: string) { if (this.hosted && this.spots.some((s) => s.id === spotId)) window.parent.postMessage({ t: 'spot', spotId } satisfies GameToHost, '*') }
   /** Opens the trade panel or the leaderboard on the Coinop page. */
   open(what: 'trade' | 'leaderboard') { this.send({ t: 'open', what }) }

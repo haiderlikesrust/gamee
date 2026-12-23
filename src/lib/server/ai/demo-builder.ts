@@ -1,15 +1,18 @@
-import { writeFileSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { Manifest } from '../../types'
 import { env } from '../env'
 import { recordSpend } from '../ledger'
 import type { BuildContext, BuildResult } from './builder'
+import { wireWords } from './demo-wiring'
 import { seeded } from './flavor'
 import { describeReport } from './playtest'
+import { copySource, versionDir } from './versions'
 
 // Demo mode has no model. This builder makes small real changes to the theme and
-// the tuning numbers and sends them through the same scan, playtest and publish
-// path as a real build. Everything it says is labelled "Demo builder".
+// the tuning numbers, shows where rules in words belong, and sends all of it through
+// the same scan, playtest and publish path as a real build. Everything it says is
+// labelled "Demo builder".
 
 const STEPS: Record<string, string[]> = {
   playable: ['picking colours and light for this game', 'tuning speed and difficulty'],
@@ -39,7 +42,7 @@ export async function demoBuild(c: BuildContext): Promise<BuildResult> {
   theme.primary = shift(theme.primary, 26)
   theme.accent = shift(theme.accent, 26)
   theme.ground = shift(theme.ground, 14)
-  if (job.milestone === 'world') theme.time = TIMES[(TIMES.indexOf(theme.time) + 1 + Math.floor(r.next() * 2)) % 4]!
+  if (job.milestone === 'world' && !before.without.includes('time')) theme.time = TIMES[(TIMES.indexOf(theme.time) + 1 + Math.floor(r.next() * 2)) % 4]!
 
   // One or two numbers, by a few percent, so the game stays as playable as it was.
   const params = { ...before.params }
@@ -52,19 +55,26 @@ export async function demoBuild(c: BuildContext): Promise<BuildResult> {
     if (!Number.isInteger(value)) params[key] = Number(next.toPrecision(3))
     // One step on a small whole number would be a big change, for example 3 lives to 2.
     else if (value >= 10) params[key] = Math.round(next) === value ? value + sign : Math.round(next)
+    // A dial has to stay where the creator can turn it.
+    const dial = before.dials.find((d) => d.key === key)
+    if (dial) params[key] = Math.min(dial.max, Math.max(dial.min, params[key] as number))
     if (params[key] !== value) changed.push(words(key))
   }
 
+  const wired = job.kind === 'autofix' ? null : wireWords(c.game, ws.root, c.from, before)
   const save = (m: Manifest) => writeFileSync(path.join(ws.root, 'manifest.json'), JSON.stringify(m, null, 2))
-  save({ ...before, theme, params })
-  c.say('info', `Demo builder: ${steps[1]}.`)
+  save({ ...before, theme, params, ...(wired && { moments: wired.moments, packs: wired.packs }) })
+  c.say('info', `Demo builder: ${wired ? 'putting the rules in words into the game' : steps[1]}.`)
   await c.wait(1500)
 
   let test = await c.test()
-  let tuned = changed
+  let tuned = changed, built = wired?.notes ?? []
   if (!test.ok) {
-    c.say('info', 'Demo builder: the new tuning did not play well, so only the look changes.')
+    c.say('info', 'Demo builder: that did not play well, so only the look changes.')
     tuned = []
+    built = []
+    rmSync(ws.root, { recursive: true, force: true })
+    copySource(path.join(versionDir(job.game_id, c.from), 'src'), ws.root)
     save({ ...before, theme })
     test = await c.test()
   }
@@ -74,7 +84,7 @@ export async function demoBuild(c: BuildContext): Promise<BuildResult> {
   const did = `${look}${tuned.length ? `, and adjusted ${tuned.join(' and ')}` : ''}`
   return {
     tested: test.tested!,
-    notes: job.kind === 'milestone' ? `Demo builder: ${did}.` : `Demo builder: ${did}. Demo mode cannot change game code.`,
+    notes: `Demo builder: ${did}.${built.length ? ` ${built.map((n) => `${n[0]!.toUpperCase()}${n.slice(1)}.`).join(' ')} It cannot read, so this only shows where your words belong.` : job.kind === 'milestone' ? '' : ' Demo mode cannot write game code.'}`,
     // It cannot fix code. Crashes it no longer sees are closed, the rest stay open.
     fixedBugs: c.bugs.filter((b) => b.source === 'auto').map((b) => b.id),
   }

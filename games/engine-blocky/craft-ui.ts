@@ -1,19 +1,19 @@
 import * as THREE from 'three'
-import { esc, ICON, short, svg } from '../engine-next/hud2'
-import type { Ctx } from '../engine-next/types'
+import { esc, ICON, short, svg } from '../engine/hud2'
+import type { Ctx } from '../engine/types'
 import { paintItem } from './drops'
 import { ITEMS, labelOf, RECIPES, type ItemInfo, type Recipe } from './recipes'
 import { Grid, lifeWorld } from './life'
 import type { Paint } from './textures'
 import { blockPicture } from './world'
 
-// What the player carries: nine places in the bar at the bottom (seven on a phone, so a thumb hits them), more in the bag,
+// What the player carries: eight places in the bar at the bottom (seven on a phone, so a thumb hits them), more in the bag,
 // and a list of things to make from them. The bag is a screen of the engine, so
 // mouse, keys, gamepad, thumb and screen readers use it like every other menu.
 
 export interface Stack { id: string; count: number; /** Times a tool was used. */ wear: number }
 export interface InventoryOptions {
-  /** Places altogether, the nine of the bar included. Default 36. */
+  /** Places altogether, the eight of the bar included. Default 32. */
   slots?: number
   /** Your own things, or changes to ready ones: { ruby: { name: 'Ruby', paint: (p) => p.rect(4, 4, 8, 8, '#e03050') } }. */
   items?: Record<string, ItemInfo & { paint?: Paint }>
@@ -28,11 +28,10 @@ export interface InventoryOptions {
   /** Metres within which a workbench or a furnace counts. Default 5. */
   near?: number
 }
-interface Modal { kind: 'bag'; draw(e: HTMLElement): void; press(data: string): void; key(code: string): boolean; frame(): void; leave(): void; auto(): void }
-/** The engine's own menus are built with these. */
-interface Screens { open(m: Modal): void; shut(then: () => void): void; look(e: HTMLElement | null): void; modal: unknown; root: HTMLElement }
 interface Place { id: string; name: string; icon: string; count: number | undefined }
 
+/** Places in the bar, and how many of a thing fit in one place. */
+const BAR = 8, FULL = 50
 /** Any kind of plank is good for a recipe with planks. */
 const KINDS = ['plank', 'wood', 'wool']
 const fits = (id: string, need: string) => id === need || (KINDS.includes(need) && id.endsWith(`_${need}`))
@@ -49,16 +48,16 @@ const pic = (id: string, size: number, step = 0) => svg((ICON as unknown as Reco
 
 export class Inventory {
   readonly object = new THREE.Group()
-  /** Places 0 to 8 are the bar. */
+  /** Places 0 to 7 are the bar. */
   readonly slots: (Stack | null)[]
-  /** Place in the hand, 0 to 8. */
+  /** Place in the hand, 0 to 7. */
   selected = 0
   /** Called after anything changed. */
   onChange: (() => void) | null = null
   /** Called when the player throws something away. blockDrops sets it. */
   onDrop: ((name: string, count: number) => void) | null = null
   private readonly infos: Record<string, ItemInfo>; private readonly recipes: readonly Recipe[]
-  private readonly places: Place[] = Array.from({ length: 9 }, (_, i) => ({ id: `s${i}`, name: 'Empty', icon: NONE, count: undefined }))
+  private readonly places: Place[] = Array.from({ length: BAR }, (_, i) => ({ id: `s${i}`, name: 'Empty', icon: NONE, count: undefined }))
   private readonly how = { keep: true, wheel: true }; private readonly few: Place[] = this.places.slice(0, 7)
   private at = new Set<string>(); private card: HTMLElement | null = null; private picked = -1; private last = ''; private seen = new Map<HTMLElement, string>(); private voice: HTMLElement
   private readonly key: string; private readonly warm: string[]; private warmAt = performance.now() + 1500
@@ -66,9 +65,9 @@ export class Inventory {
   constructor(private ctx: Ctx, private o: InventoryOptions = {}) {
     for (const [name, i] of Object.entries(o.items ?? {})) if (i.paint) paintItem(name, i.paint)
     this.infos = { ...ITEMS }; for (const [k, i] of Object.entries(o.items ?? {})) this.infos[k] = { ...this.infos[k], ...i }
-    this.recipes = o.recipes ?? RECIPES; this.slots = Array.from({ length: Math.max(9, o.slots ?? 36) }, () => null); this.key = o.key ?? 'KeyE'
+    this.recipes = o.recipes ?? RECIPES; this.slots = Array.from({ length: Math.max(BAR, o.slots ?? 32) }, () => null); this.key = o.key ?? 'KeyE'
     this.warm = [...new Set(this.recipes.flatMap((r) => [r.make, ...Object.keys(r.from)]))]
-    const root = this.screens.root
+    const root = this.ctx.hud.root
     // Pixel pictures read best on dark panels.
     root.classList.add('cg-blocks', 'dark')
     if (!root.querySelector('style[data-craft]')) { const s = document.createElement('style'); s.dataset.craft = ''; s.textContent = CSS; root.appendChild(s) }
@@ -77,17 +76,16 @@ export class Inventory {
     for (const [id, n] of Object.entries(o.start ?? {})) this.add(id, n)
     this.show()
   }
-  private get screens() { return this.ctx.hud as unknown as Screens }
 
   // ---- What a game uses -----------------------------------------------------------
 
-  /** Places of the bar. On a phone the last two are part of the bag. */
+  /** Places of the bar. On a phone the last one is part of the bag. */
   get bar() { return this.ctx.input.touch ? this.few : this.places }
   /** Name of what the player holds, or null. */
   get held(): string | null { return this.slots[this.selected]?.id ?? null }
   /** Name, text, stack size and more about a thing. */
-  info(id: string) { const i = this.infos[id]; return { ...i, name: i?.name ?? (id === 'coin' ? this.ctx.coin.symbol : labelOf(id)), text: i?.text ?? '', stack: i?.stack ?? (i?.uses ? 1 : 64) } }
-  private stack(id: string) { const i = this.infos[id]; return i?.stack ?? (i?.uses ? 1 : 64) }
+  info(id: string) { const i = this.infos[id]; return { ...i, name: i?.name ?? (id === 'coin' ? this.ctx.coin.symbol : labelOf(id)), text: i?.text ?? '', stack: this.stack(id) } }
+  private stack(id: string) { const i = this.infos[id]; return i?.stack ?? (i?.uses ? 1 : FULL) }
   /** Puts things in. Returns how many did not fit, 0 when all did. */
   add(id: string, count = 1): number {
     const most = this.stack(id); let left = Math.floor(count)
@@ -119,7 +117,7 @@ export class Inventory {
     if (!id || !food || !p || p.dead || p.health >= p.maxHealth) return false
     p.heal(food); this.take(id); return true
   }
-  /** Puts a place of the bar into the hand, 0 to 8. */
+  /** Puts a place of the bar into the hand, 0 to 7. */
   select(i: number) { this.selected = i; this.ctx.hud.select(`s${i}`) }
   /** Takes a thing into the hand, from the bag too. Something without a use makes room for it. Returns false when there is none. */
   hold(id: string): boolean {
@@ -171,7 +169,7 @@ export class Inventory {
 
   private changed() { this.show(); this.onChange?.(); if (this.card) this.sync() }
   private step(s: Stack) { const uses = this.infos[s.id]?.uses; return uses && s.wear > 0 ? Math.max(1, Math.ceil((1 - s.wear / uses) * 8)) : 0 }
-  private show() { for (let i = 0; i < 9; i++) { const s = this.slots[i], p = this.places[i]!; p.name = s ? this.info(s.id).name : 'Empty'; p.icon = s ? iconOf(s.id, this.step(s)) : NONE; p.count = s && s.count > 1 ? s.count : undefined } }
+  private show() { for (let i = 0; i < BAR; i++) { const s = this.slots[i], p = this.places[i]!; p.name = s ? this.info(s.id).name : 'Empty'; p.icon = s ? iconOf(s.id, this.step(s)) : NONE; p.count = s && s.count > 1 ? s.count : undefined } }
   /** Called by the engine. */
   update() {
     const { hud, run, input } = this.ctx
@@ -182,20 +180,22 @@ export class Inventory {
     if (got) this.selected = Number(got.id.slice(1))
     const now = `${this.selected}${got?.name}`
     // The name shows for a moment and leaves the view free.
-    if (now !== this.last) { this.last = now; const e = this.screens.root.querySelector<HTMLElement>('.cg-barname'); if (e) { e.classList.remove('say'); void e.offsetWidth; e.classList.toggle('say', got?.name !== 'Empty') } }
+    if (now !== this.last) { this.last = now; const e = this.ctx.hud.root.querySelector<HTMLElement>('.cg-barname'); if (e) { e.classList.remove('say'); void e.offsetWidth; e.classList.toggle('say', got?.name !== 'Empty') } }
     if (input.take('bag')) this.open()
   }
 
   // ---- The screen ----------------------------------------------------------------------
 
+  /** How many times it was opened. */
+  opened = 0
   /** Opens the bag. open('workbench') shows it as that workbench, for a game that opens it when the block is used. */
   open(station?: string) {
-    if (this.screens.modal || !this.ctx.run.active) return
-    this.look(station); this.picked = -1; this.seen.clear()
+    if (this.ctx.hud.asking || !this.ctx.run.active) return
+    this.look(station); this.picked = -1; this.seen.clear(); this.opened++
     let fresh = true
-    this.screens.open({ kind: 'bag', draw: (e) => this.draw(e, station), press: (d) => this.press(d), key: (c) => this.typed(c), frame: () => { if (fresh) { fresh = false; if (!this.ctx.input.touch) this.screens.look(this.card?.querySelector('.make') ?? null) } }, leave: () => this.close(), auto: () => { const r = this.recipes.find((x) => this.able(x)); if (r && Math.random() < 0.7) this.craft(r); else this.close() } })
+    this.ctx.hud.open({ kind: 'bag', draw: (e) => this.draw(e, station), press: (d) => this.press(d), key: (c) => this.typed(c), frame: () => { if (fresh) { fresh = false; if (!this.ctx.input.touch) this.ctx.hud.look(this.card?.querySelector('.make') ?? null) } }, leave: () => this.close(), auto: () => { const r = this.recipes.find((x) => this.able(x)); if (r && Math.random() < 0.7) this.craft(r); else this.close() } })
   }
-  close() { if (!this.card) return; this.card = null; this.seen.clear(); this.ctx.audio.play('click', { volume: 0.6 }); this.screens.shut(() => {}) }
+  close() { if (!this.card) return; this.card = null; this.seen.clear(); this.ctx.audio.play('click', { volume: 0.6 }); this.ctx.hud.shut() }
 
   private draw(e: HTMLElement, station?: string) {
     e.classList.add('mid', 'dim')
@@ -231,7 +231,7 @@ export class Inventory {
       b.setAttribute('aria-pressed', String(on))
     }
     const s = this.slots[this.picked], more = c.querySelector<HTMLElement>('.more')!, i = s && this.info(s.id), touch = this.ctx.input.touch
-    this.put(more, s && i ? `<div><b>${esc(i.name)}</b><p>${esc(i.text || (i.uses ? `Good for ${i.uses - s.wear} more uses.` : touch ? 'Now tap a place for it.' : 'Now press a place for it.'))}</p></div>${s.count > 1 ? '<button type="button" data-m="half">Take half</button>' : ''}${this.onDrop ? '<button type="button" data-m="drop">Drop</button>' : ''}` : `<p>${touch ? 'Tap a thing, then tap a place to move it.' : 'Press a thing, then a place to move it. Keys 1 to 9 send it to the bar.'}</p>`, '', 'more')
+    this.put(more, s && i ? `<div><b>${esc(i.name)}</b><p>${esc(i.text || (i.uses ? `Good for ${i.uses - s.wear} more uses.` : touch ? 'Now tap a place for it.' : 'Now press a place for it.'))}</p></div>${s.count > 1 ? '<button type="button" data-m="half">Take half</button>' : ''}${this.onDrop ? '<button type="button" data-m="drop">Drop</button>' : ''}` : `<p>${touch ? 'Tap a thing, then tap a place to move it.' : 'Press a thing, then a place to move it. Keys 1 to 8 send it to the bar.'}</p>`, '', 'more')
   }
   private say(text: string) { this.voice.textContent = text }
   private press(d: string) {
@@ -257,7 +257,7 @@ export class Inventory {
   }
   private typed(code: string): boolean {
     if (code === this.key || code === 'KeyE' || code === 'KeyI' || code === 'KeyB' || code === 'Tab') { this.close(); return true }
-    const n = /^Digit([1-9])$/.exec(code)
+    const n = /^Digit([1-8])$/.exec(code)
     if (!n) return false
     const at = this.picked >= 0 ? this.picked : Number((document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.slot')?.dataset.m ?? -1), to = Number(n[1]) - 1
     if (at >= 0 && at !== to && this.slots[at]) { this.shift(at, to); this.picked = -1; this.ctx.audio.play('click', { volume: 0.5 }); this.changed() }
@@ -268,7 +268,7 @@ export class Inventory {
 
 const CSS = /* css */ `
 .cg-pick i svg:has(image){width:42px;height:42px}.cg.touch .cg-pick i svg:has(image){width:36px;height:36px}
-.cg-blocks:not(.touch) .cg-pick{width:56px;height:56px;border-radius:15px}@media (max-width:1390px){.cg-blocks:not(.touch) .cg-bl{margin-bottom:82px}}
+.cg-blocks:not(.touch) .cg-pick{width:56px;height:56px;border-radius:15px}
 .cg-blocks .cg-pick em{top:auto;bottom:4px;right:6px;font-size:14px;text-shadow:0 0 3px var(--sunk),0 0 3px var(--sunk)}
 .cg-blocks .cg-barname{opacity:0}.cg-blocks .cg-barname.say{animation:cg-say 2.4s both}@keyframes cg-say{0%{opacity:0}8%,75%{opacity:1}100%{opacity:0}}
 .cg-craft-voice{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -281,16 +281,16 @@ const CSS = /* css */ `
 .cg-craft .make>span{display:grid;gap:3px;min-width:0}.cg-craft .make b{font-size:16px;line-height:1.15}.cg-craft .needs{display:flex;flex-wrap:wrap;gap:3px 12px}.cg-craft u{display:inline-flex;align-items:center;gap:4px;text-decoration:none;font-size:14px;color:var(--ink2);line-height:1}
 .cg-craft u.miss{color:var(--bad)}.cg .cg-craft .make.no{background:transparent;box-shadow:inset 0 0 0 1.5px var(--sunk)}.cg-craft .make.no i,.cg-craft .make.no b{opacity:.55}
 .cg-craft .yes i{animation:cg-made .32s var(--ease)}@keyframes cg-made{40%{transform:translateY(-5px) scale(1.18)}}.cg-craft .deny{animation:cg-not .26s}@keyframes cg-not{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
-.cg-craft .slots{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:6px}
+.cg-craft .slots{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}
 .cg .cg-craft .slot{position:relative;aspect-ratio:1;min-height:0;height:auto;padding:0;border-radius:14px}.cg .cg-craft .slot.none{background:color-mix(in srgb,var(--sunk) 55%,transparent)}.cg-craft .slot em{right:5px;bottom:4px}
 .cg-craft .slot kbd{position:absolute;left:4px;top:4px;min-width:0;height:auto;padding:0;background:none;font-size:11px;color:var(--ink3)}.cg .cg-craft .slot.hand{box-shadow:inset 0 0 0 2px var(--ink3)}.cg .cg-craft .slot.sel{background:var(--sunk2);box-shadow:inset 0 0 0 3px var(--a)}
 .cg-craft .more{display:flex;align-items:center;gap:9px;margin-top:auto;min-height:62px;padding-top:12px}.cg-craft .more>div{flex:1;min-width:0}.cg-craft .more b{font-size:17px}.cg-craft .more p{font-size:14.5px;line-height:1.35}
 @media (max-width:1000px),(max-height:620px){.cg-craft .two{height:auto}}
 .cg .cg-craft:has(.bare){width:min(660px,100%);height:auto}.cg-craft .two.bare{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;height:auto}
 @media (max-height:620px) and (min-width:561px){.cg .cg-craft{padding:14px 18px 16px;height:100%}.cg-craft .cg-head{margin-bottom:6px}.cg-craft .cg-head h2{font-size:22px}.cg-craft .two{flex:1;gap:18px}.cg-craft .own{overflow:auto}.cg-craft .slots{gap:5px}.cg-craft h3{margin-bottom:5px}.cg-craft .slots+h3{margin-top:9px}.cg-craft .more{min-height:52px;padding-top:8px}}
-@media (max-width:700px) and (min-height:561px){.cg .cg-craft{padding:18px;height:100%}.cg-craft .two{flex:1;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:16px}.cg-craft .slots{grid-template-columns:repeat(7,minmax(0,1fr))}.cg-craft .makes{grid-template-columns:repeat(2,minmax(0,1fr))}.cg .cg-craft .make{gap:8px;padding:7px 8px}.cg-craft .make i svg{width:36px;height:36px}.cg-craft .make b{font-size:14.5px}.cg-craft u{font-size:13px}.cg-craft .needs{gap:3px 8px}.cg-craft .cg-head{margin-bottom:10px}}
+@media (max-width:700px) and (min-height:561px){.cg .cg-craft{padding:18px;height:100%}.cg-craft .two{flex:1;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:16px}.cg-craft .slots{grid-template-columns:repeat(7,minmax(0,1fr))}.cg-craft .makes{grid-template-columns:repeat(2,minmax(0,1fr))}.cg .cg-craft .make{gap:8px;padding:8px;height:auto;min-height:80px}.cg-craft .make i svg{width:36px;height:36px}.cg-craft .make b{font-size:14.5px}.cg-craft u{font-size:13px}.cg-craft .needs{gap:3px 8px}.cg-craft .cg-head{margin-bottom:10px}}
 @media (max-height:520px) and (min-width:561px){.cg-blocks.touch .cg-bc>.cg-picks{gap:2px;padding:4px;border-radius:15px}.cg.cg-blocks.touch .cg-pick{width:clamp(38px,calc((100vw - 516px)/7),54px);height:48px;border-radius:11px}.cg.cg-blocks.touch .cg-pick i svg:has(image){width:32px;height:32px}.cg-blocks .cg-pick em{right:3px}}
-@media (max-width:560px){.cg-blocks.touch .cg-prompt{top:auto;bottom:calc(var(--bc,0px) - 30px)}.cg-blocks.touch .cg-banner{top:calc(var(--tl,0px) + 12px)}.cg-blocks.touch .cg-bc>.cg-picks{gap:3px;padding:4px;border-radius:16px;width:calc(100vw - 24px)}.cg.cg-blocks.touch .cg-pick{flex:1 1 0;width:auto;min-width:0;height:50px;border-radius:12px}.cg.cg-blocks.touch .cg-pick i svg:has(image){width:32px;height:32px}.cg-blocks .cg-pick em{right:3px}}
+@media (max-width:560px){.cg-blocks.touch .cg-prompt{top:auto;bottom:calc(var(--bc,0px) - 30px)}.cg-blocks.touch:has(.cg-prompt:not([hidden])) .cg-barname{visibility:hidden}.cg-blocks.touch .cg-bc>.cg-picks{gap:3px;padding:4px;border-radius:16px;width:calc(100vw - 24px)}.cg.cg-blocks.touch .cg-pick{flex:1 1 0;width:auto;min-width:0;height:50px;border-radius:12px}.cg.cg-blocks.touch .cg-pick i svg:has(image){width:32px;height:32px}.cg-blocks .cg-pick em{right:3px}}
 `
 
 /** What the player carries. bag = inventory(ctx, { start: { wood_pick: 1 } }) in startRun. */

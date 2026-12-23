@@ -37,6 +37,8 @@ const maskOf = (layers?: Layer | readonly Layer[]) => {
   return m
 }
 
+const width = (c: Collider) => 2 * (c.kind === 'box' || c.kind === 'ramp' ? Math.max(c.hx, c.hz) : c.radius)
+
 export class Collider {
   kind: ShapeKind = 'box'
   /** Base centre (centre for spheres). Change it with `move`. */
@@ -466,7 +468,7 @@ export class Physics {
    * First thing a ray hits, or null. Hits are reused after 64 more raycasts, so
    * copy point and normal if you keep them.
    */
-  raycast(origin: THREE.Vector3, dir: THREE.Vector3, distance: number, o: { layers?: Layer | readonly Layer[]; ignore?: unknown; sight?: boolean } = {}): Hit | null {
+  raycast(origin: THREE.Vector3, dir: THREE.Vector3, distance: number, o: { layers?: Layer | readonly Layer[]; ignore?: unknown; sight?: boolean; /** Goes past everything narrower than this many metres: posts, lamps, thin trees. */ thicker?: number } = {}): Hit | null {
     const mask = maskOf(o.layers)
     const len = dir.length()
     if (len < 1e-9 || !Number.isFinite(distance)) return null
@@ -490,7 +492,7 @@ export class Physics {
       if (cell) for (const c of cell) {
         if (c.stamp === s) continue
         c.stamp = s
-        if (!c.enabled || !(c.bit & mask) || (o.ignore !== undefined && o.ignore !== null && c.owner === o.ignore) || (o.sight !== false && c.seeThrough)) continue
+        if (!c.enabled || !(c.bit & mask) || (o.ignore !== undefined && o.ignore !== null && c.owner === o.ignore) || (o.sight !== false && c.seeThrough) || (o.thicker !== undefined && width(c) < o.thicker)) continue
         const d = this.rayShape(c, origin, dx, dy, dz, best)
         if (d < best) { best = d; who = c; n.copy(tmpN) }
       }

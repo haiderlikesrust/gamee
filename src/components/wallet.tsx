@@ -5,7 +5,7 @@ import type { Connection } from '@solana/web3.js'
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, errorText, shortAddress } from '@/lib/client'
 import type { PublicConfig, Signable } from '@/lib/types'
-import { Button, cx, Sheet, Spinner, useToast } from './ui'
+import { Button, ButtonLink, cx, Sheet, Spinner, useToast } from './ui'
 
 // One wallet interface for every mode.
 // Demo: a throwaway keypair in this browser. It signs in exactly like a real wallet.
@@ -406,7 +406,7 @@ function Picker({ loading, wallets, connecting, error, onPick }: { loading: bool
           </button>
         ))}
         {error && <p role="alert" className="pt-2 text-sm font-medium text-down">{error}</p>}
-        <p className="pt-2 text-sm text-ink-3">Connecting only shares your address. Coinop can never move anything without a signature from you.</p>
+        <p className="pt-2 text-sm text-ink-3">Connecting only shares your address. Coinop can never move anything out of your wallet without a signature from you.</p>
       </div>
     )
   }
@@ -463,7 +463,8 @@ export function WalletButton({ className }: { className?: string }) {
       <Sheet open={open} onClose={() => setOpen(false)} title={isDemo ? 'Demo wallet' : 'Your wallet'}>
         <p className="num select-all break-all rounded-control bg-sunken px-4 py-3 text-[15px] dark:bg-line/50">{address}</p>
         {isDemo && <p className="mt-3 text-[15px] text-ink-2">A throwaway wallet that lives only in this browser. It holds play money, so never send real SOL to it.</p>}
-        <div className="mt-5 grid grid-cols-2 gap-2">
+        <ButtonLink href="/earned" tone="ink" className="mt-5 w-full" onClick={() => setOpen(false)}>What you have earned</ButtonLink>
+        <div className="mt-2 grid grid-cols-2 gap-2">
           <Button onClick={copy}>{copied ? 'Copied' : 'Copy address'}</Button>
           <Button onClick={() => { setOpen(false); disconnect().catch((e: unknown) => toast(errorText(e), 'bad')) }}>Disconnect</Button>
         </div>

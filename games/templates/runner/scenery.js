@@ -66,10 +66,12 @@ export function createScenery(ctx, stock) {
     for (const o of isles) if (all || o.z < cz - 80) { beside(o, end, 48, 150, -14, 30); o.copy?.free(); o.copy = stock.take('far', o.x, o.y, o.z, rng.range(0, TAU), rng.range(1.1, 2.7)); if (!all) o.copy.grow() }
   }
 
+  /** The colours for a time the creator picked. The theme's own are made for its own time. */
+  const first = sky.fixed && theme.time !== 'day' ? SKIES.findIndex((s) => s.time === theme.time) : 0
   function setSky(i) {
-    look = i % SKIES.length
+    look = i % SKIES.length || first
     const s = SKIES[look]
-    sky.set({ time: theme.time, ...(look === 0 ? { ...s, sky: theme.sky, horizon: theme.fog } : s), ground: mix(look === 0 ? theme.fog : s.horizon, look === 0 ? theme.sky : s.sky, 0.45), clouds: 0, fog: 0.005 })
+    sky.set({ time: theme.time, ...(look === 0 ? { ...s, sunHeight: theme.time === 'day' ? s.sunHeight : undefined, sky: theme.sky, horizon: theme.fog } : s), ground: mix(look === 0 ? theme.fog : s.horizon, look === 0 ? theme.sky : s.sky, 0.45), clouds: 0, fog: theme.weather === 'clear' ? 0.005 : 0.009 })
     cloudColor.set(s.cloud ?? '#ffffff'); farMat.color.copy(cloudColor); midMat.color.copy(cloudColor); horizon.copy(sky.fog.color)
   }
 
@@ -97,7 +99,7 @@ export function createScenery(ctx, stock) {
 
   function reset(path, storm) { level = storm.y; dark = darkGoal = flash = 0; recycle(path, true) }
   setSky(0)
-  return { setSky, next: () => setSky(look + 1), update, frame, reset, get dark() { return dark }, get look() { return look } }
+  return { setSky, next: () => { if (!sky.fixed) setSky(look + 1) }, update, frame, reset, get dark() { return dark }, get look() { return look } }
 }
 
 /** The first camp: tent, fire and luggage on the home island. It never moves, so it is static. */

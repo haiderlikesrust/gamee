@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { hearClock, serverNow } from './clock'
 import { COIN_DECIMALS, QUOTE_DECIMALS, type PublicConfig } from './types'
 
 // ---- Requests -------------------------------------------------------------
@@ -28,6 +29,7 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
   const sent = new Headers(headers)
   if (body !== undefined && !form && !sent.has('content-type')) sent.set('content-type', 'application/json')
   let res: Response
+  const asked = Date.now()
   try {
     res = await fetch(path, {
       ...rest,
@@ -40,6 +42,7 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
     if (e instanceof DOMException && e.name === 'AbortError') throw e
     throw new ApiFailure(OFFLINE, 0, 'offline')
   }
+  hearClock(res.headers, asked, Date.now())
   const text = await res.text()
   let data: unknown
   try {
@@ -123,9 +126,10 @@ export function useApi<T>(path: string | null, { every, initial }: { every?: num
 
 export const useConfig = () => useApi<PublicConfig>('/api/config')
 
-export const gamePath = (slug: string) => `/g/${slug}`
+/** The page of a coin and its game. `mint` is the address of the coin. */
+export const gamePath = (mint: string) => `/g/${mint}`
 /** The game alone in the whole window. Link to it with a plain <a>: browsers read the game's app manifest on a full page load. */
-export const playPath = (slug: string) => `/play/${slug}`
+export const playPath = (mint: string) => `/play/${mint}`
 
 // ---- Formatting -----------------------------------------------------------
 
@@ -143,6 +147,9 @@ export function usd(value: number | null | undefined): string {
   const text = a >= 1_000_000 ? short2.format(a) : a >= 1000 ? whole.format(a) : a >= 0.1 ? cents.format(a) : small.format(a)
   return `${value < 0 ? '-' : ''}$${text}`
 }
+
+/** What can be spent of a sum. Never rounded up, because the rest is not there. */
+export const wholeCents = (value: number) => Math.max(0, Math.floor(value * 100) / 100)
 
 /** 950 / 12.5K / 3.4M */
 export const compact = (value: number): string => (Math.abs(value) < 1000 ? whole.format(value) : short1.format(value))
@@ -183,7 +190,7 @@ export function parseUnits(text: string, decimals: number): bigint | null {
 export const shortAddress = (address: string): string => (address.length <= 10 ? address : `${address.slice(0, 4)}…${address.slice(-4)}`)
 
 /** Milliseconds in, "4 min ago" out. */
-export function ago(ts: number, now = Date.now()): string {
+export function ago(ts: number, now = serverNow()): string {
   const s = Math.max(0, Math.round((now - ts) / 1000))
   if (s < 45) return 'just now'
   if (s < 5400) return `${Math.max(1, Math.round(s / 60))} min ago`

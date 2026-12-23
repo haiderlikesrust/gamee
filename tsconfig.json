@@ -44,7 +44,9 @@
     ".next-game-build/types/**/*.ts",
     ".next-game-build/dev/types/**/*.ts",
     ".next-main/types/**/*.ts",
-    ".next-main/dev/types/**/*.ts"
+    ".next-main/dev/types/**/*.ts",
+    ".next-look/types/**/*.ts",
+    ".next-look/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

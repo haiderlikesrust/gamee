@@ -1,0 +1,237 @@
+import { customAlphabet, nanoid } from 'nanoid'
+import { lookIn } from '../bridge'
+import { slotProblem, type Slot } from '../limits'
+import { describeContest, describeRule, diffEconomy, diffSettings, NOT_IN_GAME, ruleNotInGame } from '../rules'
+import { CUP_LIMITS, cupSchema, economySchema, settingsSchema, type CupInput, type DialView, type Economy, type Group, type LaunchCup, type Rule, type Settings, type Without } from '../types'
+import { createJob } from './ai/jobs'
+import { aboutOf } from '../lock'
+import { checkAdded, openRequest } from './ai/lock'
+import { effectProblems } from './ai/plan'
+import { wantsPacks } from './ai/plan-packs'
+import { waitingRules } from './ai/wiring'
+import { storedBrief } from './brief'
+import { addEvent, all, get, publishChanges, run, tx, type GameRow, type RoundRow } from './db'
+import { fail, parse } from './http'
+import { budget, usdMicros } from './ledger'
+import { dialsOf, economyOf, findGame, gameById, liveManifest, mustOwn, payoutsOn, settingsOf } from './lookup'
+import { DAY, MINUTE } from './rate'
+import { openRounds, rulesOf, type EventRules } from './rounds'
+import { keepSold } from './shop'
+import { checkEconomyWords, checkWords, textProblem } from './wording'
+
+// Everything a creator can change after the launch. Each change that players should know about is written to the
+// public list in the same sentences the pages use, together with the change itself.
+
+// ---- Shop, tiers, groups, rules and treasury ------------------------------------------
+
+/** Selling something games do not understand would take a player's coins for nothing. A group for holders of another coin gets the address and the name of that coin. */
+export function checkEconomy(economy: Economy): void {
+  const problem = effectProblems(economy.items)[0]
+  if (problem) fail(400, 'bad_effect', problem)
+  checkEconomyWords(economy)
+  // The schema knows this for the ready part "somebody opens a card pack". The same can be said in words.
+  const luck = economy.rules.find((r) => r.when.on === 'words' && wantsPacks(r.when.text) && r.then.some((t) => !['say', 'look', 'words', 'badge'].includes(t.do)))
+  if (luck) fail(400, 'bad_words', `The rule “${(luck.when as { text: string }).text}” does not work. Opening a pack can change how things look, but never the score, the strength or a prize.`)
+  for (const { name, who } of economy.groups) {
+    if (who.kind !== 'holds') continue
+    const other = findGame(who.game)
+    if (!other?.mint) fail(400, 'no_game', `The group "${name}" is for holders of a coin that is not on this site.`)
+    who.game = other.mint
+    who.name = other.name
+  }
+}
+
+/** A rule that cannot do anything in this game is not taken. One that was there before the game changed may stay, and the page says that it does nothing. */
+export function checkRulesFit(next: Economy, without: readonly Without[] | undefined, symbol: string, before?: Economy): void {
+  if (!without?.length) return
+  const known = new Set(before?.rules.map((r) => JSON.stringify([r.id, r.then])))
+  for (const r of next.rules) {
+    const lack = known.has(JSON.stringify([r.id, r.then])) ? null : ruleNotInGame(r, without)
+    if (lack) fail(400, 'not_in_game', `${NOT_IN_GAME[lack]} So this rule cannot work: ${describeRule(r, { symbol, economy: next, moments: [] })}`)
+  }
+}
+
+/** The page only knows how many wallets a creator picked by hand, so a group that comes back without any keeps the ones it has. */
+function withWallets(input: unknown, now: Economy): unknown {
+  const sent = input as { groups?: unknown } | null
+  if (typeof sent !== 'object' || !Array.isArray(sent?.groups)) return input
+  const known = new Map(now.groups.map((g) => [g.id, g.who]))
+  return {
+    ...sent,
+    groups: (sent.groups as Partial<Group>[]).map((g) => {
+      const old = known.get(g?.id ?? '')
+      return g?.who?.kind === 'wallets' && !g.who.wallets?.length && old?.kind === 'wallets' ? { ...g, who: old } : g
+    }),
+  }
+}
+
+const newRuleId = customAlphabet('23456789abcdefghjkmnpqrstuvwxyz', 8)
+const wordsOf = (r: Rule) => JSON.stringify([r.when.on === 'words' ? r.when.text : null, ...r.then.map((t) => (t.do === 'words' ? t.text : null))])
+const WORDLESS = /^\[null(?:,null)*\]$/
+
+/** The AI builds words by the id of their rule. New words under an old id would do what the old ones said, so they get an id of their own and wait. */
+function renewed(row: GameRow, before: Economy, next: Economy): Economy {
+  const old = new Map(before.rules.map((r) => [r.id, wordsOf(r)]))
+  const unbuilt = new Set(waitingRules(row, next, liveManifest(row)))
+  return { ...next, rules: next.rules.map((r) => {
+    const words = wordsOf(r)
+    const known = old.get(r.id)
+    return WORDLESS.test(words) || known === words || (known === undefined && unbuilt.has(r.id)) ? r : { ...r, id: `r-${newRuleId()}` }
+  }) }
+}
+
+/** meant: the creator was told that something in it cannot be built, and says that they mean something else. */
+export function updateEconomy(row: GameRow, wallet: string, input: unknown, meant = false): Economy {
+  mustOwn(row, wallet)
+  // Rounds of today start by the plan that was there when the day began.
+  openRounds(row.id)
+  return tx(() => {
+    const now = gameById(row.id)!
+    const before = economyOf(now)
+    const next = renewed(now, before, parse(economySchema, withWallets(input, before)))
+    checkEconomy(next)
+    if (!meant) checkAdded(aboutOf({ economy: before }), aboutOf({ economy: next }), liveManifest(now) ?? undefined)
+    checkRulesFit(next, liveManifest(now)?.without, row.symbol, before)
+    keepSold(now, next)
+    run('UPDATE games SET economy = ?, next_round = 0 WHERE id = ?', JSON.stringify(next), row.id)
+    publishChanges(row.id, diffEconomy(before, next, { symbol: row.symbol, moments: liveManifest(now)?.moments ?? [] }))
+    // A contest of minutes or hours starts right now.
+    openRounds(row.id)
+    return next
+  })
+}
+
+// ---- Dials, look, length, news and wishes -----------------------------------------------
+
+/** Keeps the dials this game has, on a step of the control. */
+function checkDials(values: Record<string, number>, dials: DialView[]): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const d of dials) {
+    const v = values[d.key]
+    if (v === undefined) continue
+    if (v < d.min || v > d.max) fail(400, 'dial_range', `${d.label} goes from ${d.min} to ${d.max}.`)
+    // Counted from the lowest value, like the control on the page. Rounded, because 0.1 + 0.2 is not 0.3.
+    out[d.key] = v === d.start ? v : Math.min(Number((d.min + Math.round((v - d.min) / d.step) * d.step).toFixed(6)), d.max)
+  }
+  return out
+}
+
+export function checkSettings(settings: Settings, dials: DialView[], without: readonly Without[] = []): Settings {
+  checkWords([['The news', settings.news]])
+  // What the game starts with anyway is not stored, so a later version can improve it.
+  const own = Object.entries(checkDials(settings.dials, dials)).filter(([key, v]) => v !== dials.find((d) => d.key === key)!.start)
+  return { ...settings, dials: Object.fromEntries(own), look: lookIn(settings.look, without) }
+}
+
+/** Changes what is sent and leaves the rest as it is. meant: as above. */
+export function updateSettings(row: GameRow, wallet: string, input: unknown, meant = false): Settings {
+  mustOwn(row, wallet)
+  return tx(() => {
+    const now = gameById(row.id)!
+    const before = settingsOf(now)
+    const manifest = liveManifest(now), dials = dialsOf(manifest)
+    const next = checkSettings(parse(settingsSchema, typeof input === 'object' && !Array.isArray(input) ? { ...before, ...input } : input), dials, manifest?.without)
+    if (!meant) checkAdded(aboutOf({ settings: before }), aboutOf({ settings: next }), manifest ?? undefined)
+    run('UPDATE games SET settings = ? WHERE id = ?', JSON.stringify(next), row.id)
+    publishChanges(row.id, diffSettings(before, next, dials))
+    return next
+  })
+}
+
+// ---- Events ----------------------------------------------------------------------------------
+
+const dayOf = (ts: number) => new Date(ts).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })
+const timeOf = (ts: number) => new Date(ts).toISOString().slice(11, 16)
+/** "on 7 February from 18:00 to 20:00 UTC" */
+const span = (from: number, to: number) => (dayOf(from) === dayOf(to) ? `on ${dayOf(from)} from ${timeOf(from)} to ${timeOf(to)} UTC` : `from ${dayOf(from)}, ${timeOf(from)} to ${dayOf(to)}, ${timeOf(to)} UTC`)
+
+const slotOf = (r: RoundRow): Slot => ({ ...rulesOf<EventRules>(r), startsAt: r.starts_at, endsAt: r.ends_at })
+
+/** Writes a checked event down and tells the players. */
+function addPlanned(row: GameRow, { startsAt, endsAt, ...rules }: CupInput): string {
+  const id = `${row.id}-e-${nanoid(10)}`
+  run(`INSERT INTO rounds(id, game_id, kind, rules, status, starts_at, ends_at, created_at) VALUES(?,?,'event',?,'waiting',?,?,?)`, id, row.id, JSON.stringify(rules satisfies EventRules), startsAt, endsAt, Date.now())
+  publishChanges(row.id, [`New event, “${rules.name}”, ${span(startsAt, endsAt)}. ${describeContest({ ...rules, every: 'event', sitOut: 0, startsAt, endsAt }, row.symbol)}`])
+  return id
+}
+
+const atLaunch = ({ after, lasts, ...rules }: LaunchCup, launched: number): CupInput => ({ ...rules, startsAt: launched + after * MINUTE, endsAt: launched + (after + lasts) * MINUTE })
+
+/** Events that are planned together with the coin, checked while it can still be changed. */
+export function checkLaunchEvents(cups: LaunchCup[], dials: DialView[], without: readonly Without[] = []): LaunchCup[] {
+  if (!cups.length) return cups
+  if (!payoutsOn()) fail(409, 'payouts_off', 'Payouts are switched off on this site right now, so there is no prize to plan with.')
+  // One after the other, like events that are planned later on: each one is counted together with those before it.
+  const slots = cups.map((c) => atLaunch(c, 0)).sort((a, b) => a.startsAt - b.startsAt)
+  slots.forEach((s, i) => {
+    const wrong = slotProblem(s, slots.slice(0, i), s.startsAt)
+    if (wrong) fail(400, wrong.code, `“${s.name}”: ${wrong.text}`)
+  })
+  // With the line itself, so the page can find the field.
+  checkWords(cups.flatMap((c) => [[`The name of the event “${c.name}”`, c.name], [`The line “${c.line}”`, c.line]]))
+  return cups.map((c) => ({ ...c, twist: { ...c.twist, dials: checkDials(c.twist.dials, dials), look: lookIn(c.twist.look, without) } }))
+}
+
+/** The coin is out, so its events get their times. Called once, in the same step that makes the game live. */
+export function startLaunchEvents(gameId: string): void {
+  const row = gameById(gameId)
+  if (!row?.launch_events || !row.launched_at) return
+  for (const c of JSON.parse(row.launch_events) as LaunchCup[]) addPlanned(row, atLaunch(c, row.launched_at))
+}
+
+export function planEvent(row: GameRow, wallet: string, input: unknown): { id: string } {
+  mustOwn(row, wallet)
+  if (!payoutsOn()) fail(409, 'payouts_off', 'Payouts are switched off on this site right now, so there is no prize to plan with.')
+  const { startsAt, endsAt, ...rules }: CupInput = parse(cupSchema, input)
+  const now = Date.now()
+  if (startsAt > now + CUP_LIMITS.aheadDays * DAY) fail(400, 'too_far', `An event can start in ${CUP_LIMITS.aheadDays} days at most.`)
+  if (endsAt - startsAt > CUP_LIMITS.maxDays * DAY) fail(400, 'bad_length', `An event lasts ${CUP_LIMITS.maxDays} days at most.`)
+  checkWords([['The name', rules.name], ['The line', rules.line]])
+  const manifest = liveManifest(row)
+  const twist = { ...rules.twist, dials: checkDials(rules.twist.dials, dialsOf(manifest)), look: lookIn(rules.twist.look, manifest?.without) }
+  return tx(() => {
+    const others = all<RoundRow>(`SELECT * FROM rounds WHERE game_id = ? AND kind = 'event' AND contest_id IS NULL AND status <> 'called_off' AND ends_at > ? ORDER BY starts_at`, row.id, Math.min(now, startsAt) - DAY)
+    const wrong = slotProblem({ name: rules.name, startsAt, endsAt, share: rules.share }, others.map(slotOf), startsAt - now)
+    if (wrong) fail(wrong.code === 'overlap' || wrong.code === 'too_much' ? 409 : 400, wrong.code, wrong.text)
+    if (others.filter((r) => r.status === 'waiting').length >= CUP_LIMITS.waiting) fail(409, 'too_many', `You can plan ${CUP_LIMITS.waiting} events ahead.`)
+    return { id: addPlanned(row, { ...rules, twist, startsAt, endsAt }) }
+  })
+}
+
+export function callOffEvent(row: GameRow, wallet: string, id: string): void {
+  mustOwn(row, wallet)
+  tx(() => {
+    const r = get<RoundRow>(`SELECT * FROM rounds WHERE id = ? AND game_id = ? AND kind = 'event'`, id, row.id)
+    if (!r || r.status === 'called_off') fail(404, 'no_event', 'This event is not planned any more.')
+    if (r.status !== 'waiting' || r.starts_at <= Date.now()) fail(409, 'started', 'This event has started, so it cannot be called off any more.')
+    run(`UPDATE rounds SET status = 'called_off' WHERE id = ?`, id)
+    publishChanges(row.id, [`The event “${rulesOf<EventRules>(r).name}” is called off.`])
+  })
+}
+
+// ---- Work for the AI ----------------------------------------------------------------------------
+
+export const MIN_REQUEST_USD = 0.5
+
+/** meant: the creator has seen what cannot be built and says that the text means something else. */
+export function requestChange(row: GameRow, wallet: string, instructions: string, budgetUsd: number, meant = false): string {
+  mustOwn(row, wallet)
+  if (!row.version_n) fail(409, 'no_version', 'The first version is still being published. Try again in a minute.')
+  const micros = usdMicros(budgetUsd)
+  if (micros < usdMicros(MIN_REQUEST_USD)) fail(400, 'too_small', `Give the AI at least $${MIN_REQUEST_USD.toFixed(2)} for a change.`)
+  const open = meant ? undefined : openRequest(instructions, storedBrief(row.id)?.not ?? [], liveManifest(row) ?? undefined)
+  if (open) fail(409, open.code, open.text)
+  const busy = () => fail(409, 'builder_busy', 'The AI is already working on this game. Ask again when it is done.')
+  return tx(() => {
+    if (get(`SELECT 1 FROM jobs WHERE game_id = ? AND status IN ('queued','running')`, row.id)) busy()
+    const { available } = budget(row.id)
+    if (available < micros) {
+      fail(409, 'no_budget', `This game has $${(Math.max(0, Math.floor(available / 10_000)) / 100).toFixed(2)} ready to spend. Trading fees add more.`)
+    }
+    const id = createJob({ gameId: row.id, kind: 'request', instructions, budget: micros })
+    if (!id) return busy()
+    // Everybody can read this, so it is only quoted when it could also stand on the page.
+    addEvent(row.id, 'info', 'request', textProblem(instructions) ? 'The creator asked for a change.' : `The creator asked for a change: ${instructions.length > 160 ? `${instructions.slice(0, 157)}...` : instructions}`, id)
+    return id
+  })
+}

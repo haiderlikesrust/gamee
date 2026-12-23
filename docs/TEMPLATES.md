@@ -2,17 +2,21 @@
 
 24 bases. The server picks one from the prompt (see `planFor`). A template can only be picked once `games/templates/<id>/` holds main.js, a valid manifest.json with its own id, TEMPLATE.md and every file they import. Write TEMPLATE.md last, or build the folder elsewhere and move it in when it is finished. Every one is a complete, fun, original game on its own, and an easy starting point for the AI builder.
 
-What every template must have: `manifest.json`, `main.js` plus small modules, `TEMPLATE.md` (files, params, effect keys, extension points, and which of `games/docs/*.md` the AI needs), a bot that plays it, all tuning in `manifest.params`, all four permanent effect keys used (damage, speed, health, skin, each translated to something that makes sense in that genre), the `gold` unlock, and mouse and keyboard, gamepad and touch.
+What every template must have: `manifest.json`, `main.js` plus small modules, `TEMPLATE.md` (files, params, effect keys, extension points, and which of `games/docs/*.md` the AI needs), a bot that plays it, all tuning in `manifest.params`, 8 to 14 `dials` and 6 to 14 `moments` (below), all four permanent effect keys used (damage, speed, health, skin, each translated to something that makes sense in that genre), the `gold` unlock, and mouse and keyboard, gamepad and touch.
 
 **The coin is the money in every game.** Each template shows it: the balance and holder tier on the title screen, prices only ever in the launched coin (`coin.symbol`, never a made-up currency name), and one place inside the world where it is spent, such as a merchant, a vending machine or a pit stop, which opens the built-in shop when the player walks up to it or picks it between rounds. Things collected during a run are points, stars or parts. They are never called by the coin's name and never look like the coin, because they are not worth anything outside the run. Nothing that costs coins may be needed to finish.
 
-**Card packs are the one exception.** A creator can switch on pack spots (`docs/PLUGINS.md`): real cards, paid in USDC on our own sheet, never in the coin. They are exempt from "prices only ever in the launched coin" and from "no packs, no gambling" below, because the game neither sells them nor knows what was in them. The engine shows them in the title menu and the shop, and builds the stand for `ctx.spot(id, { at })`. A template never places one by itself. Leave free floor three to six metres ahead of the start, to one side and in view, where the AI can put it.
+**Dials and moments make a game the creator's own.** A dial is a param the creator can turn without a build, with a label that somebody understands who never plays games. Play both ends of every range (`npm run templates:check -- <id> --dials`). A moment is something that happens in play and can start a rule of the creator, such as "a boss is beaten". It is called with `ctx.moment(key)` at that instant. Pick the ones people would name first, some that happen every few seconds and some that are rare. The policy check refuses a template whose dials or moments are not in its code. A player's damage and speed go through `hurt` and `speedScale`, or are multiplied by `ctx.run.boost()`, so that a boost from a rule works. What makes no sense in a game, like weather at a card table, goes into `"without"` in the manifest, and then nobody is offered it. Section 16 of `games/ENGINE.md` has the details. TEMPLATE.md lists all of them and where they are called.
+
+**Card packs are the one exception.** When a creator's words ask for them (`docs/PLUGINS.md`), the AI adds places for real cards, paid in USDC on our own sheet, never in the coin. They are exempt from "prices only ever in the launched coin" and from "no packs, no gambling" below, because the game neither sells them nor hears more than the name of a card. A template has none: its `packs` stay empty. Leave free floor three to six metres ahead of the start, to one side and in view, where the AI can put it.
 
 **The shop has to do what it says.** The default shop of each genre is `GENRES[id].shop` in `src/lib/server/ai/genres.ts`. Make the effects do what those texts say. The ones that need care: dash damage = stronger power-ups; towers health = the gate; blocks damage = digging and hitting; farm and tycoon damage = work done by tools or machines; striker and golf damage = harder shots, golf speed = the ball rolls faster; puzzle damage = stronger special gems, speed = gems fall faster; party damage = harder shoves; rhythm damage = crowd reaction, health = the health bar; city speed = every vehicle; cards damage = creatures, health = the player's health; tactics damage and health = your units.
 
 **Same seed, same run.** Everything that changes play (levels, enemies, drops, card order) uses `ctx.rng`. `Math.random` is only for looks. Progress that would be worth keeping between visits lives in one plain object in one place, so saving can be added later without touching the rest.
 
-**Every game has its own full window page** at `/play/<slug>`. A template has to work there from a 360 px wide phone, upright and sideways, to an ultrawide screen: nothing important under a notch, no button covering another, the picture filling the window without black bars.
+**Every game has its own full window page** at `/play/<coin address>`. A template has to work there from a 360 px wide phone, upright and sideways, to an ultrawide screen: nothing important under a notch, no button covering another, the picture filling the window without black bars.
+
+**Every base game has a clip and a page to try it.** `/try/<id>` is there as soon as the folder is complete. Give it a moment that most people reach within a minute or two, with a key like `wave-cleared`, `lap-finished` or `enemy-beaten`: that is what earns practice coins there. `npm run clips` lets the bot play every game that has no clip yet or has changed, and keeps six silent seconds in `public/brand/clips/`: 1280x640, half of that for phones, and the first picture. It needs Chrome and ffmpeg on your computer, and `npm run engine` first. Look at the result: the first second has to show the best of the game. When it does not, run it with `--sheet`, look at the sheet and cut again with `--at <second>`, or use `--skip <seconds>` for a game that gets good later. Without a clip a game shows its cover. A site that is already running needs a restart before it serves a new file.
 
 **Three looks.** The owner does not want every game to look like a cartoon. A shooter has to feel like a modern military shooter, so each base has a default look, and a prompt can ask for another one where both exist.
 
@@ -21,6 +25,8 @@ What every template must have: `manifest.json`, `main.js` plus small modules, `T
 | `real` | Photo-like materials, real human proportions, cinematic light, worn and dirty surfaces, muted colours | fps, slasher, racer, survivors, royale, skies, tanks, fighter, dungeon, horror, tactics, striker, city |
 | `blocky` | One metre blocks, 16 by 16 pixel textures without smoothing, box people and animals, square sun and clouds | blocks |
 | `soft` | Rounded clay forms and bright theme colours | runner, dash, towers, farm, tycoon, golf, puzzle, party, rhythm, cards |
+
+The look of a base is the `look` in its `manifest.json`, and it names the engine the game runs on. That is not a judgement about its art: `towers` and `cards` run on the soft engine and still look like a painted valley and an old inn, because they bring their own materials, light and post-processing. What counts for players is how a game looks. What counts for the code is which engine has the calls it makes.
 
 Original designs in all three: no real weapon or car brands, no uniforms, maps, characters, textures or names from an existing game.
 
@@ -37,7 +43,7 @@ Original designs in all three: no real weapon or car brands, no uniforms, maps, 
 | fighter | Rooftop duel | One on one: strike, block, throw, special | street fighter, tekken, mortal kombat, boxing, wrestling, karate |
 | dungeon | Deep dungeon | Isometric rooms, loot and a boss at the bottom | diablo, dungeon, rpg, loot, wizard, dragon |
 | horror | Lights out | Find the keys, mind the battery, do not be seen | horror, scary, ghost, escape, backrooms, stealth |
-| dash | Rooftop dash | Three lanes, endless speed, one more try | subway surfers, temple run, endless runner |
+| dash | Rooftop dash | Three lanes over roofs and trains, a drone behind you | subway surfers, temple run, endless runner |
 | towers | Valley defence | Build towers, stop the march | tower defence, bloons, defend the base, waves of enemies strategy |
 | blocks | Block frontier | Dig, build and last the night | minecraft, voxel, crafting, survival, building, sandbox |
 | farm | Little farm | Plant, fish and sell before the season ends | farming, stardew, harvest, cosy, fishing, animals, gardening |
@@ -67,11 +73,11 @@ Original designs in all three: no real weapon or car brands, no uniforms, maps, 
 
 **horror.** First person, dark mansion. A flashlight with a battery, keys and fuses to find, notes with the story, hiding spots, a creature that hears and learns your routes, moments of safety. Fear through sound, light and pacing. No blood, no gore, no sudden loud sounds above the mix.
 
-**dash.** Three lanes over rooftops and freight wagons. Jump, slide, switch, wall run, ramps to an upper route. Power-ups (magnet, double, jetpack, shield), missions of three small goals, speed that keeps rising, a chaser that gives one second chance.
+**dash.** Three lanes over rooftops and freight wagons. Jump, slide, switch, wall run, ramps to an upper route. Power-ups (magnet, double, jetpack, shield), three small goals at a time that raise the multiplier, speed that keeps rising, a chaser that gives one second chance. Every run starts the same: first roof, first goals, x1. Nobody has health here, so `without` says `damage`, and healing gives lead on the chaser back.
 
-**towers.** Winding valley path with a fork. Six towers with two upgrade branches each, 25 waves, flying and armoured and splitting enemies, two active powers, early-call bonus, a boss every eighth wave. Clear range and damage numbers. Fast forward button.
+**towers.** Winding valley path with a fork. Six towers with two upgrade branches each, 25 waves, flying and armoured and splitting enemies, two active powers, early-call bonus, a boss every eighth wave. Clear range and damage numbers. Fast forward button. Rain, snow and night show in the valley, also when a rule changes them in a run.
 
-**blocks.** The blocky one: pixel textures, box people, square clouds. A finite voxel world, 160 by 160, with caves, ores, forest, desert and snow. Dig, carry, craft at a bench (tools, torches, walls, a lantern beacon), plant, fight what comes at night. Goal: light four beacons before the seventh night. Building is free and saved for the session.
+**blocks.** The blocky one: pixel textures, box people, square clouds. A finite voxel world, 160 by 160, with caves, ores, forest, desert and snow. Dig, carry, craft at a bench and a furnace, build, eat, fight what comes at night. Goal: light four beacons, each in another land and for better things, then beat the beast they wake. On the seventh night it comes by itself. What is built stays for the visit. A second button, "Build in peace", gives every block, no creatures and no points.
 
 **farm.** A small valley. Till, plant, water, harvest six crops, feed animals, fish with a timing game, sell at the stand, buy seeds and upgrades. Four seasons of three short days, orders from villagers with little stories, final score by coins and happiness. Calm, no fail state except time.
 
@@ -83,7 +89,7 @@ Original designs in all three: no real weapon or car brands, no uniforms, maps, 
 
 **golf.** Nine handmade holes, each with one idea (windmill, loop, bridge, sand, ice, moving blocks, teleporter, volcano, a castle). Drag back to aim with a preview line, par scoring, best line replay, out of bounds. Param `sport`: `golf` or `bowling`.
 
-**puzzle.** A tray of 8 by 8 glossy gems in six shapes that differ by outline as well as colour. Swap, match three or more, line and burst gems, cascades with rising tones, 30 levels with goals (score, clear ice, bring down a key), hint after 6 seconds, never a dead board.
+**puzzle.** A jeweller's bench under one lamp, seen from above. A tray of 8 by 8 cut stones in six shapes that differ by outline as well as colour. Swap, match three or more, make special stones and swap two of them, chains with rising tones that pay more with every wave. 30 trays with orders (points, stones, ice, rough stones, brass keys), then an endless one. A hint after 6 seconds, never a dead board. No sky and no health, and its manifest says so.
 
 **party.** Thirty wobbly racers. Three rounds: an obstacle race (half qualify), a survival platform with vanishing tiles, a final climb. Physics shoves, dives, checkpoints, bots with different skill and silly mistakes. Six obstacle kinds arranged by seed.
 
@@ -91,4 +97,4 @@ Original designs in all three: no real weapon or car brands, no uniforms, maps, 
 
 **city.** The realistic open world. A coastal city with a harbour, a downtown, suburbs and hills outside, about 1.2 km across, loaded in pieces while you move. On foot or in any of six vehicles, traffic and people with instanced crowds, day turning into night. Jobs from phone boxes: deliveries, taxi fares, a race, a getaway from patrol cars with a heat level that cools when out of sight. No shooting of bystanders, no real brands.
 
-**cards.** A wooden table in lamplight. 40 cards across three temperaments, creatures that rise from the cards in 3D, one resource that grows each turn, a 20 card deck, keywords explained on hover. A ladder of six opponents, pick one of three cards after each win. An honest AI opponent that never sees your hand. No packs, no gambling.
+**cards.** A wooden table in lamplight. 40 cards across three temperaments, creatures that rise from the cards in 3D, one resource that grows each turn, a 20 card deck, keywords explained on hover. A ladder of six opponents, pick one of three cards after each win. An honest AI opponent that never sees your hand. No packs, no gambling. The room has times of day but no weather, so `without` says `weather`.

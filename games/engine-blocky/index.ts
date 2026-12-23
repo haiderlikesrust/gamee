@@ -1,8 +1,10 @@
 // The engine with the blocky look. Everything of the normal engine is here too.
-export * from '../engine-next/index'
-export { Grid } from '../engine-next/index'
+export * from '../engine/index'
+export { Grid } from '../engine/index'
 export { blockPicture, BlockWorld, blockWorld } from './world'
 export type { BlockHit, BlockWorldOptions, SpotOptions } from './world'
+export { BlockScreen } from './screen'
+export { Feel } from './feel'
 export { blockNames } from './blocks'
 export type { BlockOptions } from './blocks'
 export { BIOMES } from './generate'

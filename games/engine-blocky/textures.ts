@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { Rng, type ColorLike } from '../engine-next/math'
+import { Rng, type ColorLike } from '../engine/math'
 import { ART } from './art'
 
 // Every picture of the blocky look is painted here in code, 16 by 16 pixels at a
@@ -101,7 +101,7 @@ export function pixels(name: string, paint: Paint, size = 16): THREE.DataTexture
 export const COLORS: Record<string, string> = {
   grass: '#69a546', dirt: '#85603f', stone: '#8b8f98', slate: '#646b7d', cobble: '#878b94', sand: '#dcc295', sandstone: '#cfb07c', snow: '#edf3fa', ice: '#97c6ec', gravel: '#8e8983', clay: '#98a2b6', core: '#34303f', moss: '#6f9a45',
   wood: '#6f5135', plank: '#b98d58', leaves: '#4f9440', birch_wood: '#e4dfd3', birch_plank: '#dcc998', birch_leaves: '#93b84a', pine_wood: '#523a2d', pine_plank: '#7f583b', pine_leaves: '#3b7058',
-  cactus: '#4c8c4b', brick: '#aa5642', stone_brick: '#8f939c', glass: '#d8eef6', lamp: '#ffd27a', lamp_frame: '#5a4636', iron: '#d8c3b1', gold: '#f3c83f', copper: '#d9804c', coal: '#2c2d34', azure: '#4fd4ff', flame: '#ffb545',
+  cactus: '#4c8c4b', brick: '#aa5642', stone_brick: '#8f939c', glass: '#d8eef6', lamp: '#ffd27a', lamp_frame: '#5a4636', iron: '#d8c3b1', gold: '#f3c83f', copper: '#d9804c', coal: '#2c2d34', opal: '#dc9cf4', flame: '#ffb545',
   wool: '#ece9e2', red_wool: '#bf3f3a', blue_wool: '#3e6bbd', yellow_wool: '#e9bd3c', green_wool: '#5b9a45', water: '#2f7fd0', lava: '#ff7a1f', wheat: '#dcb84e', dry: '#a98f55', red_flower: '#de4a44', yellow_flower: '#f6cf3e', blue_flower: '#6c86ee', leather: '#a2613a',
 }
 type Tile = { paint: (p: Pen, c: (name: string) => string) => void; /** See-through pixels. */ cut?: boolean }
@@ -124,7 +124,13 @@ const rings = (p: Pen, skin: string, core: string) => {
 }
 const foliage = (p: Pen, c: string, n = 9, open = 0.62) => { const t = ramp(c, 6, 0.05); p.stones(n, (x, y, rim, id, up) => { const v = 2.4 + up * 1.7 + (id % 3) * 0.5 + (p.rng.next() - 0.5) * 1.3; p.px(x, y, t[clamp(Math.round(v), 0, 5)]!); if (rim < open && p.rng.next() < 0.8) p.hole(x, y) }) }
 const weave = (p: Pen, c: string) => { const t = ramp(c, 5, 0.032); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const k = (x + (y >> 1) * 2) % 4; p.px(x, y, t[clamp((y % 2 ? 1 : 3) + (k === 0 ? -1 : k === 2 ? 1 : 0) + (p.cloud(x, y, 5) > 0.6 ? 1 : 0) - (p.rng.next() > 0.85 ? 1 : 0), 0, 4)]!) } }
-const fringe = (p: Pen, c: string) => { const t = ramp(c, 5, 0.055), low = [4, 3, 3, 5, 4, 3, 5, 6, 4, 3, 4, 6, 5, 3, 3, 5]; for (let x = 0; x < 16; x++) for (let y = 0; y <= low[x]!; y++) { const last = y === low[x]; if (last && p.rng.next() < 0.25) continue; p.px(x, y, t[last ? 0 : y === 0 ? 3 : 1 + p.rng.int(0, 2)]!) } }
+/** The edge of what grows or lies on top: round shingles, two rows of them, each with its light and its shade. */
+export const fringe = (p: Pen, c: ColorLike) => {
+  const t = ramp(c, 6, 0.05), round = [1, 2, 3, 3, 3, 3, 2, 1]
+  for (const [y0, off] of [[2, 4], [0, 0]] as const) for (let x = 0; x < 16; x++) { const k = (x + off) % 8, down = y0 + round[k]!; for (let y = y0 ? 1 : 0; y <= down; y++) p.px(x, y, t[y === down ? 0 : k < 2 ? 4 : k > 5 ? 1 : 2 + ((x * 3 + y * 5) % 4 === 0 ? 1 : 0)]!) }
+}
+/** Two beds of lighter earth and a few pale stones, for the sides that show under the edge. */
+const beds = (p: Pen, c: string) => { soil(p, c); const t = ramp(c, 5, 0.06); for (let x = 0; x < 16; x++) { const y = 10 + (p.cloud(x, 0, 5, 16) > 0.5 ? 1 : 0); p.px(x, y, t[4]!).px(x, y + 1, t[1]!) } for (const [x, y, w] of [[2, 8, 2], [10, 13, 3], [13, 8, 1], [5, 14, 2]] as const) { p.rect(x, y, w, 1, '#b7ab98'); p.rect(x, y + 1, w, 1, '#6d5a49') } }
 const turf = (p: Pen, c: string) => { const t = ramp(c, 5, 0.042); p.grain(t, { sx: 3.4, sy: 3.4, rough: 0.5 }); for (let i = 0; i < 9; i++) { const x = p.rng.int(0, 15), y = p.rng.int(0, 14); p.px(x, y, ramp(c, 5, 0.07)[4]!).px(x, y + 1, t[1]!) } }
 const squares = (p: Pen, c: string) => { const t = ramp(c, 6, 0.045); p.grain([t[2]!, t[3]!], { sx: 4, sy: 2, rough: 0.35 }); for (const [x, y, w, h] of [[0, 0, 9, 7], [9, 0, 7, 7], [0, 8, 5, 7], [5, 8, 11, 7]] as const) { for (let i = 0; i < w; i++) { p.px(x + i, y, t[4]!); p.px(x + i, y + h - 1, t[1]!); p.px(x + i, y + h, t[0]!) } for (let j = 0; j < h; j++) { p.px(x, y + j, t[4]!); p.px(x + w - 1, y + j, t[0]!) } } }
 
@@ -138,7 +144,7 @@ const stalk = (p: Pen, x: number, y0: number, y1: number, c: number, bend = 0) =
 const flower = (p: Pen, leaf: string, draw: (t: number[]) => void) => { const g = ramp(leaf, 5, 0.07); stalk(p, 7, 7, 15, g[1]!); stalk(p, 8, 8, 15, g[3]!); p.px(6, 13, g[2]!).px(5, 12, g[3]!).px(5, 11, g[3]!).px(9, 14, g[2]!).px(10, 13, g[3]!).px(10, 12, g[3]!); draw(g) }
 
 const TILES: Record<string, Tile> = {
-  grass_top: { paint: (p, c) => turf(p, c('grass')) }, grass_side: { paint: (p, c) => { soil(p, c('dirt')); fringe(p, c('grass')) } },
+  grass_top: { paint: (p, c) => turf(p, c('grass')) }, grass_side: { paint: (p, c) => { beds(p, c('dirt')); fringe(p, c('grass')) } },
   dirt: { paint: (p, c) => soil(p, c('dirt')) }, stone: { paint: (p, c) => rock(p, c('stone')) }, slate: { paint: (p, c) => rock(p, c('slate')) },
   cobble: { paint: (p, c) => { const t = ramp(c('cobble'), 7, 0.045); p.stones(9, (x, y, rim, id, up) => p.px(x, y, rim < 1.1 ? t[rim < 0.5 ? 0 : 1]! : t[clamp(Math.round(3.2 + (id % 3) * 0.7 - 0.5 + up * 1.3 + (p.rng.next() - 0.5)), 2, 6)]!)) } },
   moss_cobble: { paint: (p, c) => { TILES.cobble!.paint(p, c); const m = ramp(c('moss'), 5, 0.05); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (p.cloud(x, y, 4, 3, 4) + p.rng.next() * 0.5 > 0.86) p.px(x, y, m[p.rng.int(0, 4)]!) } },
@@ -146,13 +152,18 @@ const TILES: Record<string, Tile> = {
   sandstone_top: { paint: (p, c) => { const t = ramp(c('sandstone'), 5, 0.018); p.grain(t, { sx: 4, sy: 4, rough: 0.6 }) } },
   sandstone_side: { paint: (p, c) => { const t = ramp(c('sandstone'), 6, 0.042), band = [4, 4, 3, 1, 3, 3, 4, 3, 2, 0, 3, 4, 3, 3, 2, 1]; for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) p.px(x, y, t[clamp(band[y]! + (p.cloud(x, y, 6, 1) > 0.66 ? 1 : p.cloud(x, y, 3, 1, 2) < 0.24 ? -1 : 0), 0, 5)]!) } },
   snow_top: { paint: (p, c) => { const t = ramp(c('snow'), 5, 0.016); p.grain(t, { sx: 5, sy: 4, rough: 0.3 }) } },
-  snow_side: { paint: (p, c) => { soil(p, c('dirt')); fringe(p, c('snow')) } },
+  snow_side: { paint: (p, c) => { beds(p, c('dirt')); fringe(p, c('snow')) } },
   ice: { paint: (p, c) => { const t = ramp(c('ice'), 6, 0.035); p.grain([t[2]!, t[3]!], { sx: 6, rough: 0.2 }); for (const [x, y, n] of [[2, 6, 5], [8, 13, 6], [11, 5, 4], [4, 14, 3]] as const) for (let i = 0; i < n; i++) p.px(x + i, y - i, t[5]!).px(x + i + 1, y - i, t[4]!); p.px(13, 11, t[0]!).px(12, 12, t[1]!).px(5, 2, t[1]!) } },
   gravel: { paint: (p, c) => { const t = ramp(c('gravel'), 7, 0.05), b = ramp('#a2917f', 7, 0.05); p.stones(26, (x, y, rim, id, up) => p.px(x, y, (id % 4 ? t : b)[clamp(Math.round(2.6 + (id % 5) * 0.55 + up * 1.4 - (rim < 0.6 ? 1.4 : 0)), 0, 6)]!)) } },
   clay: { paint: (p, c) => { const t = ramp(c('clay'), 5, 0.026); p.grain(t, { sx: 9, sy: 3, rough: 0.16 }) } },
   core: { paint: (p, c) => { const t = ramp(c('core'), 6, 0.05); p.stones(7, (x, y, rim, id, up) => p.px(x, y, t[clamp(Math.round(1.6 + up * 1.9 + (id % 3) * 0.7 - (rim < 0.8 ? 1.5 : 0)), 0, 5)]!)) } },
   wood_side: { paint: (p, c) => bark(p, c('wood')) }, wood_top: { paint: (p, c) => rings(p, c('wood'), c('plank')) },
-  birch_side: { paint: (p, c) => { const t = ramp(c('birch_wood'), 5, 0.035); p.grain(t, { sx: 5, sy: 3, rough: 0.25 }); for (const [x, y, n] of [[2, 1, 4], [10, 3, 3], [5, 6, 2], [12, 8, 4], [1, 10, 3], [7, 12, 4], [13, 14, 2]] as const) for (let i = 0; i < n; i++) p.px((x + i) % 16, y, '#40393a').px((x + i) % 16, (y + 1) % 16, i % 3 === 1 ? '#6a615c' : t[1]!) } },
+  birch_side: { paint: (p, c) => { 
+    // Bark that peels in bands: rolled edges with warm wood under them.
+    const t = ramp(c('birch_wood'), 5, 0.03), warm = ramp('#cfae90', 5, 0.04)
+    p.grain([t[2]!, t[3]!, t[4]!], { sx: 9, sy: 2, rough: 0.2 })
+    for (const [y, x0, n, deep] of [[1, 1, 6, 0], [4, 9, 6, 1], [7, 14, 5, 0], [9, 4, 8, 1], [12, 12, 3, 0], [14, 0, 7, 0]] as const) for (let i = 0; i < n; i++) { const x = (x0 + i) % 16, end = i === 0 || i === n - 1; p.px(x, y, t[4]!).px(x, (y + 1) % 16, end ? t[1]! : warm[1 + ((i + y) % 3)]!); if (deep && i > 1 && i < n - 1) p.px(x, (y + 2) % 16, warm[0]!) }
+  } },
   birch_top: { paint: (p, c) => rings(p, c('birch_wood'), c('birch_plank')) },
   pine_side: { paint: (p, c) => { const t = ramp(c('pine_wood'), 6, 0.045); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const r = y >> 2, k = (x + (r % 2 ? 4 : 0)) % 8, j = y % 4; p.px(x, y, t[clamp(j === 3 || k === 7 ? 0 : j === 0 ? 4 : 2 + (p.cloud(x, y, 2) > 0.55 ? 1 : 0), 0, 5)]!) } } },
   pine_top: { paint: (p, c) => rings(p, c('pine_wood'), c('pine_plank')) },
@@ -164,7 +175,7 @@ const TILES: Record<string, Tile> = {
   copper_ore: { paint: (p, c) => { vein(p, c('stone'), c('copper'), [[2, 3, 0], [10, 2, 1], [6, 8, 0], [12, 11, 1], [1, 12, 1]], [['..ab', '.bcd', 'bcdk', 'dk..'], ['ab.', 'bcd', '.dk']]); for (const [x, y] of [[5, 5], [9, 9], [12, 3], [2, 13]] as const) p.px(x, y, '#5fae8c') } },
   iron_ore: { paint: (p, c) => vein(p, c('stone'), c('iron'), [[2, 1, 0], [9, 3, 1], [4, 6, 1], [11, 8, 0], [2, 11, 0], [8, 12, 1]], [['.bbb', 'bcck', 'kkk.'], ['bb', 'ck']]) },
   gold_ore: { paint: (p, c) => vein(p, c('stone'), c('gold'), [[2, 2, 0], [10, 1, 1], [7, 7, 0], [1, 9, 1], [11, 11, 0], [5, 13, 1]], [['.ab', 'abc', 'cdk'], ['ab', 'cd', '.k']], 0.12) },
-  azure_ore: { paint: (p, c) => vein(p, c('slate'), c('azure'), [[2, 1, 0], [10, 2, 1], [6, 7, 0], [12, 9, 1], [1, 10, 1], [9, 13, 2]], [['...a', '..ab', '.abd', 'abdk', 'bdk.'], ['.a', 'ab', 'bd', 'dk'], ['ab', 'bd']], 0.8) },
+  opal_ore: { paint: (p, c) => { vein(p, c('slate'), c('opal'), [[2, 1, 0], [10, 2, 1], [6, 7, 0], [12, 9, 1], [1, 10, 1], [9, 13, 2]], [['...a', '..ab', '.abd', 'abdk', 'bdk.'], ['.a', 'ab', 'bd', 'dk'], ['ab', 'bd']], 0.8); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (p.data[(y * 16 + x) * 4 + 3]! < 200) { const s = (x * 3 + y * 5) % 7; if (s === 1) p.px(x, y, '#7fe6c4'); else if (s === 4) p.px(x, y, '#ffbd8f'); p.glow(x, y, 0.22) } } },
   brick: { paint: (p, c) => { const t = ramp(c('brick'), 7, 0.038); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const r = y >> 2, k = (x + (r % 2 ? 4 : 0)) % 8, id = r * 3 + (((x + (r % 2 ? 4 : 0)) >> 3) % 2) * 5; p.px(x, y, y % 4 === 3 || k === 7 ? (p.rng.next() > 0.5 ? '#c9beae' : '#b8ac9c') : t[clamp(2 + (id % 3) + (y % 4 === 0 ? 1 : 0) - (y % 4 === 2 ? 1 : 0) + (p.rng.next() > 0.8 ? 1 : 0), 0, 6)]!) } } },
   stone_brick: { paint: (p, c) => squares(p, c('stone_brick')) },
   glass: { cut: true, paint: (p, c) => { const t = ramp(c('glass'), 5, 0.05); for (let i = 0; i < 16; i++) p.px(i, 0, t[4]!).px(0, i, t[3]!).px(i, 15, t[1]!).px(15, i, t[1]!); for (const [x, y, n] of [[3, 7, 4], [4, 8, 3], [9, 13, 4]] as const) for (let i = 0; i < n; i++) p.px(x + i, y - i, '#ffffff') } },
@@ -288,13 +299,13 @@ function shrink(src: Uint8ClampedArray, cut: boolean): Uint8Array[] {
 
 // ---- Things to hold ---------------------------------------------------------
 
-const TIERS: Record<string, string> = { wood: '#a87d4e', stone: '#8d9199', iron: '#dfe4ea', gold: '#f5cd45', azure: '#5fd6f7', copper: '#dd8a55' }
+const TIERS: Record<string, string> = { wood: '#a87d4e', stone: '#8d9199', iron: '#dfe4ea', opal: '#d3a6f0', copper: '#dd8a55' }
 /** Painter of a thing in the hand, or null when there is none with this name. iron_pick is a pick with an iron head. */
 export function itemPaint(name: string): Paint | null {
-  const m = name.match(/^(wood|stone|iron|gold|azure|copper)_(pick|axe|shovel|sword|hoe)$/), kind = m ? m[2]! : name, a = ART[kind]
+  const m = name.match(/^(wood|stone|iron|opal|copper)_(pick|axe|shovel|sword|hoe)$/), kind = m ? m[2]! : name, a = ART[kind]
   if (!a) return null
   return (p) => {
-    const h = ramp(TIERS[m?.[1] ?? (kind === 'sword' ? 'iron' : 'stone')]!, 5, 0.085), w = ramp(tiles.color('wood'), 5, 0.075), k: Record<string, ColorLike> = { O: ramp(h[0]!, 3, 0.08)[0]!, 1: h[0]!, 2: h[1]!, 3: h[2]!, 4: h[3]!, 5: h[4]!, a: w[0]!, b: w[2]!, c: w[4]! }
+    const h = ramp(TIERS[m?.[1] ?? (kind === 'sword' ? 'iron' : 'stone')]!, 5, 0.085), w = ramp(tiles.color('wood'), 5, 0.075), k: Record<string, ColorLike> = { O: m?.[1] === 'opal' ? '#a9742a' : ramp(h[0]!, 3, 0.08)[0]!, 1: h[0]!, 2: h[1]!, 3: h[2]!, 4: h[3]!, 5: h[4]!, a: w[0]!, b: w[2]!, c: w[4]! }
     for (const [key, c] of Object.entries(a.key ?? {})) k[key] = c.startsWith('#') ? c : ramp(tiles.color(c.slice(0, -1)), 5, 0.08)[Number(c.slice(-1))]!
     p.rows(a.rows, k)
   }

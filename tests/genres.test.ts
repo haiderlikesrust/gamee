@@ -5,7 +5,8 @@ import { MANIFEST, sandbox } from './builder-helpers'
 
 const project = path.resolve(import.meta.dirname, '..')
 const root = sandbox({ AI_MODE: 'demo' })
-const { GENRES, nearestOf, templateProblem, templatesOnDisk } = await import('../src/lib/server/ai/genres')
+const { GENRES } = await import('../src/lib/server/ai/genres')
+const { nearestOf, templateProblem, templatesOnDisk } = await import('../src/lib/server/ai/templates')
 const { effectProblems, planFor, templateFromWords } = await import('../src/lib/server/ai/plan')
 const { strictFranchisesIn } = await import('../src/lib/server/ai/flavor')
 const { publishTemplate } = await import('../src/lib/server/ai/versions')

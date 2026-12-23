@@ -48,9 +48,9 @@ export function pluginView(): PluginView {
     `SELECT COUNT(*) packs, COALESCE(SUM(CAST(usdc AS INTEGER)), 0) usdc, COUNT(DISTINCT wallet) players FROM plugin_orders
      WHERE status IN ('paid','opened','refund_due','refunded') AND deadline_at > ?`, now - DAY + OPEN_WITHIN)!
   const going = get<{ n: number }>(`SELECT COUNT(*) n FROM plugin_orders WHERE status IN ('swapping','paying','paid')`)!.n
-  const rows = all<PluginOrderRow & { slug: string; game: string; since: number }>(
+  const rows = all<PluginOrderRow & { mint: string; game: string; since: number }>(
     `SELECT * FROM (
-       SELECT o.*, g.slug, g.name game, CASE WHEN o.status IN ('paid','refund_due') THEN COALESCE(o.deadline_at - ?, o.created_at) WHEN o.status = 'opened' THEN json_extract(o.result, '$.openedAt') ELSE COALESCE(i.created_at, o.created_at) END since
+       SELECT o.*, g.mint, g.name game, CASE WHEN o.status IN ('paid','refund_due') THEN COALESCE(o.deadline_at - ?, o.created_at) WHEN o.status = 'opened' THEN json_extract(o.result, '$.openedAt') ELSE COALESCE(i.created_at, o.created_at) END since
        FROM plugin_orders o JOIN games g ON g.id = o.game_id LEFT JOIN intents i ON i.id = o.intent
        WHERE o.status IN ('swapping','paying','paid','refund_due') OR (o.status = 'opened' AND o.mode = 'live' AND json_extract(o.result, '$.arrived') = 0))
      WHERE status = 'refund_due' OR since < ? ORDER BY status = 'refund_due' DESC, since LIMIT 40`, OPEN_WITHIN, now - SLOW)
@@ -60,7 +60,7 @@ export function pluginView(): PluginView {
     limits: { packs: env().PACKS_PER_DAY, usd: env().PACK_USD_PER_DAY, countries: env().BLOCKED_COUNTRIES.length },
     day: { packs: day.packs, usdc: String(day.usdc), players: day.players, going },
     attention: rows.map((o) => ({
-      id: o.id, slug: o.slug, game: o.game, wallet: o.wallet, mode: o.mode, status: o.status, usdc: o.usdc, memo: o.memo, error: o.error, at: o.since,
+      id: o.id, mint: o.mint, game: o.game, wallet: o.wallet, mode: o.mode, status: o.status, usdc: o.usdc, memo: o.memo, error: o.error, at: o.since,
       pack: (JSON.parse(o.shown) as Shown).pack.name,
     })),
   }

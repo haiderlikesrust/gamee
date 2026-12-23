@@ -19,7 +19,17 @@
     "chain:setup": "tsx scripts/chain-setup.ts",
     "chain:check": "tsx scripts/chain-check.ts",
     "templates:check": "tsx scripts/check-templates.ts",
-    "backup": "tsx scripts/backup.ts"
+    "covers": "tsx scripts/make-covers.ts",
+    "demo:games": "tsx scripts/demo-games.ts",
+    "clips": "tsx scripts/make-clips.ts",
+    "demo:life": "tsx scripts/demo-life.ts",
+    "stop": "tsx scripts/stop.ts stop",
+    "go": "tsx scripts/stop.ts go",
+    "keys": "tsx scripts/keys.ts",
+    "recover": "tsx scripts/recover.ts",
+    "move-treasuries": "tsx scripts/move-treasuries.ts",
+    "backup": "tsx scripts/backup.ts",
+    "restore": "tsx scripts/restore.ts"
   },
   "dependencies": {
     "@meteora-ag/cp-amm-sdk": "^1.6.0",

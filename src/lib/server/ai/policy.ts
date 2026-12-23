@@ -3,6 +3,8 @@ import { SourceMap } from 'node:module'
 import path from 'node:path'
 import * as esbuild from 'esbuild'
 import { manifestSchema, type Manifest } from '../../types'
+import { withoutSecrets } from '../env'
+import { plainCode, unwired } from './wiring'
 
 // Static scan and bundling of generated game code.
 //
@@ -78,7 +80,7 @@ export async function scanCode(code: string, file = 'main.js'): Promise<Violatio
   let folded: string
   try {
     // First pass joins split strings such as 'coo' + 'kie' and drops comments.
-    folded = (await esbuild.transform(code, { ...common, minifySyntax: true, sourcefile: file })).code
+    folded = (await withoutSecrets(() => esbuild.transform(code, { ...common, minifySyntax: true, sourcefile: file }))).code
   } catch (e) {
     return (e as esbuild.TransformFailure).errors?.map((x) => ({ file, line: x.location?.line, message: `Syntax error: ${x.text}` })) ?? [{ file, message: String(e) }]
   }
@@ -86,10 +88,10 @@ export async function scanCode(code: string, file = 'main.js'): Promise<Violatio
   // Dead code is removed by the first pass, so the original is checked as well.
   for (const text of [code, folded]) {
     const names = Object.keys(PROPS)
-    const r = await esbuild.transform(text, {
+    const r = await withoutSecrets(() => esbuild.transform(text, {
       ...common, define: defines, mangleProps: new RegExp(`^(${names.join('|')})$`), mangleQuoted: true, mangleCache: {},
       logOverride: { 'unsupported-dynamic-import': 'warning', 'direct-eval': 'silent' },
-    })
+    }))
     for (const [, name] of r.code.matchAll(new RegExp(`${MARK}(\\w+)`, 'g'))) {
       if (!name) continue
       if (ROOTS.includes(name)) add(`Do not use ${name} directly. Allowed: ${WINDOW_OK.map((x) => `${name}.${x}`).slice(0, 5).join(', ')} and timers.`, name)
@@ -137,6 +139,20 @@ export function readManifest(dir: string): { manifest: Manifest } | { error: str
   return r.success ? { manifest: r.data } : { error: `manifest.json is not valid: ${r.error.issues.map((i) => `${i.path.join('.') || 'file'}: ${i.message}`).join('; ')}` }
 }
 
+/**
+ * What a build may never change in the manifest, as a sentence for the model, or null.
+ * template: the guide, the shop effects and the plan of the coin belong to it.
+ * look: it names the engine the game runs on. The guides in the prompt, every special call in the game's
+ * code (soldiers, block worlds) and all testing belong to that one engine. With another one the game would
+ * lose those calls, or run as something nobody has ever looked at, and players would download a second
+ * engine for it. A creator who wants another look starts from a base that has it.
+ */
+export function fixedInManifest(before: Pick<Manifest, 'template' | 'look'>, after: Pick<Manifest, 'template' | 'look'>): string | null {
+  if (after.template !== before.template) return `template must stay "${before.template}".`
+  if (after.look !== before.look) return `look must stay "${before.look}". It decides which engine the game runs on.`
+  return null
+}
+
 /** The full policy check of a game folder. An empty list means it may be bundled. */
 export async function scanSource(dir: string): Promise<Violation[]> {
   const out: Violation[] = []
@@ -159,8 +175,11 @@ export async function scanSource(dir: string): Promise<Violation[]> {
   const m = readManifest(dir)
   if ('error' in m) out.push({ file: 'manifest.json', message: m.error })
   if (out.length) return out
-  for (const f of files) if (f.path.endsWith('.js')) out.push(...(await scanCode(readFileSync(path.join(dir, f.path), 'utf8'), f.path)))
-  return out
+  const code = files.filter((f) => f.path.endsWith('.js')).map((f) => ({ path: f.path, text: readFileSync(path.join(dir, f.path), 'utf8') }))
+  for (const f of code) out.push(...(await scanCode(f.text, f.path)))
+  if (out.length || 'error' in m) return out
+  const all = (await Promise.all(code.map((f) => plainCode(f.text)))).join('\n')
+  return unwired(m.manifest, all).map((message) => ({ file: 'manifest.json', message }))
 }
 
 /** Bundles main.js. The engine stays external, everything else must be the game's own file. */
@@ -186,12 +205,12 @@ export async function bundle(dir: string): Promise<{ code: string; map: string }
     },
   }
   try {
-    const r = await esbuild.build({
+    const r = await withoutSecrets(() => esbuild.build({
       entryPoints: [path.join(root, 'main.js')], absWorkingDir: root, bundle: true, write: false, format: 'esm', target: 'es2022',
       platform: 'browser', legalComments: 'none', logLevel: 'silent', charset: 'utf8', plugins: [confine], tsconfigRaw: '{}',
       // Names stay readable, and the map leads a crash report back to the source file.
       minify: false, sourcemap: 'external', sourcesContent: false, outfile: path.join(root, 'main.out.js'),
-    })
+    }))
     const code = r.outputFiles.find((f) => f.path.endsWith('.js'))!.text
     const map = r.outputFiles.find((f) => f.path.endsWith('.map'))!.text
     // What gets published is the bundle, so the bundle is what must be clean.
@@ -208,7 +227,7 @@ export async function bundle(dir: string): Promise<{ code: string; map: string }
 /** Rewrites "main.js:752:5" from a published bundle into the source file and line the builder can open. */
 export function mapStack(text: string, builtDir: string): string {
   const file = path.join(builtDir, 'main.js.map')
-  if (!/main\.js:\d+/.test(text) || !existsSync(file)) return text
+  if (!/main\.js(\?\d+)?:\d+/.test(text) || !existsSync(file)) return text
   const map = new SourceMap(JSON.parse(readFileSync(file, 'utf8')))
   return text.replace(/(?:https?:\/\/[^\s()]*\/)?main\.js(?:\?[^\s():]*)?:(\d+):(\d+)/g, (whole, line: string, column: string) => {
     const at = map.findEntry(Number(line) - 1, Number(column) - 1)

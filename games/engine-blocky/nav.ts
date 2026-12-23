@@ -29,9 +29,11 @@ type Spot = { x: number; y: number; z: number }
 function search(w: BlockWorld, from: Spot, to: Spot, near: number, dig: DigCost | null, most: number, bold: number): THREE.Vector3[] | null {
   const [W, H, D] = w.size, [tx, ty, tz] = w.cellAt(to), at = (x: number, y: number, z: number) => (y * D + z) * W + x
   let [x, y, z] = w.cellAt(from)
+  // Cells along the edge are no way, but somebody can stand or swim there.
+  x = Math.min(Math.max(x, 1), W - 2); z = Math.min(Math.max(z, 1), D - 2)
   const y0 = y
   while (y > 1 && y0 - y < 5 && !w.solid(x, y - 1, z) && !w.block(x, y, z)?.liquid) y--
-  if (x < 1 || z < 1 || x >= W - 1 || z >= D - 1 || y < 1 || y >= H - 2) return null
+  if (y < 1 || y >= H - 2) return null
   if (cameFrom?.length !== W * H * D || costs?.length !== W * H * D) { cameFrom = new Int32Array(W * H * D); costs = new Float32Array(W * H * D) }
   cameFrom.fill(0); costs.fill(Infinity); waiting.length = 0
   // Cells wait in lists by steps so far plus a guess of what is left, so the best is always at hand.

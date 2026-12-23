@@ -14,7 +14,7 @@ const ENGINE = path.resolve('public/engine/v1/engine.js')
 const O = 'https://coinop.test', GAME = `${O}/api/play/g/1/`
 const spot = (id: string, place: SpotInfo['place'], title: string): SpotInfo => ({ id, place, title, line: place === 'menu' ? 'Packs cost USDC, not coins.' : '' })
 const SPOTS = [spot('menu-stand', 'menu', 'Card corner'), spot('shop-stand', 'shop', 'Card shelf'), spot('stand', 'world', 'Card stand')]
-const TIER = { id: 'player', name: 'Player', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [] } }
+const TIER = { id: 'player', name: 'Player', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [], items: [] } }
 const ITEM = { id: 'dmg', name: 'Hot rounds', description: 'More damage.', price: 500, kind: 'unlock' as const, effect: { key: 'damage', value: 1.25 } }
 
 /** A walker who starts in front of the stand, and a door that also listens to E. */
@@ -37,6 +37,24 @@ export default defineGame({
   update(dt, ctx) {
     if (ctx.input.pressed('interact')) ctx.run.add(1)
     window.at = player.position.z
+  },
+})`
+
+/** A field seen from above, where nobody walks. The game counts the presses it gets. */
+const field = main.slice(0, main.indexOf('let player')).replace('humanoid', 'THREE') + `
+export default defineGame({
+  manifest,
+  setup(ctx) {
+    ctx.world.ground({ size: 60 })
+    ctx.spot('stand', { at: [3, 0, 0], scale: 1.6 })
+    ctx.spot('far', { at: [60, 0, 0] })
+    ctx.pointer.cursor = true
+  },
+  startRun(ctx) { ctx.camera.position.set(0, 9, 9); ctx.camera.lookAt(0, 0, 0) },
+  update(dt, ctx) {
+    if (ctx.pointer.tapped) ctx.run.add(1)
+    const p = new THREE.Vector3(3, 1.8, 0).project(ctx.camera)
+    window.at = { x: (p.x + 1) / 2, y: (1 - p.y) / 2 }
   },
 })`
 
@@ -68,7 +86,7 @@ async function open(spots: SpotInfo[], options: BrowserContextOptions = {}, code
   const waitFor = async (what: string, ok: () => Promise<boolean>) => { for (let i = 0; i < 160; i++) { if (await ok()) return; if ((await said()).some((m) => m.t === 'error')) break; await page.waitForTimeout(50) } throw new Error(`Waited too long for ${what}. ${problems.join(' ')} ${JSON.stringify((await said()).slice(-3))}`) }
   await waitFor('ready', async () => (await said()).some((m) => m.t === 'ready'))
   const frame = page.frames().find((f) => f.url().startsWith(GAME))!
-  await send({ t: 'init', v: 1, symbol: 'TEST', player: { balance: 900, tier: TIER, inventory: {} }, items: [ITEM], tiers: [TIER], muted: false, practice: false, spots })
+  await send({ t: 'init', v: 1, symbol: 'TEST', player: { balance: 900, tier: TIER, groups: [], badges: [], inventory: {} }, items: [ITEM], tiers: [TIER], muted: false, practice: false, spots, rules: [] })
   await waitFor('init', async () => (await frame.locator('.cg-pill').first().textContent())!.includes('TEST'))
   return { page, frame, problems, said, send, asked, waitFor, close: () => context.close() }
 }
@@ -203,11 +221,113 @@ describe('pack spots in the engine', () => {
     } finally { await g.close() }
   }, 60_000)
 
+  test('an offer: only a real press opens the page, one a minute, five a run, and the game hears the card and nothing else', async () => {
+    const real = [spot('boss', 'moment', 'Trophy pack')]
+    const code = main.replace('let player', `let player, ahead = 0
+      const now = performance.now.bind(performance)
+      performance.now = () => now() + ahead
+      window.later = () => { ahead += 61000 }`).replace('update(dt, ctx) {', `update(dt, ctx) {
+      if (!window.set) { window.set = true; ctx.onPack((card) => { window.card = card }) }
+      if (window.ask) { window.got = ctx.offerPack(window.ask); window.ask = '' }
+      window.running = ctx.run.active`)
+    const g = await open(real, {}, code)
+    try {
+      const { page, frame } = g
+      const ask = async (id = 'boss') => {
+        await frame.evaluate((x) => { const w = window as unknown as { ask: string; got?: boolean }; w.got = undefined; w.ask = x }, id)
+        await frame.waitForFunction(() => (window as unknown as { got?: boolean }).got !== undefined)
+        return frame.evaluate(() => (window as unknown as { got: boolean }).got)
+      }
+      const later = () => frame.evaluate(() => (window as unknown as { later(): void }).later())
+      const card = frame.locator('.cg-offer')
+      await frame.locator('[data-a=play]').click()
+      await frame.waitForFunction(() => (window as unknown as { running?: boolean }).running)
+      expect(await ask('attic')).toBe(false)
+      expect(await ask()).toBe(true)
+      expect(await card.textContent()).toMatch(/Trophy packOpen a pack of collectible cards\.Open a pack.Not now./)
+      await page.waitForTimeout(800)
+      await picture(page, 'offer')
+      // Code can press the button, but nothing opens.
+      await card.locator('[data-a=yes]').evaluate((b) => (b as HTMLElement).click())
+      expect([await card.isVisible(), (await g.asked()).length]).toEqual([true, 0])
+      await card.locator('[data-a=no]').click()
+      expect([await card.isVisible(), (await g.asked()).length]).toEqual([false, 0])
+      // The next one has to wait a minute.
+      expect(await ask()).toBe(false)
+      await later()
+      expect(await ask()).toBe(true)
+      await page.waitForTimeout(800)
+      await card.locator('[data-a=yes]').click()
+      await g.waitFor('the page', async () => (await g.asked()).length === 1)
+      expect((await g.asked())[0]).toMatchObject({ spotId: 'boss', real: true })
+      await g.send({ t: 'packOpened', card: { name: 'Moss Golem', rarity: 'Rare', valueUsd: 9000 } as unknown as { name: string; rarity: string } })
+      await frame.waitForFunction(() => (window as unknown as { card?: object }).card)
+      expect(await frame.evaluate(() => (window as unknown as { card: object }).card)).toEqual({ name: 'Moss Golem', rarity: 'Rare' })
+      for (const more of [true, true, true, false]) {
+        await later()
+        expect(await ask()).toBe(more)
+        await page.waitForTimeout(700)
+        if (more) await card.locator('[data-a=no]').click()
+      }
+      // Packs were switched off while playing.
+      await g.send({ t: 'spots', spots: [] })
+      await later()
+      expect(await ask()).toBe(false)
+      expect(g.problems).toEqual([])
+    } finally { await g.close() }
+  }, 60_000)
+
   test('says which stands nobody can use', async () => {
     const g = await open(SPOTS, {}, main.replace("ctx.spot('gone', { at: [0, 0, 1.5] })", "ctx.spot('high', { at: [6, 8, 0] }); ctx.spot('walled', { at: [-6, 0, 0] }); ctx.physics.add({ at: [-6, 0, 1.1], size: [3, 3, 0.3] })"))
     try {
       await g.frame.locator('[data-a=play]').click()
       await g.waitFor('the verdict', async () => (await g.frame.evaluate(() => document.querySelector<HTMLElement>('.cg')!.dataset.spots)) === 'stand:ok high:floating walled:blocked')
+    } finally { await g.close() }
+  }, 60_000)
+
+  test('where nobody walks, a stand is pressed where it stands', async () => {
+    const g = await open(SPOTS, {}, field)
+    try {
+      const { page, frame } = g
+      await frame.locator('[data-a=play]').click()
+      await g.waitFor('the verdict', async () => (await frame.evaluate(() => document.querySelector<HTMLElement>('.cg')!.dataset.spots)) === 'stand:ok far:out-of-view')
+      const at = await frame.evaluate(() => (window as unknown as { at: { x: number; y: number } }).at), size = page.viewportSize()!, hint = frame.locator('.cg-prompt')
+      // Beside it the game gets the press.
+      await page.mouse.click(size.width * 0.2, size.height * 0.6)
+      await g.waitFor('the press', async () => (await frame.locator('.cg-pts .num').textContent()) === '1')
+      await page.mouse.move(at.x * size.width, at.y * size.height)
+      await g.waitFor('the hint at the stand', async () => (await hint.textContent()) === 'ECard stand')
+      await picture(page, 'field')
+      // Code cannot press it. Such a press is only one for the game.
+      await page.waitForTimeout(600)
+      await frame.evaluate(({ x, y }) => { const f = document.querySelector('canvas')!; for (const t of ['pointerdown', 'pointerup']) f.dispatchEvent(new PointerEvent(t, { bubbles: true, pointerId: 9, pointerType: 'mouse', clientX: innerWidth * x, clientY: innerHeight * y })) }, at)
+      await g.waitFor('the press by code', async () => (await frame.locator('.cg-pts .num').textContent()) === '2')
+      expect(await g.asked()).toHaveLength(0)
+      await page.mouse.click(at.x * size.width, at.y * size.height)
+      await g.waitFor('the stand', async () => (await g.asked()).length === 1)
+      expect((await g.asked())[0]).toMatchObject({ spotId: 'stand', real: true })
+      expect(await frame.locator('.cg-pts .num').textContent()).toBe('2')
+      await g.send({ t: 'pause' }); await g.send({ t: 'resume' })
+      await frame.locator('[data-a=resume]').click()
+      await page.mouse.move(at.x * size.width + 2, at.y * size.height)
+      await g.waitFor('the hint again', async () => (await hint.textContent()) === 'ECard stand')
+      await page.keyboard.press('e')
+      await g.waitFor('the key', async () => (await g.asked()).length === 2)
+      expect(g.problems).toEqual([])
+    } finally { await g.close() }
+  }, 60_000)
+
+  test('a finger presses the stand too', async () => {
+    const g = await open(SPOTS, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }, field.replace('at: [3, 0, 0]', 'at: [0, 0, 0]').replace('Vector3(3, 1.8, 0)', 'Vector3(0, 1.8, 0)'))
+    try {
+      const { page, frame } = g
+      await frame.locator('[data-a=play]').tap()
+      await page.waitForTimeout(900)
+      const at = await frame.evaluate(() => (window as unknown as { at: { x: number; y: number } }).at)
+      await page.touchscreen.tap(at.x * 390, at.y * 844)
+      await g.waitFor('the stand', async () => (await g.asked()).length === 1)
+      expect((await g.asked())[0]).toMatchObject({ spotId: 'stand', real: true })
+      expect(await frame.locator('.cg-pts .num').textContent()).toBe('0')
     } finally { await g.close() }
   }, 60_000)
 

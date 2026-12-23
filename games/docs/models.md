@@ -10,7 +10,7 @@ Everything is made in code, needs no files and shares one look: soft clay in the
 - Monsters: `slime, spikeslime, magmaslime, kingslime, plant, mushroom, hound, crawler, blob`. Machines: `walker, turret, drone`.
 - Flying or swimming, origin in the middle of the body: `bird, bat, dragon, ghost, fish, shark, drone`.
 
-`size` multiplies (1 is natural). `boss: true` is three times the size, darker and spiked. `colors: { main, trim, dark, glow }`. Has `attack(seconds, onHit), flash(color), die(), radius, height`.
+`size` multiplies (1 is natural). `boss: true` is three times the size, darker and spiked. `colors: { main, trim, dark, glow }`. Has `attack(seconds, onHit), flash(color), die(), revive(), radius, height`.
 
 ```js
 // top
@@ -159,6 +159,33 @@ ctx.add(creature({ kind: 'snail' }), { at: [1, 0, 0] })
 ```
 
 Every part needs a `bone`. In `pose`: `phase` (steps), `m` (0 still, 1 moving), `run`, `at` (-0.6 winding up, 1 at the blow), `hurt`, `dead`, `t`. Also `defineLook`, `defineVehicle`, `defineWeapon`.
+
+**Four legs:** `drawQuad` draws body, legs and tail, `poseQuad` makes them walk, strike and fall. You add the head and what makes the animal. Joints: `body chest neck head tail tail2`.
+
+```js
+// top
+const GOAT = {
+  y: 0.62, front: 0.24, back: -0.26, x: 0.15, // height of the trunk, where the legs are
+  body: [[-0.4, 0, 0.16, 0.18], [-0.1, 0, 0.22, 0.24], [0.2, 0, 0.21, 0.24], [0.38, 0.02, 0.13, 0.16]], // z, up, half width, half height
+  neck: [[0.28, 0.1, 0.12, 0.14], [0.46, 0.26, 0.08, 0.1]], neckAt: [0.08, 0.32], headAt: [0.28, 0.48], // up from y, z
+  leg: [0.06, 0.045, 0.038], foot: 'hoof', footSize: 0.08, tail: [0.12, -0.44, 0.06, -0.52],
+}
+defineCreature('goat', {
+  colors: { main: '#cfc4b2', trim: '#8d7f6c', dark: '#3b352e', glow: '#ff9a2e' }, radius: 0.45, height: 1.2, gait: [2.4, 3.6],
+  draw(s, C) {
+    drawQuad(s, GOAT, C)
+    s.loft([{ at: [0, 0.94, 0.42], w: 0.07 }, { at: [0, 0.9, 0.56], w: 0.09 }, { at: [0, 0.84, 0.74], w: 0.05 }], { color: C.main, bone: 'head' })
+    s.mirror((q) => s.spike([q * 0.05, 0.98, 0.48], [q * 0.12, 1.22, 0.3], 0.028, { color: C.dark, bone: 'head' }))
+  },
+  pose(m) { poseQuad(m, { y: 0.62 }) },
+})
+// setup
+ctx.add(creature({ kind: 'goat' }), { at: [-1, 0, 2] })
+```
+
+`s.spike(from, to, radius)` is a horn or thorn, in every `sculpt()`. `box(size, { round: 0 })` has 12 triangles, a round one over 100: use it for things that are small or many.
+
+**Pictures on surfaces:** `ctx.texture('assets/wood.webp', { times: [2, 1], turn: Math.PI / 2 })`. Each `times` and `turn` is a texture of its own, so two tables can share one file.
 
 ## Common mistakes
 

@@ -4,6 +4,7 @@ import path from 'node:path'
 import BN from 'bn.js'
 import { Keypair, SystemProgram, TransactionInstruction, TransactionMessage, PublicKey, type VersionedTransactionResponse } from '@solana/web3.js'
 import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { blankEconomy } from '../src/lib/rules'
 
 const DATA = mkdtempSync(path.join(tmpdir(), 'coinop-chain-'))
 Object.assign(process.env, { DATA_DIR: DATA, CHAIN_MODE: 'demo', AI_MODE: 'demo', SITE_URL: 'http://localhost:3102', TRADE_FEE_BPS: '300', START_CAP_USD: '2000', BOND_CAP_USD: '30000', TREASURY_SEED: '', OPS_WALLET: '' })
@@ -39,8 +40,8 @@ async function launch(firstBuy = 0n, creator = wallet()) {
   const p = await chain().prepareLaunch({ gameId, creator, name: 'Rain Line', symbol: 'RAIN', metadataUri: `http://localhost:3102/api/metadata/${gameId}`, firstBuy })
   await chain().settle(p.signable.intent, `demo:${p.signable.intent}`)
   run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, economy, creator, treasury, mint, pool, config, target_usd, created_at)
-       VALUES(?,?,'live','','racer','claude','Rain Line','RAIN','','','{}',?,?,?,?,?,100000000,?)`, gameId, gameId, creator, treasuryAddress(gameId), p.mint, p.pool, p.config, Date.now())
-  return { ref: { gameId, mint: p.mint, pool: p.pool, config: p.config, dammPool: null }, creator, intent: p.signable.intent, target: p.quoteTarget }
+       VALUES(?,?,'live','','racer','claude','Rain Line','RAIN','','',?,?,?,?,?,?,100000000,?)`, gameId, gameId, JSON.stringify(blankEconomy()), creator, p.treasury, p.mint, p.pool, p.config, Date.now())
+  return { ref: { gameId, mint: p.mint, pool: p.pool, config: p.config, dammPool: null, treasury: p.treasury }, creator, intent: p.signable.intent, target: p.quoteTarget }
 }
 type Ref = Awaited<ReturnType<typeof launch>>['ref']
 async function swap(ref: Ref, owner: string, side: 'buy' | 'sell', amount: bigint) {
@@ -122,7 +123,7 @@ describe('demo chain', () => {
     expect(row.market_cap_usd).toBeGreaterThan(2000)
     expect(get('SELECT 1 FROM prices WHERE game_id = ?', ref.gameId)).toBeDefined()
 
-    const treasury = treasuryAddress(ref.gameId)
+    const { treasury } = ref
     const state = (await chain().pool(ref))!
     expect(await claimGameFees(ref.gameId)).toBe(true)
     expect(await chain().quoteBalance(treasury)).toBe(state.claimableTreasury)
@@ -166,7 +167,7 @@ describe('demo chain', () => {
     const before = await chain().coinBalance(creator, ref.mint)
     const s = await chain().preparePurchase(ref, creator, 5_000_000n, 'sword')
     await chain().settle(s.intent, `demo:${s.intent}`)
-    expect(await chain().coinBalance(treasuryAddress(ref.gameId), ref.mint)).toBe(5_000_000n)
+    expect(await chain().coinBalance(ref.treasury, ref.mint)).toBe(5_000_000n)
     expect(await chain().coinBalance(creator, ref.mint)).toBe(before - 5_000_000n)
     expect(await code(chain().preparePurchase(ref, wallet(), 1n, 'sword'))).toBe('low_balance')
   })
@@ -195,22 +196,46 @@ describe('demo chain', () => {
     expect(await claimGameFees(ref.gameId)).toBe(true)
     expect(get<{ quote: string }>(`SELECT quote FROM ledger WHERE kind = 'treasury_fee' AND ref = ?`, lost.signature)?.quote).toBe(String(lost.treasury))
     expect(await claimGameFees(ref.gameId)).toBe(false)
-    expect(await chain().quoteBalance(treasuryAddress(ref.gameId))).toBe(lost.treasury)
+    expect(await chain().quoteBalance(ref.treasury)).toBe(lost.treasury)
   })
 
   test('buybacks are capped at 5% price impact and rewards pay once per id', async () => {
     const { ref, creator } = await launch()
     await swap(ref, creator, 'buy', 20n * SOL)
     await claimGameFees(ref.gameId)
-    const treasury = treasuryAddress(ref.gameId)
-    const { coinOut } = await chain().buyback(ref, SOL / 10n)
+    const { treasury } = ref
+    const { coinOut } = await chain().buyback(ref, SOL / 10n, 'buy-1')
     expect(await chain().coinBalance(treasury, ref.mint)).toBe(coinOut)
-    expect(await code(chain().buyback(ref, 10n * SOL))).toBe('too_big')
+    // A repeat is told what the first one did. Another amount under the same id is refused.
+    expect((await chain().buyback(ref, SOL / 10n, 'buy-1')).coinOut).toBe(coinOut)
+    expect(await chain().coinBalance(treasury, ref.mint)).toBe(coinOut)
+    expect(await code(chain().buyback(ref, SOL / 5n, 'buy-1'))).toBe('mismatch')
+    expect(await code(chain().buyback(ref, 10n * SOL, 'buy-2'))).toBe('too_big')
     const winner = wallet()
     await chain().payReward(ref, winner, 9n, 'round-1')
     await chain().payReward(ref, winner, 9n, 'round-1')
     expect(await chain().coinBalance(winner, ref.mint)).toBe(9n)
     expect(await code(chain().payReward(ref, winner, 10n, 'round-1'))).toBe('mismatch')
+  })
+
+  test('burning and paying the AI happen once per id, and never take more than there is', async () => {
+    const { ref, creator } = await launch()
+    await swap(ref, creator, 'buy', 20n * SOL)
+    await claimGameFees(ref.gameId)
+    const { treasury } = ref
+    const { coinOut } = await chain().buyback(ref, SOL / 100n, 'buy-3')
+    expect((await chain().burn(ref, 1000n, 'burn-1')).signature).toBe((await chain().burn(ref, 1000n, 'burn-1')).signature)
+    expect(await chain().coinBalance(treasury, ref.mint)).toBe(coinOut - 1000n)
+    expect(await code(chain().burn(ref, 999n, 'burn-1'))).toBe('mismatch')
+    expect(await code(chain().burn(ref, coinOut, 'burn-2'))).toBe('low_balance')
+
+    const [held, ops] = [await chain().quoteBalance(treasury), await chain().quoteBalance(chain().opsAddress())]
+    expect(await chain().spendable(ref)).toBe(held)
+    await chain().fundBuild(ref, 5000n, 'build-1')
+    await chain().fundBuild(ref, 5000n, 'build-1')
+    expect(await chain().quoteBalance(treasury)).toBe(held - 5000n)
+    expect(await chain().quoteBalance(chain().opsAddress())).toBe(ops + 5000n)
+    expect(await code(chain().fundBuild(ref, held, 'build-2'))).toBe('low_balance')
   })
 })
 
@@ -346,7 +371,9 @@ test('one signature closes one intent', () => {
 test('treasury wallets are stable, separate and never stored', () => {
   expect(treasuryAddress('a')).toBe(treasuryAddress('a'))
   expect(treasuryAddress('a')).not.toBe(treasuryAddress('b'))
-  expect(Keypair.fromSecretKey(treasurySecretKey('a')).publicKey.toBase58()).toBe(treasuryAddress('a'))
+  expect(Keypair.fromSecretKey(treasurySecretKey('a', treasuryAddress('a'))).publicKey.toBase58()).toBe(treasuryAddress('a'))
+  // A wallet that the seed did not make is never signed for, and the error names no key.
+  expect(() => treasurySecretKey('a', treasuryAddress('b'))).toThrow(/another seed/)
 })
 
 test('metadata addresses can carry the mint, and an over-long one is refused', () => {
@@ -377,14 +404,17 @@ describe('SOL price', () => {
   })
   test('one wrong source is outvoted', async () => {
     sources({ coinbase: 200, kraken: 201, binance: 20, coingecko: null })
-    expect(await price.solUsd()).toBe(200.5)
+    expect(await price.marketPrice()).toBe(200.5)
     expect(kvGet<{ usd: number }>('sol-usd')?.usd).toBe(200.5)
   })
   test('a price up to five minutes old covers an outage', async () => {
     run(`INSERT INTO kv(key, value, updated_at) VALUES('sol-usd', ?, 1)`, JSON.stringify({ usd: 123, ts: Date.now() - 60_000 }))
-    expect(await price.solUsd()).toBe(123)
+    expect(await price.marketPrice()).toBe(123)
   })
-  test('demo mode still works offline', async () => {
+  test('demo mode has a price of its own and asks nobody', async () => {
+    sources({ coinbase: 59, kraken: 59, binance: 59, coingecko: 59 })
+    run(`INSERT INTO kv(key, value, updated_at) VALUES('sol-usd', ?, 1)`, JSON.stringify({ usd: 59, ts: Date.now() - 60_000 }))
     expect(await price.solUsd()).toBe(150)
+    expect(fetch).not.toHaveBeenCalled()
   })
 })

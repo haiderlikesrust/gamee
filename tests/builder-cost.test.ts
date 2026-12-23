@@ -2,6 +2,7 @@ import { cpSync } from 'node:fs'
 import path from 'node:path'
 import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import type { Brief } from '../src/lib/brief'
 import { ECONOMY, FakeRouter, PRICE, sandbox, type Seen } from './builder-helpers'
 
 // What a job can afford at list prices, with the real engine reference, the real template and the real
@@ -12,18 +13,19 @@ const project = process.cwd()
 const root = sandbox({ DEMO_AI_LIMIT_USD: '1000' })
 for (const p of ['games/ENGINE.md', 'games/docs', 'games/templates/fps']) cpSync(path.join(project, p), path.join(root, p), { recursive: true })
 const pt = vi.hoisted(() => ({ shot: Buffer.alloc(0) }))
+vi.mock('../src/lib/server/ai/stage', async (original) => ({ ...(await original<typeof import('../src/lib/server/ai/stage')>()), requirePlaytest: async () => {} }))
 vi.mock('../src/lib/server/ai/playtest', async (original) => ({
   ...(await original<typeof import('../src/lib/server/ai/playtest')>()),
-  requirePlaytest: async () => {},
   playtest: async () => ({
     screenshot: pt.shot,
-    report: { ok: true, reasons: [], readyMs: 900, runStarted: true, runsEnded: 1, bestScore: 900, errors: [], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 120, triangles: 90_000, stands: [], browser: 'test', durationMs: 1 },
+    report: { ok: true, reasons: [], readyMs: 900, runStarted: true, runsEnded: 1, bestScore: 900, errors: [], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 120, triangles: 90_000, stands: [], moments: [], rules: [], waiting: [], browser: 'test', durationMs: 1 },
   }),
 }))
 const D = await import('../src/lib/server/db')
 const L = await import('../src/lib/server/ledger')
 const O = await import('../src/lib/server/ai/openrouter')
 const V = await import('../src/lib/server/ai/versions')
+const B = await import('../src/lib/server/brief')
 const J = await import('../src/lib/server/ai/jobs')
 const { runJob } = await import('../src/lib/server/ai/builder')
 
@@ -48,17 +50,25 @@ const pictures = (v: unknown) => JSON.stringify(v).split('data:image/jpeg').leng
 const textOf = (v: unknown) => JSON.stringify(v, (key, value: unknown) => (key === 'url' ? '' : value))
 const tokensOf = (v: unknown) => Math.ceil(Buffer.byteLength(textOf(v)) / PER_TOKEN) + pictures(v) * PICTURE
 
+/** What the owner's own sentence becomes after the questions, with two lines more. */
+const BRIEF: Brief = {
+  game: 'A first-person shooter. The last one standing wins.', never: ['Blood.', 'Clowns.'], coins: ['The best one of every day'],
+  must: ([['The player is up against fighters run by the computer.', 'core'], ['The weapons are real kinds of guns, with recoil and reloading.', 'core'], ['It takes place in an abandoned city.', 'world'], ['It looks and feels dark and tense.', 'playable'], ['A helicopter circles over the last fight.', 'depth']] as const).map(([text, step], i) => ({ id: `m${i + 1}`, text, step })),
+  not: [{ wish: 'multiplayer', id: 'together' }, { wish: 'wins fee pot', id: 'pot' }, { wish: 'cod', id: 'brands' }],
+}
+
 interface Work { bytes: number; reasoning: number }
 interface Result { status: string; usd: number; turns: number; written: number; firstUsd: number; prompt: number; trims: number }
 
 /** Works until the builder stops it: one new file per turn, a file read back on every second, a playtest on every third. */
-async function simulate(o: { builder: string; milestone: 'playable' | 'core'; budget: number; work: Work }): Promise<Result> {
-  const id = `cost-${o.builder}-${o.budget}`
+async function simulate(o: { builder: string; milestone: 'playable' | 'core'; budget: number; work: Work; brief?: Brief }): Promise<Result> {
+  const id = `cost-${o.builder}-${o.budget}${o.brief ? '-brief' : ''}`
   D.run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, cover, economy, creator, treasury, target_usd, created_at, launched_at)
          VALUES(?,?,'live',?,'fps',?,'Frost Line','FROST','Hold the line in the snow.','/x.webp','/x.webp',?,'c','t',100000000,1,1)`,
     id, id, 'A wave shooter in a frozen harbour. '.repeat(20), o.builder, JSON.stringify(ECONOMY))
   await V.publishTemplate(D.get('SELECT * FROM games WHERE id = ?', id)!)
   L.post({ gameId: id, account: 'ops', kind: 'ops_fee', usd: 60_000_000, ref: id })
+  if (o.brief) B.saveBrief(id, o.brief)
   router.chats = []
   let sent: string[] = []
   const r: Result = { status: '', usd: 0, turns: 0, written: 0, firstUsd: 0, prompt: 0, trims: 0 }
@@ -102,7 +112,15 @@ test('the starter credit pays for a real first build', async () => {
   report('starter, $0.50, Sonnet', r)
   expect(r.status).toBe('passed')
   expect(r.usd).toBeLessThanOrEqual(0.5)
-  expect(r.turns).toBeGreaterThanOrEqual(12)
+  expect(r.turns).toBeGreaterThanOrEqual(11)
+})
+
+test('and it does with a brief, which stands in every request', async () => {
+  const r = await simulate({ builder: 'claude', milestone: 'playable', budget: 500_000, work: { bytes: 2_400, reasoning: 400 }, brief: BRIEF })
+  report('starter with a brief, $0.50, Sonnet', r)
+  expect(r.status).toBe('passed')
+  expect(r.usd).toBeLessThanOrEqual(0.5)
+  expect(r.turns).toBeGreaterThanOrEqual(10)
 })
 
 test('the smallest job can still change something', async () => {

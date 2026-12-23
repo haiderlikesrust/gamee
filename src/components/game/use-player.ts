@@ -9,9 +9,9 @@ import type { PlayerState, Signable } from '@/lib/types'
 export interface PlayerAccount { player: PlayerState; quoteBalance: string; coinBalance: string }
 
 /** What the signed-in wallet holds and owns in this game. Null until somebody signs in. */
-export function usePlayer(slug: string) {
+export function usePlayer(mint: string) {
   const { session } = useWallet()
-  const { data, refresh } = useApi<PlayerAccount>(`/api/games/${slug}/player`, { every: 15_000 })
+  const { data, refresh } = useApi<PlayerAccount>(`/api/games/${mint}/player`, { every: 15_000 })
   useEffect(() => { void refresh() }, [session, refresh])
   // While somebody switches wallets, an answer for the previous one can still arrive.
   return { account: session !== null && data?.player.wallet === session ? data : null, refresh }

@@ -1,0 +1,53 @@
+import type { Missing } from '../../../lock'
+import type { TemplateId } from '../../../types'
+import { GENRES } from '../genres'
+import { kindSaid, modelFoundNone, planFor } from '../plan'
+import { folderProblem, templatesOnDisk } from '../templates'
+import { kindFor } from './bank'
+
+// Whether one of our games is the kind that was described. When none is, nothing is picked quietly: the creator hears
+// what we understood, that it is not possible yet, and which games come closest. A new folder in games/templates ends
+// the refusal for its kind, because this always asks what is there right now.
+
+/** From the nearest neighbour to the farthest. */
+export function closestTo(want: TemplateId, ready: readonly TemplateId[]): TemplateId[] {
+  const seen = new Set([want])
+  // A set also visits what is added while it is walked.
+  for (const id of seen) for (const n of GENRES[id].near) seen.add(n)
+  return [...new Set([...[...seen].filter((id) => ready.includes(id)), ...ready])]
+}
+
+/** "eeee e ee e" and "asdf asdf" are not a description, whatever a model makes of them. */
+function saysLittle(prompt: string): boolean {
+  // A sign of Chinese or Japanese is a word of its own.
+  if ((prompt.match(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/gu) ?? []).length >= 4) return false
+  return new Set((prompt.toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter((w) => new Set(w).size > 1)).size < 2
+}
+
+const short = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, max - 3).replace(/\s+\S*$/, '')}...`)
+const NOTHING = 'We cannot tell yet what the player does in this game.'
+
+/** Null when one of our games is what was described. Reads words, and what a model has said about this text before. Never costs anything. */
+export async function missingKind(prompt: string): Promise<Missing | null> {
+  const ready = templatesOnDisk()
+  const said = kindSaid(prompt)
+  if (!said.found && saysLittle(prompt)) return { why: 'nothing', wish: '', says: NOTHING, close: closestTo('runner', ready) }
+  const plan = await planFor(prompt, { mayUseModel: false })
+  // The words name a kind that is none of ours. A model that calls it a good match all the same does not count.
+  const another = said.other !== null || (said.alone && !ready.includes(said.template))
+  if (plan.fit === 'good' && !another) return null
+  const noneOfOurs = modelFoundNone(prompt)
+  const fits = ready.includes(said.template) && plan.template === said.template
+  if (fits && !noneOfOurs && (said.clear || (said.own && said.alone))) return null
+  const close = closestTo(said.other || !said.own ? plan.template : said.template, ready)
+  if ((said.clear || said.own) && !ready.includes(said.template)) {
+    const { noun } = kindFor(said.template, prompt)
+    // The files are there and did not run: it was possible before, and will be again.
+    const broken = folderProblem(said.template) === null
+    return { why: 'kind', wish: noun, says: broken ? `${noun} is not possible right now, because our starting game for it does not run.` : `${noun} is not possible on Coinop yet.`, close }
+  }
+  if (said.other) return { why: 'kind', wish: said.other, says: `A game like “${said.other}” is not possible on Coinop yet.`, close }
+  if (noneOfOurs) return { why: 'kind', wish: short(prompt.replace(/\s+/g, ' ').trim(), 120), says: 'None of the games we can build today plays like this.', close }
+  if (said.found) return { why: 'unclear', wish: '', says: 'We are not sure which of our games this is.', close }
+  return { why: 'nothing', wish: '', says: NOTHING, close }
+}

@@ -1,0 +1,140 @@
+import type { TemplateId } from '../types'
+
+// Games in one sentence, for the home page of a site where little has happened yet. All of them are our own: no names,
+// brands or characters of anybody else. Every sentence says what the player does, so the planner finds its kind from the
+// words alone and no model is asked. tests/home.test.ts holds every one of them to that.
+//
+// A new kind of game needs its sentences here too. Only those of kinds that are ready are shown.
+
+const IDEAS: Record<TemplateId, readonly string[]> = {
+  fps: [
+    'An astronaut shoots her way out of a frozen moon base',
+    'A lighthouse keeper shoots fog monsters with a flare gun',
+    'Cowboys defend the last train west with revolvers',
+    'A night cleaner with a laser rifle against runaway robots',
+    'A paintball match in an abandoned toy shop',
+    'A shotgun, a snowed-in cabin and wave after wave of wolves',
+  ],
+  slasher: [
+    'A samurai cat fights seven storm demons with two swords',
+    'A viking grandmother takes her axe to the frost giants',
+    'A paper knight draws his sword against a dragon made of ink',
+    'Two swords, one bridge and a boss the size of a hill',
+    'A blind swordsman hunts the demon that stole his song',
+    'A gladiator with a sword and a frying pan against a giant octopus',
+  ],
+  racer: [
+    'Shopping cart races down a snowy mountain',
+    'Hover bikes race through a sleeping city',
+    'Snails with rocket engines race three laps around a pond',
+    'A grand prix of milk vans, five laps, no brakes',
+    'Swamp pirates race motor boats through the reeds',
+    'Drift around every corner in the rain and beat your best lap',
+  ],
+  runner: [
+    'A frog jumps across floating teacups to reach the moon',
+    'Climb a giant beanstalk, and never fall',
+    'A robot chicken leaps over lava to save its eggs',
+    'Parkour over the roofs of an old desert city',
+    'A snowman hops across melting platforms to reach the north pole',
+    'A little ghost climbs a clock tower and jumps from gear to gear',
+  ],
+  survivors: [
+    'One gardener survives a horde of ten thousand hungry weeds',
+    'Survive endless hordes of bats and pick a new power every level',
+  ],
+  royale: [
+    'Thirty wizards land on an island, and the last one standing wins',
+    'A battle royale on an iceberg that keeps shrinking',
+  ],
+  skies: [
+    'Dogfights between old biplanes above a flying circus',
+    'Fly a starfighter through a comet field full of space pirates',
+  ],
+  tanks: [
+    'Two tank teams fight over a snowed-in railway yard',
+    'Toy tanks battle across a messy kitchen table',
+  ],
+  fighter: [
+    'Two chefs fight one on one on a restaurant roof',
+    'A boxing match between a crab and a kangaroo',
+  ],
+  dungeon: [
+    'A brave mole loots a dungeon full of skeletons',
+    'Go down a cursed dungeon with a torch, a rogue and too few potions',
+  ],
+  horror: [
+    'Alone in a haunted school with a dying flashlight',
+    'Hide from the thing in the old hospital until morning',
+  ],
+  dash: [
+    'An endless run down a mountain, with an avalanche behind a llama',
+    'Three lanes, a night market and a very angry cook behind you',
+    'An endless runner over the wagons of a train that never stops',
+    'Swipe left, swipe right: a fox outruns the storm',
+  ],
+  towers: [
+    'Tower defence on the back of a giant turtle',
+    'Tower defence for bakers, with mice marching on the cake',
+    'Place catapults along the road before the goblin army marches in',
+    'Tower defence with flowers against an army of slugs',
+  ],
+  blocks: [
+    'Dig and build by day, last the night among swamp creatures',
+    'Mine blue crystals and build a castle, block by block',
+    'A block world at the bottom of the sea, with sharks at night',
+    'Craft a pickaxe, dig for dinosaur bones and build a museum',
+  ],
+  farm: [
+    'Grow pumpkins on a small farm on the moon',
+    'Plant, harvest and fish on an island before winter comes',
+  ],
+  tycoon: [
+    'Run a noodle stand and grow it into a galactic company',
+    'An ice cream factory tycoon with very strange machines',
+  ],
+  tactics: [
+    'Four thieves rob a museum, turn by turn',
+    'Turn-based battles between two very polite armies of mice',
+  ],
+  striker: [
+    'Cage football, penguins against polar bears',
+    'Street football on the deck of a ship in a storm',
+  ],
+  golf: [
+    'Mini golf in a dinosaur park',
+    'Nine holes of golf on nine small planets',
+  ],
+  puzzle: [
+    'Match three shells before the tide comes in',
+    'Match glowing gems without waking the dragon',
+    'A match three bakery where the cakes fall from the sky',
+    'Match the stars by colour before the lighthouse goes dark',
+  ],
+  party: [
+    'Thirty jelly beans stumble through an obstacle course',
+    'A wobbly obstacle race for penguins, and only ten qualify',
+  ],
+  rhythm: [
+    'Hit the notes to keep a skeleton band dancing',
+    'A rhythm game for a drummer on a night train',
+  ],
+  city: [
+    'An open city with a stolen ice cream van and a lot of police',
+    'Drive, walk and deliver parcels in an open town by the sea',
+  ],
+  cards: [
+    'A pirate card duel for a chest of rum',
+    'Two witches cast spells from a deck of tarot cards',
+    'A card battle where every card is an insect',
+    'Collect ghosts on cards, build a deck and beat the undertaker',
+  ],
+}
+
+export interface Idea { kind: TemplateId; text: string }
+
+/** One of every kind, then the second one of every kind, and so on. So a few that stand next to each other are always different games. */
+export function ideas(kinds: readonly TemplateId[]): Idea[] {
+  const most = Math.max(0, ...kinds.map((k) => IDEAS[k].length))
+  return Array.from({ length: most }, (_, i) => kinds.flatMap((kind) => (IDEAS[kind][i] ? [{ kind, text: IDEAS[kind][i] }] : []))).flat()
+}

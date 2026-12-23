@@ -1,9 +1,9 @@
 import * as THREE from 'three'
-import { env, lp, nz, osc, sat } from '../engine-next/audio2'
-import { angleDelta, clamp, lerp, TAU, type Vec3 } from '../engine-next/math'
-import type { HitInfo, Mob } from '../engine-next/mobs'
-import type { Ctx } from '../engine-next/types'
-import { BEASTS, BoxBeast } from './beasts'
+import { env, lp, nz, osc, sat } from '../engine/audio2'
+import { angleDelta, clamp, lerp, TAU, type Vec3 } from '../engine/math'
+import type { HitInfo, Mob } from '../engine/mobs'
+import type { Ctx } from '../engine/types'
+import { BEASTS, BoxBeast, quiet } from './beasts'
 import { Grid, lifeWorld, lightOf, type LifeWorld } from './life'
 
 // The minds of the animals and creatures and the land they live in. Every kind has
@@ -43,14 +43,14 @@ const MINDS: Record<string, Mind> = {
     if (!notices(m, 20, dt)) { prowl(h, m, b, dt); return }
     const p = m.target!; b.look(p.eye)
     if (b.striking) { if (b.strike > -0.6) m.face(p.position); return }
-    if (m.distance() < 1.9 && h.level(m, 1.8) && m.every('hit', 1.9)) {
+    if (m.distance() < 1.9 && h.level(m, 1.8) && h.reaches(m) && m.every('hit', 1.9)) {
       h.say(m, 0.8); b.attack(1.25, () => { V.set(m.position.x + Math.sin(m.yaw) * 1.3, m.position.y + 0.1, m.position.z + Math.cos(m.yaw) * 1.3); h.ctx.fx.dust(V, 2); h.ctx.audio.play('land', { at: V, volume: 1 }); h.hit(m, 2.5, 0.95, 7) })
-    } else if (m.distance() > 1.4) h.chase(m, 1)
+    } else if (m.distance() > 1.4 || !h.reaches(m)) h.chase(m, 1)
   } },
 
-  springer: { group: 'night', health: 26, speed: 4.1, turn: 9, weight: 0.1, damage: 11, color: '#ff5fae', loot: [['leather', 1, 2], ['stick', 0, 1]], voice: [420, 900, 0.35, 0.7], think(h, m, b, dt) {
+  springer: { group: 'night', health: 26, speed: 4.1, turn: 9, weight: 0.1, damage: 11, color: '#ffb27a', loot: [['leather', 1, 2], ['stick', 0, 1]], voice: [420, 900, 0.35, 0.7], think(h, m, b, dt) {
     const d = m.data, p = m.target
-    if (b.airborne) { if (d.bite && p && m.distance() < 1.2 && h.level(m, 1.7)) { d.bite = false; p.hurt(h.damage(m), { from: m.position, knock: 6 }) } else if (!d.bite && p) h.chase(m, 1); return }
+    if (b.airborne) { if (d.bite && p && m.distance() < 1.2 && h.level(m, 1.7) && h.reaches(m)) { d.bite = false; h.harm(m, 1, m.position, 6) } else if (!d.bite && p) h.chase(m, 1); return }
     if (h.dawn(m, b, dt)) return
     if (!p || !notices(m, 22, dt)) { prowl(h, m, b, dt); return }
     b.look(p.eye); d.bite = false
@@ -78,7 +78,7 @@ const MINDS: Record<string, Mind> = {
     if (!h.go(m, m.position.x + dx * push - dz * s * 0.6, m.position.z + dz * push + dx * s * 0.6, push ? 1 : 0.5)) d.side = -s
   } },
 
-  lurker: { group: 'cave', health: 34, speed: 3.4, turn: 8, weight: 0.4, damage: 16, color: '#54e0d4', loot: [['azure', 0, 1], ['iron', 0, 2], ['coal', 1, 2]], voice: [120, 210, 0.5, 1], think(h, m, b, dt) {
+  lurker: { group: 'cave', health: 34, speed: 3.4, turn: 8, weight: 0.4, damage: 16, color: '#54e0d4', loot: [['opal', 0, 1], ['iron', 0, 2], ['coal', 1, 2]], voice: [120, 210, 0.5, 1], think(h, m, b, dt) {
     const d = m.data, p = m.target, r = m.distance(), lit = lightOf(m.position), bright = lit.block > 0.62 || (lit.sky > 0.7 && !h.isNight)
     b.look(p && r < 8 ? p.eye : null)
     if (!d.awake) {
@@ -93,18 +93,30 @@ const MINDS: Record<string, Mind> = {
     if (bright) d.shy = 1.6
     if ((d.shy = (d.shy ?? 0) - dt) > 0) { h.go(m, m.position.x * 2 - p.position.x, m.position.z * 2 - p.position.z, 1.1); if (r > 9) d.awake = false; return }
     if (r > 14) { d.awake = false; return }
-    if (r < 1.75 && h.level(m, 1.5) && m.every('hit', 1.5)) { h.say(m, 1.5); b.attack(0.85, () => { h.ctx.audio.play('impact', { at: m.position, volume: 0.9, pitch: 1.4 }); h.hit(m, 2.1, 0.8, 5) }) } else if (r > 1.3) h.chase(m, 1)
+    if (r < 1.75 && h.level(m, 1.5) && h.reaches(m) && m.every('hit', 1.5)) { h.say(m, 1.5); b.attack(0.85, () => { h.ctx.audio.play('impact', { at: m.position, volume: 0.9, pitch: 1.4 }); h.hit(m, 2.1, 0.8, 5) }) } else if (r > 1.3 || !h.reaches(m)) h.chase(m, 1)
   } },
 
-  mossback: { group: 'finale', health: 420, speed: 1.9, turn: 1.9, weight: 1, damage: 26, color: '#ffb347', loot: [['gold', 4, 6], ['azure', 2, 4]], voice: [52, 38, 1.6, 0.8], think(h, m, b, dt) {
+  mossback: { group: 'finale', health: 420, speed: 1.9, turn: 1.9, weight: 1, damage: 20, color: '#ffb347', loot: [['gold', 4, 6], ['opal', 2, 4]], voice: [52, 38, 1.6, 0.8], think(h, m, b, dt) {
     const p = m.target, d = m.data, { fx, audio, hud } = h.ctx
     hud.boss(h.names.mossback ?? 'Old Mossback', m.health / m.maxHealth)
     if (!p) { b.look(null); return }
-    const r = m.distance(), wild = m.health < m.maxHealth * 0.45 ? 0.72 : 1; b.look(p.eye)
+    // Three parts of the fight: slow and heavy, then with charges, then fast.
+    const r = m.distance(), left = m.health / m.maxHealth, part = left > 0.66 ? 1 : left > 0.33 ? 2 : 3, wild = part === 1 ? 1 : part === 2 ? 0.86 : 0.7; b.look(p.eye); d.soon = (b.striking && b.strike < 0) || d.windup > 0 || d.run > 0
+    if (part > (d.part ??= 1) && !b.striking) {
+      // It rears up, throws back whoever stands close, and stones come down around the player.
+      d.part = part; d.run = d.windup = 0; b.mood = 1; b.easeRate = 30; h.say(m, 0.75); fx.warn(V.copy(m.position).setY(m.position.y + 0.06), 5.4, 1)
+      b.attack(1.8, () => {
+        fx.ring(m.position, { radius: 8, color: '#ffd9a0' }); fx.dust(m.position, 10); fx.shake(0.5); audio.play('explosion', { at: m.position, volume: 0.8, pitch: 0.55 })
+        const dx = p.position.x - m.position.x, dz = p.position.z - m.position.z, l = Math.hypot(dx, dz) || 1
+        if (l < 6 && h.level(m, 2.6) && h.reaches(m)) p.push((dx / l) * 11, 4.5, (dz / l) * 11)
+        for (let i = 0; i <= part * 2; i++) { const a = (i / (part * 2 + 1)) * TAU, q = i ? 3.2 : 0; h.lob(m, V.set(p.position.x + (dx / l) * 5 + Math.sin(a) * q, p.position.y, p.position.z + (dz / l) * 5 + Math.cos(a) * q), { speed: 11, size: 0.42, color: '#8b7f72', splash: 1.7, rock: true }) }
+      })
+      return
+    }
     if (d.run > 0) {
       d.run -= dt; m.steer(Math.sin(d.way) * 9, Math.cos(d.way) * 9); m.yaw = d.way
       if (m.every('dust', 0.12)) { fx.dust(m.position, 3); fx.shake(0.16) }
-      if (!d.met && r < 2.4 && h.level(m, 3)) { d.met = true; p.hurt(h.damage(m), { from: m.position, knock: 12 }) }
+      if (!d.met && r < 2.4 && h.level(m, 3) && h.reaches(m)) { d.met = true; h.harm(m, 1, m.position, 12) }
       h.smash(m); return
     }
     if ((d.windup = (d.windup ?? 0) - dt) > 0) { b.mood = 0; m.face(p.position); if (m.every('paw', 0.28)) { fx.dust(m.position, 2); fx.shake(0.08) } if (d.windup - dt <= 0) { d.run = 1.5; d.met = false; d.way = m.yaw } return }
@@ -112,11 +124,11 @@ const MINDS: Record<string, Mind> = {
     if (r < 4.6 && m.every('slam', 2.9 * wild)) {
       const at = new THREE.Vector3(m.position.x + Math.sin(m.yaw) * 2.4, m.position.y + 0.06, m.position.z + Math.cos(m.yaw) * 2.4), time = 1.7 * wild
       b.mood = 0; b.easeRate = 30; h.say(m, 1); fx.warn(at, 3.4, time * 0.56)
-      b.attack(time, () => { fx.ring(at, { radius: 5, color: '#e8d9b8' }); fx.dust(at, 8); fx.shake(0.55); audio.play('explosion', { at, volume: 0.7, pitch: 0.7 }); if (p.grounded && Math.hypot(p.position.x - at.x, p.position.z - at.z) < 3.6 && h.level(m, 2.4)) p.hurt(h.damage(m) * 1.1, { from: at, knock: 9 }) })
+      b.attack(time, () => { fx.ring(at, { radius: 5, color: '#e8d9b8' }); fx.dust(at, 8); fx.shake(0.55); audio.play('explosion', { at, volume: 0.7, pitch: 0.7 }); h.smash(m, true); if (p.grounded && Math.hypot(p.position.x - at.x, p.position.z - at.z) < 3.6 && h.level(m, 2.4) && (h.reaches(m) || h.open(at, m))) h.harm(m, 1.1, at, 9) })
     } else if (r > 6.5 && r < 26 && m.every('rock', 4.2 * wild, 0.2) && m.age > 2) {
       b.mood = 1; b.easeRate = 30; h.say(m, 1.25)
       b.attack(1.5 * wild, () => { if (!m.dead) h.lob(m, p.position, { speed: 15, size: 0.5, color: '#8b7f72', splash: 2.3, rock: true }) })
-    } else if (r > 5 && r < 18 && m.every('charge', 10 * wild, 0.2) && m.age > 6) { d.windup = 1.1; h.say(m, 0.8); fx.warn(m.position, 2.2, 1.1) } else if (r > 3) { h.chase(m, 1); h.smash(m) }
+    } else if (r > 5 && r < 18 && m.every('charge', part === 1 ? 11 : 7 * wild, 0.2) && m.age > 6) { d.windup = 1.1; h.say(m, 0.8); fx.warn(m.position, 2.2, 1.1) } else if (r > 3) { h.chase(m, 1); h.smash(m) }
   } },
 }
 
@@ -185,12 +197,12 @@ export class Herd {
     return m
   }
 
-  /** The nearest one in front of the player, or null. half is half the angle. */
+  /** The nearest one in front of the player that no wall hides, or null. half is half the angle. */
   ahead(reach = 3, half = 0.8): Mob | null {
-    const p = this.ctx.player; let best: Mob | null = null, near = reach
+    const p = this.ctx.player, s = this.ctx.physics; let best: Mob | null = null, near = reach
     if (p && !p.dead) for (const m of this.ctx.mobs.list) {
       const x = m.position.x - p.position.x, z = m.position.z - p.position.z, l = Math.hypot(x, z) - m.radius
-      if (m.dead || l > near || Math.abs(m.position.y - p.position.y) > 2.4 || (l > 0.2 && Math.abs(angleDelta(p.yaw ?? 0, Math.atan2(x, z))) > half)) continue
+      if (m.dead || l > near || Math.abs(m.position.y - p.position.y) > 2.4 || (l > 0.2 && Math.abs(angleDelta(p.yaw ?? 0, Math.atan2(x, z))) > half) || !(s.sees(p.eye, m.center(A)) || s.sees(p.eye, m.eye(A)))) continue
       best = m; near = l
     }
     return best
@@ -202,8 +214,22 @@ export class Herd {
 
   /** Is the player about as high as this one? */
   level(m: Mob, most: number) { const p = m.target; return !!p && Math.abs(p.position.y - m.position.y) < most }
-  /** Hurts the player when he is near and in front. */
-  hit(m: Mob, reach: number, half: number, knock: number) { const p = m.target; if (p && m.distance() < reach && m.offAngle(p.position) < half && this.level(m, 2.2)) p.hurt(this.damage(m), { from: m.position, knock }) }
+  /** Is there a free line to the player, from eye to eye or from body to body? No blow goes through a wall. */
+  reaches(m: Mob): boolean { const p = m.target, s = this.ctx.physics; return !!p && (s.sees(m.eye(A), p.eye) || s.sees(m.center(A), B.set(p.position.x, p.position.y + p.height * 0.5, p.position.z))) }
+  /** Is the player in the open for something that happens at this place on the ground? With by, that one must have a free line to the place too. */
+  open(at: { x: number; y: number; z: number }, by?: Mob): boolean {
+    const p = this.ctx.player, s = this.ctx.physics
+    return !!p && s.sees(A.set(at.x, at.y + 0.5, at.z), B.set(p.position.x, p.position.y + p.height * 0.5, p.position.z)) && (!by || s.sees(A, by.center(B)))
+  }
+  /** Hurts the player. The world remembers who did it, for the words at the end of the run. share multiplies the damage of the kind. */
+  harm(m: Mob, share: number, from: { x: number; y: number; z: number }, knock: number) {
+    const p = m.target, w = this.world as { hurtBy?: string | null } | null, was = w?.hurtBy ?? null
+    if (!p) return
+    if (w) w.hurtBy = m.kind
+    if (!p.hurt(this.damage(m) * share, { from, knock }) && w) w.hurtBy = was
+  }
+  /** Hurts the player when he is near, in front and not behind a wall. */
+  hit(m: Mob, reach: number, half: number, knock: number) { const p = m.target; if (p && m.distance() < reach && m.offAngle(p.position) < half && this.level(m, 2.2) && this.reaches(m)) this.harm(m, 1, m.position, knock) }
   /** 1 free, 2 a step of one block, 0 no way: a wall, lava, water or a deep drop. Looks at the next two places. */
   private way(m: Mob, x: number, z: number): number {
     const w = this.world, g = this.grid
@@ -272,14 +298,14 @@ export class Herd {
     fx.warn(at.clone().setY(at.y + 0.06), o.splash, t); audio.play('swing', { at: from, volume: 0.9, pitch: o.rock ? 0.6 : 1 })
     fx.shoot({ from, dir: v, speed: v.length(), gravity: g, radius: o.size, color: o.color, owner: m, hits: 'player', life: t + 1.5, trail: !o.rock, onEnd: (e) => {
       if (o.rock) { fx.debris(e, { color: o.color, count: 14, size: 0.3, speed: 6 }); fx.dust(e, 5); fx.shake(0.25); audio.play('explosion', { at: e, volume: 0.5, pitch: 0.9 }) } else { fx.burst({ at: e, count: 16, color: '#ffd28a', color2: o.color, speed: 4, size: 0.14, glow: 2.6, life: 0.4, gravity: 8 }); fx.flashLight(e, o.color, 24, 0.25); audio.play('impact', { at: e, volume: 0.8, pitch: 1.2 }) }
-      const p = m.target; if (p && Math.hypot(p.position.x - e.x, p.position.z - e.z) < o.splash && Math.abs(p.position.y + 0.8 - e.y) < 2) p.hurt(this.damage(m) * (o.rock ? 0.9 : 1), { from: e, knock: o.rock ? 8 : 3 })
+      const p = m.target; if (p && Math.hypot(p.position.x - e.x, p.position.z - e.z) < o.splash && Math.abs(p.position.y + 0.8 - e.y) < 2 && this.open(e)) this.harm(m, o.rock ? 0.9 : 1, e, o.rock ? 8 : 3)
     } })
   }
-  /** The finale walks through walls. */
-  smash(m: Mob) {
+  /** The finale walks through walls. now breaks at once, without waiting for the next blow. */
+  smash(m: Mob, now = false) {
     const w = this.world as (LifeWorld & { breakAt?(x: number, y: number, z: number): string | null }) | null
     const g = this.grid
-    if (!w?.breakAt || !g || !m.every('smash', 0.16)) return
+    if (!w?.breakAt || !g || !(now || m.every('smash', 0.16))) return
     const y0 = g.y(m.position.y + 0.1), s = Math.sin(m.yaw), k = Math.cos(m.yaw)
     for (let i = 1; i <= Math.ceil(m.height / g.cell); i++) for (const a of [-1.1, 0, 1.1]) { const x = g.x(m.position.x + s * (m.radius + 0.7) + k * a), z = g.z(m.position.z + k * (m.radius + 0.7) - s * a); if (w.solid(x, y0 + i, z)) w.breakAt(x, y0 + i, z) }
   }
@@ -314,7 +340,7 @@ export class Herd {
   update(dt: number) {
     const p = this.ctx.player
     if (!this.ctx.run.active || !p || !this.world || (this.clock -= dt) > 0) return
-    this.clock = 1.1
+    this.clock = 1.1; quiet.on = STILL || !this.ctx.hud.settings.shake
     const far = 58, k = this.o.kinds, count = { day: 0, night: 0, cave: 0, finale: 0 }
     for (const m of [...this.ctx.mobs.list]) { const g = MINDS[m.kind]?.group; if (!g || m.dead) continue; if (g !== 'finale' && m.distance(p.position) > far) { m.remove(); continue } count[g]++ }
     if (count.day < (this.o.day ?? 8) && !this.isNight) this.settle(k?.day ?? ['woolly', 'rootling', 'clucker', 'longear'], 'day', p.position)
@@ -342,7 +368,7 @@ export class Herd {
   }
   dispose() { this.object.removeFromParent(); for (const m of [...this.ctx.mobs.list]) if (MINDS[m.kind]) { if (MINDS[m.kind]!.group === 'finale') this.ctx.hud.boss(null); m.remove() } }
 }
-const NOBODY = { data: {} } as Mob, LIFT = new THREE.Vector3(), WAY = new THREE.Vector3()
+const NOBODY = { data: {} } as Mob, LIFT = new THREE.Vector3(), WAY = new THREE.Vector3(), A = new THREE.Vector3(), B = new THREE.Vector3(), STILL = quiet.on
 
 /**
  * Fills the land: peaceful animals by day, creatures at night, something in the

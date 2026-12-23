@@ -22,14 +22,18 @@ export interface CommanderOptions {
   bounds?: number | [number, number, number, number]
   /** Keeps this area in view on every screen, phones included: [width, depth] around `at`, or a board. */
   fit?: [number, number] | { width: number; depth: number; at: Point; rim?: number }
-  /** Free border around `fit`, as a share of the screen. Default 0.05. */
-  margin?: number
+  /** Free border around `fit`, as a share of the screen. Default 0.05, plus room for the score and the bar. An object says it for each edge and nothing is added. */
+  margin?: number | { top?: number; bottom?: number; side?: number }
+  /** How far a fully shown `fit` can still be pushed, as a share of its size. Default 0: a view of the whole stays put. */
+  slack?: number
   /** A table camera: no pan, zoom or turn. */
   fixed?: boolean
   /** Moves when the mouse touches the screen edge. Default true. */
   edge?: boolean
   /** Keys, stick and drag move it. Default true. */
   pan?: boolean
+  /** What arrow keys, WASD and the left stick do. 'cells': they choose cells of a board and the view comes along. Default 'pan'. */
+  keys?: 'pan' | 'cells'
   /** Right drag, Q, E and two fingers turn it. Default true. */
   rotate?: boolean
   /** What a drag on empty ground does. Default 'pan'. */
@@ -76,16 +80,17 @@ export class Commander {
   enabled = true
   pan: boolean; rotate: boolean; edge: boolean; drag: 'pan' | 'turn' | false
   readonly fixed: boolean
-  private fit: { width: number; depth: number } | null; private margin: number; private level: number | undefined; private whole = Infinity
+  keys: 'pan' | 'cells'
+  private fit: { width: number; depth: number } | null; private margin: number | { top?: number; bottom?: number; side?: number }; private slack: number; private level: number | undefined; private whole = Infinity
   private yawNow: number; private distNow: number; private pitchNow: number; private rise = 0; private riseNow = 0
   private last = new THREE.Vector2(); private wasDrag = false; private fling = new THREE.Vector3(); private dwell = 0; private target: { position: Point } | Point | null = null; private fresh = true; private yMove = 0; private above = 0; private thick = 0; private thin = -1
 
   constructor(private ctx: Ctx, private pointer: Pointer, o: CommanderOptions = {}) {
     const f0 = o.fit, area = !f0 ? null : Array.isArray(f0) ? { width: f0[0], depth: f0[1] } : { width: f0.width + 2 * (f0.rim ?? 0), depth: f0.depth + 2 * (f0.rim ?? 0) }, at = o.at ?? (f0 && !Array.isArray(f0) ? f0.at : [0, 0, 0])
-    this.fit = area; this.margin = o.margin ?? 0.05; this.level = o.level ?? (area ? toVec(at as Vec3).y : undefined)
+    this.fit = area; this.margin = o.margin ?? 0.05; this.slack = clamp(o.slack ?? 0); this.level = o.level ?? (area ? toVec(at as Vec3).y : undefined)
     this.goal.copy(toVec(at as Vec3)); this.position.copy(this.goal)
     this.above = Math.max(0, this.goal.y - ctx.physics.fieldAt(this.goal.x, this.goal.z)); if (!Number.isFinite(this.above)) this.above = 0
-    this.fixed = o.fixed ?? false
+    this.fixed = o.fixed ?? false; this.keys = o.keys ?? 'pan'
     this.yaw = this.yawNow = o.yaw ?? Math.PI; this.pitch = this.pitchNow = o.pitch ?? (this.fixed ? 1.1 : 0.95); this.distance = o.distance ?? (area ? Infinity : 26); this.fov = o.fov ?? 38; this.measure(); this.distNow = this.distance
     this.zoom = o.zoom ?? (area ? [6, Infinity] : [Math.min(9, this.distance), Math.max(55, this.distance)])
     const l = o.bounds
@@ -109,6 +114,12 @@ export class Commander {
   }
   /** Stays on something that moves: a ball, a unit, anything with a position. null lets go. */
   follow(thing: { position: Point } | Point | null) { this.target = thing; return this }
+  /** Goes there only if the point is near the edge of the picture or outside it. */
+  show(p: Vec3 | Point) {
+    ndc.copy(toVec(p as Vec3)).project(this.ctx.camera)
+    if (Math.abs(ndc.x) > 0.72 || ndc.y > 0.7 || ndc.y < -0.55) this.focus(p)
+    return this
+  }
   /** Turns by radians. */
   turn(by: number) { this.yaw += by; return this }
   /** Jumps to where it is going, without the glide. */
@@ -127,7 +138,7 @@ export class Commander {
   /** Finds the distance that shows all of the fitted area. A view of the whole stays one when the window changes. */
   private measure() {
     if (!this.fit) return
-    const m = this.margin, phone = innerWidth < innerHeight, k = fitArea(this.fit.width, this.fit.depth, this.yaw, this.pitch, this.fov, innerWidth / innerHeight, { top: m + (phone ? 0.13 : 0.07), bottom: m + (phone && this.ctx.input.touch ? 0.12 : 0), side: m })
+    const g = this.margin, m = typeof g === 'number' ? g : 0.05, phone = innerWidth < innerHeight, edge = typeof g === 'object' ? { top: g.top ?? m, bottom: g.bottom ?? m, side: g.side ?? m } : null, k = fitArea(this.fit.width, this.fit.depth, this.yaw, this.pitch, this.fov, innerWidth / innerHeight, edge ?? { top: m + (phone ? 0.13 : 0.07), bottom: m + (phone && this.ctx.input.touch ? 0.12 : 0), side: m })
     if (this.distance >= this.whole) this.distance = k.distance
     this.whole = k.distance; this.rise = k.offset; this.distance = Math.min(this.distance, this.whole)
   }
@@ -159,7 +170,7 @@ export class Commander {
       this.dragging(p, dt, free)
       if (this.pan) {
         let x = 0, y = 0
-        if (!player && p.kind !== 'pad') { x = input.move.x; y = input.move.y }
+        if (!player && p.kind !== 'pad' && this.keys === 'pan') { x = input.move.x; y = input.move.y }
         const e = p.kind === 'pad' ? 30 : 14, edge = this.edge && !p.down && (p.kind === 'pad' || (p.kind === 'mouse' && p.inside && !input.touch))
         const ex = edge ? (p.live.x < e ? -1 : p.live.x > wide - e ? 1 : 0) : 0, ey = edge ? (p.live.y < e ? 1 : p.live.y > high - e ? -1 : 0) : 0
         // A short stay at the edge first, so leaving the window does not move the view.
@@ -178,7 +189,7 @@ export class Commander {
     if (this.bounds) {
       let [x0, z0, x1, z1] = this.bounds
       // The more of the area is in view, the less there is to pan.
-      if (this.fit) { const k = clamp(1 - this.distance / this.whole), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2; x0 = cx + (x0 - cx) * k; x1 = cx + (x1 - cx) * k; z0 = cz + (z0 - cz) * k; z1 = cz + (z1 - cz) * k }
+      if (this.fit) { const k = Math.max(this.slack, clamp(1 - this.distance / this.whole)), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2; x0 = cx + (x0 - cx) * k; x1 = cx + (x1 - cx) * k; z0 = cz + (z0 - cz) * k; z1 = cz + (z1 - cz) * k }
       this.goal.x = clamp(this.goal.x, x0, x1); this.goal.z = clamp(this.goal.z, z0, z1)
     }
     if (this.level !== undefined) this.goal.y = this.level

@@ -1,33 +1,40 @@
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { constants, setPriority, tmpdir } from 'node:os'
 import path from 'node:path'
 import { chromium, type Browser, type Frame, type Page } from 'playwright-core'
 import sharp from 'sharp'
-import { parseGameMessage, type GameToHost } from '../src/lib/bridge'
+import { gameRule, parseGameMessage, widestScore, type GameRule, type GameSetup, type GameToHost } from '../src/lib/bridge'
 import { bundle, formatViolations, readManifest, scanSource } from '../src/lib/server/ai/policy'
 import { CONNECTIONS, gameCsp, SANDBOX } from '../src/lib/server/ai/shell'
+import { childEnv } from '../src/lib/server/env'
 import { gameHtml } from '../src/lib/server/play'
-import type { GamePlayer, Item, Manifest, Tier } from '../src/lib/types'
-import { buildEngine, engineRoot } from './build-engine'
+import { ruleSchema, type GameLook, type GamePlayer, type Item, type Manifest, type Tier } from '../src/lib/types'
+import { buildEngine, enginePath, engineRoot } from './build-engine'
 
 // On Windows a mouse lock in a hidden browser grabs the real mouse of the person at the computer.
 const NO_MOUSE_LOCK = "Element.prototype.requestPointerLock = () => { document.dispatchEvent(new Event('pointerlockerror')); return Promise.reject(new DOMException('Off in tests', 'NotSupportedError')) }"
 
 // Plays every template the way a visitor gets it: same page, same policy, same
-// sandbox, with a stand-in for the Coinop page around it. Fails on any error,
+// sandbox, on the engine its look asks for, with a stand-in for the Coinop page around it. Fails on any error,
 // a blank picture or a run that never starts. Pictures go to data/shots.
 //
 //   npm run templates:check                 all templates
 //   npm run templates:check -- fps          one template
 //   npm run templates:check -- --dir path   any folder with a game in it
 //   options: --seconds 20  --no-build  --desktop
+//            --plain       without the rules of a creator, which are there otherwise
+//            --dials       plays every dial at its lowest and its highest value, a few minutes per template
+//            --light night,rain   plays at this time of day and in this weather
 
 const root = path.resolve(import.meta.dirname, '..')
 const args = process.argv.slice(2)
 const flag = (n: string) => args.includes(`--${n}`)
 const value = (n: string) => { const i = args.indexOf(`--${n}`); return i < 0 ? undefined : args[i + 1] }
+const [time, weather] = (value('light') ?? '').split(',') as [Manifest['theme']['time'] | undefined, Manifest['theme']['weather'] | undefined]
+const PLAIN: GameSetup = { dials: {}, look: { ...(time && { time }), ...(weather && { weather }) }, minutes: 2 }
 const seconds = Number(value('seconds') ?? 20)
 const shots = path.join(root, 'data/shots')
 
@@ -43,11 +50,23 @@ const ITEMS: Item[] = [
   { id: 'look', name: 'Night shift suit', description: 'A darker look. Changes nothing else.', price: 80_000, kind: 'cosmetic', effect: { key: 'skin', value: 2 } },
 ]
 const TIERS: Tier[] = [
-  { id: 'player', name: 'Player', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [] } },
-  { id: 'regular', name: 'Regular', minHold: 100_000, perks: { scoreMultiplier: 1.1, extraLives: 0, discount: 10, unlocks: [] } },
-  { id: 'owner', name: 'Owner', minHold: 1_000_000, perks: { scoreMultiplier: 1.25, extraLives: 1, discount: 25, unlocks: ['gold'] } },
+  { id: 'player', name: 'Player', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [], items: [] } },
+  { id: 'regular', name: 'Regular', minHold: 100_000, perks: { scoreMultiplier: 1.1, extraLives: 0, discount: 10, unlocks: [], items: [] } },
+  { id: 'owner', name: 'Owner', minHold: 1_000_000, perks: { scoreMultiplier: 1.25, extraLives: 1, discount: 25, unlocks: ['gold'], items: [] } },
 ]
-const PLAYER: GamePlayer = { balance: 184_250, tier: TIERS[1]!, inventory: { spd: 1, life: 1 } }
+const PLAYER: GamePlayer = { balance: 184_250, tier: TIERS[1]!, groups: ['Regulars'], badges: [], inventory: { spd: 1, life: 1 } }
+/** One rule for everything the engine can do by itself, a few seconds apart so that a picture shows them. */
+const RULES: GameRule[] = (flag('plain') ? [] : [
+  { when: { on: 'start' }, then: [{ do: 'say', text: 'Welcome back, regulars' }] },
+  { when: { on: 'start' }, then: [{ do: 'points', points: 500 }] },
+  { when: { on: 'seconds', seconds: 5 }, then: [{ do: 'boost', what: 'speed', times: 1.4, seconds: 9 }, { do: 'boost', what: 'damage', times: 2, seconds: 12 }] },
+  { when: { on: 'seconds', seconds: 5 }, then: [{ do: 'score', times: 2, seconds: 10 }, { do: 'badge', name: 'Five seconds' }], limit: { times: 1, per: 'ever' } },
+  { when: { on: 'seconds', seconds: 6 }, then: [{ do: 'life', lives: 1 }, { do: 'heal', percent: 50 }] },
+  { when: { on: 'seconds', seconds: 7 }, then: [{ do: 'pack' }] },
+  { when: { on: 'seconds', seconds: 13 }, then: [{ do: 'look', time: 'night', weather: 'rain' }] },
+  { when: { on: 'end' }, then: [{ do: 'say', text: 'See you tomorrow' }] },
+]).map((r, i) => gameRule(ruleSchema.parse({ id: `r${i}`, ...r })))
+const SPOTS = [{ id: 'menu', place: 'menu', title: 'Card packs', line: 'Open a pack of collectible cards.' }]
 
 interface Entry { id: string; dir: string; manifest: Manifest; code: string }
 
@@ -69,7 +88,7 @@ function serve(entries: Map<string, Entry>) {
       const e = entries.get(play[1]!), nonce = randomBytes(16).toString('base64')
       if (!e) return send(404, 'text/plain', 'Not found')
       const csp = { 'Content-Security-Policy': gameCsp(origin, nonce), 'Connection-Allowlist': CONNECTIONS }
-      if (play[2] === 'index.html') return send(200, 'text/html; charset=utf-8', gameHtml(origin, e.manifest.title, e.manifest.theme.fog, nonce), csp)
+      if (play[2] === 'index.html') return send(200, 'text/html; charset=utf-8', gameHtml(origin, e.manifest.title, e.manifest.theme.fog, nonce, e.manifest.look), csp)
       if (play[2] === 'main.js') return send(200, MIME['.js']!, e.code, csp)
       return file(e.dir, play[2]!)
     }
@@ -98,7 +117,7 @@ class Host {
   seen: GameToHost[] = []
   perf: { fps: number; low: number; drawCalls: number; triangles: number }[] = []
   player: GamePlayer = structuredClone(PLAYER)
-  constructor(readonly page: Page, private origin: string, private label: string) {
+  constructor(readonly page: Page, private origin: string, private label: string, private setup: GameSetup) {
     page.on('pageerror', (e) => this.fail(`uncaught: ${e.message}\n${e.stack ?? ''}`))
     page.on('console', (m) => { if (m.location().url.endsWith('favicon.ico')) return; if (m.type() === 'error' || /shader|WebGL: INVALID|GL_INVALID/i.test(m.text())) this.fail(`console: ${m.text().slice(0, 1500)}`) })
     page.on('response', (r) => { if (r.status() >= 400 && !r.url().endsWith('favicon.ico')) this.fail(`missing file: ${new URL(r.url()).pathname}`) })
@@ -113,7 +132,9 @@ class Host {
       this.seen.push(m)
       if (m.t === 'error') this.fail(`${m.phase} error: ${m.message}\n${m.stack.split('\n').slice(0, 6).join('\n')}`)
       if (m.t === 'perf') this.perf.push(m)
-      if (m.t === 'ready') await this.send({ t: 'init', v: 1, symbol: 'TEST', player: this.player, items: ITEMS, tiers: TIERS, muted: true, practice: false, spots: [] })
+      if (m.t === 'hello') await this.send({ t: 'setup', ...this.setup })
+      if (m.t === 'ready') await this.send({ t: 'init', v: 1, symbol: 'TEST', player: this.player, items: ITEMS, tiers: TIERS, muted: true, practice: false, spots: SPOTS, rules: RULES })
+      if (m.t === 'rule') await this.send({ t: 'given', ruleId: m.ruleId, text: 'You got the badge Five seconds' })
       if (m.t === 'buy') {
         const known = ITEMS.some((i) => i.id === m.itemId)
         if (known) { this.player.inventory[m.itemId] = (this.player.inventory[m.itemId] ?? 0) + 1; await this.send({ t: 'player', player: this.player }) }
@@ -122,6 +143,8 @@ class Host {
     }
   }
   async until(t: GameToHost['t'], ms: number) { const end = Date.now() + ms; while (Date.now() < end) { await this.pump(); if (this.seen.some((m) => m.t === t)) return true; await sleep(60) } return false }
+  /** What the engine wrote down about moments and rules, as "key:times" words. */
+  notes(what: 'moments' | 'rules') { return this.frame!.evaluate((k) => (document.querySelector('.cg') as HTMLElement).dataset[k] ?? '', what) }
   get frame(): Frame | undefined { return this.page.frames().find((f) => f !== this.page.mainFrame()) }
   async shot(name: string) { const file = path.join(shots, `${this.label}-${name}.jpg`); await this.page.screenshot({ path: file, type: 'jpeg', quality: 88 }); return file }
   /** How much the 3D picture varies. A blank canvas scores near zero. */
@@ -133,11 +156,11 @@ class Host {
   }
 }
 
-async function check(browser: Browser, origin: string, e: Entry, device: typeof DESKTOP | typeof PHONE) {
-  const label = device === DESKTOP ? e.id : `${e.id}-${device.name}`
+async function check(browser: Browser, origin: string, e: Entry, device: typeof DESKTOP | typeof PHONE, one?: { label: string; setup: GameSetup }) {
+  const label = one?.label ?? (device === DESKTOP ? e.id : `${e.id}-${device.name}`)
   const problems: string[] = []
   const lines: string[] = []
-  const open = async (q: string) => { const ctx = await browser.newContext({ viewport: device.viewport, ...device.options }); await ctx.addInitScript(NO_MOUSE_LOCK); const page = await ctx.newPage(); const h = new Host(page, origin, label); const t = Date.now(); await page.goto(`${origin}/host?id=${e.id}&q=${encodeURIComponent(q)}`); const ok = await h.until('ready', 20_000); if (!ok) h.fail('the game never became ready'); return { ctx, h, ms: Date.now() - t, ok } }
+  const open = async (q: string) => { const ctx = await browser.newContext({ viewport: device.viewport, ...device.options }); await ctx.addInitScript(NO_MOUSE_LOCK); const page = await ctx.newPage(); const h = new Host(page, origin, label, one?.setup ?? PLAIN); const t = Date.now(); await page.goto(`${origin}/host?id=${e.id}&q=${encodeURIComponent(q)}`); const ok = await h.until('ready', 20_000); if (!ok) h.fail('the game never became ready'); return { ctx, h, ms: Date.now() - t, ok } }
 
   // Menus by hand, like a person who opens the game and looks around.
   const menus = async () => {
@@ -164,34 +187,41 @@ async function check(browser: Browser, origin: string, e: Entry, device: typeof 
       if (!(await h.until('runStart', 6000))) { h.fail('no run started in bot mode'); await h.shot('failed'); return }
       const start = Date.now(), at = [0.12, 0.35, 0.6, 0.88]
       let variety = 0
-      for (let i = 0; i < at.length; i++) { while (Date.now() - start < at[i]! * seconds * 1000 && !h.seen.some((m) => m.t === 'runEnd')) { await h.pump(); await sleep(80) } if (h.seen.some((m) => m.t === 'runEnd')) break; variety = Math.max(variety, await h.variety()); await h.shot(`play${i + 1}`) }
+      for (let i = 0; i < at.length; i++) { while (Date.now() - start < at[i]! * seconds * 1000 && !h.seen.some((m) => m.t === 'runEnd')) { await h.pump(); await sleep(80) } if (h.seen.some((m) => m.t === 'runEnd')) break; variety = Math.max(variety, await h.variety()); if (!one || i === 2) await h.shot(`play${i + 1}`) }
       if (!(await h.until('runEnd', seconds * 1500 + 8000))) h.fail('the run never ended')
-      await sleep(2700); await h.pump(); await h.shot('over')
+      const moments = await h.notes('moments'), rules = await h.notes('rules')
+      if (!one) { await sleep(2700); await h.pump(); await h.shot('over') }
       const end = h.seen.find((m) => m.t === 'runEnd')
       if (variety < 8) h.fail(`the picture is blank (variety ${variety.toFixed(1)})`)
-      if (end?.t === 'runEnd') { lines.push(`score ${end.score} in ${(end.durationMs / 1000).toFixed(1)} s`); if (end.score > e.manifest.scoring.maxPerSecond * Math.max(1, end.durationMs / 1000)) h.fail('the score is above scoring.maxPerSecond') }
+      if (end?.t === 'runEnd') { lines.push(`score ${end.score} in ${(end.durationMs / 1000).toFixed(1)} s`); if (end.score > widestScore(e.manifest.scoring, RULES, end.durationMs / 1000 + 2)) h.fail('the score is above what the server takes') }
+      lines.push(`moments ${moments || 'none'}`)
+      const missed = RULES.filter((r) => (r.when.on !== 'seconds' || r.when.seconds < seconds - 1) && !rules.includes(`${r.id}:`))
+      if (missed.length && seconds > 9 && end?.t === 'runEnd' && end.durationMs > seconds * 950) h.fail(`rules that never ran: ${missed.map((r) => r.id).join(', ')}`)
+      if (!one && end?.t === 'runEnd' && end.durationMs > 6000 && RULES.length && !h.seen.some((m) => m.t === 'rule')) h.fail('a rule that gives a badge was not reported')
       const p = h.perf.at(-1)
       if (p) lines.push(`${p.fps} fps (lowest ${Math.min(...h.perf.map((x) => x.low))}), ${Math.max(...h.perf.map((x) => x.drawCalls))} draw calls, ${Math.round(Math.max(...h.perf.map((x) => x.triangles)) / 1000)}k triangles`)
     } catch (x) { h.fail(`play: ${(x as Error).message.split('\n')[0]}`) } finally { problems.push(...h.problems); await ctx.close() }
   }
-  await Promise.all([menus(), play()])
+  if (one) await play(); else await Promise.all([menus(), play()])
   return { label, problems: [...new Set(problems)], lines }
 }
 
 async function openBrowser() {
   const why: string[] = []
   for (const channel of ['chrome', 'msedge']) {
-    try { return await chromium.launch({ channel, headless: true, args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : [])] }) } catch (e) { why.push(`${channel}: ${(e as Error).message.split('\n')[0]}`) }
+    try { return await chromium.launch({ channel, headless: true, env: childEnv(), args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : [])] }) } catch (e) { why.push(`${channel}: ${(e as Error).message.split('\n')[0]}`) }
   }
   throw new Error(`Chrome or Edge is needed to check templates. ${why.join(' ')}`)
 }
 
 async function main() {
   const began = Date.now()
+  // The browser inherits this. Whoever works on this machine comes first.
+  setPriority(constants.priority.PRIORITY_BELOW_NORMAL)
   mkdirSync(shots, { recursive: true })
-  if (!flag('no-build') || !existsSync(path.join(root, 'public/engine/v1/engine.js'))) { const b = await buildEngine(); console.log(`Engine built, ${Math.round(b.bytes / 1024)} KB`) }
+  if (flag('look')) throw new Error('--look is called --light now. The look of a game is in its manifest.')
   const custom = value('dir'), base = path.join(root, 'games/templates')
-  const named = args.filter((a, i) => !a.startsWith('--') && !['--dir', '--seconds'].includes(args[i - 1] ?? ''))
+  const named = args.filter((a, i) => !a.startsWith('--') && !['--dir', '--seconds', '--light'].includes(args[i - 1] ?? ''))
   const dirs = custom ? [path.resolve(custom)] : (existsSync(base) ? readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory() && (!named.length || named.includes(d.name))).map((d) => path.join(base, d.name)) : [])
   if (!dirs.length) throw new Error('No template found in games/templates')
   let failed = false
@@ -200,21 +230,33 @@ async function main() {
     const id = path.basename(dir), bad = (text: string) => { failed = true; console.error(`${id}: FAILED\n${text}`) }
     const m = readManifest(dir)
     if ('error' in m) return bad(m.error)
-    // The guide is for the builder and never becomes part of a game.
-    const rules = (await scanSource(dir)).filter((v) => !v.file.endsWith('.md'))
+    // The guide is for the builder and never becomes part of a game. It is left out before the scan and not
+    // after it, because one file that does not belong there ends the scan before the code is read.
+    const bare = mkdtempSync(path.join(tmpdir(), 'coinop-scan-'))
+    cpSync(dir, bare, { recursive: true, filter: (f) => !f.endsWith('.md') })
+    const rules = await scanSource(bare).finally(() => rmSync(bare, { recursive: true, force: true }))
     if (rules.length) return bad(formatViolations(rules))
     const b = await bundle(dir)
     if ('errors' in b) return bad(formatViolations(b.errors))
     entries.set(id, { id, dir, manifest: m.manifest, code: b.code })
   }))
+  // Only the engines these games run on.
+  const looks = [...new Set([...entries.values()].map((e) => e.manifest.look))].filter((l) => !flag('no-build') || !existsSync(enginePath(l)))
+  for (const b of await Promise.all(looks.map((l: GameLook) => buildEngine(l)))) console.log(`Engine built, ${b.look} look, ${Math.round(b.bytes / 1024)} KB`)
   const server = await serve(entries)
   const browser = await openBrowser()
   try {
     const devices = flag('desktop') ? [DESKTOP] : [DESKTOP, PHONE]
-    const results = await Promise.all([...entries.values()].flatMap((e) => devices.map((d) => check(browser, server.origin, e, d))))
+    const jobs = [...entries.values()].flatMap((e) => (flag('dials')
+      ? e.manifest.dials.flatMap((d) => [d.min, d.max].map((v) => () => check(browser, server.origin, e, DESKTOP, { label: `${e.id}-${d.key}-${v}`, setup: { ...PLAIN, dials: { [d.key]: v } } })))
+      : devices.map((d) => () => check(browser, server.origin, e, d))))
+    // A few pages at a time, so the machine stays usable and the frame rates mean something.
+    const results: Awaited<ReturnType<typeof check>>[] = []
+    const next = async (): Promise<void> => { const job = jobs.shift(); if (!job) return; results.push(await job()); return next() }
+    await Promise.all(Array.from({ length: 2 }, next))
     for (const r of results) {
       if (r.problems.length) failed = true
-      console.log(`${r.label}: ${r.problems.length ? 'FAILED' : 'passed'} (${r.lines.join(', ')})`)
+      console.log(`${r.label} (${entries.get(r.label.replace(/-phone$/, ''))?.manifest.look ?? 'one dial'}): ${r.problems.length ? 'FAILED' : 'passed'} (${r.lines.join(', ')})`)
       for (const p of r.problems) console.log(`  ${p.replaceAll('\n', '\n  ')}`)
     }
     writeFileSync(path.join(shots, 'last-check.json'), JSON.stringify({ at: new Date().toISOString(), results }, null, 2))

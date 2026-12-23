@@ -1,235 +1,149 @@
 'use client'
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { borrowedNames, pluginState, spotProblems } from '@/app/create/form'
-import { Chevron, fieldClass, Row, Select, Switch } from '@/app/create/parts'
-import { Button, cx, Field, Pill } from '@/components/ui'
-import { coins, usd, useApi } from '@/lib/client'
-import { PLUGINS, SPOT_LINES, type PackInfo, type PluginId, type PluginMode, type Plugins, type PluginState, type PublicConfig, type Spot } from '@/lib/types'
+import { useId } from 'react'
+import { More, Switch, TextField, Toggle } from '@/components/rules/fields'
+import { borrowedNames, packsOn, packWords, pluginState } from '@/components/rules/plugins'
+import { Button, cx, Pill } from '@/components/ui'
+import { useApi } from '@/lib/client'
+import type { PackInfo, PluginMode, Plugins, PublicConfig } from '@/lib/types'
 
-// The plugin list, the same in the create flow and in the creator tools.
-// A plugin that is present in `value` is on. The server checks everything again.
+// Card packs. The creator says in words where they belong, and the AI puts them there.
+// On the create page that is one sentence with a switch, in the studio there is more to set.
 
-const PACKS_PATH = '/api/packs'
-const MAX_SPOTS = 3
-
-const LABEL: Record<PluginMode, string> = { off: 'Not available', demo: 'Demo', link: 'Official site', live: 'Live' }
-/** What the mode of this site means for players, as a second sentence. */
-const MEANS: Record<PluginId, Record<Exclude<PluginMode, 'off'>, string>> = {
-  'collector-crypt': {
-    demo: 'This site is a demo, so players use play money and get invented cards.',
-    link: 'Players buy on the official site, which opens in a new tab.',
-    live: 'Players pay in USDC from their own wallet and see their card right here.',
-  },
-  jupiter: {
-    demo: 'This site is a demo, so players can swap play money with or without this switch.',
-    link: 'Players approve the swap in their own wallet.',
-    live: 'Players approve the swap in their own wallet. Without it, only players who already have USDC can open a pack.',
-  },
+const MOST = 3
+const MODE: Record<PluginMode, string> = { off: 'Not available', demo: 'Demo', link: 'Official site', live: 'Live' }
+/** What the mode of this site means for players. */
+const MEANS: Record<Exclude<PluginMode, 'off'>, string> = {
+  demo: 'This site is a demo, so players use play money and get invented cards.',
+  link: 'Players buy on the official site, which opens in a new tab.',
+  live: 'Players pay in USDC from their own wallet and see their card right here.',
 }
+const FAIR = 'Packs cost USDC, never your coin, and nobody needs one to finish your game. The money goes to Collector Crypt. You and Coinop get no share of it.'
 
-const PLACES: Record<Spot['place'], { label: string; hint: string }> = {
-  menu: { label: 'In the menu', hint: 'Works right away.' },
-  shop: { label: 'In the shop', hint: 'Next to what you sell. Works right away.' },
-  world: { label: 'In the world', hint: 'The AI has to build it in, which costs budget. Until then it is in the shop.' },
-}
-const PLACE_IDS = Object.keys(PLACES) as Spot['place'][]
-
-/** Both have 6 decimals, so coins() prints USDC base units too. Empty when only the official site knows the price. */
-const price = (pack: PackInfo) => (pack.usdc === '0' ? '' : `${coins(pack.usdc)} USDC`)
-const dollars = (n: number) => (Number.isInteger(n) ? `$${coins(n)}` : usd(n))
-const percent = (chance: number) => `${Number((chance * 100).toFixed(chance < 0.01 ? 2 : 1))}%`
-
-export function PluginsPanel({ value, onChange, config, words, refused, onAskAi }: {
+interface Props {
   value: Plugins
   onChange: (next: Plugins) => void
   config: PublicConfig | undefined
+  prompt: string
   /** The name, ticker and description of the game. Card packs are refused when they use somebody else's brand. */
   words: string[]
   /** Why the server said no, in its own words. */
   refused?: string | null
-  /** Hands a spot in the world to the AI. Only where a game exists already. */
-  onAskAi?: (spot: Spot) => void
-}) {
-  const packs = pluginState(config, 'collector-crypt')
-  const swap = pluginState(config, 'jupiter')
-  const list = useApi<{ packs: PackInfo[] }>(packs && packs.mode !== 'off' ? PACKS_PATH : null)
-  const on = value['collector-crypt']
-  // Switching off by mistake must not throw the wording away.
-  const kept = useRef(on)
-  if (on) kept.current = on
-  const [open, setOpen] = useState<string | null>(() => Object.keys(spotProblems(value))[0]?.split('.')[1] ?? null)
-
-  const setSpots = (spots: Spot[]) => onChange({ ...value, 'collector-crypt': { spots } })
-  const newSpot = (spots: Spot[]): Spot => {
-    const free = <T,>(all: T[], used: T[]) => all.find((x) => !used.includes(x)) ?? all[0]
-    return {
-      id: free(Array.from({ length: MAX_SPOTS }, (_, i) => `pack-${i + 1}`), spots.map((s) => s.id))!,
-      pack: free(list.data?.packs.map((p) => p.id) ?? [], spots.map((s) => s.pack)) ?? '',
-      place: free(PLACE_IDS, spots.map((s) => s.place))!,
-      title: 'Card packs', line: SPOT_LINES[0],
-    }
-  }
-  const togglePacks = (yes: boolean) => {
-    if (yes) return onChange({ ...value, 'collector-crypt': kept.current ?? { spots: [newSpot([])] } })
-    // Nothing is left to swap for.
-    const { 'collector-crypt': _packs, jupiter: _swap, ...rest } = value
-    onChange(rest)
-  }
-  const toggleSwap = (yes: boolean) => {
-    const { jupiter: _swap, ...rest } = value
-    onChange(yes ? { ...rest, jupiter: {} } : rest)
-  }
-
-  // Switched on before the packs were loaded: the first pack is filled in as soon as it is known.
-  useEffect(() => {
-    const first = list.data?.packs[0]?.id
-    if (first && on?.spots.some((s) => !s.pack)) setSpots(on.spots.map((s) => (s.pack ? s : { ...s, pack: first })))
-  })
-
-  // The button that asked the server is further down, so on a phone the answer would be off the screen.
-  const reason = useRef<HTMLParagraphElement>(null)
-  useEffect(() => { if (refused) reason.current?.scrollIntoView({ block: 'center' }) }, [refused])
-
-  const names = borrowedNames(...words)
-  return (
-    <div className="space-y-7">
-      <Plugin id="collector-crypt" state={packs} on={!!on} onToggle={togglePacks}>
-        {refused
-          ? <p ref={reason} role="alert" tabIndex={-1} data-problem="" className="mt-4 rounded-[18px] bg-down-soft px-4 py-3 text-[15px] text-down outline-offset-2">{refused}</p>
-          : on && packs?.mode !== 'off' && names.length > 0 && (
-            <p role="note" className="mt-4 rounded-[18px] bg-sunken px-4 py-3 text-[15px] text-ink-2 dark:bg-line/50">
-              <b className="font-semibold text-ink">{names.map((n) => `“${n}”`).join(' and ')} {names.length > 1 ? 'belong' : 'belongs'} to someone else.</b> Card packs are refused for a game with somebody else&apos;s brand in its name, ticker or description.
-            </p>
-          )}
-        {on && packs && packs.mode !== 'off' && (
-          <div className="mt-4">
-            {list.error && !list.data ? (
-              <p className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[15px] text-down">The packs did not load. {list.error.message}<Button size="sm" className="h-10!" onClick={() => void list.refresh()}>Try again</Button></p>
-            ) : (
-              <Spots spots={on.spots} packs={list.data?.packs} demo={packs.mode === 'demo'} open={open} onOpen={setOpen} onChange={setSpots} onAskAi={onAskAi}
-                onAdd={() => { const spot = newSpot(on.spots); setSpots([...on.spots, spot]); setOpen(spot.id) }} />
-            )}
-            <p className="mt-5 max-w-[68ch] text-[13px] text-ink-3">
-              Packs cost USDC, never your coin, and nobody may need one to finish your game. The money goes to Collector Crypt. You and Coinop get no share of it.
-              Players must be 18 or older, some countries are left out, and every player has a daily limit.
-            </p>
-          </div>
-        )}
-      </Plugin>
-      <Plugin id="jupiter" state={swap} on={!!value.jupiter} onToggle={toggleSwap} needs={on ? null : 'Switch on card packs first.'} />
-    </div>
-  )
 }
 
-function Plugin({ id, state, on, onToggle, needs, children }: { id: PluginId; state: PluginState | null; on: boolean; onToggle: (on: boolean) => void; /** What has to happen before this one is of any use. */ needs?: string | null; children?: ReactNode }) {
-  const key = useId()
-  const off = state?.mode === 'off'
-  // One that is on can always be switched off again.
-  const locked = !on && (!state || off || !!needs)
+/** One sentence and a switch, for a prompt that asks for card packs. */
+export function PacksLine({ value, onChange, config, prompt, words, refused }: Props) {
+  const id = useId()
+  const state = pluginState(config, 'collector-crypt')
+  const on = !!value['collector-crypt']
+  const off = !state || state.mode === 'off'
+  const said = packWords(prompt)
   return (
-    <section aria-labelledby={key}>
-      <label className={cx('flex items-start gap-4', locked ? 'cursor-default' : 'cursor-pointer')}>
-        <span className="min-w-0 flex-1">
-          <span className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1">
-            <span id={key} className={cx('text-[17px] font-semibold', off && 'text-ink-2')}>{PLUGINS[id].name}</span>
-            {state && <Pill tone={state.mode === 'live' ? 'up' : 'plain'} className="h-6! px-2.5!">{LABEL[state.mode]}</Pill>}
-          </span>
-          <span id={`${key}-about`} className="mt-1 block max-w-[62ch] text-[15px] text-ink-2">
-            {PLUGINS[id].blurb} {!state ? null : state.mode === 'off' ? state.why : needs ?? MEANS[id][state.mode]}
-          </span>
+    <section aria-labelledby={id} className="animate-unfold mt-6 rounded-[22px] bg-sunken p-5 sm:px-6 dark:bg-line/50">
+      <label className={cx('flex items-start justify-between gap-5', off ? 'cursor-default' : 'cursor-pointer')}>
+        <span className="min-w-0">
+          <span id={id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-lg font-semibold leading-snug">Your game has card packs{state && state.mode !== 'live' && <Pill className="h-6! bg-surface! px-2.5! dark:bg-line!">{MODE[state.mode]}</Pill>}</span>
+          <span id={`${id}-about`} className="mt-1 block text-ink-2">{off ? state?.why ?? 'Checking what this site can do.' : 'Collector Crypt and Jupiter are used for the packs you describe.'}</span>
         </span>
-        <Switch checked={on} disabled={locked} aria-labelledby={key} aria-describedby={`${key}-about`} onChange={(e) => onToggle(e.target.checked)} />
+        <Switch checked={on && !off} disabled={off} aria-labelledby={id} aria-describedby={`${id}-about`} onChange={(e) => onChange(e.target.checked ? packsOn(config, value['collector-crypt']) : {})} />
       </label>
-      {children}
+      {on && !off && (
+        <div className="mt-4 border-t border-line pt-4 dark:border-ink-3/30">
+          <p className="text-[15px] font-semibold">What the AI reads</p>
+          <blockquote className="mt-1 text-[17px] leading-relaxed">{said ? `“${said}”` : 'Your whole prompt. It looks for the best place for a pack by itself.'}</blockquote>
+          <p className="mt-3 text-[15px] text-ink-2">It builds that into your game. Until then, packs are in the menu. They cost USDC, never your coin, and nobody needs one to finish.</p>
+        </div>
+      )}
+      <Refused refused={refused} on={on && !off} words={words} />
     </section>
   )
 }
 
-// ---- Pack spots -------------------------------------------------------------
-
-function Spots({ spots, packs, demo, open, onOpen, onChange, onAdd, onAskAi }: {
-  spots: Spot[]; packs: PackInfo[] | undefined; demo: boolean; open: string | null; onOpen: (id: string | null) => void
-  onChange: (next: Spot[]) => void; onAdd: () => void; onAskAi?: (spot: Spot) => void
-}) {
-  const problems = spotProblems({ 'collector-crypt': { spots } })
-  const patch = (id: string, next: Partial<Spot>) => onChange(spots.map((s) => (s.id === id ? { ...s, ...next } : s)))
+/** Everything about card packs, for the studio. */
+export function PluginsPanel({ value, onChange, config, prompt, words, refused }: Props) {
+  const packs = pluginState(config, 'collector-crypt')
+  const swap = pluginState(config, 'jupiter')
+  const on = value['collector-crypt']
+  const works = !!packs && packs.mode !== 'off'
+  const patch = (next: Partial<NonNullable<typeof on>>) => onChange({ ...value, 'collector-crypt': { ...on!, ...next } })
+  const said = packWords(prompt)
   return (
-    <>
-      <ul aria-label="Pack spots">
-        {spots.map((s) => {
-          const at = `plugins.${s.id}`
-          const pack = packs?.find((p) => p.id === s.pack)
-          const gone = packs && s.pack && !pack ? 'This pack cannot be picked right now. Choose another one.' : undefined
+    <div>
+      {/* One that is on can always be switched off again. */}
+      <fieldset disabled={!works && !on}>
+        <Toggle label="Players can open card packs" checked={!!on} onChange={(yes) => onChange(yes ? packsOn(config) : {})}
+          note={!packs ? 'Checking what this site can do.' : packs.mode === 'off' ? packs.why : `Collector Crypt opens the packs, and Jupiter turns SOL into the USDC they cost. ${MEANS[packs.mode]}`} />
+      </fieldset>
+      <Refused refused={refused} on={!!on && works} words={words} />
+      {on && works && (
+        <div className="animate-unfold mt-8 space-y-8">
+          <TextField label="Where do packs belong in your game?" rows={3} max={600} checked={false} value={on.idea} onChange={(idea) => patch({ idea })} placeholder="After every boss the player finds a chest with a pack in it."
+            hint={on.idea.trim() ? 'The AI builds it with the next build step. Until then, packs are where they are now.' : said ? `Empty, so the AI follows your prompt: “${said}”` : 'Empty, so the AI finds a good place by itself.'} />
+          <Packs chosen={on.packs} onChange={(ids) => patch({ packs: ids })} demo={packs.mode === 'demo'} />
+          {swap && swap.mode !== 'off' && (
+            <Toggle label="Swap with Jupiter" checked={!!value.jupiter} onChange={(yes) => onChange({ 'collector-crypt': on, ...(yes && { jupiter: {} }) })}
+              note={value.jupiter ? 'A player with SOL can pay right away. They approve the swap in their own wallet.' : 'Only players who already have USDC can open a pack.'} />
+          )}
+          <p className="max-w-[66ch] text-[15px] text-ink-3">{FAIR} Players must be 18 or older, some countries are left out, and every player has a daily limit.</p>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Refused({ refused, on, words }: { refused?: string | null; on: boolean; words: string[] }) {
+  if (refused) return <p role="alert" tabIndex={-1} data-problem="" className="mt-4 rounded-[18px] bg-down-soft px-4 py-3 text-[15px] text-down outline-offset-2">{refused}</p>
+  const names = on ? borrowedNames(...words) : []
+  if (!names.length) return null
+  return (
+    <p role="note" className="mt-4 rounded-[18px] bg-surface px-4 py-3 text-[15px] text-ink-2 dark:bg-line/50">
+      <b className="font-semibold text-ink">{names.map((n) => `“${n}”`).join(' and ')} {names.length > 1 ? 'belong' : 'belongs'} to someone else.</b> Card packs are refused for a game with somebody else&apos;s brand in its name, ticker or description.
+    </p>
+  )
+}
+
+// ---- Which packs --------------------------------------------------------------
+
+const dollars = (n: number) => `$${n.toLocaleString('en-US')}`
+const price = (p: PackInfo) => (/^\d+$/.test(p.usdc) && p.usdc !== '0' ? dollars(Number(p.usdc) / 1e6) : 'Price on the site')
+const percent = (chance: number) => `${Number((chance * 100).toFixed(2))}%`
+
+/** What the AI may offer. Nothing picked means the cheapest one. */
+function Packs({ chosen, onChange, demo }: { chosen: string[]; onChange: (ids: string[]) => void; demo: boolean }) {
+  const list = useApi<{ packs: PackInfo[] }>('/api/packs')
+  if (list.error && !list.data) return <p className="flex flex-wrap items-center gap-x-4 gap-y-2 text-down">The packs did not load. {list.error.message}<Button size="sm" className="h-10!" onClick={() => void list.refresh()}>Try again</Button></p>
+  const gone = list.data ? chosen.filter((id) => !list.data!.packs.some((p) => p.id === id)) : []
+  return (
+    <fieldset>
+      <legend className="text-sm font-semibold">Which packs may be offered</legend>
+      <p className="mb-3 mt-1 text-[15px] text-ink-2">{chosen.length ? `${chosen.length} of ${MOST} at most.` : 'Pick up to three, or none. Then it is the cheapest one.'}{gone.length > 0 && ' One of yours cannot be picked right now, so it is left out.'}</p>
+      <div className="grid gap-2 lg:grid-cols-2">
+        {!list.data && <div role="status" aria-label="Loading the packs" className="h-24 animate-pulse rounded-[22px] bg-sunken" />}
+        {list.data?.packs.map((p) => {
+          const on = chosen.includes(p.id)
           return (
-            <Row key={s.id} title={s.title || 'No title yet'} detail={[PLACES[s.place].label, pack?.name].filter(Boolean).join(', ')} amount={pack ? price(pack) : ''} under=""
-              open={open === s.id} onToggle={() => onOpen(open === s.id ? null : s.id)} bad={!!gone || Object.keys(problems).some((k) => k.startsWith(`${at}.`))}>
-              <div className="sm:col-span-3">
-                <Field label="Title" hint={`${s.title.length} of 24. Only what this place is called. No brands, prices or promises.`} error={problems[`${at}.title`]}>
-                  {(p) => <input {...p} className={fieldClass(p.className)} maxLength={24} autoComplete="off" value={s.title} onChange={(e) => patch(s.id, { title: e.target.value })} />}
-                </Field>
-              </div>
-              <div className="sm:col-span-3">
-                <Field label="Where" hint={PLACES[s.place].hint}>
-                  {(p) => (
-                    <Select {...p} className={fieldClass(p.className)} value={s.place} onChange={(e) => patch(s.id, { place: e.target.value as Spot['place'] })}>
-                      {PLACE_IDS.map((id) => <option key={id} value={id}>{PLACES[id].label}</option>)}
-                    </Select>
-                  )}
-                </Field>
-              </div>
-              <div className="sm:col-span-6">
-                <Field label="Line under the title" error={problems[`${at}.line`]}>
-                  {(p) => (
-                    <Select {...p} className={fieldClass(p.className)} value={problems[`${at}.line`] ? '?' : s.line} onChange={(e) => patch(s.id, { line: e.target.value })}>
-                      {problems[`${at}.line`] && <option value="?" disabled>Pick one</option>}
-                      <option value="">No line</option>
-                      {SPOT_LINES.map((line) => <option key={line} value={line}>{line}</option>)}
-                    </Select>
-                  )}
-                </Field>
-              </div>
-              <div className="sm:col-span-6">
-                <Field label="Pack" error={gone ?? problems[`${at}.pack`]}>
-                  {(p) => (
-                    <Select {...p} className={fieldClass(p.className)} value={pack ? s.pack : ''} disabled={!packs} onChange={(e) => patch(s.id, { pack: e.target.value })}>
-                      {!pack && <option value="" disabled>{packs ? 'Pick one' : 'Loading the packs'}</option>}
-                      {packs?.map((x) => <option key={x.id} value={x.id}>{[x.name, price(x)].filter(Boolean).join(', ')}</option>)}
-                    </Select>
-                  )}
-                </Field>
-                {pack && <Odds pack={pack} demo={demo} />}
-              </div>
-              {/* The last one goes away with the switch above. */}
-              {(spots.length > 1 || (s.place === 'world' && onAskAi)) && (
-                <div className="flex flex-wrap items-center gap-x-6 gap-y-2 sm:col-span-6">
-                  {s.place === 'world' && onAskAi && <Button size="sm" className="h-10!" onClick={() => onAskAi(s)}>Ask the AI to place it</Button>}
-                  {spots.length > 1 && <Button size="sm" tone="ghost" className="-ml-3.5 h-10!" onClick={() => { onChange(spots.filter((x) => x.id !== s.id)); onOpen(null) }}>Remove this spot</Button>}
-                </div>
-              )}
-            </Row>
+            <div key={p.id} className="rounded-[22px] bg-sunken px-5 py-4 dark:bg-line/40">
+              <label className="flex min-h-11 cursor-pointer items-center gap-3.5">
+                <span className="min-w-0 flex-1 font-semibold">{p.name}</span>
+                <span className="num font-semibold">{price(p)}</span>
+                <Switch checked={on} disabled={!on && chosen.length >= MOST} onChange={() => onChange(on ? chosen.filter((x) => x !== p.id) : [...chosen.filter((x) => !gone.includes(x)), p.id])} />
+              </label>
+              {p.odds.length > 0 ? <More label="What is inside"><Odds pack={p} demo={demo} /></More> : <p className="text-[15px] text-ink-2">The official site shows the current price and odds.</p>}
+            </div>
           )
         })}
-      </ul>
-      {spots.length < MAX_SPOTS && <Button className="mt-3" disabled={!packs} onClick={onAdd}>Add a spot</Button>}
-    </>
+      </div>
+    </fieldset>
   )
 }
 
 /** Players see the same numbers before they pay. */
-function Odds({ pack, demo }: { pack: PackInfo; demo: boolean }) {
-  if (!pack.odds.length) return <p className="mt-1.5 text-[13px] text-ink-3">The official site shows the current price and odds. A card can be worth less than the pack.</p>
-  return (
-    <div className="mt-3 rounded-[18px] bg-sunken px-4 py-3.5 dark:bg-line/50">
-      <dl className="num grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
-        {pack.odds.map((o) => (
-          <div key={o.tier} className="min-w-0">
-            <dt className="truncate text-[13px] text-ink-2">{o.tier}</dt>
-            <dd className="font-semibold">{percent(o.chance)}<span className="block text-[13px] font-normal text-ink-2">{dollars(o.from)} to {dollars(o.to)}</span></dd>
-          </div>
-        ))}
-      </dl>
-      <p className="mt-3 text-[13px] text-ink-3">{demo ? 'Invented odds for the demo.' : 'Chance per pack, and what such a card is worth. Collector Crypt sets both and can change them.'} A card can be worth less than the pack.</p>
-    </div>
-  )
-}
+const Odds = ({ pack, demo }: { pack: PackInfo; demo: boolean }) => (
+  <div>
+    <table className="num w-full text-[15px]">
+      <thead className="sr-only"><tr><th>Card</th><th>Chance</th><th>Worth</th></tr></thead>
+      <tbody>{pack.odds.map((o) => <tr key={o.tier}><td className="py-1 text-ink-2">{o.tier}</td><td className="py-1 text-right font-semibold">{percent(o.chance)}</td><td className="py-1 text-right text-ink-2">{dollars(o.from)} to {dollars(o.to)}</td></tr>)}</tbody>
+    </table>
+    <p className="mt-2 text-[13px] text-ink-3">{demo ? 'Invented odds for the demo.' : 'Collector Crypt sets the odds and can change them.'} A card can be worth less than the pack.</p>
+  </div>
+)

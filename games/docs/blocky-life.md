@@ -55,7 +55,9 @@ A `Character` made of boxes: `hold`, `play`, `crouch`, `flash`. Give it to `ctx.
 
 `minutes` is a full day, 0 stops the clock. `view` is where fog ends the world. `dark` 1 is almost black. `top`, `horizon` are colours.
 
-`sky.hour` can be set. `sky.day` counts from 1. `sky.night` is true from 18:24 to 5:45. `sky.light` is 0 to 1. `sky.onNight = (day) => {}`, `sky.onDay = (day) => {}`.
+`sky.start(hour)` in `startRun`. `sky.hour` can be set. `sky.part` is how much of this day or night is over. `sky.day` counts from 1. `sky.night` is true from 18:24 to 5:45. `sky.light` is 0 to 1. `sky.onNight = (day) => {}`, `sky.onDay = (day) => {}`.
+
+**Light and weather of the creator.** The weather comes by itself: fog, rain, snow and embers lie over the colours of the hour, and nothing falls under a roof. A light the creator picked stands still while the clock goes on. Then `sky.still` is that light, else it is null. `sky.late` tells whether the clock has night, `sky.night` whether it is dark: with a light that stands still these two differ. Count nights with `late`, let creatures out with `night`. A rule that changes the time moves the clock, so `onNight` and `onDay` run as always.
 
 ## blockHerd(ctx, options)
 
@@ -68,9 +70,9 @@ Keeps beasts around the player. Every one is a normal mob of `ctx.mobs`.
 | springer | night, crouches, then leaps |
 | lampling | night, throws fire at a marked spot |
 | lurker | caves, looks like a rock, hates torches |
-| mossback | finale: charges, stamps, throws rocks, breaks walls |
+| mossback | finale in three parts: stamps, throws rocks, charges, breaks walls |
 
-All warn before they hit. Night creatures burn at sunrise. Torches keep new ones away.
+All warn before they hit, and no blow goes through a wall. Night creatures burn at sunrise. Torches keep new ones away.
 
 - `sky`, `drops`, `day: 8`, `night: 6`, `cave: 4` (how many live near), `kinds: { night: ['trudger'] }`, `power: 1` or `() => 0.8 + sky.day * 0.2`, `onBeaten(kind, mob)`, `names: { mossback: 'The Old One' }`.
 - `herd.spawn(kind, at, { yaw, health, speed })` returns the mob.
@@ -78,7 +80,7 @@ All warn before they hit. Night creatures burn at sunrise. Torches keep new ones
 
 The finale never comes by itself: `herd.spawn('mossback', world.spawnSpots({ min: 18, max: 30 })[0])`.
 
-`defineMind('trudger', { health: 40, speed: 2, damage: 8, loot: [['iron', 0, 2]] })` changes a kind.
+`defineMind('trudger', { health: 40, speed: 2, damage: 8, loot: [['iron', 0, 2]] })` changes a kind. Its own `think(herd, mob, body, dt)` uses `herd.reaches(mob)` (a free line to the player), `herd.chase(mob, 1)` and `herd.hit(mob, reach, halfAngle, knock)`.
 
 ## blockDrops(ctx, { bag, onTake, reach: 2.4, life: 240 })
 
@@ -88,13 +90,13 @@ The finale never comes by itself: `herd.spawn('mossback', world.spawnSpots({ min
 
 `paintItem('ruby', (p) => p.rect(5, 5, 6, 6, '#e03050'))` draws a new thing, 16 by 16.
 
-## inventory(ctx, { slots: 36, start, items, recipes, key: 'KeyE', near: 5 })
+## inventory(ctx, { slots: 32, start, items, recipes, key: 'KeyE', near: 5 })
 
-Draws the bar with nine slots, binds the key, pad and touch button, stops the game while open.
+Draws the bar with eight slots (seven on a phone), binds the key, pad and touch button, stops the game while open.
 
 | Call | Does |
 | --- | --- |
-| `held`, `selected`, `select(i)` | name in the hand, place 0 to 8 |
+| `held`, `selected`, `select(i)` | name in the hand, place 0 to 7 |
 | `add(name, n)` | returns how many did not fit |
 | `take(name, n)` | false when there are not enough |
 | `count(name)`, `can(name)`, `make(name)` | `can` and `make` look at recipes and a near workbench or furnace |
@@ -102,12 +104,12 @@ Draws the bar with nine slots, binds the key, pad and touch button, stops the ga
 | `info(name)` | `{ name, text, stack, uses, food, damage }` |
 | `open(station)`, `close()`, `save()`, `load(data)`, `onChange` | |
 
-Ready recipes cover planks, sticks, torches, tools of six materials, furniture, food and wool. Add some:
+Ready recipes cover planks, sticks, torches, tools of five materials, furniture, food and wool. Add some:
 
 ```js
 inventory(ctx, {
   items: { ruby: { name: 'Ruby', paint: (p) => p.rect(5, 5, 6, 6, '#e03050') } },
-  recipes: [...RECIPES, { make: 'ruby', count: 1, from: { azure: 2, plank: 1 }, at: 'workbench' }],
+  recipes: [...RECIPES, { make: 'ruby', count: 1, from: { opal: 2, plank: 1 }, at: 'workbench' }],
 })
 ```
 

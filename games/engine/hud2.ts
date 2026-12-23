@@ -42,13 +42,13 @@ export const ICON = {
 } as const
 export type IconName = keyof typeof ICON
 const ALIAS: Record<string, IconName> = { sword: 'blade', melee: 'blade', attack: 'blade', health: 'heart', life: 'heart', heal: 'heart', speed: 'wind', dash: 'wind', damage: 'bolt', power: 'bolt', energy: 'bolt', lightning: 'bolt', armor: 'shield', armour: 'shield', block: 'shield', money: 'coin', cash: 'coin', gold: 'coin', cost: 'coin', water: 'drop', ice: 'snow', freeze: 'snow', frost: 'snow', flame: 'fire', rock: 'stone', ore: 'stone', tree: 'leaf', plant: 'sprout', seed: 'sprout', crop: 'wheat', apple: 'food', hunger: 'food', meat: 'food', user: 'person', enemy: 'skull', chat: 'talk', npc: 'talk', shop: 'cart', store: 'cart', house: 'home', base: 'home', time: 'clock', timer: 'clock', music: 'note', gun: 'ammo', arrow: 'bow', archer: 'bow', aim: 'target', crosshair: 'target', run: 'boot', jump: 'boot', spell: 'magic', wand: 'magic', king: 'crown', cannon: 'turret', spikes: 'trap', brick: 'wall', build: 'hammer', tool: 'hammer', dig: 'pickaxe', mine: 'pickaxe', chop: 'axe', night: 'moon', day: 'sun', flashlight: 'light', torch: 'light', lamp: 'light', upgrade: 'up', add: 'plus', done: 'check', reload: 'refresh', people: 'team', crate: 'box', chest: 'box', inventory: 'bag', animal: 'paw', win: 'trophy', diamond: 'gem', map: 'pin' }
-/** An icon by name, a picture from assets/ or /game-assets/, or one or two letters. */
+/** An icon by name, a picture from assets/ or /game-assets/, a picture the game drew itself (canvas.toDataURL()), or one or two letters. */
 export function icon(name: string, size = 26, fill = false): string {
   const d = (ICON as Record<string, string>)[name] ?? ICON[ALIAS[name]!]
   if (d) return svg(d, size, fill)
-  if (/^(assets|\/game-assets)\/[\w./-]+$/.test(name)) return `<img src="${esc(name)}" width="${Math.round(size * 1.5)}" height="${Math.round(size * 1.5)}" alt="" draggable="false">`
+  if (/^(assets|\/game-assets)\/[\w./-]+$/.test(name) || /^data:image\/(png|webp|jpeg);base64,[\w+/=]+$/.test(name)) return `<img src="${esc(name)}" width="${Math.round(size * 1.5)}" height="${Math.round(size * 1.5)}" alt="" draggable="false">`
   if ([...name].length <= 2) return `<b style="font-size:${Math.round(size * 0.8)}px">${esc(name)}</b>`
-  throw new Error(`Unknown icon "${name}". Use a picture in assets/ or one of: ${Object.keys(ICON).join(', ')}`)
+  throw new Error(`Unknown icon "${name.slice(0, 60)}". Use a picture in assets/ or one of: ${Object.keys(ICON).join(', ')}`)
 }
 const told = new Set<string>()
 /** A sum that went wrong shows as 0 and is reported once, instead of NaN on the screen. */
@@ -61,8 +61,8 @@ const tint = (color: string | undefined) => (color ? ` style="--c:${esc(color)};
 // ---- What games pass in ---------------------------------------------------------
 
 export interface BarItem { id: string; name: string; icon?: string; cost?: number; count?: number; disabled?: boolean; /** Letter or digit. Default: 1 to 9 in order. */ key?: string; /** 1 just used, 0 ready again. */ cool?: number; color?: string }
-export interface BarOptions { /** What the player can spend. Dearer items turn grey. */ money?: number; /** Every press counts once, for skills. Without it one item stays selected, for building. */ tap?: boolean; /** One item is always selected, for tools. */ keep?: boolean; /** The mouse wheel changes the selection. */ wheel?: boolean }
-export interface HandCard { name: string; text?: string; icon?: string; cost?: number; color?: string; disabled?: boolean }
+export interface BarOptions { /** What the player can spend. Dearer items turn grey. */ money?: number; /** Every press counts once, for skills. Without it one item stays selected, for building. */ tap?: boolean; /** One item is always selected, for tools. */ keep?: boolean; /** The mouse wheel changes the selection. */ wheel?: boolean; /** Hears every press on an item. on is false when the press let it go. With this a gamepad can press the lit item too, with up on the cross. */ onPress?: (id: string, on: boolean) => void }
+export interface HandCard { name: string; text?: string; icon?: string; cost?: number; color?: string; disabled?: boolean; /** For creatures: shown in the lower corners. They may change while the card is in the hand. */ attack?: number; health?: number }
 export interface Played<T> { card: T; i: number; /** Where it was let go, in pixels. The middle of the screen when it was not dragged. */ x: number; y: number; dragged: boolean }
 export interface ChooseCard { name: string; text?: string; icon?: string; tag?: string; color?: string; cost?: number; disabled?: boolean }
 export interface ChooseOptions<T extends ChooseCard> { title: string; sub?: string; /** One to four. */ cards: readonly T[]; onPick: (card: T, i: number) => void; /** Adds a button to take nothing. */ skip?: string; onSkip?: () => void }
@@ -81,8 +81,9 @@ export interface HudActions { play(): void; resume(): void; end(): void }
 export type Screen = 'title' | 'pause' | 'over' | 'shop' | 'controls' | 'settings' | 'error' | null
 
 interface Slot { el: HTMLButtonElement; id: string; name: string; icon: string | undefined; color: string | undefined; key: string; action: string; cost: number | undefined; count: number | undefined; off: boolean; on: boolean; cool: number }
-interface Held { el: HTMLElement; card: HandCard; name: string; text: string | undefined; icon: string | undefined; cost: number | undefined; off: boolean; x: number; up: boolean }
-interface Modal { kind: 'choose' | 'dialog' | 'bag'; draw(e: HTMLElement): void; press(data: string): void; key?(code: string): boolean; frame?(dt: number): void; /** Undefined when it cannot be left without an answer. */ leave?: () => void; auto(): void }
+interface Held { el: HTMLElement; card: HandCard; name: string; text: string | undefined; icon: string | undefined; cost: number | undefined; off: boolean; x: number; up: boolean; stats: string }
+/** A card of your own that stops the game, for hud.open. draw fills it, a click on something with data-m="x" calls press('x'), auto answers for the playtest. */
+export interface Modal { kind: 'choose' | 'dialog' | 'bag'; draw(e: HTMLElement): void; press(data: string): void; key?(code: string): boolean; frame?(dt: number): void; /** Undefined when it cannot be left without an answer. */ leave?: () => void; auto(): void }
 const V = new THREE.Vector3()
 const LANES: Record<number, { keys: string[]; pad: number[] }> = {
   1: { keys: ['Space'], pad: [0] }, 2: { keys: ['KeyF', 'KeyJ'], pad: [14, 1] }, 3: { keys: ['KeyF', 'Space', 'KeyJ'], pad: [14, 0, 1] }, 4: { keys: ['KeyD', 'KeyF', 'KeyJ', 'KeyK'], pad: [14, 15, 2, 1] }, 5: { keys: ['KeyD', 'KeyF', 'Space', 'KeyJ', 'KeyK'], pad: [14, 15, 0, 2, 1] }, 6: { keys: ['KeyS', 'KeyD', 'KeyF', 'KeyJ', 'KeyK', 'KeyL'], pad: [14, 13, 15, 2, 0, 1] },
@@ -102,15 +103,17 @@ export abstract class Pieces {
   protected cache = new Map<string, unknown>()
   protected input!: Input; protected audio!: AudioEngine
   protected modal: Modal | null = null
+  /** True while something that stops the game is open: a choice, a talk, a bag. */
+  get asking() { return this.modal !== null }
   /** Set while the engine is paused for a choice, so the pause menu stays away. */
   protected quiet = false
-  private queue: Modal[] = []; private later: (() => void)[] = []; private leaving = false; private age = 0
+  private queue: Modal[] = []; private later: (() => void)[] = []; private leaving = false; protected age = 0
   private slots_: Slot[] = []; private chosen = ''; private wish = ''; private force = ''; private hover = ''
   private cards_: Held[] = []; private up = -1; private playAt: { i: number; x: number; y: number; dragged: boolean } | null = null; private grab: { id: number; i: number; x: number; y: number; moved: boolean } | null = null; private fan = ''
   private ended = false; private bound = new Set<string>()
   private laneN = 0; private laneKeys: readonly string[] = []; private laneEls: HTMLElement[] = []; private laneAt: readonly THREE.Vector3[] | undefined; private laneOn: boolean[] = []; private taps: Tap[] = []; private said: Tap[] = []
   private count: { left: number; shown: number; hold: boolean; go: string; onGo?: () => void } | null = null
-  private walking = false; private tidyT = 0
+  private walking = false; protected tidyT = 0
   private ticked = new Set<string>(); private scores = new Map<string, number | string>()
   private padWas = 0; private padT = 0; private at: HTMLElement | null = null
   private bot = /[?&]bot=1/.test(location.search)
@@ -133,6 +136,7 @@ export abstract class Pieces {
     add('.cg-tc', 'teams', 'cg-panel cg-teams'); add('.cg-tr', 'ranks', 'cg-panel cg-ranks')
     const m = (this.el.modal = document.createElement('div')); m.className = 'cg-screen cg-modal'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true'); this.root.querySelector('.cg-screen')!.after(m)
 
+    this.el.bar!.addEventListener('scroll', () => this.barEnds(), { passive: true })
     m.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('[data-m]') as HTMLElement | null; if (b && this.age > 0.3) this.modal?.press(b.dataset.m!) })
     this.el.hud!.addEventListener('pointerdown', (e) => this.down(e))
     bc.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') this.hover = ((e.target as HTMLElement).closest('[data-bar]') as HTMLElement | null)?.dataset.bar ?? '' })
@@ -180,15 +184,15 @@ export abstract class Pieces {
     if (free) {
       const pad = input.device === 'pad', d = (o.wheel && input.pressed('next')) || (pad && input.pressed(this.walking ? 'barNext' : 'barTurn')) ? 1 : (o.wheel && input.pressed('prev')) || (pad && this.walking && input.pressed('barPrev')) ? -1 : 0
       if (d) { let i = now(); for (let k = 0; k < n; k++) { i = i < 0 ? (d > 0 ? 0 : n - 1) : (i + d + n) % n; if (!list[i]!.off) { this.chosen = list[i]!.id; this.audio.play('click', { volume: 0.5 }); break } } }
-      if (o.tap && pad && input.pressed('barUse') && this.chosen) want = this.chosen
+      if ((o.tap || o.onPress) && pad && input.pressed('barUse') && this.chosen) want = this.chosen
     }
     let got: T | null = null
     if (want) {
       let i = -1; for (let k = 0; k < n; k++) if (list[k]!.id === want) i = k
       if (i < 0) { /* gone since it was pressed */ }
       else if (list[i]!.off || (o.tap && list[i]!.cool > 0)) { this.audio.play('deny', { volume: 0.6 }); this.nudge(list[i]!.el) }
-      else if (o.tap) { got = items[i]!; this.pop(list[i]!.el) }
-      else { this.chosen = want === this.chosen && !o.keep && !sure ? '' : want; this.audio.play('click', { volume: 0.6 }) }
+      else if (o.tap) { got = items[i]!; this.pop(list[i]!.el); o.onPress?.(want, true) }
+      else { this.chosen = want === this.chosen && !o.keep && !sure ? '' : want; this.audio.play('click', { volume: 0.6 }); o.onPress?.(want, this.chosen !== '') }
     }
     if (!o.tap) {
       let i = now()
@@ -226,6 +230,8 @@ export abstract class Pieces {
       }
       const off = !!c.disabled || !!o.locked || (o.energy !== undefined && (c.cost ?? 0) > o.energy)
       if (h.off !== off) { h.off = off; h.el.classList.toggle('off', off) }
+      const stats = c.attack === undefined && c.health === undefined ? '' : `${c.attack ?? ''}|${c.health ?? ''}`
+      if (h.stats !== stats) { h.stats = stats; const s = h.el.querySelectorAll('s'); s[0]!.textContent = c.attack === undefined ? '' : String(c.attack); s[1]!.textContent = c.health === undefined ? '' : String(c.health) }
     }
     while (list.length > n) this.throwOut(list.pop()!.el)
     if (this.up >= n) this.up = -1
@@ -247,9 +253,9 @@ export abstract class Pieces {
   private throwOut(e: HTMLElement) { e.classList.add('gone'); e.removeAttribute('data-card'); setTimeout(() => e.remove(), 260) }
   private dealt(c: HandCard): Held {
     const el = document.createElement('div'); el.className = 'cg-hcard new'; paint(el, c.color)
-    el.innerHTML = `<div>${c.cost === undefined ? '' : `<em class="num">${esc(c.cost)}</em>`}<i>${c.icon ? icon(c.icon, 34) : ''}</i><b>${esc(c.name)}</b><p>${esc(c.text)}</p></div>`
+    el.innerHTML = `<div>${c.cost === undefined ? '' : `<em class="num">${esc(c.cost)}</em>`}<i>${c.icon ? icon(c.icon, 34) : ''}</i><b>${esc(c.name)}</b><p>${esc(c.text)}</p><s class="num" style="--s:#b5542a"></s><s class="num" style="--s:#b0333a"></s></div>`
     this.el.hand!.appendChild(el); this.fan = ''; requestAnimationFrame(() => el.classList.remove('new'))
-    return { el, card: c, name: c.name, text: c.text, icon: c.icon, cost: c.cost, off: false, x: 0, up: false }
+    return { el, card: c, name: c.name, text: c.text, icon: c.icon, cost: c.cost, off: false, x: 0, up: false, stats: '' }
   }
   private layCards() {
     const list = this.cards_, n = list.length, g = this.grab, key = `${n}|${this.up}|${g?.moved ? g.i : ''}`
@@ -460,20 +466,29 @@ export abstract class Pieces {
     })
   }
 
-  private open(m: Modal) { if (this.modal || this.leaving) { this.queue.push(m); return } this.appear(m) }
+  /** Stops the game and shows a card of your own over it. shut() closes it again. The ready ones are choose, dialog and inventory. */
+  open(m: Modal) { if (this.modal || this.leaving) { this.queue.push(m); return } this.appear(m) }
   private appear(m: Modal) {
-    if (!this.paused_) { this.quiet = true; this.audio.keep = true; this.pauseTap?.(); this.quiet = this.audio.keep = false }
     // Between runs there is nothing to choose for.
-    if (!this.paused_) return
+    if (!this.still()) return
     this.modal = m; this.age = 0; this.redraw(); this.audio.play('flip', { volume: 0.4 })
   }
+  /** Stops the game without the pause menu. False when no run is going on. */
+  protected still() { if (!this.paused_) { this.quiet = true; this.audio.keep = true; this.pauseTap?.(); this.quiet = this.audio.keep = false } return this.paused_ }
+  /** Runs once the game goes on. */
+  protected next(fn: () => void) { this.later.push(fn) }
+  /** The page has just got the keyboard: an open choice takes it. */
+  protected wake() { if (this.modal && !this.input.touch && this.at?.isConnected) this.at.focus({ preventScroll: true }) }
+  protected leaveShop() {}
+  /** Draws the open card again. */
   protected redraw(focus?: string) {
     const e = this.el.modal!; if (!this.modal) return
     e.className = 'cg-screen cg-modal on'; this.modal.draw(e); this.el.hud!.classList.add('under'); this.el.hud!.classList.toggle('talk', this.modal.kind === 'dialog')
     if (focus) this.look(e.querySelector<HTMLElement>(focus)); else this.focusFirst()
   }
   private focusFirst() { const f = this.focusable()[0]; if (!this.input.touch) this.look(f ?? null) }
-  private shut(then: () => void) { this.modal = null; this.at = null; this.later.push(then); this.leaving = true; const e = this.el.modal!; e.className = 'cg-screen cg-modal'; e.innerHTML = ''; this.el.hud!.classList.remove('talk') }
+  /** Closes the open card. then runs as soon as the game goes on. */
+  shut(then: () => void = () => {}) { this.modal = null; this.at = null; this.later.push(then); this.leaving = true; const e = this.el.modal!; e.className = 'cg-screen cg-modal'; e.innerHTML = ''; this.el.hud!.classList.remove('talk') }
   /** Drops every open and waiting choice. Called when a run ends or starts. */
   protected dropModals() { if (this.modal) this.shut(() => {}); this.queue.length = this.later.length = 0; this.leaving = false }
   /** Escape over a choice: the pause menu comes on top and goes again. */
@@ -484,7 +499,8 @@ export abstract class Pieces {
 
   protected get panel(): HTMLElement | null { return this.screen ? this.el.screen! : this.modal ? this.el.modal! : null }
   private focusable() { return [...(this.panel?.querySelectorAll<HTMLElement>('button:not([disabled]),input') ?? [])].filter((e) => e.offsetParent !== null) }
-  private look(e: HTMLElement | null) { this.at?.classList.remove('at'); this.at = e; if (!e) return; if (document.hasFocus()) e.focus({ preventScroll: true }); e.classList.toggle('at', this.input.device === 'pad'); e.scrollIntoView({ block: 'nearest' }) }
+  /** Puts the highlight and the keyboard on a button of the open card. */
+  look(e: HTMLElement | null) { this.at?.classList.remove('at'); this.at = e; if (!e) return; if (document.hasFocus()) e.focus({ preventScroll: true }); e.classList.toggle('at', this.input.device === 'pad'); e.scrollIntoView({ block: 'nearest' }) }
   /** Moves the highlight to the nearest thing in a direction. */
   private steer(dx: number, dy: number) {
     const all = this.focusable(), now = this.at?.isConnected ? this.at : all.includes(document.activeElement as HTMLElement) ? (document.activeElement as HTMLElement) : null
@@ -539,6 +555,7 @@ export abstract class Pieces {
     this.walking = walking; this.age += dt
     this.once('device', this.input.device, () => { this.root.classList.toggle('pad', this.input.device === 'pad'); if (this.input.device !== 'pad') this.at?.classList.remove('at') })
     if (this.leaving) { this.leaving = false; if (this.paused_) this.act.resume() }
+    if (this.bot && this.screen === 'shop' && this.age > 0.6) this.leaveShop()
     if (this.modal) { this.paused_ = true; this.input.unlock(); if (!this.screen) this.modal.frame?.(dt); if (this.bot && this.age > 0.6) { this.age = 0.3; this.modal.auto() } }
     this.readPad(dt)
     if (this.laneN && this.laneAt) this.standLanes(camera)
@@ -559,7 +576,46 @@ export abstract class Pieces {
       if (a || pads.length) { if (right - left >= need) { mid = (left + right) / 2; room = right - left } else lift = H - Math.min(a?.top ?? H, ...pads.map((r) => r.top)) - 4 } else if (stick?.classList.contains('on')) return
     }
     this.once('tidy', `${tall}|${this.laneN}|${Math.round(lift)}|${Math.round(mid)}|${Math.round(room)}`, () => { s.setProperty('--bc', tall ? `${Math.round(tall + lift + 14)}px` : this.laneN && !this.input.touch ? '96px' : '0px'); c.style.setProperty('--lift', `${Math.round(lift)}px`); c.style.left = `${Math.round(mid)}px`; c.style.maxWidth = `${Math.round(room)}px` })
-    const m = this.el.mets!.offsetHeight, r = this.el.tr!.offsetHeight; this.once('tidyL', Math.round(this.el.tl!.offsetHeight && this.el.tl!.getBoundingClientRect().bottom), (() => { const b = this.el.tl!.getBoundingClientRect(); s.setProperty('--tl', b.height ? `${Math.round(b.bottom + 10)}px` : '0px') })); this.once('tidyM', m, () => s.setProperty('--mets', m ? `${m + 10}px` : '0px')); this.once('tidyR', r, () => s.setProperty('--tr', `${r + 10}px`))
+    const m = this.el.mets!.offsetHeight, r = this.el.tr!.offsetHeight
+    // The bars first: on phones the panels below them move, and only then is it known where those end.
+    this.once('tidyM', m, () => s.setProperty('--mets', m ? `${m + 10}px` : '0px')); this.once('tidyR', r, () => s.setProperty('--tr', `${r + 10}px`))
+    const w = this.el.tr!.offsetWidth; this.once('tidyW', w, () => s.setProperty('--trw', `${w}px`))
+    const under = this.input.touch && this.el.tl!.offsetHeight ? this.below() : 0
+    this.once('tidyD', under, () => { this.sunk = under; s.setProperty('--drop', `${under}px`) })
+    const end = this.el.tl!.offsetHeight ? Math.round(this.el.tl!.getBoundingClientRect().bottom + 10) : 0
+    this.once('tidyL', end, () => s.setProperty('--tl', `${end}px`))
+    if (!this.input.touch) this.clear(W, H)
+    this.barEnds()
+  }
+  private sunk = 0
+  /** On a narrow phone the wave or the boss reaches over the numbers at the left. How far those go down then. */
+  private below() {
+    const n = this.el.tl!.getBoundingClientRect(), top = n.top - this.sunk
+    let d = 0
+    for (const e of this.root.querySelector('.cg-tc')!.children) { const a = e.getBoundingClientRect(); if (a.width && a.left < n.right + 6 && a.bottom > top) d = Math.max(d, Math.round(a.bottom + 8 - top)) }
+    return d
+  }
+  /** A wide bar or hand would lie under the health at the left and the ammunition at the right. Those then stand above it. */
+  private clear(W: number, H: number) {
+    let l = 0, r = 0
+    for (const k of ['bar', 'hand']) {
+      const e = this.el[k]!; if (e.hidden) continue
+      const b = e.getBoundingClientRect(), up = Math.round(H - b.top - 12)
+      for (const [side, corner] of [['.cg-bl', 0], ['.cg-br', 1]] as const) for (const p of this.root.querySelector(side)!.children) { const a = p.getBoundingClientRect(); if (a.width && a.right + 10 > b.left && a.left - 10 < b.right) { if (corner) r = Math.max(r, up); else l = Math.max(l, up) } }
+    }
+    this.once('tidyUp', `${l}|${r}`, () => { this.root.style.setProperty('--up-l', `${l}px`); this.root.style.setProperty('--up-r', `${r}px`) })
+  }
+  /** Shows at which end of the bar more items wait, and makes them a little smaller when that is enough to fit. */
+  private barEnds() {
+    const e = this.el.bar!; if (e.hidden) return
+    if (this.input.touch) { let n = 0; for (const s of this.slots_) if (!s.el.hidden) n++; const w = Math.floor(clamp((innerWidth - 36 - 5 * (n - 1)) / Math.max(1, n), 44, 54)); this.once('pickW', w, () => e.style.setProperty('--pick', `${w}px`)) }
+    const l = e.scrollLeft > 4, r = e.scrollLeft + e.clientWidth < e.scrollWidth - 4
+    this.once('barEnds', (l ? 1 : 0) + (r ? 2 : 0), () => { e.classList.toggle('more-l', l); e.classList.toggle('more-r', r) })
+  }
+  /** Where prompts, messages and banners stand, as a share of the height from the top: layout({ prompt: 0.3, messages: 0.8 }). Leave one out, or pass null, for the usual place. It may be called in every update. */
+  layout(o: { prompt?: number | null; messages?: number | null; banner?: number | null }) {
+    const at = (k: 'prompt' | 'messages' | 'banner', v: number | null | undefined) => this.once(`at-${k}`, v ?? null, () => { if (v == null) this.root.style.removeProperty(`--at-${k}`); else this.root.style.setProperty(`--at-${k}`, `${clamp(v) * 100}%`); if (k === 'messages') this.root.classList.toggle('told', v != null) })
+    at('prompt', o.prompt); at('messages', o.messages); at('banner', o.banner)
   }
   /** Puts every piece away. Called when a run starts. */
   protected clearPieces() {

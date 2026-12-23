@@ -4,22 +4,30 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import type { AdminOverview } from '@/app/api/admin/overview/route'
+import { CopyAddress } from '@/components/game/bits'
+import { GoldTag, OWN_COIN } from '@/components/gold'
 import { Button, cx, Pill, Stat } from '@/components/ui'
 import { useWallet, WalletCancelled } from '@/components/wallet'
-import { ago, compact, errorText, gamePath, useApi, useConfig, usd } from '@/lib/client'
+import { ago, compact, errorText, gamePath, shortAddress, useApi, useConfig, usd } from '@/lib/client'
+import type { PlatformState } from '@/lib/server/platform'
 import { MILESTONES } from '@/lib/types'
 import { PluginSection, type PluginView } from './plugins'
+import { BasesSection, type BaseLine } from './bases'
+import { SafetySection, type SafetyView } from './safety'
+import { StopSection, type StopView } from './stops'
 import { Cell, Table } from './table'
 
-export interface JobLine { id: string; slug: string; game: string; what: string; status: 'queued' | 'running' | 'failed'; error: string | null; budgetUsd: number; spentUsd: number; at: number }
+export interface JobLine { id: string; mint: string; game: string; what: string; status: 'queued' | 'running' | 'failed'; error: string | null; budgetUsd: number; spentUsd: number; at: number }
 
 /** Read on the server next to the page, because the overview does not carry them. */
 export interface Outside {
   higgsfield: { connected: boolean; trouble: { ts: number; message: string } | null }
+  /** Coins whose cover could not be painted. */
+  covers: { coins: number; why: string } | null
   /** Only while coins are play money and the AI is real. */
   demoLimit: { usedUsd: number; limitUsd: number } | null
 }
-type FromServer = Outside & { jobs: JobLine[]; plugins: PluginView }
+type FromServer = Outside & { jobs: JobLine[]; plugins: PluginView; platform: PlatformState; stops: StopView; safety: SafetyView; bases: BaseLine[] }
 
 /** Below this a couple of full builds would drain the account. */
 const LOW_CREDIT_USD = 20
@@ -82,18 +90,23 @@ function Waiting() {
   )
 }
 
-function warnings(d: AdminOverview, { higgsfield, demoLimit, plugins }: FromServer): { bad: boolean; title: string; text: string }[] {
-  const out: { bad: boolean; title: string; text: string }[] = []
-  if (!d.worker.alive) out.push({ bad: true, title: 'The worker is not running', text: 'Prices, fee claims, builds, fixes and rewards are all paused. Start it with: npm run worker' })
-  if (d.openrouter.paused) out.push({ bad: true, title: 'AI building is paused', text: d.openrouter.paused })
+function warnings(d: AdminOverview, { higgsfield, covers, demoLimit, plugins, platform, stops, safety }: FromServer): { bad: boolean; title: string; text: string }[] {
+  const out = [...safety.alerts]
+  if (!d.worker.alive) out.push({ bad: true, title: 'The worker is not running', text: 'Prices, fee claims, builds, fixes and payouts are all paused. Start it with: npm run worker' })
+  const stopped = stops.switches.filter((s) => s.since !== null)
+  if (stopped.length) out.push({ bad: true, title: `Stopped by hand: ${stopped.map((s) => s.name.toLowerCase()).join(', ')}`, text: 'It stays like this until you press "Go on" below or type npm run go.' })
+  if (d.openrouter.paused && !stopped.some((s) => s.id === 'building')) out.push({ bad: true, title: 'AI building is paused', text: d.openrouter.paused })
   if (d.openrouter.error) out.push({ bad: true, title: 'The credit check failed', text: d.openrouter.error })
   const left = d.openrouter.remainingUsd
   if (left !== null && left < LOW_CREDIT_USD) out.push({ bad: true, title: `Only ${usd(left)} of OpenRouter credit left`, text: 'Builds stop at zero. Top up at openrouter.ai/credits.' })
   if (higgsfield.connected && higgsfield.trouble) out.push({ bad: true, title: 'Higgsfield is not making pictures', text: `${higgsfield.trouble.message} OpenRouter makes them instead. Last seen ${ago(higgsfield.trouble.ts)}.` })
+  if (covers) out.push({ bad: true, title: `${covers.coins} ${covers.coins === 1 ? 'cover' : 'covers'} could not be painted`, text: `${/[.!?]$/.test(covers.why) ? covers.why : `${covers.why}.`} Those coins show a picture of their own game. The worker tries a few times, and again after a restart if fewer than two were paid for.` })
   if (demoLimit && !d.openrouter.paused && demoLimit.usedUsd >= demoLimit.limitUsd * 0.8) out.push({ bad: true, title: `${usd(demoLimit.usedUsd)} of the ${usd(demoLimit.limitUsd)} demo limit is used`, text: 'Coins are play money here but the AI is real. Building stops at the limit. DEMO_AI_LIMIT_USD sets it.' })
   const owed = plugins.attention.filter((o) => o.status === 'refund_due' && o.mode !== 'demo').length
   if (owed) out.push({ bad: true, title: `${owed} ${owed === 1 ? 'player' : 'players'} paid for a pack that never opened`, text: 'The orders are listed below, with the memo Collector Crypt needs to find the money.' })
-  if (!d.modes.payouts) out.push({ bad: false, title: 'Payouts are switched off', text: `Buybacks and daily rewards wait until PAYOUTS_ENABLED is true.${d.totals.pendingRewards ? ` ${d.totals.pendingRewards} rewards are waiting.` : ''}` })
+  if (platform.is === 'broken') out.push({ bad: true, title: 'PLATFORM_MINT does not work, so no coin is pinned', text: platform.why })
+  if (platform.is === 'works' && !platform.ours) out.push({ bad: true, title: `Is ${platform.name} really your coin?`, text: `It is pinned everywhere as the coin of this site, but the wallet that launched it, ${shortAddress(platform.launchedBy)}, is not in ADMIN_WALLETS.` })
+  if (!d.modes.payouts) out.push({ bad: false, title: 'Payouts are switched off', text: `Contests, events, coin rules and burning wait until PAYOUTS_ENABLED is true.${d.totals.pendingRewards ? ` ${d.totals.pendingRewards} ${d.totals.pendingRewards === 1 ? 'payment is' : 'payments are'} waiting.` : ''}` })
   return out
 }
 
@@ -102,7 +115,7 @@ function Overview({ data: d, server, stale }: { data: AdminOverview; server: Fro
   const starter = config?.starterBudgetUsd ?? 0
   const margin = (earned: number, spent: number, games = 1) => earned - spent - starter * games
   const t = d.totals
-  const { jobs, higgsfield, demoLimit, plugins } = server
+  const { jobs, higgsfield, demoLimit, plugins, platform } = server
   const alerts = warnings(d, server)
   const active = jobs.filter((j) => j.status !== 'failed')
   const failed = jobs.filter((j) => j.status === 'failed')
@@ -141,11 +154,13 @@ function Overview({ data: d, server, stale }: { data: AdminOverview; server: Fro
       </div>
       {config && <p className="mt-3 text-sm text-ink-3">{config.opsWallet ? <>Expenses go to <span className="num break-all">{config.opsWallet}</span>. </> : 'No OPS_WALLET is set, so demo mode uses a stand-in address. '}Margin is fees received minus AI spend. The {usd(starter)} starter each game gets is not counted as income.</p>}
 
+      <OwnCoin state={platform} />
+
       <Table title="Games" empty={d.games.length === 0 ? 'No live games yet.' : null} label="Live games"
         head={['Game', 'Market cap', 'Traded', 'Received', 'AI spend', 'Margin', 'Left to spend', 'Open bugs', 'Working on']}>
         {d.games.map((g) => (
           <tr key={g.id}>
-            <Cell left><Link href={gamePath(g.slug)} className="inline-flex min-h-10 items-center font-semibold underline-offset-4 hover:underline">{g.name}<span className="ml-2 font-normal text-ink-3">${g.symbol}</span></Link></Cell>
+            <Cell left><Link href={gamePath(g.mint)} className="inline-flex min-h-10 items-center font-semibold underline-offset-4 hover:underline">{g.name}<span className="ml-2 font-normal text-ink-3">${g.symbol}</span></Link></Cell>
             <Cell>{usd(g.marketCapUsd)}</Cell>
             <Cell>{usd(g.volumeUsd)}</Cell>
             <Cell>{usd(Math.max(0, g.earnedUsd - starter))}</Cell>
@@ -157,6 +172,11 @@ function Overview({ data: d, server, stale }: { data: AdminOverview; server: Fro
           </tr>
         ))}
       </Table>
+
+      <StopSection view={server.stops} />
+
+      <SafetySection view={server.safety} />
+      <BasesSection bases={server.bases} />
 
       <PluginSection view={plugins} />
 
@@ -188,10 +208,37 @@ function Overview({ data: d, server, stale }: { data: AdminOverview; server: Fro
   )
 }
 
+/** What the setting names and whether it works. Read only, so nobody who gets into this page can point everybody at another coin. */
+function OwnCoin({ state: s }: { state: PlatformState }) {
+  return (
+    <section className="mt-10" aria-labelledby="own-coin">
+      <h2 id="own-coin" className="text-2xl">{OWN_COIN}</h2>
+      <div className="mt-3 rounded-card bg-surface p-6 lg:p-8">
+        {s.is === 'works' ? (
+          <>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+              <Link href={gamePath(s.mint)} className="inline-flex min-h-10 items-center text-lg font-semibold underline-offset-4 hover:underline">{s.name}<span className="ml-2 font-normal text-ink-3">${s.symbol}</span></Link>
+              <CopyAddress value={s.mint} label="Coin address" />
+              <GoldTag />
+            </div>
+            <p className="mt-2 text-[15px] text-ink-2">It comes first in every list and has the gold look. {s.ours ? 'It was launched by a wallet from ADMIN_WALLETS.' : `It was launched by ${shortAddress(s.launchedBy)}, which is not in ADMIN_WALLETS.`}</p>
+          </>
+        ) : s.is === 'broken' ? (
+          <>
+            <p className="num font-medium wrap-anywhere">{s.mint.slice(0, 120)}</p>
+            <p className="mt-2 text-[15px] text-down">{s.why}</p>
+          </>
+        ) : <p className="text-[15px] text-ink-2">None is set, so no coin is pinned. Launch it here like any other coin, with a wallet from ADMIN_WALLETS.</p>}
+        <p className="mt-3 text-[13px] text-ink-3">Only the server setting PLATFORM_MINT decides this, after a restart. It cannot be changed on this page.</p>
+      </div>
+    </section>
+  )
+}
+
 const Money = ({ value }: { value: number }) => {
   // A fraction of a cent is rounding, not a loss.
   const v = Math.abs(value) < 0.005 ? 0 : value
   return <span className={v < 0 ? 'text-down' : undefined}>{usd(v)}</span>
 }
 
-const GameLink = ({ job }: { job: JobLine }) => <Link href={gamePath(job.slug)} className="inline-flex min-h-10 items-center font-semibold underline-offset-4 hover:underline">{job.game}</Link>
+const GameLink = ({ job }: { job: JobLine }) => <Link href={gamePath(job.mint)} className="inline-flex min-h-10 items-center font-semibold underline-offset-4 hover:underline">{job.game}</Link>

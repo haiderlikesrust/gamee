@@ -4,12 +4,22 @@ import { env } from '../src/lib/server/env'
 import { all, get, kvGet, run, tx, type GameRow } from '../src/lib/server/db'
 import { claimJob, jobById, renewLease, requeueExpired } from '../src/lib/server/ai/jobs'
 import { runJob } from '../src/lib/server/ai/builder'
+import { coverSweep } from '../src/lib/server/ai/cover'
+import { orderMissing } from '../src/lib/server/ai/cover-orders'
+import { paintNext, resetPainters } from '../src/lib/server/ai/cover-queue'
+import { checkBases } from '../src/lib/server/ai/health'
 import { aiPaused, siteRoom } from '../src/lib/server/ai/openrouter'
 import { autofixSweep, rollbackCheck, scheduleBuilds } from '../src/lib/server/ai/scheduler'
+import { backupRound } from '../src/lib/server/backups'
 import { claimGameFees, syncGame } from '../src/lib/server/chain/sync'
-import { sweepLaunches } from '../src/lib/server/launch'
+import { noteSeed, sweepLaunches } from '../src/lib/server/launch'
 import { sweepOrders } from '../src/lib/server/plugins'
-import { payPendingRewards, runRewardRound } from '../src/lib/server/rewards'
+import { comparePass } from '../src/lib/server/reconcile'
+import { dueGames, finishRounds, forgetRounds } from '../src/lib/server/rounds'
+import { stopped } from '../src/lib/server/stops'
+import { noticePacks } from '../src/lib/server/rulebook'
+import { prepareStats } from '../src/lib/server/stats'
+import { payPending, workPots } from '../src/lib/server/treasury'
 
 // The one process that does slow and scheduled work. Exactly one may run,
 // because two would claim fees and build games against each other.
@@ -19,6 +29,8 @@ const MINUTE = 60 * SECOND
 const LEASE_KEY = 'worker.lease'
 const LEASE_FOR = 20 * SECOND
 const BUILDS = 2
+/** A picture is only waiting for somebody else's machine, so several at once cost this one nothing. */
+const PAINTERS = 4
 
 interface Lease { id: string; pid: number; host: string; until: number; startedAt: number }
 const me = { id: randomUUID(), pid: process.pid, host: hostname(), startedAt: Date.now() }
@@ -42,8 +54,9 @@ function holdLease(): boolean {
   return tx(() => {
     const now = Date.now()
     const held = kvGet<Lease>(LEASE_KEY)
-    // A dead process on this machine is not coming back, so do not wait for its lease to run out.
-    if (held && held.id !== me.id && held.until > now && !(held.host === me.host && !alive(held.pid))) return false
+    // A dead process on this machine is not coming back, so do not wait for its lease to run out. A new one can have its
+    // number, above all this one. No worker writes an end that is minutes away, so the clock was wrong back then.
+    if (held && held.id !== me.id && held.until > now && held.until <= now + LEASE_FOR + MINUTE && !(held.host === me.host && (held.pid === me.pid || !alive(held.pid)))) return false
     run('INSERT INTO kv(key, value, updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at',
       LEASE_KEY, JSON.stringify({ ...me, until: now + LEASE_FOR } satisfies Lease), now)
     return true
@@ -76,8 +89,7 @@ async function loop(name: string, every: number, fn: () => unknown) {
 const live = () => all<GameRow>(`SELECT * FROM games WHERE status = 'live' ORDER BY launched_at DESC`)
 
 /** Does something for every live game, a few at a time. A failure is logged and skips only that game. */
-async function forLive(name: string, width: number, fn: (g: GameRow) => Promise<string | void>) {
-  const queue = live()
+async function forLive(name: string, width: number, fn: (g: GameRow) => Promise<string | void>, queue = live()) {
   await Promise.all(Array.from({ length: width }, async () => {
     for (let g = queue.shift(); g && !stopping.signal.aborted; g = queue.shift()) {
       try {
@@ -90,18 +102,33 @@ async function forLive(name: string, width: number, fn: (g: GameRow) => Promise<
   }))
 }
 
+/** Games whose rounds could not be finished, and when to try again. Solana being away must not fill the log every few seconds. */
+const troubled = new Map<string, number>()
+async function rounds() {
+  await forLive('rounds', 8, async (g) => {
+    try {
+      await finishRounds(g.id)
+      troubled.delete(g.id)
+    } catch (e) {
+      troubled.set(g.id, Date.now() + 30 * SECOND)
+      throw e
+    }
+  }, dueGames().filter((g) => (troubled.get(g.id) ?? 0) <= Date.now()))
+}
+
 const running = new Map<string, Promise<void>>()
 
 function startBuilds() {
   requeueExpired()
   while (running.size < BUILDS && !stopping.signal.aborted) {
+    if (stopped('building')) return
     if (env().AI_MODE === 'openrouter' && aiPaused()) return
     const job = claimJob()
     if (!job) return
     const slug = get<{ slug: string }>('SELECT slug FROM games WHERE id = ?', job.game_id)?.slug
     log(`[build] ${slug}: started ${job.milestone ?? job.kind}`)
     const lost = new AbortController()
-    // A build that is already live may still be making its cover, and nobody else can take that job.
+    // One that is live already is only tidying up.
     const heartbeat = setInterval(() => { if (!renewLease(job.id) && jobById(job.id)?.status !== 'passed') lost.abort() }, 20 * SECOND)
     const work = runJob(job.id, AbortSignal.any([stopping.signal, lost.signal]))
       .catch((e: unknown) => log(`[build] ${slug}: ${oneLine(e)}`))
@@ -113,6 +140,11 @@ function startBuilds() {
       })
     running.set(job.id, work)
   }
+}
+
+/** Paints until there is nothing left to paint, one picture after the other. */
+async function painter() {
+  while (!stopping.signal.aborted && await paintNext(stopping.signal));
 }
 
 // ---- Start and stop -------------------------------------------------------------
@@ -130,6 +162,8 @@ async function main() {
   log(`Worker started. Chain: ${e.CHAIN_MODE}, AI: ${e.AI_MODE}.${left < Infinity ? ` Play coins may still spend $${Math.max(0, left).toFixed(2)} on real AI.` : ''}`)
   // Holding the lease means nobody else is running anything, so every "running" job is an orphan.
   requeueExpired(true)
+  resetPainters()
+  noteSeed()
 
   const heartbeat = setInterval(() => {
     try {
@@ -146,13 +180,26 @@ async function main() {
     loop('build', 2 * SECOND, startBuilds),
     loop('autofix', MINUTE, () => autofixSweep(stopping.signal)),
     loop('rollback', MINUTE, () => rollbackCheck(stopping.signal)),
-    loop('rewards', 5 * MINUTE, async () => {
-      await forLive('rewards', 1, (g) => runRewardRound(g.id))
-      if (!stopping.signal.aborted) await payPendingRewards()
-    }),
+    // Every game gets a picture of its own title view. With real AI that is what its cover is painted from.
+    loop('views', 3 * SECOND, () => coverSweep(stopping.signal)),
+    ...Array.from({ length: PAINTERS }, () => loop('covers', 2 * SECOND, painter)),
+    loop('orders', MINUTE, orderMissing),
+    // A round can last ten minutes, and its winners are waiting. One short query says which games have something to do.
+    loop('rounds', 2 * SECOND, rounds),
+    // On its own, so that nobody waits for the rounds of other games.
+    loop('payments', SECOND, payPending),
+    // Before the rounds, because after a restore nothing is paid until this has gone over every game.
+    loop('books', MINUTE, async () => { const done = await comparePass(stopping.signal); if (done) log(`[books] ${done}`) }),
+    loop('pots', 5 * MINUTE, () => forLive('pots', 1, (g) => workPots(g.id))),
+    loop('old rounds', 60 * MINUTE, () => forgetRounds()),
     loop('launches', MINUTE, () => sweepLaunches()),
+    // Every finished game is opened once per version of its files, so that no coin starts from one that does not run.
+    loop('bases', 20 * SECOND, async () => { const done = await checkBases(stopping.signal); if (done) log(`[bases] ${done}`) }),
+    loop('backups', MINUTE, async () => { const done = await backupRound(); if (done) log(`[backups] ${done}`) }),
+    // The numbers of the stats page, for everybody at once.
+    loop('stats', MINUTE, prepareStats),
     // Also while plugins are switched off, because paid packs still have to be opened.
-    loop('packs', 15 * SECOND, () => sweepOrders(stopping.signal)),
+    loop('packs', 15 * SECOND, async () => { await sweepOrders(stopping.signal); await noticePacks() }),
   ])
   // Builds notice the signal, put their job back in the queue and close their browser.
   await Promise.all(running.values())

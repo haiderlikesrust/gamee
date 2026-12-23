@@ -1,13 +1,40 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+import { parseEnv } from 'node:util'
 import { z } from 'zod'
 import { packIdSchema, type PluginId, type PluginState } from '../types'
 
 // Next loads .env.local itself. The worker and scripts do not, so load it here.
 // loadEnvFile never overrides variables that are already set.
+const written: Record<string, string | undefined>[] = []
 for (const file of ['.env.local', '.env']) {
   const full = path.join(/* turbopackIgnore: true */ process.cwd(), file)
-  if (existsSync(/* turbopackIgnore: true */ full)) process.loadEnvFile(full)
+  if (!existsSync(/* turbopackIgnore: true */ full)) continue
+  process.loadEnvFile(full)
+  written.push(parseEnv(readFileSync(/* turbopackIgnore: true */ full, 'utf8')))
+}
+
+/**
+ * The website and the worker do not read every line of .env.local alike: for Next a $ begins the name of another setting,
+ * for Node it is only a $. With such a seed the website would launch coins whose treasury the worker cannot open.
+ */
+const READ_ALIKE = /^[\w+/=.:-]*$/
+/** Sentences about seeds with other signs in them, in the file or in the environment. Never the value itself. */
+export const seedProblems = (from: Record<string, string | undefined>[] = [...written, process.env]): string[] =>
+  ['TREASURY_SEED', 'TREASURY_SEED_OLD'].filter((name) => from.some((f) => !READ_ALIKE.test(f[name]?.trim() ?? '')))
+    .map((name) => `${name} may only have letters, digits and + / = . : _ - in it, because the website and the worker read other signs differently`)
+
+/** What a program needs to start, and nothing of ours. */
+const FOR_CHILDREN = /^(path|pathext|systemroot|systemdrive|windir|comspec|temp|tmp|tmpdir|home|homedrive|homepath|userprofile|username|user|logname|shell|appdata|localappdata|programdata|(common)?program(files|w6432).*|allusersprofile|public|os|number_of_processors|processor_.*|lang|language|lc_.*|tz|display|wayland_display|xauthority|xdg_.*|dbus_session_bus_address|fontconfig_.*|ld_library_path)$/i
+/** For every program that is started from here. Without it, the browser that plays untrusted games would get the seed and every API key. */
+export const childEnv = (): Record<string, string> =>
+  Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined && FOR_CHILDREN.test(e[0])))
+
+/** The same for a library that starts its program by itself. fn has to do that before it returns. */
+export function withoutSecrets<T>(fn: () => T): T {
+  const [all, few] = [{ ...process.env }, childEnv()]
+  for (const name of Object.keys(all)) if (!(name in few)) delete process.env[name]
+  try { return fn() } finally { Object.assign(process.env, all) }
 }
 
 const blankAsUndefined = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? undefined : v)
@@ -36,6 +63,12 @@ const schema = z.object({
   SITE_URL: z.preprocess(blankAsUndefined, z.url().default('http://localhost:3000')),
   SESSION_SECRET: str(),
   ADMIN_WALLETS: str(),
+  /**
+   * The address of the site's own coin, once it is launched here like any other. Pages pin it and show it in gold. Only
+   * here and never on the admin page: a stolen admin session must not be able to point everybody at another coin.
+   * A wrong address stops nothing, it counts as not set. The log and the admin page say why, see platform.ts.
+   */
+  PLATFORM_MINT: str(),
   OPS_WALLET: str(),
   OPENROUTER_API_KEY: str(),
   HIGGSFIELD_KEY_ID: str(),
@@ -45,11 +78,13 @@ const schema = z.object({
   MODEL_CHATGPT: z.preprocess(blankAsUndefined, z.string().default('openai/gpt-6.2-sol')),
   MODEL_PLANNER: z.preprocess(blankAsUndefined, z.string().default('anthropic/claude-haiku-5.5')),
   MODEL_FIXER: z.preprocess(blankAsUndefined, z.string().default('anthropic/claude-sonnet-5.6')),
-  MODEL_IMAGE: z.preprocess(blankAsUndefined, z.string().default('google/gemini-nano-banana-3')),
+  MODEL_IMAGE: z.preprocess(blankAsUndefined, z.string().default('openai/gpt-image-2.6-sunburst')),
   RPC_URL: str(),
   BROWSER_RPC_URL: str(),
   KEEPER_KEYPAIR_PATH: z.preprocess(blankAsUndefined, z.string().default('./keys/keeper.json')),
   TREASURY_SEED: str(),
+  /** Only while games move to a new seed: the one before, so that treasuries which have not moved yet still open. */
+  TREASURY_SEED_OLD: str(),
   PAYOUTS_ENABLED: z.preprocess((v) => String(v ?? '').trim().toLowerCase() === 'true', z.boolean()),
   TRADE_FEE_BPS: num(300, 25, 1000),
   START_CAP_USD: num(2000, 100, 1e7),
@@ -59,6 +94,9 @@ const schema = z.object({
   OPS_HAIRCUT_BPS: num(1000, 0, 9000),
   AUTOFIX_INTERVAL_MINUTES: num(60, 1, 10080),
   DATA_DIR: z.preprocess(blankAsUndefined, z.string().default('./data')),
+  // Where the worker puts its copies of DATA_DIR, and a second place on another disk. See backups.ts.
+  BACKUP_DIR: str(),
+  BACKUP_MIRROR: str(),
   COLLECTOR_CRYPT_MODE: oneOf(['off', 'link', 'live'], 'off'),
   COLLECTOR_CRYPT_API_KEY: str(),
   COLLECTOR_CRYPT_APPROVAL: str(),
@@ -88,6 +126,7 @@ function load() {
   if (env.CHAIN_MODE !== 'demo') {
     if (!env.OPS_WALLET) problems.push('OPS_WALLET is required: it receives the expenses fee')
     if (!env.TREASURY_SEED || env.TREASURY_SEED.length < 32) problems.push('TREASURY_SEED must be at least 32 characters')
+    problems.push(...seedProblems())
     if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32) problems.push('SESSION_SECRET must be at least 32 characters')
     if (env.CHAIN_MODE === 'mainnet') {
       if (!env.RPC_URL) problems.push('RPC_URL is required on mainnet')

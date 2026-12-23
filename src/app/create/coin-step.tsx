@@ -3,9 +3,12 @@
 import { Field, cx } from '@/components/ui'
 import { coins, parseUnits, usd } from '@/lib/client'
 import { QUOTE_DECIMALS, type PublicConfig } from '@/lib/types'
-import { borrowedNames, estimateBuy, type Form, type Problems } from './form'
+import { fieldClass } from '@/components/rules/fields'
+import { borrowedNames } from '@/components/rules/plugins'
+import type { Problems } from '@/components/rules/problems'
+import { estimateBuy, type Form } from './form'
 import { LogoField } from './logo'
-import { BorrowedNote, fieldClass, Section } from './parts'
+import { BorrowedNote, Section } from './parts'
 
 const LINKS = [
   ['x', 'X', 'x.com/yourname'],
@@ -20,7 +23,7 @@ export function CoinStep({ form, problems, config, onChange }: { form: Form; pro
 
   return (
     <>
-      <Section id="coin" text={`Players can pay with ${form.symbol || 'your coin'} in the shop of your game, and holding it can give perks. You set both in the next step.`}>
+      <Section id="coin" text={`${form.symbol || 'Your coin'} is the money in your game. Players can earn it by playing, spend it in the shop and hold it for perks. You decide how, now or after the launch.`}>
         <div className="grid gap-x-10 gap-y-7 sm:grid-cols-[minmax(0,1fr)_auto]">
           <div className="space-y-5">
             <Field label="Name" error={problems.name} hint="The coin and the game share it.">
@@ -30,7 +33,7 @@ export function CoinStep({ form, problems, config, onChange }: { form: Form; pro
               {(p) => <input {...p} className={fieldClass(p.className, 'uppercase')} maxLength={10} autoCapitalize="characters" autoComplete="off" spellCheck={false} value={form.symbol} onChange={(e) => onChange({ symbol: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} />}
             </Field>
           </div>
-          <LogoField logo={form.logo} error={problems.logo} onChange={(logo) => onChange({ logo })} />
+          <LogoField logo={form.logo} name={form.name.trim() || form.symbol} error={problems.logo} onChange={(logo) => onChange({ logo })} />
         </div>
         <BorrowedNote names={borrowedNames(form.name, form.symbol)}>
           Coins using other people&apos;s names can be taken down. You can still launch, but an original name is safer.
@@ -54,7 +57,7 @@ export function CoinStep({ form, problems, config, onChange }: { form: Form; pro
         </fieldset>
       </Section>
 
-      <Section id="buy" title="Dev buy" text="Optional. It happens inside the launch transaction, so nobody can buy before it.">
+      <Section id="buy" title="Dev buy" text="Optional. Buy some of your own coin in the same step that launches it, so nobody can buy before you.">
         <div className="grid items-start gap-x-10 gap-y-5 sm:grid-cols-2">
           <Field label="SOL to spend" error={problems.firstBuy} hint={buy ? `About ${usd(buy.usd)}, on top of the launch cost.` : 'Leave it empty to launch without one.'}>
             {(p) => <input {...p} className={fieldClass(p.className, 'num')} inputMode="decimal" autoComplete="off" placeholder="0" value={form.firstBuy} onChange={(e) => onChange({ firstBuy: e.target.value.replace(',', '.').replace(/[^\d.]/g, '') })} />}

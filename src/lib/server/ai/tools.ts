@@ -2,8 +2,10 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import path from 'node:path'
 import sharp from 'sharp'
 import { manifestSchema, type Manifest } from '../../types'
+import { placeProblem } from './flavor'
+import { pretence } from '../wording'
 import type { ToolDef } from './openrouter'
-import { LIMITS, listFiles, scanCode, SOURCE_EXT } from './policy'
+import { fixedInManifest, LIMITS, listFiles, scanCode, SOURCE_EXT } from './policy'
 
 // What the builder model can do: read and write files inside one folder, ask
 // for a texture, play the game, and say it is done. No shell, no network, no
@@ -52,6 +54,10 @@ export const TOOLS: ToolDef[] = [
   tool('finish', 'Say the work is complete. Only accepted when the current files pass a playtest.', {
     notes: str('Patch notes for players: 1 to 4 short plain sentences on what is new. No code, file names or technical words.'),
     fixed_bugs: { type: 'array', items: { type: 'string' }, description: 'For bug fix jobs: ids of the reports you actually fixed.' },
+    checklist: {
+      type: 'array', description: 'When the task has a checklist.',
+      items: { type: 'object', properties: { id: { type: 'string' }, ok: { type: 'boolean' }, note: { type: 'string' } }, required: ['id', 'ok', 'note'], additionalProperties: false },
+    },
   }, ['notes']),
 ]
 
@@ -69,13 +75,17 @@ export interface Workspace {
 export function checkManifest(ws: Workspace, content: string): string {
   let raw: unknown
   try { raw = JSON.parse(content) } catch (e) { throw new ToolError(`manifest.json was not saved. It is not valid JSON: ${(e as Error).message}`) }
+  // Left out, it would silently mean soft.
+  if (raw && typeof raw === 'object' && !Array.isArray(raw) && !('look' in raw)) raw = { ...raw, look: ws.original.look }
   const r = manifestSchema.safeParse(raw)
   if (!r.success) throw new ToolError(`manifest.json was not saved. ${r.error.issues.map((i) => `${i.path.join('.') || 'file'}: ${i.message}`).join('; ')}`)
   const m = r.data
-  if (m.template !== ws.original.template) throw new ToolError(`manifest.json was not saved. template must stay "${ws.original.template}".`)
+  const fixed = fixedInManifest(ws.original, m)
+  if (fixed) throw new ToolError(`manifest.json was not saved. ${fixed}`)
   if (ws.lockScoring && (m.scoring.maxPerSecond > ws.original.scoring.maxPerSecond || m.scoring.maxPerRun > ws.original.scoring.maxPerRun)) {
     throw new ToolError(`manifest.json was not saved. A bug fix may not raise the scoring limits (maxPerSecond ${ws.original.scoring.maxPerSecond}, maxPerRun ${ws.original.scoring.maxPerRun}).`)
   }
+  for (const p of m.packs) { const wrong = placeProblem(p); if (wrong) throw new ToolError(`manifest.json was not saved. packs, "${p.id}": ${wrong}`) }
   return JSON.stringify(m, null, 2)
 }
 
@@ -186,6 +196,8 @@ export function publicText(input: unknown, max: number): string | null {
   if (text.length < 4) return null
   // Anything that looks like code, an address or a wallet is not a sentence for players.
   if (/https?:|www\.|\b[\w-]+\.(com|io|xyz|gg|fun|net|org|app|me|js|json)\b|[{};<>=\\|]|=>|\(\)|\b[1-9A-HJ-NP-Za-km-z]{32,}\b/i.test(text)) return null
+  // A creator can ask the AI to say something in our name.
+  if (pretence(text)) return null
   return text.length <= max ? text : `${text.slice(0, max - 3).replace(/\s+\S*$/, '')}...`
 }
 

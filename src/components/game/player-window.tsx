@@ -4,17 +4,21 @@ import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { Button, cx, Sheet } from '@/components/ui'
 import { useWallet } from '@/components/wallet'
-import { compact, gamePath } from '@/lib/client'
+import { coins, compact, gamePath, useConfig, usd } from '@/lib/client'
 import type { GameDetail } from '@/lib/types'
-import { CoinLogo, IconButton, ShareGame } from './bits'
+import { CoinLogo, IconButton, PayoutsPaused, ShareGame, StillLeft, TimeLeft } from './bits'
+import { notYet } from './contest-lines'
+import { CENT, cents, earnTitle, nextRun, standingIn, waysOf, winningIn, type NextRun, type RunResult, type Standing } from './earn'
+import { EarnSheet } from './earn-sheet'
 import { GameHost, useCanFullscreen, useFullscreen, useMuted, type GameHostHandle, type Strip } from './game-host'
-import { BackIcon, ExpandIcon, MutedIcon, ShrinkIcon, SoundIcon } from './icons'
+import { BackIcon, BagIcon, ExpandIcon, MutedIcon, ShrinkIcon, SoundIcon, TrophyIcon } from './icons'
 import { AddToHomeScreen, InstallButton, isApp } from './install'
-import { Leaderboard } from './players-section'
+import { leading } from './overview-section'
+import { ShopSection } from './shop'
 import { TradePanel } from './trade-panel'
 import { useGame } from './use-game'
 
-type Panel = 'trade' | 'leaderboard' | null
+type Panel = 'trade' | 'shop' | 'prizes' | null
 
 /** The end of a run plays out before the score screen. Moving the picture sooner would show. */
 const DOCK_MS = 1700
@@ -26,15 +30,17 @@ const RELEASE_MS = 350
  * there the frame itself stays clear of it. iOS does tell the frame, and the game moves its
  * own buttons, so there the picture can run to the edge.
  */
-const SAFE = '[--left:env(safe-area-inset-left)] [--right:env(safe-area-inset-right)] [--top:env(safe-area-inset-top)] [--bottom:env(safe-area-inset-bottom)] supports-[-webkit-touch-callout:none]:[--left:0px] supports-[-webkit-touch-callout:none]:[--right:0px] supports-[-webkit-touch-callout:none]:[--top:0px] supports-[-webkit-touch-callout:none]:[--bottom:0px]'
+export const SAFE = '[--left:env(safe-area-inset-left)] [--right:env(safe-area-inset-right)] [--top:env(safe-area-inset-top)] [--bottom:env(safe-area-inset-bottom)] supports-[-webkit-touch-callout:none]:[--left:0px] supports-[-webkit-touch-callout:none]:[--right:0px] supports-[-webkit-touch-callout:none]:[--top:0px] supports-[-webkit-touch-callout:none]:[--bottom:0px]'
 /** Height of the strip above the game. */
 const BAR = '[--bar:calc(4rem+env(safe-area-inset-top))] [@media(max-height:520px)]:[--bar:calc(3.25rem+env(safe-area-inset-top))]'
+/** The same on a phone while something can be earned: what it is gets a line of its own under the buttons. */
+const TALL_BAR = 'max-sm:[--bar:calc(6.5rem+env(safe-area-inset-top))]'
 /** A phone held sideways has width to spare and no height, and a score screen needs all of it. There the strip stands on the left, and this is its width. */
 const SIDE_BAR = '[--bar:calc(4rem+env(safe-area-inset-left))]'
 /** page.tsx has the same words, for the toasts. */
 const SIDEWAYS = '(max-height: 520px) and (min-aspect-ratio: 4/3)'
 const onTurn = (cb: () => void) => { const m = window.matchMedia(SIDEWAYS); m.addEventListener('change', cb); return () => m.removeEventListener('change', cb) }
-const useSideways = () => useSyncExternalStore(onTurn, () => window.matchMedia(SIDEWAYS).matches, () => false)
+export const useSideways = () => useSyncExternalStore(onTurn, () => window.matchMedia(SIDEWAYS).matches, () => false)
 
 // ---- Real fullscreen -------------------------------------------------------
 
@@ -50,8 +56,9 @@ const goFull = () => document.documentElement.requestFullscreen({ navigationUI: 
  * left on a phone held sideways, so it never covers the buttons a game draws. During a run it is
  * gone. A small handle at the top edge pauses the game and brings it back.
  */
-export function PlayerWindow({ initial, behind }: { initial: GameDetail; /** The game's own background colour, seen next to a notch. */ behind?: string }) {
+export function PlayerWindow({ initial, behind, payouts: known }: { initial: GameDetail; /** The game's own background colour, seen next to a notch. */ behind?: string; /** Whether prizes are paid on this site, as of when the page was made. */ payouts: boolean }) {
   const { game, account, changed } = useGame(initial)
+  const { data: config } = useConfig()
   const { session, address } = useWallet()
   const [muted, setMuted] = useMuted()
   const [panel, setPanel] = useState<Panel>(null)
@@ -59,6 +66,8 @@ export function PlayerWindow({ initial, behind }: { initial: GameDetail; /** The
   const [docked, setDocked] = useState(true)
   /** The bar was asked for during a run. The game waits until the player goes back to it. */
   const [held, setHeld] = useState(false)
+  /** What the last run was worth. It stays in the bar until the next one starts. */
+  const [last, setLast] = useState<RunResult | null>(null)
   const full = useFullscreen()
   const can = useCanFullscreen()
   const side = useSideways()
@@ -93,6 +102,7 @@ export function PlayerWindow({ initial, behind }: { initial: GameDetail; /** The
     }
     setHeld(false)
     setDocked(false)
+    setLast(null)
     // On a phone the browser's own bars take a real part of the picture, and games there are expected to fill the
     // screen. On a computer it would hide other windows, and Escape would leave it on every pause, so there it stays a
     // button. Only the first run of a visit asks, and never after somebody chose the window.
@@ -120,6 +130,10 @@ export function PlayerWindow({ initial, behind }: { initial: GameDetail; /** The
     void (full ? document.exitFullscreen() : goFull()).then(() => { if (!held) host.current?.focus() }, () => {})
   }
 
+  /** So many coins are missing before a run can pay, so the trade starts with the price of that many. */
+  const [wanted, setWanted] = useState<number>()
+  const openTrade = (missing?: number) => { setWanted(missing); setPanel('trade') }
+
   const close = () => setPanel(null)
   const onTraded = () => {
     // Without a wallet that press only connected one. The amount is still in the panel, so it stays.
@@ -129,29 +143,56 @@ export function PlayerWindow({ initial, behind }: { initial: GameDetail; /** The
   }
   const balance = account ? Math.floor(account.player.balance) : 0
 
+  const player = account?.player ?? null
+  const ways = waysOf(game)
+  /** What the run that is about to start can bring. Null when nothing here pays this player. */
+  const next = nextRun(game, player)
+  const lead = leading(game)
+  const soon = !next && lead?.state === 'waiting' && lead.every === 'event' ? lead : null
+  /** Something is on or about to start, so the bar has a line about it. */
+  const prize = next !== null || soon !== null
+  const onOffer = (
+    <button type="button" onClick={() => setPanel('prizes')} className="num flex h-9 min-w-0 max-w-full items-center gap-2 rounded-full px-3 text-[14px] hover:bg-sunken sm:text-[15px] dark:hover:bg-line/60">
+      {prize && <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-pot-prizes text-white"><TrophyIcon className="size-3.5" /></span>}
+      <span className="min-w-0 truncate text-ink-2">{last && next ? <Brought game={game} wallet={session} last={last} /> : next ? <CanBring game={game} next={next} at={standingIn(game, ways, player)} />
+        : soon ? <><b className="font-semibold text-ink">{soon.name}</b>{soon.prizeUsd >= CENT && `, ${usd(cents(soon.prizeUsd))} in prizes`}, starts in <TimeLeft ts={soon.startsAt} /></>
+        : player?.wallet === game.creator && ways.length > 0 ? 'Your own game cannot pay you' : `No ${game.symbol} to earn here right now`}</span>
+    </button>
+  )
+
   const strip = ({ notice, update }: Strip) => (
     <nav ref={bar} tabIndex={-1} aria-label="Game"
-      className={cx('flex h-full touch-none select-none items-center gap-1 outline-none', side
+      className={cx('relative flex h-full touch-none select-none items-center gap-1 outline-none', side
         ? 'flex-col pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[env(safe-area-inset-left)] pt-[max(0.5rem,env(safe-area-inset-top))]'
-        : 'pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] sm:gap-1.5 sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))]')}>
-      <Link href={gamePath(game.slug)} className={cx('flex h-10 min-w-10 items-center justify-center gap-1.5 rounded-full font-semibold hover:bg-sunken dark:hover:bg-line/60', side ? 'shrink-0' : 'sm:shrink sm:pl-2 sm:pr-4')}>
+        : 'pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] sm:gap-1.5 sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))]', !side && prize && 'max-sm:pb-10')}>
+      <Link href={gamePath(game.mint)} className={cx('flex h-10 min-w-10 items-center justify-center gap-1.5 rounded-full font-semibold hover:bg-sunken dark:hover:bg-line/60', side ? 'shrink-0' : 'sm:shrink sm:pl-2 sm:pr-4')}>
         <BackIcon className="size-5 shrink-0 text-ink-2" />
         <span className="sr-only">Back to the page of </span><span className={side ? 'sr-only' : 'truncate max-sm:sr-only'}>{game.name}</span>
       </Link>
       <div className="flex min-w-0 flex-1 items-center justify-center">
+        {/* On a phone it has a line of its own, and that is only there when there is something to say. */}
+        {!side && !notice && <div className={cx('min-w-0 max-sm:absolute max-sm:inset-x-2 max-sm:bottom-1.5 max-sm:flex max-sm:justify-center', !prize && 'max-sm:hidden')}>{onOffer}</div>}
         {!side && notice && <p role="status" key={notice.id} className={cx('line-clamp-3 animate-sheet-in px-1 text-center text-[13px] font-medium leading-tight sm:text-[15px]', notice.tone === 'bad' && 'text-down')}>{notice.text}</p>}
       </div>
       {/* On a phone the news takes the place of the buttons for a moment. The way back always stays. */}
-      <div className={cx('flex items-center gap-1', side ? 'flex-col' : cx('min-w-0 sm:shrink-0 sm:gap-1.5', notice && 'max-sm:hidden'))}>
+      <div className={cx('flex items-center gap-1', side ? 'flex-col' : cx('min-w-0 max-sm:gap-0.5 sm:shrink-0 sm:gap-1.5', notice && 'max-sm:hidden'))}>
         {update && <Button tone="ink" size="sm" className={cx('h-10! rounded-full!', side && 'px-1.5! text-[13px]!')} onClick={update.load}><span>Update<span className={side ? 'sr-only' : 'max-sm:sr-only'}> to version {update.version}</span></span></Button>}
-        <button type="button" onClick={() => setPanel('trade')}
+        <button type="button" onClick={() => openTrade()}
           className={cx('num flex items-center bg-sunken font-semibold hover:bg-line dark:bg-line/60 dark:hover:bg-line', side ? 'w-13 shrink-0 flex-col gap-0.5 rounded-2xl px-1 py-1.5 text-xs' : cx('h-10 min-w-0 gap-2 rounded-full pl-2 pr-4 text-[15px]', update && 'max-sm:pl-4'))}>
           <CoinLogo src={game.logo} size={24} className={cx(update && !side && 'max-sm:hidden')} />
           <span className={cx('max-w-full truncate', side && '[@media(max-height:300px)]:sr-only')}>{balance > 0 ? compact(balance) : 'Get'}<span className={cx(side && 'sr-only')}> {game.symbol}</span></span>
           {balance > 0 && <span className="sr-only">, buy or sell</span>}
         </button>
+        {game.shop.length > 0 && <IconButton label="Shop" onClick={() => setPanel('shop')} className={cx(side && '[@media(max-height:380px)]:hidden')}><BagIcon /></IconButton>}
+        {side && prize ? (
+          <button type="button" onClick={() => setPanel('prizes')} aria-label="What you can earn here, and the best runs" className="num flex w-13 shrink-0 flex-col items-center gap-0.5 rounded-2xl px-1 py-1.5 text-xs font-semibold hover:bg-sunken dark:hover:bg-line/60">
+            <span className="grid size-6 place-items-center rounded-lg bg-pot-prizes text-white"><TrophyIcon className="size-3.5" /></span>
+            {next && next.usd >= CENT ? usd(cents(next.usd)) : next ? compact(next.coins) : <TimeLeft ts={soon!.startsAt} />}
+          </button>
+        ) : <IconButton label="What you can earn here, and the best runs" onClick={() => setPanel('prizes')}><TrophyIcon /></IconButton>}
         <IconButton label={muted ? 'Turn sound on' : 'Turn sound off'} onClick={() => setMuted(!muted)} className={cx(update && (side ? '[@media(max-height:340px)]:hidden' : 'max-sm:hidden'))}>{muted ? <MutedIcon /> : <SoundIcon />}</IconButton>
-        <ShareGame slug={game.slug} name={game.name} compact={side} />
+        {/* On a phone there is no room for it, and the page of the game has it too. */}
+        <span className={cx('flex', side ? 'hidden' : 'max-sm:hidden')}><ShareGame mint={game.mint} name={game.name} /></span>
         {can === null ? <span className="size-10 shrink-0" />
           : can ? <>
             {!app && <IconButton label={full ? 'Leave fullscreen' : 'Fullscreen'} onClick={toggleFull}>{full ? <ShrinkIcon /> : <ExpandIcon />}</IconButton>}
@@ -163,9 +204,9 @@ export function PlayerWindow({ initial, behind }: { initial: GameDetail; /** The
   )
 
   return (
-    <div ref={root} style={{ '--behind': behind } as CSSProperties} className={cx('fixed inset-x-0 top-0 z-40 h-dvh touch-manipulation bg-(--behind,#0d0f13)', SAFE, side ? SIDE_BAR : BAR)}>
+    <div ref={root} style={{ '--behind': behind } as CSSProperties} className={cx('fixed inset-x-0 top-0 z-40 h-dvh touch-manipulation bg-(--behind,#0d0f13)', SAFE, side ? SIDE_BAR : cx(BAR, prize && TALL_BAR))}>
       <h1 className="sr-only">{game.name}</h1>
-      <GameHost ref={host} game={game} account={account} autoFocus paused={panel !== null || helping || held} onOpen={setPanel} onChanged={changed} onRunning={onRunning} strip={strip} docked={(docked || held) && (side ? 'left' : 'top')}
+      <GameHost ref={host} game={game} account={account} autoFocus paused={panel !== null || helping || held} onOpen={(what) => (what === 'trade' ? openTrade() : setPanel('prizes'))} onChanged={changed} onRunning={onRunning} onResult={setLast} strip={strip} docked={(docked || held) && (side ? 'left' : 'top')}
         className="size-full" noticeClassName="top-[calc(env(safe-area-inset-top)+4.75rem)] max-sm:top-[calc(env(safe-area-inset-top)+7.75rem)]">
         {!docked && !held && (
           <button type="button" aria-label="Pause and show the bar" onClick={() => setHeld(true)} className="group absolute left-1/2 top-[env(safe-area-inset-top)] flex h-8 w-24 -translate-x-1/2 touch-none justify-center pt-1">
@@ -175,11 +216,47 @@ export function PlayerWindow({ initial, behind }: { initial: GameDetail; /** The
       </GameHost>
 
       <Sheet open={panel === 'trade'} onClose={close} title={`Trade ${game.symbol}`}>
-        <TradePanel bare game={game} account={account} onDone={onTraded} />
+        <TradePanel bare game={game} account={account} wanted={wanted} onDone={onTraded} />
       </Sheet>
-      <Sheet open={panel === 'leaderboard'} onClose={close} title="Today's leaderboard">
-        <Leaderboard bare game={game} wallet={session} />
+      <Sheet open={panel === 'shop'} onClose={close} title="Shop">
+        {/* The host asks before anything is paid, the same way as for a purchase inside the game. */}
+        <ShopSection narrow game={game} player={account?.player ?? null} onBuy={(item) => { close(); host.current?.buy(item) }} />
+      </Sheet>
+      <Sheet wide open={panel === 'prizes'} onClose={close} title={earnTitle(game)}>
+        <PayoutsPaused on={game.payoutsPaused} className="mb-6" />
+        <EarnSheet game={game} wallet={session} player={player} payouts={config?.payoutsEnabled ?? known} last={last} onGet={openTrade} />
       </Sheet>
     </div>
   )
+}
+
+/** Before a run: what it can bring, and what is still missing for that. */
+function CanBring({ game: { symbol }, next, at }: { game: GameDetail; next: NextRun; at: Standing }) {
+  const open = at.is === 'ready'
+  const money = next.usd >= CENT, fromRules = next.coins >= 1
+  const strong = (text: string) => <b className="font-semibold text-ink">{text}</b>
+  return (
+    <>
+      {at.is === 'nobody' ? 'With a wallet: ' : at.is === 'short' ? `If you hold ${coins(at.need)} ${symbol}: ` : <span className="max-sm:hidden">This run: </span>}
+      {money && <>{strong(usd(cents(next.usd)))} in prizes</>}
+      {/* A phone has room for one of the two when something is still missing. */}
+      {fromRules && <span className={cx(money && !open && 'max-sm:hidden')}>{money ? ', up to ' : 'up to '}{strong(`${coins(next.coins)} ${symbol}`)} {money ? 'from rules' : 'to earn'}</span>}
+      {!(money && fromRules) && <span className={cx(!open && 'max-sm:hidden')}>, <StillLeft ts={next.endsAt} /></span>}
+    </>
+  )
+}
+
+/** After a run: what it is worth now. It says how long until it is paid, because until then it can change. */
+function Brought({ game, wallet, last }: { game: GameDetail; wallet: string | null; last: RunResult }) {
+  if (last.practice) return <><span className="max-sm:hidden">That run earned nothing. </span><b className="font-semibold text-ink">Connect a wallet</b> to earn {game.symbol}</>
+  if (!last.counted) return <>That run did not count</>
+  const first = winningIn(game, wallet)[0]
+  const fromRules = Math.min(last.coins, game.rulePot?.coins ?? last.coins)
+  const place = first && <><b className="font-semibold text-ink">Place {first.place}</b> now in {first.contest.name}</>
+  const promised = fromRules >= 1 && <>up to <b className="font-semibold text-ink">{coins(fromRules)} {game.symbol}</b></>
+  if (!place && !promised) return <>No {game.symbol} from that run, see what it takes</>
+  const at = promised ? game.rulePot?.endsAt : first?.contest.endsAt
+  // A place that brings nothing as it stands is not promised a payment.
+  if (first && !promised && notYet(first.contest)) return <>{place}. {notYet(first.contest)}</>
+  return <>{place}{place && promised && ' and '}{promised}{at && !(place && promised) && (game.payoutsPaused ? <>, paid when payouts run again</> : <>, paid in <TimeLeft ts={at} /></>)}</>
 }

@@ -1,5 +1,5 @@
-import { ramp, tiles, type Paint, type Pen } from './textures'
-import type { ColorLike } from '../engine-next/math'
+import { fringe, ramp, tiles, type Paint, type Pen } from './textures'
+import type { ColorLike } from '../engine/math'
 
 // What every block is: its tiles, its shape, how hard it is, what it drops and how
 // it lets light through. The world keeps one number per cell, this file knows the rest.
@@ -68,7 +68,7 @@ const READY: Record<string, Def> = {
   wood: { t: ['wood_top', 'wood_side'], ...wood }, birch_wood: { t: ['birch_top', 'birch_side'], ...wood }, pine_wood: { t: ['pine_top', 'pine_side'], ...wood }, plank: { t: 'plank', ...wood }, birch_plank: { t: 'birch_plank', ...wood }, pine_plank: { t: 'pine_plank', ...wood },
   leaves: { t: 'leaves', ...leaf, drops: null }, birch_leaves: { t: 'birch_leaves', ...leaf, drops: null }, pine_leaves: { t: 'pine_leaves', ...leaf, drops: null },
   cactus: { t: ['cactus_top', 'cactus_side'], shape: 'cactus', hard: 0.5, sound: 'soft', hurts: 1, stands: true },
-  coal_ore: { t: 'coal_ore', ...ore, hard: 1.6, drops: 'coal' }, copper_ore: { t: 'copper_ore', ...ore, drops: 'copper' }, iron_ore: { t: 'iron_ore', ...ore, drops: 'iron' }, gold_ore: { t: 'gold_ore', ...ore, drops: 'gold' }, azure_ore: { t: 'azure_ore', ...ore, hard: 2.4, light: 7, drops: 'azure' },
+  coal_ore: { t: 'coal_ore', ...ore, hard: 1.6, drops: 'coal' }, copper_ore: { t: 'copper_ore', ...ore, drops: 'copper' }, iron_ore: { t: 'iron_ore', ...ore, drops: 'iron' }, gold_ore: { t: 'gold_ore', ...ore, drops: 'gold' }, opal_ore: { t: 'opal_ore', ...ore, hard: 2.4, light: 7, drops: 'opal' },
   brick: { t: 'brick', ...stone }, stone_brick: { t: 'stone_brick', ...stone }, glass: { t: 'glass', shape: 'glass', hard: 0.3, sound: 'glass', drops: null }, lamp: { t: 'lamp', hard: 0.4, sound: 'glass', light: 15 },
   torch: { t: 'torch', shape: 'torch', hard: 0.05, sound: 'wood', light: 14 }, workbench: { t: ['workbench_top', 'workbench_side', 'plank'], ...wood }, furnace: { t: ['furnace_side', 'furnace_side', 'furnace_side', 'furnace_front'], ...stone, light: 9, faces: true }, chest: { t: ['chest_top', 'chest_side', 'chest_top', 'chest_front'], ...wood, shape: 'chest', faces: true },
   ladder: { t: 'ladder', shape: 'ladder', hard: 0.4, sound: 'wood', tool: 'axe', faces: true }, door: { t: ['door_top', 'door_bottom'], ...wood, shape: 'door', faces: true }, fence: { t: 'plank', ...wood, shape: 'fence' },
@@ -112,7 +112,7 @@ export class Blocks {
     const known = this.ids.has(name) && !o.color && !paint ? this.list[this.ids.get(name)!]! : null
     if (known) { this.list[known.id] = { ...known, hard: o.hard ?? known.hard, light: o.light ?? known.light, tool: o.tool ?? known.tool, falls: o.falls ?? known.falls, sound: o.sound ?? known.sound, drops: o.drops === undefined ? known.drops : typeof o.drops === 'string' ? [o.drops, 1] : o.drops }; return }
     const plain: Paint = (p) => (o.pattern === 'ore' ? lode(p, c, o.light ?? 0) : o.pattern === 'brick' ? masonry(p, c) : o.pattern === 'boards' ? slats(p, c) : even(p, c, o.light ?? 0))
-    const side = all ?? parts?.side ?? (o.top !== undefined ? (p: Pen) => { plain(p); hem(p, o.top!) } : plain), top = all ?? parts?.top ?? (o.top !== undefined ? (p: Pen) => even(p, o.top!, 0) : plain), bottom = all ?? parts?.bottom ?? (parts ? parts.side : plain)
+    const side = all ?? parts?.side ?? (o.top !== undefined ? (p: Pen) => { plain(p); fringe(p, o.top!) } : plain), top = all ?? parts?.top ?? (o.top !== undefined ? (p: Pen) => even(p, o.top!, 0) : plain), bottom = all ?? parts?.bottom ?? (parts ? parts.side : plain)
     tiles.layer(`own ${name} top`, top, cut); tiles.layer(`own ${name} side`, side, cut); tiles.layer(`own ${name} bottom`, bottom, cut)
     if (parts?.front) tiles.layer(`own ${name} front`, parts.front, cut)
     this.add(name, { t: [`own ${name} top`, `own ${name} side`, `own ${name} bottom`, parts?.front ? `own ${name} front` : `own ${name} side`], shape: o.shape, light: o.light, hard: o.hard ?? (o.pattern === 'ore' ? 1.9 : 0.6), tool: o.tool ?? (o.pattern === 'ore' || o.pattern === 'brick' ? 'pick' : null), drops: o.drops, falls: o.falls, sound: o.sound, faces: !!parts?.front })
@@ -125,11 +125,11 @@ export class Blocks {
 // ---- Tiles for blocks of a game ----------------------------------------------
 
 const REGIONS = [['#4c8c3e', '#4c8c3e'], ['#a5a552', '#a5a552'], ['#7ba36a', '#7ba36a']] as const
-function regional(p: Pen, part: number, c: string) { const t = ramp(tint(c), part ? 5 : 5, part ? 0.055 : 0.042); if (part) { even(p, tiles.color('dirt'), 0); hem(p, tint(c)) } else { p.grain(t, { sx: 3.4, rough: 0.5 }); for (let i = 0; i < 9; i++) { const x = p.rng.int(0, 15), y = p.rng.int(0, 14); p.px(x, y, ramp(tint(c), 5, 0.07)[4]!).px(x, y + 1, t[1]!) } } }
+function regional(p: Pen, part: number, c: string) { const t = ramp(tint(c), part ? 5 : 5, part ? 0.055 : 0.042); if (part) { p.data.set(tiles.paint('grass_side').data); fringe(p, tint(c)) } else { p.grain(t, { sx: 3.4, rough: 0.5 }); for (let i = 0; i < 9; i++) { const x = p.rng.int(0, 15), y = p.rng.int(0, 14); p.px(x, y, ramp(tint(c), 5, 0.07)[4]!).px(x, y + 1, t[1]!) } } }
 /** When a game changes the colour of grass, the regions follow half way. */
 function tint(c: string) { const g = parseInt(tiles.color('grass').slice(1), 16), a = parseInt(c.slice(1), 16); if (tiles.color('grass') === '#69a546') return a; let out = 0; for (const s of [16, 8, 0]) out |= Math.round((((a >> s) & 255) + ((g >> s) & 255) * 2) / 3) << s; return out }
 const even = (p: Pen, c: ColorLike, light: number) => { p.grain(ramp(c, 5, 0.042), { sx: 3, sy: 2.6, rough: 0.5 }); if (light) for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) p.glow(x, y, Math.min(1, light / 15) * 0.8) }
-const hem = (p: Pen, c: ColorLike) => { const t = ramp(c, 5, 0.055); for (let x = 0; x < 16; x++) { const low = 3 + Math.floor(p.cloud(x, 0, 2, 16) * 3.4); for (let y = 0; y <= low; y++) p.px(x, y, t[y === low ? 0 : y === 0 ? 3 : p.rng.int(1, 3)]!) } }
+
 const lode = (p: Pen, c: ColorLike, light: number) => { even(p, tiles.color('stone'), 0); const t = ramp(c, 5, 0.085); for (const [x, y] of [[2, 2], [10, 1], [6, 6], [12, 9], [1, 11], [8, 12]] as const) for (const [i, j, k] of [[1, 0, 4], [2, 0, 3], [0, 1, 3], [1, 1, 3], [2, 1, 1], [1, 2, 0], [0, 2, 1]] as const) { p.px(x + i, y + j, t[k]!); if (light) p.glow(x + i, y + j, Math.min(1, light / 7) * (k > 2 ? 0.9 : 0.5)) } }
 const masonry = (p: Pen, c: ColorLike) => { const t = ramp(c, 6, 0.045), dark = ramp(c, 3, 0.16)[0]!; for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const r = y >> 2, q = x + (r % 2 ? 4 : 0); p.px(x, y, y % 4 === 3 || q % 8 === 7 ? dark : t[1 + ((r * 3 + ((q >> 3) % 2) * 5) % 3) + (y % 4 === 0 ? 1 : 0)]!) } }
 const slats = (p: Pen, c: ColorLike) => { const t = ramp(c, 6, 0.045); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) p.px(x, y, t[y % 4 === 3 ? 0 : 2 + (y % 4 === 0 ? 1 : 0) + (p.cloud(x, y, 7, 1) > 0.6 ? 1 : 0)]!) }

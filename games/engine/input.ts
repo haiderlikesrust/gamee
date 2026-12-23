@@ -23,6 +23,12 @@ const DEFAULTS: Record<string, Binding> = {
   up: { keys: ['KeyW', 'ArrowUp'], pad: [12] }, down: { keys: ['KeyS', 'ArrowDown'], pad: [13] }, left: { keys: ['KeyA', 'ArrowLeft'], pad: [14] }, right: { keys: ['KeyD', 'ArrowRight'], pad: [15] },
 }
 
+/** What a swipe on a touch screen presses. */
+export interface Swipes { left?: string; right?: string; up?: string; down?: string; /** A short touch without a swipe. */ tap?: string }
+
+/** Finger travel in CSS pixels that makes a swipe. */
+const SWIPE = 18
+
 interface State { held: boolean; pressed: boolean; released: boolean; wantPress: boolean; wantRelease: boolean; bot: boolean; touch: boolean; pad: boolean; keys: number }
 
 export class Input {
@@ -54,6 +60,7 @@ export class Input {
   private pads = new Map<string, HTMLElement>()
   private stickId = -1; private lookId = -1; private stickAt = { x: 0, y: 0 }; private lookAt = { x: 0, y: 0 }
   private knob: HTMLElement | null = null; private base: HTMLElement | null = null
+  private flicks: Swipes | null = null; private fingers = new Map<number, { x: number; y: number; at: number; way: string; action: string | undefined }>(); private flicked = new Map<string, number>(); private listening = false; private noStick = false
 
   constructor(private canvas: HTMLCanvasElement, private root: HTMLElement) {
     this.touch = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && matchMedia('(hover: none)').matches)
@@ -109,6 +116,41 @@ export class Input {
     if (this.ui && n.touch) this.touchButton(action, n)
     return this
   }
+  /**
+   * Swipes on a touch screen press actions: swipes({ left: 'left', right: 'right', up: 'jump', down: 'crouch' }).
+   * The thumb stick is gone then and the whole picture takes swipes. A swipe counts while the finger is still
+   * moving, and one long stroke may hold several. null brings the stick back.
+   */
+  swipes(o: Swipes | null) {
+    for (const a of Object.values(o ?? {})) if (a) this.state(a)
+    this.flicks = o; this.fingers.clear(); this.stickShown()
+    if (!o || this.listening) return this
+    this.listening = true
+    const c = this.canvas
+    c.addEventListener('pointerdown', (e) => { if (!this.flicks || !this.enabled || e.pointerType === 'mouse') return; e.preventDefault(); this.device = 'touch'; c.setPointerCapture(e.pointerId); this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, at: e.timeStamp, way: '', action: undefined }) })
+    c.addEventListener('pointermove', (e) => {
+      const f = this.fingers.get(e.pointerId)
+      if (!f || !this.flicks) return
+      // Phones bundle several positions into one event.
+      const all = e.getCoalescedEvents?.() ?? []
+      for (const q of all.length ? all : [e]) {
+        const x = q.clientX - f.x, y = q.clientY - f.y, far = Math.max(Math.abs(x), Math.abs(y)), way = Math.abs(x) > Math.abs(y) ? (x > 0 ? 'right' : 'left') : y > 0 ? 'down' : 'up'
+        // The same way again in one stroke needs a longer path, so one swipe never counts twice.
+        if (far < (way === f.way ? SWIPE * 5 : SWIPE)) continue
+        f.way = way; f.x = q.clientX; f.y = q.clientY; f.action = this.flicks[way]; this.flick(f.action)
+      }
+      // A finger that rests forgets where it came from, so the next swipe starts fresh.
+      if (f.way) { f.x += (e.clientX - f.x) * 0.25; f.y += (e.clientY - f.y) * 0.25 }
+    })
+    const end = (e: PointerEvent) => { const f = this.fingers.get(e.pointerId); if (!f) return; this.fingers.delete(e.pointerId); if (e.type === 'pointerup' && !f.way && e.timeStamp - f.at < 350) this.flick(this.flicks?.tap) }
+    c.addEventListener('pointerup', end); c.addEventListener('pointercancel', end)
+    return this
+  }
+  private flick(action: string | undefined) { if (!action || !this.enabled) return; const s = this.state(action); s.wantPress = s.touch = true; this.flicked.set(action, 12) }
+  /** False takes the thumb stick off the screen, for games without a figure to walk with. Every finger on the picture then turns the view. */
+  get thumbStick() { return !this.noStick }
+  set thumbStick(on: boolean) { this.noStick = !on; this.stickShown() }
+  private stickShown() { this.root.classList.toggle('nostick', this.noStick || !!this.flicks) }
   private state(action: string) {
     const s = this.states.get(action)
     if (!s) throw new Error(`Unknown input action "${action}". Add it with ctx.input.bind("${action}", { keys: ["KeyG"] }).`)
@@ -134,7 +176,7 @@ export class Input {
     if (on) this.downKeys.add(code); else this.downKeys.delete(code)
     for (const a of this.byKey.get(code) ?? []) { const s = this.states.get(a)!; s.keys += on ? 1 : -1; if (on) s.wantPress = true }
   }
-  private release() { this.downKeys.clear(); this.stick.set(0, 0); for (const s of this.states.values()) { s.keys = 0; s.touch = s.pad = false } }
+  private release() { this.downKeys.clear(); this.fingers.clear(); this.flicked.clear(); this.stick.set(0, 0); for (const s of this.states.values()) { s.keys = 0; s.touch = s.pad = false } }
 
   /** Captures the mouse. The engine does this for first and third person controllers. */
   capture(on: boolean) { this.wantLock = on; if (!on && this.locked) document.exitPointerLock() }
@@ -179,6 +221,8 @@ export class Input {
 
   /** Freezes the state for one fixed update, so presses are seen exactly once. */
   step() {
+    // A swiped action stays down for a moment, and as long as the finger rests after the swipe.
+    for (const [a, n] of this.flicked) { if (n > 0) this.flicked.set(a, n - 1); else { let rests = false; for (const f of this.fingers.values()) if (f.action === a) rests = true; if (!rests) { this.states.get(a)!.touch = false; this.flicked.delete(a) } } }
     for (const s of this.states.values()) { const was = s.held; s.held = s.keys > 0 || s.touch || s.pad || s.bot; s.pressed = s.wantPress; s.released = was && !s.held; s.wantPress = false }
     const k = (a: string) => (this.states.get(a)!.keys > 0 || this.states.get(a)!.bot || (this.device === 'pad' && this.states.get(a)!.pad) ? 1 : 0)
     let x = k('right') - k('left'), y = k('up') - k('down')
@@ -206,9 +250,9 @@ export class Input {
     this.base = ui.querySelector('.cg-stick'); this.knob = ui.querySelector('.cg-stick i')
     const area = this.canvas, end = (e: PointerEvent) => { if (e.pointerId === this.stickId) { this.stickId = -1; this.stick.set(0, 0); this.base!.classList.remove('on'); this.base!.style.cssText = ''; this.knob!.style.transform = '' } if (e.pointerId === this.lookId) this.lookId = -1 }
     area.addEventListener('pointerdown', (e) => {
-      if (!this.enabled || e.pointerType === 'mouse') return
+      if (!this.enabled || this.flicks || e.pointerType === 'mouse') return
       this.device = 'touch'; e.preventDefault(); area.setPointerCapture(e.pointerId)
-      if (e.clientX < innerWidth * 0.45 && this.stickId < 0) { this.stickId = e.pointerId; this.stickAt = { x: e.clientX, y: e.clientY }; this.base!.classList.add('on'); this.base!.style.left = `${e.clientX}px`; this.base!.style.top = `${e.clientY}px`; this.base!.style.bottom = 'auto' }
+      if (!this.noStick && e.clientX < innerWidth * 0.45 && this.stickId < 0) { this.stickId = e.pointerId; this.stickAt = { x: e.clientX, y: e.clientY }; this.base!.classList.add('on'); this.base!.style.left = `${e.clientX}px`; this.base!.style.top = `${e.clientY}px`; this.base!.style.bottom = 'auto' }
       else if (this.lookId < 0) { this.lookId = e.pointerId; this.lookAt = { x: e.clientX, y: e.clientY } }
     })
     area.addEventListener('pointermove', (e) => {

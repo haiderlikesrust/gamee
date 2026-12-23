@@ -3,6 +3,7 @@ import { askSpot } from './coin'
 import { shade, toColor, type Vec3 } from './math'
 import type { Collider } from './physics'
 import { Vehicle } from './players'
+import { pickBox, rayBox } from './pointer'
 import { sculpt } from './sculpt'
 import type { Ctx } from './types'
 
@@ -18,8 +19,8 @@ export interface StandOptions {
   scale?: number
 }
 export interface Stand { readonly object: THREE.Group; readonly position: THREE.Vector3 }
-/** ok: a player on foot can use it. Everything else tells the AI builder what is wrong. */
-type Place = 'ok' | 'floating' | 'blocked' | 'cut-off' | 'no-walker' | 'unknown'
+/** ok: a player can use it, on foot or, where nobody walks, by pressing it. Everything else tells the AI builder what is wrong. */
+type Place = 'ok' | 'floating' | 'blocked' | 'cut-off' | 'no-walker' | 'out-of-view' | 'unknown'
 interface Placed extends Stand { id: string; state: Place; title: string; collider: Collider; write(title: string): void; sign: THREE.CanvasTexture }
 
 /** Metres from the middle of the stand. */
@@ -37,12 +38,15 @@ export class Spots {
   private ready = false
   private key = ''; private keysAt = -1; private device = ''
   private wanted = false; private padDown = true
-  private checked = false
+  private checked = false; private checkAt = 0.5
+  /** When a person last let go of the mouse or the screen. Code can move the pointer too, and that must never open a pack. */
+  private pressedAt = -Infinity
 
   constructor(private ctx: Ctx) {
     ctx.coin.on('change', () => this.refresh())
     // Not an action of ctx.input: a game can press those itself, or move them to a key the player holds anyway.
     addEventListener('keydown', (e) => { if (e.isTrusted && !e.repeat && !e.metaKey && !e.ctrlKey && this.near && e.code === this.key && ctx.input.enabled) this.wanted = true })
+    addEventListener('pointerup', (e) => { if (e.isTrusted && e.button === 0) this.pressedAt = performance.now() }, true)
   }
 
   /**
@@ -70,11 +74,33 @@ export class Spots {
   /** Lets the playtest say which stands the level really has, and what is wrong with them. */
   private tell() { this.ctx.hud.root.dataset.spots = this.list.map((p) => `${p.id}:${p.state}`).join(' ') }
 
-  /** Once per run, when the player stands in the level. */
+  /** Nobody walks or drives: a valley seen from above, a table. There a stand is pressed where it stands. */
+  private get byHand() { return !this.ctx.player && !this.ctx.drive.vehicle }
+  /** The stand under the pointer, if nothing is in front of it. */
+  private pointed(): Placed | null {
+    const p = this.ctx.pointer
+    if (!p.present || p.kind === 'bot') return null
+    // What a stand stands behind hides it, but not the box of the stand itself: a game may lean it back.
+    const hit = p.hit, over = hit && !this.list.some((s) => s.collider === hit.collider) ? hit.distance : Infinity
+    let best: Placed | null = null, near = over + 0.6 * (this.list[0]?.object.scale.x ?? 1)
+    for (const s of this.list) {
+      if (!s.object.visible) continue
+      s.object.updateWorldMatrix(true, false)
+      const d = rayBox(p.ray, s.object.matrixWorld, pickBox(s.object), p.metres(p.kind === 'touch' ? 14 : 3, s.position.distanceTo(p.ray.origin)))
+      if (d < near) { near = d; best = s }
+    }
+    return best
+  }
+
+  /** Once per run, when the player stands in the level. Where nobody walks it goes on until the camera has seen every stand. */
   private check() {
-    const { player, physics, navGrid, drive } = this.ctx
-    this.checked = true
+    const { player, physics, navGrid, drive, camera } = this.ctx, byHand = this.byHand
     for (const p of this.list) {
+      if (byHand) {
+        p.object.updateWorldMatrix(true, false); V.set(0, H / 2, 0).applyMatrix4(p.object.matrixWorld).project(camera)
+        if (p.state !== 'ok') p.state = Math.abs(V.x) < 0.98 && Math.abs(V.y) < 0.98 && V.z < 1 ? 'ok' : 'out-of-view'
+        continue
+      }
       const { position: at, object } = p, reach = D * object.scale.x * 0.5 + 0.75
       const x = at.x + Math.sin(object.rotation.y) * reach, z = at.z + Math.cos(object.rotation.y) * reach, y = physics.groundAt(x, z, at.y + 0.7)
       p.state = !player || player instanceof Vehicle || drive.vehicle ? 'no-walker'
@@ -82,6 +108,7 @@ export class Spots {
         : physics.sphereContact(V.set(x, y + 1, z), 0.35) ? 'blocked'
         : navGrid && !navGrid.dir(V.set(x, y, z), OUT) ? 'cut-off' : 'ok'
     }
+    this.checked = !byHand || this.list.every((p) => p.state === 'ok')
     this.tell()
   }
 
@@ -105,20 +132,23 @@ export class Spots {
 
   /** Before the game's own update, so the same key press does not also open a door. */
   step() {
-    const { player, hud, input, run, bot, coin, drive } = this.ctx
-    let best: Placed | null = null, d = REACH
+    const { player, hud, input, run, bot, coin, drive } = this.ctx, byHand = this.byHand && run.active && this.list.some((p) => p.object.visible)
+    let best: Placed | null = byHand ? this.pointed() : null, d = REACH
     if (run.active && player && !player.dead && player.enabled && !(player instanceof Vehicle) && !drive.vehicle) {
       for (const p of this.list) { if (!p.object.visible) continue; const x = p.position.distanceTo(player.position) - (p.object.scale.x - 1) * 0.6; if (x < d) { d = x; best = p } }
     }
     // The path finder needs a moment to know where the player is.
-    if (!this.checked && this.list.length && run.active && this.ctx.time.now > 0.5) this.check()
+    if (!this.checked && this.list.length && run.active && this.ctx.time.now > this.checkAt) { this.checkAt = this.ctx.time.now + 0.5; this.check() }
     if (!best) { if (this.near) this.leave(); return }
     if (best !== this.near || input.changes !== this.keysAt || input.device !== this.device) {
       const { id, title } = best
       if (best !== this.near) { this.wanted = false; this.padDown = true }
       this.near = best; this.keysAt = input.changes; this.device = input.device; this.key = input.freeKey(KEYS, ['interact'])
-      hud.hold(title, this.key.slice(3), () => askSpot(coin, id))
+      // A finger presses the stand itself.
+      if (!byHand || !input.touch) hud.hold(title, this.key.slice(3), () => askSpot(coin, id))
     }
+    // The game does not get this press as well.
+    if (byHand) { const p = this.ctx.pointer; if (p.tapped && p.kind !== 'pad' && performance.now() - this.pressedAt < 500) { p.tapped = false; this.wanted = true } }
     if (input.device === 'pad') { const down = navigator.getGamepads().some((p) => p?.mapping === 'standard' && p.buttons[PAD]?.pressed); if (down && !this.padDown) this.wanted = true; this.padDown = down }
     if (!this.wanted) return
     this.wanted = false
@@ -129,7 +159,7 @@ export class Spots {
   }
   private leave() { this.near = null; this.ctx.hud.hold(null) }
   /** A new run starts. */
-  reset() { this.leave(); this.checked = false }
+  reset() { this.leave(); this.checked = false; this.checkAt = 0.5 }
 
   private build() {
     const { palette } = this.ctx.world, glow = palette.glow, body = shade(palette.main, -0.08), dark = '#23262e'
