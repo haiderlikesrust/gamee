@@ -4,12 +4,15 @@ import { env } from '../src/lib/server/env'
 import { all, get, kvGet, run, tx, type GameRow } from '../src/lib/server/db'
 import { claimJob, jobById, renewLease, requeueExpired } from '../src/lib/server/ai/jobs'
 import { runJob } from '../src/lib/server/ai/builder'
+import { coverSweep } from '../src/lib/server/ai/cover'
 import { aiPaused, siteRoom } from '../src/lib/server/ai/openrouter'
 import { autofixSweep, rollbackCheck, scheduleBuilds } from '../src/lib/server/ai/scheduler'
 import { claimGameFees, syncGame } from '../src/lib/server/chain/sync'
 import { sweepLaunches } from '../src/lib/server/launch'
 import { sweepOrders } from '../src/lib/server/plugins'
-import { payPendingRewards, runRewardRound } from '../src/lib/server/rewards'
+import { finishRounds } from '../src/lib/server/rounds'
+import { noticePacks } from '../src/lib/server/rulebook'
+import { payPending, workPots } from '../src/lib/server/treasury'
 
 // The one process that does slow and scheduled work. Exactly one may run,
 // because two would claim fees and build games against each other.
@@ -146,13 +149,17 @@ async function main() {
     loop('build', 2 * SECOND, startBuilds),
     loop('autofix', MINUTE, () => autofixSweep(stopping.signal)),
     loop('rollback', MINUTE, () => rollbackCheck(stopping.signal)),
-    loop('rewards', 5 * MINUTE, async () => {
-      await forLive('rewards', 1, (g) => runRewardRound(g.id))
-      if (!stopping.signal.aborted) await payPendingRewards()
+    // Games nobody has painted a picture for get one of their own title view.
+    loop('covers', 20 * SECOND, () => coverSweep(stopping.signal)),
+    // Events start on the minute, so this looks often. A game with nothing to do costs one short query.
+    loop('rounds', 30 * SECOND, async () => {
+      await forLive('rounds', 2, (g) => finishRounds(g.id))
+      if (!stopping.signal.aborted) await payPending()
     }),
+    loop('pots', 5 * MINUTE, () => forLive('pots', 1, (g) => workPots(g.id))),
     loop('launches', MINUTE, () => sweepLaunches()),
     // Also while plugins are switched off, because paid packs still have to be opened.
-    loop('packs', 15 * SECOND, () => sweepOrders(stopping.signal)),
+    loop('packs', 15 * SECOND, async () => { await sweepOrders(stopping.signal); await noticePacks() }),
   ])
   // Builds notice the signal, put their job back in the queue and close their browser.
   await Promise.all(running.values())

@@ -38,8 +38,10 @@ export abstract class Player {
   grounded = true
   /** false freezes movement (cutscenes, death). */
   enabled = true
-  /** Multiplies every movement speed. Set it from coin.effect('speed') and power ups. */
-  speedScale = 1
+  /** Multiplies every movement speed. Set it from coin.effect('speed') and power ups. While a rule makes the player faster it reads higher, so set it and never multiply it by itself. */
+  get speedScale() { return this.pace_ * (this.ctx?.player === this ? this.ctx.run.boost('speed') : 1) }
+  set speedScale(v: number) { this.pace_ = v }
+  private pace_ = 1
   radius: number
   height: number
   health: number

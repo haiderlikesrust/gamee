@@ -284,7 +284,7 @@ export class Walker {
   /** Takes health. Returns true when it died. */
   hurt(amount: number, o: { from?: { x: number; z: number }; crit?: boolean; number?: boolean } = {}): boolean {
     if (this.dead || this.gone || !(amount > 0)) return false
-    this.health -= amount; this.flash = 0.1; this.actor?.flash('#ffffff', 0.1); this.member?.flash()
+    amount *= this.ctx.run.boost('damage'); this.health -= amount; this.flash = 0.1; this.actor?.flash('#ffffff', 0.1); this.member?.flash()
     if (o.crit || o.number) this.ctx.fx.number(this.center(P).setY(this.position.y + this.height), amount, { big: o.crit, color: o.crit ? '#ffcf4a' : undefined })
     if (this.health > 0) return false
     this.dead = true; this.health = 0; this.collider.enabled = false; this.die = 0.24

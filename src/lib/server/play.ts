@@ -2,14 +2,20 @@ import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { nanoid } from 'nanoid'
-import type { PlayerState } from '../types'
+import { MAX_SCORE, widestScore } from '../bridge'
+import type { PlayerState, PlaySession, RuleHit } from '../types'
 import { CONNECTIONS, gameCsp } from './ai/shell'
 import { versionDir, versionFile } from './ai/versions'
-import { get, kvGet, kvSet, run, tx, type GameRow } from './db'
+import { all, get, kvGet, kvSet, run, tx, type GameRow, type RoundRow } from './db'
 import { dataPath, sessionSecret } from './env'
-import { economyOf, inventoryOf, leaderboard, playerState, publishedManifest, utcDay } from './games'
-import { fail, HttpError } from './http'
+import { leaderboard } from './boards'
+import { playerState } from './games'
+import { fail, HttpError, logError } from './http'
+import { economyOf, publishedManifest, settingsOf, utcDay } from './lookup'
+import { inventoryOf, ownedBy, standingOf, streakOf, type Standing } from './players'
 import { DAY, limit, SECOND } from './rate'
+import { activeEvent, rulesOf, type EventRules } from './rounds'
+import { dropHits, noticed, reportRule, scoringRules, settleHits, type RunRule } from './rulebook'
 import { imageFile } from './uploads'
 
 // ---- Game files -----------------------------------------------------------
@@ -184,20 +190,27 @@ function visitorOf(address: string): string {
 }
 
 /** `address` is where the request came from. Without it a signed-out visitor counts as nobody when they report a bug. */
-export async function startSession(row: GameRow, wallet: string | null, address: string | null = null): Promise<{ sessionId: string; version: number; player: PlayerState }> {
+export async function startSession(row: GameRow, wallet: string | null, address: string | null = null): Promise<PlaySession> {
   const version = row.version_n
   if (!version) fail(409, 'no_version', 'The first version of this game is still being published. Try again in a minute.')
   const player = await playerState(row, wallet)
   const id = nanoid(24)
   const now = Date.now()
+  const event = activeEvent(row.id, now)
   tx(() => {
-    run('INSERT INTO sessions(id, game_id, version_n, wallet, visitor, tier, started_at, last_seen) VALUES(?,?,?,?,?,?,?,?)', id, row.id, version, wallet, address === null ? null : visitorOf(address), player.tier.id, now, now)
+    run('INSERT INTO sessions(id, game_id, version_n, wallet, visitor, tier, boost, round_id, started_at, last_seen) VALUES(?,?,?,?,?,?,?,?,?,?)',
+      id, row.id, version, wallet, address === null ? null : visitorOf(address), player.tier.id, player.tier.perks.scoreMultiplier, event?.id ?? null, now, now)
     run('UPDATE versions SET sessions = sessions + 1 WHERE game_id = ? AND n = ?', row.id, version)
   })
-  return { sessionId: id, version, player }
+  const { dials, look, minutes } = settingsOf(row)
+  const twist = event && twistOf(event)
+  return { sessionId: id, version, player, settings: { dials: { ...dials, ...twist?.dials }, look: { ...look, ...twist?.look }, minutes } }
 }
 
-interface SessionRow { id: string; game_id: string; version_n: number; wallet: string | null; visitor: string | null; tier: string | null; started_at: number; crashed: number }
+const twistOf = (event: RoundRow) => rulesOf<EventRules>(event).twist
+const changesGame = (event: RoundRow | undefined) => event !== undefined && Object.keys({ ...twistOf(event).dials, ...twistOf(event).look }).length > 0
+
+interface SessionRow { id: string; game_id: string; version_n: number; wallet: string | null; visitor: string | null; tier: string | null; boost: number; round_id: string | null; started_at: number; crashed: number }
 
 function sessionOf(row: GameRow, sessionId: string): SessionRow {
   const s = get<SessionRow>('SELECT * FROM sessions WHERE id = ? AND game_id = ?', sessionId, row.id)
@@ -205,17 +218,62 @@ function sessionOf(row: GameRow, sessionId: string): SessionRow {
   return s
 }
 
-export function startRun(row: GameRow, sessionId: string, wallet: string | null): { runId: string } {
-  const session = sessionOf(row, sessionId)
-  const id = nanoid(24)
+/** Who somebody is right now, or without coins and groups when Solana does not answer. A run must not get lost over that. */
+async function standing(row: GameRow, wallet: string | null): Promise<Standing> {
+  return standingOf(row, wallet).catch((e: unknown) => {
+    logError(`player of ${row.slug}`, e)
+    return { balance: 0, tier: economyOf(row).tiers[0]!, groups: [] }
+  })
+}
+
+/** reload: an event has started or ended since the game was opened, and the game plays differently now. */
+export interface RunStarted { runId: string; reload: boolean }
+
+export async function startRun(row: GameRow, sessionId: string, signedIn: string | null): Promise<RunStarted> {
   const now = Date.now()
-  tx(() => {
+  const session = sessionOf(row, sessionId)
+  const wallet = session.wallet === signedIn ? signedIn : null
+  const who = await standing(row, wallet)
+  const id = nanoid(24)
+  return tx(() => {
+    const event = activeEvent(row.id, now)
+    const before = session.round_id === (event?.id ?? null) ? undefined : session.round_id ? get<RoundRow>('SELECT * FROM rounds WHERE id = ?', session.round_id) : undefined
+    const reload = session.round_id !== (event?.id ?? null) && (changesGame(event) || changesGame(before))
     // One run at a time, otherwise a spare one could be left open to collect playing time.
     run(`UPDATE runs SET ended_at = ?, reason = 'Replaced by a newer run.' WHERE session_id = ? AND ended_at IS NULL`, now, sessionId)
-    run('INSERT INTO runs(id, session_id, game_id, wallet, started_at) VALUES(?,?,?,?,?)', id, sessionId, row.id, session.wallet === wallet ? wallet : null, now)
+    // The same for what rules promised, over all windows of this player.
+    if (wallet) dropHits('game_id = ? AND wallet = ?', row.id, wallet)
+    // The game may have heard of a higher tier since it was opened, or not yet of a lower one.
+    const boost = wallet ? Math.max(session.boost, who.tier.perks.scoreMultiplier) : session.boost
+    run('INSERT INTO runs(id, session_id, game_id, wallet, boost, round_id, rules, started_at) VALUES(?,?,?,?,?,?,?,?)',
+      id, sessionId, row.id, wallet, boost, reload ? null : event?.id ?? null, JSON.stringify(scoringRules(row, wallet, who)), now)
     run('UPDATE sessions SET runs = runs + 1, last_seen = ? WHERE id = ?', now, sessionId)
+    return { runId: id, reload }
   })
-  return { runId: id }
+}
+
+interface RunRow { id: string; wallet: string | null; boost: number; rules: string; started_at: number; ended_at: number | null }
+
+function openRun(sessionId: string, runId: string): RunRow {
+  const r = get<RunRow>('SELECT * FROM runs WHERE id = ? AND session_id = ?', runId, sessionId)
+  if (!r) fail(404, 'no_run', 'This run was never started. Start a new one.')
+  if (r.ended_at !== null) fail(409, 'run_over', 'This run has already ended.')
+  return r
+}
+/** The highest score a run can have reached by now. */
+const reachOf = (row: GameRow, session: SessionRow, r: RunRow, now: number) =>
+  widestScore(publishedManifest(row.id, session.version_n).scoring, JSON.parse(r.rules) as RunRule[], (now - r.started_at + NETWORK_SLACK) / 1000)
+
+/** The game says that a rule came true in this run. See rulebook.ts for what that is worth. */
+export async function ruleInRun(row: GameRow, sessionId: string, runId: string, ruleId: string): Promise<{ hits: RuleHit[] }> {
+  const session = sessionOf(row, sessionId)
+  const now = Date.now()
+  const who = await standingOf(row, session.wallet)
+  return tx(() => {
+    const r = openRun(sessionId, runId)
+    if (!r.wallet) fail(401, 'signed_out', 'Sign in before the run starts to keep what rules give you.')
+    return { hits: reportRule(row, { id: r.id, wallet: r.wallet, startedAt: r.started_at, reach: reachOf(row, session, r, now) }, ruleId, who) }
+  })
 }
 
 /** Enough for any honest run, too few to empty a wallet's shelf by accident or by script. */
@@ -227,49 +285,78 @@ export async function consumeItem(row: GameRow, sessionId: string, runId: string
   // Asked first, so nothing is used up when the balance cannot be read.
   const player = await playerState(row, session.wallet)
   return tx(() => {
-    const r = get<{ ended_at: number | null; wallet: string | null }>('SELECT ended_at, wallet FROM runs WHERE id = ? AND session_id = ?', runId, sessionId)
-    if (!r) fail(404, 'no_run', 'This run was never started. Start a new one.')
-    if (r.ended_at !== null) fail(409, 'run_over', 'This run has already ended.')
+    const r = openRun(sessionId, runId)
     if (!r.wallet) fail(401, 'signed_out', 'Sign in before the run starts to use your items.')
     const item = economyOf(row).items.find((i) => i.id === itemId)
     if (!item) fail(404, 'no_item', 'This item is no longer in the shop.')
     if (item.kind !== 'consumable') fail(409, 'not_consumable', `${item.name} is yours for good and is never used up.`)
-    if (!inventoryOf(row, r.wallet)[item.id]) fail(409, 'none_left', `You have no ${item.name} left.`)
+    if (!ownedBy(row, r.wallet)[item.id]) fail(409, 'none_left', `You have no ${item.name} left.`)
     if (get<{ n: number }>('SELECT COUNT(*) n FROM item_uses WHERE run_id = ?', runId)!.n >= MAX_USES) fail(429, 'too_many_uses', `You can use up to ${MAX_USES} items in one run.`)
     run('INSERT INTO item_uses(run_id, game_id, wallet, item_id, created_at) VALUES(?,?,?,?,?)', runId, row.id, r.wallet, item.id, Date.now())
-    return { player: { ...player, inventory: inventoryOf(row, r.wallet) } }
+    return { player: { ...player, inventory: inventoryOf(row, r.wallet, player.tier.perks) } }
   })
 }
 
-export interface RunResult { accepted: boolean; reason?: string; rank?: number }
+/** hits: what rules gave for this run. */
+export interface RunResult { accepted: boolean; reason?: string; rank?: number; hits?: RuleHit[] }
+/** What the game says about its score: see "runEnd" in bridge.ts. Games built before there were rules only send the score. */
+export interface RunReport { score: number; plain?: number; rules?: Record<string, number> }
 
 const MIN_RUN = 5 * SECOND
 /** The start of a run reaches us a moment late on a slow connection, so honest top scores need a little room. */
 const NETWORK_SLACK = 2 * SECOND
 
+/** A game rounds after every gain, so with many small gains a boost does less than it says. This is the least it does. */
+const leastBoost = (boost: number) => Math.min(...Array.from({ length: 40 }, (_, i) => Math.round((i + 1) * boost) / (i + 1)))
+
+/**
+ * The score without the boosts of tiers, groups and items, and without what rules added that are not open to everybody.
+ * The server knows the boost and which rules those are. What the game says about it can only make it lower.
+ */
+export function plainScore({ score, plain, rules = {} }: RunReport, boost: number, runRules: RunRule[]): number {
+  if (plain === undefined) return Math.floor(score / boost)
+  const added = (open: boolean) => runRules.filter((r) => r.open === open).reduce((n, r) => n + Math.max(rules[r.id] ?? 0, 0), 0)
+  const open = Math.min(added(true), score)
+  const own = Math.max(score - open - added(false), 0)
+  return Math.min(Math.min(plain, Math.floor(own / leastBoost(boost))) + open, score)
+}
+
+/** What score items did to this run, by today's shop. */
+function itemBoost(row: GameRow, runId: string): number {
+  const items = economyOf(row).items
+  return all<{ item_id: string }>('SELECT item_id FROM item_uses WHERE run_id = ?', runId).reduce((n, u) => {
+    const item = items.find((i) => i.id === u.item_id)
+    return item?.effect.key === 'score' ? n * Math.min(Math.max(item.effect.value, 1), 3) : n
+  }, 1)
+}
+
 /**
  * The browser reports the score, so a determined cheat can still claim any value
- * inside the limits below. That is why rewards are a small capped share of the
+ * inside the limits below. That is why prizes are a small capped share of the
  * treasury and need a minimum holding: faking scores has to cost something.
  */
-export function endRun(row: GameRow, sessionId: string, runId: string, score: number): RunResult {
+export async function endRun(row: GameRow, sessionId: string, runId: string, said: RunReport): Promise<RunResult> {
   const session = sessionOf(row, sessionId)
   const now = Date.now()
+  const { score } = said
+  const who = await standing(row, session.wallet)
   return tx(() => {
-    const r = get<{ started_at: number; ended_at: number | null; wallet: string | null }>('SELECT started_at, ended_at, wallet FROM runs WHERE id = ? AND session_id = ?', runId, sessionId)
+    const r = get<RunRow>('SELECT * FROM runs WHERE id = ? AND session_id = ?', runId, sessionId)
     if (!r) fail(404, 'no_run', 'This run was never started. Start a new one.')
     if (r.ended_at !== null) return { accepted: false, reason: 'This run has already ended.' }
-    const { scoring } = publishedManifest(row.id, session.version_n)
     const ms = now - r.started_at
     const reason = ms < MIN_RUN ? 'That run was too short to count.'
-      : score > scoring.maxPerRun || score > scoring.maxPerSecond * ((ms + NETWORK_SLACK) / 1000) ? 'That score is higher than this game allows.'
+      : score > MAX_SCORE || score > reachOf(row, session, r, now) ? 'That score is higher than this game allows.'
         : r.wallet === null ? 'Sign in to get on the leaderboard.'
           : null
-    run('UPDATE runs SET ended_at = ?, score = ?, accepted = ?, reason = ? WHERE id = ?', now, score, reason ? 0 : 1, reason, runId)
+    run('UPDATE runs SET ended_at = ?, score = ?, plain = ?, accepted = ?, reason = ? WHERE id = ?',
+      now, score, plainScore(said, r.boost * itemBoost(row, runId), JSON.parse(r.rules) as RunRule[]), reason ? 0 : 1, reason, runId)
     run('UPDATE sessions SET last_seen = ? WHERE id = ?', now, sessionId)
-    if (reason) return { accepted: false, reason }
+    const given = settleHits(row, runId, !reason, ms)
+    if (reason || !r.wallet) return { accepted: false, reason: reason! }
+    const hits = [...given, ...noticed(row, r.wallet, who, { on: 'end', run: runId, lasted: ms }), ...noticed(row, r.wallet, who, { on: 'streak', days: streakOf(row.id, r.wallet, now), lasted: ms })]
     const place = leaderboard(row, utcDay(now), -1).findIndex((s) => s.wallet === r.wallet)
-    return place < 0 ? { accepted: true } : { accepted: true, rank: place + 1 }
+    return { accepted: true, ...(place < 0 ? {} : { rank: place + 1 }), ...(hits.length ? { hits } : {}) }
   })
 }
 

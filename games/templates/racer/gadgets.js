@@ -53,7 +53,7 @@ export function createGadgets(ctx, track, karts, player, boxes, order, tell) {
     k.gadget = null; k.reel = 0; k.carry = {}
     for (const kind of KINDS) { const g = art[kind].clone(); g.visible = false; g.position.set(0, kind === 'buoy' ? 1.0 : 1.05, -1.25); if (kind === 'buoy') g.scale.setScalar(0.42); k.model.lean.add(g); k.carry[kind] = g }
   }
-  const strength = (k) => (k === player ? force * ctx.coin.effect('damage') : force * 0.85)
+  const strength = (k) => (k === player ? force * ctx.coin.effect('damage') * ctx.run.boost('damage') : force * 0.85)
   /** Racers in front get buoys, racers at the back get hooks. */
   const roll = (k) => { const back = order().indexOf(k) / Math.max(1, karts.length - 1); return ctx.rng.weighted({ hook: back === 0 ? 0 : 1 + back * 3, buoy: 2.6 - back * 1.8, squall: 1.5 }) }
   const drop = (i) => { const [b] = buoys.splice(i, 1); fx.debris(b.mesh.position, { count: 7, color: theme.primary, size: 0.16, speed: 5 }); b.mesh.removeFromParent() }

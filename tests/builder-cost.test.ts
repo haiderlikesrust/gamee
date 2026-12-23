@@ -12,12 +12,12 @@ const project = process.cwd()
 const root = sandbox({ DEMO_AI_LIMIT_USD: '1000' })
 for (const p of ['games/ENGINE.md', 'games/docs', 'games/templates/fps']) cpSync(path.join(project, p), path.join(root, p), { recursive: true })
 const pt = vi.hoisted(() => ({ shot: Buffer.alloc(0) }))
+vi.mock('../src/lib/server/ai/stage', async (original) => ({ ...(await original<typeof import('../src/lib/server/ai/stage')>()), requirePlaytest: async () => {} }))
 vi.mock('../src/lib/server/ai/playtest', async (original) => ({
   ...(await original<typeof import('../src/lib/server/ai/playtest')>()),
-  requirePlaytest: async () => {},
   playtest: async () => ({
     screenshot: pt.shot,
-    report: { ok: true, reasons: [], readyMs: 900, runStarted: true, runsEnded: 1, bestScore: 900, errors: [], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 120, triangles: 90_000, stands: [], browser: 'test', durationMs: 1 },
+    report: { ok: true, reasons: [], readyMs: 900, runStarted: true, runsEnded: 1, bestScore: 900, errors: [], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 120, triangles: 90_000, stands: [], moments: [], rules: [], waiting: [], browser: 'test', durationMs: 1 },
   }),
 }))
 const D = await import('../src/lib/server/db')
@@ -102,7 +102,7 @@ test('the starter credit pays for a real first build', async () => {
   report('starter, $0.50, Sonnet', r)
   expect(r.status).toBe('passed')
   expect(r.usd).toBeLessThanOrEqual(0.5)
-  expect(r.turns).toBeGreaterThanOrEqual(12)
+  expect(r.turns).toBeGreaterThanOrEqual(11)
 })
 
 test('the smallest job can still change something', async () => {

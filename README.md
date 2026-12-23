@@ -38,7 +38,7 @@ Copy `.env.example` to `.env.local` and change it there. Never send that file or
 4. **Set up the chain.** Set `CHAIN_MODE=devnet` first and `mainnet` later, add `RPC_URL`, and run `npm run chain:setup`. It creates the keeper key and tells you how much SOL to send to it. The free public RPC is too slow for a live site, so use a paid one. If its address contains a key, also set `BROWSER_RPC_URL` to one without a secret.
 5. **AI.** Set `AI_MODE=openrouter` and `OPENROUTER_API_KEY`. Give that key a spending limit on openrouter.ai. Higgsfield is optional and has its own key and balance.
 6. **Domain.** `SITE_URL` must be your real https address before the first coin launches, because every coin's details point to it for good.
-7. **Payouts.** `PAYOUTS_ENABLED` stays `false` until you have seen fees arrive in a game treasury. Rewards and buybacks wait until then.
+7. **Payouts.** `PAYOUTS_ENABLED` stays `false` until you have seen fees arrive in a game treasury. Prizes, burning and paying for building wait until then.
 8. **Card packs.** Leave them off until you have the written agreements that [docs/PLUGINS.md](docs/PLUGINS.md) lists.
 
 Ask a lawyer before step 8, and before you open the site to the public at all. Coins, fees, rewards and paid card packs are regulated differently in each country.

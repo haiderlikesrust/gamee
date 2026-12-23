@@ -50,7 +50,9 @@ const ref = { gameId: 'g', mint: ops, pool: ops, config: ops, dammPool: null }
 test('without a keeper key the error says what to run, and it works once the key exists', async () => {
   await expect(chain().pool(ref)).rejects.toThrow(/npm run chain:setup/)
   writeFileSync(keeperFile, JSON.stringify([...Keypair.generate().secretKey]))
-  await expect(chain().buyback(ref, 1n)).rejects.toMatchObject({ code: 'payouts_off' })
+  await expect(chain().buyback(ref, 1n, 'b')).rejects.toMatchObject({ code: 'payouts_off' })
+  await expect(chain().burn(ref, 1n, 'x')).rejects.toMatchObject({ code: 'payouts_off' })
+  await expect(chain().fundBuild(ref, 1n, 'f')).rejects.toMatchObject({ code: 'payouts_off' })
   await expect(chain().payReward(ref, ops, 1n, 'r')).rejects.toMatchObject({ code: 'payouts_off' })
 })
 

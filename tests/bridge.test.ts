@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, afterEach, describe, expect, test, vi } from 'vitest'
-import { gamePlayer, parseGameMessage, spotInfo, type HostToGame } from '../src/lib/bridge'
-import { draftSchema, PLUGIN_IDS, PLUGINS, pluginsSchema, type PlayerState, type Spot } from '../src/lib/types'
+import { gamePlayer, gameRule, MAX_SCORE, parseGameMessage, practiceRules, spotInfo, widestScore, type HostToGame } from '../src/lib/bridge'
+import { draftSchema, manifestSchema, PLUGIN_IDS, PLUGINS, pluginsSchema, ruleSchema, type PlayerState, type Rule, type Spot } from '../src/lib/types'
 
 // What games, creators and settings may say about plugins, and what the database refuses.
 
@@ -20,9 +20,26 @@ describe('messages from a game', () => {
     expect(parseGameMessage({ t: 'spot', spotId: 'card-shop', price: 1, pack: 'pokemon_5000', wallet: 'x' }))
       .toEqual({ t: 'spot', spotId: 'card-shop' })
   })
-  test('ids are cut to 40 and 32', () => {
-    expect(parseGameMessage({ t: 'spot', spotId: 'a'.repeat(500) }))
-      .toEqual({ t: 'spot', spotId: 'a'.repeat(32) })
+  test('an id that is too long is refused, not cut into somebody else\'s', () => {
+    expect(parseGameMessage({ t: 'spot', spotId: 'a'.repeat(33) })).toBeNull()
+    expect(parseGameMessage({ t: 'rule', ruleId: 'a'.repeat(500) })).toBeNull()
+  })
+  test.each([
+    ['no id', {}], ['a number', { ruleId: 7 }], ['a path', { ruleId: '../../run' }], ['a prototype', { ruleId: '__proto__' }], ['markup', { ruleId: '<img>' }],
+  ])('a rule with %s is refused', (_, m) => expect(parseGameMessage({ t: 'rule', ...m })).toBeNull())
+  test('a rule keeps its id and nothing a game would like to add', () => {
+    expect(parseGameMessage({ t: 'rule', ruleId: 'boss-coins', coins: 5000, wallet: 'x', times: 9 })).toEqual({ t: 'rule', ruleId: 'boss-coins' })
+  })
+  test('the end of a run is numbers, whatever a game sends', () => {
+    const end = (m: object) => parseGameMessage({ t: 'runEnd', score: 100, durationMs: 1000, ...m })
+    expect(end({ plain: 80, rules: { bonus: 20 } })).toEqual({ t: 'runEnd', score: 100, durationMs: 1000, plain: 80, rules: { bonus: 20 } })
+    // The game itself never gave more than the player saw.
+    expect(end({ plain: 5000 })).toMatchObject({ plain: 100 })
+    expect(end({ plain: 'all', rules: 'many' })).toMatchObject({ plain: 100, rules: {} })
+    expect(end({ rules: { ok: 1.9, bad: -5, nan: NaN, text: '9', 'Not an id': 4, big: 1e15, constructor: { x: 1 } } })).toMatchObject({ rules: { ok: 1, big: MAX_SCORE } })
+    expect(Object.keys((end({ rules: JSON.parse('{"__proto__": 9, "a": 1}') }) as { rules: object }).rules)).toEqual(['a'])
+    expect(Object.keys((end({ rules: Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`r${i}`, 1])) }) as { rules: object }).rules)).toHaveLength(20)
+    expect(end({ score: 1e300, durationMs: 1e300 })).toMatchObject({ score: MAX_SCORE, durationMs: 86_400_000 })
   })
   test.each([
     ['no spot', {}], ['an empty one', { spotId: '' }], ['a number', { spotId: 1 }], ['a list', { spotId: ['a'] }], ['an object', { spotId: { id: 'a' } }],
@@ -30,19 +47,19 @@ describe('messages from a game', () => {
   ])('refuses %s', (_, m) => expect(parseGameMessage({ t: 'spot', ...m })).toBeNull())
   test('a game cannot send the messages that only the page sends', () => {
     expect(parseGameMessage({ t: 'spots', spots: [] })).toBeNull()
-    expect(parseGameMessage({ t: 'init' })).toBeNull()
+    for (const t of ['init', 'setup', 'rules', 'given', 'bought', 'packOpened', 'try', 'player', 'purchase']) expect(parseGameMessage({ t, ruleId: 'a', itemId: 'a', card: { name: 'x', rarity: 'y' } }), t).toBeNull()
   })
   test('the older messages still work', () => {
     expect(parseGameMessage({ t: 'buy', requestId: 'b1', itemId: 'boots' })).toEqual({ t: 'buy', requestId: 'b1', itemId: 'boots' })
-    expect(parseGameMessage({ t: 'runEnd', score: Infinity, durationMs: -5 })).toEqual({ t: 'runEnd', score: 0, durationMs: 0 })
+    expect(parseGameMessage({ t: 'runEnd', score: Infinity, durationMs: -5 })).toEqual({ t: 'runEnd', score: 0, durationMs: 0, plain: 0, rules: {} })
     for (const junk of [null, undefined, 1, 'spot', [], {}]) expect(parseGameMessage(junk)).toBeNull()
   })
 })
 
 describe('messages to a game', () => {
-  const player = { wallet: 'secret-address', balance: 5, tier: { id: 'p', name: 'P', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [] } }, inventory: { boots: 1 }, later: 'secret-later' } as PlayerState
+  const player = { wallet: 'secret-address', balance: 5, tier: { id: 'p', name: 'P', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [], items: [] } }, groups: ['Early fans'], badges: ['Boss hunter'], inventory: { boots: 1 }, later: 'secret-later' } as unknown as PlayerState
   test('the player goes out without the address or any field nobody listed', () => {
-    expect(Object.keys(gamePlayer(player)).sort()).toEqual(['balance', 'inventory', 'tier'])
+    expect(Object.keys(gamePlayer(player)).sort()).toEqual(['badges', 'balance', 'groups', 'inventory', 'tier'])
     expect(JSON.stringify(gamePlayer(player))).not.toContain('secret')
   })
   test('a spot goes out without its pack', () => {
@@ -56,24 +73,61 @@ describe('messages to a game', () => {
   })
 })
 
+describe('rules on their way to a game', () => {
+  const rule = (o: object): Rule => ruleSchema.parse({ id: 'r1', on: true, when: { on: 'moment', key: 'boss-beaten' }, who: {}, then: [{ do: 'points', points: 100 }], limit: { times: 3, per: 'run' }, ...o })
+  const limits = { maxPerRun: 10_000, maxPerSecond: 50 }
+
+  test('what the server keeps is left out, and the game only learns that it has to tell', () => {
+    const r = gameRule(rule({ who: { tier: 'whale' }, then: [{ do: 'coins', coins: 4000 }, { do: 'badge', name: 'Boss hunter' }, { do: 'points', points: 100 }], limit: { times: 3, per: 'day' } }))
+    expect(r).toEqual({ id: 'r1', when: { on: 'moment', key: 'boss-beaten', nth: 1 }, then: [{ do: 'points', points: 100 }], times: 3, report: true })
+    expect(JSON.stringify(r)).not.toMatch(/whale|4000|coins|Boss hunter/)
+  })
+  test('a "when" in words becomes the moment the AI adds, and the words stay behind', () => {
+    const r = gameRule(rule({ when: { on: 'words', text: 'somebody pets the dog' }, then: [{ do: 'words', text: 'the dog follows them' }] }))
+    expect(r.when).toEqual({ on: 'moment', key: 'rule-r1', nth: 1 })
+    expect(r.then).toEqual([{ do: 'words' }])
+  })
+  test('nothing more is counted than the player can still get', () => {
+    expect(gameRule(rule({ limit: { times: 5, per: 'day' } }), 2).times).toBe(2)
+    expect(gameRule(rule({ limit: { times: 5, per: 'day' } }), 90).times).toBe(5)
+  })
+  test('visitors play with the rules that are open to everybody, and nothing is reported', () => {
+    const rules = [rule({ id: 'open' }), rule({ id: 'off', on: false }), rule({ id: 'tier', who: { tier: 'whale' } }), rule({ id: 'waits', then: [{ do: 'words', text: 'x y z' }] }), rule({ id: 'kept', then: [{ do: 'badge', name: 'B' }], limit: { times: 1, per: 'ever' } })]
+    expect(practiceRules({ rules }, ['waits']).map((r) => [r.id, r.report])).toEqual([['open', false]])
+  })
+  test('the widest honest score: the limits, times the strongest boost, plus the points of every rule', () => {
+    const boost = (times: number) => gameRule(rule({ then: [{ do: 'score', times, seconds: 20 }] }))
+    expect(widestScore(limits, [], 100)).toBe(5000)
+    expect(widestScore(limits, [], 9999)).toBe(10_000)
+    expect(widestScore(limits, [gameRule(rule({}))], 100)).toBe(5300)
+    expect(widestScore(limits, [boost(2), boost(3), gameRule(rule({}))], 100)).toBe(15_300)
+    expect(widestScore({ maxPerRun: 1e9, maxPerSecond: 1e6 }, [boost(3)], 9999)).toBe(MAX_SCORE)
+  })
+})
+
 describe('what a creator can set', () => {
-  const cc = (spots: unknown[]) => pluginsSchema.safeParse({ 'collector-crypt': { spots } }).success
+  const cc = (settings: object) => pluginsSchema.safeParse({ 'collector-crypt': settings }).success
   test('every plugin has a name and a sentence', () => { for (const id of PLUGIN_IDS) expect(PLUGINS[id].blurb.length).toBeGreaterThan(10) })
   test('nothing is on by default, and a draft without plugins is still fine', () => {
     expect(pluginsSchema.parse({})).toEqual({})
     expect(draftSchema.shape.plugins.parse(undefined) ?? {}).toEqual({})
   })
-  test('one to three spots with different ids', () => {
-    expect(cc([spot])).toBe(true)
-    expect(cc([])).toBe(false)
-    expect(cc([spot, spot])).toBe(false)
-    expect(cc(['a', 'b', 'c'].map((id) => ({ ...spot, id })))).toBe(true)
-    expect(cc(['a', 'b', 'c', 'd'].map((id) => ({ ...spot, id })))).toBe(false)
+  test('packs need no form: switching them on is enough, and words and packs are extra', () => {
+    expect(pluginsSchema.parse({ 'collector-crypt': {} })).toEqual({ 'collector-crypt': { idea: '', packs: [] } })
+    expect(cc({ idea: 'After every gym leader you rip a pack.', packs: ['pokemon_25'] })).toBe(true)
+    expect([cc({ idea: 'x'.repeat(601) }), cc({ packs: ['../x'] }), cc({ packs: ['a'.repeat(41)] }), cc({ packs: ['a', 'b', 'c', 'd'] })]).toEqual([false, false, false, false])
   })
-  test.each([
-    ['a pack that is a path', { pack: '../x' }], ['a long pack', { pack: 'a'.repeat(41) }], ['another place', { place: 'boss' }],
-    ['no title', { title: '  ' }], ['a long title', { title: 'x'.repeat(25) }], ['a long line', { line: 'x'.repeat(81) }], ['a bad id', { id: 'Shop 1' }],
-  ])('refuses %s', (_, change) => expect(cc([{ ...spot, ...change }])).toBe(false))
+})
+
+describe('where a game offers packs', () => {
+  const at = { id: 'card-shop', place: 'menu', title: 'Card corner', line: '' }
+  const fits = (packs: object[]) => manifestSchema.safeParse({ engine: 1, template: 'fps', title: 'T', tagline: 'T.', controls: [{ keys: 'WASD', action: 'Move' }], scoring: { label: 'Score', maxPerSecond: 1, maxPerRun: 1 },
+    theme: { primary: '#336699', secondary: '#99aabb', accent: '#ffaa33', sky: '#88bbee', ground: '#556644', fog: '#aabbcc', time: 'day', weather: 'clear' }, params: {}, packs }).success
+  test('up to four places', () => {
+    expect([fits([]), fits([at]), fits([{ ...at, place: 'moment' }])]).toEqual([true, true, true])
+    expect([4, 5].map((n) => fits(Array.from({ length: n }, (_, i) => ({ ...at, id: `p${i}` }))))).toEqual([true, false])
+  })
+  test.each([['another place', { place: 'boss' }], ['no title', { title: '  ' }], ['a long title', { title: 'x'.repeat(25) }], ['a long line', { line: 'x'.repeat(81) }], ['a bad id', { id: 'Shop 1' }]])('refuses %s', (_, change) => expect(fits([{ ...at, ...change }])).toBe(false))
 })
 
 describe('settings', () => {

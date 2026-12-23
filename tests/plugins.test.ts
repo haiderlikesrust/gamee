@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import bs58 from 'bs58'
@@ -6,9 +6,10 @@ import { build } from 'esbuild'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import nacl from 'tweetnacl'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { blankEconomy } from '../src/lib/rules'
 import type { FullAdapter } from '../src/lib/server/chain'
 import type { OrderView } from '../src/lib/server/plugins/orders'
-import type { Plugins, Signable } from '../src/lib/types'
+import type { Manifest, Plugins, Signable } from '../src/lib/types'
 
 // Card pack orders against a pretend chain, a pretend pack shop and a pretend
 // Jupiter that can lose requests, lose answers, hang or lie. Only the network
@@ -274,16 +275,24 @@ const later = (ms: number) => vi.setSystemTime(Date.now() + ms)
 const web = await boot()
 const worker = await boot()
 
-const SPOTS: Plugins = {
-  jupiter: {}, 'collector-crypt': { spots: [{ id: 'stand', pack: 'pokemon_25', place: 'menu', title: 'Card stand', line: 'Open a pack of collectible cards.' }, { id: 'vault', pack: 'pokemon_50', place: 'shop', title: 'Vault', line: '' }] },
+const PACKS: Plugins = { jupiter: {}, 'collector-crypt': { idea: '', packs: ['pokemon_25', 'pokemon_50'] } }
+const PLACES: Manifest['packs'] = [{ id: 'stand', place: 'menu', title: 'Card stand', line: 'Open a pack of collectible cards.' }, { id: 'vault', place: 'shop', title: 'Vault', line: '' }]
+/** Puts a version live that offers packs at these places, the way a build does. */
+function goLive(s: Server, id: string, n: number, packs: unknown) {
+  const dir = path.join(DATA, 'games', id, `v${n}`)
+  mkdirSync(dir, { recursive: true })
+  const manifest = JSON.parse(readFileSync(path.join(import.meta.dirname, '../games/templates/runner/manifest.json'), 'utf8')) as object
+  writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ ...manifest, packs }))
+  s.db.run('UPDATE games SET version_n = ? WHERE id = ?', n, id)
 }
-function addGame(s: Server, slug: string, plugins: Plugins = SPOTS, creator = 'creator') {
+function addGame(s: Server, slug: string, plugins: Plugins = PACKS, creator = 'creator') {
   s.db.run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, economy, creator, treasury, target_usd, created_at) VALUES(?,?,'live','p','runner','claude','Moss Run','MOSS','A forest run.','/x.png','{}',?,'t',1,?)`, slug, slug, creator, Date.now())
   s.settings.savePlugins(slug, plugins)
+  goLive(s, slug, 1, PLACES)
   return s.db.get<import('../src/lib/server/db').GameRow>('SELECT * FROM games WHERE id = ?', slug)!
 }
 const game = addGame(web, 'moss-run')
-const plain = addGame(web, 'no-swap', { 'collector-crypt': SPOTS['collector-crypt']! })
+const plain = addGame(web, 'no-swap', { 'collector-crypt': PACKS['collector-crypt']! })
 
 const sol = (n: number) => BigInt(Math.round(n * 1e9))
 const usdc = (n: number) => BigInt(Math.round(n * 1e6))
@@ -374,9 +383,14 @@ describe('a pack', () => {
     const missing = Math.ceil((Number(o.swap!.solMax) / 1e9 + 0.01 - 0.05) * 1000) / 1000
     expect(o.note).toBe(`You need ${missing} more SOL. 0.01 SOL stays in your wallet for fees.`)
     expect(await failure(prepare(poor, o, 'swap'))).toMatchObject({ code: 'low_sol', message: o.note })
-    const without = await openSpot(player({ sol: 5, usdc: 3.5 }), 'stand', { row: plain })
+    // The creator never has to switch the swap on. It is there wherever it works.
+    const rich = player({ sol: 5, usdc: 3.5 })
+    const s = await boot({ ...LIVE, JUPITER_APPROVAL: '' })
+    const without = await openSpot(rich, 'stand', { s, row: plain })
     expect(without).toMatchObject({ swap: null, note: 'You need 21.5 more USDC in this wallet.' })
-    expect(await failure(prepare(rowOf(without.id).wallet, without, 'pay'))).toMatchObject({ code: 'low_usdc' })
+    expect(await failure(prepare(rich, without, 'pay', s))).toMatchObject({ code: 'low_usdc' })
+    await boot()
+    expect((await openSpot(player({ sol: 5, usdc: 3.5 }), 'stand', { row: plain })).swap).toMatchObject({ usdcMin: '21500000' })
     expect(shop.calls).not.toContain('/api/generatePack')
     // The SOL arrives while the sheet is open.
     world.money.set(poor, { sol: sol(2), usdc: 0n })
@@ -1540,23 +1554,71 @@ describe('the routes', () => {
     const s = await boot({ ...LIVE, ADMIN_WALLETS: admin })
     addGame(s, 'own-game', {}, creator)
     const put = (w: string, body: unknown) => send(s, w, 'PUT', '/api/games/own-game/plugins', body)
-    expect(await put(player(), SPOTS)).toMatchObject({ status: 403, body: { code: 'not_creator' } })
-    expect(await put(creator, SPOTS)).toMatchObject({ status: 200, body: { plugins: SPOTS } })
-    expect(s.settings.spotsOf('own-game')).toEqual([{ id: 'stand', place: 'menu', title: 'Card stand', line: 'Open a pack of collectible cards.' }, { id: 'vault', place: 'shop', title: 'Vault', line: '' }])
-    const spot = (change: object): Plugins => ({ 'collector-crypt': { spots: [{ ...SPOTS['collector-crypt']!.spots[0]!, ...change }] } })
-    for (const [change, code] of [[{ title: 'Pikachu packs' }, 'wording'], [{ line: 'You win every time.' }, 'wording'], [{ line: 'Only 25 USDC' }, 'wording'], [{ pack: 'onepiece_25' }, 'no_pack'], [{ title: '' }, 'invalid']] as const) {
-      expect(await put(creator, spot(change)), JSON.stringify(change)).toMatchObject({ body: { code } })
+    expect(await put(player(), PACKS)).toMatchObject({ status: 403, body: { code: 'not_creator' } })
+    expect(await put(creator, PACKS)).toMatchObject({ status: 200, body: { plugins: PACKS } })
+    expect(s.settings.spotsOf('own-game')).toEqual([{ ...PLACES[0]!, pack: 'pokemon_25' }, { ...PLACES[1]!, pack: 'pokemon_50' }])
+    for (const [change, code] of [[{ packs: ['onepiece_25'] }, 'no_pack'], [{ packs: 'all' }, 'invalid'], [{ idea: 'x'.repeat(601) }, 'invalid']] as const) {
+      expect(await put(creator, { 'collector-crypt': change }), JSON.stringify(change)).toMatchObject({ body: { code } })
     }
     expect(await put(creator, {})).toMatchObject({ status: 200, body: { plugins: {} } })
     expect(s.settings.pluginsOf('own-game')).toEqual({})
     s.db.run(`UPDATE games SET name = 'Pokemon Run' WHERE id = 'own-game'`)
-    expect(await put(creator, SPOTS)).toMatchObject({ status: 400, body: { code: 'brand' } })
+    expect(await put(creator, PACKS)).toMatchObject({ status: 400, body: { code: 'brand' } })
 
     expect(await send(s, creator, 'POST', '/api/admin/plugins', { plugin: 'jupiter', on: false })).toMatchObject({ status: 403 })
     expect(await send(s, admin, 'POST', '/api/admin/plugins', { plugin: 'jupiter', on: false })).toMatchObject({ status: 200, body: { plugins: { jupiter: { mode: 'off' }, 'collector-crypt': { mode: 'live' } } } })
     expect(await put(creator, { jupiter: {} })).toMatchObject({ status: 409, body: { code: 'no_plugin' } })
     expect(await send(s, admin, 'POST', '/api/admin/plugins', { plugin: 'jupiter', on: true })).toMatchObject({ body: { plugins: { jupiter: { mode: 'live' } } } })
     expect(await send(s, admin, 'POST', '/api/admin/plugins', { plugin: 'other', on: true })).toMatchObject({ status: 400 })
+  })
+})
+
+// ---- Places ------------------------------------------------------------------------------------------------------
+
+describe('where packs are', () => {
+  const at = (id: string, change: object = {}) => ({ id, place: 'moment', title: 'Trophy pack', line: '', ...change })
+  const on = (idea = '', packs: string[] = []): Plugins => ({ 'collector-crypt': { idea, packs } })
+
+  test('the menu until the game has its own places, then only those', () => {
+    addGame(web, 'fresh', on())
+    goLive(web, 'fresh', 1, [])
+    expect(web.settings.spotsOf('fresh')).toEqual([{ id: 'packs', place: 'menu', title: 'Card packs', line: 'Open a pack of collectible cards.', pack: 'pokemon_25' }])
+    goLive(web, 'fresh', 2, [at('after-boss')])
+    expect(web.settings.spotsOf('fresh')).toEqual([{ ...at('after-boss'), pack: 'pokemon_25' }])
+    web.settings.savePlugins('fresh', {})
+    expect(web.settings.spotsOf('fresh')).toEqual([])
+  })
+  test('the packs of the creator go round, and one that is no longer offered is left out', () => {
+    addGame(web, 'round', on('', ['pokemon_50', 'pokemon_25']))
+    goLive(web, 'round', 1, [at('a'), at('b'), at('c')])
+    expect(web.settings.spotsOf('round').map((s) => s.pack)).toEqual(['pokemon_50', 'pokemon_25', 'pokemon_50'])
+    web.db.run('UPDATE game_plugins SET settings = ? WHERE game_id = ?', JSON.stringify({ idea: '', packs: ['gone_10', 'pokemon_50'] }), 'round')
+    expect(web.settings.spotsOf('round').map((s) => s.pack)).toEqual(['pokemon_50', 'pokemon_50', 'pokemon_50'])
+  })
+  test('a bad line in an old build never reaches a player', () => {
+    addGame(web, 'stale', on())
+    goLive(web, 'stale', 1, [at('x', { title: 'Win big' }), at('y', { line: 'Most players get a rare one.' })])
+    expect(web.settings.spotsOf('stale').map((s) => [s.title, s.line])).toEqual([['Card packs', ''], ['Card packs', '']])
+  })
+  test('spots from the old form work until the game offers packs itself, also after a change of the settings', async () => {
+    addGame(web, 'before', on())
+    goLive(web, 'before', 1, [])
+    const old = [{ id: 'hut', pack: 'pokemon_50', place: 'world', title: 'Card hut', line: '' }]
+    web.db.run('UPDATE game_plugins SET settings = ? WHERE game_id = ?', JSON.stringify({ spots: old }), 'before')
+    expect([web.settings.spotsOf('before'), web.settings.pluginsOf('before')]).toEqual([old, on()])
+    web.settings.savePlugins('before', on('A stand at the pier.'))
+    expect(web.settings.spotsOf('before')).toEqual(old)
+    expect((await openSpot(player({ usdc: 60 }), 'hut', { row: web.db.get<import('../src/lib/server/db').GameRow>('SELECT * FROM games WHERE id = ?', 'before')! })).pack.usdc).toBe('50000000')
+    goLive(web, 'before', 2, [at('pier', { place: 'world' })])
+    expect(web.settings.spotsOf('before').map((s) => s.id)).toEqual(['pier'])
+  })
+  test('a place the game does not have opens nothing', async () => {
+    expect(await failure(openSpot(player({ usdc: 60 }), 'attic'))).toMatchObject({ code: 'no_spot' })
+  })
+  test('who may not buy is told so before a game hears of any place', async () => {
+    const { GET } = await import('../src/app/api/packs/route')
+    const ask = async (country?: string) => (await GET(new Request('https://site.test/api/packs?ask=allowed', { headers: { 'x-forwarded-for': '9.9.9.9', ...(country && { 'x-country': country }) } }), { params: Promise.resolve({}) })).json() as Promise<{ allowed: boolean }>
+    expect([await ask('DE'), await ask('US'), await ask()]).toEqual([{ allowed: true }, { allowed: false }, { allowed: false }])
   })
 })
 
@@ -1578,39 +1640,6 @@ describe('the page', () => {
   test.each(['Card stand', 'Vault', 'Card packs', 'Pack stand', "Mira's cards", 'The old card shop', 'Kartenstand', 'Café des cartes', 'Shop no. 7', 'Level 3 card stand', 'Dragon cave', 'Sundown market', 'Card corner, north'])('accepts the title %j', async (title) => {
     const { spotTitleProblem } = await import('../src/lib/types')
     expect(spotTitleProblem(title)).toBeNull()
-  })
-
-  test('says the same about a spot as the server, and only offers lines the server takes', async () => {
-    const { spotProblems } = await import('../src/app/create/form')
-    const { SPOT_LINES } = await import('../src/lib/types')
-    const s = await boot()
-    const spot = SPOTS['collector-crypt']!.spots[0]!
-    const about = (change: object) => {
-      const plugins: Plugins = { 'collector-crypt': { spots: [{ ...spot, ...change }] } }
-      let server = 'fine'
-      try { s.settings.checkPlugins(plugins, { name: 'Moss Run', symbol: 'MOSS', description: '' }) } catch (e) { server = (e as { code: string }).code }
-      return [Object.keys(spotProblems(plugins)).map((k) => k.split('.').at(-1)), server]
-    }
-    for (const line of ['', ...SPOT_LINES]) expect(about({ line })).toEqual([[], 'fine'])
-    expect(about({ line: 'Most players get a rare one.' })).toEqual([['line'], 'wording'])
-    expect(about({ title: 'Feeling lucky?' })).toEqual([['title'], 'wording'])
-  })
-
-  test('does not claim card packs work before games can show them', async () => {
-    const { GAMES_SHOW_SPOTS, NO_SPOTS_YET } = await import('../src/lib/types')
-    const { pluginState, pluginText, usablePlugins } = await import('../src/app/create/form')
-    const config = { plugins: { 'collector-crypt': { mode: 'demo', why: null }, jupiter: { mode: 'demo', why: null } } } as unknown as import('../src/lib/types').PublicConfig
-    const form = { plugins: SPOTS } as unknown as import('../src/app/create/form').Form
-    if (GAMES_SHOW_SPOTS) {
-      expect(pluginState(config, 'collector-crypt')).toEqual({ mode: 'demo', why: null })
-      expect(usablePlugins(SPOTS, config)).toEqual(SPOTS)
-      expect(pluginText(form, config)).toBe('Card packs in 2 spots, with a swap to USDC. Demo cards only.')
-    } else {
-      expect(pluginState(config, 'collector-crypt')).toEqual({ mode: 'off', why: NO_SPOTS_YET })
-      // Nothing is sent to the launch either.
-      expect(usablePlugins(SPOTS, config)).toEqual({})
-      expect(pluginText(form, config)).toBe('Games cannot show card packs yet.')
-    }
   })
 
   test('the light belongs to the tier in the odds, and an unknown name is not the lowest one', async () => {
@@ -1922,13 +1951,13 @@ describe('demo mode', () => {
     const logo = await saveImage(await sharp({ create: { width: 300, height: 300, channels: 3, background: '#ff3864' } }).png().toBuffer(), { width: 512, height: 512 })
     const draft = {
       name: 'Moss Quest', symbol: 'QUEST', logo, description: 'Collect little forest creatures.', links: {}, prompt: 'A game like Pokemon in a mossy forest', builder: 'claude', higgsfield: false,
-      economy: { items: [], tiers: [{ id: 'player', name: 'Player', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [] } }], rewards: { enabled: false, dailyTreasuryPercent: 3, winners: 3, minHoldToWin: 100 } },
+      economy: blankEconomy(),
     }
     const w = bs58.encode(nacl.sign.keyPair().publicKey)
     // A brand in the prompt is fine. In the name it is not.
-    const p = await prepareLaunch({ ...draft, plugins: SPOTS }, w, 0n)
-    expect(s.settings.pluginsOf(p.gameId)).toEqual(SPOTS)
-    expect(await failure(prepareLaunch({ ...draft, name: 'Pokemon Moss', plugins: SPOTS }, w, 0n))).toMatchObject({ code: 'brand' })
+    const p = await prepareLaunch({ ...draft, plugins: PACKS }, w, 0n)
+    expect(s.settings.pluginsOf(p.gameId)).toEqual(PACKS)
+    expect(await failure(prepareLaunch({ ...draft, name: 'Pokemon Moss', plugins: PACKS }, w, 0n))).toMatchObject({ code: 'brand' })
     expect(s.settings.pluginsOf((await prepareLaunch({ ...draft, symbol: 'BARE' }, w, 0n)).gameId)).toEqual({})
     // A launch nobody signed takes its plugins with it.
     s.db.run(`DELETE FROM games WHERE id = ?`, p.gameId)

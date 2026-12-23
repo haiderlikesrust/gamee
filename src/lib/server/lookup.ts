@@ -1,0 +1,106 @@
+import { readFileSync } from 'node:fs'
+import { readEconomy } from '../rules'
+import { COIN_DECIMALS, COIN_SUPPLY, manifestSchema, settingsSchema, USD, type DialView, type Economy, type Manifest, type Settings } from '../types'
+import { chain } from './chain'
+import type { GameRef } from './chain/types'
+import { get, type GameRow } from './db'
+import { dataPath, env } from './env'
+import { fail, logError } from './http'
+import { DAY } from './rate'
+
+// How the rest of the server finds a game, what its creator decided, and what coins are worth.
+// Routes and pages get all of this from games.ts.
+
+export const COIN_UNIT = 10n ** BigInt(COIN_DECIMALS)
+export const utcDay = (ts: number) => Math.floor(ts / DAY) * DAY
+
+// ---- Games ----------------------------------------------------------------
+
+export const gameById = (id: string) => get<GameRow>('SELECT * FROM games WHERE id = ?', id)
+export const gameBySlug = (slug: string) => get<GameRow>('SELECT * FROM games WHERE slug = ?', slug)
+
+/** A launched game, or a 404 the page can show. */
+export function liveGame(slug: string): GameRow {
+  const row = gameBySlug(slug)
+  if (row?.status !== 'live') fail(404, 'not_found', 'There is no game at this address.')
+  return row
+}
+
+export function gameRef(row: GameRow): GameRef {
+  if (!row.mint || !row.pool || !row.config) fail(409, 'not_launched', 'This coin has not launched yet.')
+  return { gameId: row.id, mint: row.mint, pool: row.pool, config: row.config, dammPool: row.damm_pool }
+}
+
+export function mustOwn(row: GameRow, wallet: string) {
+  if (row.creator !== wallet) fail(403, 'not_creator', `Only the wallet that launched ${row.name} can change it.`)
+}
+
+export const economyOf = (row: Pick<GameRow, 'economy'>): Economy => readEconomy(row.economy)
+/** What the creator set. The hourly check and every playtest use these values too, because that is what players get. */
+export const settingsOf = (row: Pick<GameRow, 'settings'>): Settings => settingsSchema.parse(JSON.parse(row.settings))
+
+// ---- Versions -------------------------------------------------------------
+
+const holder = globalThis as unknown as { __coinopManifests?: Map<string, Manifest>; __coinopBalances?: Map<string, { until: number; value: Promise<bigint> }> }
+const manifests = (holder.__coinopManifests ??= new Map())
+const balances = (holder.__coinopBalances ??= new Map())
+
+/** The manifest of a published version. Published files never change, so one read is enough. */
+export function publishedManifest(gameId: string, n: number): Manifest {
+  const key = `${gameId}/${n}`
+  let m = manifests.get(key)
+  if (!m) {
+    m = manifestSchema.parse(JSON.parse(readFileSync(/* turbopackIgnore: true */ dataPath('games', gameId, `v${n}`, 'manifest.json'), 'utf8')))
+    if (manifests.size > 500) manifests.clear()
+    manifests.set(key, m)
+  }
+  return m
+}
+
+/** The live version's manifest, or null when there is none yet. The coin and its page must stay reachable even when a build folder is damaged. */
+export function liveManifest(row: Pick<GameRow, 'id' | 'version_n'>): Manifest | null {
+  if (!row.version_n) return null
+  try {
+    return publishedManifest(row.id, row.version_n)
+  } catch (e) {
+    logError(`manifest ${row.id} v${row.version_n}`, e)
+    return null
+  }
+}
+
+/** The numbers a creator can turn, with what the game itself uses. */
+export const dialsOf = (m: Pick<Manifest, 'dials' | 'params'> | null): DialView[] =>
+  (m?.dials ?? []).flatMap((d) => { const start = m!.params[d.key]; return typeof start === 'number' ? [{ ...d, start }] : [] })
+
+// ---- Money ----------------------------------------------------------------
+
+export const coinPriceUsd = (row: GameRow) => row.market_cap_usd / COIN_SUPPLY
+/** The SOL price the last sync used. Keeps page views off the network and consistent with the market cap shown. */
+export const solPriceUsd = (row: GameRow) => (row.price_quote > 0 ? coinPriceUsd(row) / row.price_quote : 0)
+export const coinValueMicros = (row: GameRow, coin: bigint) => Math.round((Number(coin) / 10 ** COIN_DECIMALS) * coinPriceUsd(row) * USD)
+/** What SOL and coins together are worth, in dollars. */
+export const worthUsd = (row: GameRow, m: { quote: bigint; coin: bigint }) => (Number(m.quote) / 1e9) * solPriceUsd(row) + coinValueMicros(row, m.coin) / USD
+
+/** Real on-chain balance in base units, at most 10 seconds old. */
+export function coinBalance(wallet: string, mint: string): Promise<bigint> {
+  const key = `${mint}/${wallet}`
+  const now = Date.now()
+  const cached = balances.get(key)
+  if (cached && cached.until > now) return cached.value
+  if (balances.size > 5000) balances.clear()
+  const value = chain().coinBalance(wallet, mint).catch((e: unknown) => {
+    balances.delete(key)
+    logError('coin balance', e)
+    return fail(503, 'balance_unavailable', 'Could not read your coin balance from Solana. Try again in a moment.')
+  })
+  balances.set(key, { until: now + 10_000, value })
+  return value
+}
+
+export const forgetBalance = (wallet: string, mint: string | null) => void balances.delete(`${mint}/${wallet}`)
+
+/** Demo coins are free. Real ones only move once the operator has turned payouts on. */
+export const payoutsOn = () => env().CHAIN_MODE === 'demo' || env().PAYOUTS_ENABLED
+
+/** The scripted builder makes no pictures, so there it costs nothing to say yes. */
+export const higgsfieldOn = () => env().AI_MODE === 'demo' || (env().HIGGSFIELD_KEY_ID !== undefined && env().HIGGSFIELD_KEY_SECRET !== undefined)

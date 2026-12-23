@@ -116,13 +116,20 @@ function hound(ctx) {
   "controls": [{ "keys": "W A S D", "action": "Move" }, { "keys": "Mouse", "action": "Look and fire" }],
   "scoring": { "label": "Score", "maxPerSecond": 2500, "maxPerRun": 2000000 },
   "theme": { "primary": "#2f8f86", "secondary": "#f1dcc0", "accent": "#ff9a2e", "sky": "#5fb4ea", "ground": "#c8623f", "fog": "#f0d3b4", "time": "day", "weather": "clear" },
-  "params": { "playerHealth": 100, "waveGrowth": 1.7 }
+  "params": { "playerHealth": 100, "waveGrowth": 1.7 },
+  "dials": [{ "key": "waveGrowth", "label": "More enemies every wave", "min": 0.5, "max": 5, "step": 0.5, "hint": "" }],
+  "moments": [{ "key": "wave-cleared", "label": "a wave is cleared" }],
+  "packs": []
 }
 ```
 
 Keep the `template` value the game came with. `time`: dawn, day, dusk, night. `weather`: clear, fog, rain, snow, embers. The theme colours the sky, light, fog, world pieces and menus. `primary` is main objects, `secondary` is walls and trim, `accent` glows and marks what matters, so keep it bright. Put every tuning number in `params` and read it with `ctx.num('playerHealth')`. Up to 12 controls. Keep `keys` short, separate keys with spaces for a group or commas for several.
 
-`scoring.maxPerSecond` and `maxPerRun` are limits. The server refuses a score above them, multipliers included, so leave room for a great run.
+`scoring.maxPerSecond` and `maxPerRun` are limits. The server refuses a score above them, multipliers included, so leave room for a great run. Points from rules come on top and need no room.
+
+**Dials** are the numbers a creator can turn without a build. Each one is a param with a number in it, so `key` is its name in `params`. The engine puts the creator's value into `params` before `setup`, and `ctx.num` reads it. Offer 8 to 14 (16 at most). The label is for somebody who never plays games: "How tough enemies are", not "enemyHealthMult". Play both ends of the range. If one of them is no fun or breaks something, make the range smaller. One dial can stand for many params: multiply them by it, like `ctx.num('droneHealth') * ctx.num('enemyHealth')`. `hint` is one short line under the label, or empty.
+
+**Moments** are what can start a rule. See 16. **Packs** are places for card packs. See 15.
 
 ## 4. ctx
 
@@ -139,9 +146,10 @@ Every callback gets the same `ctx`:
 | `physics` | rays, floors, colliders (10) |
 | `mobs`, `nav()`, `waves()`, `pickups` | enemies and items (11) |
 | `fx`, `audio`, `hud` | feedback (12, 13, 14) |
-| `coin` | coin, shop, tiers (15) |
-| `run`, `time`, `rng`, `params`, `theme`, `num(name)` | state (16) |
-| `bot` | test player (17) |
+| `coin`, `spot()`, `offerPack()`, `onPack()` | coin, shop, tiers, card packs (15) |
+| `moment()`, `onRule()` | what the creator's rules start from (16) |
+| `run`, `time`, `rng`, `params`, `theme`, `num(name)` | state (17) |
+| `bot` | test player (18) |
 | `smooth(object)`, `texture('assets/x.webp', { repeat })` | helpers |
 
 ## 5. World
@@ -504,9 +512,56 @@ if (bomb && ctx.input.pressed('special') && ctx.coin.use(bomb.id)) {
 
 Also: `coin.symbol, balance, tier, items, practice, hosted, has(id), price(item), buy(id), open('trade'), on('change', fn)`. Never require a purchase to play or finish.
 
-**Pack spots.** When the task lists one with place `world`, call `ctx.spot(id, { at: [6, 0, -4], turn: 0 })` in `setup`, before `ctx.nav`. It builds a card stand 1.3 m wide with its front along +Z, and calling it again moves the stand. Put it on the floor three to six metres from where the player starts, ahead and to one side so it is in view, off the way to the goal, with two metres of free floor in front and its front turned to the start. The engine shows a player on foot which key opens it, and the page around the game does the rest. The game hears nothing about it. The shop lists the spot as well, so in a game without a walking player leave the stand out. The playtest says whether a player can use it. Never build your own.
+**Card packs.** Only when the task has a section about them. A pack holds real collectible cards. The page sells it, and the game only has a place for it in `manifest.packs`: `{ "id": "camp-stand", "place": "world", "title": "Card stand", "line": "" }`. The line comes from a short list in the task or stays empty.
 
-## 16. Run, time, random, math
+| place | What you do |
+|---|---|
+| `menu`, `shop` | nothing, the engine shows it |
+| `moment` | `ctx.offerPack(id)` right after something good or in a quiet second. A card asks "Open a pack" or "Not now" and goes away by itself. The engine shows one a minute and five a run at most |
+| `world` | `ctx.spot(id, { at: [6, 0, -4], turn: 0 })` in `setup`, before `ctx.nav` |
+
+A stand in the world is a card stand 1.3 m wide with its front along +Z, and calling it again moves the stand. Put it on the floor three to six metres from where the player starts, ahead and to one side so it is in view, off the way to the goal, with two metres of free floor in front and its front turned to the start. The engine shows a player on foot which key opens it, and the page around the game does the rest. The shop lists the place as well, so in a game without a walking player leave the stand out. The playtest says whether a player can use it. Never build your own.
+
+```js
+// setup
+ctx.onPack((card) => ctx.hud.toast(`${card.name} goes on the shelf`))
+// update
+if (ctx.run.seconds > 60) ctx.offerPack()
+```
+
+`ctx.onPack` hears the `name` and `rarity` of a card the player has opened. It may change how things look and what is said. It never gives points, health, strength or items, and never makes a run longer. Write no price, chance or brand anywhere. Players who may not buy packs never see any of this, so a game must be complete without it.
+
+## 16. Moments and rules
+
+A creator writes rules such as "when a boss is beaten, everyone gets 500 points" or "every third perfect drift gives 20% more speed for 10 seconds". The engine watches and carries them out in every game: points, a higher score for a while, lives, health, more damage or speed for a while, a line of text, light and weather, card packs. You never write a rule. You say what happens:
+
+```js
+// startRun
+ctx.moment('wave-cleared', 1)
+```
+
+- `ctx.moment(key, value?)` at the very instant, once each time. The key stands in `manifest.moments` with a label that ends the sentence "When ...": "a wave is cleared", "a drift is perfect". Give 6 to 14 (24 at most), the common ones and the rare ones. A player must be able to tell that it happened. The value is optional, for example the wave.
+- Every moment in the manifest is called somewhere in the code, and every key in the code is in the manifest. A build where that is not so is refused, and so is one that drops a moment or a dial that a saved rule or setting uses.
+- Start, end, score and time of a run are watched by the engine. They need no moment.
+
+**Rules in the creator's own words** need you. The task lists them with their id. For a "when" in words, add the moment `rule-<id>` and call it where that happens. For a "then" in words, say what to do:
+
+```js
+// setup
+ctx.onRule('lamps-out', ({ value }) => {
+  ctx.sky.look({ time: 'night' })
+  ctx.time.after(20, () => ctx.sky.look(null))
+  ctx.hud.banner('The lamps go out', value ? `Wave ${value}` : '')
+})
+```
+
+The function runs each time the rule comes true and gets `{ rule, what, value }`. Do something a player sees and feels. What it starts must also end, at the latest with the run.
+
+**Boosts work by themselves** if you read these the usual way: damage through `m.hurt` and the other `hurt` calls of the engine, speed through `player.speedScale`. Set `speedScale` whenever you like, but never multiply it by itself, because it reads higher while a rule makes the player faster. Where your code has a damage or a speed of its own, multiply it by `ctx.run.boost('damage')` or `ctx.run.boost('speed')` in the moment it is used. Both are 1 when no rule is at work.
+
+The light, the weather and the longest run can also be the creator's. The engine has them before `setup`, and `ctx.theme` already holds the final values. It shows the clock and ends the run. Keep the middle of the top edge free: the page has a button there, 96 by 32 pixels.
+
+## 17. Run, time, random, math
 
 - `run.add(points)` adds points times the multiplier and returns what was added. `run.score, seconds, lives, multiplier`. `run.end({ title, facts })` ends it. `run.own(x)` cleans up `x` (object, trail, loop, dynamic prop) when the next run starts. `ctx.add` does it for you.
 - `time.now` is seconds in this run. `time.after(s, fn)` and `time.every(s, fn)` return a cancel function, stop while paused and are cleared for every run. Never use `setTimeout`. `time.slow(0.3, 0.8)`, `time.hitStop(0.05)`.
@@ -514,11 +569,11 @@ Also: `coin.symbol, balance, tier, items, practice, hosted, has(id), price(item)
 - Exports: `clamp, lerp, remap, invLerp, smooth, easeIn, easeOut, damp(from, to, rate, dt), dampAngle, approach, angleDelta(from, to), yawTo(from, to), direction(yaw, pitch), flatDistance(a, b), toVec, toColor, mix(a, b, t), shade(color, amount), hex, noise(x, y, seed), fbm(x, y, octaves, seed), noise3, TAU, Rng`.
 - Lower level exports: `surface(name)` (shared material), `glowMaterial(color, strength)`, `clayMaterial()`, `loadTexture`, `pickupModel(kind)`, `disposeTree(object)`, and the classes for `instanceof`, such as `Mob, Player, Vehicle, Prop`.
 
-## 17. Bot
+## 18. Bot
 
-Tests open the game, let `bot(ctx)` play for 20 seconds and fail it on any error, an empty picture or an impossible score. Write one that reaches real gameplay. `bot.goTo(point)`, `bot.move(right, forward)`, `bot.aimAt(point, 0.4)` returns the angle left, `bot.look(right, up)`, `bot.hold(action, on)` (starting to hold also counts as one press, as on a keyboard), `bot.press(action)`. Without a bot the engine wanders and presses everything.
+Tests open the game, let `bot(ctx)` play for 20 seconds and fail it on any error, an empty picture or an impossible score. The same test runs with the creator's dials and lets every rule happen once. Write a bot that reaches real gameplay, and as many moments as it can. `bot.goTo(point)`, `bot.move(right, forward)`, `bot.aimAt(point, 0.4)` returns the angle left, `bot.look(right, up)`, `bot.hold(action, on)` (starting to hold also counts as one press, as on a keyboard), `bot.press(action)`. Without a bot the engine wanders and presses everything.
 
-## 18. Budgets
+## 19. Budgets
 
 | | Aim | Limit |
 |---|---|---|
@@ -531,7 +586,7 @@ Tests open the game, let `bot(ctx)` play for 20 seconds and fail it on any error
 
 The engine lowers resolution and shadows on slow machines by itself. Your part: static pieces static (`dynamic` costs a draw call each), repeats through `scatter`, `crowd` or `copies`, no `new` inside `update` for things that happen every step, `m.every(...)` for expensive checks such as `sees`.
 
-## 19. Common mistakes
+## 20. Common mistakes
 
 1. Building the level in `startRun`. It would be built again for every run. Use `setup`. What changes per run goes in `startRun`.
 2. Keeping state from the last run. Reset every module variable in `startRun`.

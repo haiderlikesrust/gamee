@@ -5,7 +5,7 @@ import {
   VersionedTransaction, type VersionedTransactionResponse,
 } from '@solana/web3.js'
 import {
-  AccountLayout, NATIVE_MINT, TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, createCloseAccountInstruction,
+  AccountLayout, NATIVE_MINT, TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, createBurnCheckedInstruction, createCloseAccountInstruction,
   createTransferCheckedInstruction, createTransferInstruction, getAssociatedTokenAddressSync,
 } from '@solana/spl-token'
 import {
@@ -18,7 +18,6 @@ import type { CpAmm, PoolState as DammState } from '@meteora-ag/cp-amm-sdk'
 import { COIN_DECIMALS, COIN_SUPPLY, type QuoteView } from '../../types'
 import { get, kvGet, kvSet, run, tx as dbTx } from '../db'
 import { env } from '../env'
-import { post } from '../ledger'
 import { foreignChain, isForeign, swapEstimate } from './foreign'
 import { launchCost, packNetwork, type FullAdapter } from './index'
 import { ChainError, closeIntent, createIntent, extendIntent, getIntent, type Intent } from './intents'
@@ -88,7 +87,7 @@ const SWAP_COST = 4_500_000n
 const USDC_SWAP_COST = 4_000_000n
 const U64_MAX = (1n << 64n) - 1n
 // Measured against the real programs, with room to spare. Paying for unused units costs priority fees.
-const UNITS = { config: 60_000, launch: 280_000, swap: 130_000, purchase: 60_000, claim: 160_000, migrate: 400_000, reward: 60_000 }
+const UNITS = { config: 60_000, launch: 280_000, swap: 130_000, purchase: 60_000, claim: 160_000, migrate: 400_000, reward: 60_000, burn: 30_000, build: 20_000 }
 
 export const memoFor = (intentId: string) => `coinop:${intentId}`
 export const bn = (v: bigint) => new BN(v.toString())
@@ -325,6 +324,27 @@ export function meteoraAdapter() {
       if (e instanceof ChainError && (e.code === 'rejected' || e.code === 'failed')) kvDel(key)
       throw e
     }
+  }
+
+  /**
+   * An earlier transaction for the same treasury move, if it landed. The record stays after
+   * it did: it is what makes a second call return instead of pay.
+   */
+  async function done(kind: string, id: string, terms: Record<string, string>) {
+    const prior = await recall(`${kind}:${id}`)
+    if (!prior) return null
+    if (Object.keys(terms).some((k) => prior.data[k] !== terms[k])) throw new ChainError('mismatch', 'This was already done with different terms.')
+    return prior
+  }
+
+  /** Asked after done(): what was sent while treasuries could pay still has to be booked. */
+  const mayPay = () => { if (!env().PAYOUTS_ENABLED) throw new ChainError('payouts_off', 'Treasuries are locked. Set PAYOUTS_ENABLED=true to let them pay.') }
+
+  /** Rent for the wallet itself and for the two token accounts it opens now and then. */
+  const treasuryKeeps = async () => MIN_WALLET_LAMPORTS + BigInt(await rentForTokenAccount()) * 2n
+  async function mustAfford(gameId: string, lamports: bigint) {
+    const [has, keep] = await Promise.all([quoteBalance(treasuryAddress(gameId)), treasuryKeeps()])
+    if (has < lamports + keep) throw new ChainError('low_balance', `The game treasury holds ${sol(has)} SOL. It must keep ${sol(keep)} SOL, so it cannot spend ${sol(lamports)}.`)
   }
 
   async function read(signature: string): Promise<TxFacts> {
@@ -739,46 +759,37 @@ export function meteoraAdapter() {
       return claimResult(ref, await sendTracked(key, built))
     },
 
-    async buyback(ref, quoteIn) {
-      if (!env().PAYOUTS_ENABLED) throw new ChainError('payouts_off', 'Buybacks are off. Set PAYOUTS_ENABLED=true to allow them.')
-      const key = `buyback:${ref.gameId}`
+    async spendable(gameId) {
+      const has = await quoteBalance(treasuryAddress(gameId))
+      const keep = await treasuryKeeps()
+      return has > keep ? has - keep : 0n
+    },
+
+    async buyback(ref, quoteIn, id) {
+      const terms = { quoteIn: quoteIn.toString() }
       const result = async (signature: string) => ({ signature, coinOut: coinDelta(await read(signature), treasuryAddress(ref.gameId), ref.mint) })
-      const prior = await recall(key)
-      if (prior) {
-        // The caller died or gave up waiting before it could record this one. The same amount again is a
-        // retry, so it gets the same answer. For any other amount, book the old one here and go on.
-        if (!get(`SELECT 1 FROM ledger WHERE ref = ? AND kind = 'buyback'`, prior.signature)) {
-          const landed = await result(prior.signature)
-          if (prior.data.quoteIn === quoteIn.toString()) return landed
-          post({ gameId: ref.gameId, account: 'treasury', kind: 'buyback', usd: 0, quote: -BigInt(prior.data.quoteIn!), coin: landed.coinOut, ref: landed.signature, note: 'recovered' })
-        }
-        kvDel(key)
-      }
+      const prior = await done('buyback', id, terms)
+      if (prior) return result(prior.signature)
+      mayPay()
       const l = await mustBeLive(ref)
       const quote = await quoteLive(l, 'buy', quoteIn, 100)
-      if (quote.priceImpact > MAX_BUYBACK_IMPACT) throw new ChainError('too_big', `This buyback would move the price by ${(quote.priceImpact * 100).toFixed(1)}%. The limit is 5%, so use a smaller amount.`)
+      if (quote.priceImpact > MAX_BUYBACK_IMPACT) throw new ChainError('too_big', `This purchase would move the price by ${(quote.priceImpact * 100).toFixed(1)}%. The limit is 5%, so use a smaller amount.`)
       const treasury = treasuryOf(ref.gameId)
       const spend = BigInt(quote.amountIn)
       if (spend !== quoteIn) throw new ChainError('too_big', `Only ${sol(spend)} SOL is left on the curve. Use a smaller amount.`)
-      const has = await quoteBalance(treasury.publicKey.toBase58())
-      const keep = MIN_WALLET_LAMPORTS + BigInt(await rentForTokenAccount()) * 2n
-      if (has < quoteIn + keep) throw new ChainError('low_balance', `The game treasury holds ${sol(has)} SOL. It must keep ${sol(keep)} SOL, so it cannot spend ${sol(quoteIn)}.`)
+      await mustAfford(ref.gameId, quoteIn)
       const instructions = await swapInstructions(ref, l, treasury.publicKey, 'buy', quoteIn, BigInt(quote.minOut))
       const built = await build(keeper.publicKey, instructions, UNITS.swap, [keeper, treasury])
-      return result(await sendTracked(key, built, { quoteIn: quoteIn.toString() }))
+      return result(await sendTracked(`buyback:${id}`, built, terms))
     },
 
-    async payReward(ref, to, coin, rewardId) {
-      if (!env().PAYOUTS_ENABLED) throw new ChainError('payouts_off', 'Rewards are off. Set PAYOUTS_ENABLED=true to allow them.')
+    async payReward(ref, to, coin, id) {
       if (!isAddress(to)) throw new ChainError('bad_wallet', 'The winner has no valid Solana address.')
       if (coin <= 0n || coin > U64_MAX) throw new ChainError('bad_amount', 'A reward must be above zero.')
-      const key = `reward:${rewardId}`
       const terms = { to, coin: coin.toString(), mint: ref.mint }
-      const prior = await recall(key)
-      if (prior) {
-        if (prior.data.to !== to || prior.data.coin !== terms.coin || prior.data.mint !== ref.mint) throw new ChainError('mismatch', 'This reward was already paid with different terms.')
-        return { signature: prior.signature }
-      }
+      const prior = await done('reward', id, terms)
+      if (prior) return { signature: prior.signature }
+      mayPay()
       const mint = new PublicKey(ref.mint)
       const treasury = treasuryOf(ref.gameId)
       const winner = new PublicKey(to)
@@ -787,10 +798,55 @@ export function meteoraAdapter() {
       const built = await build(keeper.publicKey, [
         createAssociatedTokenAccountIdempotentInstruction(keeper.publicKey, ata(winner, mint), winner, mint),
         createTransferCheckedInstruction(source, mint, ata(winner, mint), treasury.publicKey, coin, COIN_DECIMALS),
-        memo(`coinop:reward:${rewardId}`),
+        memo(`coinop:reward:${id}`),
       ], UNITS.reward, [keeper, treasury])
-      // The record stays after it lands: it is what makes a second call return instead of pay.
-      return { signature: await sendTracked(key, built, terms) }
+      return { signature: await sendTracked(`reward:${id}`, built, terms) }
+    },
+
+    async burn(ref, coin, id) {
+      if (coin <= 0n || coin > U64_MAX) throw new ChainError('bad_amount', 'There is nothing to burn.')
+      const terms = { coin: coin.toString(), mint: ref.mint }
+      const owner = treasuryAddress(ref.gameId)
+      const proven = async (signature: string) => {
+        // Every change of this coin in the transaction: the treasury has less, and nobody has more.
+        const f = await read(signature)
+        const moved = f.coins.filter((c) => c.mint === ref.mint && c.delta !== 0n)
+        if (moved.length !== 1 || moved[0]!.owner !== owner || moved[0]!.delta !== -coin) throw new ChainError('mismatch', 'That transaction did not burn what it should have.')
+        return { signature }
+      }
+      const prior = await done('burn', id, terms)
+      if (prior) return proven(prior.signature)
+      mayPay()
+      const mint = new PublicKey(ref.mint)
+      const treasury = treasuryOf(ref.gameId)
+      if ((await coinBalance(owner, ref.mint)) < coin) throw new ChainError('low_balance', 'The game treasury does not hold that many coins.')
+      const built = await build(keeper.publicKey, [
+        createBurnCheckedInstruction(ata(treasury.publicKey, mint), mint, treasury.publicKey, coin, COIN_DECIMALS),
+        memo(`coinop:burn:${id}`),
+      ], UNITS.burn, [keeper, treasury])
+      return proven(await sendTracked(`burn:${id}`, built, terms))
+    },
+
+    async fundBuild(ref, quote, id) {
+      if (quote <= 0n || quote > U64_MAX) throw new ChainError('bad_amount', 'There is nothing to send.')
+      const terms = { quote: quote.toString() }
+      const proven = async (signature: string, to: string) => {
+        const { lamports } = await read(signature)
+        if (lamports[to] !== quote || lamports[treasuryAddress(ref.gameId)] !== -quote) throw new ChainError('mismatch', 'That transaction did not send what it should have.')
+        return { signature }
+      }
+      const prior = await done('build', id, terms)
+      // The address it went to, which may have been changed since.
+      if (prior) return proven(prior.signature, prior.data.to!)
+      mayPay()
+      const treasury = treasuryOf(ref.gameId)
+      await mustAfford(ref.gameId, quote)
+      if ((await quoteBalance(ops.toBase58())) + quote < MIN_WALLET_LAMPORTS) throw new ChainError('low_balance', 'The expenses address is still empty, and this is too little to open it.')
+      const built = await build(keeper.publicKey, [
+        SystemProgram.transfer({ fromPubkey: treasury.publicKey, toPubkey: ops, lamports: quote }),
+        memo(`coinop:build:${id}`),
+      ], UNITS.build, [keeper, treasury])
+      return proven(await sendTracked(`build:${id}`, built, { ...terms, to: ops.toBase58() }), ops.toBase58())
     },
 
     async graduate(ref) {

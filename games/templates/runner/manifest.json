@@ -23,6 +23,7 @@
     "weather": "clear"
   },
   "params": {
+    "dangerDamage": 1,
     "playerHealth": 100,
     "fallDamage": 25,
     "runSpeed": 7.6,
@@ -61,6 +62,7 @@
     "critterDamage": 15,
     "sawDamage": 20,
     "sawPeriod": 3.4,
+    "stormPace": 1,
     "stormGap": 20,
     "stormMaxGap": 26,
     "stormSpeed": 0.65,
@@ -68,5 +70,33 @@
     "stormRampSeconds": 180,
     "stormGrowth": 0.12,
     "stormDamage": 14
-  }
+  },
+  "dials": [
+    { "key": "playerHealth", "label": "Health", "hint": "How much a player can take before the run ends.", "min": 40, "max": 300, "step": 10 },
+    { "key": "runSpeed", "label": "Running speed", "hint": "7.6 is normal. The gaps grow with it.", "min": 6, "max": 11, "step": 0.2 },
+    { "key": "jumpPower", "label": "Jump height", "hint": "10 is normal. The gaps grow with it.", "min": 8.5, "max": 14, "step": 0.5 },
+    { "key": "airJumps", "label": "Jumps in the air", "hint": "How often a player can jump again before landing.", "min": 0, "max": 3, "step": 1 },
+    { "key": "gravity", "label": "Gravity", "hint": "24 is normal. Less feels like the moon.", "min": 15, "max": 30, "step": 1 },
+    { "key": "glideSeconds", "label": "How long the glider carries", "hint": "In seconds, for every jump.", "min": 0, "max": 6, "step": 0.2 },
+    { "key": "dashSpeed", "label": "How far a dash goes", "hint": "18 is normal.", "min": 12, "max": 28, "step": 1 },
+    { "key": "gapHard", "label": "How wide the late gaps are", "hint": "Part of the longest jump. 0.72 is normal.", "min": 0.5, "max": 0.8, "step": 0.02 },
+    { "key": "campEvery", "label": "Stretches between two camps", "hint": "A camp heals and pushes the storm back.", "min": 2, "max": 9, "step": 1 },
+    { "key": "stormPace", "label": "How fast the storm climbs", "hint": "1 is normal, 2 is twice as much.", "min": 0.3, "max": 2, "step": 0.1 },
+    { "key": "dangerDamage", "label": "How much dangers hurt", "hint": "1 is normal, 2 is twice as much.", "min": 0.2, "max": 2.5, "step": 0.1 },
+    { "key": "fallDamage", "label": "What a fall costs", "hint": "In health. 0 makes falling free.", "min": 0, "max": 100, "step": 5 },
+    { "key": "critterSpeed", "label": "How fast the critters are", "hint": "1.7 is normal.", "min": 0.5, "max": 4, "step": 0.1 },
+    { "key": "comboSeconds", "label": "Time to keep a chain going", "hint": "In seconds. More makes high scores easier.", "min": 1.6, "max": 8, "step": 0.2 }
+  ],
+  "moments": [
+    { "key": "camp-reached", "label": "a camp is reached" },
+    { "key": "camp-five", "label": "the fifth camp is reached" },
+    { "key": "ten-metres", "label": "a player climbs ten more metres" },
+    { "key": "coin-taken", "label": "a coin is picked up" },
+    { "key": "gem-found", "label": "a gem is found" },
+    { "key": "critter-bopped", "label": "a critter is bopped" },
+    { "key": "chain-ten", "label": "a chain grows by ten" },
+    { "key": "flower-bounce", "label": "a player bounces off a flower" },
+    { "key": "wall-kick", "label": "a player kicks off a wall" },
+    { "key": "fall", "label": "a player falls off" }
+  ]
 }

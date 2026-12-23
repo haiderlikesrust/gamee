@@ -30,11 +30,12 @@ const solText = (lamports: string | bigint, mode: PackOrder['mode']) => `${sol(l
 
 /** How things stand, for the moment somebody closes. used: they went to the official site or looked at their cards. */
 interface Now { order: PackOrder | null; sending: boolean; used: boolean; /** The card has been turned over in this visit. */ shown: boolean }
+type Card = NonNullable<PackOrder['card']>
 
 /** seen: they looked at their card. sealed: it is still in its pack. waiting: the order goes on. */
 export type SpotEnd = 'seen' | 'sealed' | 'waiting' | 'closed'
-/** How the visit ended, and the order it is about. Null when the player only looked. For our page, never for the game. */
-export type SpotClosed = (end: SpotEnd, orderId: string | null) => void
+/** How the visit ended, and the order it is about. Null when the player only looked. card: the one they turned over just now. */
+export type SpotClosed = (end: SpotEnd, orderId: string | null, card?: Card) => void
 
 export function SpotSheet({ slug, spot, resume = null, muted, onClose }: {
   slug: string
@@ -58,7 +59,7 @@ export function SpotSheet({ slug, spot, resume = null, muted, onClose }: {
     full.current = null
     // Only works right after a click. Escape leaves the window as it is.
     if (back?.isConnected && !document.fullscreenElement) back.requestFullscreen({ navigationUI: 'hide' }).catch(() => { /* the browser said no, and the game still fits its window */ })
-    if (order?.status === 'opened') return onClose(order.seen || shown ? 'seen' : 'sealed', order.id)
+    if (order?.status === 'opened') return onClose(order.seen || shown ? 'seen' : 'sealed', order.id, shown && order.card ? order.card : undefined)
     if (sending || isLocked(order)) return onClose('waiting', order?.id ?? null)
     // An order in link mode knows which cards were in the wallet before, so it stays open.
     if (order?.mode === 'link') return onClose('closed', used ? order.id : null)

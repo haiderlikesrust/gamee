@@ -4,6 +4,7 @@ import path from 'node:path'
 import BN from 'bn.js'
 import { Keypair, SystemProgram, TransactionInstruction, TransactionMessage, PublicKey, type VersionedTransactionResponse } from '@solana/web3.js'
 import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { blankEconomy } from '../src/lib/rules'
 
 const DATA = mkdtempSync(path.join(tmpdir(), 'coinop-chain-'))
 Object.assign(process.env, { DATA_DIR: DATA, CHAIN_MODE: 'demo', AI_MODE: 'demo', SITE_URL: 'http://localhost:3102', TRADE_FEE_BPS: '300', START_CAP_USD: '2000', BOND_CAP_USD: '30000', TREASURY_SEED: '', OPS_WALLET: '' })
@@ -39,7 +40,7 @@ async function launch(firstBuy = 0n, creator = wallet()) {
   const p = await chain().prepareLaunch({ gameId, creator, name: 'Rain Line', symbol: 'RAIN', metadataUri: `http://localhost:3102/api/metadata/${gameId}`, firstBuy })
   await chain().settle(p.signable.intent, `demo:${p.signable.intent}`)
   run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, economy, creator, treasury, mint, pool, config, target_usd, created_at)
-       VALUES(?,?,'live','','racer','claude','Rain Line','RAIN','','','{}',?,?,?,?,?,100000000,?)`, gameId, gameId, creator, treasuryAddress(gameId), p.mint, p.pool, p.config, Date.now())
+       VALUES(?,?,'live','','racer','claude','Rain Line','RAIN','','',?,?,?,?,?,?,100000000,?)`, gameId, gameId, JSON.stringify(blankEconomy()), creator, treasuryAddress(gameId), p.mint, p.pool, p.config, Date.now())
   return { ref: { gameId, mint: p.mint, pool: p.pool, config: p.config, dammPool: null }, creator, intent: p.signable.intent, target: p.quoteTarget }
 }
 type Ref = Awaited<ReturnType<typeof launch>>['ref']
@@ -203,14 +204,38 @@ describe('demo chain', () => {
     await swap(ref, creator, 'buy', 20n * SOL)
     await claimGameFees(ref.gameId)
     const treasury = treasuryAddress(ref.gameId)
-    const { coinOut } = await chain().buyback(ref, SOL / 10n)
+    const { coinOut } = await chain().buyback(ref, SOL / 10n, 'buy-1')
     expect(await chain().coinBalance(treasury, ref.mint)).toBe(coinOut)
-    expect(await code(chain().buyback(ref, 10n * SOL))).toBe('too_big')
+    // A repeat is told what the first one did. Another amount under the same id is refused.
+    expect((await chain().buyback(ref, SOL / 10n, 'buy-1')).coinOut).toBe(coinOut)
+    expect(await chain().coinBalance(treasury, ref.mint)).toBe(coinOut)
+    expect(await code(chain().buyback(ref, SOL / 5n, 'buy-1'))).toBe('mismatch')
+    expect(await code(chain().buyback(ref, 10n * SOL, 'buy-2'))).toBe('too_big')
     const winner = wallet()
     await chain().payReward(ref, winner, 9n, 'round-1')
     await chain().payReward(ref, winner, 9n, 'round-1')
     expect(await chain().coinBalance(winner, ref.mint)).toBe(9n)
     expect(await code(chain().payReward(ref, winner, 10n, 'round-1'))).toBe('mismatch')
+  })
+
+  test('burning and paying the AI happen once per id, and never take more than there is', async () => {
+    const { ref, creator } = await launch()
+    await swap(ref, creator, 'buy', 20n * SOL)
+    await claimGameFees(ref.gameId)
+    const treasury = treasuryAddress(ref.gameId)
+    const { coinOut } = await chain().buyback(ref, SOL / 100n, 'buy-3')
+    expect((await chain().burn(ref, 1000n, 'burn-1')).signature).toBe((await chain().burn(ref, 1000n, 'burn-1')).signature)
+    expect(await chain().coinBalance(treasury, ref.mint)).toBe(coinOut - 1000n)
+    expect(await code(chain().burn(ref, 999n, 'burn-1'))).toBe('mismatch')
+    expect(await code(chain().burn(ref, coinOut, 'burn-2'))).toBe('low_balance')
+
+    const [held, ops] = [await chain().quoteBalance(treasury), await chain().quoteBalance(chain().opsAddress())]
+    expect(await chain().spendable(ref.gameId)).toBe(held)
+    await chain().fundBuild(ref, 5000n, 'build-1')
+    await chain().fundBuild(ref, 5000n, 'build-1')
+    expect(await chain().quoteBalance(treasury)).toBe(held - 5000n)
+    expect(await chain().quoteBalance(chain().opsAddress())).toBe(ops + 5000n)
+    expect(await code(chain().fundBuild(ref, held, 'build-2'))).toBe('low_balance')
   })
 })
 

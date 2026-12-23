@@ -1,67 +1,30 @@
-import { readFileSync } from 'node:fs'
 import {
-  COIN_DECIMALS, COIN_SUPPLY, MILESTONES, TEMPLATES, USD, economySchema, manifestSchema,
-  type BugView, type BuildEvent, type Economy, type GameCard, type GameDetail, type Item, type Manifest, type MilestoneId,
-  type MilestoneView, type PlayerState, type ScoreRow, type Signable, type TemplateId, type Tier, type VersionView,
+  MILESTONES, POT_IDS, TEMPLATES, USD,
+  type BugView, type BuildEvent, type Contest, type ContestView, type Economy, type GameCard, type GameDetail, type MilestoneId,
+  type MilestoneView, type PlayerState, type PotId, type PotView, type RoundResult, type TemplateId, type VersionView,
 } from '../types'
-import { createJob, isBuilt, MAX_ATTEMPTS, takenDown } from './ai/jobs'
-import { effectProblems } from './ai/plan'
-import { chain } from './chain'
-import { extendIntent } from './chain/intents'
-import type { GameRef } from './chain/types'
-import { addEvent, all, get, run, tx, type GameRow, type JobRow } from './db'
-import { dataPath, env } from './env'
-import { fail, logError, parse } from './http'
-import { budget, milestoneCost, post, treasury, usdMicros } from './ledger'
-import { pluginsOf } from './plugins/settings'
+import { isBuilt, MAX_ATTEMPTS, takenDown } from './ai/jobs'
+import { waitingRules } from './ai/wiring'
+import { leaderboard, ranking } from './boards'
+import { CHANGE } from './creator'
+import { all, get, type GameRow, type JobRow, type RoundRow } from './db'
+import { env } from './env'
+import { budget, done, milestoneCost, pots, treasury } from './ledger'
+import { COIN_UNIT, coinPriceUsd, dialsOf, economyOf, liveManifest, payoutsOn, settingsOf, utcDay, worthUsd } from './lookup'
+import { badgesOf, inventoryOf, standingOf } from './players'
+import { pluginsOf, spotsOf } from './plugins/settings'
 import { DAY, HOUR, MINUTE } from './rate'
+import { barred, boardOf, rulesOf, titleOf, utcWeek, type EventRules } from './rounds'
+import { comingTo, rulesLeft } from './rulebook'
+import { shopOf } from './shop'
+import { free, percentOf } from './treasury'
 
-export const COIN_UNIT = 10n ** BigInt(COIN_DECIMALS)
-export const utcDay = (ts: number) => Math.floor(ts / DAY) * DAY
+// What pages, routes and the worker read about games. What changes them is next door: creator.ts, play.ts, shop.ts.
 
-// ---- Lookups --------------------------------------------------------------
-
-export const gameById = (id: string) => get<GameRow>('SELECT * FROM games WHERE id = ?', id)
-export const gameBySlug = (slug: string) => get<GameRow>('SELECT * FROM games WHERE slug = ?', slug)
-
-/** A launched game, or a 404 the page can show. */
-export function liveGame(slug: string): GameRow {
-  const row = gameBySlug(slug)
-  if (row?.status !== 'live') fail(404, 'not_found', 'There is no game at this address.')
-  return row
-}
-
-export function gameRef(row: GameRow): GameRef {
-  if (!row.mint || !row.pool || !row.config) fail(409, 'not_launched', 'This coin has not launched yet.')
-  return { gameId: row.id, mint: row.mint, pool: row.pool, config: row.config, dammPool: row.damm_pool }
-}
-
-/** Validated when it was written, so reading it back is just a parse. */
-export const economyOf = (row: Pick<GameRow, 'economy'>) => JSON.parse(row.economy) as Economy
+export * from './lookup'
 
 /** Wide picture of the game: the template's until the game has its own. */
 const coverOf = (row: GameRow) => row.cover ?? TEMPLATES[row.template as TemplateId].cover
-
-export const coinPriceUsd = (row: GameRow) => row.market_cap_usd / COIN_SUPPLY
-/** The SOL price the last sync used. Keeps page views off the network and consistent with the market cap shown. */
-const solPriceUsd = (row: GameRow) => (row.price_quote > 0 ? coinPriceUsd(row) / row.price_quote : 0)
-export const coinValueMicros = (row: GameRow, coin: bigint) => Math.round((Number(coin) / 10 ** COIN_DECIMALS) * coinPriceUsd(row) * USD)
-
-const holder = globalThis as unknown as { __coinopManifests?: Map<string, Manifest>; __coinopBalances?: Map<string, { until: number; value: Promise<bigint> }> }
-const manifests = (holder.__coinopManifests ??= new Map())
-const balances = (holder.__coinopBalances ??= new Map())
-
-/** The manifest of a published version. Published files never change, so one read is enough. */
-export function publishedManifest(gameId: string, n: number): Manifest {
-  const key = `${gameId}/${n}`
-  let m = manifests.get(key)
-  if (!m) {
-    m = manifestSchema.parse(JSON.parse(readFileSync(/* turbopackIgnore: true */ dataPath('games', gameId, `v${n}`, 'manifest.json'), 'utf8')))
-    if (manifests.size > 500) manifests.clear()
-    manifests.set(key, m)
-  }
-  return m
-}
 
 // ---- Cards and pages ------------------------------------------------------
 
@@ -132,24 +95,75 @@ export function gameCard(row: GameRow): GameCard {
   return card(row, milestoneViews(row, earned), earned)
 }
 
+// ---- Rounds ----------------------------------------------------------------
+
+const BOARD = 20
+
+/** Today's and this week's contests and the events ahead, with who leads. A contest added in the middle of a round is already here, waiting for its first one. */
+function contestViews(row: GameRow, economy: Economy, now: number): ContestView[] {
+  if (!payoutsOn()) return []
+  const inPots = pots(row.id)
+  const share = (pot: PotId, percent: number) => { const f = free(row.id, pot, inPots[pot]); return worthUsd(row, { quote: percentOf(f.quote, percent), coin: percentOf(f.coin, percent) }) }
+  const open = all<RoundRow>(`SELECT * FROM rounds WHERE game_id = ? AND kind <> 'rules' AND ends_at > ? AND status IN ('waiting','running') ORDER BY status = 'waiting', kind = 'event', starts_at, id`, row.id, now)
+  const boardFor = (r: RoundRow) => {
+    const out = barred(row, r)
+    return ranking(row, boardOf(r), BOARD + out.size).filter((s) => !out.has(s.wallet)).slice(0, BOARD)
+  }
+  const views = open.map((r): ContestView => {
+    if (r.kind === 'contest') {
+      const c = rulesOf<Contest>(r)
+      return { ...c, line: '', twist: null, state: 'running', startsAt: r.starts_at, endsAt: r.ends_at, prizeUsd: share('prizes', c.share), board: boardFor(r) }
+    }
+    const e = rulesOf<EventRules>(r)
+    const running = r.starts_at <= now
+    return {
+      ...e, id: r.id, every: 'event', sitOut: 0, state: running ? 'running' : 'waiting', startsAt: r.starts_at, endsAt: r.ends_at,
+      prizeUsd: r.status === 'running' ? worthUsd(row, { quote: BigInt(r.quote), coin: BigInt(r.coin) }) : share('events', e.share), board: running ? boardFor(r) : [],
+    }
+  })
+  const next = economy.treasury.contests.filter((c) => !views.some((v) => v.id === c.id)).map((c): ContestView => {
+    const [startsAt, length] = c.every === 'day' ? [utcDay(now) + DAY, DAY] : [utcWeek(now) + 7 * DAY, 7 * DAY]
+    return { ...c, line: '', twist: null, state: 'waiting', startsAt, endsAt: startsAt + length, prizeUsd: share('prizes', c.share), board: [] }
+  })
+  return [...views, ...next]
+}
+
+/** The last rounds somebody won. */
+function results(row: GameRow): RoundResult[] {
+  const last = all<{ round: string }>('SELECT round FROM rewards WHERE game_id = ? AND rank > 0 GROUP BY round ORDER BY MAX(created_at) DESC LIMIT 12', row.id)
+  return last.map(({ round: id }) => {
+    const r = get<RoundRow>('SELECT * FROM rounds WHERE id = ?', id)
+    return {
+      // Before there were rounds, a round was a day.
+      id, name: r ? titleOf(r) : 'Best of the day', endedAt: r?.ends_at ?? Date.parse(id) + DAY,
+      winners: all<{ wallet: string; rank: number; coin: string; status: string }>('SELECT wallet, rank, coin, status FROM rewards WHERE game_id = ? AND round = ? ORDER BY rank', row.id, id)
+        .map((w) => ({ wallet: w.wallet, rank: w.rank, coin: w.coin, paid: w.status === 'paid' })),
+    }
+  })
+}
+
+function treasuryView(row: GameRow): GameDetail['treasury'] {
+  const bank = treasury(row.id)
+  const inPots = pots(row.id)
+  const did = done(row.id)
+  return {
+    address: row.treasury,
+    usd: worthUsd(row, bank),
+    quote: String(bank.quote),
+    coin: String(bank.coin),
+    earnedUsd: bank.earnedUsd / USD,
+    pots: Object.fromEntries(POT_IDS.map((p): [PotId, PotView] => [p, { usd: worthUsd(row, inPots[p]), quote: String(inPots[p].quote), coin: String(inPots[p].coin) }])) as Record<PotId, PotView>,
+    done: { prizeCoins: Number(did.prizes / COIN_UNIT), burnedCoins: Number(did.burned / COIN_UNIT), buildUsd: did.buildUsd / USD },
+  }
+}
+
 export function gameDetail(row: GameRow): GameDetail {
   const now = Date.now()
   const money = budget(row.id)
-  const bank = treasury(row.id)
   const economy = economyOf(row)
   const milestones = milestoneViews(row, money.earned)
-  const sol = solPriceUsd(row)
-  let manifest: Manifest | null = null
-  if (row.version_n) {
-    try {
-      manifest = publishedManifest(row.id, row.version_n)
-    } catch (e) {
-      // The coin and its page must stay reachable even when a build folder is damaged.
-      logError(`manifest ${row.id} v${row.version_n}`, e)
-    }
-  }
+  const manifest = liveManifest(row)
   const job = get<Pick<JobRow, 'id' | 'kind' | 'milestone' | 'status'>>(`SELECT id, kind, milestone, status FROM jobs WHERE game_id = ? AND status IN ('queued','running')`, row.id)
-  const paying = economy.rewards.enabled && economy.rewards.dailyTreasuryPercent > 0 && payoutsOn()
   return {
     ...card(row, milestones, money.earned),
     prompt: row.prompt,
@@ -157,18 +171,22 @@ export function gameDetail(row: GameRow): GameDetail {
     higgsfield: row.higgsfield === 1,
     activeJob: job ? { ...job } as GameDetail['activeJob'] : null,
     links: JSON.parse(row.links) as GameDetail['links'],
-    economy,
+    // Which wallets a creator picked is between the creator and them.
+    economy: { ...economy, groups: economy.groups.map((g) => (g.who.kind === 'wallets' ? { ...g, who: { ...g.who, wallets: [] } } : g)) },
+    handPicked: Object.fromEntries(economy.groups.flatMap((g) => (g.who.kind === 'wallets' ? [[g.id, g.who.wallets.length]] : []))),
+    shop: shopOf(row, economy),
+    settings: settingsOf(row),
+    dials: dialsOf(manifest),
+    moments: manifest?.moments ?? [],
+    waitingRules: waitingRules(row, economy, manifest),
     controls: manifest?.controls ?? [],
     scoreLabel: manifest?.scoring.label ?? 'Score',
     milestones,
     budget: { earnedUsd: money.earned / USD, spentUsd: money.spent / USD, availableUsd: money.available / USD, targetUsd: row.target_usd / USD },
-    treasury: {
-      address: row.treasury,
-      usd: (Number(bank.quote) / 1e9) * sol + coinValueMicros(row, bank.coin) / USD,
-      quote: String(bank.quote),
-      coin: String(bank.coin),
-      earnedUsd: bank.earnedUsd / USD,
-    },
+    treasury: treasuryView(row),
+    contests: contestViews(row, economy, now),
+    results: results(row),
+    changes: all<{ ts: number; text: string }>('SELECT ts, message text FROM events WHERE game_id = ? AND type = ? ORDER BY id DESC LIMIT 40', row.id, CHANGE).map((c) => ({ ...c })),
     pool: {
       address: row.pool,
       dammPool: row.damm_pool,
@@ -185,8 +203,8 @@ export function gameDetail(row: GameRow): GameDetail {
        WHERE game_id = ? AND status != 'ignored' ORDER BY status = 'fixed', last_seen DESC LIMIT 30`, row.id).map((b) => ({ ...b })),
     leaderboard: leaderboard(row, utcDay(now), 20),
     nextAutofixAt: row.version_n ? (row.last_autofix_at ?? row.launched_at ?? now) + env().AUTOFIX_INTERVAL_MINUTES * MINUTE : null,
-    nextRewardAt: paying ? utcDay(now) + DAY : null,
     plugins: pluginsOf(row.id),
+    spots: spotsOf(row.id),
   }
 }
 
@@ -237,169 +255,17 @@ export function priceHistory(row: GameRow, range: PriceRange): [number, number][
   return [...(before ? [[from, before.cap] as [number, number]] : []), ...points.map((p): [number, number] => [p.ts, p.cap])]
 }
 
-// ---- Leaderboard ----------------------------------------------------------
-
-/** Best accepted score per wallet in the UTC day starting at `day`. Whoever got there first wins a tie. */
-export function leaderboard(row: GameRow, day: number, limit: number): ScoreRow[] {
-  const names = new Map(economyOf(row).tiers.map((t) => [t.id, t.name]))
-  return all<{ wallet: string; score: number; tier: string | null; ts: number }>(
-    `SELECT wallet, score, tier, ts FROM (
-       SELECT r.wallet, r.score, s.tier, r.ended_at ts, ROW_NUMBER() OVER (PARTITION BY r.wallet ORDER BY r.score DESC, r.ended_at) best
-       FROM runs r JOIN sessions s ON s.id = r.session_id
-       WHERE r.game_id = ? AND r.accepted = 1 AND r.wallet IS NOT NULL AND r.score > 0 AND r.ended_at >= ? AND r.ended_at < ?
-     ) WHERE best = 1 ORDER BY score DESC, ts LIMIT ?`, row.id, day, day + DAY, limit)
-    .map((r) => ({ wallet: r.wallet, score: r.score, tier: names.get(r.tier ?? '') ?? r.tier ?? '', ts: r.ts }))
-}
-
 // ---- Players --------------------------------------------------------------
 
-/** Real on-chain balance in base units, at most 10 seconds old. */
-export function coinBalance(wallet: string, mint: string): Promise<bigint> {
-  const key = `${mint}/${wallet}`
-  const now = Date.now()
-  const cached = balances.get(key)
-  if (cached && cached.until > now) return cached.value
-  if (balances.size > 5000) balances.clear()
-  const value = chain().coinBalance(wallet, mint).catch((e: unknown) => {
-    balances.delete(key)
-    logError('coin balance', e)
-    return fail(503, 'balance_unavailable', 'Could not read your coin balance from Solana. Try again in a moment.')
-  })
-  balances.set(key, { until: now + 10_000, value })
-  return value
-}
-
-export const forgetBalance = (wallet: string, mint: string | null) => void balances.delete(`${mint}/${wallet}`)
-
-export function tierFor(economy: Economy, wholeCoins: number): Tier {
-  return economy.tiers.findLast((t) => wholeCoins >= t.minHold) ?? economy.tiers[0]!
-}
-
+/** Everything a page shows about a player, and what the game around them needs. Several short queries, and one balance that is kept for ten seconds. */
 export async function playerState(row: GameRow, wallet: string | null): Promise<PlayerState> {
   const economy = economyOf(row)
-  if (!wallet || !row.mint) return { wallet, balance: 0, tier: economy.tiers[0]!, inventory: {} }
-  const balance = Number((await coinBalance(wallet, row.mint)) / COIN_UNIT)
-  return { wallet, balance, tier: tierFor(economy, balance), inventory: inventoryOf(row, wallet) }
-}
-
-/** What a wallet still has: purchases minus uses. Items kept for good count once. */
-export function inventoryOf(row: GameRow, wallet: string): Record<string, number> {
-  const stack = new Set(economyOf(row).items.filter((i) => i.kind === 'consumable').map((i) => i.id))
-  const inventory: Record<string, number> = {}
-  for (const p of all<{ item: string; n: number }>(
-    `SELECT item_id item, SUM(n) n FROM (
-       SELECT item_id, 1 n FROM purchases WHERE game_id = ?1 AND wallet = ?2
-       UNION ALL SELECT item_id, -1 FROM item_uses WHERE game_id = ?1 AND wallet = ?2
-     ) GROUP BY item_id HAVING SUM(n) > 0`, row.id, wallet)) {
-    inventory[p.item] = stack.has(p.item) ? p.n : 1
+  const who = await standingOf(row, wallet, economy)
+  return {
+    wallet, balance: who.balance, tier: who.tier, groups: who.groups.map((g) => g.name),
+    inventory: inventoryOf(row, wallet, who.tier.perks, economy),
+    ...(wallet ? { badges: badgesOf(row.id, wallet), rules: rulesLeft(row, wallet, who, economy), coming: comingTo(row, wallet) } : { badges: [], rules: {}, coming: [] }),
   }
-  return inventory
-}
-
-export const owns = (row: GameRow, wallet: string, itemId: string) => (inventoryOf(row, wallet)[itemId] ?? 0) > 0
-
-/** Price in base units after a tier discount. Rounds up to the nearest base unit. */
-export const discounted = (item: Item, tier: Tier) => (BigInt(item.price) * COIN_UNIT * BigInt(100 - tier.perks.discount) + 99n) / 100n
-
-/** The server decides item, price and discount, and writes them into the intent before the wallet sees it. */
-export async function preparePurchase(row: GameRow, wallet: string, itemId: string): Promise<{ signable: Signable; price: string }> {
-  const item = economyOf(row).items.find((i) => i.id === itemId)
-  if (!item) fail(404, 'no_item', 'This item is no longer in the shop.')
-  if (item.kind !== 'consumable' && owns(row, wallet, item.id)) fail(409, 'owned', `You already own ${item.name}.`)
-  const ref = gameRef(row)
-  const { tier } = await playerState(row, wallet)
-  const price = discounted(item, tier)
-  if ((await coinBalance(wallet, ref.mint)) < price) {
-    fail(409, 'not_enough', `${item.name} costs ${(Number(price) / 10 ** COIN_DECIMALS).toLocaleString('en-US')} ${row.symbol}. Buy more ${row.symbol} first.`)
-  }
-  const signable = await chain().preparePurchase(ref, wallet, price, `coinop:${row.slug}:${item.id}`)
-  extendIntent(signable.intent, { purchase: { itemId: item.id, price: String(price) } })
-  // The creator may have saved the shop in the meantime. From here on keepSold sees this purchase.
-  const now = economyOf(gameById(row.id)!).items.find((i) => i.id === itemId)
-  if (JSON.stringify(now) !== JSON.stringify(item)) fail(409, 'shop_changed', 'The shop just changed. Look at the item again before you buy it.')
-  return { signable, price: String(price) }
-}
-
-/** Gives the item and credits the treasury together, or neither. Safe to repeat for the same intent. */
-export function recordPurchase(row: GameRow, intentId: string, wallet: string, itemId: string, price: bigint, signature: string): void {
-  tx(() => {
-    // The intent id is the purchase id, so one payment can never deliver twice.
-    const added = run('INSERT OR IGNORE INTO purchases(id, game_id, wallet, item_id, coin, signature, created_at) VALUES(?,?,?,?,?,?,?)',
-      intentId, row.id, wallet, itemId, String(price), signature, Date.now()).changes === 1
-    if (!added) {
-      const other = get<{ id: string }>('SELECT id FROM purchases WHERE signature = ?', signature)
-      if (other && other.id !== intentId) fail(409, 'signature_used', 'That payment already bought another item.')
-      return
-    }
-    post({ gameId: row.id, account: 'treasury', kind: 'purchase', usd: coinValueMicros(row, price), coin: price, ref: signature, note: itemId })
-  })
-}
-
-// ---- Creator controls -----------------------------------------------------
-
-function mustOwn(row: GameRow, wallet: string) {
-  if (row.creator !== wallet) fail(403, 'not_creator', `Only the wallet that launched ${row.name} can change it.`)
-}
-
-/** Selling something games do not understand would take a player's coins for nothing. */
-export function checkEffects(economy: Economy): void {
-  const problem = effectProblems(economy.items)[0]
-  if (problem) fail(400, 'bad_effect', problem)
-}
-
-/** Players paid for these items, so they stay and never get weaker. A consumable counts until it is used up. */
-function keepSold(row: GameRow, next: Economy): void {
-  const owners = new Map(all<{ item: string; owners: number }>(
-    `SELECT item, COUNT(*) owners FROM (
-       SELECT item_id item, wallet, SUM(n) have FROM (
-         SELECT item_id, wallet, 1 n FROM purchases WHERE game_id = ?1
-         UNION ALL SELECT item_id, wallet, -1 FROM item_uses WHERE game_id = ?1
-       ) GROUP BY item_id, wallet
-     ) WHERE have > 0 GROUP BY item`, row.id).map((r) => [r.item, r.owners]))
-  // A payment that is on its way can still arrive a little after its request expired.
-  const buying = new Set(all<{ item: string | null }>(
-    `SELECT json_extract(data, '$.purchase.itemId') item FROM intents WHERE game_id = ? AND kind = 'purchase' AND status <> 'done' AND expires_at > ?`,
-    row.id, Date.now() - 5 * MINUTE).map((r) => r.item))
-  for (const old of economyOf(gameById(row.id)!).items) {
-    const item = next.items.find((i) => i.id === old.id)
-    if (item && item.kind === old.kind && item.effect.key === old.effect.key && item.effect.value >= old.effect.value) continue
-    const n = owners.get(old.id) ?? 0
-    if (n) fail(409, 'item_sold', `"${old.name}" belongs to ${n === 1 ? 'a player' : `${n} players`} who paid for it, so it cannot be removed or made weaker. You can change its name and price.`)
-    if (buying.has(old.id)) fail(409, 'item_selling', `Somebody is buying "${old.name}" right now. Try again in ten minutes.`)
-  }
-}
-
-export function updateEconomy(row: GameRow, wallet: string, input: unknown): Economy {
-  mustOwn(row, wallet)
-  const economy = parse(economySchema, input)
-  checkEffects(economy)
-  tx(() => {
-    keepSold(row, economy)
-    run('UPDATE games SET economy = ? WHERE id = ?', JSON.stringify(economy), row.id)
-    addEvent(row.id, 'info', 'economy', 'The creator updated the shop, holder tiers or rewards.')
-  })
-  return economy
-}
-
-export const MIN_REQUEST_USD = 0.5
-
-export function requestChange(row: GameRow, wallet: string, instructions: string, budgetUsd: number): string {
-  mustOwn(row, wallet)
-  if (!row.version_n) fail(409, 'no_version', 'The first version is still being published. Try again in a minute.')
-  const micros = usdMicros(budgetUsd)
-  if (micros < usdMicros(MIN_REQUEST_USD)) fail(400, 'too_small', `Give the AI at least $${MIN_REQUEST_USD.toFixed(2)} for a change.`)
-  const busy = () => fail(409, 'builder_busy', 'The AI is already working on this game. Ask again when it is done.')
-  return tx(() => {
-    if (get(`SELECT 1 FROM jobs WHERE game_id = ? AND status IN ('queued','running')`, row.id)) busy()
-    const { available } = budget(row.id)
-    if (available < micros) {
-      fail(409, 'no_budget', `This game has $${(Math.max(0, Math.floor(available / 10_000)) / 100).toFixed(2)} ready to spend. Trading fees add more.`)
-    }
-    const id = createJob({ gameId: row.id, kind: 'request', instructions, budget: micros })
-    if (!id) return busy()
-    addEvent(row.id, 'info', 'request', `The creator asked for a change: ${instructions.length > 160 ? `${instructions.slice(0, 157)}...` : instructions}`, id)
-    return id
-  })
 }
 
 // ---- Operator -------------------------------------------------------------
@@ -438,8 +304,3 @@ export function adminGames(): AdminGame[] {
   })
 }
 
-/** Demo coins are free. Real ones only move once the operator has turned payouts on. */
-export const payoutsOn = () => env().CHAIN_MODE === 'demo' || env().PAYOUTS_ENABLED
-
-/** The scripted builder makes no pictures, so there it costs nothing to say yes. */
-export const higgsfieldOn = () => env().AI_MODE === 'demo' || (env().HIGGSFIELD_KEY_ID !== undefined && env().HIGGSFIELD_KEY_SECRET !== undefined)

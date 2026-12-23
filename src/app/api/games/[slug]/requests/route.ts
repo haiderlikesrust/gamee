@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { liveGame, MIN_REQUEST_USD, requestChange } from '@/lib/server/games'
+import { MIN_REQUEST_USD, requestChange } from '@/lib/server/creator'
+import { liveGame } from '@/lib/server/games'
 import { HOUR } from '@/lib/server/rate'
 import { route } from '../../../handler'
 

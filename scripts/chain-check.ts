@@ -4,11 +4,13 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { Connection, Keypair, PublicKey, SystemProgram, Transaction, VersionedTransaction } from '@solana/web3.js'
+import { blankEconomy } from '../src/lib/rules'
 import type { Signable } from '../src/lib/types'
 
 // Proves the real chain code end to end with throwaway keys and test SOL:
-// launch, trade, pay in the game, claim, buy back, reward. Then it reads the
-// balances from the chain and checks the fee split to the lamport.
+// launch, trade, pay in the game, claim, buy coins, pay a prize, burn, pay for
+// building. Then it reads the balances from the chain and checks the fee split
+// to the lamport.
 //
 //   npm run chain:check                      on devnet
 //   npm run chain:check -- --rpc <url>       on another test RPC, such as a local validator
@@ -117,7 +119,7 @@ async function main() {
   const treasury = c.treasuryAddress(gameId)
   const p = await c.prepareLaunch({ gameId, creator: creator.publicKey.toBase58(), name: 'Coinop Check Longest Name 32 chr', symbol: 'CHECKCOIN1', metadataUri: `https://coinop.example/api/metadata/${gameId}`, firstBuy: SOL / 10n })
   run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, economy, creator, treasury, mint, pool, config, target_usd, created_at)
-       VALUES(?,?,'live','check','fps','claude','Chain check','CHECK','','','{}',?,?,?,?,?,100000000,?)`, gameId, gameId, creator.publicKey.toBase58(), treasury, p.mint, p.pool, p.config, Date.now())
+       VALUES(?,?,'live','check','fps','claude','Chain check','CHECK','','',?,?,?,?,?,?,100000000,?)`, gameId, gameId, JSON.stringify(blankEconomy()), creator.publicKey.toBase58(), treasury, p.mint, p.pool, p.config, Date.now())
   const ref = { gameId, mint: p.mint, pool: p.pool, config: p.config, dammPool: null as string | null }
   check((await c.pool(ref)) === null, 'the pool does not exist before the creator signs')
   await c.settle(p.signable.intent, await signAndSend(p.signable, creator))
@@ -172,12 +174,22 @@ async function main() {
   await claim('curve fees', (fees * 80n) / 100n / 2n, trades * 2n)
   check(!(await claimGameFees(gameId, { force: true })), 'a second claim finds nothing')
 
-  const bought = await c.buyback(ref, SOL / 1000n)
-  check(bought.coinOut > 0n && (await c.coinBalance(treasury, p.mint)) === cost + bought.coinOut, `the treasury bought back ${Number(bought.coinOut) / 1e6} coins`)
+  const bought = await c.buyback(ref, SOL / 1000n, `${gameId}-buy`)
+  const twice = await c.buyback(ref, SOL / 1000n, `${gameId}-buy`)
+  check(bought.coinOut > 0n && twice.signature === bought.signature && (await c.coinBalance(treasury, p.mint)) === cost + bought.coinOut, `the treasury bought ${Number(bought.coinOut) / 1e6} coins, once`)
   trades++
   const reward = await c.payReward(ref, winner, 5_000_000n, `${gameId}-1`)
   const repeat = await c.payReward(ref, winner, 5_000_000n, `${gameId}-1`)
-  check(reward.signature === repeat.signature && (await c.coinBalance(winner, p.mint)) === 5_000_000n, 'a reward paid twice only pays once')
+  check(reward.signature === repeat.signature && (await c.coinBalance(winner, p.mint)) === 5_000_000n, 'a prize paid twice only pays once')
+
+  const supply = async () => BigInt((await connection.getTokenSupply(new PublicKey(p.mint))).value.amount)
+  const [held, all] = [await c.coinBalance(treasury, p.mint), await supply()]
+  const burn = await c.burn(ref, 1_000_000n, `${gameId}-burn`)
+  check((await c.burn(ref, 1_000_000n, `${gameId}-burn`)).signature === burn.signature, 'burning the same coins twice burns them once')
+  check(held - (await c.coinBalance(treasury, p.mint)) === 1_000_000n && all - (await supply()) === 1_000_000n, 'burned coins left the treasury and the supply')
+  const ops = await c.quoteBalance(opsWallet.toBase58())
+  const build = await c.fundBuild(ref, SOL / 1000n, `${gameId}-build`)
+  check((await c.fundBuild(ref, SOL / 1000n, `${gameId}-build`)).signature === build.signature && (await c.quoteBalance(opsWallet.toBase58())) - ops === SOL / 1000n, 'money for building reached OPS_WALLET once, to the lamport')
   await syncGame(gameId)
   check(books(gameId).quote > 0n && row().volume_usd > 0, `synced: volume $${row().volume_usd.toFixed(2)}`)
 

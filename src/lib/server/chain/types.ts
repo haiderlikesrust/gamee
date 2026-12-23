@@ -82,8 +82,18 @@ export interface ChainAdapter {
 
   /** Sends the ops share straight to OPS_WALLET and the treasury share to the treasury. Null when below the dust limit. */
   claimFees(ref: GameRef): Promise<ClaimResult | null>
-  /** Treasury buys its own coin with SOL. Refuses above 5% price impact. */
-  buyback(ref: GameRef, quoteIn: bigint): Promise<{ signature: string; coinOut: bigint }>
-  /** Treasury pays coins to a player. `ref` makes retries safe. */
-  payReward(ref: GameRef, to: string, coin: bigint, rewardId: string): Promise<{ signature: string }>
+  /** Lamports a treasury can spend: what it holds, without the rent it has to keep. */
+  spendable(gameId: string): Promise<bigint>
+
+  // What a treasury does. The id is written down before anything is sent and belongs to one move for good. Asking
+  // again with the same id answers with the first transaction, so a repeat after a crash never moves money twice.
+
+  /** Buys the game's own coin with SOL. Refuses above 5% price impact. */
+  buyback(ref: GameRef, quoteIn: bigint, id: string): Promise<{ signature: string; coinOut: bigint }>
+  /** Pays coins to a player. */
+  payReward(ref: GameRef, to: string, coin: bigint, id: string): Promise<{ signature: string }>
+  /** Takes coins out of the supply for good. */
+  burn(ref: GameRef, coin: bigint, id: string): Promise<{ signature: string }>
+  /** Sends SOL to the expenses address, to pay the AI. */
+  fundBuild(ref: GameRef, quote: bigint, id: string): Promise<{ signature: string }>
 }

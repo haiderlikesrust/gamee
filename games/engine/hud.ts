@@ -4,7 +4,7 @@ import type { AudioEngine } from './audio'
 import { askSpot, type Coin, type Item } from './coin'
 import type { Effects } from './fx'
 import { CSS } from './hud.css'
-import { esc, ICON, icon, inkOn, num, Pieces, short, svg, type HudActions, type Screen } from './hud2'
+import { esc, ICON, icon, inkOn, mmss, num, Pieces, short, svg, type HudActions, type Screen } from './hud2'
 import type { Input } from './input'
 import { clamp, hex, shade, toColor, toVec, type PointLike } from './math'
 import type { Physics } from './physics'
@@ -50,7 +50,7 @@ export class Hud extends Pieces {
     root.innerHTML = `<div class="cg-hud"><div class="cg-nums"></div><div class="cg-marks"></div>
 <div class="cg-tl"><canvas class="cg-map" width="276" height="276" hidden></canvas><div class="cg-stats" style="display:grid;gap:10px;justify-items:start"></div></div>
 <div class="cg-tc"><div class="cg-panel cg-wave" hidden><span></span><div class="cg-bar" hidden><i></i></div></div><div class="cg-panel cg-boss" hidden><span></span><div class="cg-bar" style="--c:#e8564a"><u></u><i></i></div></div></div>
-<div class="cg-tr"><div class="cg-panel cg-pts" hidden><small></small><div class="num">0</div></div><div class="cg-combo" hidden><span></span><i></i></div></div>
+<div class="cg-tr"><div class="cg-panel cg-pts" hidden><small></small><div class="num">0</div></div><div class="cg-combo" hidden><span></span><i></i></div><div class="cg-panel cg-clock" hidden><small>Time left</small><b class="num"></b></div><div class="cg-fx"></div></div>
 <div class="cg-bl"><div class="cg-panel cg-lives" hidden></div><div class="cg-panel cg-hp cg-main" hidden>${svg(ICON.heart, 26, true)}<div class="num">0</div><div class="cg-meters"><div class="cg-bar cg-sh" style="--c:#4aa3ef" hidden><i></i></div><div class="cg-bar cg-life" style="--c:#ec5b52"><u></u><i></i></div></div><span class="cg-more" hidden></span></div><div class="cg-pausebtn"><button type="button" aria-label="Pause" data-a="pause">${svg(ICON.pause)}</button></div></div>
 <div class="cg-br"><div class="cg-slots" hidden></div><div class="cg-panel cg-am" hidden><small></small><div class="cg-ammo"><span class="num"></span><span class="num"></span></div></div></div>
 <div class="cg-cross" hidden><b></b><b></b><b></b><b></b><b></b></div><div class="cg-hit"><b></b><b></b><b></b><b></b></div><div class="cg-hurt"><i></i><i></i><i></i></div>
@@ -58,7 +58,7 @@ export class Hud extends Pieces {
 <div class="cg-screen" role="dialog" aria-modal="true"></div><div class="cg-toasts" aria-live="polite"></div><div class="cg-load"><div></div></div>`
     parent.appendChild(root)
     const q = (s: string) => root.querySelector(s) as HTMLElement
-    for (const [k, s] of Object.entries({ hud: '.cg-hud', screen: '.cg-screen', toasts: '.cg-toasts', load: '.cg-load', wave: '.cg-wave', boss: '.cg-boss', pts: '.cg-pts', combo: '.cg-combo', hp: '.cg-main', sh: '.cg-sh', lives: '.cg-lives', more: '.cg-more', am: '.cg-am', slots: '.cg-slots', cross: '.cg-cross', hit: '.cg-hit', prompt: '.cg-prompt', banner: '.cg-banner', practice: '.cg-practice', lock: '.cg-lock', nums: '.cg-nums', marks: '.cg-marks', stats: '.cg-stats', map: '.cg-map', tl: '.cg-tl', tr: '.cg-tr' })) this.el[k] = q(s)
+    for (const [k, s] of Object.entries({ hud: '.cg-hud', screen: '.cg-screen', toasts: '.cg-toasts', load: '.cg-load', wave: '.cg-wave', boss: '.cg-boss', pts: '.cg-pts', combo: '.cg-combo', hp: '.cg-main', sh: '.cg-sh', lives: '.cg-lives', more: '.cg-more', am: '.cg-am', slots: '.cg-slots', cross: '.cg-cross', hit: '.cg-hit', prompt: '.cg-prompt', banner: '.cg-banner', practice: '.cg-practice', lock: '.cg-lock', nums: '.cg-nums', marks: '.cg-marks', stats: '.cg-stats', map: '.cg-map', tl: '.cg-tl', tr: '.cg-tr', clock: '.cg-clock', fx: '.cg-fx' })) this.el[k] = q(s)
     this.hurts = [...root.querySelectorAll('.cg-hurt i')].map((el) => ({ el: el as HTMLElement, yaw: 0, t: 0 }))
     for (let i = 0; i < 18; i++) { const el = document.createElement('b'); this.el.nums!.appendChild(el); this.nums.push({ el, at: new THREE.Vector3(), t: 9, dx: 0, big: false }) }
     this.el.pts!.querySelector('small')!.textContent = manifest.scoring.label
@@ -183,7 +183,8 @@ export class Hud extends Pieces {
 
   /** Clears every display. Called when a run starts. */
   reset() {
-    this.asked = [null, '']; this.clearPieces(); this.cache.clear(); for (const k of ['wave', 'boss', 'pts', 'combo', 'hp', 'sh', 'lives', 'am', 'slots', 'cross', 'prompt', 'lock']) this.el[k]!.hidden = true
+    this.asked = [null, '']; this.clearPieces(); this.cache.clear(); for (const k of ['wave', 'boss', 'pts', 'combo', 'hp', 'sh', 'lives', 'am', 'slots', 'cross', 'prompt', 'lock', 'clock']) this.el[k]!.hidden = true
+    this.el.fx!.replaceChildren()
     this.el.stats!.innerHTML = ''; this.el.marks!.innerHTML = ''; this.marks.clear(); this.blips = []; this.scoreShown = this.scoreGoal = 0; for (const n of this.nums) { n.t = 9; n.el.style.opacity = '0' } this.el.banner!.classList.remove('on')
   }
   health(v: number, max = 100) { const k = clamp(v / max), n = Math.max(0, Math.ceil(v)); this.once('hp', `${n}/${max}`, () => { const e = this.el.hp!; if (e.hidden) { e.hidden = false; this.el.lives!.hidden = true } e.querySelector('.num')!.textContent = String(n); (e.querySelector('.cg-life') as HTMLElement).style.setProperty('--k', String(k)); e.classList.toggle('cg-low', k <= 0.3 && n > 0) }) }
@@ -200,6 +201,13 @@ export class Hud extends Pieces {
   boss(name: string | null, health01 = 1) { this.once('boss', `${name}|${Math.round(health01 * 300)}`, () => { const e = this.el.boss!; e.hidden = !name; e.querySelector('span')!.textContent = name ?? ''; (e.querySelector('.cg-bar') as HTMLElement).style.setProperty('--k', String(clamp(health01))) }) }
   /** Multiplier badge. left is the time remaining, 0 to 1. Hidden at 1 or less. */
   combo(mult: number, left = 1) { this.once('combo', mult, () => { this.el.combo!.hidden = mult <= 1; this.el.combo!.querySelector('span')!.textContent = `x${Number.isInteger(mult) ? mult : mult.toFixed(1)}` }); this.once('comboT', Math.round(left * 60), () => this.el.combo!.style.setProperty('--k', String(clamp(left)))) }
+  /** Time until the run ends by itself. The engine shows it when the creator has set a longest run. Null hides it. */
+  clock(seconds: number | null) { const s = seconds === null ? null : Math.max(0, Math.ceil(seconds)); this.once('clock', s, () => { const e = this.el.clock!; e.hidden = s === null; if (s === null) return; e.querySelector('b')!.textContent = mmss(s); e.classList.toggle('cg-low', s <= 10 && s > 0) }) }
+  /** Boosts from rules that run out. left is 0 to 1. */
+  boosts(list: readonly { kind: 'damage' | 'speed' | 'score'; times: number; left: number }[]) {
+    this.once('fx', list.map((b) => b.kind + b.times).join(), () => { this.el.fx!.innerHTML = list.map((b) => `<div>${svg(ICON[({ damage: 'bolt', speed: 'wind', score: 'star' } as const)[b.kind]], 18)}<span>${{ damage: 'Damage', speed: 'Speed', score: 'Score' }[b.kind]} x${+b.times.toFixed(2)}</span><i></i></div>`).join('') })
+    list.forEach((b, i) => { const k = Math.round(clamp(b.left) * 80) / 80; this.once(`fx${i}`, k, () => (this.el.fx!.children[i] as HTMLElement | undefined)?.style.setProperty('--k', String(k))) })
+  }
   /** Small labelled number at the top left: stat('speed', 'Speed', '124'). Pass null to remove. */
   stat(id: string, label: string, value: string | number | null) { this.once(`st-${id}`, value, () => { let e = this.el.stats!.querySelector<HTMLElement>(`[data-id="${CSS_escape(id)}"]`); if (value === null) { e?.remove(); return } if (!e) { e = document.createElement('div'); e.className = 'cg-panel cg-stat'; e.dataset.id = id; e.innerHTML = '<small></small><b class="num"></b>'; this.el.stats!.appendChild(e) } e.querySelector('small')!.textContent = label; e.querySelector('b')!.textContent = String(value) }) }
   /** 'cross', 'dot', 'circle' or null. */

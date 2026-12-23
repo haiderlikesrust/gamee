@@ -27,10 +27,12 @@ All are read at the start of a run.
 
 | Param | Default | Meaning | Sensible range |
 |---|---|---|---|
-| `playerHealth` | 100 | starting health | 60 to 200 |
+| `playerHealth` | 100 | starting health | 40 to 300 |
 | `playerRegen` | 6 | health per second after 5 quiet seconds | 0 to 15 |
 | `walkSpeed`, `sprintSpeed` | 5.6, 8.6 | metres per second | 4 to 8, 6 to 12 |
-| `jumpPower` | 7.8 | 7.8 clears 1.3 m | 6 to 11 |
+| `jumpPower` | 7.8 | 7.8 clears 1.3 m | 5.8 to 13.8 |
+| `playerSpeed`, `gunPower` | 1, 1 | times all movement, times the damage of every gun | 0.7 to 1.6, 0.5 to 3 |
+| `enemyHealth`, `enemyDamage`, `enemySpeed` | 1, 1, 1 | times the numbers of every enemy | 0.4 to 3, 0.2 to 2.5, 0.6 to 1.6 |
 | `rifleDamage`, `pistolDamage`, `shotgunDamage` | 13, 30, 11 | per bullet. The shotgun fires 9 | 5 to 60 |
 | `rifleRate`, `pistolRate`, `shotgunRate` | 9.5, 5.5, 1.35 | shots per second | 1 to 15 |
 | `rifleMagazine`, `pistolMagazine`, `shotgunMagazine` | 32, 12, 6 | shots before a reload | 2 to 100 |
@@ -50,6 +52,16 @@ All are read at the start of a run.
 | `dropChance` | 0.2 | chance that a kill drops health or ammo | 0 to 0.6 |
 
 Points are in `POINTS` in `main.js`. A cleared wave pays 250 times its number. If you raise points, raise `scoring.maxPerSecond` too: a boss kill with a full combo, a headshot and the best tier must fit in the first seconds of the limit.
+
+## Dials and moments
+
+The creator turns the dials in `manifest.json` without a build, and makes rules that wait for its moments. Keep their keys, keep each one read or called in the code, and add new ones for what you add. `playerSpeed`, `gunPower`, `enemyHealth`, `enemyDamage` and `enemySpeed` are 1 and multiply the numbers of every gun or every enemy, so a new gun or enemy has to use them too: `gunPower` is in `power` in `weapons.js`, the others are `tougher(wave)`, `hard` and `quick` in `enemies.js`.
+
+- `main.js`: `onKill`: `enemy-beaten`, `headshot`, `drone-down`, `chain-ten`, `boss-beaten`; `onClear`: `wave-cleared`, `clean-wave` (when no health was lost); the pickup: `shotgun-found`, `health-taken`
+- `level.js`: the fuel barrel: `barrel-kill`
+- `enemies.js`: the boss: `boss-comes`
+
+A new enemy that passes `onDeath: died` calls the first ones by itself. Give a special one a moment of its own next to `drone-down`.
 
 ## Coin effects the code reads
 

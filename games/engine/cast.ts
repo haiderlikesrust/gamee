@@ -55,7 +55,7 @@ export class Cast implements CastCtx {
     const c = new Crowd(kind, max, o), { ctx } = this, { mobs } = ctx
     c.byEngine = true
     c.world = {
-      physics: ctx.physics, nav: () => ctx.navGrid,
+      physics: ctx.physics, nav: () => ctx.navGrid, boost: () => (o.enemy ? ctx.run.boost('damage') : 1),
       died: (w) => {
         if (!o.enemy) return
         w.center(MID); ctx.fx.burst({ at: MID, count: 6, color: '#fff3dc', color2: ctx.theme.accent, speed: 3, size: 0.2, grow: 0.1, life: 0.35, gravity: 6, drag: 2, shape: 'dot', glow: 0 })

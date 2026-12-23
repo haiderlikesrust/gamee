@@ -32,8 +32,8 @@ export default defineGame({
     enemies = createEnemies(ctx, (mob, crit) => onKill(ctx, mob, crit))
     waves = ctx.waves({
       plan: (n) => planWave(ctx, n), spawn: (kind, n) => enemies.spawn(kind, n), atOnce: (n) => Math.min(16, ctx.num('enemiesAtOnce') + Math.floor(n / 3)), gap: ctx.num('spawnGap'), rest: ctx.num('waveRest'),
-      onStart: (n) => { fuel.reset(); ctx.audio.intensity(0.55 + Math.min(0.4, n * 0.05)) },
-      onClear(n) { const bonus = ctx.run.add(250 * n); ctx.hud.toast(`Wave ${n} cleared, ${bonus} points`, { tone: 'good' }); ctx.audio.play('win', { volume: 0.7 }); ctx.audio.intensity(0.25); player.heal(player.maxHealth * 0.25) },
+      onStart: (n) => { fuel.reset(); player.untouched = true; ctx.audio.intensity(0.55 + Math.min(0.4, n * 0.05)) },
+      onClear(n) { const bonus = ctx.run.add(250 * n); ctx.hud.toast(`Wave ${n} cleared, ${bonus} points`, { tone: 'good' }); ctx.audio.play('win', { volume: 0.7 }); ctx.audio.intensity(0.25); if (player.untouched) ctx.moment('clean-wave', n); player.heal(player.maxHealth * 0.25); ctx.moment('wave-cleared', n) },
     })
     placePickups(ctx)
   },
@@ -66,21 +66,26 @@ function onKill(ctx, mob, crit) {
   const got = ctx.run.add((POINTS[mob.kind] ?? 100) * k * (crit ? 1.5 : 1))
   ctx.fx.number(mob.center().setY(mob.position.y + mob.height + 0.4), `+${got}`, { color: '#ffffff', big: k >= 3 })
   ctx.audio.tone({ note: 67 + Math.min(12, combo.kills), seconds: 0.16, volume: 0.5 })
+  ctx.moment('enemy-beaten', mob.kind)
+  if (crit) ctx.moment('headshot', mob.kind)
+  if (mob.kind === 'drone') ctx.moment('drone-down')
+  if (mob.kind === 'boss') ctx.moment('boss-beaten', waves.n)
+  if (combo.kills % 10 === 0) ctx.moment('chain-ten', combo.kills)
   if (ctx.rng.chance(ctx.num('dropChance')) && mob.kind !== 'boss') drop(ctx, mob.position, ctx.rng.chance(0.5) ? 'health' : 'ammo')
 }
 
 // ---- Pickups ----------------------------------------------------------------
 
 const take = {
-  health: () => { if (player.health >= player.maxHealth) return false; player.heal(35) },
+  health: (ctx) => { if (player.health >= player.maxHealth) return false; player.heal(35); ctx.moment('health-taken') },
   ammo: () => guns.addAmmo(),
   shield: () => { if (player.shield >= player.maxShield) return false; player.shield = Math.min(player.maxShield, player.shield + 50) },
 }
-function drop(ctx, at, kind) { ctx.pickups.add({ kind, at: [at.x, Math.max(0, ctx.physics.groundAt(at.x, at.z, at.y + 0.5)), at.z], life: 14, magnet: 2.5, onTake: take[kind], color: ctx.theme.accent, scale: 0.8 }) }
+function drop(ctx, at, kind) { ctx.pickups.add({ kind, at: [at.x, Math.max(0, ctx.physics.groundAt(at.x, at.z, at.y + 0.5)), at.z], life: 14, magnet: 2.5, onTake: () => take[kind](ctx), color: ctx.theme.accent, scale: 0.8 }) }
 function placePickups(ctx) {
   const colors = { health: '#ff6a5c', ammo: ctx.theme.accent, shield: '#6fc3ff' }
-  for (const kind of ['health', 'ammo', 'shield']) for (const at of SPOTS[kind]) ctx.pickups.add({ kind, at, respawn: kind === 'shield' ? 40 : 22, onTake: take[kind], color: colors[kind] })
-  for (const at of SPOTS.shotgun) ctx.pickups.add({ kind: 'power', at, respawn: 45, color: ctx.theme.accent, sound: 'powerup', onTake: () => { const ok = guns.addShotgun(); if (ok) ctx.hud.toast('Shotgun, 3 to use it'); return ok } })
+  for (const kind of ['health', 'ammo', 'shield']) for (const at of SPOTS[kind]) ctx.pickups.add({ kind, at, respawn: kind === 'shield' ? 40 : 22, onTake: () => take[kind](ctx), color: colors[kind] })
+  for (const at of SPOTS.shotgun) ctx.pickups.add({ kind: 'power', at, respawn: 45, color: ctx.theme.accent, sound: 'powerup', onTake: () => { const ok = guns.addShotgun(); if (ok) { ctx.hud.toast('Shotgun, 3 to use it'); ctx.moment('shotgun-found') } return ok } })
 }
 
 // ---- Test player ------------------------------------------------------------

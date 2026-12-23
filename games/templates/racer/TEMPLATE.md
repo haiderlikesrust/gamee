@@ -53,6 +53,14 @@ All are read at the start of a run, except `trackWidth`, which shapes the world 
 
 Points are in `POINTS` in `main.js`. A first race brings about 2,000, a clean win 12,000 to 14,000, and a perfect one with every drift, trick and hit stays below 30,000 before tiers and items. If you raise points or add laps, raise `scoring.maxPerRun` and `scoring.maxPerSecond` with them. The place points all arrive in the last second, so the limit per second is about the average over the race.
 
+## Dials and moments
+
+The creator turns the dials in `manifest.json` without a build, and makes rules that wait for its moments. Keep their keys, keep each one read or called in the code, and add new ones for what you add. `gadgetPower` multiplies what every gadget does, so a new gadget reads it through `strength(kart)` in `gadgets.js`.
+
+- `main.js`: the start: `flying-start`; `player.onDrift`: `drift`, `perfect-drift` (the third charge); `player.onTrick`: `trick`; the places: `overtake`, `lead`; the gadget events: `box-taken`, `gadget-hit`; `player` crosses the line: `lap-finished`, `clean-lap` (without a crash), `best-lap` (faster than before); the finish: `podium` (in the top three with others in the race), `race-won` (first with others in the race), `race-finished`
+
+With 0 rivals nobody can win or be overtaken, so those moments stay quiet.
+
 ## Coin effects the code reads
 
 | Key | Where | What it does |

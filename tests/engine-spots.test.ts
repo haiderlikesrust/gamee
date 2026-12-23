@@ -14,7 +14,7 @@ const ENGINE = path.resolve('public/engine/v1/engine.js')
 const O = 'https://coinop.test', GAME = `${O}/api/play/g/1/`
 const spot = (id: string, place: SpotInfo['place'], title: string): SpotInfo => ({ id, place, title, line: place === 'menu' ? 'Packs cost USDC, not coins.' : '' })
 const SPOTS = [spot('menu-stand', 'menu', 'Card corner'), spot('shop-stand', 'shop', 'Card shelf'), spot('stand', 'world', 'Card stand')]
-const TIER = { id: 'player', name: 'Player', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [] } }
+const TIER = { id: 'player', name: 'Player', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [], items: [] } }
 const ITEM = { id: 'dmg', name: 'Hot rounds', description: 'More damage.', price: 500, kind: 'unlock' as const, effect: { key: 'damage', value: 1.25 } }
 
 /** A walker who starts in front of the stand, and a door that also listens to E. */
@@ -68,7 +68,7 @@ async function open(spots: SpotInfo[], options: BrowserContextOptions = {}, code
   const waitFor = async (what: string, ok: () => Promise<boolean>) => { for (let i = 0; i < 160; i++) { if (await ok()) return; if ((await said()).some((m) => m.t === 'error')) break; await page.waitForTimeout(50) } throw new Error(`Waited too long for ${what}. ${problems.join(' ')} ${JSON.stringify((await said()).slice(-3))}`) }
   await waitFor('ready', async () => (await said()).some((m) => m.t === 'ready'))
   const frame = page.frames().find((f) => f.url().startsWith(GAME))!
-  await send({ t: 'init', v: 1, symbol: 'TEST', player: { balance: 900, tier: TIER, inventory: {} }, items: [ITEM], tiers: [TIER], muted: false, practice: false, spots })
+  await send({ t: 'init', v: 1, symbol: 'TEST', player: { balance: 900, tier: TIER, groups: [], badges: [], inventory: {} }, items: [ITEM], tiers: [TIER], muted: false, practice: false, spots, rules: [] })
   await waitFor('init', async () => (await frame.locator('.cg-pill').first().textContent())!.includes('TEST'))
   return { page, frame, problems, said, send, asked, waitFor, close: () => context.close() }
 }
@@ -200,6 +200,62 @@ describe('pack spots in the engine', () => {
       expect(await g.asked()).toEqual([])
       expect(await frame.evaluate(() => (globalThis as unknown as { no: string[] }).no)).toEqual([expect.stringContaining('Only a player at a stand'), expect.stringContaining('is not a function'), expect.stringContaining('Unknown input action')])
       expect(await frame.evaluate(() => (globalThis as unknown as { seen: string }).seen)).toBe('spotsIn,spots')
+    } finally { await g.close() }
+  }, 60_000)
+
+  test('an offer: only a real press opens the page, one a minute, five a run, and the game hears the card and nothing else', async () => {
+    const real = [spot('boss', 'moment', 'Trophy pack')]
+    const code = main.replace('let player', `let player, ahead = 0
+      const now = performance.now.bind(performance)
+      performance.now = () => now() + ahead
+      window.later = () => { ahead += 61000 }`).replace('update(dt, ctx) {', `update(dt, ctx) {
+      if (!window.set) { window.set = true; ctx.onPack((card) => { window.card = card }) }
+      if (window.ask) { window.got = ctx.offerPack(window.ask); window.ask = '' }
+      window.running = ctx.run.active`)
+    const g = await open(real, {}, code)
+    try {
+      const { page, frame } = g
+      const ask = async (id = 'boss') => {
+        await frame.evaluate((x) => { const w = window as unknown as { ask: string; got?: boolean }; w.got = undefined; w.ask = x }, id)
+        await frame.waitForFunction(() => (window as unknown as { got?: boolean }).got !== undefined)
+        return frame.evaluate(() => (window as unknown as { got: boolean }).got)
+      }
+      const later = () => frame.evaluate(() => (window as unknown as { later(): void }).later())
+      const card = frame.locator('.cg-offer')
+      await frame.locator('[data-a=play]').click()
+      await frame.waitForFunction(() => (window as unknown as { running?: boolean }).running)
+      expect(await ask('attic')).toBe(false)
+      expect(await ask()).toBe(true)
+      expect(await card.textContent()).toMatch(/Trophy packOpen a pack of collectible cards\.Open a pack.Not now./)
+      await page.waitForTimeout(800)
+      await picture(page, 'offer')
+      // Code can press the button, but nothing opens.
+      await card.locator('[data-a=yes]').evaluate((b) => (b as HTMLElement).click())
+      expect([await card.isVisible(), (await g.asked()).length]).toEqual([true, 0])
+      await card.locator('[data-a=no]').click()
+      expect([await card.isVisible(), (await g.asked()).length]).toEqual([false, 0])
+      // The next one has to wait a minute.
+      expect(await ask()).toBe(false)
+      await later()
+      expect(await ask()).toBe(true)
+      await page.waitForTimeout(800)
+      await card.locator('[data-a=yes]').click()
+      await g.waitFor('the page', async () => (await g.asked()).length === 1)
+      expect((await g.asked())[0]).toMatchObject({ spotId: 'boss', real: true })
+      await g.send({ t: 'packOpened', card: { name: 'Moss Golem', rarity: 'Rare', valueUsd: 9000 } as unknown as { name: string; rarity: string } })
+      await frame.waitForFunction(() => (window as unknown as { card?: object }).card)
+      expect(await frame.evaluate(() => (window as unknown as { card: object }).card)).toEqual({ name: 'Moss Golem', rarity: 'Rare' })
+      for (const more of [true, true, true, false]) {
+        await later()
+        expect(await ask()).toBe(more)
+        await page.waitForTimeout(700)
+        if (more) await card.locator('[data-a=no]').click()
+      }
+      // Packs were switched off while playing.
+      await g.send({ t: 'spots', spots: [] })
+      await later()
+      expect(await ask()).toBe(false)
+      expect(g.problems).toEqual([])
     } finally { await g.close() }
   }, 60_000)
 

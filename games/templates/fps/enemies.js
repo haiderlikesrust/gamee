@@ -9,7 +9,7 @@ const A = new THREE.Vector3(), B = new THREE.Vector3()
 export function createEnemies(ctx, onKill) {
   const { mobs, fx, audio, theme, rng, time, hud } = ctx, n = ctx.num
   const paint = { trim: theme.primary, glow: theme.accent }
-  const tougher = (wave) => 1 + (wave - 1) * n('healthGrowth')
+  const tougher = (wave) => n('enemyHealth') * (1 + (wave - 1) * n('healthGrowth')), hard = n('enemyDamage'), quick = n('enemySpeed')
 
   /** A slow glowing shot the player can dodge. */
   const bolt = (m, from, damage, o = {}) => {
@@ -24,20 +24,20 @@ export function createEnemies(ctx, onKill) {
   }
 
   const drone = (wave) => mobs.add({
-    kind: 'drone', body: creature({ kind: 'drone', size: 1, colors: paint }), at: airGate(), fly: rng.range(2.1, 3.4), health: n('droneHealth') * tougher(wave), speed: n('droneSpeed'), turn: 6, headshot: 1, color: theme.accent, linger: 1.6, onDeath: died,
+    kind: 'drone', body: creature({ kind: 'drone', size: 1, colors: paint }), at: airGate(), fly: rng.range(2.1, 3.4), health: n('droneHealth') * tougher(wave), speed: n('droneSpeed') * quick, turn: 6, headshot: 1, color: theme.accent, linger: 1.6, onDeath: died,
     think(m, dt) {
       const p = m.target
       if (!p) return
       m.face(p.position)
       if (m.every('side', 2.6, 0.4)) m.data.side = rng.sign()
       m.strafe(p.position, m.data.side, m.data.far ??= rng.range(8, 13), 0.85)
-      if (m.data.charge > 0) { m.data.charge -= dt; if (m.data.charge <= 0) { m.center(A); bolt(m, A.clone().addScaledVector(B.set(Math.sin(m.yaw), 0, Math.cos(m.yaw)), 0.7), n('droneDamage'), { speed: 19, radius: 0.15, trail: true }); m.body.attack(0.3) } } else if (m.age > 1.2 && m.distance() < 28 && m.every('shot', 2.1, 0.35) && m.sees() && m.claim('air', 3, 1.2)) { m.data.charge = 0.42; m.body.flash(theme.accent, 0.42, 0.7); audio.play('warn', { at: m.position, volume: 0.6, pitch: 1.5 }) }
+      if (m.data.charge > 0) { m.data.charge -= dt; if (m.data.charge <= 0) { m.center(A); bolt(m, A.clone().addScaledVector(B.set(Math.sin(m.yaw), 0, Math.cos(m.yaw)), 0.7), n('droneDamage') * hard, { speed: 19, radius: 0.15, trail: true }); m.body.attack(0.3) } } else if (m.age > 1.2 && m.distance() < 28 && m.every('shot', 2.1, 0.35) && m.sees() && m.claim('air', 3, 1.2)) { m.data.charge = 0.42; m.body.flash(theme.accent, 0.42, 0.7); audio.play('warn', { at: m.position, volume: 0.6, pitch: 1.5 }) }
     },
   })
 
   const trooper = (wave) => {
     const body = humanoid({ look: 'trooper', colors: paint }), m = mobs.add({
-      kind: 'trooper', body, at: gate(), health: n('trooperHealth') * tougher(wave), speed: n('trooperSpeed') * rng.range(0.9, 1.1), headshot: 1, color: theme.accent, onDeath: died,
+      kind: 'trooper', body, at: gate(), health: n('trooperHealth') * tougher(wave), speed: n('trooperSpeed') * quick * rng.range(0.9, 1.1), headshot: 1, color: theme.accent, onDeath: died,
       think(m, dt) {
         const p = m.target
         if (!p) return
@@ -49,7 +49,7 @@ export function createEnemies(ctx, onKill) {
         const off = angleDelta(p.yaw, Math.atan2(m.position.x - p.position.x, m.position.z - p.position.z))
         if (m.every('plan', 2.4, 0.4)) { m.data.side = Math.abs(off) < 2.3 ? Math.sign(off) || 1 : rng.sign(); m.data.hold = rng.chance(0.35) }
         if (m.data.hold) body.crouch = Math.min(1, body.crouch + dt * 5); else { body.crouch = Math.max(0, body.crouch - dt * 5); m.strafe(p.position, m.data.side, 12, 0.8) }
-        if (m.data.shots > 0) { if (m.every('burst', 0.13)) { m.data.shots--; body.weapon.tip.getWorldPosition(A); bolt(m, A.clone(), n('trooperDamage'), { speed: 34, spread: 0.035, pitch: 1.35, lead: 0.3 }); body.play('shoot') } } else if (m.age > 0.8 && m.every('fire', 1.9, 0.3) && m.offAngle(p.position) < 0.35 && m.claim('ground', 2, 0.9)) m.data.shots = 3 + (wave > 5 ? 1 : 0)
+        if (m.data.shots > 0) { if (m.every('burst', 0.13)) { m.data.shots--; body.weapon.tip.getWorldPosition(A); bolt(m, A.clone(), n('trooperDamage') * hard, { speed: 34, spread: 0.035, pitch: 1.35, lead: 0.3 }); body.play('shoot') } } else if (m.age > 0.8 && m.every('fire', 1.9, 0.3) && m.offAngle(p.position) < 0.35 && m.claim('ground', 2, 0.9)) m.data.shots = 3 + (wave > 5 ? 1 : 0)
       },
     })
     body.hold(weapon('rifle', paint))
@@ -57,22 +57,22 @@ export function createEnemies(ctx, onKill) {
   }
 
   const crawler = (wave) => mobs.add({
-    kind: 'crawler', body: creature({ kind: 'crawler', size: 0.95, colors: { ...paint, main: '#4a3a44', trim: theme.secondary } }), at: gate(), health: n('crawlerHealth') * tougher(wave), speed: n('crawlerSpeed') * rng.range(0.9, 1.1), turn: 10, color: theme.accent, linger: 1.4, onDeath: died,
+    kind: 'crawler', body: creature({ kind: 'crawler', size: 0.95, colors: { ...paint, main: '#4a3a44', trim: theme.secondary } }), at: gate(), health: n('crawlerHealth') * tougher(wave), speed: n('crawlerSpeed') * quick * rng.range(0.9, 1.1), turn: 10, color: theme.accent, linger: 1.4, onDeath: died,
     think(m) {
       const p = m.target
       if (!p) return
       const d = m.distance()
-      if (!m.grounded) { if (d < 1.5 && Math.abs(p.position.y - m.position.y) < 1.8 && m.every('bite', 1.2)) p.hurt(n('crawlerDamage'), { from: m.position, knock: 4 }); return }
+      if (!m.grounded) { if (d < 1.5 && Math.abs(p.position.y - m.position.y) < 1.8 && m.every('bite', 1.2)) p.hurt(n('crawlerDamage') * hard, { from: m.position, knock: 4 }); return }
       if (d < 6 && d > 2.2 && m.offAngle(p.position) < 0.4 && m.every('leap', 2.4, 0.3)) { const k = 1.35 / 0.62; m.jump(6.4, (p.position.x - m.position.x) * k * 0.8, (p.position.z - m.position.z) * k * 0.8); m.body.attack(0.6); audio.play('swing', { at: m.position, pitch: 0.8 }); return }
       m.seek(undefined, { stop: 1.1 })
-      if (d < 1.7 && m.every('claw', 0.95)) m.body.attack(0.4, () => { if (!m.dead && m.distance() < 2.1) p.hurt(n('crawlerDamage'), { from: m.position, knock: 3 }) })
+      if (d < 1.7 && m.every('claw', 0.95)) m.body.attack(0.4, () => { if (!m.dead && m.distance() < 2.1) p.hurt(n('crawlerDamage') * hard, { from: m.position, knock: 3 }) })
     },
   })
 
   const boss = (wave) => {
-    const body = humanoid({ look: 'mech', colors: { trim: '#9a3b30', glow: theme.accent } }), damage = n('bossDamage')
+    const body = humanoid({ look: 'mech', colors: { trim: '#9a3b30', glow: theme.accent } }), damage = n('bossDamage') * hard
     const m = mobs.add({
-      kind: 'boss', body, at: [GATES[0][0], 0, GATES[0][1]], yaw: Math.PI, health: n('bossHealth') * (1 + (wave / n('bossEvery') - 1) * 0.6), speed: 2.5, turn: 2.6, weight: 1, headshot: 1, radius: 1.15, color: theme.accent, linger: 4,
+      kind: 'boss', body, at: [GATES[0][0], 0, GATES[0][1]], yaw: Math.PI, health: n('bossHealth') * n('enemyHealth') * (1 + (wave / n('bossEvery') - 1) * 0.6), speed: 2.5 * quick, turn: 2.6, weight: 1, headshot: 1, radius: 1.15, color: theme.accent, linger: 4,
       onHurt(m) { hud.boss('Foreman', m.health / m.maxHealth); for (const [i, at] of [0.66, 0.33].entries()) if (m.health / m.maxHealth < at && !m.data[`help${i}`]) { m.data[`help${i}`] = true; drone(wave); drone(wave); audio.play('alarm') } },
       onDeath(m, hit) { hud.boss(null); fx.explosion(m.center(), { size: 3, color: theme.accent }); fx.debris(m.center(), { count: 40, size: 0.4, speed: 12, color: theme.secondary }); audio.play('explosion'); time.slow(0.25, 0.9); for (const x of mobs.list) if (x !== m && !x.dead) time.after(rng.range(0.2, 0.9), () => x.hurt(9999, { silent: true })); died(m, hit) },
       think(m) {
@@ -96,7 +96,7 @@ export function createEnemies(ctx, onKill) {
         }
       },
     })
-    hud.boss('Foreman', 1); audio.play('roar'); ctx.audio.intensity(1)
+    hud.boss('Foreman', 1); audio.play('roar'); ctx.audio.intensity(1); ctx.moment('boss-comes', wave)
     return m
   }
 

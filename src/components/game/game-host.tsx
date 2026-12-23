@@ -4,20 +4,20 @@ import Image from 'next/image'
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react'
 import { Button, cx, Spinner } from '@/components/ui'
 import { useWallet } from '@/components/wallet'
-import { api, ApiFailure, coins, errorText } from '@/lib/client'
-import { BRIDGE_VERSION, gamePlayer, parseGameMessage, type GameToHost, type HostToGame } from '@/lib/bridge'
-import type { GameDetail, Item, PlayerState } from '@/lib/types'
+import { api, errorText } from '@/lib/client'
+import { BRIDGE_VERSION, gamePlayer, parseGameMessage, type GameRule, type GameToHost, type HostToGame } from '@/lib/bridge'
+import type { GameDetail, Item, PlayerState, PlaySession, PlaySettings } from '@/lib/types'
 import { useBrowser } from './bits'
 import { PurchaseSheet } from './purchase-sheet'
+import { rulesFor, useRuns } from './run-host'
 import { useSpots } from './spot-host'
 import { SpotSheet } from './spot-sheet'
-import { ordinal } from './units'
 import type { PlayerAccount } from './use-player'
 
 // The page side of src/lib/bridge.ts. The game is a stranger's code: it may ask,
 // report and score, and everything it says is checked here and again on the server.
 
-interface Session { id: string; version: number; player: PlayerState }
+interface Session { id: string; version: number; player: PlayerState; settings: PlaySettings }
 interface Notice { id: number; text: string; tone: 'plain' | 'bad' }
 
 /** What the strip above the game has to tell, so that nothing lands on the game's own buttons. */
@@ -49,8 +49,6 @@ const BUG_LIMIT = 6
 const BUG_GAP_MS = 2000
 /** Ignore a new purchase request this soon after the last one closed, so a game cannot trap the player in dialogs. */
 const BUY_COOLDOWN_MS = 1500
-/** A run uses one of each consumable. Anything faster than this is a broken game, and it is not listened to. */
-const USES_PER_SECOND = 4
 
 // ---- Sound preference, shared by every host on the page --------------------
 
@@ -133,9 +131,9 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
   const { slug } = game
   const opening = useRef<Promise<Session> | null>(null)
   const openSession = useCallback(() => {
-    opening.current ??= api<{ sessionId: string; version: number; player: PlayerState }>(`/api/games/${slug}/session`, { method: 'POST' })
+    opening.current ??= api<PlaySession>(`/api/games/${slug}/session`, { method: 'POST' })
       .then((s) => {
-        const next = { id: s.sessionId, version: s.version, player: s.player }
+        const next = { id: s.sessionId, version: s.version, player: s.player, settings: s.settings }
         setSession(next)
         setFailure(null)
         return next
@@ -151,6 +149,8 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
   const live = useRef({ session, version, game, player: account?.player ?? null, muted, running, buying, pack, paused })
   useEffect(() => { live.current = { session, version, game, player: account?.player ?? null, muted, running, buying, pack, paused } })
 
+  /** The creator's numbers the game on screen was built with. */
+  const built = useRef<string | null>(null)
   const show = useCallback((v: number) => {
     setPhase('loading')
     setPlaying((p) => ({ version: v, load: (p?.load ?? 0) + 1 }))
@@ -166,6 +166,8 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
       setFailure(errorText(e))
     }
   }, [openSession, show])
+
+  const reopen = useCallback(() => void start(), [start])
 
   const playable = game.versionN !== null
   useEffect(() => { if (playable) void start() }, [playable, start])
@@ -192,7 +194,7 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
     // Signing out clears the cookie a moment after the address disappears.
     const t = setTimeout(() => {
       known.current = key
-      openSession().then((s) => { if (s.version !== live.current.version) show(s.version) }, (e: unknown) => say(errorText(e), 'bad'))
+      openSession().then((s) => { if (s.version !== live.current.version || JSON.stringify(s.settings) !== built.current) show(s.version) }, (e: unknown) => say(errorText(e), 'bad'))
     }, identity ? 0 : 800)
     return () => clearTimeout(t)
   }, [identity, tier, running, session, openSession, show, say])
@@ -201,6 +203,8 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
 
   /** The sound setting the game already has, so its own button is never answered with an echo. */
   const toldMuted = useRef<boolean | null>(null)
+  /** The rules it has, so it only hears of real changes. */
+  const toldRules = useRef('')
   /** The newest state of the player this session belongs to. */
   const playerOf = useCallback((s: Session) => {
     const { player } = live.current
@@ -209,8 +213,9 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
   const init = useCallback((s: Session) => {
     const { game: g, muted: m } = live.current
     toldMuted.current = m
-    const p = playerOf(s)
-    post({ t: 'init', v: BRIDGE_VERSION, symbol: g.symbol, player: gamePlayer(p), items: g.economy.items, tiers: g.economy.tiers, muted: m, practice: p.wallet === null, spots: firstSpots() })
+    const p = playerOf(s), rules = rulesFor(p, g)
+    toldRules.current = JSON.stringify(rules)
+    post({ t: 'init', v: BRIDGE_VERSION, symbol: g.symbol, player: gamePlayer(p), items: g.economy.items, tiers: g.economy.tiers, muted: m, practice: p.wallet === null, spots: firstSpots(), rules })
     if (m) post({ t: 'player', player: gamePlayer(p) })
   }, [post, playerOf, firstSpots])
 
@@ -228,6 +233,13 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
   useEffect(() => {
     if (phase === 'ready' && playerKey) post({ t: 'player', player: gamePlayer(JSON.parse(playerKey) as PlayerState) })
   }, [phase, playerKey, post])
+  /** A rule is used up, or the creator changed one. The game goes by it from the next run. */
+  const rulesKey = session && phase === 'ready' ? JSON.stringify(rulesFor(player && player.wallet === session.player.wallet ? player : session.player, game)) : null
+  useEffect(() => {
+    if (rulesKey === null || sentTo.current === null || toldRules.current === rulesKey) return
+    toldRules.current = rulesKey
+    post({ t: 'rules', rules: JSON.parse(rulesKey) as GameRule[] })
+  }, [rulesKey, post])
   useEffect(() => {
     if (phase !== 'ready' || toldMuted.current === muted) return
     toldMuted.current = muted
@@ -253,79 +265,7 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
 
   // ---- Runs -----------------------------------------------------------------
 
-  /** The run being played. Null inside when the server did not count it. A run belongs to the session that started it. */
-  const current = useRef<Promise<{ sessionId: string; runId: string } | null> | null>(null)
-  /** Items used in runs, reported one after another. */
-  const uses = useRef({ last: Promise.resolve(), times: [] as number[] })
-
-  /** Why the server did not count this run. Told in full when it is over, because there is no room to read during one. */
-  const uncounted = useRef<string | null>(null)
-
-  const startRun = useCallback(() => {
-    uncounted.current = null
-    const begin = async (sessionId: string) => ({ sessionId, runId: (await api<{ runId: string }>(`/api/games/${slug}/run`, { body: { sessionId, action: 'start' } })).runId })
-    current.current = (async () => {
-      const id = live.current.session?.id
-      if (!id) return null
-      try {
-        return await begin(id)
-      } catch (e) {
-        // Sessions run out when a tab stays open for long. One new session is enough to go on.
-        if (e instanceof ApiFailure && (e.status === 404 || e.status === 410)) return begin((await openSession()).id)
-        throw e
-      }
-    })().catch((e: unknown) => {
-      uncounted.current = errorText(e)
-      say('This run is not being counted.', 'bad')
-      return null
-    })
-  }, [slug, openSession, say])
-
-  const endRun = useCallback(async (score: number) => {
-    const pending = current.current
-    current.current = null
-    const played = await pending
-    if (!played) {
-      if (uncounted.current) say(`That run was not counted. ${uncounted.current}`, 'bad')
-      return
-    }
-    // A run that has ended takes no more items, so what was used in it goes first.
-    await uses.current.last
-    try {
-      const r = await api<{ accepted: boolean; reason?: string; rank?: number }>(`/api/games/${slug}/run`, { body: { ...played, action: 'end', score } })
-      if (r.accepted && score > 0) say(r.rank ? `${coins(score)} points. You are ${ordinal(r.rank)} today.` : `${coins(score)} points, saved.`)
-      else if (!r.accepted) say(r.reason ?? 'That run was not ranked.')
-      if (r.accepted) onChanged()
-    } catch (e) {
-      say(`Your score did not reach the leaderboard. ${errorText(e)}`, 'bad')
-    }
-  }, [slug, say, onChanged])
-
-  const reportUse = useCallback((itemId: string) => {
-    const run = current.current
-    const { session: s, game: g, player: mine } = live.current
-    const item = g.economy.items.find((i) => i.id === itemId && i.kind === 'consumable')
-    const now = Date.now()
-    const u = uses.current
-    u.times = u.times.filter((t) => now - t < 1000)
-    // Practice runs cost nothing, and nobody can use what they do not have.
-    if (!run || !item || !s?.player.wallet || !(mine ?? s.player).inventory[itemId] || u.times.length >= USES_PER_SECOND) return
-    u.times.push(now)
-    u.last = u.last.then(async () => {
-      // Often still on its way: a game uses its items the moment a run starts.
-      const playing = await run
-      if (!playing) return
-      try {
-        const { player: left } = await api<{ player: PlayerState }>(`/api/games/${slug}/run`, { body: { ...playing, action: 'use', itemId } })
-        post({ t: 'player', player: gamePlayer(left) })
-        onChanged()
-      } catch (e) {
-        // The game used more than there was. Nothing is left to take, so there is nothing to tell.
-        if (e instanceof ApiFailure && e.code === 'none_left') return
-        say(`${item.name} was not taken from your items. ${errorText(e)}`, 'bad')
-      }
-    })
-  }, [slug, post, say, onChanged])
+  const { start: startRun, end: endRun, use, rule } = useRuns({ slug, live, openSession, reopen, post, say, onChanged })
 
   // ---- Crash reports --------------------------------------------------------
 
@@ -362,6 +302,11 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
       const s = live.current
       const focused = document.activeElement === frame.current
       switch (m.t) {
+        case 'hello':
+          if (!s.session) break
+          built.current = JSON.stringify(s.session.settings)
+          post({ t: 'setup', ...s.session.settings })
+          break
         case 'ready':
           sentTo.current = null
           wasHalted.current = false
@@ -374,7 +319,7 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
           break
         case 'runEnd':
           setRunning(false)
-          void endRun(m.score)
+          void endRun(m)
           break
         case 'buy': {
           const item = s.game.economy.items.find((i) => i.id === m.itemId)
@@ -390,7 +335,10 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
           askPack(m.spotId, { focused, busy: s.paused || s.buying !== null })
           break
         case 'use':
-          reportUse(m.itemId)
+          use(m.itemId)
+          break
+        case 'rule':
+          rule(m.ruleId)
           break
         case 'muted':
           if (!focused) break
@@ -418,13 +366,13 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
     }
     window.addEventListener('message', listen)
     return () => window.removeEventListener('message', listen)
-  }, [post, startRun, endRun, reportUse, reportCrash, askPack])
+  }, [post, startRun, endRun, use, rule, reportCrash, askPack])
 
   const closePurchase = (bought: boolean, reason?: string) => {
     if (!buying) return
     lastBuy.current = Date.now()
     if (buying.requestId) post({ t: 'purchase', requestId: buying.requestId, ok: bought, reason })
-    if (bought) onChanged()
+    if (bought) { post({ t: 'bought', itemId: buying.item.id }); onChanged() }
     setBuying(null)
   }
 

@@ -1,17 +1,22 @@
 import { customAlphabet } from 'nanoid'
-import { draftSchema, TEMPLATES, type Draft, type GamePlan, type Signable } from '../types'
+import { draftSchema, TEMPLATES, type Draft, type GamePlan, type RuleHit, type Signable } from '../types'
 import { planFor } from './ai/plan'
 import { publishTemplate } from './ai/versions'
 import { chain } from './chain'
 import { closeIntent, getIntent, type Intent } from './chain/intents'
 import { syncGame } from './chain/sync'
+import { checkEconomy, checkSettings } from './creator'
 import { addEvent, all, get, run, tx, type GameRow } from './db'
 import { env } from './env'
-import { checkEffects, economyOf, forgetBalance, gameById, gameBySlug, gameRef, higgsfieldOn, owns, recordPurchase } from './games'
 import { fail, logError, parse, siteOrigin } from './http'
 import { creditStarter, usdMicros } from './ledger'
+import { economyOf, forgetBalance, gameById, gameBySlug, gameRef, higgsfieldOn } from './lookup'
+import { owns } from './players'
 import { checkPlugins, savePlugins } from './plugins/settings'
 import { HOUR, MINUTE, oneAtATime } from './rate'
+import { openRounds } from './rounds'
+import { noticePurchase } from './rulebook'
+import { recordPurchase } from './shop'
 import { imageFile } from './uploads'
 
 // Lowercase only: the id is also a folder name, and Windows ignores case.
@@ -71,22 +76,23 @@ export async function prepareLaunch(input: unknown, wallet: string, firstBuy: bi
   if (firstBuy < 0n) fail(400, 'invalid', 'The first buy cannot be negative.')
   if (!imageFile(draft.logo)) fail(400, 'no_logo', 'The logo is missing. Upload it again.')
   const links = cleanLinks(draft.links)
-  checkEffects(draft.economy)
+  checkEconomy(draft.economy)
   const plugins = draft.plugins ?? {}
   checkPlugins(plugins, draft)
   if (draft.higgsfield && !higgsfieldOn()) fail(409, 'no_higgsfield', 'Higgsfield pictures are not available right now. Untick "Use Higgsfield" and launch again.')
   // Last, because it is the only check that can cost money. The template is decided here, whatever the page showed.
   const plan = await planFor(draft.prompt, { mayUseModel: true })
+  const settings = checkSettings(draft.settings, plan.dials)
 
   const id = newId()
   const treasury = chain().treasuryAddress(id)
   // Choosing the slug and taking it happen in one transaction, so two launches cannot pick the same one.
   const slug = tx(() => {
     const free = freeSlug(draft.name, draft.symbol)
-    run(`INSERT INTO games(id, slug, status, prompt, template, builder, higgsfield, name, symbol, description, logo, links, economy, creator, treasury, target_usd, created_at)
-         VALUES(?,?,'launching',?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    run(`INSERT INTO games(id, slug, status, prompt, template, builder, higgsfield, name, symbol, description, logo, links, economy, settings, creator, treasury, target_usd, created_at)
+         VALUES(?,?,'launching',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       id, free, draft.prompt, plan.template, draft.builder, draft.higgsfield ? 1 : 0, draft.name, draft.symbol, draft.description, draft.logo,
-      JSON.stringify(links), JSON.stringify(draft.economy), wallet, treasury, usdMicros(env().TARGET_BUDGET_USD), Date.now())
+      JSON.stringify(links), JSON.stringify(draft.economy), JSON.stringify(settings), wallet, treasury, usdMicros(env().TARGET_BUDGET_USD), Date.now())
     savePlugins(id, plugins)
     return free
   })
@@ -143,6 +149,8 @@ async function goLive(gameId: string, signature: string | null): Promise<void> {
     creditStarter(gameId)
     if (first) addEvent(gameId, 'good', 'launch', `${row.symbol} is live. Trading fees now pay for the game.`)
     if (first && broken) addEvent(gameId, 'bad', 'launch', 'The starter version did not publish. Coinop will keep trying.')
+    // The first rounds start together with the coin.
+    if (first) openRounds(gameId)
     return first
   })
   if (launched) await refresh(gameId)
@@ -213,8 +221,11 @@ export async function sweepLaunches(): Promise<void> {
 
 // ---- Settling what a wallet signed ----------------------------------------
 
+/** hits: what rules gave for a purchase. */
+export interface Settled { ok: true; signature: string; hits?: RuleHit[] }
+
 /** One entry point for launches, swaps and purchases. Only the wallet it was prepared for may call it. */
-export async function settleIntent(intentId: string, signature: string, wallet: string): Promise<{ ok: true; signature: string }> {
+export async function settleIntent(intentId: string, signature: string, wallet: string): Promise<Settled> {
   return oneAtATime(`intent:${intentId}`, async () => {
     const intent = getIntent(intentId)
     if (!intent) fail(404, 'no_intent', 'This request has expired. Start again.')
@@ -241,11 +252,13 @@ export async function settleIntent(intentId: string, signature: string, wallet: 
         // When the payment is only sent from here, a second copy can still be refused.
         // A wallet that sent it itself has already paid, and a payment is always recorded.
         const unsent = !intent.signature && (chain().mode === 'demo' || signature.length > 100)
-        if (unsent && item && item.kind !== 'consumable' && owns(row, wallet, item.id)) fail(409, 'owned', `You already own ${item.name}.`)
+        if (unsent && item && item.kind !== 'consumable' && owns(row, wallet, item)) fail(409, 'owned', `You already own ${item.name}.`)
         const done = await settleOnChain(intent, signature)
         recordPurchase(row, intent.id, wallet, purchase.itemId, BigInt(purchase.price), done)
         forgetBalance(wallet, row.mint)
-        return { ok: true as const, signature: done }
+        // The item is there. A rule that cannot be looked up now must not make it look as if the payment failed.
+        const hits = await noticePurchase(row, wallet, purchase.itemId, intent.id).catch((e: unknown) => { logError(`rules for a purchase in ${row.slug}`, e); return [] })
+        return { ok: true as const, signature: done, ...(hits.length ? { hits } : {}) }
       })
     }
     return fail(409, 'bad_intent', 'This request cannot be completed here. Start again.')

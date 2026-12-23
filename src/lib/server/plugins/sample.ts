@@ -14,7 +14,7 @@ const CREATURES = [['Moss Golem', 'Pebble Snail'], ['Lantern Moth', 'Teapot Crab
  */
 const SAMPLE = [['Common', 0.75, 0.4, 0.9], ['Uncommon', 0.2, 0.9, 1.5], ['Rare', 0.04, 1.5, 3], ['Epic', 0.01, 3, 10]] as const
 
-/** Pack codes end in their price, for example pokemon_25. Zero when one does not. */
+/** Pack codes end in their price. Zero when one does not. */
 export const priceIn = (code: string) => Number(/_(\d{1,5})$/.exec(code)?.[1] ?? 0)
 const units = (dollars: number) => String(BigInt(dollars) * 10n ** BigInt(USDC_DECIMALS))
 

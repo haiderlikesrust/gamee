@@ -88,7 +88,9 @@ export function fuelBarrels(ctx) {
     const at = prop.object.position.clone().setY(0.8)
     prop.remove()
     ctx.fx.explosion(at, { size: 1.5, color: ctx.theme.accent, shake: 0.6 }); ctx.fx.debris(at, { color: ctx.theme.secondary, count: 14, size: 0.24, speed: 9 }); ctx.fx.decal(at.clone().setY(0.03), new THREE.Vector3(0, 1, 0), { size: 2.2, life: 20, alpha: 0.55 }); ctx.audio.play('explosion', { at })
+    const alive = ctx.mobs.count()
     ctx.mobs.blast(at, 5.5, 110)
+    if (ctx.mobs.count() < alive) ctx.moment('barrel-kill')
     const p = ctx.player, d = p ? p.position.distanceTo(at) : 99
     if (p && d < 4.5) p.hurt(30 * (1 - d / 5.5), { from: at, knock: 7 })
     // One barrel sets off its neighbours a moment later.

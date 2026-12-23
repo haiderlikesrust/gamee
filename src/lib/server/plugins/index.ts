@@ -4,7 +4,7 @@ import { env } from '../env'
 import { fail, logError } from '../http'
 import { HOUR, MINUTE } from '../rate'
 import * as collectorCrypt from './collector-crypt'
-import { agree, change, order, ordersOf, ownOrder, tell, view, waitingOrders, type Order, type OrderView } from './orders'
+import { agree, change, order, ordersOf, ownOrder, soldIn, tell, view, waitingOrders, type Order, type OrderView } from './orders'
 import { machine, packKeyWorks } from './packs'
 import { linkedPack, samplePack } from './sample'
 import { notePackKey, packKeyCheck } from './settings'
@@ -68,6 +68,9 @@ export async function cardsFor(id: string, wallet: string) {
   const o = ownOrder(id, wallet)
   return moduleOf(o).walletCards(o)
 }
+
+/** Whether this visitor may see an offer at all. Somebody who cannot buy a pack never hears of one inside a game. */
+export const maySeePacks = (country: string | null) => collectorCrypt.mode() !== 'off' && soldIn(collectorCrypt.mode(), country)
 
 /** The packs a creator can pick, with what is known about them in this mode. Sold out ones too, because that changes by the hour. */
 export async function offeredPacks(): Promise<PackInfo[]> {

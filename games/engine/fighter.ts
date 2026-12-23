@@ -94,14 +94,19 @@ export class Fighter {
   combo = 0
   /** Nothing hits it. */
   safe = 0
-  power: number; speed: number
+  /** Rules can make the player's own fighter stronger or faster for a while. */
+  get power() { return this.power_ * (this.mine ? this.arena.ctx.run.boost('damage') : 1) }
+  set power(v: number) { this.power_ = v }
+  get speed() { return this.speed_ * (this.mine ? this.arena.ctx.run.boost('speed') : 1) }
+  set speed(v: number) { this.speed_ = v }
+  private power_ = 1; private speed_ = 1; private readonly mine: boolean
   readonly half: number; readonly H: number
   readonly moves: Record<string, Move>; readonly special: Special
   readonly position = new THREE.Vector3()
   private stun = 0; private juggle = 0; private buffer = ''; private bufferT = 0; private anim = ''; private yaw: number; private dashT = 0; private dashWait = 0; private airActed = false; private holdT = 0; private trail: Trail | null = null; private fired = false; private readonly armed: boolean
   constructor(private arena: Arena, o: FighterOptions, side: 1 | -1) {
     const b = (this.body = o.body), w = b.weapon
-    this.dir = side; this.name = o.name ?? ''; this.color = o.color ?? (side > 0 ? arena.ctx.theme.accent : '#e8564a')
+    this.dir = side; this.mine = side > 0; this.name = o.name ?? ''; this.color = o.color ?? (side > 0 ? arena.ctx.theme.accent : '#e8564a')
     this.health = this.maxHealth = o.health ?? 100; this.power = o.power ?? 1; this.speed = o.speed ?? 1; this.special = o.special ?? 'bolt'
     this.H = b.height; this.half = clamp(b.radius * 1.05, 0.26, 1.1)
     this.armed = o.style ? o.style === 'armed' : !!w && (w.stance === 'melee' || w.stance === 'two-hand')

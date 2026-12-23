@@ -3,6 +3,7 @@ import { SourceMap } from 'node:module'
 import path from 'node:path'
 import * as esbuild from 'esbuild'
 import { manifestSchema, type Manifest } from '../../types'
+import { plainCode, unwired } from './wiring'
 
 // Static scan and bundling of generated game code.
 //
@@ -159,8 +160,11 @@ export async function scanSource(dir: string): Promise<Violation[]> {
   const m = readManifest(dir)
   if ('error' in m) out.push({ file: 'manifest.json', message: m.error })
   if (out.length) return out
-  for (const f of files) if (f.path.endsWith('.js')) out.push(...(await scanCode(readFileSync(path.join(dir, f.path), 'utf8'), f.path)))
-  return out
+  const code = files.filter((f) => f.path.endsWith('.js')).map((f) => ({ path: f.path, text: readFileSync(path.join(dir, f.path), 'utf8') }))
+  for (const f of code) out.push(...(await scanCode(f.text, f.path)))
+  if (out.length || 'error' in m) return out
+  const all = (await Promise.all(code.map((f) => plainCode(f.text)))).join('\n')
+  return unwired(m.manifest, all).map((message) => ({ file: 'manifest.json', message }))
 }
 
 /** Bundles main.js. The engine stays external, everything else must be the game's own file. */

@@ -206,6 +206,21 @@ function apply(intent: Intent) {
 
 interface Recorded extends Record<string, string> { signature: string }
 
+/** Does something once per id. A repeat gets the first answer, and other terms under a known id are refused. */
+function once(kind: string, id: string, terms: Record<string, string>, act: () => Record<string, string> | void): Recorded {
+  const key = `${kind}:${id}`
+  return tx(() => {
+    const prior = kvGet<Recorded>(key)
+    if (prior) {
+      if (Object.keys(terms).some((k) => prior[k] !== terms[k])) throw new ChainError('mismatch', 'This was already done with different terms.')
+      return prior
+    }
+    const out: Recorded = { signature: `demo-${kind}:${id}`, ...terms, ...act() }
+    kvSet(key, out)
+    return out
+  })
+}
+
 export function demoAdapter(): FullAdapter {
   async function quote(ref: GameRef, side: 'buy' | 'sell', amountIn: bigint, slippageBps: number): Promise<QuoteView> {
     assertTrade(amountIn, slippageBps)
@@ -364,33 +379,46 @@ export function demoAdapter(): FullAdapter {
       })
     },
 
-    async buyback(ref, quoteIn) {
+    spendable: async (gameId) => balance(treasuryAddress(gameId), SOL),
+
+    async buyback(ref, quoteIn, id) {
       if (quoteIn <= 0n) throw new ChainError('bad_amount', 'Enter an amount above zero.')
-      return tx(() => {
+      const r = once('buyback', id, { quoteIn: String(quoteIn), mint: ref.mint }, () => {
         const preview = demoTrade(mustExist(ref.mint), 'buy', quoteIn)
         if (preview.paid !== quoteIn) throw new ChainError('too_big', 'There is not that much left on the curve. Use a smaller amount.')
-        if (preview.impact > MAX_BUYBACK_IMPACT) throw new ChainError('too_big', `This buyback would move the price by ${(preview.impact * 100).toFixed(1)}%. The limit is 5%, so use a smaller amount.`)
-        return { signature: `demo-buyback:${randomAddress()}`, coinOut: execute(ref.mint, treasuryAddress(ref.gameId), 'buy', quoteIn, preview.received).received }
+        if (preview.impact > MAX_BUYBACK_IMPACT) throw new ChainError('too_big', `This purchase would move the price by ${(preview.impact * 100).toFixed(1)}%. The limit is 5%, so use a smaller amount.`)
+        return { coinOut: String(execute(ref.mint, treasuryAddress(ref.gameId), 'buy', quoteIn, preview.received).received) }
       })
+      return { signature: r.signature, coinOut: BigInt(r.coinOut!) }
     },
 
-    async payReward(ref, to, coin, rewardId) {
+    async payReward(ref, to, coin, id) {
       wallet(to)
       if (coin <= 0n) throw new ChainError('bad_amount', 'A reward must be above zero.')
-      const key = `reward:${rewardId}`
-      return tx(() => {
-        const prior = kvGet<Recorded>(key)
-        if (prior) {
-          if (prior.to !== to || prior.coin !== String(coin) || prior.mint !== ref.mint) throw new ChainError('mismatch', 'This reward was already paid with different terms.')
-          return { signature: prior.signature }
-        }
+      const { signature } = once('reward', id, { to, coin: String(coin), mint: ref.mint }, () => {
         mustExist(ref.mint)
         move(treasuryAddress(ref.gameId), ref.mint, -coin)
         move(to, ref.mint, coin)
-        const signature = `demo-reward:${rewardId}`
-        kvSet(key, { signature, to, coin: String(coin), mint: ref.mint } satisfies Recorded)
-        return { signature }
       })
+      return { signature }
+    },
+
+    async burn(ref, coin, id) {
+      if (coin <= 0n) throw new ChainError('bad_amount', 'There is nothing to burn.')
+      const { signature } = once('burn', id, { coin: String(coin), mint: ref.mint }, () => {
+        mustExist(ref.mint)
+        move(treasuryAddress(ref.gameId), ref.mint, -coin)
+      })
+      return { signature }
+    },
+
+    async fundBuild(ref, quote, id) {
+      if (quote <= 0n) throw new ChainError('bad_amount', 'There is nothing to send.')
+      const { signature } = once('build', id, { quote: String(quote) }, () => {
+        move(treasuryAddress(ref.gameId), SOL, -quote)
+        move(opsAddress(), SOL, quote)
+      })
+      return { signature }
     },
 
     // Demo pools bond inside the trade that fills them.

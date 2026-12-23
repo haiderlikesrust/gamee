@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { Manifest } from '../../types'
+import { SPOT_LINES, spotTitleProblem, type Manifest, type Spot } from '../../types'
 import { GENRES, negatedIn, type Mood } from './genres'
 
 // Turns a prompt into a look and a mood without a model. Everything is
@@ -44,6 +44,15 @@ export function franchisesIn(text: string): string[] {
 }
 /** Names that must not appear in running text. */
 export const strictFranchisesIn = (text: string) => franchisesIn(text).filter((f) => !COMMON.has(f))
+
+/** What is wrong with a place the AI offers card packs at, as a sentence, or null. Players read both lines inside the game. */
+export function placeProblem(p: Pick<Spot, 'title' | 'line'>): string | null {
+  const name = strictFranchisesIn(p.title)[0]
+  if (name) return `"${name}" in the title "${p.title}" belongs to someone else.`
+  const wrong = spotTitleProblem(p.title)
+  if (wrong) return `The title "${p.title}" does not work. ${wrong}`
+  return p.line && !(SPOT_LINES as readonly string[]).includes(p.line) ? `The line "${p.line}" is not one of: ${SPOT_LINES.map((l) => `"${l}"`).join(', ')}.` : null
+}
 
 /** What somebody means when they name a famous game: a mood, never its content. */
 const MOODS = NAMES.map(([mood, ...names]) => ({ mood, famous: wholeWords(names, 'giu') }))

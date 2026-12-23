@@ -1,20 +1,18 @@
-import { randomBytes } from 'node:crypto'
-import { existsSync, statSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
-import { createServer, type Server } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { chromium, type Browser, type BrowserContext, type Frame, type Page } from 'playwright-core'
+import type { BrowserContext, Frame, Page } from 'playwright-core'
 import sharp from 'sharp'
-import { BRIDGE_VERSION, parseGameMessage, type HostToGame } from '../../bridge'
-import { economySchema, type Economy, type GamePlayer, type Manifest, type SpotInfo } from '../../types'
-import { get } from '../db'
-import { spotsOf } from '../plugins/settings'
-import { readManifest } from './policy'
-import { CONNECTIONS, gameCsp, SANDBOX } from './shell'
+import { BRIDGE_VERSION, gameRule, parseGameMessage, spotInfo, widestScore, type GameRule, type HostToGame } from '../../bridge'
+import { blankEconomy } from '../../rules'
+import type { Economy, GamePlayer, Manifest, PlaySettings, SpotInfo } from '../../types'
+import { get, type GameRow } from '../db'
+import { economyOf, settingsOf } from '../lookup'
+import { spotsWith } from '../plugins/settings'
+import { onStage, sleep } from './stage'
+import { hooksOf, lackingFor } from './wiring'
 
-// Opens a build in a real browser, with the same page, policy and sandbox as
-// production and no way out to the network, and plays it for a few seconds.
+// Plays a build for a few seconds, with the creator's numbers, light and rules,
+// because that is what players get.
 
 export interface PlaytestError { message: string; stack: string; phase: string; count: number }
 export interface PlaytestReport {
@@ -34,6 +32,11 @@ export interface PlaytestReport {
   software: boolean
   drawCalls: number
   triangles: number
+  /** Moments of the manifest that happened, and rules that were carried out, however they were started. */
+  moments: string[]
+  rules: string[]
+  /** What was not there to be tried. */
+  waiting: string[]
   /** Pack spots meant for the world, and how their stand does. "missing" without one, "ok" when a player on foot can use it. */
   stands: { id: string; state: string }[]
   browser: string
@@ -43,175 +46,46 @@ export interface PlaytestResult { report: PlaytestReport; screenshot: Buffer | n
 export interface PlaytestOptions {
   economy?: Economy
   symbol?: string
-  /** Pack spots the game may show. Those of the game unless given. */
+  /** Pack spots the game may show. Those this build offers, unless given. */
   spots?: SpotInfo[]
+  settings?: PlaySettings
   /** How long to play once the game is ready. 20 unless given, which is what games/ENGINE.md promises. */
   seconds?: number
   signal?: AbortSignal
 }
-
-/** The machine cannot run playtests at all. Says nothing about the game. */
-export class PlaytestUnavailable extends Error { override name = 'PlaytestUnavailable' }
 
 const READY_MS = 15_000
 const PLAY_SECONDS = 20
 const MIN_FPS = 5
 const VIEW = { width: 960, height: 540 }
 
-// ---- Browser ----------------------------------------------------------------
-
-const ARGS = [
-  // Belt and braces with the request filter below: nothing but this machine resolves.
-  '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
-  '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
-  '--disable-background-networking',
-  '--autoplay-policy=no-user-gesture-required',
-  // Servers have no graphics card, so allow drawing in software.
-  '--enable-unsafe-swiftshader',
-  '--ignore-gpu-blocklist',
-  '--mute-audio',
-]
-const CANDIDATES: { name: string; channel?: string }[] = [{ name: 'Chrome', channel: 'chrome' }, { name: 'Edge', channel: 'msedge' }, { name: 'Chromium' }]
-let preferred: (typeof CANDIDATES)[number] | undefined
-
-async function openBrowser(): Promise<{ browser: Browser; name: string }> {
-  const errors: string[] = []
-  for (const c of preferred ? [preferred] : CANDIDATES) {
-    try {
-      // The page is untrusted, so the browser's own sandbox stays on.
-      // Playwright would otherwise exit the whole worker on Ctrl+C, before jobs are put back.
-      const browser = await chromium.launch({ channel: c.channel, headless: true, chromiumSandbox: true, args: ARGS, timeout: 30_000, handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false })
-      preferred = c
-      return { browser, name: `${c.name} ${browser.version()}` }
-    } catch (e) {
-      errors.push(`${c.name}: ${(e as Error).message.split('\n')[0]}`)
-    }
-  }
-  const wasWorking = preferred
-  preferred = undefined
-  if (wasWorking) return openBrowser()
-  throw new PlaytestUnavailable(`No browser could be started for playtests. Install Google Chrome, or run "npx playwright-core install chromium". On Linux do not run the worker as root. (${errors.join('; ')})`)
-}
-
-/** Throws PlaytestUnavailable when builds could never be tested here. Cheap to call often. */
-export async function requirePlaytest() {
-  requireEngine()
-  if (preferred) return
-  const { browser } = await openBrowser()
-  await browser.close()
-}
-
-const publicDir = () => path.resolve(process.cwd(), 'public')
-function requireEngine() {
-  if (!existsSync(path.join(publicDir(), 'engine/v1/engine.js'))) throw new PlaytestUnavailable('The game engine bundle is missing. Run "npm run engine" once, then restart the worker.')
-}
-
-// Browsers are heavy. Two at a time matches the two builds the worker runs.
-let slots = 2
-const waiting: (() => void)[] = []
-async function takeSlot() {
-  if (slots > 0) slots--
-  else await new Promise<void>((r) => waiting.push(r))
-}
-function freeSlot() {
-  const next = waiting.shift()
-  if (next) next()
-  else slots++
-}
-
-// ---- Local server -------------------------------------------------------------
-
-const TYPES: Record<string, string> = {
-  '.js': 'text/javascript', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
-  '.glb': 'model/gltf-binary', '.hdr': 'application/octet-stream', '.ktx2': 'image/ktx2', '.wasm': 'application/wasm', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.svg': 'image/svg+xml',
-}
-
-async function serve(gameId: string, dir: string, manifest: Manifest) {
-  // Loaded on demand: play.ts reaches back to this folder through launch.ts.
-  const { gameHtml } = await import('../play')
-  const play = `/api/play/${gameId}/test/`
-  const nonce = randomBytes(16).toString('base64')
-  let origin = ''
-  const roots: [string, string][] = [[play, path.resolve(dir)], ['/engine/', path.join(publicDir(), 'engine')], ['/game-assets/', path.join(publicDir(), 'game-assets')]]
-  const server = createServer(async (req, res) => {
-    const url = new URL(req.url ?? '/', 'http://x')
-    const send = (status: number, type: string, body: string | Buffer, extra: Record<string, string> = {}) =>
-      res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*', 'Cross-Origin-Resource-Policy': 'cross-origin', ...extra }).end(body)
-    try {
-      if (url.pathname === '/') return send(200, 'text/html; charset=utf-8', hostHtml(play), { 'Content-Security-Policy': "frame-src 'self'; frame-ancestors 'self'; object-src 'none'; base-uri 'self'" })
-      if (url.pathname === `${play}index.html`) return send(200, 'text/html; charset=utf-8', gameHtml(origin, manifest.title, manifest.theme.fog, nonce), { 'Content-Security-Policy': gameCsp(origin, nonce), 'Connection-Allowlist': CONNECTIONS })
-      for (const [prefix, root] of roots) {
-        if (!url.pathname.startsWith(prefix)) continue
-        const file = path.resolve(root, decodeURIComponent(url.pathname.slice(prefix.length)))
-        if (!file.startsWith(root + path.sep) || !statSync(/* turbopackIgnore: true */ file, { throwIfNoEntry: false })?.isFile()) break
-        return send(200, TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream', await readFile(/* turbopackIgnore: true */ file))
-      }
-      send(404, 'text/plain', 'Not found')
-    } catch {
-      if (!res.headersSent) send(400, 'text/plain', 'Bad request')
-    }
-  })
-  return new Promise<{ server: Server; origin: string }>((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(0, '127.0.0.1', () => {
-      origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-      resolve({ server, origin })
-    })
-  })
-}
-
-/** Stands in for the Coinop page: keeps what the game posts, answers only when told to. */
-const hostHtml = (play: string) => `<!doctype html><meta charset="utf-8">
-<style>html,body{margin:0;height:100%;background:#fff;overflow:hidden}iframe{border:0;width:100vw;height:100vh;display:block}</style>
-<iframe id="game" sandbox="${SANDBOX}" allow="autoplay; fullscreen; gamepad"></iframe>
-<script>
-const frame = document.getElementById('game'); let inbox = []
-addEventListener('message', (e) => { if (e.source === frame.contentWindow && inbox.length < 2000) inbox.push(e.data) })
-window.take = () => { const x = inbox; inbox = []; return JSON.stringify(x) }
-window.send = (m) => frame.contentWindow.postMessage(m, '*')
-frame.src = ${JSON.stringify(`${play}index.html?bot=1`)}
-</script>`
-
 // ---- The test -----------------------------------------------------------------
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
-
-function gameSettings(gameId: string, o: PlaytestOptions): { economy: Economy; symbol: string } {
-  const row = o.economy && o.symbol ? undefined : get<{ economy: string; symbol: string }>('SELECT economy, symbol FROM games WHERE id = ?', gameId)
+/** What this build plays with. A game that is not in the database, like a template on its own, starts with nothing decided. */
+function settingsFor(gameId: string, manifest: Manifest, code: string, o: PlaytestOptions) {
+  const row = get<GameRow>('SELECT * FROM games WHERE id = ?', gameId)
+  const economy = o.economy ?? (row ? economyOf(row) : blankEconomy())
+  const { dials, look, minutes } = o.settings ?? (row ? settingsOf(row) : { dials: {}, look: {}, minutes: 0 })
+  const lacks = lackingFor(economy.rules, manifest.moments, hooksOf(code))
   return {
-    economy: o.economy ?? (row ? economySchema.parse(JSON.parse(row.economy)) : economySchema.parse({ items: [], tiers: [{ id: 'player', name: 'Player', minHold: 0, perks: {} }], rewards: {} })),
-    symbol: o.symbol ?? row?.symbol ?? 'TEST',
+    economy, symbol: o.symbol ?? row?.symbol ?? 'TEST', scoring: manifest.scoring, setup: { dials, look, minutes },
+    spots: (o.spots ?? (row ? spotsWith(gameId, manifest) : [])).map(spotInfo),
+    rules: economy.rules.filter((r) => r.on && !lacks.has(r.id)).map((r) => gameRule(r)), waiting: economy.rules.filter((r) => r.on && lacks.has(r.id)).map((r) => r.id),
   }
 }
+type Played = ReturnType<typeof settingsFor>
 
 /** Plays the build in dir (manifest.json, main.js, assets/) and reports what happened. */
 export async function playtest(gameId: string, dir: string, opts: PlaytestOptions = {}): Promise<PlaytestResult> {
-  requireEngine()
-  const { economy, symbol } = gameSettings(gameId, opts)
-  await takeSlot()
-  let server: Server | undefined
-  let browser: Browser | undefined
-  const stop = () => void browser?.close().catch(() => {})
-  try {
-    if (opts.signal?.aborted) throw new Error('Stopped')
-    const m = readManifest(dir)
-    if ('error' in m) throw new Error(m.error)
-    const local = await serve(gameId, dir, m.manifest)
-    server = local.server
-    const opened = await openBrowser()
-    browser = opened.browser
-    opts.signal?.addEventListener('abort', stop, { once: true })
+  return onStage(gameId, dir, { viewport: VIEW }, opts.signal, async (stage) => {
     const started = Date.now()
-    const t = new Tester(local.origin, economy, symbol, m.manifest.scoring, opts.spots ?? spotsOf(gameId))
-    const context = await browser.newContext({ viewport: VIEW, serviceWorkers: 'block', permissions: [], acceptDownloads: false })
-    // On Windows a mouse lock in a hidden browser grabs the real mouse of the person at the computer.
-    await context.addInitScript("Element.prototype.requestPointerLock = () => { document.dispatchEvent(new Event('pointerlockerror')); return Promise.reject(new DOMException('Off in tests', 'NotSupportedError')) }")
+    const t = new Tester(stage.blocked, settingsFor(gameId, stage.manifest, readFileSync(path.join(dir, 'main.js'), 'utf8'), opts))
     // A game stuck in an endless loop would block every call into the page.
     const seconds = opts.seconds ?? PLAY_SECONDS
     const limit = READY_MS + seconds * 1000 + 15_000
     let timer: NodeJS.Timeout | undefined
     const frozen = new Promise<'frozen'>((r) => { timer = setTimeout(() => r('frozen'), limit) })
-    const work = t.play(context, seconds)
+    const work = t.play(stage.context, stage.url(true), seconds)
     work.catch(() => {})
     try {
       if ((await Promise.race([work, frozen])) === 'frozen') t.reasons.push('The game froze and stopped answering. Look for an endless loop.')
@@ -221,21 +95,14 @@ export async function playtest(gameId: string, dir: string, opts: PlaytestOption
     } finally {
       clearTimeout(timer)
     }
-    return { report: t.report(opened.name, Date.now() - started), screenshot: t.shot }
-  } finally {
-    opts.signal?.removeEventListener('abort', stop)
-    await Promise.race([browser?.close().catch(() => {}), sleep(5000)])
-    server?.closeAllConnections()
-    server?.close()
-    freeSlot()
-  }
+    return { report: t.report(stage.browser, Date.now() - started), screenshot: t.shot }
+  })
 }
 
 class Tester {
   reasons: string[] = []
   shot: Buffer | null = null
   private errors = new Map<string, PlaytestError>()
-  private blocked = new Set<string>()
   private readyMs: number | null = null
   private runStarted = false
   private runsEnded = 0
@@ -248,9 +115,10 @@ class Tester {
   private player: GamePlayer
   private finished = false
   private stands: { id: string; state: string }[] = []
+  private happened = { moments: [] as string[], rules: [] as string[] }
 
-  constructor(private origin: string, private economy: Economy, private symbol: string, private scoring: Manifest['scoring'], private spots: SpotInfo[]) {
-    this.player = { balance: 0, tier: economy.tiers[0]!, inventory: {} }
+  constructor(private blocked: Set<string>, private game: Played) {
+    this.player = { balance: 0, tier: game.economy.tiers[0]!, groups: [], badges: [], inventory: {} }
   }
 
   private fail(message: string, stack: string, phase: string) {
@@ -260,14 +128,7 @@ class Tester {
     else if (this.errors.size < 20) this.errors.set(key, { message: message.slice(0, 300), stack: stack.slice(0, 1500), phase, count: 1 })
   }
 
-  async play(context: BrowserContext, seconds: number): Promise<void> {
-    await context.route('**/*', (route) => {
-      const url = route.request().url()
-      if (url.startsWith(`${this.origin}/`) || url.startsWith('data:') || url.startsWith('blob:')) return route.continue()
-      this.blocked.add(url.slice(0, 120))
-      return route.abort('blockedbyclient')
-    })
-    await context.routeWebSocket(/.*/, (ws) => { this.blocked.add(ws.url().slice(0, 120)); return ws.close() })
+  async play(context: BrowserContext, url: string, seconds: number): Promise<void> {
     const page = await context.newPage()
     page.on('pageerror', (e) => this.fail(e.message, e.stack ?? '', 'uncaught'))
     page.on('response', (r) => { if (r.status() === 404 && !r.url().endsWith('/favicon.ico')) this.fail(`Missing file: ${new URL(r.url()).pathname.replace(/^\/api\/play\/[^/]+\/test\//, '')}`, '', 'load') })
@@ -281,11 +142,12 @@ class Tester {
     page.on('dialog', (d) => void d.dismiss().catch(() => {}))
 
     const start = Date.now()
-    await page.goto(`${this.origin}/`, { waitUntil: 'commit' })
+    await page.goto(url, { waitUntil: 'commit' })
     while (this.readyMs === null && Date.now() - start < READY_MS) { await this.read(page, start); await sleep(100) }
     if (this.readyMs === null) { await this.snapshot(page); return }
 
-    await this.post(page, { t: 'init', v: BRIDGE_VERSION, symbol: this.symbol, player: this.player, items: this.economy.items, tiers: this.economy.tiers, muted: true, practice: true, spots: this.spots })
+    const { economy, symbol, spots, rules } = this.game
+    await this.post(page, { t: 'init', v: BRIDGE_VERSION, symbol, player: this.player, items: economy.items, tiers: economy.tiers, muted: true, practice: true, spots, rules })
     this.software = await page.evaluate(() => {
       const gl = document.createElement('canvas').getContext('webgl')
       const info = gl?.getExtension('WEBGL_debug_renderer_info')
@@ -294,9 +156,11 @@ class Tester {
     await this.useHands(page, start, seconds * 1000)
     await this.read(page, start)
     await this.snapshot(page)
-    const standing = await page.frames().find((f) => f !== page.mainFrame())?.evaluate(() => document.querySelector<HTMLElement>('.cg')?.dataset.spots ?? '').catch(() => '') ?? ''
-    const states = new Map(standing.split(' ').map((s) => s.split(':') as [string, string]))
-    this.stands = this.spots.filter((s) => s.place === 'world').map((s) => ({ id: s.id, state: states.get(s.id) ?? 'missing' }))
+    const told = await page.frames().find((f) => f !== page.mainFrame())?.evaluate((): DOMStringMap => ({ ...document.querySelector<HTMLElement>('.cg')?.dataset })).catch((): DOMStringMap => ({})) ?? {}
+    const pairs = (s: string | undefined) => (s ?? '').split(' ').filter(Boolean).map((x) => x.split(':') as [string, string])
+    const states = new Map(pairs(told.spots))
+    this.stands = spots.filter((s) => s.place === 'world').map((s) => ({ id: s.id, state: states.get(s.id) ?? 'missing' }))
+    this.happened = { moments: pairs(told.moments).map(([k]) => k), rules: pairs(told.rules).map(([k]) => k) }
     this.finished = true
   }
 
@@ -305,6 +169,9 @@ class Tester {
     const began = Date.now()
     const { width, height } = VIEW
     const keys = ['KeyW', 'KeyD', 'Space', 'KeyW', 'KeyA', 'ShiftLeft', 'KeyS', 'ArrowUp', 'ArrowRight', 'KeyE', 'KeyR', 'KeyQ', 'ArrowLeft', 'Digit1', 'Digit2']
+    const tries: GameRule[] = [...this.game.rules]
+    /** All of them have to fit into the second half. A step takes about a third of a second. */
+    const perStep = Math.max(1, Math.ceil(tries.length / Math.max(1, ms / 1000 - 3)))
     let upgraded = false
     let step = 0
     await sleep(700)
@@ -323,10 +190,14 @@ class Tester {
         upgraded = true
         // Second half: the best holder tier with everything bought, so perk and item code runs.
         await this.snapshot(page)
-        const top = this.economy.tiers.at(-1)!
-        this.player = { balance: top.minHold, tier: top, inventory: Object.fromEntries(this.economy.items.map((i) => [i.id, i.kind === 'consumable' ? 3 : 1])) }
+        const { tiers, groups, items } = this.game.economy
+        const top = tiers.at(-1)!
+        this.player = { balance: top.minHold, tier: top, groups: groups.map((g) => g.name), badges: ['Playtester'], inventory: Object.fromEntries(items.map((i) => [i.id, i.kind === 'consumable' ? 3 : 1])) }
         await this.post(page, { t: 'player', player: this.player })
+        if (this.game.spots.length) await this.post(page, { t: 'packOpened', card: { name: 'Moss Golem', rarity: 'Common' } })
       }
+      // Most rules would never happen in twenty seconds, so each one is carried out once.
+      if (upgraded) for (const r of tries.splice(0, perStep)) await this.post(page, { t: 'try', ruleId: r.id })
       step++
     }
   }
@@ -340,24 +211,26 @@ class Tester {
     for (const data of JSON.parse(raw) as unknown[]) {
       const m = parseGameMessage(data)
       if (!m) continue
-      if (m.t === 'ready') this.readyMs ??= Date.now() - start
+      if (m.t === 'hello') await this.post(page, { t: 'setup', ...this.game.setup })
+      else if (m.t === 'ready') this.readyMs ??= Date.now() - start
       else if (m.t === 'runStart') this.runStarted = true
       else if (m.t === 'runEnd') {
         this.runsEnded++
         this.bestScore = Math.max(this.bestScore, m.score)
-        const { maxPerSecond, maxPerRun } = this.scoring
-        const allowed = Math.min(maxPerRun, maxPerSecond * Math.max(m.durationMs / 1000, 1))
-        if (m.score > allowed) this.fail(`A run scored ${m.score} in ${Math.round(m.durationMs / 1000)} seconds, above the scoring limits in manifest.json (${maxPerSecond} per second, ${maxPerRun} per run). The server would reject it.`, '', 'scoring')
+        const { scoring, rules } = this.game
+        const { maxPerSecond, maxPerRun } = scoring
+        const seconds = Math.max(m.durationMs / 1000, 1)
+        if (m.score > widestScore(scoring, rules, seconds)) this.fail(`A run scored ${m.score} in ${Math.round(seconds)} seconds, above the scoring limits in manifest.json (${maxPerSecond} per second, ${maxPerRun} per run). The server would reject it.`, '', 'scoring')
       }
       else if (m.t === 'error') this.fail(m.message, m.stack, m.phase)
       else if (m.t === 'perf') { this.fps.push({ fps: m.fps, low: m.low }); this.drawCalls = Math.max(this.drawCalls, m.drawCalls); this.triangles = Math.max(this.triangles, m.triangles) }
       else if (m.t === 'spot') {
         // The menu may ask while the hands click around. During a run only a player at a stand can, and there is none here.
-        if (!this.spots.some((s) => s.id === m.spotId)) this.fail(`The game asked for a pack spot that does not exist: ${m.spotId}`, '', 'event')
+        if (!this.game.spots.some((s) => s.id === m.spotId)) this.fail(`The game asked for a pack spot that does not exist: ${m.spotId}`, '', 'event')
         else if (this.runStarted) this.fail('The game opened a pack spot by itself. Place the stand with ctx.spot(id, { at }) and leave the rest to the engine.', '', 'event')
       }
       else if (m.t === 'buy') {
-        const known = this.economy.items.some((i) => i.id === m.itemId)
+        const known = this.game.economy.items.some((i) => i.id === m.itemId)
         if (!known) this.fail(`The game tried to sell an item that does not exist: ${m.itemId}`, '', 'event')
         else {
           this.player = { ...this.player, inventory: { ...this.player.inventory, [m.itemId]: (this.player.inventory[m.itemId] ?? 0) + 1 } }
@@ -393,7 +266,7 @@ class Tester {
     return {
       ok: reasons.length === 0, reasons, readyMs: this.readyMs, runStarted: this.runStarted, runsEnded: this.runsEnded, bestScore: this.bestScore, errors,
       blocked: [...this.blocked].slice(0, 10), blank, fps: average === null ? null : { average: Math.round(average * 10) / 10, low: Math.round(low! * 10) / 10 },
-      software: this.software, drawCalls: this.drawCalls, triangles: this.triangles, stands: this.stands, browser, durationMs,
+      software: this.software, drawCalls: this.drawCalls, triangles: this.triangles, stands: this.stands, ...this.happened, waiting: this.game.waiting, browser, durationMs,
     }
   }
 }
@@ -438,6 +311,9 @@ export function describeReport(r: PlaytestReport): string {
     `draw calls: ${r.drawCalls}, triangles: ${r.triangles}`,
   ]
   for (const s of r.stands) lines.push(`pack spot ${s.id}: ${STAND[s.state] ?? 'has a stand, but no run was long enough to try it'}`)
+  if (r.moments.length) lines.push(`moments that happened: ${r.moments.join(', ')}. The others may just need more time than this test has`)
+  if (r.rules.length) lines.push(`rules of the creator that were tried: ${r.rules.join(', ')}`)
+  if (r.waiting.length) lines.push(`rules of the creator this build does not carry out yet: ${r.waiting.join(', ')}`)
   if (r.blocked.length) lines.push(`Blocked by the sandbox:\n${r.blocked.map((b) => `- ${b}`).join('\n')}`)
   for (const e of r.errors.slice(0, 5)) if (e.stack) lines.push(`Stack for "${e.message}":\n${e.stack.split('\n').slice(0, 8).join('\n')}`)
   return lines.join('\n')

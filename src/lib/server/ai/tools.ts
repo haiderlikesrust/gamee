@@ -2,6 +2,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import path from 'node:path'
 import sharp from 'sharp'
 import { manifestSchema, type Manifest } from '../../types'
+import { placeProblem } from './flavor'
 import type { ToolDef } from './openrouter'
 import { LIMITS, listFiles, scanCode, SOURCE_EXT } from './policy'
 
@@ -76,6 +77,7 @@ export function checkManifest(ws: Workspace, content: string): string {
   if (ws.lockScoring && (m.scoring.maxPerSecond > ws.original.scoring.maxPerSecond || m.scoring.maxPerRun > ws.original.scoring.maxPerRun)) {
     throw new ToolError(`manifest.json was not saved. A bug fix may not raise the scoring limits (maxPerSecond ${ws.original.scoring.maxPerSecond}, maxPerRun ${ws.original.scoring.maxPerRun}).`)
   }
+  for (const p of m.packs) { const wrong = placeProblem(p); if (wrong) throw new ToolError(`manifest.json was not saved. packs, "${p.id}": ${wrong}`) }
   return JSON.stringify(m, null, 2)
 }
 

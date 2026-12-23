@@ -13,13 +13,16 @@ import { checkManifest } from './manifest'
 import { loadTexture, shared, textureLoads } from './materials'
 import { angleDelta, clamp, Rng } from './math'
 import { Mobs, Nav, Pickups, Waves } from './mobs'
+import { Offers } from './offer'
 import { viewModel } from './hands'
 import { autopilot, movers } from './movers'
 import { Physics } from './physics'
 import { FirstPerson, Runner, ThirdPerson, titleCamera, Vehicle, type Player } from './players'
 import { Renderer } from './render'
+import { Boosts, Rulebook, Score, withSetup, type Happening } from './rules'
 import { Sky } from './sky'
 import { Spots } from './spots'
+import type { GameRule, GameThen, OpenedCard } from '../../src/lib/bridge'
 import type { Bot, Ctx, Game, Run, Time } from './types'
 import { World } from './world'
 
@@ -63,7 +66,7 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
   if (booted) return
   booted = true
   document.documentElement.style.cssText += ';margin:0;height:100%;overflow:hidden'; document.body.style.cssText += ';margin:0;height:100%;overflow:hidden'
-  const coin = new Coin()
+  const coin = new Coin(), asked = coin.setup()
 
   // ---- Errors ---------------------------------------------------------------
   const seen = new Set<string>()
@@ -81,12 +84,13 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
   let game: Game
   try { const g = typeof source === 'function' ? await source() : source; game = 'default' in g ? g.default : g; if (!game?.manifest) throw new Error('main.js must default-export defineGame({ ... })') } catch (e) { report(e, 'load'); failScreen('This game could not start. The problem was reported.'); throw e }
 
-  const manifest = game.manifest, query = new URLSearchParams(location.search), botOn = query.get('bot') === '1', limit = Number(query.get('limit')) || 0
+  // The creator's numbers and light have to be there before anything is built with them.
+  const given = await asked, manifest = withSetup(game.manifest, given), query = new URLSearchParams(location.search), botOn = query.get('bot') === '1', limit = Number(query.get('limit')) || 0
   if (game.practiceItems && !coin.hosted) coin.items = game.practiceItems
 
   // ---- Systems --------------------------------------------------------------
   let state: State = 'title'
-  let started = 0, acc = 0, frozen = 0, slowLeft = 0, slowTo = 1, endLeft = 0, best = 0, failures = 0, lost = false, idleT = 0, autoT = 0, wantStart = false
+  let started = 0, finalScore = 0, acc = 0, frozen = 0, slowLeft = 0, slowTo = 1, endLeft = 0, best = 0, failures = 0, lost = false, idleT = 0, autoT = 0, wantStart = false
   let timers: { at: number; every: number; fn: () => void }[] = []
   let owned: unknown[] = []
   let endInfo: { title: string; facts: [string, string][] } = { title: '', facts: [] }
@@ -99,7 +103,7 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
   hud.root.prepend(renderer.canvas)
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 1, 0.05, 900)
   camera.position.set(0, 6, 14); scene.add(camera)
-  const input = new Input(renderer.canvas, hud.root), audio = new AudioEngine(), physics = new Physics(), sky = new Sky(scene, renderer, manifest.theme), world = new World(scene, physics, manifest.theme), fx = new Effects(scene, physics, camera, renderer.post.tint), smoother = new Smoother()
+  const input = new Input(renderer.canvas, hud.root), audio = new AudioEngine(), physics = new Physics(), sky = new Sky(scene, renderer, manifest.theme, given.look), world = new World(scene, physics, manifest.theme), fx = new Effects(scene, physics, camera, renderer.post.tint), smoother = new Smoother()
   hud.attach(input, audio, fx)
   world.onDynamic = (o) => smoother.add(o); world.sky = sky
 
@@ -110,24 +114,57 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
     every(seconds, fn) { const t = { at: time.now + seconds, every: Math.max(STEP, seconds), fn }; timers.push(t); return () => { timers = timers.filter((x) => x !== t) } },
   }
 
-  let score = 0, active = false, multiplier = 1, runStart = 0
+  let book = new Score(manifest.scoring), active = false, multiplier = 1, runStart = 0
+  const boosts = new Boosts()
   const run: Run = {
-    get active() { return active }, get score() { return score }, get seconds() { return time.now }, get multiplier() { return multiplier }, lives: 0,
-    add(points) { if (!active || !(points > 0)) return 0; const p = Math.round(points * multiplier); score = Math.min(manifest.scoring.maxPerRun, score + p); hud.score(score); return p },
+    get active() { return active }, get score() { return book.total }, get seconds() { return time.now }, get multiplier() { return multiplier * boosts.times('score') }, lives: 0,
+    boost: (what) => boosts.times(what),
+    add(points) { if (!active || !(points > 0)) return 0; const p = book.add(points, multiplier, boosts.best('score')); hud.score(book.total); return p },
     useLife() { if (run.lives <= 0) return false; run.lives--; hud.lives(run.lives); return true },
     end(o = {}) {
       if (!active) return
+      rules.end()
       active = false
-      const seconds = (performance.now() - runStart) / 1000
-      // The server refuses scores above the limits in the manifest, so never send one.
-      score = Math.floor(Math.min(score, manifest.scoring.maxPerRun, manifest.scoring.maxPerSecond * Math.max(0.5, Math.min(seconds, time.now + 0.5))))
+      const seconds = (performance.now() - runStart) / 1000, result = book.close(Math.max(0.5, Math.min(seconds, time.now + 0.5)), rules.rules)
+      finalScore = result.score
       endInfo = { title: o.title ?? 'Run finished', facts: facts(o.facts ?? {}) }
-      coin.send({ t: 'runEnd', score, durationMs: Math.round(seconds * 1000) })
-      state = 'ending'; endLeft = 1.5; time.slow(0.35, 1.2)
-      audio.play(score > best ? 'win' : 'lose'); audio.intensity(0.15); input.capture(false); hud.crosshair(null); hud.prompt(null)
+      coin.send({ t: 'runEnd', ...result, durationMs: Math.round(seconds * 1000) })
+      state = 'ending'; endLeft = 1.5; time.slow(0.35, 1.2); hud.clock(null)
+      audio.play(finalScore > best ? 'win' : 'lose'); audio.intensity(0.15); input.capture(false); hud.crosshair(null); hud.prompt(null)
       guard('update', () => { const f = game.endRun?.(ctx); if (f) endInfo.facts.push(...facts(f)) })
     },
     own(thing) { owned.push(thing); return thing },
+  }
+
+  // ---- Rules of the creator -----------------------------------------------------
+  const words = new Map<string, (h: Happening) => void>(), cards: ((c: OpenedCard) => void)[] = []
+  const fired: Record<string, number> = {}, rang: Record<string, number> = {}
+  /** Lets the playtest see which moments the game really has and which rules ran. */
+  const tell = () => { hud.root.dataset.moments = Object.entries(rang).map(([k, n]) => `${k}:${n}`).join(' '); hud.root.dataset.rules = Object.entries(fired).map(([k, n]) => `${k}:${n}`).join(' ') }
+  const carryOut = (rule: GameRule, t: GameThen, how: Happening) => {
+    if (t.do === 'say') return hud.toast(t.text, { seconds: 5 })
+    if (t.do === 'pack') return void offers.offer()
+    if (t.do === 'words') { const fn = words.get(rule.id); if (fn) guard('update', () => fn(how)); return }
+    if (!active) return
+    if (t.do === 'look') return sky.look({ ...(t.time && { time: t.time }), ...(t.weather && { weather: t.weather }) })
+    if (t.do === 'points') { book.give(t.points, rule.id); hud.score(book.total); hud.toast(`+${t.points.toLocaleString('en-US')} ${manifest.scoring.label.toLowerCase()}`, { tone: 'good', seconds: 2 }); return }
+    if (t.do === 'life') { run.lives += t.lives; hud.lives(run.lives); hud.toast(t.lives === 1 ? 'Extra life' : `${t.lives} extra lives`, { tone: 'good', seconds: 2 }); return }
+    if (t.do === 'heal') { const p = ctx.player; if (!p || p.dead) return; if (p.maxHealth > 1) p.heal((p.maxHealth * t.percent) / 100); else p.safe = Math.max(p.safe, 3); fx.heal(p.position); return }
+    boosts.add(t.do === 'score' ? 'score' : t.what, t.times, t.seconds, rule.id); audio.play('powerup', { volume: 0.6 })
+  }
+  const rules = new Rulebook({
+    act: carryOut,
+    report(ruleId) { coin.send({ t: 'rule', ruleId }) },
+    fired(rule) { fired[rule.id] = (fired[rule.id] ?? 0) + 1; tell() },
+  })
+  coin.onRules = (list) => rules.set(list)
+  coin.onPackOpened = (card) => { for (const fn of cards) guard('event', () => fn(card)); rules.opened(card) }
+  const strange = new Set<string>()
+  const moment = (key: string, value?: number | string) => {
+    if (!active) return
+    if (!manifest.moments.some((m) => m.key === key)) { if (!strange.has(key)) { strange.add(key); report(new Error(`ctx.moment("${key}"): this key is not in the moments of manifest.json`), 'update') } return }
+    rang[key] = (rang[key] ?? 0) + 1; tell()
+    rules.moment(key, value)
   }
 
   // ---- Bot --------------------------------------------------------------------
@@ -169,12 +206,14 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
     viewModel(kind, colors) { hands?.object.removeFromParent(); hands?.dispose(); hands = viewModel(kind, colors); camera.add(hands.object); return hands },
     nav(o) { return world.kit.still(() => (ctx.navGrid = new Nav(physics, o))) }, waves: (o) => new Waves(ctx, o), smooth: (o) => smoother.add(o),
     texture(path, o) { if (!/^(assets|\/game-assets)\//.test(path)) throw new Error(`texture("${path}"): use a file in assets/, for example "assets/wall.webp"`); return loadTexture(path, o) },
+    moment, onRule(id, fn) { if (typeof fn !== 'function') throw new Error(`ctx.onRule("${id}", fn) needs a function`); words.set(id, fn) },
+    offerPack: (id) => active && offers.offer(id), onPack(fn) { cards.push(fn) },
     num(name) { const v = manifest.params[name]; if (typeof v !== 'number') throw new Error(`manifest.params.${name} must be a number`); return v },
   }
   const mobs = (ctx.mobs = new Mobs(ctx)), pickups = (ctx.pickups = new Pickups(ctx)), kit = new BoardKit(ctx, hud.root)
   const cast = new Cast(ctx)
   Object.assign(ctx, movers(ctx), { add: cast.add, crowd: cast.crowd })
-  const spots = new Spots(ctx); ctx.spot = spots.add
+  const spots = new Spots(ctx), offers = new Offers(ctx, hud.root); ctx.spot = spots.add
 
   const guard = (phase: Phase, fn: () => void): boolean => { try { fn(); return true } catch (e) { report(e, phase); return false } }
 
@@ -184,11 +223,11 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
     if (!ready || lost || state === 'playing') return
     // Finish an old run first, so the page never sees two runs at once.
     if (active) run.end()
-    mobs.clear(); pickups.clear(); fx.clear(); hud.reset(); spots.reset(); disposeOwned(); dropPlayer(); kit.clear(); world.kit.reset()
+    mobs.clear(); pickups.clear(); fx.clear(); hud.reset(); spots.reset(); offers.reset(); sky.look(null); boosts.clear(); disposeOwned(); dropPlayer(); kit.clear(); world.kit.reset()
     for (const v of ctx.vehicles) v.dispose()
     ctx.vehicles.length = 0
     if (hands) { hands.object.removeFromParent(); hands.dispose(); hands = null }
-    timers = []; time.now = 0; time.scale = 1; frozen = slowLeft = 0; acc = 0; failures = 0; score = 0; started++
+    timers = []; time.now = 0; time.scale = 1; frozen = slowLeft = 0; acc = 0; failures = 0; book = new Score(manifest.scoring); started++
     ctx.rng = new Rng((Date.now() & 0xffffff) + started)
     multiplier = Math.max(1, coin.perks.scoreMultiplier); run.lives = coin.perks.extraLives
     const used: string[] = []
@@ -201,6 +240,7 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
     if (ctx.player?.capture && !botOn) input.lock()
     if (used.length) hud.toast(`Used for this run: ${used.join(', ')}`, { tone: 'good' })
     coin.send({ t: 'runStart' })
+    rules.start()
     focusOn(renderer.canvas)
     hud.paused_ = false
   }
@@ -208,12 +248,12 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
   function resume() { if (state !== 'paused') return; state = 'playing'; hud.paused_ = false; hud.show(null); input.setEnabled(true); audio.suspend(false); if (ctx.player?.capture && !botOn) input.lock(); acc = 0; focusOn(renderer.canvas) }
   function finish() {
     state = 'over'; input.setEnabled(false); hud.setPlaying(false); hud.boss(null)
-    const top = score > best; if (top) best = score
-    hud.showOver(score, top && started > 1 && score > 0, endInfo.title, endInfo.facts); autoT = 0
+    const top = finalScore > best; if (top) best = finalScore
+    hud.showOver(finalScore, top && started > 1 && finalScore > 0, endInfo.title, endInfo.facts); autoT = 0
   }
   function broken() {
     // Close the run so the page does not wait for a result that never comes.
-    if (active) { active = false; coin.send({ t: 'runEnd', score: 0, durationMs: Math.round(performance.now() - runStart) }) }
+    if (active) { active = false; coin.send({ t: 'runEnd', score: 0, plain: 0, rules: {}, durationMs: Math.round(performance.now() - runStart) }) }
     state = 'broken'; input.setEnabled(false); input.unlock(); hud.setPlaying(false); audio.suspend(true); hud.showError('It was reported and gets fixed automatically. You can try another run now.')
   }
 
@@ -226,6 +266,9 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
   coin.onMessage = (m) => {
     if (m.t === 'init') { audio.mute(!!m.muted); hud.refresh(); if (first) first = false; if (botOn) wantStart = true }
     else if (m.t === 'mute') { audio.mute(!!m.muted); hud.refresh() }
+    else if (m.t === 'given') hud.toast(String(m.text ?? '').slice(0, 120), { tone: 'good', seconds: 4 })
+    else if (m.t === 'bought') rules.bought(String(m.itemId))
+    else if (m.t === 'try') rules.try(String(m.ruleId))
     else if (m.t === 'pause') { if (state === 'playing') pause() }
     else if (m.t === 'resume') { if (!hud.refocus()) focusOn(renderer.canvas) }
   }
@@ -251,6 +294,11 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
     cast.step(STEP)
     const p = ctx.player
     if (p) { if (p.showHealth) hud.health(p.health, p.maxHealth); hud.shield(p.shield, p.maxShield); ctx.navGrid?.aim(p.position, STEP) }
+    if (active) {
+      boosts.step(STEP); hud.boosts(boosts.list.map((b) => ({ kind: b.kind, times: b.times, left: b.left / b.of })))
+      rules.step(time.now, book.total)
+      if (given.minutes) { const left = given.minutes * 60 - time.now; hud.clock(left); if (left <= 0) run.end({ title: 'Time is up' }) }
+    }
     if (limit && active && time.now > limit) run.end({ title: 'Time limit' })
   }
   const lookNow = new THREE.Vector2()
@@ -296,6 +344,7 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
       fx.frame(simulate ? dt * time.scale : 0, alpha)
       world.build(); sky.frame(camera)
       camera.updateMatrixWorld()
+      offers.frame(dt)
       hud.frame(dt, camera, ctx.player ? ctx.player.position : null, physics, state === 'playing' && !botOn && !input.hasLock)
       audio.frame(dt, camera)
       const px = camera.position.x, py = camera.position.y, pz = camera.position.z, q = shakeQ.copy(camera.quaternion)

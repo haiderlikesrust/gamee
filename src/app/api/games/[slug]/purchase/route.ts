@@ -1,6 +1,7 @@
 import { z } from 'zod'
-import { liveGame, preparePurchase } from '@/lib/server/games'
+import { liveGame } from '@/lib/server/games'
 import { MINUTE } from '@/lib/server/rate'
+import { preparePurchase } from '@/lib/server/shop'
 import { route } from '../../../handler'
 
 export const POST = route(

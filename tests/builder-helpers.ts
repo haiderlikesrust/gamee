@@ -3,6 +3,8 @@ import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { blankEconomy } from '../src/lib/rules'
+import type { Economy } from '../src/lib/types'
 
 // A throwaway project folder with one tiny template, and fakes of both AI providers.
 
@@ -32,10 +34,10 @@ export function sandbox(env: Record<string, string> = {}) {
   return root
 }
 
-export const ECONOMY = {
+export const ECONOMY: Economy = {
+  ...blankEconomy(),
   items: [{ id: 'sharp-rounds', name: 'Sharp rounds', description: 'Hits harder.', price: 50_000, kind: 'unlock', effect: { key: 'damage', value: 1.25 } }],
-  tiers: [{ id: 'player', name: 'Player', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [] } }],
-  rewards: { enabled: true, dailyTreasuryPercent: 3, winners: 10, minHoldToWin: 10_000 },
+  tiers: [{ id: 'player', name: 'Player', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [], items: [] } }],
 }
 
 export type Reply = { status?: number; headers?: Record<string, string>; body?: unknown; sse?: unknown[]; cut?: boolean }

@@ -8,6 +8,8 @@ import type { Effects } from './fx'
 import type { Hud } from './hud'
 import type { Input } from './input'
 import type { Rng, Vec3 } from './math'
+import type { OpenedCard } from '../../src/lib/bridge'
+import type { BoostKind, Happening } from './rules'
 import type { Mobs, Nav, NavOptions, Pickups, WaveOptions, Waves } from './mobs'
 import type { ViewModel } from './hands'
 import type { WeaponColors, WeaponKind } from './models'
@@ -47,8 +49,13 @@ export interface Run {
   readonly score: number
   /** Seconds since the run started. */
   readonly seconds: number
-  /** Holder tier bonus times any score boost used for this run. */
+  /** Holder tier bonus times any score boost that counts right now. */
   readonly multiplier: number
+  /**
+   * How much stronger or faster a rule makes the player right now, 1 when it does not. Damage dealt to mobs, crowds, walkers,
+   * machines and fighters, and every player's movement, have it in them already. Multiply only your own numbers with it.
+   */
+  boost(what: BoostKind): number
   /** Spare lives. Starts at the tier's extra lives plus an extra life item if the player owns one. */
   lives: number
   /** Adds points times the multiplier and updates the display. Returns what was added. */
@@ -103,6 +110,17 @@ export interface Ctx extends BoardCtx, CastCtx, Movers {
   thirdPerson(o: ThirdPersonOptions): ThirdPerson
   vehicle(o: VehicleOptions): Vehicle
   runner(o: RunnerOptions): Runner
+  /**
+   * Says that something from manifest.moments happened, at the very moment it does. Rules of the creator start from it.
+   * value is for rules in words, for example the wave or the name of the boss.
+   */
+  moment(key: string, value?: number | string): void
+  /** Carries out the "then" of a rule in words. The task names the id. Call it in setup, or in startRun for what lives in one run. */
+  onRule(id: string, fn: (h: Happening) => void): void
+  /** Offers a card pack from manifest.packs at a good moment. The engine asks the player, at most once a minute and five times per run. True when it did. */
+  offerPack(id?: string): boolean
+  /** The player opened a card pack. Show the card in the world if it fits. It may change how things look, never the score or the strength. */
+  onPack(fn: (card: OpenedCard) => void): void
   /** Places the stand of a pack spot. The task names the id. It shows only while the creator has the spot switched on. */
   spot(id: string, o: StandOptions): Stand
   /** All vehicles in the world, the player's included. */

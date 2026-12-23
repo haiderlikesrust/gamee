@@ -26,9 +26,11 @@
   "params": {
     "playerHealth": 100,
     "playerRegen": 6,
+    "playerSpeed": 1,
     "walkSpeed": 5.6,
     "sprintSpeed": 8.6,
     "jumpPower": 7.8,
+    "gunPower": 1,
     "rifleDamage": 13,
     "rifleRate": 9.5,
     "rifleMagazine": 32,
@@ -41,6 +43,9 @@
     "shotgunMagazine": 6,
     "headshotMultiplier": 1.8,
     "recoil": 1,
+    "enemyHealth": 1,
+    "enemyDamage": 1,
+    "enemySpeed": 1,
     "droneHealth": 42,
     "droneDamage": 9,
     "droneSpeed": 4.4,
@@ -62,5 +67,34 @@
     "comboSeconds": 4.5,
     "comboMax": 5,
     "dropChance": 0.2
-  }
+  },
+  "dials": [
+    { "key": "playerHealth", "label": "Health", "hint": "How much a player can take before the run ends.", "min": 40, "max": 300, "step": 10 },
+    { "key": "playerSpeed", "label": "Running speed", "hint": "1 is normal, 2 is twice as much.", "min": 0.7, "max": 1.6, "step": 0.1 },
+    { "key": "jumpPower", "label": "Jump height", "hint": "More makes it easier to get onto crates and roofs.", "min": 5.8, "max": 13.8, "step": 0.5 },
+    { "key": "gunPower", "label": "How hard your guns hit", "hint": "1 is normal, 2 is twice as much.", "min": 0.5, "max": 3, "step": 0.1 },
+    { "key": "rifleMagazine", "label": "Rounds in the rifle", "hint": "Shots before the player has to reload.", "min": 10, "max": 100, "step": 2 },
+    { "key": "enemyHealth", "label": "How tough enemies are", "hint": "1 is normal, 2 is twice as much.", "min": 0.4, "max": 3, "step": 0.1 },
+    { "key": "enemyDamage", "label": "How hard enemies hit", "hint": "1 is normal, 2 is twice as much.", "min": 0.2, "max": 2.5, "step": 0.1 },
+    { "key": "enemySpeed", "label": "How fast enemies are", "hint": "1 is normal, 2 is twice as much.", "min": 0.6, "max": 1.6, "step": 0.1 },
+    { "key": "firstWave", "label": "Enemies in the first wave", "hint": "", "min": 2, "max": 12, "step": 1 },
+    { "key": "waveGrowth", "label": "More enemies every wave", "hint": "How many are added each time a wave is cleared.", "min": 0.5, "max": 5, "step": 0.1 },
+    { "key": "enemiesAtOnce", "label": "Enemies at the same time", "hint": "The others wait behind the gates.", "min": 3, "max": 16, "step": 1 },
+    { "key": "bossEvery", "label": "Waves until a boss comes", "hint": "", "min": 2, "max": 10, "step": 1 },
+    { "key": "bossHealth", "label": "Health of the boss", "hint": "", "min": 500, "max": 5000, "step": 100 },
+    { "key": "dropChance", "label": "How often enemies drop help", "hint": "0.2 means every fifth enemy leaves health or rounds.", "min": 0, "max": 1, "step": 0.05 }
+  ],
+  "moments": [
+    { "key": "enemy-beaten", "label": "an enemy is beaten" },
+    { "key": "headshot", "label": "an enemy is beaten with a headshot" },
+    { "key": "drone-down", "label": "a drone is shot down" },
+    { "key": "barrel-kill", "label": "a barrel blows up an enemy" },
+    { "key": "chain-ten", "label": "ten enemies are beaten without a break" },
+    { "key": "wave-cleared", "label": "a wave is cleared" },
+    { "key": "clean-wave", "label": "a wave is cleared without a scratch" },
+    { "key": "boss-comes", "label": "a boss arrives" },
+    { "key": "boss-beaten", "label": "a boss is beaten" },
+    { "key": "shotgun-found", "label": "the shotgun is picked up" },
+    { "key": "health-taken", "label": "a health pack is picked up" }
+  ]
 }

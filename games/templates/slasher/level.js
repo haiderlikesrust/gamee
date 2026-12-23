@@ -61,8 +61,8 @@ export function buildLevel(ctx) {
   world.scatter((s, seed) => { s.rock([0.5, 0.34, 0.42], { at: [0, 0.1, 0], seed, color: shade(stone, -0.03), detail: 1 }); s.rock([0.24, 0.2, 0.26], { at: [0.34, 0.06, 0.16], seed: seed + 4, color: shade(stone, 0.06), detail: 1 }) }, { count: 60, area: [-62, -14, 62, 112], gap: 2.4, seed: 12, scale: [0.5, 1.2], avoid: (x, z) => { const o = outside(x, z); return o > -1 || o < -4.5 || Math.abs(x) > 22 }, collide: false, variants: 1, shadow: false })
   world.horizon({ kind: 'mountains', distance: 190, height: 62, color: '#7f8bb0', count: 20 })
   // Low sun from the front left: long blue shadows, warm edges on everybody.
-  sky.set({ sunTurn: 0.95, sunHeight: 0.4, fog: 0.0088 })
-  sky.sun.intensity = 3.3
+  const low = theme.time === 'dusk', snowing = theme.weather === 'snow'
+  sky.set({ sunTurn: 0.95, sunHeight: low ? 0.4 : undefined, sunPower: low && snowing ? 3.3 : undefined, fog: snowing ? 0.0088 : undefined })
 }
 
 const cap = (s, w, h, d, at) => s.box([w, h, d], { at, round: h * 0.46, seg: 1, color: SNOW, shade: 0.04, rough: 0.95 })

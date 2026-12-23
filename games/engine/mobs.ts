@@ -257,6 +257,7 @@ export class Mob {
   /** Takes health. Shows sparks, flash, number, hit marker and knockback. Returns true when it died. */
   hurt(amount: number, hit: HitInfo = {}): boolean {
     if (this.dead || !(amount > 0)) return false
+    amount *= this.ctx.run.boost('damage')
     if (this.o.absorb) { amount = this.o.absorb(this, amount, hit); if (this.dead || !(amount > 0)) return this.dead }
     const { fx, hud, audio } = this.ctx, crit = !!hit.crit, at = hit.point ?? this.center(E1), weight = this.o.weight ?? 0
     this.health -= amount

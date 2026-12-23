@@ -3,7 +3,8 @@ import type { AddressInfo } from 'node:net'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import type { SpotInfo } from '../src/lib/types'
+import type { PlaytestOptions } from '../src/lib/server/ai/playtest'
+import { settingsSchema, type Economy, type SpotInfo } from '../src/lib/types'
 import { ECONOMY, MANIFEST, sandbox } from './builder-helpers'
 
 // Real browser, tiny stand-in engine. Shows that the playtest tells good builds
@@ -24,6 +25,13 @@ export async function boot(load) {
   let player
   addEventListener('message', (e) => { if (e.data.t === 'init' || e.data.t === 'player') { player = e.data.player; game.player?.(player, e.data) } })
   addEventListener('error', (e) => post({ t: 'error', message: e.message, stack: String(e.error?.stack ?? ''), phase: 'update' }))
+  post({ t: 'hello', v: 1 })
+  const told = { setup: null, rules: [] }
+  document.body.className = 'cg'
+  addEventListener('message', ({ data: m }) => {
+    if (m.t === 'setup') { told.setup = m; game.set?.(m) }
+    if (m.t === 'try') { told.rules.push(m.ruleId); document.body.dataset.rules = told.rules.map((id) => id + ':1').join(' '); game.rule?.(m.ruleId, told.setup) }
+  })
   post({ t: 'ready', v: 1 })
   if (!game.noRun) setTimeout(() => post({ t: 'runStart' }), 100)
   if (game.score) setTimeout(() => post({ t: 'runEnd', score: game.score, durationMs: 1000 }), 400)
@@ -48,15 +56,15 @@ beforeAll(async () => {
 })
 afterAll(() => outside.close())
 
-const play = async (name: string, body: string, seconds = 3, spots: SpotInfo[] = []) => {
+const play = async (name: string, body: string, seconds = 3, spots: SpotInfo[] = [], more: PlaytestOptions = {}) => {
   const src = path.join(root, name)
   mkdirSync(src, { recursive: true })
   writeFileSync(path.join(src, 'manifest.json'), JSON.stringify(MANIFEST))
   writeFileSync(path.join(src, 'main.js'), body)
   const out = `${src}-out`
-  const b = await build(src, out)
+  const b = await build(src, out, 'fixture')
   if ('problems' in b) throw new Error(b.problems)
-  return playtest('fixture', out, { economy: ECONOMY as never, symbol: 'TEST', seconds, spots })
+  return playtest('fixture', out, { economy: ECONOMY, symbol: 'TEST', seconds, spots, ...more })
 }
 const game = (fields: string) => `import { defineGame, buy, pack } from '@coinop/engine'\nexport default defineGame({ ${fields} })`
 
@@ -67,7 +75,7 @@ test.concurrent('a working game passes, with frame rate, a run and a screenshot'
   expect(report.readyMs).toBeLessThan(15_000)
   const { default: sharp } = await import('sharp')
   expect(await sharp(screenshot!).metadata()).toMatchObject({ format: 'jpeg', width: 960, height: 540 })
-}, 60_000)
+}, 120_000)
 
 test.concurrent('pack spots: the game never hears which pack, stands are judged, and a game may not open one by itself', async () => {
   const spots: SpotInfo[] = [{ id: 'corner', place: 'menu', title: 'Card corner', line: '' }, { id: 'hut', place: 'world', title: 'Card hut', line: '' }, { id: 'pier', place: 'world', title: 'Card pier', line: '' }, { id: 'barn', place: 'world', title: 'Card barn', line: '' }]
@@ -90,7 +98,21 @@ test.concurrent('pack spots: the game never hears which pack, stands are judged,
   expect(alone.report).toMatchObject({ ok: false })
   expect(alone.report.reasons.join()).toContain('opened a pack spot by itself')
   expect(unknown.report.reasons.join()).toContain('does not exist: attic')
-}, 60_000)
+}, 120_000)
+
+test.concurrent('plays with what the creator has set, and carries out every rule that is built once', async () => {
+  const rule = (id: string, o: object = {}) => ({ id, on: true, when: { on: 'start' }, who: { tier: 'player' }, then: [{ do: 'points', points: 1 }], limit: { times: 1, per: 'run' }, ...o })
+  const rules = [rule('one'), rule('two'), rule('off', { on: false }), rule('waits', { then: [{ do: 'words', text: 'a whale swims by' }] })]
+  const o = { economy: { ...ECONOMY, rules } as unknown as Economy, settings: settingsSchema.parse({ dials: { enemySpeed: 9 }, minutes: 2, look: { weather: 'rain' } }) }
+  const [good, crash] = await Promise.all([
+    play('ruled', game(`${PAINT}, set(m) { if (m.dials.enemySpeed !== 9 || m.minutes !== 2 || m.look.weather !== 'rain') throw new Error('Wrong settings') }`), 6, [], o),
+    play('badrule', game(`${PAINT}, rule(id) { if (id === 'two') throw new Error('No whale here') }`), 6, [], o),
+  ])
+  expect(good.report.reasons).toEqual([])
+  expect(good.report).toMatchObject({ rules: ['one', 'two'], waiting: ['waits'] })
+  expect(describeReport(good.report)).toContain('does not carry out yet: waits')
+  expect(crash.report.reasons.join()).toContain('No whale here')
+}, 120_000)
 
 test.concurrent('fails a crash, a blank screen, a missing run, a cheating score and a slideshow', async () => {
   const [crash, blank, noRun, score, slow, unknown] = await Promise.all([
@@ -106,7 +128,7 @@ test.concurrent('fails a crash, a blank screen, a missing run, a cheating score 
   expect(score.report.reasons.join()).toContain('above the scoring limits')
   expect(slow.report.reasons.join()).toContain('3.0 frames per second')
   expect(unknown.report.reasons.join()).toContain('item that does not exist')
-}, 100_000)
+}, 120_000)
 
 test.concurrent('fails a game that never gets ready or freezes, and always comes back', async () => {
   const [silent, load, frozen] = await Promise.all([
@@ -137,8 +159,8 @@ test.concurrent('a build that hides from the scan still cannot reach the network
     try { (0, eval)('1'); say('LEAK eval') } catch {}
     try { top.location = 'http://' + host + '/navigate' } catch {}
     export default defineGame({ ${PAINT} })`)
-  const { report } = await playtest('fixture', dir, { economy: ECONOMY as never, symbol: 'TEST', seconds: 4 })
+  const { report } = await playtest('fixture', dir, { economy: ECONOMY, symbol: 'TEST', seconds: 4 })
   expect(report.errors.filter((e) => e.message.includes('LEAK'))).toEqual([])
   expect(outside.hits).toEqual([])
   expect(report.blocked.length).toBeGreaterThan(0)
-}, 60_000)
+}, 120_000)

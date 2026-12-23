@@ -6,6 +6,7 @@ import { chromium } from 'playwright-core'
 import sharp from 'sharp'
 import nacl from 'tweetnacl'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import { blankEconomy } from '../src/lib/rules'
 import type { Draft, Item, PublicConfig } from '../src/lib/types'
 
 const DATA = mkdtempSync(path.join(tmpdir(), 'coinop-api-'))
@@ -14,6 +15,9 @@ Object.assign(process.env, { DATA_DIR: DATA, CHAIN_MODE: 'demo', AI_MODE: 'demo'
 const { all, db, get, run } = await import('../src/lib/server/db')
 const auth = await import('../src/lib/server/auth')
 const games = await import('../src/lib/server/games')
+const store = await import('../src/lib/server/shop')
+const owner = await import('../src/lib/server/creator')
+const boards = await import('../src/lib/server/boards')
 const launch = await import('../src/lib/server/launch')
 const play = await import('../src/lib/server/play')
 const L = await import('../src/lib/server/ledger')
@@ -41,16 +45,17 @@ const logo = await saveImage(await picture(300, 200).png().toBuffer(), { width: 
 const draft: Draft = {
   name: 'Neon Arena', symbol: 'NEON', logo, description: 'Waves of robots.', links: { x: '@neon' },
   prompt: 'A neon arena shooter with waves of robots', builder: 'claude', higgsfield: true, plugins: {},
+  settings: { dials: {}, look: {}, minutes: 0, news: '', wishes: {}, never: '' },
   economy: {
+    ...blankEconomy(),
     items: [
       { id: 'gold-gun', name: 'Gold gun', description: '', price: 100, kind: 'unlock', effect: { key: 'damage', value: 1.25 } },
       { id: 'medkit', name: 'Medkit', description: '', price: 10, kind: 'consumable', effect: { key: 'lives', value: 1 } },
     ],
     tiers: [
-      { id: 'player', name: 'Player', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [] } },
-      { id: 'holder', name: 'Holder', minHold: 1000, perks: { scoreMultiplier: 1, extraLives: 1, discount: 15, unlocks: [] } },
+      { id: 'player', name: 'Player', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [], items: [] } },
+      { id: 'holder', name: 'Holder', minHold: 1000, perks: { scoreMultiplier: 1, extraLives: 1, discount: 15, unlocks: [], items: [] } },
     ],
-    rewards: { enabled: true, dailyTreasuryPercent: 3, winners: 3, minHoldToWin: 100 },
   },
 }
 
@@ -308,14 +313,14 @@ describe('purchases', () => {
     const state = await games.playerState(game, player.wallet)
     expect(state.balance).toBeGreaterThan(1000)
     expect(state.tier.id).toBe('holder')
-    const { price } = await games.preparePurchase(game, player.wallet, 'gold-gun')
+    const { price } = await store.preparePurchase(game, player.wallet, 'gold-gun')
     expect(price).toBe('85000000')
-    expect(await failure(() => games.preparePurchase(game, stranger.wallet, 'gold-gun'))).toMatchObject({ code: 'not_enough' })
-    expect(await failure(() => games.preparePurchase(game, player.wallet, 'free-money'))).toMatchObject({ status: 404 })
+    expect(await failure(() => store.preparePurchase(game, stranger.wallet, 'gold-gun'))).toMatchObject({ code: 'not_enough' })
+    expect(await failure(() => store.preparePurchase(game, player.wallet, 'free-money'))).toMatchObject({ status: 404 })
   })
 
   test('nobody can settle for somebody else', async () => {
-    const { signable } = await games.preparePurchase(game, player.wallet, 'medkit')
+    const { signable } = await store.preparePurchase(game, player.wallet, 'medkit')
     expect(await failure(() => launch.settleIntent(signable.intent, sig(signable.intent), stranger.wallet))).toMatchObject({ status: 403, code: 'wrong_wallet' })
     expect((await games.playerState(game, stranger.wallet)).inventory).toEqual({})
   })
@@ -323,7 +328,7 @@ describe('purchases', () => {
   test('settling twice delivers and charges once', async () => {
     const held = await chain().coinBalance(player.wallet, game.mint!)
     const before = L.treasury(game.id).coin
-    const { signable } = await games.preparePurchase(game, player.wallet, 'medkit')
+    const { signable } = await store.preparePurchase(game, player.wallet, 'medkit')
     const [a, b] = await Promise.all([1, 2].map(() => launch.settleIntent(signable.intent, sig(signable.intent), player.wallet)))
     const c = await launch.settleIntent(signable.intent, sig(signable.intent), player.wallet)
     expect(new Set([a!.signature, b!.signature, c.signature]).size).toBe(1)
@@ -333,7 +338,7 @@ describe('purchases', () => {
   })
 
   test('a payment recorded halfway is completed by the next try', async () => {
-    const { signable } = await games.preparePurchase(game, player.wallet, 'medkit')
+    const { signable } = await store.preparePurchase(game, player.wallet, 'medkit')
     await chain().settle(signable.intent, sig(signable.intent))
     expect((await games.playerState(game, player.wallet)).inventory.medkit).toBe(1)
     await launch.settleIntent(signable.intent, sig(signable.intent), player.wallet)
@@ -341,11 +346,11 @@ describe('purchases', () => {
   })
 
   test('unlocks can be owned once, even when two are prepared at the same time', async () => {
-    const one = await games.preparePurchase(game, player.wallet, 'gold-gun')
-    const two = await games.preparePurchase(game, player.wallet, 'gold-gun')
+    const one = await store.preparePurchase(game, player.wallet, 'gold-gun')
+    const two = await store.preparePurchase(game, player.wallet, 'gold-gun')
     const results = await Promise.allSettled([one, two].map((p) => launch.settleIntent(p.signable.intent, sig(p.signable.intent), player.wallet)))
     expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected'])
-    expect(await failure(() => games.preparePurchase(game, player.wallet, 'gold-gun'))).toMatchObject({ code: 'owned' })
+    expect(await failure(() => store.preparePurchase(game, player.wallet, 'gold-gun'))).toMatchObject({ code: 'owned' })
     expect((await games.playerState(game, player.wallet)).inventory['gold-gun']).toBe(1)
   })
 })
@@ -353,8 +358,8 @@ describe('purchases', () => {
 describe('runs', () => {
   const open = (wallet: string | null) => play.startSession(game, wallet)
   /** Starts a run and pretends it has lasted a while. */
-  const running = (sessionId: string, wallet: string | null, seconds: number) => {
-    const { runId } = play.startRun(game, sessionId, wallet)
+  const running = async (sessionId: string, wallet: string | null, seconds: number) => {
+    const { runId } = await play.startRun(game, sessionId, wallet)
     run('UPDATE runs SET started_at = started_at - ? WHERE id = ?', seconds * 1000, runId)
     return runId
   }
@@ -362,13 +367,13 @@ describe('runs', () => {
   test('scores must fit the time played and the limits of the published version', async () => {
     const { scoring } = games.publishedManifest(game.id, 1)
     const { sessionId } = await open(player.wallet)
-    expect(play.endRun(game, sessionId, running(sessionId, player.wallet, 1), 1)).toMatchObject({ accepted: false, reason: expect.stringContaining('too short') })
+    expect(await play.endRun(game, sessionId, await running(sessionId, player.wallet, 1), { score: 1 })).toMatchObject({ accepted: false, reason: expect.stringContaining('too short') })
     const perSecond = Math.floor(scoring.maxPerSecond * 13)
-    expect(play.endRun(game, sessionId, running(sessionId, player.wallet, 10), perSecond + 1)).toMatchObject({ accepted: false, reason: expect.stringContaining('higher') })
-    expect(play.endRun(game, sessionId, running(sessionId, player.wallet, 1e7), scoring.maxPerRun + 1)).toMatchObject({ accepted: false })
-    const good = running(sessionId, player.wallet, 20)
-    expect(play.endRun(game, sessionId, good, 10)).toEqual({ accepted: true, rank: 1 })
-    expect(play.endRun(game, sessionId, good, 11)).toMatchObject({ accepted: false, reason: expect.stringContaining('already ended') })
+    expect(await play.endRun(game, sessionId, await running(sessionId, player.wallet, 10), { score: perSecond + 1 })).toMatchObject({ accepted: false, reason: expect.stringContaining('higher') })
+    expect(await play.endRun(game, sessionId, await running(sessionId, player.wallet, 1e7), { score: scoring.maxPerRun + 1 })).toMatchObject({ accepted: false })
+    const good = await running(sessionId, player.wallet, 20)
+    expect(await play.endRun(game, sessionId, good, { score: 10 })).toEqual({ accepted: true, rank: 1 })
+    expect(await play.endRun(game, sessionId, good, { score: 11 })).toMatchObject({ accepted: false, reason: expect.stringContaining('already ended') })
     expect(games.gameDetail(game).leaderboard).toMatchObject([{ wallet: player.wallet, score: 10, tier: 'Holder' }])
   })
 
@@ -376,7 +381,7 @@ describe('runs', () => {
     const count = async () => (await games.playerState(game, player.wallet)).inventory.medkit
     expect(await count()).toBe(2)
     const { sessionId } = await open(player.wallet)
-    const runId = running(sessionId, player.wallet, 10)
+    const runId = await running(sessionId, player.wallet, 10)
     const use = (item = 'medkit', s = sessionId, r = runId) => play.consumeItem(game, s, r, item)
     expect((await use()).player.inventory).toEqual({ medkit: 1, 'gold-gun': 1 })
     expect(await count()).toBe(1)
@@ -387,20 +392,20 @@ describe('runs', () => {
     const thief = await open(stranger.wallet)
     expect(await failure(() => use('medkit', thief.sessionId))).toMatchObject({ code: 'no_run' })
     const guest = await open(null)
-    expect(await failure(() => use('medkit', guest.sessionId, running(guest.sessionId, null, 1)))).toMatchObject({ status: 401 })
+    expect(await failure(async () => use('medkit', guest.sessionId, await running(guest.sessionId, null, 1)))).toMatchObject({ status: 401 })
 
     // Two taps at once on the last one.
     const both = await Promise.allSettled([use(), use()])
     expect(both.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected'])
     expect(await count()).toBeUndefined()
     expect(await failure(() => use())).toMatchObject({ code: 'none_left', message: 'You have no Medkit left.' })
-    play.endRun(game, sessionId, runId, 1)
+    await play.endRun(game, sessionId, runId, { score: 1 })
     expect(await failure(() => use())).toMatchObject({ code: 'run_over' })
   })
 
   test('one run uses ten items at most', async () => {
     const { sessionId } = await open(player.wallet)
-    const runId = running(sessionId, player.wallet, 10)
+    const runId = await running(sessionId, player.wallet, 10)
     for (let i = 0; i < 12; i++) run(`INSERT INTO purchases(id, game_id, wallet, item_id, coin, signature, created_at) VALUES(?,?,?,'medkit','1',?,1)`, `gift${i}`, game.id, player.wallet, `gift${i}`)
     for (let i = 0; i < 10; i++) await play.consumeItem(game, sessionId, runId, 'medkit')
     expect(await failure(() => play.consumeItem(game, sessionId, runId, 'medkit'))).toMatchObject({ code: 'too_many_uses' })
@@ -409,19 +414,19 @@ describe('runs', () => {
 
   test('starting a new run closes the old one', async () => {
     const { sessionId } = await open(player.wallet)
-    const old = running(sessionId, player.wallet, 1000)
-    play.startRun(game, sessionId, player.wallet)
-    expect(play.endRun(game, sessionId, old, 5)).toMatchObject({ accepted: false })
+    const old = await running(sessionId, player.wallet, 1000)
+    await play.startRun(game, sessionId, player.wallet)
+    expect(await play.endRun(game, sessionId, old, { score: 5 })).toMatchObject({ accepted: false })
   })
 
   test('signed-out runs and borrowed sessions are never ranked', async () => {
     const guest = await open(null)
-    expect(play.endRun(game, guest.sessionId, running(guest.sessionId, null, 20), 9)).toMatchObject({ accepted: false, reason: expect.stringContaining('Sign in') })
+    expect(await play.endRun(game, guest.sessionId, await running(guest.sessionId, null, 20), { score: 9 })).toMatchObject({ accepted: false, reason: expect.stringContaining('Sign in') })
     const mine = await open(player.wallet)
-    expect(play.endRun(game, mine.sessionId, running(mine.sessionId, stranger.wallet, 20), 9)).toMatchObject({ accepted: false })
+    expect(await play.endRun(game, mine.sessionId, await running(mine.sessionId, stranger.wallet, 20), { score: 9 })).toMatchObject({ accepted: false })
     const other = await open(stranger.wallet)
-    expect(() => play.endRun(game, other.sessionId, running(mine.sessionId, player.wallet, 20), 9)).toThrow(/never started/)
-    expect(games.leaderboard(game, games.utcDay(Date.now()), 10).map((r) => r.wallet)).toEqual([player.wallet])
+    expect((await failure(async () => play.endRun(game, other.sessionId, await running(mine.sessionId, player.wallet, 20), { score: 9 }))).message).toMatch(/never started/)
+    expect(boards.leaderboard(game, games.utcDay(Date.now()), 10).map((r) => r.wallet)).toEqual([player.wallet])
   })
 })
 
@@ -449,7 +454,7 @@ describe('bug reports', () => {
     /** One browser tab that reports something. */
     const tab = async (source: 'auto' | 'player', message: string, address: string | null, wallet: string | null = null, plays = false) => {
       const { sessionId } = await play.startSession(game, wallet, address)
-      if (plays) play.startRun(game, sessionId, wallet)
+      if (plays) await play.startRun(game, sessionId, wallet)
       play.reportBug(game, sessionId, source, message)
       return sessionId
     }
@@ -493,7 +498,7 @@ describe('bug reports', () => {
       // Playing later is enough, the report does not have to be sent again.
       for (const [i, w] of wallets.entries()) {
         const { sessionId } = await play.startSession(game, w, '203.0.113.7')
-        play.startRun(game, sessionId, w)
+        await play.startRun(game, sessionId, w)
         expect(credible(bug)).toBe(i > 0)
       }
     })
@@ -618,18 +623,18 @@ describe('bug reports', () => {
 
 describe('creator controls', () => {
   test('only the creator can change the economy, and it is validated', () => {
-    expect(() => games.updateEconomy(game, stranger.wallet, draft.economy)).toThrow(/Only the wallet/)
-    expect(() => games.updateEconomy(game, creator.wallet, { ...draft.economy, tiers: [] })).toThrow()
-    expect(games.updateEconomy(game, creator.wallet, draft.economy)).toEqual(draft.economy)
+    expect(() => owner.updateEconomy(game, stranger.wallet, draft.economy)).toThrow(/Only the wallet/)
+    expect(() => owner.updateEconomy(game, creator.wallet, { ...draft.economy, tiers: [] })).toThrow()
+    expect(owner.updateEconomy(game, creator.wallet, draft.economy)).toEqual(draft.economy)
   })
 
   test('what players paid for stays in the shop and never gets weaker', async () => {
-    const shop = (items: Draft['economy']['items']) => games.updateEconomy(game, creator.wallet, { ...draft.economy, items })
+    const shop = (items: Draft['economy']['items']) => owner.updateEconomy(game, creator.wallet, { ...draft.economy, items })
     const [gun, medkit] = draft.economy.items as [Item, Item]
     const extra: Item = { id: 'boots', name: 'Boots', description: '', price: 5, kind: 'unlock', effect: { key: 'speed', value: 1.1 } }
     // The tests above left the player with one gold gun and some medkits.
     expect((await games.playerState(game, player.wallet)).inventory['gold-gun']).toBe(1)
-    expect(() => shop([medkit])).toThrow('"Gold gun" belongs to a player who paid for it, so it cannot be removed or made weaker. You can change its name and price.')
+    expect(() => shop([medkit])).toThrow('"Gold gun" belongs to a player who paid for it or earned it, so it cannot be removed or made weaker. You can change its name and price.')
     expect(() => shop([{ ...gun, effect: { key: 'damage', value: 1.1 } }, medkit])).toThrow(/made weaker/)
     expect(() => shop([{ ...gun, effect: { key: 'speed', value: 1.25 } }, medkit])).toThrow(/made weaker/)
     expect(() => shop([gun])).toThrow(/"Medkit" belongs to a player/)
@@ -640,7 +645,7 @@ describe('creator controls', () => {
     shop([...better, extra])
     shop(better)
     shop([...better, extra])
-    const { signable } = await games.preparePurchase(games.gameById(game.id)!, player.wallet, 'boots')
+    const { signable } = await store.preparePurchase(games.gameById(game.id)!, player.wallet, 'boots')
     expect(() => shop(better)).toThrow(/Somebody is buying "Boots"/)
     run('UPDATE intents SET expires_at = ? WHERE id = ?', Date.now() - 6 * 60_000, signable.intent)
     expect(shop(better).items).toEqual(better)
@@ -650,7 +655,7 @@ describe('creator controls', () => {
     const stale = games.gameById(game.id)!
     const gone: Item = { id: 'hat', name: 'Hat', description: '', price: 5, kind: 'cosmetic', effect: { key: 'skin', value: 1 } }
     stale.economy = JSON.stringify({ ...draft.economy, items: [...draft.economy.items, gone] })
-    expect(await failure(() => games.preparePurchase(stale, player.wallet, 'hat'))).toMatchObject({ status: 409, code: 'shop_changed' })
+    expect(await failure(() => store.preparePurchase(stale, player.wallet, 'hat'))).toMatchObject({ status: 409, code: 'shop_changed' })
   })
 
   test('nobody can sell what games do not understand, at launch or later', async () => {
@@ -662,7 +667,7 @@ describe('creator controls', () => {
       [selling('consumable', 'damage', 1.2), '"Gold gun" has the effect "More damage", which players keep. It must be bought once and kept.'],
       [selling('unlock', 'lives', 1), '"Gold gun" has the effect "Extra lives", which lasts for one run. It must be used up in one run.'],
     ] as const) {
-      expect(() => games.updateEconomy(game, creator.wallet, economy)).toThrow(message)
+      expect(() => owner.updateEconomy(game, creator.wallet, economy)).toThrow(message)
       const refused = await failure(() => launch.prepareLaunch({ ...draft, economy }, creator.wallet, 0n))
       expect(refused).toMatchObject({ status: 400, code: 'bad_effect' })
       expect(refused.message).toMatch(message)
@@ -670,12 +675,12 @@ describe('creator controls', () => {
   })
 
   test('a change request needs budget and an idle builder', () => {
-    expect(() => games.requestChange(game, stranger.wallet, 'Make it rain', 0.5)).toThrow(/Only the wallet/)
-    expect(() => games.requestChange(game, creator.wallet, 'Make it rain', 0.4)).toThrow(/at least \$0.50/)
-    expect(() => games.requestChange(game, creator.wallet, 'Make it rain', 5)).toThrow(/ready to spend/)
-    const id = games.requestChange(game, creator.wallet, 'Make it rain', 0.5)
+    expect(() => owner.requestChange(game, stranger.wallet, 'Make it rain', 0.5)).toThrow(/Only the wallet/)
+    expect(() => owner.requestChange(game, creator.wallet, 'Make it rain', 0.4)).toThrow(/at least \$0.50/)
+    expect(() => owner.requestChange(game, creator.wallet, 'Make it rain', 5)).toThrow(/ready to spend/)
+    const id = owner.requestChange(game, creator.wallet, 'Make it rain', 0.5)
     expect(get('SELECT kind, status, budget_usd b FROM jobs WHERE id = ?', id)).toMatchObject({ kind: 'request', status: 'queued', b: 500_000 })
-    expect(() => games.requestChange(game, creator.wallet, 'Make it snow', 0.5)).toThrow(/already working/)
+    expect(() => owner.requestChange(game, creator.wallet, 'Make it snow', 0.5)).toThrow(/already working/)
   })
 })
 
@@ -800,7 +805,7 @@ describe('routes', () => {
     const res = await plan({ prompt: 'Drift racing in the rain' })
     expect(res.status).toBe(200)
     const { plan: got } = await res.json() as { plan: Record<string, unknown> }
-    expect(Object.keys(got).sort()).toEqual(['economy', 'fit', 'template'])
+    expect(Object.keys(got).sort()).toEqual(['dials', 'economy', 'fit', 'moments', 'packs', 'template'])
     expect(got).toMatchObject({ template: 'racer', fit: 'good' })
     expect((await plan({ prompt: 'short' })).status).toBe(400)
   })

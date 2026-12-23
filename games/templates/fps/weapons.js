@@ -23,7 +23,7 @@ export function createWeapons(ctx, player, fuel) {
   const { input, fx, audio, hud, coin, physics, camera, theme, time } = ctx
   const all = guns(ctx.num), slots = ['rifle', 'pistol'], look = { trim: theme.primary, glow: theme.accent, ...SKINS[Math.round(coin.bonus('skin')) % 10] }
   if (coin.unlocked('gold')) look.trim = '#e8b93c'
-  const power = coin.effect('damage'), head = ctx.num('headshotMultiplier'), recoil = ctx.num('recoil')
+  const power = coin.effect('damage') * ctx.num('gunPower'), head = ctx.num('headshotMultiplier'), recoil = ctx.num('recoil')
   for (const g of Object.values(all)) { g.ammo = g.magazine; g.left = g.spare }
   let current = 'pistol', view = null, wait = 0, reloading = 0, swapping = 0, next = '', bloom = 0, heat = 0
   const stats = { shots: 0, hits: 0, boost: 1 }

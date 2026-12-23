@@ -65,6 +65,13 @@ Gaps are worked out from `runSpeed`, `gravity`, the jumps and `bouncePower`, so 
 
 The limits in `scoring` fit these points with a full chain, all items and the best tier. If you raise points, `comboMax`, `runSpeed` or the number of coins, raise `scoring.maxPerSecond` by the same factor.
 
+## Dials and moments
+
+The creator turns the dials in `manifest.json` without a build, and makes rules that wait for its moments. Keep their keys, keep each one read or called in the code, and add new ones for what you add. `dangerDamage` and `stormPace` are 1 and multiply what every danger takes and how fast the storm climbs. A new danger has to use `dangerDamage`.
+
+- `main.js`: the camps: `camp-reached`, `camp-five` (at the fifth); `update`: `ten-metres`; the coins: `coin-taken`, `gem-found`; `critters.onBop`: `critter-bopped`; `chain()`: `chain-ten`; `player.onKick`: `wall-kick`; the fall: `fall`
+- `pieces.js`: the flower: `flower-bounce`
+
 ## Coin effects the code reads
 
 | Key | Where | What it does |

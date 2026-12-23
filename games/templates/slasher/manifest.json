@@ -28,9 +28,11 @@
   "params": {
     "playerHealth": 120,
     "playerRegen": 0,
+    "playerSpeed": 1,
     "walkSpeed": 5.2,
     "sprintSpeed": 7.6,
     "attackSpeed": 1,
+    "axePower": 1,
     "lightDamage": 16,
     "heavyDamage": 38,
     "slamRadius": 3.6,
@@ -46,6 +48,9 @@
     "rageDamage": 1.6,
     "hitStop": 1,
     "foeGlow": "#7fe2ff",
+    "enemyHealth": 1,
+    "enemyDamage": 1,
+    "enemySpeed": 1,
     "huskHealth": 48,
     "huskDamage": 9,
     "huskSpeed": 3.6,
@@ -72,5 +77,37 @@
     "healDropChance": 0.12,
     "comboSeconds": 4,
     "comboMax": 4
-  }
+  },
+  "dials": [
+    { "key": "playerHealth", "label": "Health", "hint": "How much a player can take before the run ends.", "min": 50, "max": 300, "step": 10 },
+    { "key": "playerSpeed", "label": "Running speed", "hint": "1 is normal, 2 is twice as much.", "min": 0.8, "max": 1.5, "step": 0.1 },
+    { "key": "attackSpeed", "label": "How fast the axe swings", "hint": "1 is normal, 2 is twice as much.", "min": 0.7, "max": 1.6, "step": 0.1 },
+    { "key": "axePower", "label": "How hard the axe hits", "hint": "1 is normal, 2 is twice as much.", "min": 0.5, "max": 3, "step": 0.1 },
+    { "key": "parryWindow", "label": "Time to parry", "hint": "In seconds. More makes it easier to turn a blow away.", "min": 0.12, "max": 0.6, "step": 0.02 },
+    { "key": "rageGain", "label": "How fast the rage fills", "hint": "1 is normal, 2 is twice as much.", "min": 0.4, "max": 4, "step": 0.1 },
+    { "key": "rageSeconds", "label": "How long the rage lasts", "hint": "In seconds.", "min": 4, "max": 20, "step": 1 },
+    { "key": "enemyHealth", "label": "How tough enemies are", "hint": "1 is normal, 2 is twice as much.", "min": 0.4, "max": 3, "step": 0.1 },
+    { "key": "enemyDamage", "label": "How hard enemies hit", "hint": "1 is normal, 2 is twice as much.", "min": 0.2, "max": 2.5, "step": 0.1 },
+    { "key": "enemySpeed", "label": "How fast enemies are", "hint": "1 is normal, 2 is twice as much.", "min": 0.7, "max": 1.5, "step": 0.1 },
+    { "key": "attackersAtOnce", "label": "Enemies that attack together", "hint": "The others circle and wait for their turn.", "min": 1, "max": 5, "step": 1 },
+    { "key": "firstPack", "label": "Enemies in the first group", "hint": "", "min": 2, "max": 8, "step": 1 },
+    { "key": "golemHealth", "label": "Health of the golem", "hint": "", "min": 500, "max": 4000, "step": 100 },
+    { "key": "winters", "label": "Winters until the game is won", "hint": "Every winter is the whole way again, with stronger enemies.", "min": 1, "max": 6, "step": 1 }
+  ],
+  "moments": [
+    { "key": "enemy-beaten", "label": "an enemy is beaten" },
+    { "key": "axe-kill", "label": "a thrown axe beats an enemy" },
+    { "key": "axe-caught", "label": "the axe is caught again" },
+    { "key": "parry", "label": "a blow is parried" },
+    { "key": "close-call", "label": "a player rolls away from a blow" },
+    { "key": "chain-twenty", "label": "twenty blows land in a row" },
+    { "key": "rage", "label": "the rage is let loose" },
+    { "key": "shield-broken", "label": "a shield is broken" },
+    { "key": "beast-beaten", "label": "the beast is beaten" },
+    { "key": "crystal-broken", "label": "a crystal of the golem breaks" },
+    { "key": "golem-beaten", "label": "the golem is beaten" },
+    { "key": "court-cleared", "label": "a court is cleared" },
+    { "key": "winter", "label": "the next winter begins" },
+    { "key": "won", "label": "the long winter is over" }
+  ]
 }

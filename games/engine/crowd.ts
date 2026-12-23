@@ -20,7 +20,7 @@ export interface CrowdOptions extends Partial<BakeOptions> {
   onDeath?: (w: CrowdMember) => void
 }
 /** What ctx.crowd lends: floors and walls of the level, and bodies that shots can hit. */
-export interface CrowdWorld { physics: Physics; nav(): Nav | null; died(w: CrowdMember): void }
+export interface CrowdWorld { physics: Physics; nav(): Nav | null; died(w: CrowdMember): void; /** Damage boost of the player who fights this crowd. */ boost(): number }
 export interface MemberOptions { at?: readonly [number, number, number] | { x: number; y: number; z: number }; yaw?: number; scale?: number; /** Multiplies its colours. */ tint?: ColorLike; health?: number }
 export interface CrowdHit { walker: CrowdMember; distance: number; point: THREE.Vector3 }
 
@@ -57,7 +57,7 @@ export class CrowdMember {
   /** Takes health, lights up and pushes back from a point. Returns true when this was the last blow. */
   hurt(amount = 1, o: { from?: { x: number; z: number }; push?: number; knock?: number } = {}) {
     if (!this.alive) return false
-    this.health -= amount; this.flash()
+    this.health -= amount * (this.crowd.world?.boost() ?? 1); this.flash()
     if (o.from) { const dx = this.x - o.from.x, dz = this.z - o.from.z, l = Math.hypot(dx, dz) || 1, p = o.push ?? o.knock ?? 4; this._.kx += (dx / l) * p; this._.kz += (dz / l) * p }
     if (this.health > 0) return false
     this.die()

@@ -31,19 +31,23 @@ export default defineGame({
 
   startRun(ctx) {
     cast.show(false)
-    combo = { hits: 0, left: 0, best: 0 }; tally = { kills: 0 }
+    combo = { hits: 0, left: 0, best: 0 }; tally = { kills: 0, close: -9 }
     const rules = {
       court: () => COURTS[quest?.court ?? 0],
-      onHit() { combo.hits++; combo.left = ctx.num('comboSeconds'); combo.best = Math.max(combo.best, combo.hits) },
+      onHit() { combo.hits++; combo.left = ctx.num('comboSeconds'); combo.best = Math.max(combo.best, combo.hits); if (combo.hits % 20 === 0) ctx.moment('chain-twenty', combo.hits) },
       onHurt() { combo.hits = Math.floor(combo.hits / 2) },
-      onKill(m) {
+      onKill(m, hit) {
+        ctx.moment('enemy-beaten', m.kind)
+        if (hit?.axe) ctx.moment('axe-kill', m.kind)
+        if (m.kind === 'beast') ctx.moment('beast-beaten'); else if (m.kind === 'golem') ctx.moment('golem-beaten', quest.winter)
         tally.kills++; hero.addRage(m.kind === 'husk' ? 6 : 12)
         points(ctx, m.kind, m.center().setY(m.position.y + m.height + 0.3))
         if (m.kind === 'bearer' || (m.kind === 'husk' && ctx.rng.chance(ctx.num('healDropChance')))) if (hero.p.health < hero.p.maxHealth) heart(ctx, m.position)
       },
-      onParry() { combo.left = ctx.num('comboSeconds'); points(ctx, 'parry', hero.p.eye.clone().setY(hero.p.position.y + 2.2)) },
-      onCloseCall() { hero.closeCall() },
-      onCrystal(at) { points(ctx, 'crystal', at.clone()) },
+      onParry() { combo.left = ctx.num('comboSeconds'); points(ctx, 'parry', hero.p.eye.clone().setY(hero.p.position.y + 2.2)); ctx.moment('parry') },
+      onCloseCall() { hero.closeCall(); if (ctx.time.now - tally.close > 0.6) ctx.moment('close-call'); tally.close = ctx.time.now },
+      onRage() { ctx.moment('rage') },
+      onCrystal(at) { points(ctx, 'crystal', at.clone()); ctx.moment('crystal-broken') },
       onCalm() { ctx.audio.intensity(0.7) },
     }
     foes = createFoes(ctx, rules)
@@ -51,9 +55,9 @@ export default defineGame({
     quest = null
     quest = createQuest(ctx, {
       works, foes, hero,
-      onCourt(court, winter) { const got = ctx.run.add(POINTS.court * winter); ctx.hud.toast(`${COURTS[court].name} is clear, ${got} points`, { tone: 'good' }); hero.p.heal(hero.p.maxHealth * ctx.num('healPerArena')) },
-      onWinter(winter) { ctx.hud.toast(`Winter ${winter}. They are stronger now.`) },
-      onWin() { ctx.run.end({ title: 'The long winter is over' }) },
+      onCourt(court, winter) { const got = ctx.run.add(POINTS.court * winter); ctx.hud.toast(`${COURTS[court].name} is clear, ${got} points`, { tone: 'good' }); hero.p.heal(hero.p.maxHealth * ctx.num('healPerArena')); ctx.moment('court-cleared', COURTS[court].name) },
+      onWinter(winter) { ctx.hud.toast(`Winter ${winter}. They are stronger now.`); ctx.moment('winter', winter) },
+      onWin() { ctx.moment('won'); ctx.run.end({ title: 'The long winter is over' }) },
     })
     // A spare life: everybody near is thrown back.
     hero.p.onRevive = () => { for (const m of ctx.mobs.list) if (!m.dead && flatDistance(m.position, hero.p.position) < 7) foes.land(m, 20, { from: hero.p.position, knock: 12, stagger: 1.6, breaks: true }) }

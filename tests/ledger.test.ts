@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { beforeAll, expect, test } from 'vitest'
+import { blankEconomy } from '../src/lib/rules'
 
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), 'coinop-ledger-'))
 process.env.CHAIN_MODE = 'demo'
@@ -28,7 +29,7 @@ const { MILESTONES } = await import('../src/lib/types')
 
 const addGame = (id: string) =>
   run(`INSERT INTO games(id, slug, prompt, template, builder, name, symbol, description, logo, economy, creator, treasury, target_usd, created_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, id, 'p', 'fps', 'claude', 'N', 'SYM', '', '/brand/x.png', '{}', 'c', 't', 100_000_000, 1)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, id, 'p', 'fps', 'claude', 'N', 'SYM', '', '/brand/x.png', JSON.stringify(blankEconomy()), 'c', 't', 100_000_000, 1)
 
 beforeAll(() => { addGame('a'); addGame('b') })
 
@@ -58,9 +59,39 @@ test('a second active job for the same game is refused by the database', () => {
 })
 
 test('coin balances stay exact beyond double precision', () => {
-  L.post({ gameId: 'b', account: 'treasury', kind: 'purchase', usd: 0, coin: 9_007_199_254_740_993n, ref: 'p1' })
-  L.post({ gameId: 'b', account: 'treasury', kind: 'reward', usd: 0, coin: -1n, ref: 'r1' })
+  L.post({ gameId: 'b', account: 'treasury', kind: 'purchase', usd: 0, coin: 9_007_199_254_740_993n, ref: 'p1', to: 'prizes' })
+  L.post({ gameId: 'b', account: 'treasury', kind: 'reward', usd: 0, coin: -1n, ref: 'r1', to: 'prizes' })
   expect(L.treasury('b').coin).toBe(9_007_199_254_740_992n)
+  expect(L.pots('b').prizes.coin).toBe(9_007_199_254_740_992n)
+})
+
+test('an amount is divided to the last base unit, and the largest part gets what is left over', () => {
+  expect(L.divide(100n, { prizes: 33, events: 34, build: 33 })).toEqual({ prizes: 33n, events: 34n, build: 33n })
+  expect(L.divide(101n, { prizes: 33, events: 34, burn: 33 })).toEqual({ prizes: 33n, events: 35n, burn: 33n })
+  expect(L.divide(1n, { prizes: 1, events: 1, build: 1, burn: 97 })).toEqual({ prizes: 0n, events: 0n, build: 0n, burn: 1n })
+  for (const n of [0n, 7n, 99n, 1_000_000_007n]) expect(Object.values(L.divide(n, { prizes: 41, events: 29, build: 17, burn: 13 })).reduce((a, b) => a + b, 0n)).toBe(n)
+})
+
+test('money goes into its pots by the plan of that moment, and a repeat adds nothing', () => {
+  addGame('c')
+  const plan = (fees: object, shop: object) => run('UPDATE games SET economy = ? WHERE id = ?', JSON.stringify({ ...blankEconomy(), treasury: { ...blankEconomy().treasury, fees, shop } }), 'c')
+  plan({ prizes: 50, events: 0, build: 25, burn: 25 }, { prizes: 0, events: 0, burn: 100 })
+  L.creditFees('c', 'c1', 0n, 1001n, 50)
+  plan({ prizes: 0, events: 100, build: 0, burn: 0 }, { prizes: 100, events: 0, burn: 0 })
+  L.creditFees('c', 'c1', 0n, 1001n, 50)
+  L.creditFees('c', 'c2', 0n, 10n, 50)
+  expect(L.creditPurchase('c', 'buy1', 77n, 5, 'hat')).toBe(true)
+  expect(L.creditPurchase('c', 'buy1', 77n, 5, 'hat')).toBe(false)
+  expect(L.pots('c')).toEqual({ prizes: { quote: 501n, coin: 77n }, events: { quote: 10n, coin: 0n }, build: { quote: 250n, coin: 0n }, burn: { quote: 250n, coin: 0n } })
+  expect(L.treasury('c')).toMatchObject({ quote: 1011n, coin: 77n })
+})
+
+test('what the build pot pays reaches the AI budget once, minus the usual haircut', () => {
+  const before = L.budget('c').available
+  L.creditBuild('c', 'm1', 200n * 10_000_000n, 100, 'sig')
+  L.creditBuild('c', 'm1', 200n * 10_000_000n, 100, 'sig')
+  expect(L.budget('c').available - before).toBe(180_000_000)
+  expect(L.done('c')).toMatchObject({ buildUsd: 200_000_000, burned: 0n })
 })
 
 test('tx rolls everything back on failure', () => {

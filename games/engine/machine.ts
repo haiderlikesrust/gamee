@@ -190,6 +190,7 @@ export abstract class Machine extends Player {
     const { fx, hud, audio } = this.ctx, at = o.point ?? this.center(CENTER)
     // Computers that shoot each other must not look like the player's own hits.
     const mine = (this.byMe = !(o.by instanceof Machine) || o.by.driven)
+    if (mine) amount *= this.ctx.run.boost('damage')
     this.health = Math.max(0, this.health - amount); this.quiet = 0; this.flash()
     fx.sparks(at, '#ffc46b', 8)
     if (mine) { fx.number(B.copy(at).setY(at.y + 0.6), amount, { big: amount >= this.maxHealth * 0.3 }); hud.hitMarker('hit'); audio.play('hit', { volume: 0.9 }) }
