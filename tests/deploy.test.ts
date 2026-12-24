@@ -69,6 +69,35 @@ describe('the rights of the worker', () => {
     expect(Number(/stop_grace_period: (\d+)s/.exec(compose)![1])).toBeGreaterThan(Number(/(\d+) \* SECOND\)\.unref/.exec(read('worker/index.ts'))![1]) + 5)
     expect(read('src/lib/server/ai/stage.ts')).toContain('chromiumSandbox: true')
   })
+
+  test('the browser has its room in memory: where Playwright sends it, and inside the limit', () => {
+    // When this changes, /dev/shm is used again, and compose.worker.yml needs shm_size.
+    expect(read('node_modules/playwright-core/lib/coreBundle.js')).toContain('"--disable-dev-shm-usage"')
+    expect(compose).toMatch(/^ {4}tmpfs:\n {6}- \/tmp:size=1g,mode=1777$/m)
+    expect(/^ {4}memswap_limit: (\S+)$/m.exec(compose)?.[1]).toBe(/^ {4}mem_limit: (\S+)$/m.exec(compose)?.[1])
+  })
+})
+
+describe('docs/SERVER.md', () => {
+  const doc = read('docs/SERVER.md')
+
+  test('the panel gives the web server more time to leave than it takes', () => {
+    const most = Number(/AT_MOST = (\d+_\d+)/.exec(read('src/lib/server/ready.ts'))![1]!.replace('_', '')), grace = Number(/Stop Grace Period \| \| `(\d+)`/.exec(doc)![1]) / 1e6
+    expect(grace).toBeGreaterThanOrEqual(most + 5000)
+  })
+
+  test('the health check in it is the one of the image', () => {
+    const j = JSON.parse(/^\{ "Test".*$/m.exec(doc)![0]) as { Test: string[]; Interval: number; Timeout: number; StartPeriod: number; Retries: number }
+    const last = read('Dockerfile').split(' AS web').at(-1)!
+    expect(last).toContain(`HEALTHCHECK --interval=${j.Interval / 1e9}s --timeout=${j.Timeout / 1e9}s --start-period=${j.StartPeriod / 1e9}s --retries=${j.Retries} CMD ${JSON.stringify(j.Test.slice(1)).replaceAll(',', ', ')}`)
+    expect(existsSync(j.Test[2]!)).toBe(true)
+  })
+
+  test('everybody uses the same Node', () => {
+    const tags = [read('Dockerfile'), doc].flatMap((t) => t.match(/node:\d+[\w.-]*/g) ?? [])
+    expect(tags.length).toBeGreaterThan(1)
+    expect([...new Set(tags)]).toHaveLength(1)
+  })
 })
 
 describe('health checks', () => {
@@ -101,6 +130,18 @@ describe('health checks', () => {
       expect(asked).toEqual(['/api/health'])
     } finally { s.close() }
     expect(await run('deploy/healthcheck.mjs', [s.port])).toMatchObject({ code: 1, said: expect.stringContaining('ECONNREFUSED') })
+  })
+
+  test('a web server that is leaving is not ill', async () => {
+    const s = await site((_, res) => res.writeHead(503).end('{"ready":false,"why":"closing"}'))
+    try { expect(await run('deploy/healthcheck.mjs', [s.port])).toEqual({ code: 0, said: 'leaving' }) } finally { s.close() }
+  })
+
+  test('says why before Docker loses patience, also when every answer is slow', async () => {
+    const s = await site((req, res) => { setTimeout(() => res.end(req.url === '/' ? '<script src="/_next/static/chunks/a-1.js"></script>' : '{"ready":true}'), 2500) })
+    const from = Date.now()
+    try { expect(await run('deploy/healthcheck.mjs', [s.port], { TEMP: path.join(TMP, 'none'), TMP: path.join(TMP, 'none'), TMPDIR: path.join(TMP, 'none') })).toMatchObject({ code: 1, said: expect.stringMatching(/^not ready: .*timeout/) }) } finally { s.close() }
+    expect(Date.now() - from).toBeLessThan(5000)
   })
 
   test('a worker is fine while somebody holds the lease', async () => {

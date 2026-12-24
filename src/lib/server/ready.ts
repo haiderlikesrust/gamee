@@ -37,32 +37,44 @@ function why<T extends string>(word: T, e: unknown): T {
   return word
 }
 
-/** Requests still find their way here for a moment, over connections that are open already. */
+/** Requests still find their way here for a moment, over new connections too. */
 const STILL_SERVING = 5000
-/** The longest honest request asks a model for up to 30 s. The server has to give us more time than this, see docs/SERVER.md. */
-const AT_MOST = 45_000
+/** Traefik keeps a connection without work for 90 s and may use it again until the last moment. */
+const PROXY_KEEPS = 95_000
+/** Then whatever is still open is cut off. The server has to give us more time than this, see docs/SERVER.md. */
+const AT_MOST = 110_000
 
 /**
- * Next stops taking connections the moment it hears SIGTERM. A proxy that sends a request right then gets no answer. So
- * for a few seconds more every request is answered, each on a connection that closes after it, and only then Next stops
- * in its own way: it finishes what is open and leaves. Ctrl+C stops at once, as before.
+ * Next closes every quiet connection the moment it hears SIGTERM. The proxy may be sending a request on one right then,
+ * and a trade or a score that is sent twice could count twice, so the proxy does not try again: the visitor gets an
+ * error. So we never close a connection that the proxy may still use. Every answer from now on says that it is the last
+ * one on its connection, and Next stops in its own way once no connection is left. On a busy site that takes seconds,
+ * on a quiet one until the proxy lets go. Ctrl+C stops at once, as before.
  */
-export function closeGently({ serving = STILL_SERVING, atMost = AT_MOST, exit = process.exit as (code: number) => void } = {}) {
+export function closeGently({ serving = STILL_SERVING, proxyKeeps = PROXY_KEEPS, atMost = AT_MOST, exit = process.exit as (code: number) => void } = {}) {
   const next = process.listeners('SIGTERM')
   process.removeAllListeners('SIGTERM')
+  const open = new Set<ServerResponse>()
+  let server: Server | undefined
+  subscribe('http.server.request.start', (m) => {
+    const { response, server: s } = m as { response: ServerResponse; server: Server }
+    server = s
+    open.add(response)
+    response.once('close', () => open.delete(response))
+    if (holder.__plootClosing) response.setHeader('Connection', 'close')
+  })
   process.on('SIGTERM', () => {
     if (holder.__plootClosing) return
     holder.__plootClosing = true
     console.log('[web] Asked to stop. Finishing what is open.')
-    subscribe('http.server.request.start', (m) => {
-      const { response } = m as { response: ServerResponse }
-      if (!response.headersSent) response.setHeader('Connection', 'close')
-    })
-    setTimeout(() => {
-      // Node waits for the next request on a connection that was busy until now. There will not be one.
-      subscribe('http.server.response.finish', (m) => setImmediate(() => (m as { server: Server }).server.closeIdleConnections()))
-      for (const f of next) f('SIGTERM')
-    }, serving)
+    for (const r of open) if (!r.headersSent) r.setHeader('Connection', 'close')
+    const from = Date.now()
+    const look = setInterval(() => {
+      const leave = () => { clearInterval(look); for (const f of next) f('SIGTERM') }
+      if (Date.now() - from < serving) return
+      if (!server || Date.now() - from >= proxyKeeps) return leave()
+      server.getConnections((_, n) => { if (!n) leave() })
+    }, 100)
     setTimeout(() => { console.log('[web] Stopped before every request was answered.'); exit(143) }, atMost).unref()
   })
 }

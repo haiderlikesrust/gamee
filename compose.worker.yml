@@ -26,10 +26,15 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    shm_size: 1gb
+    # The browser keeps its pictures here. Playwright sends it to /tmp and not to /dev/shm, so shm_size would do nothing.
+    # In memory, so that it does not write to the disk all the time. It counts as part of mem_limit.
+    tmpfs:
+      - /tmp:size=1g,mode=1777
 
-    # Other sites run on the same server. Without a graphics card the browser would take every core it can get.
+    # Other sites run on the same server. Without a graphics card the browser would take every core it can get. The second
+    # line keeps it out of the swap space of the server.
     mem_limit: 3g
+    memswap_limit: 3g
     cpus: 2
     pids_limit: 1000
     logging:

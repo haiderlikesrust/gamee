@@ -1,6 +1,6 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
-import type { AddressInfo } from 'node:net'
+import net, { type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeEach, expect, test, vi } from 'vitest'
@@ -94,13 +94,58 @@ test('asked to stop: says so at once, answers for a while, and leaves when the l
     expect(await get('/c')).toEqual({ text: '/c', connection: 'close', reused: false })
     expect((await slow).text).toBe('/slow')
     const answered = Date.now()
-    // Not a minute later, although that connection could have stayed open for as long.
+    // Not a minute later, although these connections could have stayed open for as long.
     expect(await left - answered).toBeLessThan(500)
     expect(exit).not.toHaveBeenCalled()
   } finally {
     process.removeAllListeners('SIGTERM')
     for (const f of before) process.on('SIGTERM', f)
     agent.destroy(); other.destroy(); server.closeAllConnections(); server.close(); say.mockRestore()
+  }
+})
+
+test('a connection that the proxy keeps is never closed before its last answer', async () => {
+  const { closeGently } = await site()
+  const before = process.listeners('SIGTERM')
+  const say = vi.spyOn(console, 'log').mockImplementation(() => {})
+  const server = http.createServer((req, res) => { req.resume().on('end', () => res.end('kept')) })
+  server.keepAliveTimeout = 60_000
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  /** One connection of the proxy. Resolves with what came back, or with nothing when it was closed instead. */
+  const connect = async () => {
+    const s = net.connect((server.address() as AddressInfo).port, '127.0.0.1')
+    await new Promise<void>((r) => s.on('connect', () => r()))
+    let gone = 0
+    s.on('close', () => { gone = Date.now() }).on('error', () => {})
+    return {
+      gone: () => gone,
+      end: () => s.destroy(),
+      post: () => new Promise<string>((r) => { s.once('data', (d) => r(String(d))).once('close', () => r('')); s.write('POST /score HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n42') }),
+    }
+  }
+  try {
+    process.removeAllListeners('SIGTERM')
+    let left = 0
+    process.on('SIGTERM', () => { left = Date.now(); server.close() })
+    closeGently({ serving: 100, proxyKeeps: 1500, atMost: 9000, exit: vi.fn() })
+    const many = await Promise.all(Array.from({ length: 20 }, connect)), quiet = await connect()
+    for (const c of [...many, quiet]) expect(await c.post()).toMatch(/kept$/)
+    process.emit('SIGTERM')
+    const asked = Date.now()
+    // Long after no new connection can come any more, a score arrives on each of the old ones.
+    await new Promise((r) => setTimeout(r, 600))
+    expect(many.filter((c) => c.gone())).toEqual([])
+    const answers = await Promise.all(many.map((c) => c.post()))
+    expect(answers.filter((a) => !/^HTTP\/1\.1 200 [^]*connection: close[^]*kept$/i.test(a))).toEqual([])
+    // One is still there, so it waits. It would be used the same way, until the proxy surely has let go of it.
+    expect(left).toBe(0)
+    await vi.waitFor(() => expect(quiet.gone()).toBeGreaterThan(0), { timeout: 4000 })
+    expect(left - asked).toBeGreaterThanOrEqual(1500)
+    quiet.end()
+  } finally {
+    process.removeAllListeners('SIGTERM')
+    for (const f of before) process.on('SIGTERM', f)
+    server.closeAllConnections(); server.close(); say.mockRestore()
   }
 })
 

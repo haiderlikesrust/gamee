@@ -3,7 +3,7 @@
 **First stop everything (part 1), then think.** No money is lost by stopping, and what players have won stays written down.
 
 Every command here is typed in a terminal in the project folder, on the computer the site runs on. On Windows, open the folder, click into the address bar, type `cmd` and press Enter. Each command says what it did, or why it did nothing.
-Does the site run on a server with Dokploy? Then [SERVER.md](SERVER.md), parts 5 and 6, says where to type them.
+Does the site run on a server with Dokploy? Then [SERVER.md](SERVER.md), parts 5 and 6, says where to type them, and has its own steps for parts 4 and 5 of this page.
 Where something stands in `<` and `>`, type your own instead, without the two signs. A folder or file with a space in its name needs quotes: `"D:\my copies"`.
 
 | What happened | Go to |

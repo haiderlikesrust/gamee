@@ -9,6 +9,8 @@ Two services come from this repository and one `Dockerfile`:
 
 Both use the volume `ploot-data`, so both have to run on the same server. Set up the web first: it makes the volumes.
 
+**Memory.** The two programs may take 1.5 and 3 GB, for up to two minutes of an update there are two web servers, and building the web takes about 2 GB more, which nothing limits. So 6.5 GB have to be free for Ploot: a server of its own needs 8 GB. With less, give the worker a lower `mem_limit` in `compose.worker.yml` and the server some swap space.
+
 ## 1. The web
 
 Create an **Application** and fill in, tab by tab:
@@ -51,7 +53,7 @@ Create an **Application** and fill in, tab by tab:
 | | Max Failure Ratio | `0` |
 | | Order | `start-first` |
 | Rollback Config | | the same, but Failure Action `pause` |
-| Stop Grace Period | | `60000000000` |
+| Stop Grace Period | | `120000000000` |
 
 Leave Restart Policy, Placement, Mode, Network, Labels and Endpoint Spec as they are. Never publish a port under **Ports**: two servers cannot have the same one, so an update would fail.
 
@@ -69,7 +71,7 @@ Where a panel asks for JSON:
 
 **Domains**: Host `ploot.games`, Path `/`, Container Port `3000`, HTTPS on, Certificate `letsencrypt`. Add `www.ploot.games` the same way, and under **Advanced, Redirects** choose "Redirect to non-www". Point both names at the server first, or no certificate is made.
 
-Press **Deploy**. The first build takes some minutes. Then `https://ploot.games/api/health` says `{"ready":true}`.
+Press **Deploy**. The first build takes some minutes. Then `https://ploot.games/api/health` says `{"ready":true}`. Only then go on with the worker.
 
 ## 2. The worker
 
@@ -81,7 +83,7 @@ Create a **Compose** service of the type *Docker Compose*, in the same project.
 | Compose Path | `./compose.worker.yml` |
 
 **Environment**: paste exactly the same text as for the web. Leave **Create Environment File** on here: it is the only way the settings reach the worker.
-Leave *Isolated Deployment* and *Randomize* off, and add no domain: nobody has to reach the worker.
+Leave *Isolated Deployment* and *Randomize* off. Add no domain and attach no network: nobody has to reach the worker, and it stays out of the network that the panel and the other sites share.
 
 Press **Deploy**. The log then says `Worker started. Chain: demo, AI: demo.`
 
@@ -89,10 +91,10 @@ Press **Deploy**. The log then says `Worker started. Chain: demo, AI: demo.`
 
 The worker opens games that a model has written. They run in a browser with its own sandbox, and Docker does not allow that sandbox by itself. `deploy/chrome-seccomp.json` is Docker's own list of what a container may ask the kernel for (from the Moby project, Apache License 2.0), plus three lines at its end: new user, process and network spaces, and `chroot` inside them. In return the worker has no capabilities at all, is not root and can never become it.
 
-See whether it works, in a terminal of the worker:
+See whether it works, in a terminal of the worker. The panel opens it in another folder, so the first part is needed:
 
 ```
-npx tsx deploy/check-browser.ts
+cd /app && npx tsx deploy/check-browser.ts
 ```
 
 It answers with one line. `YES: ... opens with its sandbox on, and it can draw 3D.` is what you want. `NO:` says what stands in the way:
@@ -143,19 +145,19 @@ Before real money, make the secret on your own computer: `node -e "console.log(r
 
 Everything else has a good value already. Do not set `DATA_DIR`, `BACKUP_DIR`, `KEEPER_KEYPAIR_PATH` and `BROWSERS_AT_ONCE`: the containers know their folders.
 
-**The seed.** You make it yourself, on your own computer, with the same command as above. Write it on paper, twice, in two buildings, before it goes into the panel. Nobody can make it again, and without it all that money is gone. The panel keeps it readable: whoever gets into the panel, or onto the server, has every treasury. So before real money give the panel a long password, sign-in with a second factor and an https address of its own, and close its port 3000 to the world. Never paste the seed into the terminal, a chat or a ticket. The demo needs no seed.
+**The seed.** You make it yourself, on your own computer, with the same command as above. Write it on paper, twice, in two buildings, before it goes into the panel. Nobody can make it again, and without it all that money is gone. The panel keeps it readable: whoever gets into the panel, or onto the server, has every treasury. So before real money give the panel a long password, sign-in with a second factor and an https address of its own, and close its port 3000 to the world. The panel can also copy itself to another place (**Web Server**, **Backups**), and the file with the seed is in that copy: see part 5. Never paste the seed into the terminal, a chat or a ticket. The demo needs no seed.
 
-**The keeper key** is made by `npm run chain:setup` in the worker and lies in the volume `ploot-keys`. Copy it out once and keep it like the seed.
+**The keeper key** is made by `npm run chain:setup` in the worker and lies in the volume `ploot-keys`. Copy it out once, by SSH, and keep it like the seed: `docker cp <container of the worker>:/keys/keeper.json .` Then take it off the server: `scp` it to your computer and delete it there.
 
 ## 4. Updates
 
-**Push to the branch, then press Deploy on both services.** Or let a push do it: every service has a *Webhook URL* under **Deployments**. Add both in GitHub under Settings, Webhooks, with the content type `application/json`, and switch **Autodeploy** on. Those addresses are secret: whoever knows one can start a build.
+**Push to the branch, then press Deploy on the web, and on the worker when the web is healthy.** Or let a push do it: every service has a *Webhook URL* under **Deployments**. Add both in GitHub under Settings, Webhooks, with the content type `application/json`, and switch **Autodeploy** on. Those addresses are secret: whoever knows one can start a build.
 
 What happens, and why nobody notices:
 
-1. Dokploy builds the new version while the old one goes on. The build takes two processor cores at most. If it fails, nothing changes.
+1. Dokploy builds the new version while the old one goes on. The largest step takes two processor cores at most. If it fails, nothing changes.
 2. The new web server starts beside the old one. It puts its scripts into `ploot-data`, opens the database, and says "ready" only once its home page and a script of it can be loaded.
-3. New visitors go to the new one. The old one hears that it should stop, answers for five seconds more, finishes what is open, and leaves. It gets a minute for that.
+3. New visitors go to the new one. The old one hears that it should stop and finishes what is open. Traefik keeps connections to it for 90 seconds and may still send something on them, so it answers once more on each and leaves when none is left: after some seconds on a busy site, after a minute and a half on a quiet one. It gets two minutes for that.
 4. A page that was open all the time still finds its old scripts, from either server, for at least two weeks. It loads the new version when the visitor goes to another page.
 5. If the new version does not get ready within about two minutes, it is taken away and the old one simply stays.
 
@@ -176,6 +178,8 @@ After point 5 do not leave it like that: the picture of the new version is what 
 - The worker during its own update: payments, builds and new covers wait for about a minute. Nothing is lost.
 - Putting back a copy (part 5).
 
+If somebody ever sets `idleConnTimeout` in Traefik's settings, it must stay at 90 seconds or less.
+
 Keep the number of replicas at 1. Two web servers side by side are meant for the seconds of an update, not for good.
 
 **Never press "Clean unused volumes" in the panel.** While a service is stopped, its volumes count as unused, and that button deletes them with every game in them. The other clean-up buttons and the daily clean-up are fine.
@@ -188,28 +192,61 @@ The worker puts a copy of the database into the volume `ploot-backups` every hou
 - In Dokploy add an S3 destination, then a **Volume Backup** of `ploot-backups` once a day on the worker. The copies in it are finished files, so the worker does not have to stop. Do not take `ploot-data` instead: a copy of a database in use can be broken.
 - Or mount another disk into the worker and name its folder in `BACKUP_MIRROR`.
 
-The seed and the keeper key are in no copy.
+The seed and the keeper key are in none of these copies.
+
+**But they can be in a copy of the panel.** Dokploy can copy itself to an S3 place (**Web Server**, **Backups**). That takes the whole folder `/etc/dokploy`, also the file `.env` of the worker, and so the seed. Before the seed goes in, switch that copy off, or switch on encryption for its destination and keep that key on paper. This also counts for a copy that was set up for other projects.
 
 **Putting one back.** This needs a terminal on the server itself (SSH).
 
-1. Press **Stop** on both services.
-2. `cd /etc/dokploy/compose/<app name of the worker>/code`. The name stands on the page of the service.
+1. Press **Stop** on both services. Wait until `docker ps` shows neither of them. The web may take two minutes.
+2. `cd /etc/dokploy/compose/<app name of the worker>/code`. The name stands on the page of the service. If there is no file `.env` in this folder (`ls -a` shows it), press **Deploy** on the worker, then **Stop**, and go on.
 3. See the list: `docker compose -p <app name> -f compose.worker.yml run --rm worker npm run restore`
 4. Put one back: the same with `npm run restore -- newest` at the end, or with the name of a copy.
 5. Press **Deploy** on the web, then on the worker.
 
 What was there before is moved aside inside `ploot-data`, not deleted. Practise this once in the demo.
 
+**On a new server**, when the old one is gone. This stands in for part 4 of [EMERGENCY.md](EMERGENCY.md). Practise it too.
+
+1. Make sure that the old server is off and stays off. Two sites must never run on the same treasuries.
+2. Set up both services as in parts 1 and 2, with the `TREASURY_SEED` from your paper, but without `PAYOUTS_ENABLED` and without a domain. Do not press Deploy yet.
+3. On the worker, under **Volume Backups**, choose **Restore Volume** and put the newest file into the volume `ploot-backups`. This only works before the first Deploy of the worker. Its log then warns once that the volume was not made by Docker Compose. That is fine.
+4. Press **Deploy** on the web, then on the worker. When both run, press **Stop** on both.
+5. Put `keeper.json` on the server (`scp`) and, in its folder: `docker run --rm -v ploot-keys:/keys -v "$PWD":/from node:26.13-trixie-slim install -o 1000 -g 1000 -m 600 /from/keeper.json /keys/keeper.json`. Delete the file outside the volume.
+6. Put the newest copy back: steps 2 to 4 above.
+7. Set `PAYOUTS_ENABLED` again on both, add the domain, and press **Deploy** on the web, then on the worker. Payouts wait until every treasury was compared with the chain.
+
+Without any copy, leave out steps 3 and 6. After step 5 use `npm run recover -- --write` in the place of `npm run restore`, see EMERGENCY.md.
+
 ## 6. The owner's commands
 
 Every `npm run` command from [EMERGENCY.md](EMERGENCY.md) works in the container of the worker: `npm run stop -- all`, `npm run backup` and so on. The web has no such commands.
 
-- In the panel: open the terminal of the worker.
+- In the panel: open the terminal of the worker and type `cd /app` first. It opens in another folder, where no command works.
 - For anything that **shows a key**, never in the panel: its terminal is a web page. Sign in to the server by SSH and type `docker exec -it <container of the worker> npm run keys -- <coin> --reveal`. `docker ps` shows its name.
+- **All keys in one locked file.** Files in the container are gone after the next update, so take it out at once, by SSH:
+  ```
+  docker exec -it <container> npm run keys -- export --to /home/node/keys.locked
+  docker cp <container>:/home/node/keys.locked .
+  docker exec <container> rm /home/node/keys.locked
+  ```
+- Where a text says `.env.local`, it means the **Environment** tab of both services. Where it says `npm start`, it means **Deploy**, and Ctrl+C means **Stop**.
+
+**Somebody has seen the seed.** This stands in for part 5 of [EMERGENCY.md](EMERGENCY.md). The treasuries only move while the worker is off, and a worker that is off has no terminal. So, by SSH:
+
+1. `docker exec <container of the worker> npm run stop -- all`. Then press **Stop** on both services.
+2. Make a new seed on your own computer and write it on paper, twice.
+3. `cd /etc/dokploy/compose/<app name of the worker>/code` and open the settings: `nano .env`. Change the name `TREASURY_SEED` to `TREASURY_SEED_OLD`. Below it add a line `TREASURY_SEED=` with the new seed, written the way the old one is. Do not press Deploy before step 6: it writes this file anew.
+4. See what will move: `docker compose -p <app name> -f compose.worker.yml run --rm worker npm run move-treasuries`
+5. Move it: the same with `npm run move-treasuries -- --really` at the end, then type `MOVE`. Again until nothing is left, and once more after ten minutes.
+6. Put the same two lines into the **Environment** of both services and press **Deploy** on both.
+7. `docker exec <container of the worker> npm run go -- all`, then the same with `npm run backup`. After a day take `TREASURY_SEED_OLD` out of both.
+
+If somebody got into the server or the panel itself, do this on a new server.
 
 ## 7. Good to know
 
 - **No Cloudflare proxy in front** (its cloud stays grey). Limits per visitor count the last address in `x-forwarded-for`. Behind such a proxy that would be the proxy itself, and all visitors would share one limit.
-- **Rights.** Both programs run as user 1000. New volumes get the right owner by themselves. If a log says "permission denied" for `/data`, the volume was made by something else. Then once, on the server: `docker run --rm -v ploot-data:/data node:26-trixie-slim chown -R 1000:1000 /data`
+- **Rights.** Both programs run as user 1000. New volumes get the right owner by themselves. If a log says "permission denied" for `/data`, the volume was made by something else. Then once, on the server: `docker run --rm -v ploot-data:/data node:26.13-trixie-slim chown -R 1000:1000 /data`
 - **No graphics card.** The browser draws in software, on two cores and one browser at a time. A test takes longer than on a computer at home. The limits stand in `compose.worker.yml`.
 - **Google Fonts** are loaded while building. If Google does not answer, the build fails and the old version goes on.

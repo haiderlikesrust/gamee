@@ -1,7 +1,8 @@
 # One file for both programs. The last stage is the web server. The worker is made with "--target worker", because only
 # it needs a browser. How to run both on a server: docs/SERVER.md.
 
-FROM node:26-trixie-slim AS base
+# With the second number, so that web and worker get the same Node, and a new one only when somebody changes this line.
+FROM node:26.13-trixie-slim AS base
 ENV NEXT_TELEMETRY_DISABLED=1 NPM_CONFIG_UPDATE_NOTIFIER=false NPM_CONFIG_FUND=false NPM_CONFIG_AUDIT=false
 WORKDIR /app
 
