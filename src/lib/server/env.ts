@@ -2,7 +2,11 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseEnv } from 'node:util'
 import { z } from 'zod'
+import { urlProblem, type Where } from '../../../rooms/ask'
+import { macOf, roomsKey } from '../../../rooms/key'
 import { packIdSchema, type PluginId, type PluginState } from '../types'
+// secret.ts needs this file too. Both only ask each other while they run, never while they load.
+import { sessionSecret } from './secret'
 
 // Next loads .env.local itself. The worker and scripts do not, so load it here.
 // loadEnvFile never overrides variables that are already set.
@@ -99,6 +103,20 @@ const schema = z.object({
   // Where the worker puts its copies of DATA_DIR, and a second place on another disk. See backups.ts.
   BACKUP_DIR: str(),
   BACKUP_MIRROR: str(),
+  /** Where the rooms program is, like https://rooms.example.com. Empty: nobody plays together here, and no page has a word about it. See docs/ROOMS.md. */
+  ROOMS_URL: str(),
+  /** Its key. Usually empty: then it is made from SESSION_SECRET, and "npm run rooms:key" prints the same one. Another number makes another key. */
+  ROOMS_KEY: str(),
+  ROOMS_KEY_NUMBER: int(1, 1, 1_000_000),
+  /** The web server writes the key into this file when it starts, and the rooms program next to it reads it there. So nobody has to copy it. */
+  ROOMS_KEY_FILE: str(),
+  /**
+   * on: whoever wins is played again before the payment. off: a score counts as the browser sent it, as before there were
+   * tapes. Only for a machine that cannot start a browser. See docs/FAIR-PLAY.md.
+   */
+  FAIR_PLAY: oneOf(['on', 'off'], 'on'),
+  /** Room for the tapes of players on the disk. When it is full no new ones are taken, and their prizes are looked at by hand. */
+  FAIR_TAPES_MB: int(2048, 16, 1_000_000),
   COLLECTOR_CRYPT_MODE: oneOf(['off', 'link', 'live'], 'off'),
   COLLECTOR_CRYPT_API_KEY: str(),
   COLLECTOR_CRYPT_APPROVAL: str(),
@@ -125,6 +143,12 @@ function load() {
   if (env.BOND_CAP_USD <= env.START_CAP_USD) problems.push('BOND_CAP_USD must be higher than START_CAP_USD')
   if (env.AI_MODE === 'openrouter' && !env.OPENROUTER_API_KEY) problems.push('AI_MODE=openrouter needs OPENROUTER_API_KEY')
   if (!env.HIGGSFIELD_KEY_ID !== !env.HIGGSFIELD_KEY_SECRET) problems.push('HIGGSFIELD_KEY_ID and HIGGSFIELD_KEY_SECRET belong together: set both or neither')
+  const rooms = env.ROOMS_URL ? urlProblem(env.ROOMS_URL) : null
+  if (rooms) problems.push(rooms)
+  if (env.ROOMS_KEY && !/^[\w-]{43}$/.test(env.ROOMS_KEY)) problems.push('ROOMS_KEY is not a key. Leave it out, and it is made from SESSION_SECRET')
+  // The key in the source code would let anybody into the rooms. Without a program there is nothing to get into.
+  // With a file for the key both programs are on one server, and there the site's own secret will do, see secret.ts.
+  if (env.ROOMS_URL && !env.ROOMS_KEY && !env.ROOMS_KEY_FILE && !env.SESSION_SECRET && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|[^/:]+\.localhost)([:/]|$)/i.test(env.SITE_URL)) problems.push('ROOMS_URL needs SESSION_SECRET, because the key of the rooms program is made from it')
   if (env.CHAIN_MODE !== 'demo') {
     if (!env.OPS_WALLET) problems.push('OPS_WALLET is required: it receives the expenses fee')
     if (!env.TREASURY_SEED || env.TREASURY_SEED.length < 32) problems.push('TREASURY_SEED must be at least 32 characters')
@@ -154,6 +178,15 @@ export function env(): Env {
 
 export function dataPath(...parts: string[]) {
   return path.resolve(/* turbopackIgnore: true */ process.cwd(), env().DATA_DIR, ...parts)
+}
+
+/** The key of the rooms program. It opens tickets and lets this site ask questions, and nothing else. */
+export const programKey = () => env().ROOMS_KEY ?? roomsKey(sessionSecret(), env().ROOMS_KEY_NUMBER)
+
+/** Where to ask the rooms program, for the questions in rooms/ask.ts. Null: this site has none, and then every game is for one player. */
+export function roomsAt(): Where | null {
+  const url = env().ROOMS_URL
+  return url ? { url, mac: macOf(programKey()) } : null
 }
 
 /**

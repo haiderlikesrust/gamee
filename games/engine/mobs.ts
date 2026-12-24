@@ -5,7 +5,9 @@ import type { Crowd, CrowdMember } from './crowd'
 import { angleDelta, clamp, damp, dampAngle, Rng, toVec, type ColorLike, type Vec3 } from './math'
 import { pickupModel, type PickupKind } from './models'
 import { Physics, type Collider } from './physics'
+import { Track } from './mate'
 import type { Player } from './players'
+import type { SeatX } from './room'
 import type { Ctx } from './types'
 
 // Enemies and allies: path finding, movement, health, hit feedback, attack
@@ -24,6 +26,10 @@ export class Nav {
   private links: Int32Array; private drop: number; private climb: number
   private goalX = 1e9; private goalZ = 1e9; private goalY = 0; private age = 9
   readonly open: number[] = []
+  /** The grid this one was made from. */
+  of: Nav | null = null
+  /** The same grid with another goal, for games with several people. */
+  fork(): Nav { return Object.assign(Object.create(Nav.prototype) as Nav, this, { of: this, cost: new Float32Array(this.cost.length).fill(1e9), goalX: 1e9, goalZ: 1e9, age: 9, near: [] }) }
 
   constructor(private physics: Physics, o: NavOptions) {
     const a = typeof o.area === 'number' ? [-o.area, -o.area, o.area, o.area] as const : o.area, c = (this.cell = o.cell ?? 1), r = o.radius ?? 0.45, h = o.height ?? 1.8
@@ -138,7 +144,7 @@ const DX = [1, -1, 0, 0, 1, 1, -1, -1], DZ = [0, 0, 1, -1, 1, -1, 1, -1], BACK =
 
 // ---- Mobs -------------------------------------------------------------------
 
-export interface HitInfo { from?: { x: number; z: number }; point?: THREE.Vector3; crit?: boolean; knock?: number; silent?: boolean; /** What did it, for a game that tells grenades from bullets. */ cause?: string }
+export interface HitInfo { from?: { x: number; z: number }; point?: THREE.Vector3; crit?: boolean; knock?: number; silent?: boolean; /** What did it, for a game that tells grenades from bullets. */ cause?: string; /** With others: number of the seat that did it, null for nobody. The engine fills it in. */ by?: number | null }
 
 export interface MobOptions {
   body: Character | Creature
@@ -190,12 +196,18 @@ export class Mob {
   /** Free space for your own values. */
   data: Record<string, any> = {}
   readonly o: MobOptions
+  /** Seat of whoever hit it last, null for nobody. With others, compare it with ctx.room.me.n before you count something for this player. */
+  by: number | null = null
+  /** The same number on every screen. */
+  readonly net: number
+  /** Set by the room. ledger: health that no hit on its way has taken yet, only right at the host. */
+  seat: SeatX | null = null; puppet: ((dt: number) => boolean) | null = null; ledger: number; readonly track = new Track(); from: SeatX | null = null; off = 0; prey: Player | null = null
   private wish = new THREE.Vector3(); private wishYaw: number | null = null; private timers = new Map<string, number>(); private stuck = 0; private side = 1; private gone = 0; private noise = Math.random() * 100
 
   constructor(private ctx: Ctx, o: MobOptions) {
     const b = o.body
     this.o = o; this.body = b; this.kind = o.kind ?? 'mob'
-    this.health = this.maxHealth = o.health ?? 60; this.speed = o.speed ?? 3.6
+    this.health = this.maxHealth = this.ledger = o.health ?? 60; this.speed = o.speed ?? 3.6
     this.radius = o.radius ?? b.radius; this.height = o.height ?? b.height
     this.position.copy(toVec(o.at)); this.yaw = o.yaw ?? 0
     if (o.fly) this.position.y += o.fly
@@ -205,6 +217,7 @@ export class Mob {
     this.low = low
     ctx.scene.add(b.object); ctx.smooth(b.object)
     this.sync()
+    this.net = ctx.room.number(this, 'ctx.mobs.add()')
   }
   private low: number
   private sync() {
@@ -219,7 +232,7 @@ export class Mob {
 
   // ---- For your think function ----
   /** Player the mob cares about, or null when there is none alive. */
-  get target(): Player | null { const p = this.ctx.player; return p && !p.dead ? p : null }
+  get target(): Player | null { if (this.ctx.room.together) return this.ctx.room.target(this); const p = this.ctx.player; return p && !p.dead ? p : null }
   /** Flat distance to a point, or to the player. */
   distance(p: { x: number; z: number } | null = this.target?.position ?? null) { return p ? Math.hypot(p.x - this.position.x, p.z - this.position.z) : Infinity }
   /** Clear line from the mob's eyes to a point, or to the player's. */
@@ -233,7 +246,7 @@ export class Mob {
     if (!p) return Infinity
     const d = this.distance(p)
     if (d <= (o.stop ?? 0)) return d
-    const nav = this.ctx.navGrid, sp = (o.speed ?? 1) * this.speed, toPlayer = this.target !== null && p === this.target.position
+    const { room } = this.ctx, aim = room.together ? this.prey : this.target, sp = (o.speed ?? 1) * this.speed, toPlayer = aim !== null && p === aim.position, nav = toPlayer && room.together ? room.grid(aim) : this.ctx.navGrid
     if (!this.o.fly && !o.direct && nav && toPlayer && nav.dir(this.position, D1)) this.wish.addScaledVector(D1, sp)
     else { D1.set(p.x - this.position.x, 0, p.z - this.position.z).normalize(); if (this.stuck > 0.25) { const c = 0.35, s = this.side; D1.set(D1.x * c - D1.z * s, 0, D1.z * c + D1.x * s).normalize() } this.wish.addScaledVector(D1, sp) }
     return d
@@ -258,20 +271,37 @@ export class Mob {
   hurt(amount: number, hit: HitInfo = {}): boolean {
     if (this.dead || !(amount > 0)) return false
     amount *= this.ctx.run.boost('damage')
+    if (this.ctx.room.together || this.seat) return this.ctx.room.strike(this, amount, hit)
+    this.by = 0
     if (this.o.absorb) { amount = this.o.absorb(this, amount, hit); if (this.dead || !(amount > 0)) return this.dead }
-    const { fx, hud, audio } = this.ctx, crit = !!hit.crit, at = hit.point ?? this.center(E1), weight = this.o.weight ?? 0
-    this.health -= amount
+    this.flinch(amount, hit)
+    return this.wound(amount, hit)
+  }
+  /** With others a hit is seen and heard at once, before the host has counted it. */
+  flinch(amount: number, hit: HitInfo, mine = true) {
+    const { fx, hud, audio, room } = this.ctx, crit = !!hit.crit, at = hit.point ?? this.center(E1)
     this.body.flash(crit ? '#ffe08a' : '#ffffff', 0.12, crit ? 0.95 : 0.75)
-    if (!hit.silent) { fx.sparks(at, this.o.color ?? '#ffc46b', crit ? 16 : 8); fx.number(E2.copy(at).setY(at.y + 0.3), amount, { big: crit, color: crit ? '#ffcf4a' : undefined }); audio.play(crit ? 'headshot' : 'hit', { volume: 0.9, vary: 0.1 }) }
+    if (hit.silent) return
+    fx.sparks(at, this.o.color ?? '#ffc46b', crit ? 16 : 8)
+    if (room.solo) fx.number(E2.copy(at).setY(at.y + 0.3), amount, { big: crit, color: crit ? '#ffcf4a' : undefined })
+    if (mine) audio.play(crit ? 'headshot' : 'hit', { volume: 0.9, vary: 0.1 })
+    if (mine && (room.together || this.seat)) hud.hitMarker(crit ? 'crit' : 'hit')
+  }
+  /** What a hit that counts does. mine: the player here did it. */
+  wound(amount: number, hit: HitInfo, mine = true): boolean {
+    const { hud, audio, fx, room } = this.ctx, crit = !!hit.crit, weight = this.o.weight ?? 0
+    this.health -= amount
+    if (room.together && !hit.silent) { if (mine) fx.number((hit.point ? E2.copy(hit.point) : this.center(E2)).setY((hit.point?.y ?? E2.y) + 0.3), amount, { big: crit, color: crit ? '#ffcf4a' : undefined }); else this.flinch(amount, hit, false) }
     if (hit.from) { const dx = this.position.x - hit.from.x, dz = this.position.z - hit.from.z, l = Math.hypot(dx, dz) || 1, k = (hit.knock ?? 1.2) * (1 - weight); this.velocity.x += (dx / l) * k; this.velocity.z += (dz / l) * k }
     if (this.body instanceof Character && weight < 0.8) this.body.play('hit')
     this.o.onHurt?.(this, amount, hit)
-    if (this.health > 0) { if (!hit.silent) hud.hitMarker(crit ? 'crit' : 'hit'); return false }
-    this.dead = true; this.health = 0; hud.hitMarker('kill')
+    if (this.health > 0) { if (!hit.silent && room.solo) hud.hitMarker(crit ? 'crit' : 'hit'); return false }
+    this.dead = true; this.health = 0; if (mine) hud.hitMarker('kill')
+    this.puppet = null
     this.collider.enabled = false; if (this.head) this.head.enabled = false
     if (this.body instanceof Creature) this.body.die(); else this.body.play('death', { fade: 0.08 })
     if (hit.from) { const dx = this.position.x - hit.from.x, dz = this.position.z - hit.from.z, l = Math.hypot(dx, dz) || 1, k = (hit.knock ?? 1.2) * 2.2 * (1 - weight); this.velocity.x += (dx / l) * k; this.velocity.z += (dz / l) * k }
-    audio.play('kill', { volume: 0.9 })
+    if (mine) audio.play('kill', { volume: 0.9 })
     this.o.onDeath?.(this, hit)
     return true
   }
@@ -282,6 +312,7 @@ export class Mob {
   update(dt: number): boolean {
     const p = this.position, v = this.velocity, ph = this.ctx.physics
     this.age += dt; this.wish.set(0, 0, 0); this.wishYaw = null
+    if (this.puppet) return this.puppet(dt)
     if (this.dead) { this.gone += dt; if (this.gone > (this.o.linger ?? 2.4)) return false }
     else if (this.stunned > 0) this.stunned -= dt
     else this.o.think?.(this, dt)
@@ -316,10 +347,27 @@ export class Mob {
     b.move(this.dead ? 0 : v.x, this.dead ? 0 : v.z); b.update(dt)
     return p.y > -60
   }
-  dispose() { this.collider.remove(); this.head?.remove(); this.body.dispose() }
+  /** Another browser moves it: here it only walks where it was a moment ago. */
+  follow(at: THREE.Vector3, v: THREE.Vector3, yaw: number, dt: number) {
+    this.position.copy(at); this.velocity.copy(v); this.yaw = yaw; this.sync()
+    const b = this.body
+    if (b instanceof Character) { b.grounded = this.grounded; b.rise = v.y }
+    b.move(this.dead ? 0 : v.x, this.dead ? 0 : v.z); b.update(dt)
+  }
+  /** host: this browser thinks for it from now on. */
+  lead(host: boolean) {
+    if (host || this.dead) { if (this.puppet) this.ledger = this.health; this.puppet = null; this.track.clear(); return }
+    this.puppet = (dt) => {
+      const { room, time } = this.ctx
+      if (this.track.at(time.now - (this.from ? room.lateOf(this.from) : 0.15), HERE)) this.follow(HERE.position, HERE.velocity, HERE.yaw, dt); else this.follow(this.position, HERE.velocity.set(0, 0, 0), this.yaw, dt)
+      return true
+    }
+  }
+  dispose() { this.ctx.room.forget(this.net); this.collider.remove(); this.head?.remove(); this.body.dispose() }
   /** Takes it out of the game without a death. */
   remove() { this.ctx.mobs.remove(this) }
 }
+const HERE = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, pitch: 0, grounded: true }
 const D1 = new THREE.Vector3(), E1 = new THREE.Vector3(), E2 = new THREE.Vector3()
 
 /** Mobs, and members of a crowd made with enemy: true. */
@@ -335,7 +383,7 @@ export class Mobs {
   constructor(private ctx: Ctx) {}
   add(o: MobOptions) { const m = new Mob(this.ctx, o); this.list.push(m); return m }
   /** How many are alive, optionally of one kind. */
-  count(kind?: string) { let n = 0; for (const m of this.list) if (!m.dead && (!kind || m.kind === kind)) n++; return n }
+  count(kind?: string) { let n = 0; for (const m of this.list) if (!m.dead && (kind ? m.kind === kind : !m.seat)) n++; return n }
   /** Closest living mob to a point within a range. */
   nearest(p: { x: number; z: number }, range = Infinity, ok?: (m: any) => boolean): Foe | null { let best: Foe | null = null, d = range; for (const c of this.crowds) for (const m of c.list) { if (m.dead || (ok && !ok(m))) continue; const q = Math.hypot(m.x - p.x, m.z - p.z); if (q < d) { d = q; best = m } } for (const m of this.list) { if (m.dead || (ok && !ok(m))) continue; const q = Math.hypot(m.position.x - p.x, m.position.z - p.z); if (q < d) { d = q; best = m } } return best }
   /** Living mobs in a flat arc in front of a point. Use it for melee swings. half is half the angle in radians. */
@@ -368,8 +416,8 @@ export class Mobs {
       w.x += (dx / d) * k; w.z += (dz / d) * k
     }
   }
-  update(dt: number) { this.clock += dt; for (let i = this.list.length - 1; i >= 0; i--) { const m = this.list[i]!; if (!m.update(dt)) { m.dispose(); const j = this.list.indexOf(m); if (j >= 0) this.list.splice(j, 1) } } }
-  remove(m: Mob) { const i = this.list.indexOf(m); if (i >= 0) { this.list.splice(i, 1); m.dispose() } }
+  update(dt: number) { this.clock += dt; for (let i = this.list.length - 1; i >= 0; i--) { const m = this.list[i]!; if (!this.ctx.room.think(() => m.update(dt))) { m.dispose(); const j = this.list.indexOf(m); if (j >= 0) this.list.splice(j, 1) } } }
+  remove(m: Mob) { const i = this.list.indexOf(m); if (i >= 0) { this.ctx.room.took(m); this.list.splice(i, 1); m.dispose() } }
   clear() { for (const m of this.list) m.dispose(); this.list.length = 0; this.turns.clear(); for (const c of this.crowds) c.clear() }
 }
 
@@ -399,9 +447,13 @@ export class Waves {
   total = 0
   resting = false
   private queue: string[] = []; private mine = new Set<Mob>(); private t = 1.2; private on = true
-  constructor(private ctx: Ctx, private o: WaveOptions) {}
+  /** With others: enemies the host has asked for and that are on their way, and since when. */
+  private ahead = 0; private since = 0
+  private readonly id: number
+  constructor(private ctx: Ctx, private o: WaveOptions) { this.id = ctx.room.waves.push(this) - 1 }
   update(dt: number) {
     if (!this.on) return
+    if (this.ctx.room.together) return this.led(dt)
     this.t -= dt
     for (const m of this.mine) if (m.dead) this.mine.delete(m)
     this.left = this.queue.length + this.mine.size
@@ -413,8 +465,33 @@ export class Waves {
       if (this.left === 0) { this.resting = true; this.t = this.o.rest ?? 4; this.o.onClear?.(this.n) }
     } else if (this.t <= 0) this.next()
   }
+  /** Only the host counts down. "Next", "one enemy" and "clear" reach every screen in one order, and everybody runs plan, spawn and the rest. */
+  private led(dt: number) {
+    const { room, hud } = this.ctx
+    for (const m of this.mine) if (m.dead) this.mine.delete(m)
+    this.left = this.queue.length + this.mine.size
+    if (this.n > 0 && !this.resting) hud.wave(this.o.title?.(this.n) ?? `Wave ${this.n}`, this.total ? 1 - this.left / this.total : 0)
+    this.t -= dt
+    if (!room.host || (this.ahead && (this.since += dt) < 2)) return
+    // What another host asked for in his last moment may never have come.
+    this.ahead = this.since = 0
+    if (this.n === 0 || this.resting) { if (this.t <= 0) this.ask(this.n + 1); return }
+    const cap = typeof this.o.atOnce === 'function' ? this.o.atOnce(this.n) : this.o.atOnce ?? 8
+    if (this.queue.length) { if (this.t <= 0 && this.mine.size < cap) { this.t = this.o.gap ?? 0.7; this.ask(this.n, 'x') } } else if (!this.mine.size) this.ask(this.n, 'clear')
+  }
+  private ask(n: number, kind = '') { this.ahead = 1; this.since = 0; this.ctx.room.wave(this.id, n, kind) }
+  /** On every screen, in the same order. */
+  told(n: number, kind: string) {
+    this.ahead = 0
+    if (!kind) { if (n !== this.n + 1) return; this.start(); this.ctx.room.calls_(); return }
+    if (n !== this.n || this.resting) return
+    if (kind === 'clear') { this.resting = true; this.t = this.o.rest ?? 4; this.o.onClear?.(this.n); return }
+    const k = this.queue.shift()
+    if (k !== undefined) { this.mine.add(this.o.spawn(k, this.n)); this.t = this.o.gap ?? 0.7 }
+  }
   /** Starts the next wave now. */
-  next() {
+  next() { const { room } = this.ctx; if (room.solo || room.everywhere) this.start(); else if (room.host) this.ask(this.n + 1) }
+  private start() {
     this.n++; this.resting = false; this.t = 0.6
     const p = this.o.plan(this.n), rng = this.ctx.rng
     this.queue = rng.shuffle(Object.entries(p.spawn).flatMap(([k, c]) => Array<string>(Math.max(0, Math.round(c))).fill(k)))
@@ -436,9 +513,11 @@ export class Pickup {
   wait = 0
   age = Math.random() * 6
   private lift = 0
-  constructor(private ctx: Ctx, readonly o: PickupOptions) { this.object = pickupModel(o.kind); this.object.scale.setScalar(o.scale ?? 1); this.position.copy(toVec(o.at)); this.object.position.copy(this.position); ctx.scene.add(this.object); ctx.smooth(this.object) }
+  readonly net: number
+  constructor(private ctx: Ctx, readonly o: PickupOptions) { this.since = ctx.time.now; this.net = ctx.room.number(this, 'ctx.pickups.add()'); this.object = pickupModel(o.kind); this.object.scale.setScalar(o.scale ?? 1); this.position.copy(toVec(o.at)); this.object.position.copy(this.position); ctx.scene.add(this.object); ctx.smooth(this.object) }
   update(dt: number): boolean {
     this.age += dt; const o = this.o, p = this.ctx.player
+    if (this.off) return false
     if (!this.active) { this.wait -= dt; if (this.wait <= 0) { this.active = true; this.object.visible = true; this.lift = 0; this.ctx.fx.ring(this.position, { color: o.color ?? '#ffffff', radius: 1.4 }) } return true }
     this.lift = Math.min(1, this.lift + dt * 3)
     this.object.rotation.y += dt * 1.9; this.object.position.set(this.position.x, this.position.y + 0.62 + Math.sin(this.age * 2.4) * 0.08, this.position.z)
@@ -451,13 +530,28 @@ export class Pickup {
     if (o.magnet && d < o.magnet && Math.abs(dy) < 3) { const k = (dt * 9) / Math.max(d, 0.3); this.position.x += dx * Math.min(1, k); this.position.z += dz * Math.min(1, k); this.position.y += dy * Math.min(1, k) }
     if (d < (o.radius ?? 1.1) + p.radius && dy > -1.6 && dy < 1.9 && o.onTake(this) !== false) {
       this.ctx.audio.play(o.sound ?? (o.kind === 'coin' ? 'coin' : o.kind === 'health' ? 'heal' : 'pickup')); this.ctx.fx.pickup(this.object.position, o.color ?? '#ffcf4a')
+      // In a race everybody has his own. Else what one takes is gone for all, and two in the same moment both get it.
+      if (this.ctx.room.shares) this.ctx.room.takes(this)
       if (o.respawn === undefined) return false
       this.active = false; this.wait = o.respawn; this.object.visible = false; this.life = 0
     }
     return true
   }
-  private life = 0
-  dispose() { this.object.removeFromParent() }
+  private life = 0; private off = false
+  /** When it came, or was taken the last time. */
+  private since: number
+  /** For somebody who comes late and has just run through everything that happened: how old it is by now. */
+  past(now: number) {
+    const ago = now - this.since
+    if (this.active) this.life = ago; else if ((this.wait = (this.o.respawn ?? 0) - ago) <= 0) { this.active = true; this.object.visible = true }
+  }
+  /** Somebody has taken it. onTake ran on his screen when he did. */
+  taken(mine: boolean) {
+    this.since = this.ctx.time.now
+    if (!mine) this.ctx.fx.pickup(this.object.position, this.o.color ?? '#ffcf4a')
+    if (this.o.respawn === undefined) this.off = true; else if (this.active) { this.active = false; this.wait = this.o.respawn; this.object.visible = false; this.life = 0 }
+  }
+  dispose() { this.ctx.room.forget(this.net); this.object.removeFromParent() }
 }
 export class Pickups {
   readonly list: Pickup[] = []

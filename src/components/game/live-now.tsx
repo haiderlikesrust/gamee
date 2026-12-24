@@ -6,7 +6,7 @@ import { coins, shortAddress, useConfig, usd } from '@/lib/client'
 import { everyText } from '@/lib/limits'
 import type { Contest, ContestView, GameDetail, RoundResult } from '@/lib/types'
 import { Ago, CoinAmount, GoTo, TimeLeft, useNow } from './bits'
-import { againAt, neverFills } from './contest-lines'
+import { againAt, capLine, neverFills } from './contest-lines'
 import { CalendarIcon, CheckIcon, TrophyIcon } from './icons'
 import { paidIn, paymentLink, tookText, trackRecord } from './paid'
 
@@ -34,6 +34,7 @@ function Line({ c, game, large }: { c: ContestView; game: GameDetail; large?: bo
         <p className="font-semibold leading-snug [overflow-wrap:anywhere]">{c.name}</p>
         {large && <p className="font-display text-[40px] font-semibold leading-[1.15] tracking-[-0.02em]"><Countdown ts={running ? c.endsAt : c.startsAt} due={running ? 'Ending' : 'Starting'} /></p>}
         <p className="text-[15px] leading-snug text-ink-2">{prize(c, game)}{!large && <>, {running ? <>ends in <Countdown ts={c.endsAt} due="a moment" /></> : <>starts in <Countdown ts={c.startsAt} due="a moment" /></>}</>}</p>
+        {capLine(c) && <p className="mt-1 text-[15px] leading-snug text-ink-2">{capLine(c)}</p>}
         {c.note && <p className="mt-1 text-[15px] leading-snug text-ink-2">{c.note}</p>}
       </div>
     </li>
@@ -95,11 +96,11 @@ const rulesPaid = (r: RoundResult) => { const n = r.waiting ?? r.winners.length 
 export function LastPaid({ game, wallet, most = 3 }: { game: GameDetail; wallet: string | null; most?: number }) {
   const counted = game.counting?.[0]
   // Rules can pay every hour, and the winners of the last round stay to be seen.
-  const last = game.results.find((r) => !r.rules) ?? game.results[0], rules = last?.rules ? undefined : game.results.find((r) => r.rules)
+  const last = game.results.find((r) => !r.rules && !r.later) ?? game.results.find((r) => !r.rules) ?? game.results[0], rules = last?.rules ? undefined : game.results.find((r) => r.rules)
   const record = trackRecord(game.results)
   return (
     <div className="num space-y-3 text-[15px]">
-      {counted && <p role="status" className="flex items-start gap-2.5"><span aria-hidden className="mt-[7px] size-2 shrink-0 animate-pulse rounded-full bg-pot-prizes" /><span><span className="font-semibold [overflow-wrap:anywhere]">{counted.name}</span> is over. {game.payoutsPaused ? 'It is paid when payouts run again.' : 'The scores are being counted.'}</span></p>}
+      {counted && <p role="status" className="flex items-start gap-2.5"><span aria-hidden className="mt-[7px] size-2 shrink-0 animate-pulse rounded-full bg-pot-prizes" /><span><span className="font-semibold [overflow-wrap:anywhere]">{counted.name}</span> is over. {game.payoutsPaused ? 'It is paid when payouts run again.' : counted.checking ? 'We play its best runs again before we pay, and that takes a few minutes.' : 'The scores are being counted.'}</span></p>}
       {last ? (
         <>
           <div>
@@ -117,11 +118,11 @@ export function LastPaid({ game, wallet, most = 3 }: { game: GameDetail; wallet:
 
 /** "Paid 14 seconds after the end". */
 export function PaidLine({ r, paused, className }: { r: RoundResult; /** The owner has stopped payouts for a while. */ paused: boolean; className?: string }) {
-  const took = paidIn(r)
-  if (took !== null) return <p className={cx('num flex items-start gap-1.5 text-up', className)}><CheckIcon className="mt-0.5 size-4.5 shrink-0" />{r.rules ? 'Paid' : `Paid ${tookText(took)} after the end`}</p>
+  const took = paidIn(r), looked = r.looked ? <p className={cx('num text-ink-2', className)}>{!r.winners.length && 'Nobody is paid yet. '}A person looks at {r.looked === 1 ? 'one' : r.looked}{r.winners.length > 0 && ' more'} {r.looked === 1 ? 'run' : 'runs'} that would have won.</p> : null
+  if (took !== null) return <><p className={cx('num flex items-start gap-1.5 text-up', className)}><CheckIcon className="mt-0.5 size-4.5 shrink-0" />{r.later ? 'Paid after a person looked at the run' : r.rules ? 'Paid' : `Paid ${tookText(took)} after the end`}</p>{looked}</>
   const open = r.winners.filter((w) => !w.paid)
-  if (!open.length && !r.waiting) return null
-  return <p className={cx('text-ink-2', className)}>{paused ? 'What is still owed is paid when payouts run again.' : open.length > 0 && open.every((w) => w.short) ? 'What is still owed waits for coins.' : 'The coins are on their way.'}</p>
+  if (!open.length && !r.waiting) return looked
+  return <><p className={cx('text-ink-2', className)}>{paused ? 'What is still owed is paid when payouts run again.' : open.length > 0 && open.every((w) => w.short) ? 'What is still owed waits for coins.' : 'The coins are on their way.'}</p>{looked}</>
 }
 
 /** The first winners of a round. Each payment is a link to the chain, where there is one. */

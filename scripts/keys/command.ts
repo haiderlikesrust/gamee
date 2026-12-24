@@ -87,10 +87,14 @@ const typed = (coin: string) => `${BigInt(coin) / 1_000_000n}.${String(BigInt(co
 
 /** Prizes that are won and not sent, so they can be sent by hand to the right wallets while nothing else works. */
 function owed(t: Terminal, treasury: string) {
-  const list = readDatabase((d) => d.prepare(`SELECT r.wallet, r.coin FROM rewards r JOIN games g ON g.id = r.game_id WHERE g.treasury = ? AND r.status = 'pending' ORDER BY r.created_at, r.rank`).all(treasury) as { wallet: string; coin: string }[]) ?? []
+  const list = readDatabase((d) => {
+    // A copy from before there were checks does not have that table.
+    const held = d.prepare(`SELECT 1 FROM sqlite_master WHERE name = 'fair_prizes'`).get() ? `EXISTS (SELECT 1 FROM fair_prizes p WHERE p.reward_id = r.id AND p.state = 'hand')` : '0'
+    return d.prepare(`SELECT r.wallet, r.coin, ${held} held FROM rewards r JOIN games g ON g.id = r.game_id WHERE g.treasury = ? AND r.status = 'pending' ORDER BY held, r.created_at, r.rank`).all(treasury) as { wallet: string; coin: string; held: number }[]
+  }) ?? []
   if (!list.length) return t.say('  No prize is waiting to be sent.')
   t.say(`\n  ${list.length === 1 ? 'One prize is' : `${list.length} prizes are`} won and not sent yet:`)
-  for (const r of list.slice(0, 40)) t.say(`    ${r.wallet}  ${typed(r.coin)}`)
+  for (const r of list.slice(0, 40)) t.say(`    ${r.wallet}  ${typed(r.coin)}${r.held ? '  (waits for your look on the admin page)' : ''}`)
   if (list.length > 40) t.say(`    and ${list.length - 40} more`)
   t.say('  To send one by hand, stop payouts first and send exactly this many coins. The site finds it on the chain and does not pay it again.')
 }

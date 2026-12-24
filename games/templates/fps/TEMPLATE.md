@@ -20,6 +20,7 @@ Engine: players, first-person, physics, enemies
 | `player.js` | health, spare lives, speed | change how much the player takes |
 | `supplies.js` | ammunition, dropped guns, the field store | change what lies around |
 | `title.js` | soldiers and camera behind the menu | change the first picture |
+| `versus.js` | matches of people against each other: `STARTS`, `LOOT`, `RULES`, points | change what a match is |
 | `main.js` | connects the parts, what happens on every event | add effects to events |
 
 `operation` of the engine plays `MISSIONS`, `trooper` is the test player.
@@ -44,6 +45,31 @@ All are read at the start of a run. The dials in `manifest.json` explain themsel
 Points: `killPoints` 100 and `headPoints` 50 before the row, `stagePoints` 500 per position, `precisionPoints` 800 at 100% hits, `speedPoints` 12 per second faster than `par`, `winPoints` 3000 per mission.
 
 If you raise points, raise `scoring` too. The limits must hold for a perfect run with twice the enemies, times 1.9 for the best tier and score item.
+
+## Matches: people against each other
+
+All three ways of `rooms` are built: `last` (one is left, a ring closes), `fight` (points until the time is up), both for up to 8, and `team` (the missions with up to 4). Computers take the empty places and are called computers. Names, hits, who beat whom, the ring, coming back, watching and the end are the engine's work. Most wishes are params:
+
+| Wish | Change |
+|---|---|
+| a battle royale or deathmatch also for somebody alone | `aloneMatch`: 1 last one standing, 2 most points, against computers. 0 is the missions. `matchMinutes` is its length |
+| one gun only | `onlyGun`: a name from `GUNS` or `"pistol"`. Nothing lies on the ground then |
+| one hit and out | `oneHit: 1` |
+| shorter matches | `ringSize` 0.4 to 1, a small ring is played around the yard |
+| other light | `matchMood`: `overcast noon dusk dawn storm night` |
+| pairs | `"side": 2` in the `last` entry of `rooms` |
+| fewer or weaker computers | `matchSeats`, `teamSeats` (places filled, 1 is none), `rivalSkill` 0.1 to 0.8 |
+
+`gunPower`, `playerHealth`, `playerSpeed` and `grenades` count for everybody in a match. In `versus.js`:
+
+- `RULES`: guns in the hands at the start, grenades, seconds until a taken gun lies there again.
+- `STARTS`: `[x, z, turn]`, at least 8 and better 16 places on open ground, 10 metres apart or more and out of sight of each other. The engine takes the farthest. `LOOT`: a gun near every start, the best ones in the middle. Both follow a new place.
+- `GROUND`: centre and size of the largest ring, it covers all of `STARTS`.
+- Points in `room.on('beaten', ...)`, a computer is worth half. Never decide there who has won.
+
+A match of one kind only: take the other ways out of `rooms`, and set `aloneMatch` so that somebody alone plays the same game. Say it in `title`, `tagline` and the menu.
+
+In a team, friends wear `urban`, so `side` of a mission is `desert` or `night`. New enemies come through `createEnemies`, then every screen has them.
 
 ## Dials and moments
 

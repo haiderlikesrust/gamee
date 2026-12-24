@@ -4,7 +4,7 @@ import { constants, setPriority, tmpdir } from 'node:os'
 import path from 'node:path'
 import sharp from 'sharp'
 import { BRIDGE_VERSION, parseGameMessage, type GameRule, type HostToGame } from '../src/lib/bridge'
-import { bundle, formatViolations, readManifest } from '../src/lib/server/ai/policy'
+import { bundle, formatViolations, readManifest, writeBundle } from '../src/lib/server/ai/policy'
 import { onStage, sleep } from '../src/lib/server/ai/stage'
 import { templatesOnDisk } from '../src/lib/server/ai/templates'
 import { copySource, hashSource, templateDir } from '../src/lib/server/ai/versions'
@@ -77,7 +77,7 @@ async function record(kind: TemplateId, dir: string, of: string, skip: number): 
   const built = readManifest(out), code = await bundle(out)
   if ('error' in built) throw new Error(built.error)
   if ('errors' in code) throw new Error(formatViolations(code.errors))
-  writeFileSync(path.join(out, 'main.js'), code.code)
+  writeBundle(out, code)
   const everyone: Tier = { id: 'everyone', name: 'Everyone', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [], items: [] } }
   // A rule without an effect for every moment: that way the game says when each one happens.
   const rules = built.manifest.moments.map((m): GameRule => ({ id: `m-${m.key}`.slice(0, 32), when: { on: 'moment', key: m.key, nth: 1 }, then: [], times: 100, report: true }))
@@ -87,7 +87,7 @@ async function record(kind: TemplateId, dir: string, of: string, skip: number): 
     const page = await context.newPage()
     const post = (m: HostToGame) => page.evaluate((x) => (window as unknown as { send(m: unknown): void }).send(x), m as unknown)
     const heard = async () => (JSON.parse(await page.evaluate(() => (window as unknown as { take(): string }).take())) as unknown[]).map(parseGameMessage)
-    await page.goto(url(true), { waitUntil: 'commit' })
+    await page.goto(url('bot'), { waitUntil: 'commit' })
     for (let ready = false, end = Date.now() + 40_000; !ready; await sleep(60)) {
       if (Date.now() > end) throw new Error('The game did not start.')
       for (const m of await heard()) {

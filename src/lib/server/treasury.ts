@@ -3,6 +3,7 @@ import { COIN_DECIMALS, type PotId } from '../types'
 import { chain, ChainError } from './chain'
 import { addEvent, all, get, run, tx, type GameRow, type MoveRow, type RoundRow } from './db'
 import { logError } from './http'
+import { cleared } from './fair/prizes'
 import { creditBuild, post, pots, treasury, type Money, type Parts } from './ledger'
 import { COIN_UNIT, coinValueMicros, forgetBalance, gameById, gameRef, payoutsOn } from './lookup'
 import { PAYMENTS_A_DAY } from '../limits'
@@ -160,7 +161,7 @@ const writeDown = (row: GameRow, m: Pick<MoveRow, 'kind' | 'pot'> & Partial<Mone
 })
 
 /** The largest part of the amount that keeps the price within the chain's 5% limit. */
-async function gentle(row: GameRow, quoteIn: bigint): Promise<bigint> {
+export async function gentle(row: GameRow, quoteIn: bigint): Promise<bigint> {
   let amount = quoteIn
   for (let i = 0; i < 6 && amount >= DUST; i++, amount /= 2n) {
     if ((await chain().quote(gameRef(row), 'buy', amount, 100)).priceImpact <= 0.045) return amount
@@ -237,7 +238,8 @@ export async function payPending(): Promise<void> {
   if (!payoutsOn() || payoutsHeld()) return
   return oneAtATime('pay-rewards', async () => {
     // The winners of a round come before coins from rules, because there can be thousands of those at midnight.
-    const waiting = all<{ id: string; game_id: string; pot: PotId; wallet: string; coin: string; rank: number }>(`SELECT id, game_id, pot, wallet, coin, rank FROM rewards WHERE status = 'pending' ORDER BY rank = 0, created_at, rank`)
+    // Only what was looked at. What waits for its check or for the owner stays owed and holds nobody up.
+    const waiting = cleared(all<{ id: string; game_id: string; pot: PotId; wallet: string; coin: string; rank: number }>(`SELECT id, game_id, pot, wallet, coin, rank FROM rewards WHERE status = 'pending' ORDER BY rank = 0, created_at, rank`))
     const left = new Map<string, number>()
     const queue = waiting.filter((r) => {
       if ((tries.get(r.id)?.at ?? 0) > Date.now()) return false

@@ -58,12 +58,27 @@ export function shade(c: ColorLike, amount: number) {
 }
 export const hex = (c: ColorLike) => `#${toColor(c).getHexString()}`
 
-/** Seeded random numbers. The same seed always gives the same sequence. */
+/**
+ * Numbers that came from our server in the middle of a run, see tape.ts. nr goes up with every one of them, salt has all of
+ * them in it. Every Rng takes it in before its next number, also one that a game made for itself. So nobody can work out what
+ * comes later in a run before it is there. In a room with others none ever comes.
+ */
+const luck = { nr: 0, salt: 0 }
+const mixed = (v: number) => { v = Math.imul(v ^ (v >>> 16), 0x21f0aaad); v = Math.imul(v ^ (v >>> 15), 0x735a2d97); return (v ^ (v >>> 15)) >>> 0 }
+export const stir = (v: number) => { luck.salt = mixed(luck.salt ^ (v >>> 0) ^ 0x9e3779b9); luck.nr++ }
+/** A new run: nothing has come yet. */
+export const settle = () => { luck.salt = 0 }
+
+/** Seeded random numbers. The same seed gives the same sequence, up to the next number of our server. */
 export class Rng {
-  private s: number
+  private s: number; private nr = luck.nr
+  /** Where it stands. seed(state) goes back to it. */
+  get state() { if (this.nr !== luck.nr) this.meet(); return this.s }
   constructor(seed = 1) { this.s = seed >>> 0 || 1 }
+  private meet() { this.nr = luck.nr; this.s = mixed(this.s ^ luck.salt) }
   /** 0 (included) to 1 (excluded). */
   next() {
+    if (this.nr !== luck.nr) this.meet()
     this.s = (this.s + 0x6d2b79f5) >>> 0
     let t = this.s
     t = Math.imul(t ^ (t >>> 15), t | 1)
@@ -95,7 +110,7 @@ export class Rng {
     }
     return list
   }
-  seed(n: number) { this.s = n >>> 0 || 1 }
+  seed(n: number) { this.s = n >>> 0 || 1; this.nr = luck.nr }
 }
 
 const hash2 = (x: number, y: number, seed: number) => {

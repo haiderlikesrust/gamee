@@ -109,7 +109,7 @@ function Planned({ event: e, live }: { event: ContestView; live: GameDetail }) {
       <span className="grid size-11 shrink-0 place-items-center rounded-[14px] bg-pot-events text-white"><PotIcon pot="events" className="size-6" /></span>
       <span className="min-w-0 flex-1 basis-56">
         <span className="flex flex-wrap items-center gap-2 text-lg font-semibold leading-snug">{e.name}{e.state === 'running' && <Pill tone="up" className="h-6! px-2.5!">On now</Pill>}</span>
-        <span className="num mt-0.5 block text-[15px] leading-relaxed text-ink-2">{spanLine(e.startsAt, e.endsAt)}. {describeContest(e, live.symbol)}{twist && ` ${twist}`}</span>
+        <span className="num mt-0.5 block text-[15px] leading-relaxed text-ink-2">{spanLine(e.startsAt, e.endsAt)}. {describeContest(e, live.symbol, !!live.together?.ways.length)}{twist && ` ${twist}`}</span>
       </span>
       {e.state === 'waiting' && !asking && <Button tone="ghost" onClick={() => setAsking(true)}>Call it off</Button>}
       {e.state === 'waiting' && asking && (
@@ -165,7 +165,7 @@ function NewEvent({ fresh, value: e, onChange, others, live, onDone }: { fresh: 
           <div className="mt-6"><Dials dials={game.dials} values={e.twist.dials} base={live.settings.dials} onChange={(dials) => patch({ twist: { ...e.twist, dials } })} /></div>
         </More>
       </div>
-      <p className="num mt-7 text-[15px] text-ink-2">{describeContest({ ...e, every: 'event', sitOut: 0 }, live.symbol).replace(/\bNaN\b/g, '...')}</p>
+      <p className="num mt-7 text-[15px] text-ink-2">{describeContest({ ...e, every: 'event', sitOut: 0 }, live.symbol, !!live.together?.ways.length).replace(/\bNaN\b/g, '...')}</p>
       {said && <p role="alert" className="mt-3 font-medium text-down">{said}</p>}
       <div className="mt-5 flex flex-wrap items-center gap-2">
         <Button tone="ink" busy={busy} onClick={() => void plan()}>Plan this event</Button>

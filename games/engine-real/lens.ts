@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { setAnisotropy } from '../engine/materials'
 import { clamp } from '../engine/math'
 import { Pace } from '../engine/pace'
+import { drawsAlone, plain, plainPrint, usePlain } from '../engine/plain'
 import type { Post, Renderer } from '../engine/render'
 import { PROBE_READ, Probes, type BounceOptions } from './probes'
 import { CASCADES, SHADOW_AIR } from './shadows'
@@ -272,6 +273,7 @@ export class RealRenderer {
   quality = 2; scale = 1
   readonly touch: boolean
   readonly software: boolean = false
+  get plain() { return this.short !== null }
   width = 1; height = 1; drawCalls = 0; triangles = 0
   onQuality: ((q: number) => void) | null = null
   onLost: (() => void) | null = null
@@ -290,6 +292,7 @@ export class RealRenderer {
   private meter: THREE.WebGLRenderTarget; private eyes: THREE.WebGLRenderTarget[]; private cut = 3; private clock = 0
   private quad = new THREE.Mesh(TRI); private stage = new THREE.Scene(); private flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   private m; private shadowIn = 0; private pace: Pace
+  /** The one step to the screen without a graphics card. */ private short: THREE.ShaderMaterial | null = null
   private was = new THREE.Matrix4(); private tmp = new THREE.Matrix4(); private eye = new THREE.Vector3(); private quit = new AbortController()
 
   constructor(from: HTMLElement | Renderer) {
@@ -300,9 +303,9 @@ export class RealRenderer {
       this.canvas = document.createElement('canvas'); this.canvas.className = 'cg-canvas'; this.canvas.tabIndex = -1; (from as HTMLElement).appendChild(this.canvas)
       try { this.three = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: false }) } catch { throw new Error('This browser could not start 3D graphics (WebGL 2). Turn on hardware acceleration or try another browser.') }
       this.touch = matchMedia('(pointer: coarse)').matches
-      const gl = this.three.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'), gpu = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
-      if (/swiftshader|llvmpipe|software|basic render/i.test(gpu)) { this.software = true; this.quality = 0; this.scale = 0.5 } else if (this.touch) this.quality = 1
+      if (drawsAlone(this.three.getContext())) { this.software = true; this.quality = 0; this.scale = usePlain(this.three) ? 1 : 0.5 } else if (this.touch) this.quality = 1
     }
+    if (plain.on) this.short = plainPrint(this.post.tint)
     const r = this.three, v = <T>(value: T) => ({ value })
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.toneMapping = THREE.NoToneMapping; r.info.autoReset = false
     setAnisotropy(Math.min(this.quality === 2 ? 8 : 4, r.capabilities.getMaxAnisotropy()))
@@ -342,7 +345,7 @@ export class RealRenderer {
   /** The sky tells the camera about its light. */
   use(sky: RealSky) {
     // Only now: the light of the sky has to be there first, and these would stand in its way.
-    if (!this.sky) this.warm()
+    if (!this.sky && !this.short) this.warm()
     this.sky = sky; sky.onLight = () => { this.probes.relight(); const k = MOODS[sky.mood]; this.grade = k.grade; this.normal = (k.sky + k.power * 0.35) * 0.16; this.probes.uniforms.uRlFill.value.set(k.sky * 0.6, 0.6, 0.08 + 0.075 * (1 - evening.day), 0); this.cut = 3 }; sky.onLight()
   }
   /** Area and height of the bounce light. */
@@ -350,14 +353,15 @@ export class RealRenderer {
 
   resize() {
     this.width = Math.max(1, innerWidth); this.height = Math.max(1, innerHeight)
-    this.three.setPixelRatio(Math.min(devicePixelRatio || 1, this.touch ? 1.5 : 2)); this.three.setSize(this.width, this.height)
+    this.three.setPixelRatio(this.short ? 0.5 : Math.min(devicePixelRatio || 1, this.touch ? 1.5 : 2)); this.three.setSize(this.width, this.height)
     this.allocate()
   }
 
   private allocate() {
     for (const t of [this.main, this.ldr, ...this.half, ...this.air, ...this.hdr, ...this.chain]) t?.dispose()
     // Most of the cost is in the pixels, so the lower levels also draw fewer of them. The text on top stays sharp.
-    const q = this.quality, pr = Math.min(this.three.getPixelRatio(), q === 2 ? 2 : q === 1 ? 1.5 : 1) * Math.min(this.scale, q ? 1 : 0.8), w = Math.max(2, Math.round(this.width * pr)), h = Math.max(2, Math.round(this.height * pr))
+    const q = this.quality, pr = Math.min(this.three.getPixelRatio(), q === 2 ? 2 : q === 1 ? 1.5 : 1) * Math.min(this.scale, q || this.short ? 1 : 0.8), w = Math.max(2, Math.round(this.width * pr)), h = Math.max(2, Math.round(this.height * pr))
+    if (this.short) { this.main = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, stencilBuffer: false }); this.half = []; this.air = []; this.hdr = []; this.chain = []; this.ldr = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false }); return }
     const depth = new THREE.DepthTexture(w, h, THREE.UnsignedIntType)
     this.main = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: q === 2 ? 4 : q === 1 ? 2 : 0, depthTexture: depth, stencilBuffer: false })
     const make = (sw: number, sh: number, type: THREE.TextureDataType = THREE.HalfFloatType, format: THREE.PixelFormat = THREE.RGBAFormat) => new THREE.WebGLRenderTarget(Math.max(1, sw | 0), Math.max(1, sh | 0), { type, format, depthBuffer: false, stencilBuffer: false })
@@ -371,13 +375,14 @@ export class RealRenderer {
 
   private draw(material: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null) {
     const t = target ?? null, w = t ? t.width : this.width, h = t ? t.height : this.height, u = material.uniforms
-    if (!(material.userData.ownPx)) (u.uPx!.value as THREE.Vector2).set(1 / w, 1 / h)
+    if (u.uPx && !(material.userData.ownPx)) (u.uPx.value as THREE.Vector2).set(1 / w, 1 / h)
     this.quad.material = material; this.three.setRenderTarget(t); this.three.render(this.stage, this.flat)
   }
 
   /** Builds the shaders and lights the level before the first picture. */
   compile(scene: THREE.Scene, camera: THREE.Camera) {
     const r = this.three
+    if (this.short) return this.begin(scene, camera)
     bakeNow()
     // The graphics card builds the shaders on the side while the bounce light is worked out.
     r.setRenderTarget(this.main); r.compile(scene, camera)
@@ -413,6 +418,14 @@ export class RealRenderer {
     const r = this.three, p = this.post, q = this.quality, sky = this.sky, m = this.m, now = performance.now(), dt = Math.min(0.1, (now - this.clock) / 1000)
     this.clock = now; work()
     r.info.reset()
+    if (this.short) {
+      r.setRenderTarget(this.main); r.autoClear = true; r.render(scene, camera); r.autoClear = false
+      this.drawCalls = r.info.render.calls; this.triangles = r.info.render.triangles
+      // An eye that does not adapt: the brightness an ordinary street of this mood gets.
+      const s = this.short.uniforms, g = this.grade; this.ache += (clamp(this.hurting()) - this.ache) * Math.min(1, dt * 5)
+      s.t!.value = this.main.texture; s.uExposure!.value = p.exposure * clamp(g.key / this.normal, g.exposure[0], g.exposure[1]) * 0.9; s.uVignette!.value = p.vignette; s.uSat!.value = p.saturation * g.saturation; s.uWound!.value = Math.max(p.wound, this.ache)
+      return this.draw(this.short, null)
+    }
     if (sky) { this.ensureLight(scene, camera); this.probes.frame(scene, sky, this.eye.setFromMatrixPosition(camera.matrixWorld)) }
     r.info.reset()
     // Slow machines redraw shadows every second or third frame.
@@ -503,7 +516,7 @@ export class RealRenderer {
   /** Low-resolution copy of the current frame, for tests: mean and spread of brightness. */
   sample(): { mean: number; spread: number } {
     const w = 32, h = 18, t = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false }), px = new Uint8Array(w * h * 4)
-    this.draw(this.m.film, t); this.three.readRenderTargetPixels(t, 0, 0, w, h, px); this.three.setRenderTarget(null); t.dispose()
+    this.draw(this.short ?? this.m.film, t); this.three.readRenderTargetPixels(t, 0, 0, w, h, px); this.three.setRenderTarget(null); t.dispose()
     let sum = 0, sq = 0
     for (let i = 0; i < px.length; i += 4) { const l = (px[i]! + px[i + 1]! + px[i + 2]!) / 3; sum += l; sq += l * l }
     const n = w * h, mean = sum / n

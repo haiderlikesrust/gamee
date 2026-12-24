@@ -1,6 +1,7 @@
 import { closeSync, existsSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
+import type { OverWhy, RoomKind } from '../rooms'
 import type { OrderStatus, PluginId, PluginMode, PotId } from '../types'
 import { dataPath } from './env'
 import { migrate, SCHEMA } from './schema'
@@ -146,7 +147,7 @@ export interface JobRow {
 export interface MoveRow { id: string; game_id: string; kind: 'buy' | 'burn' | 'build'; pot: PotId; round_id: string | null; quote: string; coin: string; created_at: number }
 
 export interface RoundRow {
-  id: string; game_id: string; kind: 'contest' | 'event' | 'rules'; contest_id: string | null; rules: string
+  id: string; game_id: string; kind: 'contest' | 'event' | 'rules' | 'match'; contest_id: string | null; rules: string
   status: 'waiting' | 'running' | 'paying' | 'done' | 'called_off'; starts_at: number; ends_at: number
   quote: string; coin: string; plan: string | null; created_at: number
   passed: number; capped: number; beside: number; settled_at: number | null; took_quote: string; took_coin: string
@@ -156,6 +157,19 @@ export interface RuleHitRow {
   id: number; game_id: string; rule_id: string; wallet: string; ref: string; status: 'waiting' | 'counted' | 'void' | 'closed'
   gives: string; coin: string; text: string; day: number; created_at: number
 }
+
+/** A match with others. Written when it begins, closed once with the receipt of the rooms program. The walls in schema.ts hold what it may say. */
+export interface MatchRow {
+  id: string; game_id: string; version_n: number; way: 'team' | 'versus'; kind: RoomKind | null; met: 'open' | 'link'
+  began_at: number; ended_at: number | null; /** lost: the program no longer knows it, or this database came back without it. */ why: OverWhy | 'lost' | null
+  /** What each player was told before the start, by run, as JSON, and the receipt, for thirty days. */
+  worth: string | null; receipt: string | null; created_at: number
+}
+export interface SeatRow { run_id: string; match_id: string; holds: number | null; ms: number | null }
+/** Everybody the prize of a match was worked out with. */
+export interface PrizeSeatRow { match_id: string; game_id: string; wallet: string; came: string; day: number; won: number | null }
+/** One player beat another. points: 0 when the two have met too often that day. */
+export interface BeatRow { run_id: string; game_id: string; winner: string; loser: string; loser_from: string; day: number; points: number }
 
 export interface GamePluginRow { game_id: string; plugin: PluginId; settings: string; updated_at: number }
 

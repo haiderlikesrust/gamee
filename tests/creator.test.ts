@@ -193,7 +193,8 @@ test('a page with every kind of thing on it asks the database a fixed number of 
   expect(await count(state)).toBeLessThanOrEqual(quiet + 1)
   expect(await count(() => games.gameDetail(k.row(g.id)))).toBeLessThanOrEqual(page + 1)
   expect(quiet).toBeLessThan(40)
-  expect(page).toBeLessThan(60)
+  // Six of them ask what was paid later out of the pot of prizes, one for each time something is worked out from it.
+  expect(page).toBeLessThan(72)
 })
 
 test('a request for something nobody can build is refused before it costs anything, and "I did not mean it that way" lets it through', async () => {

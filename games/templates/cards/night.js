@@ -35,6 +35,8 @@ const FACES = { ember: 'kiln-boar', root: 'hollow-stag', dusk: 'night-owl' }
 export class Night {
   constructor(ctx, layout, printer, room) {
     this.ctx = ctx; this.layout = layout; this.printer = printer; this.room = room
+    // What the player keeps until next time: whether he knows the rules, and whom he has beaten. Every night starts with the first rival.
+    this.keep = ctx.save({ keep: { taught: false, beaten: {} } }).keep
     this.seat = new Seat(ctx, layout)
     this.stage = new Stage(ctx, layout, printer, this.hooks())
     ctx.onHeal((share) => this.heal(share))
@@ -102,7 +104,7 @@ export class Night {
   meet() {
     const r = this.foe
     this.equip(); this.sit(this.rung); this.stage.reset(this.people(), this.gold); this.stage.hand.away = 1; this.seat.go('meet'); this.room.hour(this.rung * 0.09); this.music(0.35)
-    this.state = 'meet'; this.t = 0; this.ctx.audio.play('door', { volume: 0.4 }); this.line(r.hello, r.name, `Rival ${this.place}. ${this.rung || this.taught ? r.rule : `Take away all ${r.health} health and you win.`}`)
+    this.state = 'meet'; this.t = 0; this.ctx.audio.play('door', { volume: 0.4 }); this.line(r.hello, r.name, `Rival ${this.place}. ${this.keep.beaten[r.id] ? 'You have beaten them before. ' : ''}${this.rung || this.keep.taught ? r.rule : `Take away all ${r.health} health and you win.`}`)
     this.ctx.moment('rival-sits', this.rung - this.first + 1)
   }
   line(text, title, foot) { this.said = [text, title, foot]; const L = this.layout, wide = L.tall ? Math.min(L.W - 28, 380 * L.ui) : 380 * L.ui; this.speech.show({ title, lines: `“${text}”`, foot, wide, x: L.tall ? L.W / 2 : L.W * 0.21, y: L.tall ? L.H * 0.8 : L.H * (L.low ? 0.6 : 0.55) }) }
@@ -119,7 +121,7 @@ export class Night {
     ], { firstCandles: ctx.num('firstCandles'), maxCandles: ctx.num('maxCandles'), nightDamage: ctx.num('nightDamage'), cardsPerTurn: Math.round(ctx.num('cardsPerTurn')) }, out)
     this.spare = 0; this.stage.wait = 0.55; this.stage.push(out)
     this.state = 'duel'; this.t = 0; this.pause = ctx.num('rivalThinkSeconds'); this.play.begin(this.duel)
-    this.tutor.begin(this.rung === 0 && !this.taught)
+    this.tutor.begin(this.rung === 0 && !this.keep.taught)
     this.music(0.45)
   }
 
@@ -179,10 +181,10 @@ export class Night {
 
   finished(winner) {
     const { ctx } = this, r = LADDER[this.rung], d = this.duel, won = winner === 0, left = Math.max(0, d.sides[0].hp) / d.sides[0].max
-    this.play.stop(); this.tutor.stop(); this.taught = true; this.small.hide()
+    this.play.stop(); this.tutor.stop(); this.keep.taught = true; this.small.hide()
     this.state = 'after'; this.t = 0; this.won = won; this.stage.hand.away = 1; this.seat.go('meet')
     if (won) {
-      this.facts.won++; this.facts.last = null; this.rival.mood.lost = true; ctx.audio.play('win'); ctx.audio.music(MOODS[this.rung], 0.2)
+      this.facts.won++; this.facts.last = null; this.keep.beaten[r.id] = true; this.rival.mood.lost = true; ctx.audio.play('win'); ctx.audio.music(MOODS[this.rung], 0.2)
       ctx.run.add(POINTS.win[this.rung] + Math.round(left * 100) * POINTS.health + Math.max(0, 12 - d.round) * POINTS.quick)
       if (this.rung === this.last) this.room.hour(1)
       this.line(r.lose, r.name, this.rung < this.last ? 'You win this duel.' : 'Nobody is left at the table.')
@@ -210,8 +212,8 @@ export class Night {
   leave() {
     this.state = 'over'; this.duel = null; this.play.stop(); this.choice.close(); this.tutor.stop(); this.reader.off()
     for (const s of [this.speech, this.small, this.tutor.slip, this.choice.title, this.choice.note, this.play.tell]) s.off()
-    const f = this.facts
-    return { 'Rivals beaten': `${f.won} of ${this.last - this.first + 1}`, 'Damage dealt': f.dealt, 'Hardest blow': f.best, ...f.last }
+    const f = this.facts, ever = LADDER.filter((r) => this.keep.beaten[r.id]).length
+    return { 'Rivals beaten': `${f.won} of ${this.last - this.first + 1}`, ...(ever > f.won && { 'On all nights': `${ever} of ${LADDER.length}` }), 'Damage dealt': f.dealt, 'Hardest blow': f.best, ...f.last }
   }
 
   // ---- Every update ------------------------------------------------------------------

@@ -8,12 +8,13 @@ import type { GameDetail, PlayerState } from '@/lib/types'
 import { CoinLogo, StillLeft, TimeLeft } from './bits'
 import { restLine, toWin } from './contest-lines'
 import { cents, earnTitle, firstOfEach, hadIt, holdLine, pays, ruleIsComing, standingIn, waysOf, type Way } from './earn'
-import { CalendarIcon, CheckIcon, SparkIcon, TrophyIcon } from './icons'
+import { CalendarIcon, CheckIcon, PeopleIcon, SparkIcon, TrophyIcon } from './icons'
 import { useProblem } from './use-player'
 
 const LOOK = {
   event: { icon: CalendarIcon, tone: 'bg-pot-events text-white' },
   contest: { icon: TrophyIcon, tone: 'bg-pot-prizes text-white' },
+  match: { icon: PeopleIcon, tone: 'bg-pot-prizes text-white' },
   rule: { icon: SparkIcon, tone: 'bg-ink text-bg' },
 } as const
 
@@ -37,8 +38,9 @@ export function WayLine({ way, game, player }: { way: Way; game: Pick<GameDetail
         </p>
         <p className="flex items-baseline justify-between gap-3 text-[13px] leading-snug text-ink-2">
           <span className="line-clamp-2 min-w-0">{way.who}{had && <>. <span className="font-semibold text-ink">{had}</span></>}</span>
-          <span className="shrink-0">{pays(way) ? <>{way.coins !== null && `${usd(cents(way.usd))}, `}<StillLeft ts={way.endsAt} brief={way.coins !== null} /></> : way.small ? 'too little to send yet' : 'pot still empty'}</span>
+          <span className="shrink-0">{pays(way) ? <>{way.coins !== null && `${usd(cents(way.usd))}, `}{way.endsAt === null ? 'now' : <StillLeft ts={way.endsAt} brief={way.coins !== null} />}</> : way.small ? 'too little to send yet' : 'pot still empty'}</span>
         </p>
+        {way.cap && <p className="mt-1 text-[13px] leading-snug text-ink-2">{way.cap.line}</p>}
       </div>
     </div>
   )
@@ -51,6 +53,8 @@ export function NothingOn({ game, payouts, titled }: { game: GameDetail; payouts
   const next = game.contests.filter((c) => c.state === 'waiting').toSorted((a, b) => a.startsAt - b.startsAt)[0]
   if (next) return <>{start}<span className="font-semibold text-ink">{next.name}</span> starts in <TimeLeft ts={next.startsAt} />{toWin(next) >= 0.01 && `, with about ${usd(cents(next.prizeUsd))} in prizes`}.</>
   if (ruleIsComing(game)) return <>{start}A rule that pays {game.symbol} is set, and it works as soon as the AI has built it.</>
+  const prize = game.together?.ways.some((w) => w.way === 'versus') && game.economy.treasury.matchPrize
+  if (prize) return <>{start}Whoever wins a match against others gets up to {prize.share}% of the prize pot, and there is too little in it now. Every trade fills it.</>
   return <>{start}The creator has not set up a contest, an event or a rule that pays {game.symbol}.</>
 }
 

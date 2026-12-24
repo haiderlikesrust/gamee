@@ -19,10 +19,11 @@ import { Players } from './players'
 import { chapterOf, rowOf, type Book, type Chapter, type Problems } from './problems'
 import { Rules } from './rules'
 import { ShopChapter } from './shop'
+import { TogetherChapter } from '../together/chapter'
 import { suggestion, withoutSuggested, type Suggested, type Suggestion } from './suggest'
 import { useKeptFocus } from './use-kept-focus'
 
-const BODY: Record<Chapter, () => React.ReactNode> = { money: Money, rules: Rules, players: Players, shop: ShopChapter, feel: Feel, notes: Notes, packs: Packs }
+const BODY: Record<Chapter, () => React.ReactNode> = { money: Money, rules: Rules, players: Players, together: TogetherChapter, shop: ShopChapter, feel: Feel, notes: Notes, packs: Packs }
 
 interface RulebookProps {
   game: Game
@@ -57,7 +58,8 @@ export function Rulebook({ game, book, onChange, suggested, onSuggested, problem
   useKeptFocus(root)
   const latest = useRef(book)
   latest.current = book
-  const list = CHAPTERS.filter((c) => (chapters ? chapters.includes(c.id) : true))
+  // A game that cannot be played together says nothing about it, unless somebody chose it while it could.
+  const list = CHAPTERS.filter((c) => (chapters ? chapters.includes(c.id) : c.id !== 'together' || game.rooms.length > 0 || (!!game.config?.together && (book.settings.together?.way ?? 'alone') !== 'alone')))
 
   const replace = useCallback((next: Book) => { latest.current = next; onChange(next) }, [onChange])
   const go = useCallback((c: Chapter | null) => { setRow(null); onOpen(c) }, [onOpen, setRow])
@@ -89,9 +91,9 @@ export function Rulebook({ game, book, onChange, suggested, onSuggested, problem
         {!game.live && <FirstHours />}
         {list.map((c) => (
           <Leaf key={c.id} chapter={c} open={open === c.id} onToggle={() => go(open === c.id ? null : c.id)}
-            line={chapterLine(c.id, book, terms, game.dials, plugins)} bad={Object.keys(problems).filter((k) => chapterOf(k) === c.id).length}
+            line={chapterLine(c.id, book, terms, game.dials, plugins, game.rooms)} bad={Object.keys(problems).filter((k) => chapterOf(k) === c.id).length}
             hint={c.id === 'rules' && waiting ? `Your description has ${waiting === 1 ? 'a rule' : `${waiting} rules`} in it. Open this to add ${waiting === 1 ? 'it' : 'them'}.` : null}
-            suggest={c.id === 'packs' ? null : (
+            suggest={c.id === 'packs' || c.id === 'together' ? null : (
               <Suggest chapter={c.id} desk={desk} mark={suggested[c.id]}
                 onAdd={(s) => { replace(s.book); onSuggested({ ...suggested, [c.id]: s.mark }) }}
                 onRemove={() => { replace(withoutSuggested(latest.current, suggested[c.id]!)); const { [c.id]: _gone, ...rest } = suggested; onSuggested(rest) }} />

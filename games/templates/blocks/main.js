@@ -33,7 +33,7 @@ export default defineGame({
   startRun(ctx) {
     const { sky } = land, mode = calmButton.on ? 'calm' : 'run'
     cast.show(false); calm = g = null; sky.onNight = sky.onDay = null
-    land.open(mode); beacons.reset(); bindKeys(ctx.input, mode === 'calm'); ctx.hud.crosshair('dot')
+    land.saving = land.world.onChange = null; land.open(mode); beacons.reset(); bindKeys(ctx.input, mode === 'calm'); ctx.hud.crosshair('dot')
     if (mode === 'calm') { calm = createCalm(ctx, land); return }
     sky.start(ctx.num('startHour')); land.world.feel.breath = ctx.num('breath')
     const bag = inventory(ctx, { key: 'KeyQ', pad: 2, recipes, items }), drops = blockDrops(ctx, { bag }), points = createPoints(ctx, bag), nights = createNights(ctx, land, { drops, beacons, points })
@@ -58,9 +58,8 @@ export default defineGame({
   },
 
   endRun() {
-    if (calm) { land.close('calm'); return calm.facts() }
+    if (calm) { calm.end(); return calm.facts() }
     const { tally } = g.points
-    land.close('run')
     return { Beacons: `${lit()} of ${LANDS.length}`, Nights: tally.nights, Beaten: tally.beaten, 'Ore dug': tally.ore }
   },
 

@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { cutaway, whenOpen } from '../engine/cutaway'
 import { clamp, lerp, noise, Rng, smooth, TAU, toColor, type ColorLike, type Vec3 } from '../engine/math'
 import { loadTexture, shared } from '../engine/materials'
+import { hint, plain } from '../engine/plain'
 import type { Collider } from '../engine/physics'
 import { Sculpt } from '../engine/sculpt'
 import type { Ctx } from '../engine/types'
@@ -285,13 +286,14 @@ const VIEWS = 8, ROWS = 8, PX = 256
 class Pictures {
   readonly color: THREE.WebGLRenderTarget; readonly normal: THREE.WebGLRenderTarget; readonly rows: { kind: TreeKind; variant: number }[] = []; readonly frames = Array.from({ length: ROWS }, () => new THREE.Vector4(1, 1, 0, 0)); ready = false
   /** Rows in use. */ readonly high = { value: 1 }
-  constructor() { const make = (srgb: boolean) => new THREE.WebGLRenderTarget(VIEWS * PX, PX, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, colorSpace: srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace, samples: 4 }); this.color = make(true); this.normal = make(false) }
+  /** Dots a side: small where the processor has to paint them. */ private readonly px = plain.on ? 64 : PX
+  constructor() { const make = (srgb: boolean) => new THREE.WebGLRenderTarget(VIEWS * this.px, this.px, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, colorSpace: srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace, samples: plain.on ? 0 : 4 }); this.color = make(true); this.normal = make(false) }
   row(kind: TreeKind, variant: number) { let i = this.rows.findIndex((r) => r.kind === kind && r.variant === variant); if (i < 0) { if (this.rows.length >= ROWS) return this.rows.findIndex((r) => r.kind === kind); i = this.rows.push({ kind, variant }) - 1; const s = TREE_SIZE[kind], half = Math.max(s.height / 2, s.spread) * 1.08; this.frames[i]!.set(half, s.height / 2, KINDS[kind].glow, 0); this.ready = false } return i }
   shoot(r: THREE.WebGLRenderer) {
     const maps = [...new Set(this.rows.flatMap((q) => [`/game-assets/real/nature/${KINDS[q.kind].atlas}.webp`, `/game-assets/real/nature/bark-${KINDS[q.kind].bark}.webp`]))].map((p) => loadTexture(p, p.includes('bark') ? undefined : { repeat: false }))
     if (maps.some((t) => !t.image)) return
-    this.ready = true; const high = (this.high.value = this.rows.length)
-    for (const t of [this.color, this.normal]) t.setSize(VIEWS * PX, high * PX)
+    this.ready = true; const high = (this.high.value = this.rows.length), px = this.px
+    for (const t of [this.color, this.normal]) t.setSize(VIEWS * px, high * px)
     const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(), before = r.getRenderTarget(), clear = r.autoClear, tone = r.toneMapping, col = r.getClearColor(new THREE.Color()), al = r.getClearAlpha(), trash: THREE.Material[] = []
     const mk = (map: THREE.Texture, normals: boolean, leaf: boolean, size: { height: number; spread: number }, tone = '#ffffff') => {
       const m = new THREE.ShaderMaterial({
@@ -313,15 +315,18 @@ void main(){
         const g = model(q.kind, q.variant, true), k = KINDS[q.kind], f = this.frames[i]!, group = new THREE.Group()
         if (g.bark) group.add(new THREE.Mesh(g.bark, mk(loadTexture(`/game-assets/real/nature/bark-${k.bark}.webp`), normals, false, TREE_SIZE[q.kind]))); if (g.leaf) group.add(new THREE.Mesh(g.leaf, mk(loadTexture(`/game-assets/real/nature/${k.atlas}.webp`, { repeat: false }), normals, true, TREE_SIZE[q.kind], k.tone)))
         scene.add(group); cam.left = -f.x; cam.right = f.x; cam.top = f.x; cam.bottom = -f.x; cam.near = 1; cam.far = 80; cam.updateProjectionMatrix()
-        for (let v = 0; v < VIEWS; v++) { const a = (v / VIEWS) * TAU; cam.position.set(Math.sin(a) * 40, f.y, Math.cos(a) * 40); cam.lookAt(0, f.y, 0); cam.updateMatrixWorld(); target.viewport.set(v * PX, i * PX, PX, PX); target.scissor.set(v * PX, i * PX, PX, PX); target.scissorTest = true; r.setRenderTarget(target); r.render(scene, cam) }
+        for (let v = 0; v < VIEWS; v++) { const a = (v / VIEWS) * TAU; cam.position.set(Math.sin(a) * 40, f.y, Math.cos(a) * 40); cam.lookAt(0, f.y, 0); cam.updateMatrixWorld(); target.viewport.set(v * px, i * px, px, px); target.scissor.set(v * px, i * px, px, px); target.scissorTest = true; r.setRenderTarget(target); r.render(scene, cam) }
         scene.remove(group)
       })
-      target.viewport.set(0, 0, VIEWS * PX, high * PX); target.scissorTest = false
+      target.viewport.set(0, 0, VIEWS * px, high * px); target.scissorTest = false
     }
     r.setRenderTarget(before); r.autoClear = clear; r.toneMapping = tone; r.setClearColor(col, al); for (const m of trash) m.dispose()
   }
   dispose() { this.color.dispose(); this.normal.dispose() }
 }
+/** Without a graphics card, see engine/plain.ts. */
+const PLAIN_PICTURE = /*@__PURE__*/ hint(`${FADE}
+vec4 pic = texture2D(tPic, vPic.xy); diffuseColor *= vec4(pic.rgb / max(pic.a, .05), pic.a);`)
 function pictureMaterial(p: Pictures, fade: THREE.Vector4) {
   const m = new THREE.MeshStandardMaterial({ roughness: 1, alphaTest: 0.4, alphaToCoverage: true })
   m.onBeforeCompile = (s) => {
@@ -333,7 +338,7 @@ function pictureMaterial(p: Pictures, fade: THREE.Vector4) {
       vec3 transformed = vec3(loc.y * position.x * f.x, f.y + position.y * f.x, -loc.x * position.x * f.x);
       vec2 q = position.xy * .5 + .5; vPic = vec4((mod(i, ${VIEWS}.) + q.x) / ${VIEWS}., (iRow + q.y) / uRows, (mod(i + 1., ${VIEWS}.) + q.x) / ${VIEWS}., 0.); vTurn = vec2(ax.x, ax.y);`)
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFar, vMix; varying vec4 vPic; varying vec2 vTurn; uniform vec4 uFade; uniform float uFrost, uRows; uniform sampler2D tPic, tNor;').replace('#include <lights_physical_fragment>', FROST.replace('* .82', '* .52'))
-      .replace('#include <map_fragment>', `${FADE}\nfloat pickB = step(fract(52.9829189 * fract(dot(gl_FragCoord.yx, vec2(.06711056, .00583715)))), smoothstep(.2, .8, vMix)); vec2 pu = mix(vPic.xy, vPic.zy, pickB), pd = fwidth(vPic.xy) * vec2(${VIEWS * PX}., uRows * ${PX}.); float lod = clamp(log2(max(pd.x, pd.y)), 0., 3.);\nvec4 pic = textureLod(tPic, pu, lod); pic.rgb /= max(pic.a, .05); diffuseColor.rgb *= pic.rgb; diffuseColor.a *= pic.a * (1. + lod * .08);`)
+      .replace('#include <map_fragment>', `${FADE}\nfloat pickB = step(fract(52.9829189 * fract(dot(gl_FragCoord.yx, vec2(.06711056, .00583715)))), smoothstep(.2, .8, vMix)); vec2 pu = mix(vPic.xy, vPic.zy, pickB), pd = fwidth(vPic.xy) * vec2(${VIEWS * PX}., uRows * ${PX}.); float lod = clamp(log2(max(pd.x, pd.y)), 0., 3.);\nvec4 pic = textureLod(tPic, pu, lod); pic.rgb /= max(pic.a, .05); diffuseColor.rgb *= pic.rgb; diffuseColor.a *= pic.a * (1. + lod * .08);${PLAIN_PICTURE}`)
       .replace('#include <normal_fragment_begin>', 'vec4 pn = textureLod(tNor, pu, lod); vec3 ln = pn.xyz / max(pn.a, .05) * 2. - 1.; vec3 wn = vec3(ln.x * vTurn.x - ln.z * vTurn.y, ln.y, ln.x * vTurn.y + ln.z * vTurn.x); vec3 normal = normalize((viewMatrix * vec4(wn, 0.)).xyz); vec3 nonPerturbedNormal = normal;')
       .replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>\n${LEAF_LIGHT}`).replace('#include <aomap_fragment>', 'reflectedLight.indirectSpecular *= .12; reflectedLight.indirectDiffuse *= .95;')
   }

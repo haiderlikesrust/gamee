@@ -1,4 +1,6 @@
 // Everything a game may import from '@ploot/engine'. Documented in games/ENGINE.md.
+// First of all, so that nothing is ever worked out with the browser's own sine.
+import './first'
 export * as THREE from 'three'
 export { boot, defineGame } from './boot'
 export type { Bot, Ctx, Game, Manifest, Run, Time } from './types'
@@ -55,6 +57,7 @@ export { Mob, Mobs, Nav, Pickup, Pickups, Waves } from './mobs'
 export type { HitInfo, MobOptions, WavePlan } from './mobs'
 export type { Item, Tier } from './coin'
 export type { Happening } from './rules'
+export type { Room, Seat, Zone } from './room'
 export { Board, Grid } from './board'
 export type { BoardOptions, Cell, MarkStyle } from './board'
 export { Pointer, Target } from './pointer'

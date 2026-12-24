@@ -1,5 +1,7 @@
 import { lookIn } from '@/lib/bridge'
 import type { Read } from '@/lib/brief'
+import type { ManifestRoom } from '@/lib/rooms'
+import { togetherLine } from '../together/words'
 import { describeRule, listed, type Terms } from '@/lib/rules'
 import { MILESTONES, POT_IDS, POTS, ruleSchema, type DialView, type Economy, type GamePlan, type Plugins, type Rule } from '@/lib/types'
 import type { Book, Chapter } from './problems'
@@ -11,6 +13,7 @@ export const CHAPTERS: ChapterText[] = [
   { id: 'money', name: 'Money', can: 'Decide where the money of your game goes: to players, into events, to the AI, or out of the supply for good.' },
   { id: 'rules', name: 'Rules', can: 'Say what happens in your game and who gets what. Write a rule the way you would say it, then tap any part to change it.' },
   { id: 'players', name: 'Players', can: 'Give something to people who hold your coin, and to other kinds of players, like those who come back every week.' },
+  { id: 'together', name: 'Playing together', can: 'Let people play your game with each other. Everybody can still play alone, and both can earn your coin.' },
   { id: 'shop', name: 'Shop', can: 'Sell things for your coin. What players spend goes to the treasury, and nobody may need an item to finish a run.' },
   { id: 'feel', name: 'Feel', can: 'Turn the numbers the game runs on, and set its light, its weather and how long a run lasts.' },
   { id: 'notes', name: 'Notes for the AI', can: 'Tell the AI what you want from each step of the build, and what it must never add.' },
@@ -31,15 +34,16 @@ const lookLine = (look: Book['settings']['look']) =>
   (look.time || look.weather ? `Always ${[look.time && CLOCK[look.time], look.weather && SKY[look.weather]].filter(Boolean).join(' with ')}.` : '')
 
 /** text: what is set. Null when nothing is, so the page can say that in its own quiet way. */
-export function chapterLine(id: Chapter, { economy: e, settings: s, events = [] }: Book, g: Terms, dials: DialView[], plugins?: Plugins): string | null {
+export function chapterLine(id: Chapter, { economy: e, settings: s, events = [] }: Book, g: Terms, dials: DialView[], plugins?: Plugins, rooms: readonly ManifestRoom[] = []): string | null {
   switch (id) {
     case 'money': {
       const { fees } = e.treasury
       const saves = fees.events === 100
       const contests = e.treasury.contests
-      if (saves && !contests.length && !events.length && e.treasury.shop.events === 100) return null
+      const prize = e.treasury.matchPrize
+      if (saves && !contests.length && !events.length && !prize && e.treasury.shop.events === 100) return null
       const parts = POT_IDS.filter((p) => fees[p]).toSorted((a, b) => fees[b] - fees[a]).map((p) => `${fees[p]}% ${POTS[p].name.toLowerCase()}`)
-      return [`Of the trading fees ${listed(parts)}.`, ...(contests.length ? [`${many(contests.length, 'contest')}: ${names(contests, 'one without a name')}.`] : []), ...(events.length ? [`${many(events.length, 'event')} after the launch: ${names(events, 'one without a name')}.`] : [])].join(' ')
+      return [`Of the trading fees ${listed(parts)}.`, ...(contests.length ? [`${many(contests.length, 'contest')}: ${names(contests, 'one without a name')}.`] : []), ...(prize ? [`The winner of a match gets up to ${num(prize.share)}% of the prize pot.`] : []), ...(events.length ? [`${many(events.length, 'event')} after the launch: ${names(events, 'one without a name')}.`] : [])].join(' ')
     }
     case 'rules': {
       if (!e.rules.length) return null
@@ -54,6 +58,7 @@ export function chapterLine(id: Chapter, { economy: e, settings: s, events = [] 
         ...(e.groups.length ? [`${many(e.groups.length, 'group')}: ${names(e.groups, 'one without a name')}.`] : []),
       ].join(' ')
     }
+    case 'together': return togetherLine(s.together, rooms)
     case 'shop': {
       if (!e.items.length) return null
       const [cheap] = e.items.filter((i) => !i.usd).map((i) => i.price).toSorted((a, b) => a - b)
@@ -114,6 +119,7 @@ export const NOTHING: Record<Chapter, string> = {
   money: 'Everything is saved until you decide.',
   rules: 'No rules yet.',
   players: 'Everybody plays the same game.',
+  together: 'Everybody plays alone.',
   shop: 'Nothing for sale.',
   feel: 'The game decides.',
   notes: 'The AI follows your prompt.',

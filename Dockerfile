@@ -32,7 +32,7 @@ RUN --mount=type=cache,target=/app/.next/cache,sharing=locked taskset -c 0,1 npx
 # Whoever mounts an empty volume at one of the three folders gets it with the rights that are set here.
 FROM base AS run
 RUN apt-get update && apt-get install -y --no-install-recommends tini && rm -rf /var/lib/apt/lists/* \
- && install -d -o node -g node -m 700 /data /backups /keys
+ && install -d -o node -g node -m 700 /data /backups /keys /rooms-key
 ENV NODE_ENV=production DATA_DIR=/data BACKUP_DIR=/backups KEEPER_KEYPAIR_PATH=/keys/keeper.json
 COPY --from=packages-run /app/node_modules ./node_modules
 ENTRYPOINT ["tini", "--"]
@@ -46,12 +46,26 @@ COPY package.json tsconfig.json ./
 COPY --from=engine /app/public ./public
 COPY games ./games
 COPY src ./src
+COPY rooms ./rooms
 COPY scripts ./scripts
 COPY worker ./worker
 COPY deploy ./deploy
 USER node
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 CMD ["node", "deploy/worker-health.mjs"]
 CMD ["node", "--import", "tsx", "worker/index.ts"]
+
+# The matches of players with each other. It knows no wallet and gets no data, only the key for its own door.
+FROM run AS rooms
+
+ENV ROOMS_KEY_FILE=/rooms-key/key ROOMS_PORT=0.0.0.0:3400
+COPY package.json tsconfig.json ./
+COPY rooms ./rooms
+COPY src/lib ./src/lib
+COPY deploy ./deploy
+USER node
+EXPOSE 3400
+HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --retries=3 CMD ["node", "deploy/rooms-health.mjs"]
+CMD ["node", "--import", "tsx", "rooms/index.ts"]
 
 # The proxy keeps connections for 90 seconds. Ours stay a little longer, so that it never writes into one that has just closed.
 FROM run AS web

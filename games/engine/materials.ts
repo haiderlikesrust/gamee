@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { toColor, type ColorLike } from './math'
+import { cut, OWN, plain } from './plain'
 import { addEffect, effectOf, SURFACES, type MotionName, type NewTexture } from './surfaces2'
 
 // One "clay" material covers almost everything. Colour, roughness, metalness and
@@ -108,6 +109,13 @@ const FRAG_EMISSIVE = /* glsl */ `
 }
 `
 
+/** Without a graphics card: no light around the edges. */
+const FRAG_SHINE = /* glsl */ `
+#include <emissivemap_fragment>
+totalEmissiveRadiance += diffuseColor.rgb * vMat.z * 10. + uFlash.rgb * uFlash.a;
+diffuseColor.rgb *= 1. - uFlash.a * .7;
+`
+
 export type ClayMaterial = THREE.MeshStandardMaterial & { flash: { value: THREE.Vector4 } }
 
 export interface ClayOptions { texture?: TextureName; leaf?: boolean; uvw?: boolean; glass?: boolean; doubleSided?: boolean; motion?: MotionName }
@@ -154,7 +162,7 @@ export function clayMaterial(opts: ClayOptions = {}): ClayMaterial {
   if (opts.leaf || opts.motion || opts.doubleSided) m.side = THREE.DoubleSide
   if (opts.glass) { m.transparent = true; m.opacity = 0.45; m.depthWrite = false }
   const detail = { value: white as THREE.Texture }
-  if (opts.texture) {
+  if (opts.texture && !plain.on) {
     const t = loadTexture(`/game-assets/textures/${opts.texture}.png`)
     // Sample the real image only once it exists. Until then the surface is plain.
     const use = () => { if (t.image) detail.value = t; else setTimeout(use, 60) }
@@ -171,11 +179,11 @@ export function clayMaterial(opts: ClayOptions = {}): ClayMaterial {
     s.vertexShader = s.vertexShader.replace('#include <common>', VERT_HEAD).replace('#include <begin_vertex>', VERT_BODY)
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', FRAG_HEAD)
-      .replace('#include <color_fragment>', FRAG_COLOR)
+      .replace('#include <color_fragment>', (plain.on ? OWN : '') + cut(FRAG_COLOR, '#include <color_fragment>'))
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vMat.x;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMat.y;')
-      .replace('#include <normal_fragment_maps>', FRAG_NORMAL)
-      .replace('#include <emissivemap_fragment>', FRAG_EMISSIVE)
+      .replace('#include <normal_fragment_maps>', cut(FRAG_NORMAL, ''))
+      .replace('#include <emissivemap_fragment>', cut(FRAG_EMISSIVE, FRAG_SHINE))
     if (effect) addEffect(s, effect)
   }
   m.customProgramCacheKey = () => `clay${Object.keys(defines).join()}`

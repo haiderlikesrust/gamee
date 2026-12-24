@@ -76,18 +76,27 @@ void main(){
   gl_FragColor = vec4(c, 1.);
 }`
 
+// Without a graphics card the plate has shades instead of lines: every line above costs the processor dearly.
+const PLAIN_FRAG = /* glsl */ `
+uniform sampler2D tShape; uniform vec3 uPaper, uInk, uTint, uGlow; uniform float uKind; varying vec2 vUv;
+void main(){
+  vec4 s = texture2D(tShape, vUv); bool on = s.a > .3; float land = uKind < .5 ? .75 : uKind < 1.5 ? step(vUv.y, .3) : .5 + .5 * vUv.y;
+  vec3 c = on ? mix(uInk, mix(uPaper, uTint, .35), smoothstep(.1, .9, s.x)) : mix(uPaper, uTint, .25 + .4 * land);
+  gl_FragColor = vec4(s.a > .8 ? uGlow : c, 1.);
+}`
+
 const rgb = (hex) => { const n = parseInt(hex.slice(1), 16); return new THREE.Vector3((n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255) }
 
 export class Engraver {
   constructor(ctx) {
-    this.gl = ctx.renderer.three
+    this.gl = ctx.renderer.three; this.plain = ctx.renderer.plain
     this.scene = new THREE.Scene()
     this.camera = new THREE.PerspectiveCamera(22, 4 / 3, 0.1, 60)
     this.shape = new THREE.ShaderMaterial({ vertexShader: SHAPE_VERT, fragmentShader: SHAPE_FRAG, vertexColors: true, side: THREE.DoubleSide })
     this.scene.overrideMaterial = this.shape
     this.ink = new THREE.ShaderMaterial({
       // Drawn upside down, because pixels are read from the bottom up.
-      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.x, -position.y, 0., 1.); }', fragmentShader: INK_FRAG, side: THREE.DoubleSide, depthTest: false, depthWrite: false,
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.x, -position.y, 0., 1.); }', fragmentShader: this.plain ? PLAIN_FRAG : INK_FRAG, side: THREE.DoubleSide, depthTest: false, depthWrite: false,
       uniforms: { tShape: { value: null }, uPx: { value: new THREE.Vector2() }, uSize: { value: new THREE.Vector2() }, uPaper: { value: rgb('#dccaa2') }, uInk: { value: rgb('#1c130e') }, uTint: { value: rgb('#888888') }, uGlow: { value: rgb('#ffffff') }, uKind: { value: 0 }, uSeed: { value: 0 } },
     })
     this.page = new THREE.Scene(); this.page.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.ink))
@@ -114,7 +123,7 @@ export class Engraver {
 
   /** Cuts the picture of a card and copies it into a 2D context. */
   draw(card, g, x, y, w, h) {
-    const { gl, ink } = this, m = model(card), u = ink.uniforms, k = 2
+    const { gl, ink } = this, m = model(card), u = ink.uniforms, k = this.plain ? 1 : 2
     this.rt ??= new THREE.WebGLRenderTarget(w * k, h * k, { samples: 0, type: THREE.UnsignedByteType })
     this.out ??= new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, type: THREE.UnsignedByteType })
     this.rt.setSize(w * k, h * k); this.out.setSize(w, h)

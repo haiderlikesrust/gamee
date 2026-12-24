@@ -1,0 +1,43 @@
+# The program for matches of players with each other. For a "Compose" service in Dokploy, see docs/SERVER.md. Its address is
+# the one of the site with /rooms behind it, so it needs no name of its own. Exactly one of it may run: each one knows
+# only its own matches.
+
+services:
+  rooms:
+    build:
+      context: .
+      target: rooms
+    # Dokploy writes the settings from its Environment tab into this file. Only ROOMS_ORIGIN has to be in it.
+    env_file: .env
+    environment:
+      ROOMS_PORT: 0.0.0.0:3400
+      ROOMS_KEY_FILE: /rooms-key/key
+    # Not the data of the site and not its keys. Only the file with the key for its own door, which the site writes.
+    volumes:
+      - key:/rooms-key:ro
+    restart: unless-stopped
+    init: true
+    # Matches that run may end first, 6 minutes at most. Until then it begins no new one, and everybody plays alone.
+    stop_grace_period: 400s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1
+    pids_limit: 200
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  # The web server is set up first and makes it.
+  key:
+    name: ploot-rooms
+    external: true

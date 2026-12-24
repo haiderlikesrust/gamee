@@ -71,13 +71,15 @@ export function pilot(track, k, b, w, dt, out) {
 
 /** Seven rivals. Their pace leans a little toward the player, never by much more than params.rubberBand. */
 export function createRivals(ctx, track, karts, player, w) {
-  const band = ctx.num('rubberBand'), level = ctx.num('rivalPace'), out = {}
-  const list = karts.filter((k) => k !== player)
-  list.forEach((k, i) => { k.brain = brain(i + 1, clamp(k.racer.nerve + ctx.rng.range(-0.12, 0.12)), [-1.6, 1.4, 0.4, -0.6, 2.1, -2.2, 0.9][i]); k.start = ctx.rng.range(0.02, 0.32) + (1 - k.racer.nerve) * 0.12 })
+  const { room } = ctx, band = room.together ? 0 : ctx.num('rubberBand'), level = ctx.num('rivalPace'), out = {}
+  // With others every kart gets its driver on every screen: whoever leads the room drives for those who have left.
+  const list = karts.filter((k) => room.together || k !== player)
+  list.forEach((k, i) => { k.brain = brain(i + 1, clamp(k.racer.nerve + ctx.rng.range(-0.12, 0.12)), [-1.6, 1.4, 0.4, -0.6, 2.1, -2.2, 0.9, 0][i]); k.start = ctx.rng.range(0.02, 0.32) + (1 - k.racer.nerve) * 0.12 })
   return {
     list,
     update(dt, racing) {
       for (const k of list) {
+        if (k === player || !room.mine(k)) continue
         if (!racing || k.start > 0) { k.start -= racing ? dt : 0; k.control(0, 0); continue }
         const gap = k.finished ? 0 : (player.total - k.total) / 90
         // Ahead of the player they ease off, behind they push. Both are capped, so passing one always counts. Easing off goes a little further, for first races.

@@ -6,7 +6,7 @@ import { Page } from '@/components/shell'
 import { ButtonLink } from '@/components/ui'
 import { ROUND_LENGTH } from '@/lib/limits'
 import { COIN_RULES_A_DAY, POT_RULE } from '@/lib/rules'
-import { env } from '@/lib/server/env'
+import { env, roomsAt } from '@/lib/server/env'
 import { tradeFees } from '@/lib/server/fees'
 import { ofTrades } from '@/components/rules/split'
 import { payoutsOn, payoutsPaused } from '@/lib/server/games'
@@ -24,7 +24,7 @@ const dollars = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDi
 
 export default function HowPage() {
   const e = env()
-  const fees = tradeFees()
+  const fees = tradeFees(), together = roomsAt() !== null
   const packs = GAMES_SHOW_SPOTS ? siteStates()['collector-crypt'].mode : 'off'
   const every = e.AUTOFIX_INTERVAL_MINUTES === 60 ? 'every hour' : `every ${e.AUTOFIX_INTERVAL_MINUTES} minutes`
   return (
@@ -65,7 +65,7 @@ export default function HowPage() {
         </div>
         <div className="mt-8 grid gap-x-12 gap-y-7 px-1 md:grid-cols-3">
           <Point title="Three ways to earn">Win a place in a contest, win one in an event, or do what a rule asks for. The creator decides which of them a game has. Some games have none.</Point>
-          <Point title="What you need">A wallet that is connected before the run. Most games also want you to hold some of their coin until the payout, which makes it cost more to play with a hundred new wallets.</Point>
+          <Point title="What you need">A wallet that is connected before the run. Most games also want you to hold some of their coin until the payout, which makes it cost more to play with a hundred new wallets. If a game has kept your progress, start “From the start”: a run that goes on from there is only for fun.</Point>
           <Point title="When it is paid">{payoutsPaused() ? 'Payouts are paused right now. Contests and events still end on time, but what they and the rules pay is only written down until payouts run again. So keep the coins that a game wants you to hold.' : 'Contests and events pay when they end, most of them within a minute. Rules pay when the day ends at midnight UTC, or as often as the creator says, up to every hour.'} {payoutsOn() ? 'The coins come to your wallet, and you do not have to claim them. Only a very small prize waits until you hold some of the coin.' : 'Payouts are switched off on this site right now, so nothing is sent yet.'}</Point>
         </div>
       </Chapter>
@@ -83,6 +83,7 @@ export default function HowPage() {
         <dl className="grid gap-x-12 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
           <Choice title="Contests">Up to four, from every {ROUND_LENGTH.min / 60_000} minutes to every {ROUND_LENGTH.max / 604_800_000} weeks: how much is paid, to how many players, and what counts. A round that has started finishes by the rules it started with. {POT_RULE}</Choice>
           <Choice title="Events">Ten minutes to two weeks long. The more one pays, the longer ahead it is announced and the longer it lasts. The prize is set aside at the start, and the game can be different while it runs: always night, thick fog, twice as fast.</Choice>
+          {together && <Choice title="Playing together">Alone, as a team, or against each other, for every game that can do it. The creator says how many, and whether the winner of a match gets a prize. Everybody can always play alone.</Choice>}
           <Choice title="Holding the coin">Tiers with more score, extra lives, lower prices or items for free. Nothing is locked. The tier goes when the coins do.</Choice>
           <Choice title="Other kinds of players">Perks for those who come back often, the first ones who played, past winners, or holders of another coin from here.</Choice>
           <Choice title="The shop">What it sells, for how many coins, how many there are and until when. What somebody bought cannot be taken away or made weaker.</Choice>
@@ -109,6 +110,8 @@ export default function HowPage() {
           <Choice title="What you earn can shrink">A prize follows the trading until its round ends, and it is paid in the coin. The price of that coin can fall before you get it and after.</Choice>
           <Choice title="A build can fail">The AI sometimes breaks things or runs out of budget. A failed version is not published, but the money it used is gone.</Choice>
           <Choice title="Scores can be cheated">Games run in the player’s browser. Ploot refuses impossible scores, but not every trick, which is why payouts have limits.</Choice>
+          {together && <Choice title="A match can be cheated too">In a match the browsers tell each other what happened. When they do not agree on a winner, nobody gets the prize. People who have agreed on it beforehand can still trick it, so a prize is small and every day has a limit.</Choice>}
+          {together && <Choice title="Others see what you do in a match">A game cannot reach the internet. When you play with others, it can pass on what happens in the game to the people in your room, and to nobody else. It never gets your wallet address.</Choice>}
           <Choice title="Rules can change">The creator can change prices, tiers and rules after you bought the coin. Running rounds and things you own are safe, and every change is listed.</Choice>
           <Choice title="A game can stop growing">No trades means no fees, and no fees means no new builds, fixes or prizes. The last working version stays online.</Choice>
           <Choice title="A creator can play too">The creator’s own wallet cannot win or earn anything. Nobody can prove who owns a second one.</Choice>

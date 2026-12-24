@@ -1,6 +1,8 @@
 import { withoutConsoles } from '../../../consoles'
 import { lasting, mostShare, ROUND_LENGTH } from '../../../limits'
+import type { ManifestRoom } from '../../../rooms'
 import type { GameLook, Moment, Without } from '../../../types'
+import { roomsAt } from '../../env'
 import { strictFranchisesIn } from '../flavor'
 import { negatedIn } from '../genres'
 import { canPay } from '../read/times'
@@ -161,14 +163,15 @@ export const CAN: Record<CanId, Entry> = {
     says: 'Players cannot talk to each other in a game, and there are no friends lists, clans or guilds.',
     words: ['(?:voice|text|live|global|proximity|in ?game|team|public) ?chats?', 'chat ?rooms?', 'chat (?:with|between) (?:\\w+ )?(?:players|people|friends|others)', 'talk (?:to|with) (?:each other|friends|(?:other|real) (?:players|people))', 'friends? ?lists?', '(?:join|create|make|form|start|found|build) (?:\\w+ ){0,2}(?:clans?|guilds?)', '(?:clans?|guilds?) (?:wars?|system|chat)'],
   },
+  // A game can keep things for a player, see ctx.save. Only what that does not cover stands here.
   saves: {
     can: false,
-    what: 'accounts, logins, saved games, progress that carries over from run to run',
-    says: 'Every run starts fresh, and there are no accounts. What players keep are the items they own, their badges and their best scores.',
-    build: 'Nothing is saved between runs, and the game never says that it was.',
+    what: 'accounts other than the wallet, a world that goes on while its player is away, saved runs that count for coins or contests (keeping levels, a hero or a built world until the next visit CAN be done)',
+    says: 'A game can keep what a player has reached or built. But the wallet is the only account, a world stands still while its player is away, and only runs that begin from the start count for coins and contests.',
+    build: 'No login, account or profile in the game, the page knows who plays. Nothing grows or earns while the player is away.',
     words: [
-      'sav(?:e|es|ing) (?:my |your |the |their |his |her )?(?:games?|progress)', 'save (?:slots?|files?|points?)', 'cloud saves?', '(?:progress|world|base|farm|city) (?:\\w+ )?(?:is saved|gets saved|saves|carries over|persists)', 'keep (?:my|your|their) (?:progress|levels?)', 'log ?in (?:with|to)', 'logins?', 'sign ?ups?', '(?:user|player) (?:accounts?|profiles?)', '(?:create|make) an? (?:account|profile)', 'persistent (?:world|progress\\w*)',
-      '(?:continue|carry on|pick up) (?:\\w+ ){0,3}where (?:you|they|i) left off', 'guardar (?:la |el )?(?:partida|progreso)', 'sauvegard\\w+', 'spielstand\\w*', 'fortschritt (?:wird )?(?:gespeichert|speichern)', 'salvar o (?:jogo|progresso)',
+      'log(?:s|ging)? ?in (?:with|via|using|through) (?!(?:\\w+ ){0,2}(?:wallets?|phantom|solflare)(?![a-z]))\\w+', 'sign(?:s|ing)? ?in (?:with|via|using|through) (?!(?:\\w+ ){0,2}(?:wallets?|phantom|solflare)(?![a-z]))\\w+', 'logins?', 'sign ?ups?', '(?:user|player) (?:accounts?|profiles?)', '(?:create|make) an? (?:\\w+ )?(?:account|profile)', 'user ?names? and passwords?',
+      'cuentas? de (?:usuarios?|jugador(?:es)?)', 'iniciar sesion con', 'comptes? (?:utilisateurs?|joueurs?)', 'se connecter avec', '(?:benutzer|spieler|nutzer) ?kont(?:o|en)', '(?:einloggen|anmelden) mit', 'contas? de (?:usuarios?|jogador(?:es)?)',
     ],
   },
   making: {
@@ -205,14 +208,16 @@ export const CAN: Record<CanId, Entry> = {
   },
 }
 export const CAN_IDS = Object.keys(CAN) as CanId[]
-export const missing = () => CAN_IDS.filter((id) => !CAN[id].can)
 /** The one answer to "can this game do it?". Nearly everything depends on the site. Whether people can play together depends on the game as well, and then its manifest says so. The lock of a launch asks here and has no list of its own. */
-export const canHere = (id: CanId, made?: Made) => CAN[id].can || (id === 'together' && !!made?.rooms?.length)
+export const canHere = (id: CanId, made?: Pick<Made, 'rooms'>) => CAN[id].can || (id === 'together' && !!made?.rooms?.length)
+export const missing = (made?: Pick<Made, 'rooms'>) => CAN_IDS.filter((id) => !canHere(id, made))
 
 // ---- What the finished game is like ---------------------------------------------------
 
-/** What its manifest says about the game it starts from: how it is drawn, what it does not have, and how people can play it together. No game says anything about the last one yet. */
-export interface Made { look: GameLook; without: readonly Without[]; /** What the game reports, for sentences that say what pays. */ moments?: Moment[]; rooms?: readonly unknown[] }
+/** What its manifest says about the game it starts from: how it is drawn, what it does not have, and how people can play it together. Always read it with madeHere(). */
+export interface Made { look: GameLook; without: readonly Without[]; /** What the game reports, for sentences that say what pays. */ moments?: Moment[]; rooms?: readonly ManifestRoom[] }
+/** The same game as this site can offer it. Without a program for matches nobody plays together here, whatever the game could do. */
+export const madeHere = <T extends { rooms?: readonly ManifestRoom[] }>(made: T): T => (roomsAt() ? made : { ...made, rooms: [] })
 export const PLAIN: Made = { look: 'soft', without: [] }
 
 /** How games of a look are drawn, for a model that writes questions. */
@@ -346,9 +351,9 @@ export function withoutLook(text: string, look: GameLook): string {
   return LEFT_OVER.reduce((s, [re, by]) => s.replace(re, by), left.trim()).replace(/[,;:]+$/, '').trim()
 }
 
-/** The sentence for the first thing in a text that cannot be done, or null. Used for single lines a creator writes. A borrowed name counts as well: the builder is held to every line, and may never use one. */
-export function cannotSay(text: string, look?: GameLook): { id: CanId; says: string; quote: string } | null {
-  const [first] = cannotIn(text, true, look)
+/** The sentence for the first thing in a text that cannot be done, or null. Used for single lines a creator writes. A borrowed name counts as well: the builder is held to every line, and may never use one. rooms: how people can play this game together. */
+export function cannotSay(text: string, look?: GameLook, rooms?: Made['rooms']): { id: CanId; says: string; quote: string } | null {
+  const [first] = cannotIn(text, true, look).filter((f) => !canHere(f.id, { rooms }))
   return first ? { id: first.id, says: CAN[first.id].says, quote: first.quote } : null
 }
 /** What is told about a wish that was put aside, by its id. Null when the list does not know it. */

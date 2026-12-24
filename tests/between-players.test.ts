@@ -92,7 +92,7 @@ describe('something changes while a tab is open', () => {
     expect(old.reload).toBe(true)
     // Somebody who goes on in the old tab anyway gets no more time than the others.
     k.pass(16 * MINUTE)
-    expect(await play.endRun(k.row(g.id), tab.sessionId, old.runId, { score: 900_000, plain: 900_000 })).toMatchObject({ accepted: false, reason: 'That score is higher than this game allows.' })
+    expect(await play.endRun(k.row(g.id), tab.sessionId, old.runId, { score: 900_000, plain: 900_000 })).toMatchObject({ accepted: false, reason: expect.stringMatching(/^This game has changed/) })
     // A run that was going keeps the length it began with.
     const fresh = await start(g.id, a)
     expect(fresh.reload).toBe(false)

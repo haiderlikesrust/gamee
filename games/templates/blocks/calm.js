@@ -2,7 +2,7 @@ import { inventory } from '@ploot/engine'
 import { createHero } from './hero.js'
 
 // Building in peace: every block, nobody around, no points. What is built here is
-// kept for this visit, apart from the world of the ranked runs.
+// saved for the player, apart from the untouched world of the runs that count.
 
 const BLOCKS = ['plank', 'cobble', 'stone_brick', 'brick', 'wood', 'glass', 'door', 'torch', 'lamp', 'birch_plank', 'pine_plank', 'birch_wood', 'pine_wood', 'sandstone', 'stone', 'moss_cobble', 'slate', 'dirt', 'grass', 'sand', 'snow', 'ice', 'leaves', 'wool', 'red_wool', 'yellow_wool', 'blue_wool', 'green_wool', 'fence', 'ladder', 'furnace', 'workbench', 'red_flower', 'yellow_flower', 'blue_flower', 'tall_grass']
 
@@ -13,12 +13,24 @@ export function createCalm(ctx, land) {
   const bar = ctx.input.touch ? 7 : 8, bag = inventory(ctx, { key: 'KeyQ', pad: 2, recipes: [], slots: bar + Math.ceil((BLOCKS.length - bar) / 8) * 8, start: Object.fromEntries(BLOCKS.map((b) => [b, 1])) })
   const drops = { dug() {}, pop() {} }, herd = { ahead: () => null }
   const hero = createHero(ctx, land, { bag, drops, herd, calm: true, onUse: (name) => name === 'door' && land.world.use(ctx.num('reach')) === 'door', onHit() {}, points: null })
-  ctx.hud.banner('Build in peace', 'Every block is yours. Nothing here is ranked', 3.5)
+  ctx.hud.banner('Build in peace', 'Every block is yours, and what you build is still here next time', 4)
   ctx.audio.music('calm', 0.4)
   // Two hints. They go away once both were tried.
   const { input, hud } = ctx, tried = { bag: false, up: false, at: 0 }
+  // Called every ten seconds, and when somebody pauses or closes the page. It takes a moment, so only after something has changed.
+  let changed = false, full = false
+  land.world.onChange = () => { changed = true }
+  const keep = land.saving = () => {
+    if (!changed) return
+    changed = false
+    if (land.keep()) { full = false; return }
+    if (!full) hud.toast('Your world is full. What you add from now on is gone next time. Dig something away to make room.', { seconds: 8 })
+    full = true
+  }
   return {
     hero, bag,
+    /** The run is over. */
+    end() { keep(); land.saving = land.world.onChange = null },
     update(dt) {
       if (bag.opened) tried.bag = true
       if (input.pressed('jump') && !hero.p.grounded) tried.up = true

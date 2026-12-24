@@ -1,3 +1,5 @@
+import { watch } from './luck'
+
 // Work in slices. What the title does not show yet is made a little at a time
 // while the menu is open, so the menu comes sooner and nobody stutters later.
 
@@ -24,8 +26,8 @@ export const spare = { menu: 10, play: 3, now: 10 }
 /** The lens and every body call this. Whatever is waiting gets a few milliseconds of each picture. */
 export function work(ms = spare.now) {
   if (!queue.length) return
-  const t = performance.now()
+  const t = watch()
   if (t - rested < 6) return
-  while (queue.length && performance.now() - t < ms) { const q = queue[0]!; q.step(); if (q.done !== null) queue.splice(queue.indexOf(q), 1) }
-  rested = performance.now()
+  while (queue.length && watch() - t < ms) { const q = queue[0]!; q.step(); if (q.done !== null) queue.splice(queue.indexOf(q), 1) }
+  rested = watch()
 }

@@ -33,8 +33,8 @@ const launch = await import('../src/lib/server/launch')
 const games = await import('../src/lib/server/games')
 const B = await import('../src/lib/server/brief')
 const { checkBases } = await import('../src/lib/server/ai/health')
-const { baseState } = await import('../src/lib/server/ai/base-state')
-const { PlaytestUnavailable } = await import('../src/lib/server/ai/stage')
+const { baseHash, baseState, doubtBase } = await import('../src/lib/server/ai/base-state')
+const { PlaytestUnavailable, TooSlowHere } = await import('../src/lib/server/ai/stage')
 const { templatesOnDisk, templateProblem } = await import('../src/lib/server/ai/templates')
 const { askWithLocks } = await import('../src/lib/server/ai/lock')
 const { missingKind } = await import('../src/lib/server/ai/ask/kinds')
@@ -164,27 +164,134 @@ describe('a finished game is tried before many coins start from it', () => {
     router.replies = [say(answerTo(PROMPT, () => ({ as: 'game' })))]
     expect(games.gameById((await launch.prepareLaunch(draft(), wallet(), 0n)).gameId)).toMatchObject({ version_n: 1 })
   })
+  test('a machine that is too slow to tell takes no game off the list, and forgets no fault either', async () => {
+    const slow = () => { throw new TooSlowHere('This machine was too slow to finish a playtest in 8 minutes.') }
+    played.next = [slow, slow, slow]
+    await checkBases(); await checkBases(); await checkBases()
+    expect(basesView().map((b) => b.state)).toEqual(['built', 'built', 'built'])
+    expect(templatesOnDisk()).toEqual(['fps', 'racer', 'runner'])
+    writeFileSync(path.join(folder('fps'), 'rules.js'), 'export const speed = 7\n')
+    played.next = [bad, bad]
+    await checkBases()
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 61 * 60_000 })
+    try {
+      played.next = [slow]
+      await checkBases()
+      expect(baseState('fps')).toMatchObject({ state: 'failed', why: 'The screen is blank or one flat colour.' })
+    } finally { vi.useRealTimers() }
+  })
+  test('a game that was played before the release is not played again, whatever this machine said about it', async () => {
+    played.next = [bad, bad]
+    await checkBases()
+    expect(templateProblem('fps')).toBe('The screen is blank or one flat colour.')
+    const hash = (id: 'fps' | 'racer') => baseHash(folder(id), 'soft', true)
+    writeFileSync(path.join(root, 'games/proven.json'), JSON.stringify({ fps: hash('fps'), racer: hash('racer'), runner: 'an older one' }))
+    try {
+      expect(templateProblem('fps')).toBeNull()
+      const before = played.dirs.length
+      expect(await checkBases()).toBe('fps, racer: played before this release, so not again here')
+      expect([state('fps'), state('racer'), state('runner'), played.dirs.length - before]).toEqual(['opened', 'opened', undefined, 0])
+      // The list is about these files only.
+      played.next = [good]
+      expect(await checkBases()).toMatch(/^runner was built and opened/)
+      writeFileSync(path.join(folder('fps'), 'rules.js'), 'export const speed = 8\n')
+      played.next = [good]
+      expect(await checkBases()).toMatch(/^fps was built and opened/)
+    } finally { rmSync(path.join(root, 'games/proven.json')) }
+  })
+  test('one from the list that this machine cannot build is not offered all the same', async () => {
+    const quiet = silent()
+    writeFileSync(path.join(folder('fps'), 'rules.js'), 'export const speed = ')
+    writeFileSync(path.join(root, 'games/proven.json'), JSON.stringify({ fps: baseHash(folder('fps'), 'soft', true), racer: baseHash(folder('racer'), 'soft', true) }))
+    try {
+      expect(await checkBases()).toMatch(/^fps does not run and is not offered\. It does not build/)
+      expect(templatesOnDisk()).toEqual(['racer', 'runner'])
+      expect(await why(launch.prepareLaunch(draft(), wallet(), 0n))).toMatchObject({ status: 409, code: 'open_kind' })
+      // The others go on, and nobody opened a browser for any of that.
+      expect(await checkBases()).toBe('racer: played before this release, so not again here')
+      expect(played.dirs).toEqual([])
+      expect(state('fps')).toBe('failed')
+    } finally { rmSync(path.join(root, 'games/proven.json')); writeFileSync(path.join(folder('fps'), 'rules.js'), 'export const speed = 9\n'); quiet.mockRestore() }
+  })
+  test('a broken game on the list is found by the check of a coin that started from it, and then it is off the list', async () => {
+    const list = () => writeFileSync(path.join(root, 'games/proven.json'), JSON.stringify({ fps: baseHash(folder('fps'), 'soft', true) }))
+    const doubt = () => doubtBase('fps', folder('fps'), 'soft', 'The screen is blank or one flat colour.')
+    list()
+    try {
+      await checkBases()
+      expect([state('fps'), played.dirs.length]).toEqual(['opened', 0])
+      // It stays on offer until the worker has looked, which is at once.
+      doubt()
+      expect(templatesOnDisk()).toContain('fps')
+      played.next = [bad, bad]
+      expect(await checkBases()).toMatch(/^fps does not run and is not offered/)
+      expect(templatesOnDisk()).not.toContain('fps')
+      played.next = [good, good]
+      await checkBases(); await checkBases()
+      expect([await checkBases(), state('fps')]).toEqual([null, 'failed'])
+      // The coin was broken for a reason of its own. The base is played once for that and not every hour.
+      writeFileSync(path.join(folder('fps'), 'rules.js'), 'export const speed = 10\n')
+      list(); doubt()
+      played.next = [good]
+      expect(await checkBases()).toMatch(/^fps was built and opened/)
+      doubt()
+      expect([await checkBases(), state('fps'), played.next.length]).toEqual([null, 'opened', 0])
+      // Too slow to tell: the list is right then.
+      writeFileSync(path.join(folder('fps'), 'rules.js'), 'export const speed = 11\n')
+      list(); doubt()
+      played.next = [() => { throw new TooSlowHere('This machine was too slow to finish a playtest in 8 minutes.') }]
+      await checkBases()
+      expect([await checkBases(), state('fps')]).toEqual([null, 'opened'])
+    } finally { rmSync(path.join(root, 'games/proven.json')) }
+  })
+  test('nobody launches with a game that the worker is about to try, and a slow worker keeps nobody waiting for long', async () => {
+    const lease = (ms: number) => D.kvSet('worker.lease', { id: 'w', until: Date.now() + ms, startedAt: Date.now() })
+    const before = rows()
+    router.replies = Array.from({ length: 3 }, () => say(answerTo(PROMPT, () => ({ as: 'game' }))))
+    writeFileSync(path.join(folder('fps'), 'rules.js'), 'export const speed = 12\n')
+    // The worker looks at it first, although others are due as well.
+    writeFileSync(path.join(folder('racer'), 'more.js'), 'export {}\n')
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 31_000 })
+    try {
+      lease(60_000)
+      expect(await why(launch.prepareLaunch(draft({ start: 'racer' }), wallet(), 0n))).toMatchObject({ status: 503, code: 'not_tried', message: expect.stringContaining('nothing was charged') })
+      expect(rows()).toEqual(before)
+      played.next = [good]
+      expect(await checkBases()).toMatch(/^racer was built and opened/)
+      expect(games.gameById((await launch.prepareLaunch(draft({ start: 'racer' }), wallet(), 0n)).gameId)).toMatchObject({ template: 'racer', version_n: 1 })
+      // Nobody gets to the other one in time. After ten minutes a clean build has to do.
+      expect(await why(launch.prepareLaunch(draft(), wallet(), 0n))).toMatchObject({ code: 'not_tried' })
+      vi.setSystemTime(Date.now() + 10 * 60_000 + 1000)
+      lease(60_000)
+      expect(games.gameById((await launch.prepareLaunch(draft(), wallet(), 0n)).gameId)).toMatchObject({ template: 'fps', version_n: 1 })
+    } finally { vi.useRealTimers() }
+  })
+  test('without a worker nobody waits for one', async () => {
+    writeFileSync(path.join(folder('fps'), 'rules.js'), 'export const speed = 13\n')
+    router.replies = [say(answerTo(PROMPT, () => ({ as: 'game' })))]
+    D.kvSet('worker.lease', { id: 'w', until: Date.now() - 1000, startedAt: 0 })
+    expect(games.gameById((await launch.prepareLaunch(draft(), wallet(), 0n)).gameId)).toMatchObject({ version_n: 1 })
+  })
   test('slow is not broken', async () => {
     const slow = report(['The game runs at 3.1 frames per second. It needs at least 5 even without a graphics card.'])
     played.next = [slow, slow]
     await checkBases()
     expect(baseState('fps')).toMatchObject({ state: 'opened', why: expect.stringContaining('frames per second') })
   })
-  test('without a graphics card a failure says nothing about the game: it stays on offer and is not tried again and again', async () => {
-    const frozen = () => ({ report: { ok: false, software: true, reasons: ['The game froze and stopped answering. Look for an endless loop.'] }, screenshot: null })
-    played.next = [frozen, good, good]
-    expect(await checkBases()).toMatch(/^fps builds\. Nobody has seen it run here\. This machine has no graphics card/)
-    expect(baseState('fps')).toMatchObject({ state: 'built', why: expect.stringContaining('froze') })
+  test('a machine that is too slow for it says nothing about the game: it stays on offer and is tried again an hour later, not all the time', async () => {
+    played.next = [() => { throw new TooSlowHere('This machine has no graphics card and was too slow to finish a playtest in 8 minutes.') }, good, good]
+    expect(await checkBases()).toMatch(/^fps builds\. Nobody could play it here\. This machine has no graphics card/)
+    expect(baseState('fps')).toMatchObject({ state: 'built', why: expect.stringContaining('too slow') })
     await checkBases(); await checkBases()
     expect(templatesOnDisk()).toEqual(['fps', 'racer', 'runner'])
     expect(await missingKind(PROMPT)).toBeNull()
     expect(baseAlerts(basesView())).toEqual([{ bad: false, title: 'Nobody has opened one starting game', text: expect.stringContaining('no graphics card') }])
-    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 5 * 60 * 60_000 })
-    try { expect(await checkBases()).toBeNull() } finally { vi.useRealTimers() }
-    // Its files change: a new chance.
-    writeFileSync(path.join(folder('fps'), 'rules.js'), 'export const speed = 4\n')
+    expect(await checkBases()).toBeNull()
+    // The machine may have more time by then.
     played.next = [good]
-    try { expect(await checkBases()).toMatch(/^fps was built and opened/) } finally { writeFileSync(path.join(folder('fps'), 'rules.js'), 'export const speed = 3\n') }
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 61 * 60_000 })
+    try { expect(await checkBases()).toMatch(/^fps was built and opened/); expect(await checkBases()).toBeNull() } finally { vi.useRealTimers() }
+    expect(state('fps')).toBe('opened')
   })
   test('a launch that does not build has the game looked at again', async () => {
     played.next = [good]

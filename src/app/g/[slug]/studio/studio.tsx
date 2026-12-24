@@ -17,6 +17,7 @@ import { useWallet } from '@/components/wallet'
 import { api, gamePath, shortAddress, useConfig } from '@/lib/client'
 import { serverNow } from '@/lib/clock'
 import { paymentEnds, paysCoins } from '@/lib/limits'
+import { BY_HAND_LINE } from '@/lib/fair-wire'
 import type { GameDetail, GamePlan } from '@/lib/types'
 import { Ask } from './ask'
 import { Brief } from './brief'
@@ -87,10 +88,10 @@ function Desk({ game, changed }: { game: GameDetail; changed: () => void }) {
   }
 
   const words = useWords(game.prompt, game.moments)
-  const { ready, saved } = w
+  const { ready, saved, together: meet } = w
   const changes = useMemo(() => (ready && saved ? changesOf(saved, ready, {
-    symbol: game.symbol, moments: game.moments, dials: game.dials, ...(paysCoins(saved.economy.rules) && { payEnds: game.rulePot?.endsAt ?? paymentEnds(saved.economy.treasury.rulePay, serverNow()) }), works: (r) => ruleStatus(r, { moments: game.moments, without: game.without, live: game }, !!ready.plugins['collector-crypt'], true).is !== 'waits',
-  }) : []), [ready, saved, game])
+    symbol: game.symbol, moments: game.moments, dials: game.dials, rooms: meet.rooms, ...(paysCoins(saved.economy.rules) && { payEnds: game.rulePot?.endsAt ?? paymentEnds(saved.economy.treasury.rulePay, serverNow()) }), works: (r) => ruleStatus(r, { moments: game.moments, without: game.without, live: game }, !!ready.plugins['collector-crypt'], true).is !== 'waits',
+  }) : []), [ready, saved, game, meet.rooms])
   const bad = Object.keys(w.problems)
 
   const look = () => {
@@ -114,6 +115,7 @@ function Desk({ game, changed }: { game: GameDetail; changed: () => void }) {
   return (
     <>
       <PayoutsPaused on={game.payoutsPaused} className="mb-6" />
+      {game.versions.find((v) => v.n === game.versionN)?.byHand && <p role="status" className="mb-6 rounded-[20px] bg-sunken px-5 py-4 text-[17px] sm:px-8">{BY_HAND_LINE}</p>}
       <Numbers game={game} locked={config?.payoutsEnabled === false} onOpen={() => document.getElementById('earn-first')?.scrollIntoView({ behavior: 'smooth', block: 'center' })} />
       <div className="mt-8 grid items-start gap-x-10 gap-y-8 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div ref={book} className="min-w-0 scroll-mt-4">
@@ -123,7 +125,7 @@ function Desk({ game, changed }: { game: GameDetail; changed: () => void }) {
           </div>
           {w.work ? (
             <Rulebook book={w.work} onChange={w.change} checked={checked} problems={w.problems} suggested={w.suggested} onSuggested={w.setSuggested} open={open} onOpen={setOpen} target={target}
-              game={{ symbol: game.symbol, prompt: game.prompt, price: game.pool.priceUsd, dials: game.dials, moments: game.moments, without: game.without, ...words, config, template: game.template, live: game }}
+              game={{ symbol: game.symbol, prompt: game.prompt, price: game.pool.priceUsd, dials: game.dials, moments: game.moments, without: game.without, rooms: meet.rooms, roomsTested: meet.tested, saidTogether: meet.said, ...words, config, template: game.template, live: game }}
               plan={plan} reload={async () => changed()} plugins={w.work.plugins} onPlugins={(plugins) => w.change({ plugins })} />
           ) : w.read.error ? (
             <div className="px-4 sm:px-8"><p className="text-down">Your rules did not load. {w.read.error.message}</p><Button tone="ink" className="mt-4" onClick={() => void w.read.refresh()}>Try again</Button></div>

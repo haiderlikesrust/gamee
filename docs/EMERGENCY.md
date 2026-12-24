@@ -17,8 +17,8 @@ Where something stands in `<` and `>`, type your own instead, without the two si
 
 ## 1. Stop everything
 
-1. Type `npm run stop -- all`. No treasury pays, nobody can launch, the AI stops building, no card packs. It works at once, also when the site is broken.
-2. To stop only payouts: `npm run stop -- payouts`. The admin page has the same switches. The pages then tell players that payouts are paused, and name no time for a payment. What you stop with a command goes on only with a command. What was stopped on the admin page can go on there, and your wallet has to sign for it.
+1. Type `npm run stop -- all`. No treasury pays, nobody can launch, the AI stops building, no card packs, and matches with others bring nothing. It works at once, also when the site is broken.
+2. To stop only payouts: `npm run stop -- payouts`. The admin page has the same switches. The pages then tell players that payouts are paused, and name no time for a payment. What you stop with a command goes on only with a command. What was stopped on the admin page can go on there, and your wallet has to sign for it. Somebody wins matches with others in a way that cannot be right? `npm run stop -- matches` stops only what they bring. People can still play together, and runs alone go on as always.
 3. To take the whole site down as well, press Ctrl+C in the window where it runs.
 
 Trading cannot be stopped. It happens on Meteora, not here. Fees wait there and are not lost.
@@ -38,7 +38,7 @@ The site notices by itself what you moved and corrects its books. Players see on
 ## 3. Pay one prize by hand
 
 1. Type `npm run stop -- payouts`.
-2. Type `npm run keys -- <coin>`. It lists who is still owed how many coins.
+2. Type `npm run keys -- <coin>`. It lists who is still owed how many coins. "Waits for your look on the admin page" means that we could not confirm the run, so look there before you pay it.
 3. Open that treasury as in part 2 and send **exactly that many coins of this game** to **exactly that wallet**.
 4. Type `npm run go -- payouts`. The site finds your payment on the chain and does not pay that prize again.
 

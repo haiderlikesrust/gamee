@@ -42,7 +42,7 @@ Make it in `setup`. Every run starts fresh.
 - `generate(x, y, z)` returns a name or null and replaces the land.
 - `colors: { grass: '#c9873a', leaves: '#d2552a' }` recolours ready blocks.
 - `palette: { ruby_ore: { color: '#e03050', pattern: 'ore', hard: 2, tool: 'pick', light: 5, drops: ['ruby', 2] } }` adds blocks. Also `top`, `pattern: 'brick' | 'boards'`, `falls`, `paint(pen)`.
-- `keep: true` keeps changes for the next run.
+- `keep: true` keeps changes for the next run. Only for a mode where nothing counts: yesterday's tunnels are a head start.
 
 Cells are whole numbers from a corner. Points are metres.
 
@@ -62,7 +62,7 @@ Cells are whole numbers from a corner. Points are metres.
 | `lightAt(point)` | `{ sky, block }`, 0 to 1 |
 | `inLiquid(point)` | water or lava |
 | `spawnSpots({ count, near, min, max, dark, cave, biome })` | free places to stand |
-| `save()`, `load(edits)` | changes as a list of numbers |
+| `pack()`, `unpack(text)` | changes as a short text for `ctx.save`, 10 KB after 5,000 blocks. `load()` makes the world new again |
 
 `world.start` is `{ at, yaw }`. `world.places` has points: `cave` (mouth of the mine), `hall` (its end, with ore), `den` (a wild cave), `tower`, `gate`, `ring`, `lake`. Small lands lack some. `world.onChange = (x, y, z, now, was) => {}`.
 

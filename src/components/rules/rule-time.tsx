@@ -16,7 +16,7 @@ const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 export function LimitPicker({ anchor, onClose, rule: r, onChange }: Base & { rule: Rule; onChange: (l: Rule['limit']) => void }) {
   const kept = keeps(r)
-  const outside = ['start', 'end', 'streak', 'buy', 'pack'].includes(r.when.on)
+  const outside = ['start', 'end', 'won', 'streak', 'buy', 'pack'].includes(r.when.on)
   const { per, step, times } = r.limit
   const window = limitWindow(r.limit) !== null
   return (

@@ -4,6 +4,7 @@ import { cache } from 'react'
 import { installScript } from '@/components/game/install-script'
 import { PlayerWindow } from '@/components/game/player-window'
 import { InlineScript } from '@/components/inline-script'
+import { roomsAt } from '@/lib/server/env'
 import { findGame, gameDetail, payoutsOn, publishedManifest } from '@/lib/server/games'
 import { sharePicture } from '@/lib/server/share'
 import { BRAND } from '@/lib/types'
@@ -65,7 +66,7 @@ export default async function Page({ params }: Props) {
       {/* Goes away with this page. */}
       <style>{css}</style>
       <InlineScript code={installScript} />
-      <PlayerWindow initial={game} behind={backgroundOf(game)} payouts={payoutsOn()} />
+      <PlayerWindow initial={game} behind={backgroundOf(game)} payouts={payoutsOn()} rooms={roomsAt() !== null} />
     </>
   )
 }

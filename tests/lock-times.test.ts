@@ -130,7 +130,7 @@ describe('whether a game of ours fits is decided in one place', () => {
 })
 
 describe('what a game can do is asked in one place', () => {
-  const ALONE = { ...PLAIN, rooms: [] }, WITH_ROOMS = { ...PLAIN, rooms: [{ way: 'versus' }] }
+  const ALONE = { ...PLAIN, rooms: [] }, WITH_ROOMS = { ...PLAIN, rooms: [{ way: 'versus' as const, most: 8, line: 'Up to {n} people.', bots: true }] }
   const text = 'A shooter with my friends and voice chat'
   test('playing together depends on the game, everything else on the site', () => {
     expect(CAN_IDS.filter((id) => canHere(id, WITH_ROOMS) !== canHere(id))).toEqual(['together'])

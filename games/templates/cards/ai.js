@@ -103,6 +103,8 @@ export function createBot(ctx, night) {
     if (!s.done) return
     head = null; next = s.value
     if (!next) { play.end(); wait = 0.6; return }
-    play.point(next); wait = 0.55
+    // Shows the move first, without doing it.
+    play.focus = null; if (play.pick(next.play ? 'card' : 'unit', next.play ?? next.strike, false)) play.lift.show = next.target ?? 0
+    wait = 0.55
   }
 }

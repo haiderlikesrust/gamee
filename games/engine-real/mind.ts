@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { Ctx } from '../engine/types'
 import type { Fighter } from './squad'
-import { sound } from './sounds'
+import { heard } from './sounds'
 
 // What a team knows together, and who does what: one holds the player down,
 // another goes around, a third throws when somebody digs in, and those who lost
@@ -25,7 +25,7 @@ export class Mind {
   say(who: Fighter, what: Shout, chance = 1) {
     if (this.clock < this.voice || Math.random() > chance) return
     this.voice = this.clock + 1.1
-    sound(this.ctx, `shout-${what}`, { at: who.mob.eye(HERE), volume: 1, pitch: who.pitch, vary: 0.03 })
+    heard(this.ctx, who.mob, `shout-${what}`, who.mob.eye(HERE), 1, who.pitch, 0.03)
   }
   /** Every man calls it, it runs once per step. */
   tick(dt: number) {
@@ -80,4 +80,8 @@ export function danger(ctx: Ctx, at: THREE.Vector3, radius = 6, spare?: string) 
   for (const [name, mind] of minds.get(ctx) ?? []) if (name !== spare) { let told = false; for (const m of mind.men) if (!m.dead && m.mob.position.distanceTo(at) < radius && Math.random() < 0.75) { m.dodge(at); if (!told) { told = true; mind.say(m, 'grenade') } } }
 }
 /** How many of a team have the player in sight right now. 0 means he is hidden. */
-export function watched(ctx: Ctx, team = 'enemy'): number { let n = 0; for (const m of mindOf(ctx, team).men) if (!m.dead && !m.calm && m.sight) n++; return n }
+export function watched(ctx: Ctx, team = 'enemy'): number {
+  let n = 0
+  // With others somebody else may be the one they look at, and only the host knows their thoughts: here it counts who points a gun this way.
+  if (ctx.room.together) { const p = ctx.player; if (p) for (const m of mindOf(ctx, team).men) if (!m.dead && m.body.raise > 1 && m.mob.offAngle(p.position) < 0.4 && ctx.physics.sees(m.mob.eye(HERE), p.eye)) n++; return n }
+  for (const m of mindOf(ctx, team).men) if (!m.dead && !m.calm && m.sight) n++; return n }

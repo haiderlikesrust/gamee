@@ -67,6 +67,7 @@ async function main(): Promise<void> {
   if (done.aside) console.log(`What was there before is in ${done.aside}. Delete it only when everything is fine.`)
   if (done.older.length) console.log(`These games went back to an older version, because the newer one was in no copy: ${done.older.join(', ')}.`)
   if (done.bare.length) console.log(`No files were found for these games. They start again from their first version: ${done.bare.join(', ')}.`)
+  console.log(done.saves === 'kept' ? 'What players have saved in the games is the newest there is, so it stayed.' : done.saves === 'back' ? 'What players have saved in the games came back from a copy.' : 'There is no copy of what players have saved in the games, so everybody begins from the start there.')
   await newerCoins()
   console.log(`\nWhat happens next:
   1. Start the site: npm start

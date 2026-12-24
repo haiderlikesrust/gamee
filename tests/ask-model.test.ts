@@ -251,10 +251,11 @@ describe('the route', () => {
     const a = await askFor(typed, start, model)
     expect(a.by).toBe('model')
     expect(a.notes.some((n) => n.id === 'saves')).toBe(false)
-    // Something that really has to be saved is still told.
-    const other = 'a viking climbs a mountain. he starts again at the camp he reached yesterday'
-    router.replies = [say(answer)]
-    expect((await askFor(other, start, model)).notes.some((n) => n.id === 'saves')).toBe(true)
+    // A game can keep the camp, and it cannot go on while nobody plays.
+    for (const [other, told] of [['he starts again at the camp he reached yesterday', false], ['his village keeps growing on its own while he sleeps', true], ['he has a profile page with a password', true]] as const) {
+      router.replies = [say(answer)]
+      expect([other, (await askFor(`a viking climbs a mountain. ${other}`, start, model)).notes.some((n) => n.id === 'saves')]).toEqual([other, told])
+    }
   })
 
   test('a second answer with one text that cannot be shown keeps its questions', async () => {

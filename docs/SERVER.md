@@ -1,15 +1,17 @@
 # Running Ploot on a server with Dokploy
 
-Two services come from this repository and one `Dockerfile`:
+Three services come from this repository and one `Dockerfile`:
 
 | | What it is in Dokploy | What it does | During an update |
 |---|---|---|---|
 | **web** | an **Application** | shows the pages | the new one starts beside the old one and takes over when it is ready. Nobody notices |
 | **worker** | a **Compose** service | pays prizes, claims fees, builds games, tests them in a browser | away for about a minute. Everything waits and goes on by itself |
 
-Both use the volume `ploot-data`, so both have to run on the same server. Set up the web first: it makes the volumes.
+| **rooms** | a **Compose** service | matches of players with each other. Without it every game is for one player | begins no new match and waits until the last one is over, six minutes at most. Until the new one is there everybody plays alone |
 
-**Memory.** The two programs may take 1.5 and 3 GB, for up to two minutes of an update there are two web servers, and building the web takes about 2 GB more, which nothing limits. So 6.5 GB have to be free for Ploot: a server of its own needs 8 GB. With less, give the worker a lower `mem_limit` in `compose.worker.yml` and the server some swap space.
+Web and worker use the volume `ploot-data`, and rooms reads one small file of the web, so all of them have to run on the same server. Set up the web first: it makes the volumes.
+
+**Memory.** Web and worker may take 1.5 and 3 GB, rooms half a GB, for up to two minutes of an update there are two web servers, and building the web takes about 2 GB more, which nothing limits. So 7 GB have to be free for Ploot: a server of its own needs 8 GB. With less, give the worker a lower `mem_limit` in `compose.worker.yml` and the server some swap space.
 
 ## 1. The web
 
@@ -28,12 +30,13 @@ Create an **Application** and fill in, tab by tab:
 
 **Environment**: paste the settings from part 3. Switch **Create Environment File** off: the build needs no settings.
 
-**Advanced, Volumes**: two of the type *Volume Mount*. Write the names exactly like this, the worker looks for them.
+**Advanced, Volumes**: three of the type *Volume Mount*. Write the names exactly like this, the other two look for them.
 
 | Volume Name | Mount Path |
 |---|---|
 | `ploot-data` | `/data` |
 | `ploot-keys` | `/keys` |
+| `ploot-rooms` | `/rooms-key` |
 
 **Advanced, Resources**: Memory Limit `1610612736` (1.5 GB), CPU Limit `2000000000` (2 cores). Leave the reservations empty.
 
@@ -105,9 +108,33 @@ It answers with one line. `YES: ... opens with its sandbox on, and it can draw 3
 
 Without a browser the site runs and coins launch, but games are not tested, so nothing is built. The admin page says so in red, and it is tried again every five minutes. Never "repair" it with `privileged` or `--no-sandbox`: the seed of all treasuries is in the same container.
 
+### Matches between players
+
+Create another **Compose** service of the type *Docker Compose*, in the same project.
+
+| Field | Value |
+|---|---|
+| Provider | Git, the same address and branch |
+| Compose Path | `./compose.rooms.yml` |
+
+**Environment**: only `ROOMS_ORIGIN=https://ploot.games`. It needs nothing else, and the settings of the others must not be here: strangers talk to this program directly, so it knows no wallet and no secret of the site. The key for its own door stands in the volume `ploot-rooms`. The web writes it there when it starts.
+
+**Domains**: Host `ploot.games`, Path `/rooms`, *Strip Path* off, Container Port `3400`, HTTPS on, Certificate `letsencrypt`. So it needs no name of its own.
+
+Then give the **web** two more lines and deploy it again:
+
+```
+ROOMS_URL=https://ploot.games
+ROOMS_KEY_FILE=/rooms-key/key
+```
+
+`https://ploot.games/rooms/health` says `ok`. The worker needs the same two lines, but no volume for the key, or it does not test whether a new version of a game can be played together. Take the lines out again, and every game is for one player, as before.
+
+After a new `SESSION_SECRET` deploy the web first and then rooms, because the key follows from it. More than one of these programs does not work: each one knows only its own matches. More about it in [ROOMS.md](ROOMS.md).
+
 ## 3. Settings
 
-Both services get the same lines. Without quotes, and never in the repository.
+Web and worker get the same lines. Without quotes, and never in the repository.
 
 **For the demo, this is all:**
 
@@ -151,7 +178,18 @@ Everything else has a good value already. Do not set `DATA_DIR`, `BACKUP_DIR`, `
 
 ## 4. Updates
 
-**Push to the branch, then press Deploy on the web, and on the worker when the web is healthy.** Or let a push do it: every service has a *Webhook URL* under **Deployments**. Add both in GitHub under Settings, Webhooks, with the content type `application/json`, and switch **Autodeploy** on. Those addresses are secret: whoever knows one can start a build.
+**Before you push a change to a starting game or to the engine**, on a computer with a graphics card:
+
+```
+npm run engine
+npm run templates:prove
+```
+
+The second command plays every starting game that has changed, on a pretend desktop and a pretend phone, and writes down which files it has played: `games/proven.json`. Commit that file with your change. The server compares, finds the same files, and does not have to play the games again. That saves it several minutes of work after every update. If you forget it, nothing breaks: `npm test` fails and says so, and the server plays the games by itself.
+
+It takes about ten minutes for all nine games, less when only a few have changed. Always do it last: any later change to the engine makes the whole list old.
+
+**Push to the branch, then press Deploy on the web, on the worker when the web is healthy, and on rooms last.** Rooms only has to follow when something under `rooms/` or `src/lib/rooms.ts` has changed. Or let a push do it: every service has a *Webhook URL* under **Deployments**. Add both in GitHub under Settings, Webhooks, with the content type `application/json`, and switch **Autodeploy** on. Those addresses are secret: whoever knows one can start a build.
 
 What happens, and why nobody notices:
 
@@ -168,7 +206,7 @@ After point 5 do not leave it like that: the picture of the new version is what 
 **The database during an update.** Old and new use it at the same time for a moment. So one update may add tables and columns, but never take one away or change what it means. That has to wait for the update after.
 
 **Logs:** the **Logs** tab of each service. `[health]` says why a web server is not ready, `[browser]` why no browser opens.
-**Does it run?** `docker ps` on the server shows `healthy` for both.
+**Does it run?** `docker ps` on the server shows `healthy` for all of them.
 
 **What still causes a gap**
 
@@ -248,5 +286,8 @@ If somebody got into the server or the panel itself, do this on a new server.
 
 - **No Cloudflare proxy in front** (its cloud stays grey). Limits per visitor count the last address in `x-forwarded-for`. Behind such a proxy that would be the proxy itself, and all visitors would share one limit.
 - **Rights.** Both programs run as user 1000. New volumes get the right owner by themselves. If a log says "permission denied" for `/data`, the volume was made by something else. Then once, on the server: `docker run --rm -v ploot-data:/data node:26.13-trixie-slim chown -R 1000:1000 /data`
-- **No graphics card.** The browser draws in software, on two cores and one browser at a time. A test takes longer than on a computer at home. The limits stand in `compose.worker.yml`.
+- **No graphics card.** The processor draws, on two cores and with one browser at a time. The limits stand in `compose.worker.yml`. The engine notices it and draws a plain look: shapes, colours, daylight and haze, but no shadows, reflections, photos on surfaces or film effects. A test then takes a quarter to half a minute on one free core, and longer when other sites are busy.
+  - Pictures of a version and covers that were made there look plainer than the game. Players with a graphics card always get the full look.
+  - The full shaders are built once at the end of every test, but nobody sees them drawn. How the light and the shadows look, and how fast the game is on a graphics card, can only be seen on such a computer.
+  - A server that is too busy to finish a test within eight minutes says nothing about the game. The log then says `too slow to finish a playtest`, the build waits with its files, and nothing is charged. If that line comes often, give the worker more `cpus`.
 - **Google Fonts** are loaded while building. If Google does not answer, the build fails and the old version goes on.

@@ -1,4 +1,5 @@
 import type { ZodType } from 'zod'
+import type { MatchPrize } from '@/lib/rooms'
 import { blankEconomy, readEconomy } from '@/lib/rules'
 import { contestSchema, cupSchema, CUP_LIMITS, EFFECTS, groupSchema, itemSchema, launchCupSchema, perksSchema, ruleSchema, settingsSchema, tierSchema, treasurySchema, type CupInput, type Economy, type EffectKey, type Settings } from '@/lib/types'
 import { newId, settleIds } from './ids'
@@ -46,6 +47,7 @@ export function reviveEconomy(raw: unknown): Economy {
     return read.success ? (read.data as Economy['treasury'][K]) : blank.treasury[k]
   }
   const pay = isObject(t.rulePay) ? t.rulePay : {}
+  const prize = isObject(t.matchPrize) && ['share', 'minHold'].every((k) => typeof (t.matchPrize as Record<string, unknown>)[k] === 'number') ? (t.matchPrize as unknown as MatchPrize) : null
   const tiers = rows(tierSchema, Array.isArray(raw.tiers) ? raw.tiers.map(withPerks) : [], 6)
   return {
     items: rows(itemSchema, raw.items, 12),
@@ -55,6 +57,7 @@ export function reviveEconomy(raw: unknown): Economy {
     treasury: {
       fees: parts('fees'), shop: parts('shop'), contests: rows(contestSchema, t.contests, 4),
       rulePay: { ...blank.treasury.rulePay, ...Object.fromEntries(['share', 'minHold', 'hours'].flatMap((k) => (typeof pay[k] === 'number' ? [[k, pay[k]]] : []))) },
+      ...(prize && { matchPrize: { share: prize.share, minHold: prize.minHold } }),
     },
   }
 }
@@ -65,8 +68,8 @@ export function reviveSettings(raw: unknown): Settings {
   // Field by field, so that one odd value does not take the others with it.
   for (const key of Object.keys(settingsSchema.shape) as (keyof Settings)[]) {
     const schema = settingsSchema.shape[key] as ZodType
-    // These two are picked, not typed. There is no field that could show a wrong one.
-    const read = key === 'look' || key === 'minutes' ? schema.safeParse(raw[key]).data ?? null : usable(schema, raw[key])
+    // These are picked, not typed. There is no field that could show a wrong one.
+    const read = key === 'look' || key === 'minutes' || key === 'together' ? schema.safeParse(raw[key]).data ?? null : usable(schema, raw[key])
     if (raw[key] !== undefined && read !== null) Object.assign(out, { [key]: read })
   }
   return out

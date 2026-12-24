@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react'
 import { MiniBar, POT_FILL } from '@/components/rules/split-bar'
 import { PotIcon } from '@/components/rules/icons'
 import { ofTrades } from '@/components/rules/split'
+import { TogetherRules } from '@/components/together/page-bits'
 import { Button, cx } from '@/components/ui'
 import { coins, usd } from '@/lib/client'
 import { describeGroup, describePerks, describeRule, describeRulePay, describeSplit } from '@/lib/rules'
@@ -21,6 +22,7 @@ export function RulesSection({ game, config, player, payouts, onGet }: { game: G
   return (
     <div className="space-y-16">
       <Treasury game={game} config={config} payouts={payouts} />
+      <TogetherRules game={game} />
       {nothing ? (
         <section><SectionHead title="No rules yet">The creator has not written a rule, and nobody gets anything extra. Everybody plays the same game. As soon as that changes, you can read it here.</SectionHead></section>
       ) : (

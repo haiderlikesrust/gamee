@@ -22,10 +22,11 @@ const TIPS = {
 }
 const TURN = { '-1': { key: 'A', pad: 'Left', touch: 'Swipe left' }, 1: { key: 'D', pad: 'Right', touch: 'Swipe right' } }
 
-export function createDisplay(ctx) {
+/** keep: what is saved for the player. */
+export function createDisplay(ctx, keep) {
   const { hud, input, audio, renderer } = ctx
   /** Hints this player no longer needs. They are words only and change nothing about a run. */
-  const known = new Set()
+  const known = new Set(keep.hints)
   let listT = 0, waitT = 0
 
   /** The hint for this place, or null. */
@@ -41,7 +42,7 @@ export function createDisplay(ctx) {
     goals(seconds, wait = 0) { listT = Math.max(listT, seconds + wait); waitT = wait },
     begin() { listT = 6; waitT = 0 },
     /** After a run: a move that was made needs no hint next time. */
-    learn(stats) { for (const id in TIPS) if (TIPS[id].done(stats)) known.add(id) },
+    learn(stats) { for (const id in TIPS) if (TIPS[id].done(stats)) known.add(id); keep.hints = Object.keys(TIPS).filter((id) => known.has(id)) },
     /** Call every update. multiplier: what points are multiplied with now. next: what the goals bring, or 0 when there is nothing more to win. */
     update(dt, { course, runner, powers, missions, chaser, metres, multiplier, next }) {
       const small = renderer.width < 700 || input.touch, { width, height } = renderer

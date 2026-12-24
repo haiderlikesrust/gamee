@@ -7,6 +7,7 @@ import { RealRenderer, type RealPost } from './lens'
 import { PROBE_READ, type BounceOptions } from './probes'
 import { CASCADES, SHADOW_FUNCTIONS, SHADOW_SUN } from './shadows'
 import { surfaceQuality, surfaceWeather } from './surface'
+import { cut, plain, useShortBodies } from '../engine/plain'
 import { HAZE, MOODS, RealSky, type Mood, type SkyOptions } from './sky'
 
 // The lighting model of the realistic look and the one call that turns it on.
@@ -158,7 +159,7 @@ gl_FragColor.a = clamp( dot( rlSun + totalEmissiveRadiance, vec3( .3, .6, .1 ) )
   chunks.fog_pars_vertex = '#ifdef USE_FOG\nvarying float vFogDepth; varying vec3 vRlRay;\n#endif'
   chunks.fog_vertex = '#ifdef USE_FOG\nvFogDepth = - mvPosition.z; vRlRay = mvPosition.xyz * mat3( viewMatrix );\n#endif'
   chunks.fog_pars_fragment = FOG_PARS
-  chunks.fog_fragment = /* glsl */ `
+  chunks.fog_fragment = cut(/* glsl */ `
 #ifdef USE_FOG
 {
   float fogFactor = rlFog( vRlRay ); vec3 rlAir = rlHaze( normalize( vRlRay ) ) * mix( rlMurk( vRlRay ), 1., smoothstep( 20., 90., length( vRlRay ) ) );
@@ -167,7 +168,8 @@ gl_FragColor.a = clamp( dot( rlSun + totalEmissiveRadiance, vec3( .3, .6, .1 ) )
   #endif
   gl_FragColor.rgb = mix( gl_FragColor.rgb, rlAir, fogFactor );
 }
-#endif`
+#endif`, '#ifdef USE_FOG\n{ float far = vFogDepth * fogDensity * uRlAir.x; gl_FragColor.rgb = mix( gl_FragColor.rgb, ( uRlNear + uRlFar ) * .5, uRlAir.w * far / ( 1. + far ) ); }\n#endif')
+  if (plain.on) useShortBodies()
 }
 
 hookMaterials()
@@ -248,7 +250,7 @@ export function realLight(ctx: Ctx, o: RealLightOptions = {}): RealLight {
     stepInFor(oldSky, sky, ['set', 'look', 'bake', 'frame'], ['sun', 'hemi', 'fog', 'sunDirection', 'time', 'weather', 'mood', 'fixed', 'onChange'])
   }
   renderer.aiming = () => (ctx.player as { aim?: number } | null)?.aim ?? 0
-  renderer.hurting = () => { const p = ctx.player as { aim?: number; health: number; maxHealth: number } | null; return p?.aim !== undefined && p.maxHealth > 1 && ctx.run.active ? clamp((0.5 - p.health / p.maxHealth) / 0.4) : 0 }
+  renderer.hurting = () => { const p = ctx.player as { aim?: number; health: number; maxHealth: number } | null; return p?.aim !== undefined && p.maxHealth > 1 && ctx.run.active && !ctx.room.watched ? clamp((0.5 - p.health / p.maxHealth) / 0.4) : 0 }
   const light: RealLight = {
     sky, renderer,
     set(k) {

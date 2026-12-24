@@ -6,6 +6,7 @@ import { decal, preloadDecals } from './decal'
 import { effects, onEffects, type RealFx } from './smoke'
 import { sound } from './sounds'
 import { surfaceKind, type RealSurface } from './surface'
+import { luck } from './luck'
 
 // What a bullet does to a surface: dust, chips, sparks, splinters, a mark and a
 // sound. Bits are the solid pieces, shared with explosions and shell casings.
@@ -72,11 +73,11 @@ export class Bits {
   }
   add(kind: BitKind, x: number, y: number, z: number, o: Throw) {
     const p = this.pile(kind), max = p.land.length, D = p.d
-    const i = p.n < max ? p.n++ : (Math.random() * max) | 0, k = i * B, w = o.spin ?? 14
+    const i = p.n < max ? p.n++ : (luck() * max) | 0, k = i * B, w = o.spin ?? 14
     D[k] = x; D[k + 1] = y; D[k + 2] = z; D[k + PV] = o.vx; D[k + PV + 1] = o.vy; D[k + PV + 2] = o.vz
-    Q.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(); D[k + PQ] = Q.x; D[k + PQ + 1] = Q.y; D[k + PQ + 2] = Q.z; D[k + PQ + 3] = Q.w
-    for (let a = 0; a < 3; a++) D[k + PW + a] = (Math.random() - 0.5) * 2 * w
-    D[k + PL] = D[k + PT] = (o.life ?? 5) * (0.8 + Math.random() * 0.4)
+    Q.set(luck() - 0.5, luck() - 0.5, luck() - 0.5, luck() - 0.5).normalize(); D[k + PQ] = Q.x; D[k + PQ + 1] = Q.y; D[k + PQ + 2] = Q.z; D[k + PQ + 3] = Q.w
+    for (let a = 0; a < 3; a++) D[k + PW + a] = (luck() - 0.5) * 2 * w
+    D[k + PL] = D[k + PT] = (o.life ?? 5) * (0.8 + luck() * 0.4)
     if (typeof o.size === 'number') D[k + PS] = D[k + PS + 1] = D[k + PS + 2] = o.size; else { D[k + PS] = o.size[0]; D[k + PS + 1] = o.size[1]; D[k + PS + 2] = o.size[2] }
     D[k + PF] = this.f.floorAt(x, y, z, 40); D[k + PH] = x; D[k + PH + 1] = z; D[k + PR] = 0; D[k + PN] = 0
     p.land[i] = o.land; p.trail[i] = o.trail
@@ -110,13 +111,13 @@ export class Bits {
             const hit = -D[k + PV + 1]!, n = ++D[k + PN]!
             D[k + 1] = rest
             if (n <= 3) p.land[i]?.(V.set(D[k]!, rest, D[k + 2]!), hit, n)
-            D[k + PV + 1] = hit * p.bounce * (0.7 + Math.random() * 0.6); D[k + PV]! *= 0.55; D[k + PV + 2]! *= 0.55
-            for (let a = 0; a < 3; a++) D[k + PW + a] = D[k + PW + a]! * 0.35 + (Math.random() - 0.5) * hit * 5
+            D[k + PV + 1] = hit * p.bounce * (0.7 + luck() * 0.6); D[k + PV]! *= 0.55; D[k + PV + 2]! *= 0.55
+            for (let a = 0; a < 3; a++) D[k + PW + a] = D[k + PW + a]! * 0.35 + (luck() - 0.5) * hit * 5
             if (D[k + PV + 1]! < 0.35 || n > 6) { D[k + PR] = 1; if (p.lies) { V.set(0, 1, 0).applyQuaternion(Q); Q.premultiply(Q2.setFromUnitVectors(V, V2.set(V.x, 0, V.z).normalize())) } }
           }
           D[k + PQ] = Q.x; D[k + PQ + 1] = Q.y; D[k + PQ + 2] = Q.z; D[k + PQ + 3] = Q.w
           const tr = p.trail[i]
-          if (tr && Math.random() < dt * 26 && Math.abs(D[k + PV]!) + Math.abs(D[k + PV + 1]!) + Math.abs(D[k + PV + 2]!) > 3) { const s = this.f.sprites.next(); s.x = D[k]!; s.y = D[k + 1]!; s.z = D[k + 2]!; s.size = 0.09 + size * 0.35; s.grow = 4; s.life = 0.7 + Math.random() * 0.7; s.alpha = 0.32; s.drag = 3; s.lift = 0.2; s.color(tr); this.f.sprites.put() }
+          if (tr && luck() < dt * 26 && Math.abs(D[k + PV]!) + Math.abs(D[k + PV + 1]!) + Math.abs(D[k + PV + 2]!) > 3) { const s = this.f.sprites.next(); s.x = D[k]!; s.y = D[k + 1]!; s.z = D[k + 2]!; s.size = 0.09 + size * 0.35; s.grow = 4; s.life = 0.7 + luck() * 0.7; s.alpha = 0.32; s.drag = 3; s.lift = 0.2; s.color(tr); this.f.sprites.put() }
         }
         const gone = Math.min(1, D[k + PL]! * 2.2)
         M.compose(V.set(D[k]!, D[k + 1]! - (1 - gone) * size * 0.6, D[k + 2]!), Q.set(D[k + PQ]!, D[k + PQ + 1]!, D[k + PQ + 2]!, D[k + PQ + 3]!), V2.set(D[k + PS]! * gone, D[k + PS + 1]! * gone, D[k + PS + 2]! * gone))
@@ -180,32 +181,32 @@ export function impact(ctx: Ctx, o: ImpactOptions) {
   if (o.sound !== false) sound(ctx, kind === 'flesh' ? 'hit-body' : `hit-${kind}`, { at: P, volume: 0.75 + k * 0.25 })
   if (far > 140) return
   const sun = f.sunAt(P.x + N.x * 0.1, P.y + N.y * 0.1, P.z + N.z * 0.1), floor = f.floorAt(P.x + N.x * 0.1, P.y, P.z + N.z * 0.1)
-  if (o.mark !== false && R.hole) decal(ctx, { kind: 'bullet', on: o.on ?? kind, at: P, normal: N, size: R.hole * (0.8 + Math.random() * 0.45) * Math.sqrt(o.size ?? 1) })
+  if (o.mark !== false && R.hole) decal(ctx, { kind: 'bullet', on: o.on ?? kind, at: P, normal: N, size: R.hole * (0.8 + luck() * 0.45) * Math.sqrt(o.size ?? 1) })
   if (kind === 'flesh') { struck(ctx, f, k, share, sun, color); return }
   if (R.jet) for (let i = 0, n = far < 25 ? 3 : far < 60 ? 2 : 1; i < n; i++) {
     // The first goes straight out. The others lean along the surface, so the burst reads from every side.
-    const s = S.next(kind === 'water' ? 'water' : 'dirt'), lean = i ? 0.6 + Math.random() * 0.7 : 0.25
-    T.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).cross(N).normalize()
+    const s = S.next(kind === 'water' ? 'water' : 'dirt'), lean = i ? 0.6 + luck() * 0.7 : 0.25
+    T.set(luck() - 0.5, luck() - 0.5, luck() - 0.5).cross(N).normalize()
     s.ax = N.x + T.x * lean; s.ay = N.y + T.y * lean; s.az = N.z + T.z * lean
     s.x = P.x; s.y = P.y; s.z = P.z; s.vx = N.x * 0.5; s.vy = N.y * 0.5; s.vz = N.z * 0.5; s.drag = 5; s.wind = 0
-    s.size = R.jet * k * (0.16 + Math.random() * 0.1) * (i ? 0.5 + Math.random() * 0.35 : 1); s.grow = 4; s.rush = 5; s.life = (kind === 'water' ? 0.5 : 0.24) * (0.8 + Math.random() * 0.6) * (1 + R.jet * 0.7); s.alpha = kind === 'water' || kind === 'dirt' ? 0.9 : 0.72; s.fadeIn = 0.02; s.fadeOut = 0.12; s.soft = 0.05; s.shade = sun; s.floor = -1e4; s.swirl = 0; s.color(color); S.put()
+    s.size = R.jet * k * (0.16 + luck() * 0.1) * (i ? 0.5 + luck() * 0.35 : 1); s.grow = 4; s.rush = 5; s.life = (kind === 'water' ? 0.5 : 0.24) * (0.8 + luck() * 0.6) * (1 + R.jet * 0.7); s.alpha = kind === 'water' || kind === 'dirt' ? 0.9 : 0.72; s.fadeIn = 0.02; s.fadeOut = 0.12; s.soft = 0.05; s.shade = sun; s.floor = -1e4; s.swirl = 0; s.color(color); S.put()
   }
   let haze = hazes.get(f); if (!haze) hazes.set(f, (haze = new Haze()))
   const thin = R.puffs ? haze.next(P) : 1
   for (let i = 0, n = R.puffs && Math.max(1, Math.round(R.puffs * share * (0.4 + thin * 0.6))); i < n; i++) {
     // Each one starts further out and smaller than the last, which gives a cone instead of a ball.
-    const s = S.next(i && i % 3 === 2 ? 'wisp' : 'smoke'), out = i / R.puffs, push = (0.5 + out * 5.5 + Math.random() * 1.2) * k; T.set(Math.random() - 0.5, Math.random() - 0.35, Math.random() - 0.5)
+    const s = S.next(i && i % 3 === 2 ? 'wisp' : 'smoke'), out = i / R.puffs, push = (0.5 + out * 5.5 + luck() * 1.2) * k; T.set(luck() - 0.5, luck() - 0.35, luck() - 0.5)
     s.x = P.x + N.x * 0.08 * k; s.y = P.y + N.y * 0.08 * k; s.z = P.z + N.z * 0.08 * k
     s.vx = N.x * push + T.x * 1.5; s.vy = N.y * push + T.y * 1.5; s.vz = N.z * push + T.z * 1.5
-    s.size = R.puff * k * (1.05 - out * 0.6) * (0.75 + Math.random() * 0.5); s.grow = 4.6 + out * 2; s.rush = 4; s.life = R.hang * (0.5 + Math.random() * 0.8) * (0.45 + thin * 0.55); s.alpha = (0.46 - out * 0.2) * (0.35 + thin * 0.65); s.fadeIn = 0.02; s.fadeOut = 0.03; s.drag = 6; s.lift = kind === 'dirt' ? -0.25 : -0.05; s.wind = 0.5; s.swirl = 0.12
+    s.size = R.puff * k * (1.05 - out * 0.6) * (0.75 + luck() * 0.5); s.grow = 4.6 + out * 2; s.rush = 4; s.life = R.hang * (0.5 + luck() * 0.8) * (0.45 + thin * 0.55); s.alpha = (0.46 - out * 0.2) * (0.35 + thin * 0.65); s.fadeIn = 0.02; s.fadeOut = 0.03; s.drag = 6; s.lift = kind === 'dirt' ? -0.25 : -0.05; s.wind = 0.5; s.swirl = 0.12
     s.ax = N.x * 0.5 + T.x; s.ay = N.y * 0.5 + T.y; s.az = N.z * 0.5 + T.z; s.floor = floor; s.shade = sun; s.soft = 0.05; s.color(color); S.put()
   }
   // Steel throws a few sparks. Stone does it once in a while, when the bullet meets a pebble.
   if (kind === 'metal' && far < 90) {
-    sparks(ctx, P, N, R.sparks * (0.5 + Math.random()) * share, 0.85)
-    const s = S.next('muzzle'); s.x = P.x + N.x * 0.02; s.y = P.y + N.y * 0.02; s.z = P.z + N.z * 0.02; s.frame = 8 + ((Math.random() * 8) | 0); s.size = 0.05 * k; s.grow = 1.4; s.life = 0.035; s.heat = 0.9; s.alpha = 0.9; s.fadeIn = 0; s.fadeOut = 0.4; s.wind = s.swirl = 0; s.soft = 0.03; S.put()
-  } else if (R.sparks && far < 40 && Math.random() < 0.07) sparks(ctx, P, N, 2, 0.6)
-  if (R.bit && far < 32) { const B0 = bits(ctx); for (let i = 0, n = Math.round(R.bits * share * k); i < n; i++) { const v = 1.6 + Math.random() * 4.4, z = R.big * (0.3 + Math.random() ** 3 * 1.5); B0.add(R.bit, P.x + N.x * 0.03, P.y + N.y * 0.03, P.z + N.z * 0.03, { size: R.bit === 'shard' ? [z, z, z] : z, vx: N.x * v + (Math.random() - 0.5) * 2.6, vy: N.y * v + Math.random() * 1.9, vz: N.z * v + (Math.random() - 0.5) * 2.6, spin: 30, life: 3.5, color: R.bit === 'shard' ? '#ffffff' : toColor(color, C2).multiplyScalar(0.72 + Math.random() * 0.5) }) } }
+    sparks(ctx, P, N, R.sparks * (0.5 + luck()) * share, 0.85)
+    const s = S.next('muzzle'); s.x = P.x + N.x * 0.02; s.y = P.y + N.y * 0.02; s.z = P.z + N.z * 0.02; s.frame = 8 + ((luck() * 8) | 0); s.size = 0.05 * k; s.grow = 1.4; s.life = 0.035; s.heat = 0.9; s.alpha = 0.9; s.fadeIn = 0; s.fadeOut = 0.4; s.wind = s.swirl = 0; s.soft = 0.03; S.put()
+  } else if (R.sparks && far < 40 && luck() < 0.07) sparks(ctx, P, N, 2, 0.6)
+  if (R.bit && far < 32) { const B0 = bits(ctx); for (let i = 0, n = Math.round(R.bits * share * k); i < n; i++) { const v = 1.6 + luck() * 4.4, z = R.big * (0.3 + luck() ** 3 * 1.5); B0.add(R.bit, P.x + N.x * 0.03, P.y + N.y * 0.03, P.z + N.z * 0.03, { size: R.bit === 'shard' ? [z, z, z] : z, vx: N.x * v + (luck() - 0.5) * 2.6, vy: N.y * v + luck() * 1.9, vz: N.z * v + (luck() - 0.5) * 2.6, spin: 30, life: 3.5, color: R.bit === 'shard' ? '#ffffff' : toColor(color, C2).multiplyScalar(0.72 + luck() * 0.5) }) } }
 }
 const C2 = new THREE.Color()
 /** A bullet meets a person: a wink of dust where it goes in, and dust and threads of cloth that leave along its path. Small, dark and gone in a quarter of a second, so the man stays in sight. */
@@ -213,13 +214,13 @@ function struck(ctx: Ctx, f: RealFx, k: number, share: number, sun: number, colo
   const S = f.sprites
   // Two jets lean out to the sides, because the shooter looks along the path of his own bullet and would see a straight one from its end.
   for (let i = 0, n = share > 0.5 ? 5 : 2; i < n; i++) {
-    const back = i > 2, ball = i === 1 || i === 4, s = S.next(i === 4 ? 'wisp' : ball ? 'smoke' : 'dirt'), d = back ? -0.26 : ball ? 0.05 : 0.015, v = back ? -(2 + Math.random() * 2) : ball ? 0.7 : 0.9
-    T.set(Math.random() - 0.5, Math.random() - 0.3, Math.random() - 0.5).cross(N).normalize(); const lean = back ? 0.15 : 0.9 + Math.random() * 0.5, q = back ? -1 : 1
+    const back = i > 2, ball = i === 1 || i === 4, s = S.next(i === 4 ? 'wisp' : ball ? 'smoke' : 'dirt'), d = back ? -0.26 : ball ? 0.05 : 0.015, v = back ? -(2 + luck() * 2) : ball ? 0.7 : 0.9
+    T.set(luck() - 0.5, luck() - 0.3, luck() - 0.5).cross(N).normalize(); const lean = back ? 0.15 : 0.9 + luck() * 0.5, q = back ? -1 : 1
     s.x = P.x + N.x * d; s.y = P.y + N.y * d; s.z = P.z + N.z * d; s.vx = N.x * v + T.x * lean * 0.6; s.vy = N.y * v + T.y * lean * 0.6 + 0.2; s.vz = N.z * v + T.z * lean * 0.6
     s.ax = N.x * q + T.x * lean; s.ay = N.y * q + T.y * lean; s.az = N.z * q + T.z * lean
-    s.size = (back ? 0.14 : ball ? 0.085 : 0.095) * k * (0.8 + Math.random() * 0.5); s.grow = ball ? 2.4 : 2.8; s.rush = 5; s.life = (ball ? 0.32 : 0.22) + Math.random() * 0.08; s.alpha = ball ? 0.62 : 1; s.fadeIn = 0; s.fadeOut = 0.1; s.drag = 7; s.wind = 0.3; s.swirl = 0; s.lift = ball ? 0.1 : -0.3; s.soft = 0.03; s.shade = sun; s.color(ball ? color : '#4b4439', 0.2); S.put()
+    s.size = (back ? 0.14 : ball ? 0.085 : 0.095) * k * (0.8 + luck() * 0.5); s.grow = ball ? 2.4 : 2.8; s.rush = 5; s.life = (ball ? 0.32 : 0.22) + luck() * 0.08; s.alpha = ball ? 0.62 : 1; s.fadeIn = 0; s.fadeOut = 0.1; s.drag = 7; s.wind = 0.3; s.swirl = 0; s.lift = ball ? 0.1 : -0.3; s.soft = 0.03; s.shade = sun; s.color(ball ? color : '#4b4439', 0.2); S.put()
   }
-  if (share > 0.5) for (let i = 0; i < 3; i++) { const v = -(1 + Math.random() * 3); bits(ctx).add('chip', P.x - N.x * 0.2, P.y - N.y * 0.2, P.z - N.z * 0.2, { size: 0.006 + Math.random() * 0.007, vx: N.x * v + (Math.random() - 0.5) * 1.6, vy: N.y * v + Math.random() * 1.6, vz: N.z * v + (Math.random() - 0.5) * 1.6, spin: 20, life: 1.4, color: toColor(color, C2).multiplyScalar(0.5 + Math.random() * 0.4) }) }
+  if (share > 0.5) for (let i = 0; i < 3; i++) { const v = -(1 + luck() * 3); bits(ctx).add('chip', P.x - N.x * 0.2, P.y - N.y * 0.2, P.z - N.z * 0.2, { size: 0.006 + luck() * 0.007, vx: N.x * v + (luck() - 0.5) * 1.6, vy: N.y * v + luck() * 1.6, vz: N.z * v + (luck() - 0.5) * 1.6, spin: 20, life: 1.4, color: toColor(color, C2).multiplyScalar(0.5 + luck() * 0.4) }) }
 }
 
 /** Thin glowing lines: sparks, embers, burning crumbs. They move on the graphics card, stretched by their own speed. */
@@ -236,7 +237,7 @@ class Streaks {
   }
   add(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, width: number, glow: number, drag: number, gravity: number, floor: number) {
     const i = this.at, o = i * 16, D = this.d; this.at = (i + 1) % this.max; if (i < this.lo) this.lo = i; if (i > this.hi) this.hi = i
-    D[o] = x; D[o + 1] = y; D[o + 2] = z; D[o + 3] = shared.time.value; D[o + 4] = vx; D[o + 5] = vy; D[o + 6] = vz; D[o + 7] = life; D[o + 8] = width; D[o + 9] = glow; D[o + 10] = drag; D[o + 11] = gravity; D[o + 12] = Math.random(); D[o + 13] = floor; this.until = Math.max(this.until, shared.time.value + life)
+    D[o] = x; D[o + 1] = y; D[o + 2] = z; D[o + 3] = shared.time.value; D[o + 4] = vx; D[o + 5] = vy; D[o + 6] = vz; D[o + 7] = life; D[o + 8] = width; D[o + 9] = glow; D[o + 10] = drag; D[o + 11] = gravity; D[o + 12] = luck(); D[o + 13] = floor; this.until = Math.max(this.until, shared.time.value + life)
   }
 }
 const STREAK_VERT = /* glsl */ `
@@ -263,8 +264,8 @@ export function streaks(ctx: Ctx) { const f = effects(ctx); let s = lines.get(f)
 export function sparks(ctx: Ctx, at: THREE.Vector3, dir: THREE.Vector3, count = 14, size = 1) {
   const S = streaks(ctx), floor = effects(ctx).floorAt(at.x + dir.x * 0.2, at.y, at.z + dir.z * 0.2) + 0.01
   for (let i = 0, n = Math.max(2, Math.round(count)); i < n; i++) {
-    T.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(); const fast = Math.random() ** 1.6, v = (3 + 15 * fast) * size, l = 0.35 + 0.75 * Math.random()
-    S.add(at.x, at.y, at.z, (dir.x * l + T.x * 0.62) * v, (dir.y * l + T.y * 0.62) * v, (dir.z * l + T.z * 0.62) * v, (0.05 + Math.random() ** 2 * 0.34) * (0.4 + size * 0.75), 0.001 + Math.random() * 0.0012 * size, 5 + Math.random() * 8, 2.4, 9.8, floor)
+    T.set(luck() - 0.5, luck() - 0.5, luck() - 0.5).normalize(); const fast = luck() ** 1.6, v = (3 + 15 * fast) * size, l = 0.35 + 0.75 * luck()
+    S.add(at.x, at.y, at.z, (dir.x * l + T.x * 0.62) * v, (dir.y * l + T.y * 0.62) * v, (dir.z * l + T.z * 0.62) * v, (0.05 + luck() ** 2 * 0.34) * (0.4 + size * 0.75), 0.001 + luck() * 0.0012 * size, 5 + luck() * 8, 2.4, 9.8, floor)
   }
 }
 onEffects((ctx) => { bits(ctx); streaks(ctx); preloadDecals(ctx) })

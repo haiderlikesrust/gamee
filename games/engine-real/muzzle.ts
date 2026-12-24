@@ -7,6 +7,7 @@ import { effects } from './smoke'
 import type { RealBody } from './soldier'
 import { gunSound, sound } from './sounds'
 import { touched } from './touch'
+import { luck } from './luck'
 
 // Everything around a shot: flash, barrel smoke, light on the walls, tracer,
 // brass on the floor, the bullet that passes your ear. shot() does all of it.
@@ -40,25 +41,25 @@ export interface MuzzleOptions {
 export function muzzle(ctx: Ctx, o: MuzzleOptions) {
   const f = effects(ctx), g = GUNS[o.gun ?? 'rifle'], Z = f.sprites
   toVec(o.at, P); toVec(o.dir, D).normalize()
-  const far = P.distanceTo(f.eye), share = f.share(P.x, P.y, P.z), k = g.flash * (o.own ? 0.68 : 1) * (0.7 + Math.random() * 0.6)
+  const far = P.distanceTo(f.eye), share = f.share(P.x, P.y, P.z), k = g.flash * (o.own ? 0.68 : 1) * (0.7 + luck() * 0.6)
   if (far > 220) return
   // Not every round flashes the same: gas sometimes burns up inside the barrel.
-  if (!o.quiet && Math.random() > (g.flash > 0.3 ? 0 : o.own ? 0.1 : 0.05)) {
-    const face = Math.abs(U.copy(P).sub(f.eye).normalize().dot(D)), hot = 1.05 + Math.random() * 0.35
-    const flash = (frame: number, size: number, stands: boolean, alpha: number) => { const s = Z.next('muzzle'); s.x = P.x; s.y = P.y; s.z = P.z; if (stands) { s.ax = D.x; s.ay = D.y; s.az = D.z; s.x -= D.x * size * 0.05; s.y -= D.y * size * 0.05; s.z -= D.z * size * 0.05 } s.frame = frame; s.size = size; s.grow = 1.2; s.life = 0.034 + Math.random() * 0.014; s.heat = stands ? hot : hot * 0.86; s.alpha = alpha; s.fadeIn = 0; s.fadeOut = 0.45; s.drag = 0; s.wind = 0; s.swirl = 0; s.spin = 0; s.soft = 0.03; Z.put() }
-    flash((Math.random() * 8) | 0, k * 0.62, true, 1)
-    if (face > 0.3 || o.own) flash(8 + ((Math.random() * 8) | 0), k * (o.own ? 0.42 : 0.46), false, 0.5 + face * 0.4)
+  if (!o.quiet && luck() > (g.flash > 0.3 ? 0 : o.own ? 0.1 : 0.05)) {
+    const face = Math.abs(U.copy(P).sub(f.eye).normalize().dot(D)), hot = 1.05 + luck() * 0.35
+    const flash = (frame: number, size: number, stands: boolean, alpha: number) => { const s = Z.next('muzzle'); s.x = P.x; s.y = P.y; s.z = P.z; if (stands) { s.ax = D.x; s.ay = D.y; s.az = D.z; s.x -= D.x * size * 0.05; s.y -= D.y * size * 0.05; s.z -= D.z * size * 0.05 } s.frame = frame; s.size = size; s.grow = 1.2; s.life = 0.034 + luck() * 0.014; s.heat = stands ? hot : hot * 0.86; s.alpha = alpha; s.fadeIn = 0; s.fadeOut = 0.45; s.drag = 0; s.wind = 0; s.swirl = 0; s.spin = 0; s.soft = 0.03; Z.put() }
+    flash((luck() * 8) | 0, k * 0.62, true, 1)
+    if (face > 0.3 || o.own) flash(8 + ((luck() * 8) | 0), k * (o.own ? 0.42 : 0.46), false, 0.5 + face * 0.4)
     // In first person the light sits further ahead, or it would burn the hand that holds the gun.
     if (o.own) { const wall = ctx.physics.raycast(P, D, 3); S.copy(P).addScaledVector(D, wall ? wall.distance * 0.6 : 2.2); S.y += 0.3 } else S.copy(P).addScaledVector(D, 0.25)
-    f.flash(S, '#ffb26a', g.light * (o.own ? 0.6 : 1) * (0.7 + Math.random() * 0.6), 0.075)
-    if (far < 40 && Math.random() < 0.25) for (let i = 0; i < 2; i++) streaks(ctx).add(P.x, P.y, P.z, D.x * 14 + (Math.random() - 0.5) * 7, D.y * 14 + (Math.random() - 0.5) * 7, D.z * 14 + (Math.random() - 0.5) * 7, 0.05 + Math.random() * 0.1, 0.0012, 14, 4, 9.8, -1e4)
+    f.flash(S, '#ffb26a', g.light * (o.own ? 0.6 : 1) * (0.7 + luck() * 0.6), 0.075)
+    if (far < 40 && luck() < 0.25) for (let i = 0; i < 2; i++) streaks(ctx).add(P.x, P.y, P.z, D.x * 14 + (luck() - 0.5) * 7, D.y * 14 + (luck() - 0.5) * 7, D.z * 14 + (luck() - 0.5) * 7, 0.05 + luck() * 0.1, 0.0012, 14, 4, 9.8, -1e4)
   }
   if (far > 90) return
   const sun = f.sunAt(P.x, P.y, P.z), n = Math.max(1, Math.round((o.own ? 1.6 : 2.4) * g.smoke * share))
   for (let i = 0; i < n; i++) {
-    const wisp = i % 3 === 2, s = Z.next(wisp ? 'wisp' : 'smoke'), v = (1.2 + Math.random() * 3.4) * (o.own ? 0.8 : 1), a = Math.random() * 6.28
-    s.x = P.x + D.x * 0.05; s.y = P.y + D.y * 0.05; s.z = P.z + D.z * 0.05; s.vx = D.x * v + Math.cos(a) * 0.35; s.vy = D.y * v + Math.random() * 0.3; s.vz = D.z * v + Math.sin(a) * 0.35
-    s.size = (o.own ? 0.026 : 0.045) * Math.sqrt(g.smoke); s.grow = wisp ? 5 : 5.5; s.rush = 2.6; s.life = 0.45 + Math.random() * 0.75 * Math.sqrt(g.smoke); s.alpha = o.own ? 0.07 : 0.18; s.drag = 5; s.lift = 0.25; s.fadeIn = 0.04; s.fadeOut = 0.1; s.wind = 0.6; s.shade = sun; s.soft = 0.08; s.color('#a9a6a0'); Z.put()
+    const wisp = i % 3 === 2, s = Z.next(wisp ? 'wisp' : 'smoke'), v = (1.2 + luck() * 3.4) * (o.own ? 0.8 : 1), a = luck() * 6.28
+    s.x = P.x + D.x * 0.05; s.y = P.y + D.y * 0.05; s.z = P.z + D.z * 0.05; s.vx = D.x * v + Math.cos(a) * 0.35; s.vy = D.y * v + luck() * 0.3; s.vz = D.z * v + Math.sin(a) * 0.35
+    s.size = (o.own ? 0.026 : 0.045) * Math.sqrt(g.smoke); s.grow = wisp ? 5 : 5.5; s.rush = 2.6; s.life = 0.45 + luck() * 0.75 * Math.sqrt(g.smoke); s.alpha = o.own ? 0.07 : 0.18; s.drag = 5; s.lift = 0.25; s.fadeIn = 0.04; s.fadeOut = 0.1; s.wind = 0.6; s.shade = sun; s.soft = 0.08; s.color('#a9a6a0'); Z.put()
   }
 }
 
@@ -68,9 +69,9 @@ export function casing(ctx: Ctx, at: THREE.Vector3, dir: THREE.Vector3, o: { gun
   if (!g.brass || at.distanceToSquared(f.eye) > 700) return
   W.crossVectors(dir, UP).normalize()
   // The player's own gun is drawn with a lens of its own. Through the sight of an aiming camera its brass would be as big as a bottle.
-  const v = 2.7 + Math.random() * 1.3, soft = o.ground === 'dirt' || o.ground === 'snow' || o.ground === 'fabric', zoom = Math.tan((ctx.camera.fov * Math.PI) / 360) / 0.6, L = g.brass * (at.distanceToSquared(f.eye) < 1 ? 0.85 * Math.min(1, zoom) : 1), wide = g.hull ? 1 : Math.min(1.05, 0.5 / (L / 0.021) + 0.52)
+  const v = 2.7 + luck() * 1.3, soft = o.ground === 'dirt' || o.ground === 'snow' || o.ground === 'fabric', zoom = Math.tan((ctx.camera.fov * Math.PI) / 360) / 0.6, L = g.brass * (at.distanceToSquared(f.eye) < 1 ? 0.85 * Math.min(1, zoom) : 1), wide = g.hull ? 1 : Math.min(1.05, 0.5 / (L / 0.021) + 0.52)
   bits(ctx).add(g.hull ? 'hull' : 'brass', at.x, at.y, at.z, {
-    size: [L * wide, L, L * wide], vx: W.x * v - dir.x * 0.5 + (Math.random() - 0.5) * 0.4, vy: 1.2 + Math.random() * 0.9, vz: W.z * v - dir.z * 0.5 + (Math.random() - 0.5) * 0.4, spin: 34, life: 14, color: g.hull ? '#5f2c26' : '#c4b088',
+    size: [L * wide, L, L * wide], vx: W.x * v - dir.x * 0.5 + (luck() - 0.5) * 0.4, vy: 1.2 + luck() * 0.9, vz: W.z * v - dir.z * 0.5 + (luck() - 0.5) * 0.4, spin: 34, life: 14, color: g.hull ? '#5f2c26' : '#c4b088',
     land: (p, speed, n) => { if (n < 3 && p.distanceToSquared(f.eye) < 150) sound(ctx, g.hull ? 'hull' : soft ? 'casing-soft' : 'casing-hard', { at: p, volume: Math.min(1, speed / 3.5) * (n === 1 ? 1 : 0.5), pitch: L > 0.03 ? 0.82 : 1.1, vary: 0.1 }) },
   })
 }
@@ -82,7 +83,7 @@ export function tracer(ctx: Ctx, from: THREE.Vector3, to: THREE.Vector3, o: { co
   if (d < 12) return
   // It lights up a few metres out, so nothing long and bright hangs next to the gun.
   S.lerpVectors(from, to, 5 / d)
-  ctx.fx.beam(S, to, { color: o.color ?? '#ffb066', speed: 420, length: 2.2 + Math.random() * 2, width: 0.0065, glow: 7 })
+  ctx.fx.beam(S, to, { color: o.color ?? '#ffb066', speed: 420, length: 2.2 + luck() * 2, width: 0.0065, glow: 7 })
 }
 
 /** Snap and hiss of a bullet that passes the camera. Returns true when it was close. */
@@ -94,7 +95,7 @@ export function nearMiss(ctx: Ctx, from: THREE.Vector3, to: THREE.Vector3) {
   if (t < 5 || t > l + 1.5) return false
   S.copy(from).addScaledVector(U, Math.min(t, l)); const d = S.distanceTo(e)
   if (d > 3.4) return false
-  sound(ctx, 'snap', { at: S, volume: 1.15 - d * 0.22, vary: 0.12 }); if (Math.random() < 0.6) sound(ctx, 'whizz', { at: S, volume: 1 - d * 0.2, vary: 0.2 })
+  sound(ctx, 'snap', { at: S, volume: 1.15 - d * 0.22, vary: 0.12 }); if (luck() < 0.6) sound(ctx, 'whizz', { at: S, volume: 1 - d * 0.2, vary: 0.2 })
   if (d < 1.1) ctx.fx.shake(0.1)
   return true
 }

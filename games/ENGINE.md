@@ -161,6 +161,7 @@ Every callback gets the same `ctx`:
 | `coin`, `spot()`, `offerPack()`, `onPack()` | coin, shop, tiers, card packs (15) |
 | `moment()`, `onRule()`, `onHeal()` | what the creator's rules start from (16) |
 | `run`, `time`, `rng`, `params`, `theme`, `num(name)` | state (17) |
+| `save({ start, keep })` | what a player keeps until next time (17) |
 | `bot` | test player (18) |
 | `smooth(object)`, `texture('assets/x.webp', { repeat, times, turn })` | helpers |
 
@@ -593,7 +594,7 @@ ctx.moment('wave-cleared', 1)
 
 - `ctx.moment(key, value?)` at the very instant, once each time. The key stands in `manifest.moments` with a label that ends the sentence "When ...": "a wave is cleared", "a drift is perfect". Give 6 to 14 (24 at most), the common ones and the rare ones. A player must be able to tell that it happened. The value is optional, for example the wave.
 - Every moment in the manifest is called somewhere in the code, and every key in the code is in the manifest. A build where that is not so is refused, and so is one that drops a moment or a dial that a saved rule or setting uses.
-- Start, end, score and time of a run are watched by the engine. They need no moment.
+- Start, end, score and time of a run need no moment.
 - **Health that is not the health of `ctx.player`**, a gate or a person at a table, is healed by you: `ctx.onHeal((share) => { gate = Math.min(gateMax, gate + gateMax * share) })` in `setup`. `share` is 0 to 1 of full health.
 
 **Rules in the creator's own words** need you. The task lists them with their id. For a "when" in words, add the moment `rule-<id>` and call it where that happens. For a "then" in words, say what to do:
@@ -617,13 +618,30 @@ The light, the weather and the longest run can also be the creator's. The engine
 
 - `run.add(points)` adds points times the multiplier and returns what was added. `run.score, seconds, lives, multiplier`. `run.end({ title, facts, hold, slow })` ends it: `hold` is the seconds until the result shows (1.5), `slow` the speed of the game until then (0.35, 1 is normal). Give a fall or a last blow the time it needs. `run.own(x)` cleans up `x` (object, trail, loop, dynamic prop) when the next run starts. `ctx.add` does it for you.
 - `time.now` is seconds in this run. `time.after(s, fn)` and `time.every(s, fn)` return a cancel function, stop while paused and are cleared for every run. Never use `setTimeout` for the game: it goes on while paused. `time.slow(0.3, 0.8)`, `time.hitStop(0.05)`.
-- `rng.range(a, b)`, `int(a, b)`, `chance(p)`, `pick(list)`, `sign()`, `weighted({ a: 3, b: 1 })`, `shuffle(list)`.
+- `rng.range(a, b)`, `int(a, b)`, `chance(p)`, `pick(list)`, `sign()`, `weighted({ a: 3, b: 1 })`, `shuffle(list)`. What brings points comes from a shuffled bag, filled again when it is empty, not from `chance()`. So every run has as much of it as any other.
 - Exports: `clamp, lerp, remap, invLerp, smooth, easeIn, easeOut, damp(from, to, rate, dt), dampAngle, approach, angleDelta(from, to), yawTo(from, to), direction(yaw, pitch), flatDistance(a, b), toVec, toColor, mix(a, b, t), shade(color, amount), hex, noise(x, y, seed), fbm(x, y, octaves, seed), noise3, TAU, Rng`.
 - Lower level exports: `surface(name)` (shared material), `glowMaterial(color, strength)`, `clayMaterial()`, `loadTexture`, `pickupModel(kind)`, `disposeTree(object)`, and the classes for `instanceof`, such as `Mob, Player, Vehicle, Prop`.
 
+**Until next time.** `ctx.save` keeps things for a player, also for another day:
+
+```js
+// setup
+save = ctx.save({ start: { level: 1, unlocked: {} }, keep: { bestWave: 0, knowsDash: false } })
+// startRun
+open(Math.min(LEVELS.length, save.start.level))
+// update
+if (cleared) save.start.level = Math.max(save.start.level, level + 1)
+```
+
+Call it once, with every value and its default. Then just change what you got: the engine writes it down. When `start` is above its defaults the title offers "Continue" and "From the start (ranked)", so build no buttons for it. Whatever helps a run goes in `start`. Read it in `startRun`, keep no copy: a ranked run has the defaults in it, and so has a room. `keep` is there in every run, for records, looks and hints a player has seen. Anybody can edit his save, so keep numbers inside their limits. 32 KB at most, no growing lists. New meaning, new name. Never coins, items or tiers.
+
+**The same run twice.** Ploot plays winning runs again. What decides points or the end of a run is read only through `ctx.input` and `hud`, never measured on the page, and waits for no promise and no picture. Fresh chance reaches `rng` every 20 seconds, so nobody can work a run out before it: draw a few seconds ahead, never the whole run in `startRun`.
+
 ## 18. Bot
 
-Tests open the game, let `bot(ctx)` play for 20 seconds and fail it on any error, an empty picture or an impossible score. The same test runs with the creator's dials and lets every rule happen once. Write a bot that reaches real gameplay, and as many moments as it can. `bot.goTo(point)`, `bot.move(right, forward)`, `bot.aimAt(point, 0.4)` returns the angle left, `bot.look(right, up)`, `bot.hold(action, on)` (starting to hold also counts as one press, as on a keyboard), `bot.press(action)`. Without a bot the engine wanders and presses everything.
+Tests open the game, let `bot(ctx)` play for 20 seconds and fail it on any error, an empty picture or an impossible score. The same test runs with the creator's dials and lets every rule happen once. Write a bot that reaches real gameplay, and as many moments as it can. `bot.goTo(point)`, `bot.move(right, forward)`, `bot.aimAt(point, 0.4)` returns the angle left, `bot.look(right, up)`, `bot.hold(action, on)` (starting to hold also counts as one press, as on a keyboard), `bot.press(action)`.
+
+Players never get the bot, or it would play for prizes. So use `ctx.bot` only inside `bot(ctx)` and in functions or classes that only `bot` calls, and put what only the bot needs behind `if (ctx.bot.active)`. A build that uses it elsewhere is refused.
 
 ## 19. Budgets
 
@@ -636,11 +654,11 @@ Tests open the game, let `bot(ctx)` play for 20 seconds and fail it on any error
 | Time in update | 2 ms | 6 ms |
 | Files | under 400 lines each | 40 files, 400 KB of code |
 
-The engine lowers resolution and shadows on slow machines by itself. Your part: static pieces static (`dynamic` costs a draw call each), repeats through `scatter`, `crowd` or `copies`, no `new` inside `update` for things that happen every step, `m.every(...)` for expensive checks such as `sees`.
+Your part: static pieces static (`dynamic` costs a draw call each), repeats through `scatter`, `crowd` or `copies`, no `new` inside `update` for things that happen every step, `m.every(...)` for expensive checks such as `sees`.
 
 ## 20. Common mistakes
 
-1. Building the level in `startRun`. It would be built again for every run. Use `setup`. What changes per run goes in `startRun`.
+1. Building the level in `startRun`, again for every run. Use `setup`.
 2. Keeping state from the last run. Reset every module variable in `startRun`.
 3. Calling `ctx.nav` before the level exists, or forgetting it. Then walkers go straight at the player.
 4. Dealing damage when the swing starts. Use `onHit`, and check distance and angle there.
@@ -648,10 +666,10 @@ The engine lowers resolution and shadows on slow machines by itself. Your part: 
 6. Swapped sides. Right is -X when facing +Z. `Math.atan2(dx, dz)` is a yaw, in that order.
 7. Changing `player.position` directly. Use `teleport` or `push`.
 8. Changing a shared material from `surface()`. Use `flash()` or build with other colours.
-9. Making crowds in `startRun`. The first of a kind takes up to a quarter second, so make them in `setup`.
+9. Making crowds in `startRun`. The first of a kind is slow, so make them in `setup`.
 10. Forgetting `ctx.add` or `scene.add` for a model you made. Models given to a controller or `mobs.add` need neither.
 11. Dark or same-coloured enemies. Give them `accent` glow and a silhouette that stands out from the ground.
 12. An empty edge of the world. End every level with cliffs, trees or water and add `world.horizon`.
 13. `Math.random()` for level layout. Use `rng` or a fixed seed, so the level is the same every time.
-14. Using `window`, `fetch`, `localStorage` or anything of `document`. They are blocked. One exception: `document.createElement('canvas')` for a texture you draw or write on, with `new THREE.CanvasTexture(canvas)`.
-15. Setting `camera.aspect`. The engine does it, also when a phone is turned.
+14. Using `window`, `fetch`, `localStorage` (take `ctx.save`) or anything of `document`. They are blocked, except `document.createElement('canvas')` for a texture you draw or write on, with `new THREE.CanvasTexture(canvas)`.
+15. Setting `camera.aspect`. The engine does it.

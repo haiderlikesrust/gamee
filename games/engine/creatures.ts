@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { tape } from './tape'
 import { clamp, lerp, shade, smooth, TAU, toColor, type ColorLike, type Vec3 } from './math'
 import { clayMaterial, type ClayMaterial } from './materials'
 import { CREATURES, drawCreature, drawCrest, type CreatureDef } from './creatures-kit'
@@ -106,7 +107,7 @@ export class Creature {
   readonly size: number
   readonly radius: number
   readonly height: number
-  private speed = 0; private phase = Math.random() * TAU; private clock = Math.random() * 9
+  private speed = 0; private phase = tape.looks.next() * TAU; private clock = tape.looks.next() * 9
   private attackT = 0; private attackFor = 0; private attackHit: (() => void) | null = null; private dead = 0; private isDead = false
   private vx = 0; private vz = 0; private hurt = 0; private flashLeft = 0; private flashFor = 1
   private readonly def: CreatureDef | undefined; private readonly motion: Motion | null = null

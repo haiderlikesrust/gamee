@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { PlaytestOptions } from '../src/lib/server/ai/playtest'
@@ -37,14 +37,19 @@ export async function boot(load) {
   if (game.score) setTimeout(() => post({ t: 'runEnd', score: game.score, durationMs: 1000 }), 400)
   setInterval(() => post({ t: 'perf', fps: game.fps ?? 60, low: 40, drawCalls: 12, triangles: 3400 }), 300)
   addEventListener('keydown', () => { canvas.dataset.keys = '1' })
-  const loop = (t) => { requestAnimationFrame(loop); game.draw?.(ctx, canvas, t, player) }
-  requestAnimationFrame(loop)
+  // The real engine gives everybody else their frame before it draws, and a drawn canvas is empty again after the picture was shown.
+  const raf = requestAnimationFrame.bind(window), early = []
+  if (game.early) window.requestAnimationFrame = (f) => early.push(f)
+  const loop = (t) => { raf(loop); if (game.early) { canvas.width = innerWidth; early.splice(0).forEach((f) => f(t)) } game.draw?.(ctx, canvas, t, player) }
+  raf(loop)
 }
 export const buy = (id) => post({ t: 'buy', requestId: 'r1', itemId: id })
 export const pack = (id) => post({ t: 'spot', spotId: id })
 `)
 // The same for blocky games, and nothing for realistic ones.
 writeFileSync(path.join(root, 'public/engine/v1/engine-blocky.js'), `${readFileSync(path.join(root, 'public/engine/v1/engine.js'), 'utf8')}\nexport const blockWorld = () => 'blocks'\n`)
+// The tests play on the engine with the test player, which lies outside of public/.
+cpSync(path.join(root, 'public/engine'), path.join(root, 'engine-test'), { recursive: true })
 const { describeReport, playtest, readyMsOf } = await import('../src/lib/server/ai/playtest')
 const { build } = await import('../src/lib/server/ai/versions')
 
@@ -69,6 +74,11 @@ const play = async (name: string, body: string, seconds = 3, spots: SpotInfo[] =
   return playtest('fixture', out, { economy: ECONOMY, symbol: 'TEST', seconds, spots, ...more })
 }
 const game = (fields: string) => `import { defineGame, buy, pack } from '@ploot/engine'\nexport default defineGame({ ${fields} })`
+
+test.concurrent('a picture that is drawn after everybody else had their frame is seen', async () => {
+  const { report } = await play('early', game(`early: true, ${PAINT}`))
+  expect(report.reasons).toEqual([])
+}, 120_000)
 
 test.concurrent('a working game passes, with frame rate, a run and a screenshot', async () => {
   const { report, screenshot } = await play('good', game(`${PAINT}, player(p) { if (p.inventory['sharp-rounds']) buy('sharp-rounds') }`), 6)

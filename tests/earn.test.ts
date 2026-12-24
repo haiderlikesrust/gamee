@@ -266,6 +266,8 @@ describe('for the creator', () => {
   })
   test('the example uses the split as it is, and says that it is one', () => {
     expect(earnExample(e({ fees: paid, contests: [contest({ share: 10 })] }), FEES)).toBe('Example: after $10,000 of trading, your split has put $60.00 in the prize pot and $60.00 in the event pot. From that, “Best of the day” pays $6.00 the first time, before the 3% fee for buying the coins.')
+    // $120 in the pot, 5% of it for the winner, and a fifth of that is held back for a price that goes up.
+    expect(earnExample(e({ fees: fees({ prizes: 100 }), matchPrize: { share: 5, minHold: 10_000 } }), FEES)).toContain('the winner of the first full match gets coins for about $4.80, before the 3% fee')
     expect(earnExample(e({ fees: fees({ build: 100 }) }), FEES)).toBe('Example: after $10,000 of trading, your split leaves nothing for players.')
     expect(earnExample(e({ fees: fees({ prizes: 100 }), contests: [contest({ share: NaN })] }), FEES)).not.toContain('NaN')
   })

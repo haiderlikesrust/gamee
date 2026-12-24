@@ -61,7 +61,7 @@ describe('the rule that can be tapped', () => {
 })
 
 describe('what a contest says to one player', () => {
-  const game = { creator: 'maker', symbol: 'RAIN' }
+  const game = { creator: 'maker', symbol: 'RAIN', pool: { priceUsd: 1 } as GameDetail['pool'] }
   const row = (wallet: string) => ({ wallet, score: 10, tier: 'Everyone', ts: 0 })
   const view = (c: Partial<ContestView> = {}): ContestView => ({ ...contest({ winners: 2, minHold: 1000 }), line: '', twist: null, state: 'running', startsAt: 0, endsAt: 1, prizeUsd: 5, board: ['ann', 'bob', 'cat'].map(row), ...c })
 

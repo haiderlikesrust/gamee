@@ -15,17 +15,16 @@ import { TRAYS, trayAt } from './trays.js'
 
 // A run: tray after tray until the moves and the spare trays are gone.
 
-/**
- * What a player keeps while the page is open. All of it is here, so it is easy to store somewhere.
- * reached: the next tray, stars: tray to 1 to 3, failed: how often the tray that is next went wrong.
- */
-export const progress = { reached: 1, stars: {}, failed: 0 }
-
 const num = (n) => n.toLocaleString('en-US')
 
 export class Game {
   constructor(ctx) {
     this.ctx = ctx; this.params = ctx.manifest.params
+    /** The tray every run from the start begins with. */
+    this.go = Math.max(1, this.params.firstTray)
+    // What the player keeps until next time. start: the tray that is next, and how often it went wrong, which brings more moves.
+    // A run that counts begins with these defaults, and "Continue" with what was reached. keep: tray to 1 to 3 stars.
+    this.save = ctx.save({ start: { reached: this.go, tries: {} }, keep: { stars: {} } })
     this.layout = new Layout(ctx)
     this.gems = new Gems(ctx)
     this.bench = makeBench(ctx, this.gems, this.params.lampPower)
@@ -62,18 +61,13 @@ export class Game {
     this.best = {}
     /** The most stars for every tray of this run. */
     this.ranks = {}
-    // The order may start further on. Then that is the first tray that can go wrong, and the start one goes back to.
-    const go = Math.max(1, this.params.firstTray)
-    if (progress.reached < go) { progress.reached = go; progress.failed = 0 }
-    if (progress.reached <= go) return this.open(go)
-    this.open(progress.reached)
-    this.slip.ask({ title: `Tray ${progress.reached} is next`, text: 'You can go on where you stopped, or play the order from the start.', buttons: [{ label: 'Go on', small: trayAt(progress.reached).name, act: () => this.slip.close() }, { label: 'From the start', small: trayAt(go).name, act: () => { this.slip.close(); this.open(go) } }] })
+    this.open(Math.max(this.go, Math.min(9999, Math.floor(this.save.start.reached))))
   }
   /** Lays out tray n. What a player owns counts from here on, so something bought between trays works at once. again: it is played for a better result. */
   open(n, again = false) {
     const { coin, audio, hud, run } = this.ctx
     // Whoever is stuck on a tray gets a few moves more every time. Nobody has to buy anything to go on.
-    const { mercyMoves, mercyTimes, healthPerMove } = this.params, mercy = n === progress.reached ? Math.min(mercyTimes, progress.failed) * mercyMoves : 0
+    const { mercyMoves, mercyTimes, healthPerMove } = this.params, { reached, tries } = this.save.start, mercy = n === reached ? Math.min(mercyTimes, Math.max(0, Math.floor(tries[n]) || 0)) * mercyMoves : 0
     const own = Math.ceil(coin.bonus('health') / healthPerMove)
     this.dress()
     this.n = n; this.again = again; this.hands.reset(); this.flight.clear()
@@ -155,8 +149,9 @@ export class Game {
     const { ctx, round, n } = this, rank = round.rank, last = n === TRAYS.length && !this.again
     const before = this.best[n] ?? 0; this.close()
     if (!this.again) this.done++
-    if (n >= progress.reached) { progress.reached = n + 1; progress.failed = 0 }
-    progress.stars[n] = Math.max(progress.stars[n] ?? 0, rank)
+    const { start, keep } = this.save
+    if (n >= start.reached) { start.reached = n + 1; start.tries = {} }
+    keep.stars[n] = Math.max(keep.stars[n] || 0, rank)
     // A tray that is set again for more counts only for stars it did not have in this run, so nobody plays an easy one for a rule.
     if (!this.again) { ctx.moment('tray-done', n); if (round.spare === 0) ctx.moment('last-move', n) }
     if (rank === 3 && (this.ranks[n] ?? 0) < 3) ctx.moment('three-stars', n)
@@ -191,9 +186,10 @@ export class Game {
   end() {
     if (this.over) return
     this.over = true
-    if (this.n === progress.reached) progress.failed++
-    const stars = Object.values(progress.stars).reduce((a, b) => a + b, 0)
-    this.ctx.run.end({ title: `Tray ${this.n}: ${this.round.order.missing()} short`, facts: { 'Trays set': this.done, Stars: `${stars} of ${Math.max(TRAYS.length, progress.reached - 1) * 3}` } })
+    const { start, keep } = this.save, trays = Math.max(TRAYS.length, ...Object.keys(keep.stars).map((n) => Number(n) || 0))
+    if (this.n === start.reached) start.tries = { [this.n]: (Math.floor(start.tries[this.n]) || 0) + 1 }
+    const stars = Object.values(keep.stars).reduce((a, b) => a + (Number(b) || 0), 0)
+    this.ctx.run.end({ title: `Tray ${this.n}: ${this.round.order.missing()} short`, facts: { 'Trays set': this.done, Stars: `${stars} of ${trays * 3}` } })
   }
 
   // ---- Every update ---------------------------------------------------------

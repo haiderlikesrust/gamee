@@ -1,8 +1,10 @@
 import * as THREE from 'three'
 import { shared as engineShared, textureLoads } from '../engine/materials'
+import { hint } from '../engine/plain'
 import { toColor, type ColorLike, type Vec3 } from '../engine/math'
 import type { Ctx } from '../engine/types'
 import { realWeather, surfaceKind, unpacked, type RealSurface, type SurfaceKind } from './surface'
+import { luck } from './luck'
 
 // Marks on surfaces: bullet holes, cracks, soot, leaks, posters, road paint. All of
 // them live in two meshes, one for what belongs to the level and one ring that the
@@ -96,6 +98,9 @@ const picture = (file: string, srgb: boolean) => {
 }
 const loaded = { value: 0 }
 let look: THREE.MeshStandardMaterial | null = null
+const PLAIN = /*@__PURE__*/ hint(`
+  diffuseColor = vec4( min( texture2D( tInk, vCell ).rgb * vInk.rgb, .92 ), texture2D( tCut, vCell ).b * vInk.a * step( .9, uHere ) * ( vLook.w > 0. ? smoothstep( 0., 2., vLook.w - uNow ) : 1. ) );
+  if ( diffuseColor.a < .01 ) discard;`)
 
 function material() {
   if (look) return look
@@ -118,7 +123,7 @@ function material() {
         if (cover < .004) discard;
         // Wet marks are darker and shine, like the wall around them.
         float film = uReal.x * .8;
-        diffuseColor = vec4(min(ink * vInk.rgb, .92) * (1. - film * .4), cover);`)
+        diffuseColor = vec4(min(ink * vInk.rgb, .92) * (1. - film * .4), cover);` + PLAIN)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vLook.x * (1. - film * .5) + (vLook.y > 0. ? (1. - smoothstep(.1, .5, lum)) * .5 : 0.), .06, 1.);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vLook.y * smoothstep(.06, .3, lum) * (1. - smoothstep(.02, .1, max(ink.r, max(ink.g, ink.b)) - min(ink.r, min(ink.g, ink.b))));')
       .replace('#include <normal_fragment_maps>', 'vec2 lean = (cut.rg * 2. - 1.) * 1.5 * (vLook.z - hole * 10.); vec3 side = normalize(vSide - normal * dot(vSide, normal)); normal = normalize(normal - side * lean.x - cross(normal, side) * lean.y);')
@@ -255,7 +260,7 @@ export class Decals {
     if (!L) throw new Error(`decal: there is no kind '${String(o.kind)}'. Known: ${DECALS.join(', ')}`)
     if (!this.noted && ctx.run.active) { this.noted = true; this.setup = this.level.used; ctx.run.own({ dispose: () => { this.noted = false; this.fight.cut(0); this.level.cut(this.setup) } }) }
     vec(o.at, O); if (o.normal) vec(o.normal, N).normalize(); else N.copy(UP)
-    const [w, h] = typeof o.size === 'object' ? o.size : [o.size ?? L.size, 0], paint = L.cells === PAINT, cell = L.cells[Math.min(L.cells.length - 1, o.variant ?? Math.floor(Math.random() * L.cells.length))]!
+    const [w, h] = typeof o.size === 'object' ? o.size : [o.size ?? L.size, 0], paint = L.cells === PAINT, cell = L.cells[Math.min(L.cells.length - 1, o.variant ?? Math.floor(luck() * L.cells.length))]!
     if (paint) toColor(o.tint ?? '#cfcabc', C).multiplyScalar(1.7); else { if (o.tint !== undefined) toColor(o.tint, C); else C.setRGB(1, 1, 1); if (L.tint) { C.r *= L.tint[0]; C.g *= L.tint[1]; C.b *= L.tint[2] } }
     ink[0] = C.r; ink[1] = C.g; ink[2] = C.b; ink[3] = (o.alpha ?? 1) * (L.alpha ?? 1)
     props[0] = L.rough; props[1] = L.metal ?? 0; props[2] = (L.bump ?? 0) + (kind.startsWith('bullet') && kind !== 'bullet-glass' ? 10 : 0); props[3] = o.life ? engineShared.time.value + o.life : (o.keep ?? !L.fight) ? -1 : 0
@@ -265,7 +270,7 @@ export class Decals {
     else if (kind === 'zebra') {
       basis(o.turn ?? 0)
       const along = h || 3, bars = Math.max(1, Math.round((w + 0.5) / 1)); E.copy(O)
-      for (let i = 0; i < bars; i++) { const u = u0 + (u1 - u0) * Math.random() * 0.55; O.copy(E).addScaledVector(T, i - (bars - 1) / 2); sheet(ctx, 0.5, along, u, v0, u + (u1 - u0) * 0.45, v1, 0.4, 1.2) }
+      for (let i = 0; i < bars; i++) { const u = u0 + (u1 - u0) * luck() * 0.55; O.copy(E).addScaledVector(T, i - (bars - 1) / 2); sheet(ctx, 0.5, along, u, v0, u + (u1 - u0) * 0.45, v1, 0.4, 1.2) }
     } else if (kind === 'arrow') {
       basis(o.turn ?? 0); E.copy(O)
       // Shaft and head of a lane arrow, pointing along B.
@@ -273,11 +278,11 @@ export class Decals {
       O.copy(E).addScaledVector(B, w * 0.32); const first = n; sheet(ctx, w * 0.22, w * 0.36, u0, v0, u1, v1, 0.4, 99)
       if (n > first) for (const [k, s] of [[2, -1], [3, 1]] as const) { const q = first * V + k * F; for (let c = 0; c < 3; c++) quads[q + c]! += (c === 0 ? T.x : c === 1 ? T.y : T.z) * w * 0.11 * s }
     } else {
-      const turn = o.turn ?? (L.turn === ANY ? Math.random() * 6.283 : (Math.random() - 0.5) * 2 * L.turn), big = w * (L.grow ?? 1), tall = (h || w) * (L.grow ?? 1)
+      const turn = o.turn ?? (L.turn === ANY ? luck() * 6.283 : (luck() - 0.5) * 2 * L.turn), big = w * (L.grow ?? 1), tall = (h || w) * (L.grow ?? 1)
       basis(turn)
       if (L.hang) O.addScaledVector(B, -tall / 2)
       // A mirrored picture is another hole for free.
-      const flip = !L.hang && kind !== 'poster' && Math.random() < 0.5, small = big < 0.36 && tall < 0.36
+      const flip = !L.hang && kind !== 'poster' && luck() < 0.5, small = big < 0.36 && tall < 0.36
       sheet(ctx, big, tall, flip ? u1 : u0, v0, flip ? u0 : u1, v1, small ? 0 : Math.min(0.6, 0.12 + big * 0.2), Math.max(0.16, big / 15))
     }
     if (n) ((o.keep ?? !(L.fight && ctx.run.active)) ? this.level : this.fight).put(n, serial = (serial % 2e9) + 1)
@@ -285,7 +290,7 @@ export class Decals {
   private strip(o: DecalOptions, w: number, cell: Cell, u0: number, v0: number, u1: number, v1: number, paint: boolean) {
     const list = o.path ?? (o.to ? [o.at, o.to] : null)
     if (!list || list.length < 2) throw new Error(`decal: a '${o.kind}' needs to: [x, y, z] or a path with two points or more`)
-    const long = paint ? 1.2 : (w * cell[3]) / cell[2] * 1.6, dash = o.dash, share = paint ? Math.min(1, w / 1.2) : 1, cu = u0 + (u1 - u0) * Math.min(1 - share, 0.3) * Math.random(), cw = (u1 - u0) * share
+    const long = paint ? 1.2 : (w * cell[3]) / cell[2] * 1.6, dash = o.dash, share = paint ? Math.min(1, w / 1.2) : 1, cu = u0 + (u1 - u0) * Math.min(1 - share, 0.3) * luck(), cw = (u1 - u0) * share
     let total = 0; for (let i = 1; i < list.length; i++) total += vec(list[i - 1]!, P).distanceTo(vec(list[i]!, Q))
     let done = 0, k = 0, left = dash ? dash[0] : Infinity, on = true
     for (let i = 1; i < list.length; i++) {

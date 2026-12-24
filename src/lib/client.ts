@@ -22,10 +22,10 @@ const OFFLINE = 'Could not reach Ploot. Check your connection and try again.'
 
 type ApiInit = Omit<RequestInit, 'body'> & { body?: unknown }
 
-/** Objects are sent as JSON. FormData and strings are sent as they are. */
+/** Objects are sent as JSON. FormData, files and strings are sent as they are. */
 export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
   const { body, headers, method, ...rest } = init
-  const form = body instanceof FormData
+  const form = body instanceof FormData || body instanceof Blob
   const sent = new Headers(headers)
   if (body !== undefined && !form && !sent.has('content-type')) sent.set('content-type', 'application/json')
   let res: Response

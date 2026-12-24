@@ -14,13 +14,12 @@ const INDOORS = 4.2
 /**
  * rng: seeded random. num: reads a tuning number.
  * kinds: the power-ups that lie on the way.
+ * way: a list that gets the safe way through, { z, lane, act }. Only the test player has one.
  * onAdd(kind, piece) and onDrop(piece) are called when a piece comes and goes.
  */
-export function createCourse({ rng, num, speedScale = 1, kinds = ['magnet', 'double', 'jet', 'shield'], onAdd = () => {}, onDrop = () => {} }) {
+export function createCourse({ rng, num, speedScale = 1, kinds = ['magnet', 'double', 'jet', 'shield'], onAdd = () => {}, onDrop = () => {}, way = null }) {
   const c = {
     floors: [], bars: [], decks: [], walls: [], fuses: [], powers: [], sets: [],
-    /** Safe way through, for the test player: { z, lane, act }. */
-    way: [],
     z: 0, lane: 0, rng, num, speedScale,
     until: { '-1': -99, 0: -99, 1: -99 },
     nextPower: 0, bag: [], set: null,
@@ -39,6 +38,13 @@ export function createCourse({ rng, num, speedScale = 1, kinds = ['magnet', 'dou
   /** Metres between two rows of obstacles. */
   c.rowGap = (z) => c.speedAt(z) * (num('rowSecondsEasy') + (num('rowSecondsHard') - num('rowSecondsEasy')) * c.hardAt(z))
 
+  const bags = {}
+  /**
+   * Draws from a bag that holds every answer as often as it should come, and fills it again when it is empty. So every
+   * course has the same amount of everything that brings points, and only the order is luck. Use it instead of rng.chance().
+   */
+  c.deal = (name, of) => { const b = (bags[name] ??= []); if (!b.length) b.push(...rng.shuffle([...of])); return b.pop() }
+
   const add = (list, piece) => { c[list].push(piece); onAdd(list, piece); return piece }
   c.floor = (z0, z1, lane = null) => add('floors', { z0, z1, lane, kind: lane === null ? c.set.kind : 'plank' })
   /** kind: low (jump), high (slide), full (another lane). */
@@ -53,7 +59,7 @@ export function createCourse({ rng, num, speedScale = 1, kinds = ['magnet', 'dou
   c.fuseLine = (lane, z0, z1, y = 1, step = 2.2) => { for (let z = z0; z <= z1; z += step) c.fuse(lane, z, y) }
   /** An arc of fuses that follows a jump over z. */
   c.fuseArc = (lane, z, y = 0) => { const reach = c.speedAt(z) * c.airAt(z) * 0.36; for (let i = -2; i <= 2; i++) c.fuse(lane, z + (i / 2) * reach, y + 1 + 1.25 * (1 - (i / 2) ** 2)) }
-  c.go = (z, lane, act = '') => { c.way.push({ z, lane, act }); c.lane = lane }
+  c.go = (z, lane, act = '') => { way?.push({ z, lane, act }); c.lane = lane }
 
   /** Lays a power-up when the last one is far enough back. */
   c.power = (lane, z, y = 1.1, kind = null) => {
@@ -64,7 +70,7 @@ export function createCourse({ rng, num, speedScale = 1, kinds = ['magnet', 'dou
       // A jet indoors would start under the lamps.
       if (kind === 'jet' && COVERED.includes(c.set.kind)) { c.bag.unshift('jet'); kind = 'magnet' }
     }
-    c.nextPower = z + num('powerEveryMetres') * (0.8 + rng.range(0, 0.5))
+    c.nextPower = z + num('powerEveryMetres') * (0.95 + rng.range(0, 0.2))
     add('powers', { kind, x: laneX(lane), y, z })
   }
 
@@ -116,7 +122,7 @@ export function createCourse({ rng, num, speedScale = 1, kinds = ['magnet', 'dou
       for (const p of l) { if ((p.z1 ?? p.z) > z - BEHIND) l[n++] = p; else onDrop(p) }
       l.length = n
     }
-    while (c.way.length > 2 && c.way[0].z < z - 4) c.way.shift()
+    while (way?.length > 2 && way[0].z < z - 4) way.shift()
     // Coming trains roll toward the runner and arrive exactly at the place the course planned.
     for (const b of c.bars) if (b.roll) { b.z0 = b.meet + (b.meet - z) * b.roll; b.z1 = b.z0 + b.long }
   }

@@ -1,0 +1,106 @@
+# Playing together: ctx.room
+
+Up to 8 people in one match. The page finds them, draws names, the countdown, who is here and the result. The engine carries figures, enemies, shots, pickups and points from screen to screen. **There is one way through the code**: alone, `ctx.room` is a room with one seat and everything below works the same. Do not write a second game for others.
+
+## manifest.json
+
+```json
+"rooms": [
+  { "way": "versus", "as": "race", "most": 8, "line": "Up to {n} drivers in one race.", "bots": true },
+  { "way": "team", "most": 4, "line": "Up to {n} hold the gate together.", "bots": false }
+]
+```
+
+- `way`: `team` (one goal, everybody helps) or `versus`. `as`, only for versus: `race` (first at the goal), `fight` (points until the time is up), `last` (whoever is beaten is out, one is left), `turns` (two at a table, `most: 2`).
+- `side: 2`, only for `last`: people win in pairs. `line` is for the page, `{n}` becomes the number. `bots: true` when computers can fill empty places.
+- List only what is built. Each way is played by two of the game's own bots before the version goes live, so `bot(ctx)` has to move, fight and score.
+
+## Four rules
+
+1. **startRun makes the same world on every screen.** Chance only from `ctx.rng`, never a different number of calls for different players. What depends on `room.me` (the own start, the own weapon) comes last.
+2. **Everybody moves only himself.** The host's browser also moves enemies and computers. `room.mine(thing or seat)` says whether this browser may.
+3. **What appears** comes from startRun, `ctx.waves`, `room.on` or a function of `room.shared`. `mobs.add` or `pickups.add` anywhere else is an error, because only one screen would have it.
+4. **What happens to others** goes through `room.send` and is changed in `room.on`, on every screen in the same order.
+
+`on, shared, bind, body, fill, ground` belong into startRun. A new match runs startRun again, so reset every variable of the module there.
+
+## What works by itself
+
+- `ctx.firstPerson`, `ctx.thirdPerson`, `ctx.runner` and `ctx.vehicle` are seen by everybody. A person on foot gets a figure from the engine, or yours: `room.body((seat) => humanoid({ color: seat.color }))`.
+- `ctx.mobs`, `ctx.waves` and `ctx.pickups`: every screen has them, the host thinks for them, and `m.target` is the nearest person. `m.hurt()` works on every screen, and points for a kill go to whoever did it.
+- **People against you are mobs too** in `fight` and `last`: they stand in `ctx.mobs.list` (`m.seat` is theirs), so rays, `fx.shoot` with `hits: 'enemy'` and `m.hurt(20, { from })` hit them. Friends are never hit.
+- Beaten: in `fight` you stand up again after 3 seconds, as a team a friend helps you up, in `last` you are out and watch. Never move, heal or revive a beaten player yourself.
+- `last` has a ring that closes. In startRun say where: `room.ground(x, z, radius)`. The engine draws it, hurts whoever is outside, and ends the match. `room.zone` has `{ x, z, r }` for your bot.
+- `hud.choose, dialog, inventory` do not stop the others. After 15 seconds the first choice is taken.
+
+Not yet with others: `ctx.topDown, flyer, armor, duel, crowd, path, balls`.
+
+## The calls
+
+- `room.together`: false alone. `room.host`: this browser runs enemies and computers. It can change at any moment, so never keep it in a variable.
+- `room.seats`, `room.me`: `{ n, name, color, me, bot, out, side, score, player }`. `n` is 0 to 7. `player` is the figure or vehicle.
+- `room.fill(n)`: adds computers up to n seats and returns all seats, the same list everywhere. On foot the engine plays them. Vehicles you drive yourself: `if (seat.bot && room.mine(seat)) kart.control(...)`. Somebody can leave or take over a computer's place in the middle of a match, so ask again in every update.
+- `room.starts([{ at: [x, y, z], turn }, ...])`: deals the places out, far from each other, gives back yours and brings people back there. At least 8.
+- `room.alone('last', minutes)`, or `'fight'`, first in startRun: somebody alone plays the same match against computers at once. Together it does nothing.
+- `room.bind(thing, seat, ['stage', 'drift'])`: this vehicle or figure belongs to that seat. The names are own numbers and booleans that travel with it.
+- `room.send(name, data, { as, to, now })`: small data, numbers and short ids like `'red-key'`, never sentences. `as: seat` speaks for a computer, only on the host. `now: true` runs here at once, for things only this player can do.
+- `room.on(name, (data, from) => { ... })`: runs on every screen. Points, sounds and texts for one player: `if (from.me)`. The engine calls `'left'` and `'joined'` with the seat as `from`, and `'beaten'` with `(by, who)`: `by` is a number of a seat or null.
+- `const open = room.shared('open', (n) => { ... })`: the host calls `open(3)`, it runs everywhere with the same dice. Elsewhere it does nothing. Outside startRun and `room.on` it returns null, so keep what it makes in a variable inside the function.
+- `room.state.gate = 80`: what the host counts in update, at most 4 KB. Only `if (room.host)`. Never change it inside `room.on`.
+
+## The end
+
+- `ctx.run.add` and the score are each player's own.
+- `race`: at the goal every player calls `ctx.run.end({ time: seconds })`. The shorter time wins, without `time` the higher score. The others drive on.
+- `fight`: ends when the time is up, the most points win. For "first to 20" call `run.end()` in `room.on`, so every screen says it.
+- `last`: never call `run.end`. `team`: only the host's `run.end()` counts, for all.
+- `turns`: `ctx.run.end({ won: true })`, on the other screen `false`. `null` is a draw.
+
+## Example: a fight, also with computers
+
+```js
+import { defineGame, Mob } from '@ploot/engine'
+import manifest from './manifest.json'
+let player, gun, wait, chests
+export default defineGame({
+  manifest,
+  setup(ctx) { ctx.world.ground({ size: 90 }); ctx.nav({ area: 40 }) },
+  startRun(ctx) {
+    const { room, rng, pickups } = ctx
+    room.fill(6)
+    room.ground(0, 0, 38)
+    chests = Array.from({ length: 5 }, () => ({ at: [rng.range(-20, 20), 0, rng.range(-20, 20)], open: false }))
+    room.on('chest', (i, from) => {
+      if (chests[i].open) return
+      chests[i].open = true // the first one in the common order has it
+      pickups.add({ kind: 'heart', at: chests[i].at, onTake: () => player.heal(40) })
+      if (from.me) ctx.run.add(25)
+    })
+    room.on('beaten', (by) => { if (by === room.me.n) ctx.run.add(100) })
+    const a = (room.me.n / 8) * Math.PI * 2
+    player = ctx.firstPerson({ at: [Math.sin(a) * 26, 0, Math.cos(a) * 26], yaw: a + Math.PI, health: 100 })
+    gun = ctx.viewModel('rifle'); wait = 0
+  },
+  update(dt, ctx) {
+    const { room, input } = ctx
+    chests.forEach((c, i) => { if (!c.open && Math.hypot(player.position.x - c.at[0], player.position.z - c.at[2]) < 1.5) room.send('chest', i) })
+    wait -= dt
+    if (!player.dead && wait <= 0 && input.down('fire')) {
+      wait = 0.12; gun.kick(0.8); ctx.audio.play('rifle')
+      const hit = ctx.physics.raycast(player.eye, player.forward, 80, { layers: ['world', 'prop', 'enemy'] })
+      if (hit?.owner instanceof Mob) hit.owner.hurt(14, { from: player.position, point: hit.point })
+    }
+    gun.update(dt, { speed: player.speed, grounded: player.grounded, aim: 0, lookX: player.turned.x, lookY: player.turned.y })
+  },
+})
+```
+
+Cards: `room.deal([deck, deck], { cards: 3, least: 1, of: ['1', '2'] })` shuffles one pile per seat where nobody can look. `room.on('dealt', (piles) => ...)` gives your own pile with names and the other one as nulls. Play card 4 of your pile with `room.send('play', 4, { open: 4 })`, and every screen gets its name: `room.on('play', (i, seat, card) => ...)`. `room.turn(seat, 30)` shows whose turn it is, `room.on('timeup', ...)` runs on that player's screen.
+
+## Mistakes
+
+1. Something changes in `update` for everybody although only one screen saw the reason. Send it.
+2. Points in `room.on` without `if (from.me)`: then all get them.
+3. A player holds a flag or sits in a car and leaves. Free it in `room.on('left', (_, seat) => ...)`.
+4. A list of names, a countdown, a waiting room, a "you won against" text: the page and the engine have them.
+5. `Math.random`, `Date.now`, or `ctx.rng` in an effect only one player sees. For looks take `Math.random`, for the world `ctx.rng`.

@@ -9,6 +9,8 @@ export const STAGE_COLORS = ['#ffffff', '#4fd8ff', '#ffb02e', '#ff4fa3']
 const UP = new THREE.Vector3(0, 1, 0), Q = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), V = new THREE.Vector3(), LOOK = new THREE.Vector3(), PIVOT = new THREE.Vector3()
 
 export class Kart extends Vehicle {
+  /** With others: what the other screens need to drive this kart like here. */
+  static TRAVELS = ['dir', 'pace', 'slide', 'steerNow', 'boosting', 'boostPower', 'drifting', 'driftHeld', 'driftFor', 'stage', 'climb', 'air', 'spin', 'spinFor', 'falling', 'total', 'holds']
   constructor(ctx, o) {
     super(ctx, { model: o.model, at: o.at, yaw: o.yaw, player: o.player, topSpeed: ctx.num('topSpeed'), radius: 0.98 })
     this.track = o.track; this.racer = o.racer; this.name = o.racer.name
@@ -16,7 +18,7 @@ export class Kart extends Vehicle {
     this.on = spot(); this.dir = this.yaw; this.pace = 0; this.last = new THREE.Vector3(); this.shove = new THREE.Vector3()
     this.steerNow = 0; this.slide = 0; this.stage = 0; this.driftFor = 0; this.driftHeld = false; this.climb = 0; this.air = 0; this.hopT = 0; this.trick = 0; this.tricked = false
     this.spin = 0; this.spinFor = 1; this.guard = 0; this.draft = 0; this.lifted = 0; this.falling = false
-    this.power = 1; this.handicap = 1; this.sturdy = 1; this.bank = new THREE.Vector3(0, 1, 0)
+    this.power = 1; this.boostPower = 1; this.holds = 0; this.handicap = 1; this.sturdy = 1; this.bank = new THREE.Vector3(0, 1, 0)
     this.cam = { yaw: this.yaw, y: this.position.y, fov: 60, dist: 5, roll: 0, jolt: 0, x: 0 }
     this.track.settle(this.position, this.radius, this.on); this.pose(1)
   }
@@ -43,6 +45,8 @@ export class Kart extends Vehicle {
     this.track.settle(this.position, this.radius, this.on); this.pose(1)
   }
   snap() {}
+  /** The engine has set what its driver's screen said about it. */
+  placed() { this.last.copy(this.velocity); this.shove.set(0, 0, 0); this.on.i = -1; this.on.cut = null; this.track.settle(this.position, this.radius, this.on); this.lastS = this.on.s }
 
   // ---- Driving ---------------------------------------------------------------
   step(dt) {

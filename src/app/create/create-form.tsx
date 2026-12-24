@@ -8,8 +8,10 @@ import { packsOn } from '@/components/rules/plugins'
 import { fieldWith, refusedField, type Chapter, type Problems } from '@/components/rules/problems'
 import type { Suggested } from '@/components/rules/suggest'
 import { Page } from '@/components/shell'
+import { withMatch } from '@/components/together/words'
 import { Button, Card, cx } from '@/components/ui'
 import { useWallet } from '@/components/wallet'
+import { paysMatches } from '@/lib/brief'
 import { useConfig } from '@/lib/client'
 import { aboutOf, OPEN_CODES, type Open } from '@/lib/lock'
 import { TEMPLATES, type TemplateId } from '@/lib/types'
@@ -26,7 +28,7 @@ import { Summary } from './summary'
 import { useTalk } from './use-talk'
 
 /** Reasons the server can give at launch that sit in one field. The rest is found by the line it quotes, or only shown in the panel. */
-const FIELD_OF: Record<string, string> = { low_balance: 'firstBuy', bad_amount: 'firstBuy', bad_name: 'name', bad_symbol: 'symbol', no_logo: 'logo', no_image: 'logo', no_plugin: 'plugins', no_pack: 'plugins', brand: 'plugins', wording: 'plugins' }
+const FIELD_OF: Record<string, string> = { not_together: 'together', low_balance: 'firstBuy', bad_amount: 'firstBuy', bad_name: 'name', bad_symbol: 'symbol', no_logo: 'logo', no_image: 'logo', no_plugin: 'plugins', no_pack: 'plugins', brand: 'plugins', wording: 'plugins' }
 const COIN_FIELDS = ['firstBuy', 'name', 'symbol', 'logo', 'description']
 const isOpen = (code: string | undefined): code is (typeof OPEN_CODES)[number] => (OPEN_CODES as readonly string[]).includes(code ?? '')
 
@@ -124,7 +126,15 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
   const talk = useTalk({ prompt, start: form.start, about, loaded, plan, ai: c?.aiMode === 'openrouter' })
   const from = starters.find((s) => s.id === form.start)
   const base = from?.name ?? (talk.view.open.some((o) => o.id === 'kind') ? null : plan.plan && TEMPLATES[plan.plan.template].name)
+  /** How people can play what it starts from. Nobody knows before there is a plan. */
+  const rooms = c?.together ? plan.plan?.rooms : undefined
   const onStart = (id: TemplateId | undefined) => change({ start: id })
+  const onTalk: typeof talk.view.set = (next) => {
+    setRefused((r) => (r.brief ? {} : r))
+    // "Whoever wins a match gets a part of it" changes the game and its money at once. The same parts stand under "Can people play it together?".
+    if (paysMatches(next) && !paysMatches(talk.view.talk)) setForm((f) => withMatch(plan.plan?.together, f))
+    talk.view.set(next)
+  }
   // The prompt switches card packs on and off, until the creator does.
   const wants = plan.plan?.packs
   useEffect(() => {
@@ -186,6 +196,13 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
     return true
   }
 
+  /** An event has a time, and that is said in the chapter Money. */
+  const planEvent = () => {
+    setChapter('money')
+    goTo('rules')
+    setTimeout(() => document.getElementById('part-events')?.scrollIntoView({ block: 'start' }), 120)
+  }
+
   // The questions are there a moment later, and somebody with a keyboard has to get to them as well.
   const read = !!talk.view.talk && !talk.view.busy && !talk.view.stale
   useEffect(() => {
@@ -209,7 +226,7 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
       setChecked((x) => ({ ...x, coin: true }))
       setRefused({})
       if (has(checkCoin(form, c))) return goToProblem('coin')
-      if (next === 'rules' && has(checkGame(form))) {
+      if (next === 'rules' && has(checkGame(form, rooms))) {
         setChecked((x) => ({ ...x, game: true }))
         return goToProblem('game')
       }
@@ -218,13 +235,13 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
     openStep(next)
   }
 
-  const { plugins: noPacks, brief: noLine, ...refusedFields } = refused
+  const { plugins: noPacks, brief: noLine, together: noWay, ...refusedFields } = refused
   const refusedCoin = Object.fromEntries(Object.entries(refusedFields).filter(([k]) => COIN_FIELDS.includes(k)))
   const refusedRules = Object.fromEntries(Object.entries(refusedFields).filter(([k]) => !COIN_FIELDS.includes(k)))
   const inRules = useMemo(() => checkRules(form, plan.plan?.dials ?? []), [form, plan.plan])
   const problems: Record<Step, Problems> = {
     coin: { ...(checked.coin ? checkCoin(form, c) : {}), ...refusedCoin },
-    game: { ...(checked.game ? checkGame(form) : {}), ...(noPacks && { plugins: noPacks }), ...(noLine && { brief: noLine }) },
+    game: { ...(checked.game ? checkGame(form, rooms) : {}), ...(noPacks && { plugins: noPacks }), ...(noLine && { brief: noLine }), ...(noWay && { together: noWay }) },
     rules: { ...inRules, ...refusedRules },
   }
   const count = step === 'rules' && !checked.rules ? 0 : Object.keys(problems[step]).length
@@ -240,7 +257,7 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
     setChecked({ coin: true, game: true, rules: true })
     setRefused({})
     if (has(checkCoin(form, c))) return goToProblem('coin')
-    if (has(checkGame(form))) return goToProblem('game')
+    if (has(checkGame(form, rooms))) return goToProblem('game')
     const [first] = Object.keys(inRules)
     if (first) return goToProblem('rules', first)
     if (open.length) return lead()
@@ -251,9 +268,9 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
     if (left.length) return lead()
     void launch(async () => {
       // An answer that does not come must not stop a launch. The server plans again anyway.
-      const dials = await plan.finalise().then((p) => p.dials, () => plan.plan?.dials ?? [])
+      const last = await plan.finalise().catch(() => plan.plan)
       const brief = await talk.settle()
-      return finish({ ...latest.current, brief }, c, dials)
+      return finish({ ...latest.current, brief }, c, last?.dials ?? [], last?.rooms)
     })
   }
 
@@ -269,7 +286,7 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
   } : !field ? undefined : () => {
     setRefused({ [field]: launching!.error! })
     close()
-    const at = field === 'plugins' ? 'game' : COIN_FIELDS.includes(field) ? 'coin' : 'rules'
+    const at = field === 'plugins' || field === 'together' ? 'game' : COIN_FIELDS.includes(field) ? 'coin' : 'rules'
     goToProblem(at, field)
   }
 
@@ -320,7 +337,7 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
           {step === 'coin' && incoming.prompt && form.prompt === incoming.prompt && <IdeaLine text={form.prompt} />}
           {step === 'coin' && from && <StartLine start={from} starters={starters} onStart={onStart} />}
           {step === 'coin' && <CoinStep form={form} problems={problems.coin} config={c} onChange={change} />}
-          {step === 'game' && <GameStep form={form} problems={problems.game} refusedPacks={noPacks} config={c} plan={plan} starters={starters} talk={{ ...talk.view, set: (next) => { setRefused((r) => (r.brief ? {} : r)); talk.view.set(next) } }} held={held} led={led} onRule={makeRule} onChange={change} onPlugins={setPlugins} />}
+          {step === 'game' && <GameStep form={form} problems={problems.game} refusedPacks={noPacks} config={c} plan={plan} starters={starters} talk={{ ...talk.view, set: onTalk }} held={held} led={led} onRule={makeRule} onChange={change} onPlugins={setPlugins} onPlanEvent={planEvent} />}
           {step === 'rules' && (
             <RulesStep making={making} onHeard={talk.heard} onStarted={() => setMaking(null)} form={form} config={c} plan={plan} offers={talk.offers} problems={problems.rules} checked={!!checked.rules} suggested={suggested} open={chapter} target={target}
               onOpen={setChapter} onChange={change} onSuggested={setSuggested} onPlugins={setPlugins} onBack={() => openStep('game')} />
@@ -330,7 +347,7 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
         <aside aria-label="Launch summary" className={cx(wide ? 'xl:sticky xl:top-6' : 'lg:sticky lg:top-6')}>
           <Card>
             {c ? (
-              <Summary form={form} base={base} config={c}>
+              <Summary form={form} base={base} rooms={rooms ?? []} config={c}>
                 {/* Phones have the same buttons fixed to the bottom of the screen. */}
                 <div className={cx('mt-5 hidden', wide ? 'xl:block' : 'lg:block')}>
                   {step === 'coin' ? <Button tone="ink" size="lg" className="w-full" onClick={() => goTo('game')}>Next: your game</Button> : start}

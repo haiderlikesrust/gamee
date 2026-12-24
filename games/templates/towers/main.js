@@ -28,6 +28,8 @@ const VALLEY = { size: [47, 22], at: [-1.2, 0, 0.5] }
 const NEWS = { dasher: 'Fast, the cold spring slows it', kite: 'It flies, only bolts, frost, fire and storm reach it', shield: 'Armour stops small hits', heap: 'Breaks into three', lantern: 'Heals the others, fire stops it', warden: 'Armoured, use lances, heat or storm', bell: 'Its bell calls more', king: 'His light puts towers to sleep' }
 
 function setup(ctx) {
+  // What the player keeps until next time: the most waves he held, and whether he knows how to build. Every run starts at the first wave.
+  g.save = ctx.save({ keep: { best: 0, taught: false } })
   photos(); makeSounds(ctx.audio)
   const { hud, theme } = ctx
   Object.assign(ctx.renderer.post, { saturation: 0.98, contrast: 0.26, vignette: 0.28, bloom: 0.4 })
@@ -199,6 +201,10 @@ export default defineGame({
   view: { from: [19.5, 9, 18.5], look: [-6, 0, -4], drift: 0.2, fov: 40, phone: { from: [26, 15, 2], look: [-6, 0, -2] } },
   setup, startRun, update,
   idle(dt, ctx) { if (g.played) g.title.after(dt); else g.title.step(dt); const now = g.played ? ctx.time.now : g.title.clock; blow(now); runWater(now); g.scenery.step(dt, now); g.weather.step(dt, now) },
-  endRun: () => (g.over = true, g.panel.close(), { 'Waves held': Math.max(0, g.waves.n - (g.waves.fighting ? 1 : 0)), 'Foes stopped': g.fallen, 'Called early': g.called }),
+  endRun() {
+    const { keep } = g.save, held = Math.max(0, g.waves.n - (g.waves.fighting ? 1 : 0))
+    g.over = true; g.panel.close(); keep.best = Math.max(keep.best, held)
+    return { 'Waves held': held, 'Most waves so far': keep.best, 'Foes stopped': g.fallen, 'Called early': g.called }
+  },
   bot: (ctx) => bot(ctx, g),
 })

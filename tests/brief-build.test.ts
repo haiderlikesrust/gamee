@@ -76,7 +76,7 @@ describe('what the builder is told', () => {
     router.replies = [router.tools([...FILES, finish([LAMPS, RAT, CLEAN])])]
     await runJob(job(g))
     expect(task()).not.toContain('The best of every day')
-    expect(JSON.stringify(router.chats[0]!.body.messages[0]!.content)).toMatch(/There are no other people in a game\.[^"]*Nothing is saved between runs/)
+    expect(JSON.stringify(router.chats[0]!.body.messages[0]!.content)).toMatch(/There are no other people in a game\.[^"]*No login, account or profile in the game/)
   })
   test('a change request gets it as well: nothing new is due, and never still counts', async () => {
     const g = await newGame()

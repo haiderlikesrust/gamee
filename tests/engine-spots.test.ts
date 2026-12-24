@@ -58,12 +58,14 @@ export default defineGame({
   },
 })`
 
-let browser: Browser
-beforeAll(async () => { expect(existsSync(ENGINE), 'Run "npm run engine" first').toBe(true); browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : [])] }) })
-afterAll(() => browser?.close())
+let browser: Browser, sharp: Browser | undefined
+const start = (...more: string[]) => chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : []), ...more] })
+beforeAll(async () => { expect(existsSync(ENGINE), 'Run "npm run engine" first').toBe(true); browser = await start() })
+afterAll(async () => { await browser?.close(); await sharp?.close() })
 
 async function open(spots: SpotInfo[], options: BrowserContextOptions = {}, code = main) {
-  const context = await browser.newContext({ viewport: { width: 1100, height: 640 }, ...options })
+  // Chrome 159 tells a sandboxed frame half the size when a sharp screen is only simulated. On a real one both are right.
+  const context = await (options.deviceScaleFactor ? sharp ??= await start(`--force-device-scale-factor=${options.deviceScaleFactor}`) : browser).newContext({ viewport: { width: 1100, height: 640 }, ...options })
   // On Windows a mouse lock in a hidden browser grabs the real mouse of the person at the computer.
   await context.addInitScript("Element.prototype.requestPointerLock = () => { document.dispatchEvent(new Event('pointerlockerror')); return Promise.reject(new DOMException('Off in tests', 'NotSupportedError')) }")
   const page = await context.newPage()
@@ -71,7 +73,7 @@ async function open(spots: SpotInfo[], options: BrowserContextOptions = {}, code
   page.on('pageerror', (e) => problems.push(e.message))
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url()), headers = { 'Access-Control-Allow-Origin': '*' }
-    if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: `<meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0}iframe{border:0;width:100vw;height:100vh;display:block}</style><iframe sandbox="${SANDBOX}" src="${GAME}index.html"></iframe><script>said = []; const f = document.querySelector('iframe'); addEventListener('message', (e) => { if (e.source === f.contentWindow) said.push({ ...e.data, real: navigator.userActivation.isActive }) }); send = (m) => f.contentWindow.postMessage(m, '*')</script>` })
+    if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: `<meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0}iframe{border:0;width:100vw;height:100vh;display:block}</style><iframe sandbox="${SANDBOX}" src="${GAME}index.html"></iframe><script>said = []; const f = document.querySelector('iframe'); addEventListener('message', (e) => { if (e.source !== f.contentWindow) return; said.push({ ...e.data, real: navigator.userActivation.isActive }); if (e.data?.t === 'play') send({ t: 'seed', seed: 1 }) }); send = (m) => f.contentWindow.postMessage(m, '*')</script>` })
     if (url.href === `${GAME}index.html`) return route.fulfill({ contentType: 'text/html', headers: { 'Content-Security-Policy': gameCsp(O, 'n'), 'Connection-Allowlist': CONNECTIONS }, body: gameHtml(O, 'Stand test', '#cfe0ee', 'n') })
     if (url.href === `${GAME}main.js`) return route.fulfill({ contentType: 'text/javascript', headers, body: code })
     const file = path.resolve('public', `.${url.pathname}`)
@@ -161,9 +163,15 @@ describe('pack spots in the engine', () => {
       await page.keyboard.down('w'); await page.waitForTimeout(1200); await page.keyboard.up('w')
       expect(await frame.evaluate(() => (globalThis as unknown as { at: number }).at)).toBeLessThan(-0.5)
       expect(await g.asked()).toEqual([])
-      await g.send({ t: 'spots', spots: SPOTS })
+      // Also while the menu is open already.
       await page.keyboard.press('Escape')
-      await frame.locator('.cg-packs button').waitFor()
+      await frame.locator('[data-a=resume]').waitFor()
+      expect(await buttons(frame)).toEqual([])
+      await g.send({ t: 'spots', spots: SPOTS })
+      await frame.locator('.cg-packs button').waitFor({ timeout: 5000 })
+      await g.send({ t: 'spots', spots: [] })
+      await frame.locator('.cg-packs button').waitFor({ state: 'detached', timeout: 5000 })
+      expect(await frame.locator('[data-a=resume]').count()).toBe(1)
     } finally { await g.close() }
   }, 60_000)
 
@@ -201,7 +209,8 @@ describe('pack spots in the engine', () => {
     const attempt = (f) => { try { f() } catch (e) { window.no = [...(window.no ?? []), e.message] } }
     if (t === 60) attempt(() => ctx.coin.send({ t: 'spot', spotId: 'stand' }))
     if (t === 70) attempt(() => ctx.coin[['open', 'Spot'].join('')]('stand'))
-    if (t === 80) attempt(() => ctx.input.botPress('spot'))
+    // The hands of the test player: they do nothing in the engine that players get.
+    if (t === 80) attempt(() => { ctx.input.botPress('spot'); ctx.bot.press('interact') })
     if (t === 90) attempt(() => document.querySelector('.cg-prompt button')?.click())
     if (t === 100) attempt(() => dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', bubbles: true })))
     if (t === 110) { ctx.hud.show('title'); document.querySelector('[data-a=spot]').click(); ctx.hud.show(null) }
@@ -216,7 +225,7 @@ describe('pack spots in the engine', () => {
       for (const k of ['a', 'd', 'a']) await page.keyboard.press(k)
       await page.waitForTimeout(200)
       expect(await g.asked()).toEqual([])
-      expect(await frame.evaluate(() => (globalThis as unknown as { no: string[] }).no)).toEqual([expect.stringContaining('Only a player at a stand'), expect.stringContaining('is not a function'), expect.stringContaining('Unknown input action')])
+      expect(await frame.evaluate(() => (globalThis as unknown as { no: string[] }).no)).toEqual([expect.stringContaining('Only a player at a stand'), expect.stringContaining('is not a function')])
       expect(await frame.evaluate(() => (globalThis as unknown as { seen: string }).seen)).toBe('spotsIn,spots')
     } finally { await g.close() }
   }, 60_000)

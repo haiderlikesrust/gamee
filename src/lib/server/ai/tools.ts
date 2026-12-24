@@ -6,7 +6,7 @@ import { placeProblem } from './flavor'
 import { guidePage } from './guides'
 import { coinProblem, pretence, textProblem } from '../wording'
 import type { ToolDef } from './openrouter'
-import { fixedInManifest, LIMITS, listFiles, scanCode, SOURCE_EXT } from './policy'
+import { fixedInManifest, LIMITS, listFiles, manifestText, scanCode, SOURCE_EXT } from './policy'
 
 // What the builder model can do: read and write files inside one folder, ask
 // for a texture, play the game, and say it is done. No shell, no network, no
@@ -109,7 +109,7 @@ export function checkManifest(ws: Workspace, content: string): string {
   const wrong = manifestWords(m, ws.original)
   if (wrong) throw new ToolError(`manifest.json was not saved. ${wrong}`)
   for (const p of m.packs) { const wrong = placeProblem(p); if (wrong) throw new ToolError(`manifest.json was not saved. packs, "${p.id}": ${wrong}`) }
-  return JSON.stringify(m, null, 2)
+  return manifestText(m)
 }
 
 function checkLimits(ws: Workspace, rel: string, bytes: number) {

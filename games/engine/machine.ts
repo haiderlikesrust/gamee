@@ -68,7 +68,7 @@ export interface GunOptions {
   onHit?: (hit: Hit) => void
 }
 
-type Hurtable = { hurt(amount: number, o?: HitInfo & HurtOptions & { by?: unknown }): boolean }
+type Hurtable = { hurt(amount: number, o?: Omit<HitInfo, 'by'> & HurtOptions & { by?: unknown }): boolean }
 const isHurtable = (o: unknown): o is Hurtable => typeof (o as Hurtable | null)?.hurt === 'function'
 
 /** Point to aim at so a shot meets something that moves. */
@@ -184,7 +184,7 @@ export abstract class Machine extends Player {
   flash(seconds = 0.12) { const f = (this.skin as ClayMaterial | null)?.flash; if (f) { f.value.set(1, 1, 1, 0.8); this.flashT = this.flashFor = seconds } }
   private flashFor = 0.12
 
-  override hurt(amount: number, o: HurtOptions & HitInfo & { by?: unknown } = {}): boolean {
+  override hurt(amount: number, o: HurtOptions & Omit<HitInfo, 'by'> & { by?: unknown } = {}): boolean {
     if (this.driven) { const hit = super.hurt(amount, o); if (hit) this.flash(); return hit }
     if (this.dead || !(amount > 0) || (this.safe > 0 && !o.always) || this.onHurt?.(amount, o) === false) return false
     const { fx, hud, audio } = this.ctx, at = o.point ?? this.center(CENTER)

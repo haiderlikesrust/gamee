@@ -1,0 +1,218 @@
+# The rooms program
+
+When people play one game together, their browsers have to talk to each other. A website cannot hold such connections, so there is a small second program for it. This page is for the person who runs the site.
+
+**The pages that use it are still being built.** Until they are finished, leave `ROOMS_URL` of the site empty. Then nothing on the site changes, and every game is for one player.
+
+- It puts people into rooms, passes on what they do 20 times a second, runs the clock and counts who is out.
+- It has **no database, no wallet and no AI**, and it knows no wallet address and no balance. The site asks it who has played, and decides alone what that is worth.
+- It keeps everything in memory and writes nothing to disk. A result is kept for one hour, or until the program stops.
+
+## Try it on your own computer
+
+```
+npm run rooms:dev
+```
+
+It writes its settings into `.env.rooms` by itself and says "Rooms are open". Ctrl+C stops it. Nothing below is needed for that.
+
+## Start it for real players
+
+It needs a server on the internet, its own address like `rooms.example.com`, and https. The steps are for a new server with **Ubuntu 24.04**, about an hour of work. Write your own address wherever `example.com` stands. You type everything into the window that opens with `ssh root@` and the number of the server. If the seller gave you another name than `root`, type `sudo -i` first.
+
+The program was tried from a fresh copy of the project on Windows. **The Linux lines below have not been tried on a real server yet.** If one of them does not say what is written here, stop and look before you go on.
+
+**1. The address.** Where you bought the address of your site, add a DNS entry: type `A`, name `rooms`, value the number of the server (like `203.0.113.7`). It can take an hour until it works. Do not switch on a proxy or "protection" for it: the program counts connections for each address, and then all players would seem to come from one.
+
+**2. The doors.** The server must be open for ports 22, 80 and 443, and for nothing else. Many sellers have a page "Firewall" for that. Port 3400 stays closed: only the web server on the same computer uses it.
+
+**3. The clock.** Type `timedatectl`. It has to say `System clock synchronized: yes`. Do this on the server of the site too. A ticket is good for one minute, so a wrong clock can keep everybody out.
+
+**4. Node and the web server.**
+
+```
+apt update
+apt install -y git curl caddy
+curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
+apt install -y nodejs
+node --version
+which node
+```
+
+The last two have to say `v24` or more, and `/usr/bin/node`. If the second says something else, write that into step 8.
+
+**5. The project, under a user who may do nothing else.** With the address of the project that GitHub shows under the green button "Code":
+
+```
+adduser --disabled-password --gecos "" ploot
+su - ploot
+git clone https://github.com/NAME/PROJECT.git site
+cd site
+npm install
+```
+
+If `npm install` ends with "Killed", the server has too little memory. Take one with 2 GB. Add nothing like `--omit=dev`, because the program needs those parts too. **Never copy `.env.local` to this server.** It must never have the seed.
+
+**6. The settings.** On the computer of the site type `npm run rooms:key`. It shows three lines, made from the secret of the site, so there is nothing to think up. The second one has to be the address of your site exactly as players see it, with `https://`, and with or without `www`. On the server for the rooms, still as `ploot` in the folder `site`:
+
+```
+nano .env.rooms
+chmod 600 .env.rooms
+```
+
+`nano` opens an empty page. Paste the three lines, press Ctrl+O, Enter, then Ctrl+X.
+
+**7. Try it.** Type `npm run rooms`. It has to say "Rooms are open". Stop it with Ctrl+C, and go back to the first user with `exit`.
+
+**8. Let it run by itself,** also after a crash and when the server starts again. Type `nano /etc/systemd/system/rooms.service` and paste:
+
+```
+[Unit]
+After=network.target
+StartLimitIntervalSec=0
+[Service]
+WorkingDirectory=/home/ploot/site
+ExecStart=/usr/bin/node --import tsx rooms/index.ts
+User=ploot
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=420
+[Install]
+WantedBy=multi-user.target
+```
+
+```
+systemctl daemon-reload
+systemctl enable --now rooms
+journalctl -u rooms -n 20
+```
+
+The last one shows what the program said. "Something else uses port 3400" means that the one from step 7 still runs.
+
+**9. https.** Type `nano /etc/caddy/Caddyfile`, delete what is in there and paste this. Caddy fetches the certificate by itself.
+
+```
+rooms.example.com {
+  reverse_proxy 127.0.0.1:3400
+}
+```
+
+```
+systemctl reload caddy
+```
+
+Each time you do this, all connections are cut once. The pages come back by themselves, but not in the middle of an evening.
+
+**10. Look.** Open `https://rooms.example.com/rooms/health` on your phone. It has to say `ok`. If not:
+
+| What you see | What it is |
+|---|---|
+| The address is not found | step 1, or it needs more time |
+| It loads for ever | step 2 |
+| A warning about the certificate | step 1 was not ready when Caddy asked. Wait, then `systemctl reload caddy` |
+| Error 502 | the program does not run. `journalctl -u rooms -n 20` says why |
+
+**11. Tell the site,** when the pages for it are finished. Write the address into `.env.local` of the site, without anything behind it, and start the site and its worker again:
+
+```
+ROOMS_URL=https://rooms.example.com
+```
+
+To switch playing together off, make the line empty and start both again. Every game goes on for one player. What creators have chosen stays, and works again when the line is back.
+
+**When the site and the rooms are on one server,** it is shorter:
+
+- Steps 3 to 5 are done already. In step 6 only type `npm run rooms:key -- --save` in the folder of the site.
+- In step 8 write the folder and the user of the site.
+- In step 9 **delete nothing**, or the site is gone. Add the three lines below what is there. With another web server than Caddy it has to pass on WebSocket connections, and put the address of the visitor last in `X-Forwarded-For`.
+- In step 11 write the same address as in step 9. The page of a player has to reach it, so `localhost` only works for trying it out.
+
+| Setting | What it is |
+|---|---|
+| `ROOMS_KEY` | opens the tickets of the site and lets it ask questions. Whoever has it can sit in rooms. It opens no wallet and cannot write a result |
+| `ROOMS_ORIGIN` | the address of the site. Pages from anywhere else are refused. Several with a comma between them |
+| `ROOMS_PORT` | 3400 if you leave it out. Only this computer can connect. `0.0.0.0:3400` lets others connect, for a web server on another computer. Then the firewall has to let in only that one, or a stranger can go past it |
+
+**Never run two of them behind one address.** Each knows only its own matches. The site would ask the wrong one, hear "I do not know this match", and the prize of that match would go back into the pot.
+
+**Never start it inside `npm start`.** That stops the whole site when one part ends.
+
+## Stop and update it
+
+`systemctl stop rooms` stops it, and Ctrl+C when you have started it by hand. The command can take 6 minutes, and that is right: nobody new comes in, nothing new begins, and matches that run may go on. Then the program waits up to 30 seconds until the site has fetched the last results. So a planned stop costs nobody a prize, **as long as the site runs meanwhile.** If the last line says that results were not fetched, the site did not run, and those matches bring nothing.
+
+To end the matches at once, press Ctrl+C a second time, or type `systemctl kill rooms` in a second window. Then nobody has won them, and points up to then count.
+
+**An update,** in this order:
+
+1. `systemctl stop rooms`, while the site still runs.
+2. `su - ploot`, `cd site`, `git pull`, `npm install`, `exit`.
+3. `systemctl start rooms`.
+4. Update the site right after it. Both have to speak the same language. In between, players play alone.
+
+Do step 1 also before you restart the whole server. A button "Restart" on the page of the seller can cut everything at once.
+
+If somebody else may have seen the key: type `ROOMS_KEY_NUMBER=2` into `.env.local` of the site, do step 6 again, and restart both. The next time it is 3.
+
+## Watch it
+
+`journalctl -u rooms -f` shows what it says, and Ctrl+C closes that again without stopping the program. While people play it writes one line a minute, without names, codes or addresses:
+
+```
+2027-01-13 20:14:00 212 people, 41 rooms, 38 matches, 290 KB/s in, 1120 KB/s out, 14% busy, 131 MB
+```
+
+- **busy** is the number to look at. Above 80% the program takes nobody new, so that those who are in still play well. Above 50% on many evenings: get a faster server.
+- "A room broke and was closed" is a fault in the program. Only that room is gone. "A fault outside of the rooms" ended nothing. Please keep the lines below them.
+- **refused** are connections without a ticket, or too many from one address. A few are normal. Thousands are somebody who wants to disturb; players still get in.
+- These three lines mean that a setting is wrong, when at the same time no player gets in. With players in it, it is only somebody trying something.
+
+| It says | Do this |
+|---|---|
+| "a page of another address was refused" | `ROOMS_ORIGIN` is not exactly the address of the site. Mostly it is `www`. Both are possible: `https://example.com,https://www.example.com` |
+| "tickets were too old" | the clock of one of the two servers is wrong. Step 3 |
+| "was made with another key" | `ROOMS_KEY` is not the one of the site. Step 6 |
+
+After a change in `.env.rooms` type `systemctl restart rooms`. It waits for the matches that run, like a stop.
+
+- `/rooms/health` answers `ok`, or `restarting` while it stops. Let any monitoring service ask it once a minute.
+
+## When it is down
+
+Nobody loses money, and every game can still be played alone.
+
+| What | What players see |
+|---|---|
+| It was not running when they pressed Play | after 3 seconds a normal run alone starts, and one line says why |
+| It crashes in the middle of a match | "The connection was restarted." The match brings nothing, and it uses up none of the prizes of that day. The prize money goes back into the pot. The page connects again by itself, and friends meet in the same room |
+| It is stopped as described above | matches end normally, then the same line. Whoever has won gets his prize |
+| The connection of one player breaks | "Connection lost. Coming back". He gets what he has missed, what his game said in the meantime is said again, and a match that is over tells him what it has brought |
+| Only the site is down | matches go on. The program keeps the results for an hour, and the site fetches them when it is back |
+
+The sentences belong to the pages, which are built in another step.
+
+## What server it needs
+
+**Measured** on 23 December 2026 on the PC of the developer (AMD Ryzen 7 9850X3D, Windows, busy with other work at the same time), with 200 and 400 pretend people who send what the engine will send, 20 s each:
+
+| For 100 people | Processor | Memory | Traffic in | Traffic out |
+|---|---|---|---|---|
+| Rooms of 2 | 5.2 to 5.9% of one core | 17 to 19 MB | 2.9 Mbit/s | 2.9 Mbit/s |
+| Rooms of 4 | 4.8 to 5.3% | 16 to 18 MB | 2.2 Mbit/s | 4.7 Mbit/s |
+| Rooms of 8 | 5.1 to 5.5% | 17 to 33 MB | 1.9 Mbit/s | 7.3 Mbit/s |
+| Cards, 2 people | 1.6 to 2.6% | 14 to 17 MB | 0.2 Mbit/s | 0.2 Mbit/s |
+
+The empty program takes 92 MB and 0.3% of a core. The traffic has the headers of all layers in it.
+
+**Calculated** from that, not tried. A core of a rented server is taken as half as fast as this one, https in front as half as much work again, and all rooms as rooms of 8:
+
+| People at the same time | Processor | Memory | Traffic out | Server |
+|---|---|---|---|---|
+| 100 | 11% of a core, 5% for https | 0.1 GB | 7 Mbit/s, 80 GB on a full day | the smallest: 1 shared core, 1 GB. `npm install` may want 2 |
+| 1,000 | 55% of a fast core, 110% of a slow one | 0.4 GB | 73 Mbit/s, 800 GB on a full day | 2 fast cores of its own, 2 GB, a line of 200 Mbit/s |
+| 5,000 | 275% of a fast core | 2 GB in all | 365 Mbit/s | **not possible with one program** |
+
+- The program uses **one core**. More cores do not help it, only a faster one does. The second one is for https and the system.
+- So one program takes about 1,400 people on a core like the one measured, and about 700 on one half as fast. There it stops letting people in by itself, and in any case at 2,000.
+- For 5,000 people the site would have to know several programs and give each game to one of them. That is not built. Build it when one is half full.
+- Measure again on the real server before you count on these numbers: `npm run rooms:measure`. It starts its own program, takes two minutes and needs nobody to play.

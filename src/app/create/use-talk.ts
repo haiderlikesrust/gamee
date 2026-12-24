@@ -117,8 +117,11 @@ export function useTalk({ prompt: typed, start, about, loaded, plan, ai }: { pro
 
   // The name, the text buyers read, a wish for a step and a rule in words are read as well, once they are done typing.
   useEffect(() => {
-    if (!loaded || (readRest.current ?? NOTHING) === rest) return
-    const t = setTimeout(() => { const { talk: old, prompt: text } = now.current; if (old && old.prompt === text) readAgain() }, 900)
+    const before = readRest.current ?? NOTHING
+    if (!loaded || before === rest) return
+    // Taking over what a match pays is a press and no typing, and the question about the pot is gone with it.
+    const pressed = (JSON.parse(before) as About).matches !== (JSON.parse(rest) as About).matches
+    const t = setTimeout(() => { const { talk: old, prompt: text } = now.current; if (old && old.prompt === text) readAgain() }, pressed ? 0 : 900)
     return () => clearTimeout(t)
   }, [loaded, rest, talk?.prompt, readAgain])
 

@@ -1,6 +1,9 @@
 import { z } from 'zod'
 import { briefSchema, fittingBrief } from './brief-shape'
 import { contestProblem, eventNeeds, KEPT_A_DAY, lasting, LIMIT_WINDOW, limitWindow, PAY_HOURS, SHORT, winnersAnHour, type PayHours } from './limits'
+import { countsSchema, manifestRoomsSchema, matchPrizeSchema, togetherSchema, wonSchema, type CardTogether, type ConfigTogether, type DetailTogether, type PlanTogether } from './rooms'
+import type { PrizeBack } from './fair-wire'
+import type { Saved } from './saves'
 
 // Shared by the browser, the API, the worker and the AI builder.
 // USD is always an integer number of micros (1 USD = 1_000_000).
@@ -176,8 +179,10 @@ export type SplitId = keyof typeof SPLITS
 /** What decides who wins. Shared by contests and events. */
 const contestRules = {
   name: z.string().trim().min(1).max(32),
-  /** best: the best single run. total: all runs of the round added up. */
-  measure: z.enum(['best', 'total']).default('best'),
+  /** best: the best single run. total: all runs of the round added up. beaten: one point for each other player somebody has beaten, see rooms.ts. */
+  measure: z.enum(['best', 'total', 'beaten']).default('best'),
+  /** Which runs count: alone, as a team, against each other. Left out: everything this game can do. */
+  counts: countsSchema.optional(),
   /** Whether score boosts from tiers, groups and items count. Off means everybody is ranked by the plain score. What hand-picked wallets get never counts. */
   boosts: z.boolean().default(false),
   winners: z.number().int().min(1).max(50).default(10),
@@ -186,6 +191,8 @@ const contestRules = {
   minHold: z.number().int().min(0).max(COIN_SUPPLY).default(10_000),
   /** Only players who reach this score can win. 0 is no limit. */
   minScore: z.number().int().min(0).max(1_000_000_000).default(0),
+  /** A prize is at most 20 times what the winner holds, see HOLD in fair.ts. Left out: no. */
+  holdCap: z.boolean().optional(),
 }
 
 /** Scores come from the player's browser, so one round never empties the pot. */
@@ -220,6 +227,8 @@ export const treasurySchema = z.object({
     share: z.number().min(0).max(MAX_SHARE.day).default(10), minHold: z.number().int().min(0).max(COIN_SUPPLY).default(10_000),
     hours: z.literal(PAY_HOURS as unknown as [PayHours, ...PayHours[]]).optional(),
   }).prefault({}),
+  /** What the winner of a match against others gets from the prize pot. */
+  matchPrize: matchPrizeSchema.optional(),
 })
 export type Treasury = z.infer<typeof treasurySchema>
 
@@ -233,6 +242,8 @@ export const whenSchema = z.discriminatedUnion('on', [
   z.object({ on: z.literal('moment'), key: id, nth: z.number().int().min(1).max(100).default(1) }),
   z.object({ on: z.literal('start') }),
   z.object({ on: z.literal('end') }),
+  /** Won a match against others. The site knows it from the receipt, no game can report it. */
+  wonSchema,
   z.object({ on: z.literal('score'), points: z.number().int().min(1).max(1_000_000_000) }),
   z.object({ on: z.literal('seconds'), seconds: z.number().int().min(5).max(3600) }),
   /** Played on this many days in a row. */
@@ -275,6 +286,8 @@ export const ruleSchema = z.object({
   id,
   on: z.boolean().default(true),
   when: whenSchema,
+  /** Which runs it counts in: alone, as a team, against each other. Left out: everything this game can do. */
+  counts: countsSchema.optional(),
   /** All of them must be true. Empty: everybody. */
   who: z.object({ tier: id.optional(), group: id.optional() }).default({}),
   then: z.array(thenSchema).min(1).max(3),
@@ -296,7 +309,7 @@ export const ruleSchema = z.object({
   if (r.when.on === 'pack' && r.then.some((t) => !['say', 'look', 'words', 'badge'].includes(t.do))) wrong('Opening a pack can change how things look, but never the score, the strength or a prize', ['then'])
   if (r.when.on === 'buy' && r.then.some((t) => t.do === 'coins')) wrong('Buying something cannot pay coins back', ['then'])
   // These happen outside a run, so there is no game to change.
-  if ((r.when.on === 'streak' || r.when.on === 'buy' || r.when.on === 'end') && r.then.some((t) => ['points', 'score', 'life', 'heal', 'boost', 'look'].includes(t.do))) wrong('No run is going at that moment. Pick something the player keeps, a line of text or a pack', ['then'])
+  if (['streak', 'buy', 'end', 'won'].includes(r.when.on) && r.then.some((t) => ['points', 'score', 'life', 'heal', 'boost', 'look'].includes(t.do))) wrong('No run is going at that moment. Pick something the player keeps, a line of text or a pack', ['then'])
 })
 export type Rule = z.infer<typeof ruleSchema>
 
@@ -347,6 +360,8 @@ export const LOOKS = ['soft', 'real', 'blocky'] as const
 export type GameLook = (typeof LOOKS)[number]
 /** The engine of a look, a file in public/engine/v1. The game page decides with it what '@ploot/engine' is. */
 export const ENGINE_FILES: Record<GameLook, string> = { soft: 'engine.js', real: 'engine-real.js', blocky: 'engine-blocky.js' }
+/** Folder of the engines with the test player in them. Never in public/. */
+export const TESTER_ENGINE = 'engine-test'
 export const RUN_MINUTES = [0, 2, 3, 5, 10, 15] as const
 /**
  * What a rule can change in most games and what means nothing in some. A gem tray under a lamp has no weather
@@ -377,6 +392,8 @@ export const momentSchema = z.object({
   label: z.string().trim().min(1).max(48),
   /** Other ways to say it, as creators type it: "win the duel", "beat the last guy". Nobody sees them. They are how a wish in a description finds its moment. */
   also: z.array(z.string().trim().min(1).max(48)).max(12).optional(),
+  /** It means that the player came in first, or in the first two or three, like "podium". In a match with others the receipt decides that, not the game. */
+  place: z.number().int().min(1).max(3).optional(),
 })
 export type Moment = z.infer<typeof momentSchema>
 
@@ -395,6 +412,8 @@ export const settingsSchema = z.object({
   wishes: z.partialRecord(z.enum(MILESTONES.map((m) => m.id)), z.string().trim().max(400)).default({}),
   /** What the AI must never put into this game. */
   never: z.string().trim().max(300).default(''),
+  /** Whether people can play this game together, and how. Left out: nobody was asked, so it is for one player. */
+  together: togetherSchema.optional(),
 })
 export type Settings = z.infer<typeof settingsSchema>
 
@@ -574,6 +593,8 @@ export const manifestSchema = z.object({
   packs: z.array(spotSchema.omit({ pack: true })).max(4).default([]),
   /** What makes no sense in this game, see WITHOUT. */
   without: z.array(z.enum(WITHOUT)).max(WITHOUT.length).default([]),
+  /** How this game can be played with others. The code has to do every way that stands here. */
+  rooms: manifestRoomsSchema,
 })
 export type Manifest = z.infer<typeof manifestSchema>
 
@@ -609,7 +630,7 @@ export const draftSchema = z.object({
 export type Draft = z.infer<typeof draftSchema>
 
 /** What the server works out from the prompt. Free for most prompts: a model is only asked when the words do not settle it. */
-export interface GamePlan {
+export interface GamePlan extends PlanTogether {
   template: TemplateId
   /** loose: the words do not settle it, or nothing in the library is close. A model is asked then. */
   fit: 'good' | 'loose'
@@ -649,7 +670,7 @@ export type EventLevel = 'info' | 'good' | 'warn' | 'bad'
 
 // ---- API shapes ------------------------------------------------------------
 
-export interface PublicConfig {
+export interface PublicConfig extends ConfigTogether {
   brand: typeof BRAND
   chainMode: 'demo' | 'devnet' | 'mainnet'
   aiMode: 'demo' | 'openrouter'
@@ -672,7 +693,7 @@ export interface PublicConfig {
   plugins: Record<PluginId, PluginState>
 }
 
-export interface GameCard {
+export interface GameCard extends CardTogether {
   id: string
   /** The short name from before pages had the address of the coin. Links use `mint`. */
   slug: string
@@ -725,7 +746,7 @@ export interface MilestoneView {
 }
 
 export interface BuildEvent { id: number; ts: number; level: EventLevel; type: string; message: string; jobId: string | null }
-export interface VersionView { n: number; status: VersionStatus; notes: string; createdAt: number; jobKind: JobKind | null; /** Which part of the plan it was built for. */ milestone: MilestoneId | null; /** A picture from its last test. */ picture: string | null }
+export interface VersionView { n: number; status: VersionStatus; notes: string; createdAt: number; jobKind: JobKind | null; /** Which part of the plan it was built for. */ milestone: MilestoneId | null; /** A picture from its last test. */ picture: string | null; /** Its runs do not come out the same twice, so winners are checked by hand. See BY_HAND_LINE. */ byHand?: true }
 export interface BugView { id: string; message: string; source: 'auto' | 'player'; count: number; status: BugStatus; fixedIn: number | null; lastSeen: number }
 export interface ScoreRow { wallet: string; score: number; tier: string; ts: number; /** The newest badge this player was given. */ badge?: string }
 
@@ -743,6 +764,8 @@ export interface ContestView extends Omit<Contest, 'every' | 'sitOut'> {
   pays?: boolean
   /** What a player should know about the prize right now, in a sentence. */
   note?: string | null
+  /** With holdCap: what somebody has to hold for the first prize, in a sentence. It stands beside the prize. */
+  holdLine?: string
   /** An event only. */
   line: string
   twist: CupInput['twist'] | null
@@ -778,15 +801,20 @@ export interface RoundResult {
   endedAt: number
   /** Coins that rules paid. Nobody won against anybody: rank is 0, and whoever got the most stands first. */
   rules?: true
+  /** A payment of its own for one run, after a person looked at it. Its end is the moment in which they said yes. */
+  later?: true
   /** So many more were paid than are listed. waiting: how many of all of them do not have their coins yet. */
   more?: number
   waiting?: number
   /** When the last of these coins was sent. Null while some are on their way. */
   paidAt?: number | null
+  /** So many more runs would have won, and a person looks at them. When winners is empty nobody else won. */
+  looked?: number
   winners: {
     wallet: string; rank: number; coin: string; paid: boolean
     /** Still owed, but the treasury does not hold enough coins right now. */
     short?: true
+
     /** Of the payment on the chain. The demo has none. */
     signature?: string
   }[]
@@ -798,7 +826,7 @@ export interface RuleChange { ts: number; text: string }
 /** An item with what counts right now. price is already in coins of today. */
 export interface ShopItem extends Item { /** How many can still be sold. */ left: number | null; /** Why nobody can buy it right now. */ closed: string | null }
 
-export interface GameDetail extends GameCard {
+export interface GameDetail extends GameCard, DetailTogether {
   prompt: string
   builder: Builder
   higgsfield: boolean
@@ -835,7 +863,7 @@ export interface GameDetail extends GameCard {
   /** The owner of the site has stopped payouts for a while. What is won stays owed, but nobody knows when it is paid, so no page may name a time. */
   payoutsPaused: boolean
   /** Rounds that are over and whose winners are being worked out or whose coins are being bought. */
-  counting?: { id: string; name: string; endedAt: number }[]
+  counting?: { id: string; name: string; endedAt: number; /** Its best runs are being played again. */ checking?: true }[]
   results: RoundResult[]
   changes: RuleChange[]
   pool: { address: string | null; dammPool: string | null; priceUsd: number; priceQuote: number; quoteRaised: number; quoteTarget: number }
@@ -870,6 +898,10 @@ export interface PlayerState {
   coinRules?: number
   /** Contests this player sits out because of a recent win: their id, and when they can win again. */
   rests?: Record<string, number>
+  /** A run of the player that stands on no board, in a round that is not settled yet, and why, as a sentence. */
+  off?: { score: number; line: string }
+  /** Runs in this game that would have won and that a person looks at, or has looked at. As in EarnedIn.back. */
+  back?: PrizeBack[]
 }
 
 export interface Coming {
@@ -881,7 +913,7 @@ export interface Coming {
   upTo: boolean
   /** When it is paid. */
   at: number
-  /** What the player has to do first, as a sentence. */
+  /** What the player has to do first, or why it waits, as a sentence. */
   needs?: string
 }
 
@@ -896,6 +928,8 @@ export interface EarnedIn {
   /** The newest first, five at most. */
   payments: Payment[]
   coming: Coming[]
+  /** Runs of the last 30 days that would have won and did not come out the same, or that we could not play again in time. */
+  back?: PrizeBack[]
 }
 /** What GET /api/earned answers, the game with the newest coins first. */
 export interface Earned { games: EarnedIn[]; paidUsd: number }
@@ -910,7 +944,7 @@ export interface RuleHit {
 }
 
 /** What a game may know about its player. Never the wallet address or money that is on its way: passing a whole PlayerState does not compile. */
-export type GamePlayer = Omit<PlayerState, 'wallet' | 'rules' | 'coming'> & { wallet?: never; rules?: never; coming?: never }
+export type GamePlayer = Omit<PlayerState, 'wallet' | 'rules' | 'coming' | 'off' | 'back'> & { wallet?: never; rules?: never; coming?: never; off?: never; back?: never }
 
 export type PlaySettings = Pick<Settings, 'dials' | 'look' | 'minutes'>
 /** What POST /api/games/[slug]/session answers. */
@@ -920,6 +954,10 @@ export interface PlaySession {
   player: PlayerState
   /** The creator's values, with the twist of a running event on top. This is what the game plays with. */
   settings: PlaySettings
+  /** Every run needs a seed of the server, and seals while it is played. See fair-wire.ts. */
+  fair?: true
+  /** What this player has saved in this game, see saves.ts. Null: nothing yet, or signed out. Missing: a match, or nobody could read it, and then nothing is written either. */
+  save?: Saved | null
 }
 
 /**

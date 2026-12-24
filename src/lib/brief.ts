@@ -60,6 +60,8 @@ const answerSchema = z.object({
   offers: z.array(offerSchema).max(3).default([]),
   /** Its line names something that must not be in the game. */
   never: z.literal(true).optional(),
+  /** People play against each other, and whoever wins a match gets a part of the prize pot. The page sets both. */
+  match: z.literal(true).optional(),
 })
 export type Answer = z.infer<typeof answerSchema>
 
@@ -380,6 +382,10 @@ export const hasBrief = (t: Talk) => counts(t) || (!!t.start && t.ask.missing?.w
 /** A rule in the description that only a model found, with the words it stands on. */
 export interface Read { rule: Rule; quote: string; note?: string }
 export const readOf = (t: Talk) => t.ask.rules as Read[]
+
+/** They picked that whoever wins a match gets a part of the prize pot. */
+export const paysMatches = (t: Pick<Talk, 'given'> | null) => !!t?.given.some((g) => g.question.answers.find((a) => a.id === g.pick)?.match)
+
 /** What the answers offer for step 3. */
 export function offersOf(t: Talk): { offers: Offer[]; rules: Rule[] } {
   const given = questionsOf(t).flatMap((q) => givenTo(t, q.id) ?? [])

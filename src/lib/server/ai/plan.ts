@@ -6,7 +6,7 @@ import {
   type Economy, type EffectKey, type GamePlan, type Item, type Manifest, type TemplateId,
 } from '../../types'
 import { get, run, tx } from '../db'
-import { env } from '../env'
+import { env, roomsAt } from '../env'
 import { fail } from '../http'
 import { dialsOf } from '../lookup'
 import { oneAtATime } from '../rate'
@@ -15,8 +15,10 @@ import { strictFranchisesIn } from './flavor'
 import { ELSEWHERE, GENRES, MISREAD, negatedIn, ORDINARY, REAL_WORDS } from './genres'
 import { shopFromWords, suggested } from './plan-economy'
 import { wantsPacks, withoutBrands, withoutPacks } from './plan-packs'
+import { saidTogether } from './plan-together'
 import { readManifest } from './policy'
 import { readPrompt } from './read/prompt'
+import { besideWins, winsInPrompt } from './read-together'
 import { canPay, timedInPrompt } from './read/times'
 import { CHAT as SHORT } from './read/words'
 import { askSmall, object } from './small-model'
@@ -67,14 +69,27 @@ export function templateManifest(id: TemplateId): Manifest {
   return m.manifest
 }
 
+/**
+ * The template that plays this kind of game right now, or null. A battle royale has no folder of its own: a shooter whose
+ * manifest says that it plays the last one standing, also for somebody alone against computers, is one.
+ */
+export function playedBy(kind: TemplateId): TemplateId | null {
+  const ready = templatesOnDisk()
+  if (ready.includes(kind)) return kind
+  if (kind !== 'royale') return null
+  return ready.find((id) => { const { params, rooms } = templateManifest(id); return 'aloneMatch' in params && rooms.some((r) => r.as === 'last' && r.bots) }) ?? null
+}
+
 /** start: the base the creator chose. It is kept, and then nothing is asked, paid or stored. */
 export async function planFor(prompt: string, { mayUseModel, start }: { mayUseModel: boolean; start?: TemplateId }): Promise<GamePlan> {
   const said = draftSchema.shape.prompt.parse(prompt)
   const kept = start ? chosenPlan(said, start) : await keptPlan(said, mayUseModel)
   const m = templateManifest(kept.template)
-  const book = readPrompt(said, m.moments, m.without), notes = book.said.filter((s) => s.notes.length).map((s) => [s.rule.id, s.notes.join(' ')])
+  // Without a program for matches nobody can play together, and then the page has no word about it.
+  const rooms = roomsAt() ? m.rooms : null, wins = rooms ? winsInPrompt(said, m, rooms) : []
+  const book = besideWins(readPrompt(said, m.moments, m.without), wins), notes = book.said.filter((s) => s.notes.length).map((s) => [s.rule.id, s.notes.join(' ')])
   return {
-    ...kept, dials: dialsOf(m), moments: m.moments, without: m.without, packs: wantsPacks(said), said: book.said.map((s) => s.rule), timed: timedInPrompt(said),
+    ...kept, dials: dialsOf(m), moments: m.moments, without: m.without, rooms: rooms ?? [], together: rooms && saidTogether(said, rooms), packs: wantsPacks(said), said: [...wins, ...book.said].map((s) => s.rule), timed: timedInPrompt(said),
     ...(notes.length && { notes: Object.fromEntries(notes) }), ...(book.open.length && { open: book.open.map((o) => o.moment) }),
   }
 }

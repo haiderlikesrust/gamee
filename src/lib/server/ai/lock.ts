@@ -6,7 +6,7 @@ import { env } from '../env'
 import { fail } from '../http'
 import { HOUR, hit } from '../rate'
 import { askedBefore, askFor, type Start } from './ask'
-import type { Made } from './ask/can'
+import { madeHere, type Made } from './ask/can'
 import { paidIn } from './read/prompt'
 import { missingKind } from './ask/kinds'
 import { promisesIn, wishesAbout, wishesOf, withLocks } from './ask/locks'
@@ -21,7 +21,7 @@ export async function askWithLocks(prompt: string, start: Start, o: { mayUseMode
   const missing = await missingKind(prompt)
   // As long as nobody knows what it starts from, the questions of a model would be about the wrong game. It is asked after that.
   const ask = await askFor(prompt, start, { mayUseModel: o.mayUseModel && !(missing && !start.close) })
-  const made = templateManifest(start.template)
+  const made = madeHere(templateManifest(start.template))
   return { ...withLocks(ask, prompt, { asks: askedBefore(prompt), about: o.about, made, paid: paidIn(prompt, made.moments, made.without) }), ...(missing && { missing }) }
 }
 
@@ -76,7 +76,7 @@ const refuse = ([first]: Open[]) => { if (first) fail(409, first.code, first.tex
 
 /** Refuses a launch that would promise a game nobody can build. Returns the brief that is kept: with it, or because of it, the builder and the studio know what was settled. */
 export async function checkLock(draft: Pick<Draft, 'prompt' | 'start' | 'brief'> & Partial<Draft>, plan: GamePlan, wallet: string): Promise<Brief | undefined> {
-  const made = templateManifest(plan.template)
+  const made = madeHere(templateManifest(plan.template))
   const brief: Brief = { game: '', must: [], never: [], coins: [], ...draft.brief, not: (draft.brief?.not ?? []).filter((n) => n.id !== 'kind' && !impossible(n, made)) }
   const about = aboutOf(draft)
   const verdict = async (mayUseModel: boolean) => {

@@ -1,9 +1,10 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { SourceMap } from 'node:module'
 import path from 'node:path'
 import * as esbuild from 'esbuild'
 import { manifestSchema, type Manifest } from '../../types'
 import { withoutSecrets } from '../env'
+import { withoutTester } from './tester'
 import { plainCode, unwired } from './wiring'
 
 // Static scan and bundling of generated game code.
@@ -28,7 +29,7 @@ const ENGINE = '@ploot/engine'
 const NET = 'games have no network access'
 const CODE = 'running code from text is not allowed'
 const HOST = 'only the engine may talk to the page around the game'
-const STORE = 'games cannot store data. Keep it in memory'
+const STORE = 'games have no storage of their own. ctx.save({ start, keep }) in setup keeps things for a player, see 17 in the engine reference'
 const POPUP = 'browser dialogs and new windows are blocked. Draw it in the game HUD'
 const WORKER = 'workers are blocked'
 const GLOBALS: Record<string, string> = {
@@ -132,6 +133,9 @@ export function listFiles(dir: string): SourceFile[] {
 
 const isAsset = (p: string) => ASSET_EXT.includes(path.posix.extname(p).toLowerCase())
 
+/** How a manifest is written. A game that nobody can play together has no word about it, so its file, and the prompt that carries it, are as before. */
+export const manifestText = ({ rooms, ...m }: Manifest) => JSON.stringify(rooms.length ? { ...m, rooms } : m, null, 2)
+
 export function readManifest(dir: string): { manifest: Manifest } | { error: string } {
   let raw: unknown
   try { raw = JSON.parse(readFileSync(path.join(dir, 'manifest.json'), 'utf8')) } catch (e) { return { error: `manifest.json cannot be read: ${(e as Error).message}` } }
@@ -182,8 +186,20 @@ export async function scanSource(dir: string): Promise<Violation[]> {
   return unwired(m.manifest, all).map((message) => ({ file: 'manifest.json', message }))
 }
 
+/** What a build is made of: main.js, which every browser can load, and test.js, which is the same with the test player in it. */
+export interface Bundle { code: string; map: string; test: { code: string; map: string } }
+const NO_BOT = 'ctx.bot is used here in code that players reach too, and their file has no test player. Use ctx.bot only inside bot(ctx) of defineGame, in functions that only bot() calls, or behind if (ctx.bot.active).'
+
+/** Puts the four files of a build into its folder. versionFile() gives only main.js to players. */
+export function writeBundle(dir: string, b: Bundle): void {
+  for (const [name, x] of [['main', b], ['test', b.test]] as const) {
+    writeFileSync(path.join(dir, `${name}.js`), x.code)
+    writeFileSync(path.join(dir, `${name}.js.map`), x.map)
+  }
+}
+
 /** Bundles main.js. The engine stays external, everything else must be the game's own file. */
-export async function bundle(dir: string): Promise<{ code: string; map: string } | { errors: Violation[] }> {
+export async function bundle(dir: string): Promise<Bundle | { errors: Violation[] }> {
   const root = path.resolve(dir)
   const errors: Violation[] = []
   const confine: esbuild.Plugin = {
@@ -208,6 +224,8 @@ export async function bundle(dir: string): Promise<{ code: string; map: string }
     const r = await withoutSecrets(() => esbuild.build({
       entryPoints: [path.join(root, 'main.js')], absWorkingDir: root, bundle: true, write: false, format: 'esm', target: 'es2022',
       platform: 'browser', legalComments: 'none', logLevel: 'silent', charset: 'utf8', plugins: [confine], tsconfigRaw: '{}',
+      // a ** b becomes Math.pow(a, b), which the engine makes the same in every browser.
+      supported: { 'exponent-operator': false },
       // Names stay readable, and the map leads a crash report back to the source file.
       minify: false, sourcemap: 'external', sourcesContent: false, outfile: path.join(root, 'main.out.js'),
     }))
@@ -215,7 +233,10 @@ export async function bundle(dir: string): Promise<{ code: string; map: string }
     const map = r.outputFiles.find((f) => f.path.endsWith('.map'))!.text
     // What gets published is the bundle, so the bundle is what must be clean.
     const found = await scanCode(code, 'main.js')
-    return found.length ? { errors: found } : { code, map }
+    if (found.length) return { errors: found }
+    const players = await withoutTester(code, map)
+    if (players.left.length) return { errors: players.left.map((l) => ({ ...l, message: NO_BOT })) }
+    return { code: players.code, map: players.map, test: { code, map } }
   } catch (e) {
     if (errors.length) return { errors }
     const list = (e as esbuild.BuildFailure).errors
@@ -224,14 +245,17 @@ export async function bundle(dir: string): Promise<{ code: string; map: string }
   }
 }
 
-/** Rewrites "main.js:752:5" from a published bundle into the source file and line the builder can open. */
+/** Rewrites "main.js:752:5" from a published bundle, or test.js in a playtest, into the source file and line the builder can open. */
 export function mapStack(text: string, builtDir: string): string {
-  const file = path.join(builtDir, 'main.js.map')
-  if (!/main\.js(\?\d+)?:\d+/.test(text) || !existsSync(file)) return text
-  const map = new SourceMap(JSON.parse(readFileSync(file, 'utf8')))
-  return text.replace(/(?:https?:\/\/[^\s()]*\/)?main\.js(?:\?[^\s():]*)?:(\d+):(\d+)/g, (whole, line: string, column: string) => {
-    const at = map.findEntry(Number(line) - 1, Number(column) - 1)
-    return 'originalSource' in at && at.originalSource ? `${at.originalSource}:${at.originalLine + 1}` : whole
+  const maps = new Map<string, SourceMap | null>()
+  const mapOf = (name: string) => {
+    const file = path.join(builtDir, `${name}.js.map`)
+    if (!maps.has(name)) maps.set(name, existsSync(file) ? new SourceMap(JSON.parse(readFileSync(file, 'utf8'))) : null)
+    return maps.get(name)
+  }
+  return text.replace(/(?:https?:\/\/[^\s()]*\/)?\b(main|test)\.js(?:\?[^\s():]*)?:(\d+):(\d+)/g, (whole, name: string, line: string, column: string) => {
+    const at = mapOf(name)?.findEntry(Number(line) - 1, Number(column) - 1)
+    return at && 'originalSource' in at && at.originalSource ? `${at.originalSource}:${at.originalLine + 1}` : whole
   })
 }
 

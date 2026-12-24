@@ -38,20 +38,22 @@ export default defineGame({
   },
 
   startRun(ctx) {
-    const { coin, hud } = ctx, laps = Math.max(1, Math.round(ctx.num('laps'))), count = clamp(Math.round(ctx.num('rivals')), 0, 7)
+    const { coin, hud, room } = ctx, laps = Math.max(1, Math.round(ctx.num('laps'))), count = clamp(Math.round(ctx.num('rivals')), 0, 7)
     title.show(false)
-    const skin = SKINS[Math.round(coin.bonus('skin'))], look = skin ? { main: skin[0], trim: skin[1], coat: skin[2] } : {}, start = count >= 5 ? 5 : count
-    // The player starts in sixth, close enough to the front to pass someone at once.
-    const cast = CAST.slice(1, count + 1); cast.splice(start, 0, CAST[0])
-    karts = cast.map((racer, i) => {
-      const slot = gridSlot(i), at = track.point(slot.s, slot.side), me = racer === CAST[0]
-      const k = new Kart(ctx, { track, racer, player: me, at: [at.x, at.y, at.z], yaw: track.heading(slot.s), model: buildKart(racer, ctx.theme, me ? look : {}, me && coin.unlocked('gold'), me) })
-      k.total = slot.s; k.lastS = track.wrap(slot.s); k.laps = 0; k.finished = 0; k.enabled = false
-      return k
+    // The player starts in sixth, close enough to the front to pass someone at once. With others the grid is drawn.
+    const grid = [...room.fill(count + 1)], start = count >= 5 ? 5 : count
+    if (room.together) ctx.rng.shuffle(grid); else grid.splice(start, 0, grid.shift())
+    karts = grid.map((seat, i) => {
+      const racer = CAST[seat.n], slot = gridSlot(i), at = track.point(slot.s, slot.side), { me } = seat, skin = SKINS[Math.round(seat.look('skin'))]
+      const look = skin ? { main: skin[0], trim: skin[1], coat: skin[2] } : room.together ? { main: seat.color } : {}
+      const k = new Kart(ctx, { track, racer, player: me, at: [at.x, at.y, at.z], yaw: track.heading(slot.s), model: buildKart(racer, ctx.theme, look, me && coin.unlocked('gold'), me) })
+      k.seat = seat; k.total = slot.s; k.lastS = track.wrap(slot.s); k.laps = 0; k.finished = 0; k.enabled = false
+      return room.bind(k, seat, Kart.TRAVELS)
     })
     player = karts.find((k) => k.driven); player.speedScale = coin.effect('speed'); player.sturdy = 1 + coin.bonus('health') / 100
     ctx.vehicles.push(...karts); ctx.player = player
-    g = { laps, state: 'count', t: 0, place: start + 1, best: start + 1, order: [...karts], lapAt: 0, clean: true, cleanLaps: 0, drifts: 0, fastest: null, wrong: 0, tips: new Set(), over: false, revOk: false, bot: null, late: 0 }
+    const from = karts.indexOf(player) + 1
+    g = { laps, state: 'count', t: 0, place: from, best: from, order: [...karts], lapAt: 0, clean: true, cleanLaps: 0, drifts: 0, fastest: null, wrong: 0, tips: new Set(), over: false, revOk: false, bot: null, late: 0 }
     const world = { line, karts, hazards: [] }
     gadgets = createGadgets(ctx, track, karts, player, boxes, () => g.order, (what, from, to) => told(ctx, what, from, to)); world.hazards = gadgets.hazards
     rivals = createRivals(ctx, track, karts, player, world); feel = createFeel(ctx, karts, player); ghost = createGhost(ctx, CAST[0]); g.world = world
@@ -59,6 +61,8 @@ export default defineGame({
     player.onTrick = () => { ctx.audio.play('swing', { pitch: 1.4 }); pay(ctx, POINTS.trick, 'Trick'); ctx.moment('trick') }
     player.onWall = (into, st) => { feel.wall(into, st); if (into > 7) g.clean = false }
     for (const k of karts) k.onFall = () => fell(ctx, k)
+    // Whoever drives a kart says when it is over the line, so the times are right on every screen.
+    room.on('home', (time, seat) => { const k = karts.find((q) => q.seat === seat); if (!k || k.finished) return; k.finished = time; if (k === player) finish(ctx) })
     // Phones have no room for a map and a column of numbers: the bar at the top says it all there.
     if (!ctx.input.touch) hud.minimap(95)
     ctx.audio.intensity(0.35)
@@ -67,16 +71,16 @@ export default defineGame({
   update(dt, ctx) {
     const { hud, input } = ctx
     scenery.update(ctx.time.now, dt); boxes.update(ctx.time.now, dt)
-    g.t += dt
+    g.t = ctx.time.now
     if (g.state === 'count') countdown(ctx)
     const racing = g.state !== 'count'
     for (const k of karts) follow(ctx, k, dt)
     places(ctx)
     rivals.update(dt, racing)
     if (racing) {
-      gadgets.update(dt); drafts(ctx, dt); pads(dt)
+      gadgets.update(dt); drafts(ctx, dt); pads(ctx, dt)
       if (g.state === 'race' && input.pressed('gadget')) { const kind = player.gadget; if (gadgets.use(player)) g.tips.add(kind); else ctx.audio.play('empty', { volume: 0.4 }) }
-      ghost.update(dt, player)
+      if (!ctx.room.together) ghost.update(dt, player)
     }
     if (g.state === 'done') honour(ctx, dt)
     feel.update(dt)
@@ -88,7 +92,7 @@ export default defineGame({
 
   idle(dt) { title.update(dt, scenery, boxes) },
 
-  endRun: () => (!player.finished ? { Place: ORDINAL[g.place - 1], 'Laps done': Math.max(0, player.laps), 'Best lap': g.fastest ? clock(g.fastest) : 'None' } : { Place: ORDINAL[g.place - 1], Time: clock(player.finished), 'Best lap': g.fastest ? clock(g.fastest) : 'None', 'Clean laps': `${g.cleanLaps} of ${g.laps}`, Drifts: g.drifts }),
+  endRun: (ctx) => (people(ctx) ? { ...(player.finished ? { Time: clock(player.finished) } : { 'Laps done': `${Math.max(0, player.laps)} of ${g.laps}` }), ...(g.fastest && { 'Best lap': clock(g.fastest) }) } : !player.finished ? { Place: ORDINAL[g.place - 1], 'Laps done': Math.max(0, player.laps), 'Best lap': g.fastest ? clock(g.fastest) : 'None' } : { Place: ORDINAL[g.place - 1], Time: clock(player.finished), 'Best lap': g.fastest ? clock(g.fastest) : 'None', 'Clean laps': `${g.cleanLaps} of ${g.laps}`, Drifts: g.drifts }),
 
   bot(ctx) {
     g.bot ??= { mind: brain(77, 0.85), out: {}, hold: 0 }
@@ -110,7 +114,7 @@ function countdown(ctx) {
   if (y && !g.gas) g.revOk = g.t > 1.3
   g.gas = y
   if (g.t < 2.25) return
-  g.state = 'race'; g.lapAt = 0; g.raceAt = ctx.time.now
+  g.state = 'race'; g.lapAt = 0; g.raceAt = ctx.room.together ? 2.25 : ctx.time.now
   for (const k of karts) k.enabled = true
   ghost.lap(null)
   ctx.hud.banner('Go', '', 0.8); ctx.audio.tone({ note: 76, seconds: 0.45, volume: 0.7, type: 'square' }); ctx.audio.intensity(0.7)
@@ -129,10 +133,8 @@ function follow(ctx, k, dt) {
   }
   if (k.finished || g.state === 'count') return
   const laps = Math.floor(k.total / track.length)
-  if (laps <= k.laps) return
-  k.laps = laps
-  if (k === player) lapDone(ctx, laps)
-  if (laps >= g.laps) { k.finished = raceTime(ctx); if (k === player) finish(ctx) }
+  if (laps > k.laps) { k.laps = laps; if (k === player) lapDone(ctx, laps) }
+  if (k.laps >= g.laps && ctx.room.mine(k)) ctx.room.send('home', raceTime(ctx), { as: k.seat, now: true })
 }
 
 function lapDone(ctx, laps) {
@@ -148,6 +150,17 @@ function lapDone(ctx, laps) {
 
 function finish(ctx) {
   places(ctx); g.state = 'done'; g.doneAt = g.t; player.auto = true; player.brain = brain(3, 0.3); player.cheer = g.place <= 3; ghost.stop()
+  // Somebody who crossed the line just before may not have been heard yet.
+  if (ctx.room.together) { ctx.time.after(0.6, () => { places(ctx); const n = g.order.indexOf(player); g.place = n + 1; reward(ctx); g.over = true; ctx.run.end({ title: won(ctx), time: player.finished }) }); return }
+  reward(ctx)
+}
+/** The other people in the race. Against them it is won or lost, computers do not count then. */
+const people = (ctx) => ctx.room.together && karts.some((k) => k !== player && !k.seat.bot)
+function won(ctx) {
+  const n = people(ctx) ? g.order.filter((k) => !k.seat.bot).indexOf(player) + 1 : g.place
+  return karts.length < 2 ? 'Race finished' : n === 1 ? 'You won the race' : `You finished ${ORDINAL[n - 1]}`
+}
+function reward(ctx) {
   if (karts.length > 1) pay(ctx, POINTS.place[g.place - 1], `${ORDINAL[g.place - 1]} place`)
   ctx.moment('race-finished', g.place)
   if (karts.length > 1 && g.place <= 3) ctx.moment('podium', g.place)
@@ -161,7 +174,7 @@ function honour(ctx, dt) {
   const out = {}; pilot(track, player, player.brain, g.world, dt, out); player.control(out.throttle * 0.75, out.turn, false)
   player.cam.orbit = clamp((g.t - g.doneAt - 0.25) / 1.5) ** 0.7 * 2.55
   player.cam.aside = smooth(clamp((g.t - g.doneAt - 1.1) / 1.2))
-  if (g.t - g.doneAt > 2.3 && !g.over) { g.over = true; ctx.run.end({ title: karts.length < 2 ? 'Race finished' : g.place === 1 ? 'You won the race' : `You finished ${ORDINAL[g.place - 1]}` }) }
+  if (g.t - g.doneAt > 2.3 && !g.over) { g.over = true; ctx.run.end({ title: won(ctx) }) }
 }
 
 // ---- During the race ----------------------------------------------------------
@@ -181,35 +194,43 @@ function pay(ctx, points, why) { const got = ctx.run.add(points); if (got > 0) c
 /** Tucking in behind another kart builds up a slipstream. */
 function drafts(ctx, dt) {
   for (const k of karts) {
+    if (!ctx.room.mine(k)) continue
     let tow = false
     if (k.pace > k.topSpeed * 0.6 && k.grounded && !k.drifting) for (const o of karts) { if (o === k || o.pace < o.topSpeed * 0.5) continue; const d = track.delta(k.on.s, o.on.s); if (d > 2.4 && d < 15 && Math.abs(k.on.side - o.on.side) < 1.5 && k.on.cut === o.on.cut) { tow = true; break } }
     k.draft = clamp(k.draft + (tow ? dt : -dt * 1.6), 0, 1.2)
     if (k.draft >= 1.15) { k.draft = 0; k.boost(0.85, 1); if (k === player) { ctx.hud.toast('Slipstream', { tone: 'good', seconds: 1 }) } }
   }
 }
-function pads(dt) {
+function pads(ctx, dt) {
   for (const k of karts) {
+    if (!ctx.room.mine(k)) continue
     k.padWait = Math.max(0, (k.padWait ?? 0) - dt)
     if (k.padWait > 0 || !k.grounded || k.on.cut) continue
     for (const p of track.pads) if (Math.abs(track.delta(p.s, k.on.s)) < p.length / 2 + 0.4 && Math.abs(k.on.side - p.side) < p.width / 2 + 0.5) { k.padWait = 0.8; k.boost(0.95, 1.02); break }
   }
 }
 function fell(ctx, k) {
+  const mine = ctx.room.mine(k)
+  // The kart of somebody else falls here a little earlier or later than on his screen. One splash is enough.
+  if (!mine && ctx.time.now - (k.wet ?? -9) < 2) return
+  k.wet = ctx.time.now
   const back = track.ramps.find((r) => r.gap), s = back.s + back.length + back.gap + 5, { x, z } = k.position
   if (Math.abs(k.position.x - player.position.x) + Math.abs(k.position.z - player.position.z) < 60) ctx.time.after(Math.max(0, k.position.y) / 24, () => { P.set(x, 0.6, z); ctx.audio.play('splash', { at: k === player ? undefined : P }); ctx.fx.burst({ at: P, count: 40, color: '#ffffff', color2: '#bfeef2', dir: { x: 0, y: 1, z: 0 }, spread: 0.5, speed: 11, size: 0.4, gravity: 14, life: 1 }) })
+  if (!mine) return
   let wait = 1.15
   if (k === player) { g.clean = false; if (ctx.run.useLife()) { wait = 0.25; ctx.hud.banner('Spare kart', ctx.run.lives ? `${ctx.run.lives} left` : 'That was the last one', 1.4) } else ctx.hud.banner('Into the sea', '', 1.1) }
   ctx.time.after(wait, () => { k.put(s, 0); k.guard = 1.5; k.pace = k.topSpeed * 0.5; if (wait < 1) k.boost(1.2, 1.05) })
 }
+const nameOf = (ctx, k) => (ctx.room.together ? k.seat.name : k.name)
 function told(ctx, what, from, to) {
   if (what === 'got') return void ctx.moment('box-taken')
   if (what === 'ready') return void ctx.hud.toast(g.tips.has(from.gadget) ? GADGETS[from.gadget].name : `${GADGETS[from.gadget].name}. ${KEYS[ctx.input.device].gadget}. ${GADGETS[from.gadget].hint}`, { seconds: g.tips.has(from.gadget) ? 1 : 2.6 })
-  if (from === player && to && to !== player && what !== 'hook') { pay(ctx, POINTS.hit, `${GADGETS[what].name} hit ${to.name}`); return ctx.moment('gadget-hit', what) }
-  if (from === player && what === 'hook') return void ctx.hud.toast(`Hooked ${to.name}`, { tone: 'good', seconds: 1.2 })
+  if (from === player && to && to !== player && what !== 'hook') { pay(ctx, POINTS.hit, `${GADGETS[what].name} hit ${nameOf(ctx, to)}`); return ctx.moment('gadget-hit', what) }
+  if (from === player && what === 'hook') return void ctx.hud.toast(`Hooked ${nameOf(ctx, to)}`, { tone: 'good', seconds: 1.2 })
   if (to !== player) return
-  if (what === 'hook') return void ctx.hud.toast(`${from.name} hooked you`, { tone: 'bad', seconds: 1.4 })
+  if (what === 'hook') return void ctx.hud.toast(`${nameOf(ctx, from)} hooked you`, { tone: 'bad', seconds: 1.4 })
   ctx.fx.shake(0.4); ctx.audio.play('hurt', { volume: 0.5 })
-  if (ctx.run.useLife()) { player.spin = 0; player.guard = 2; player.boost(1, 1); ctx.hud.banner('Spare kart', 'No spin, straight back up to speed', 1.4) } else ctx.hud.toast(from === player ? 'You hit your own buoy' : `${from.name}: ${what}`, { tone: 'bad', seconds: 1.4 })
+  if (ctx.run.useLife()) { player.spin = 0; player.guard = 2; player.boost(1, 1); ctx.hud.banner('Spare kart', 'No spin, straight back up to speed', 1.4) } else ctx.hud.toast(from === player ? 'You hit your own buoy' : `${nameOf(ctx, from)}: ${what}`, { tone: 'bad', seconds: 1.4 })
 }
 
 // ---- What the screen says -------------------------------------------------------

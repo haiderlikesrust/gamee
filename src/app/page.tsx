@@ -9,6 +9,7 @@ import { RuleTeaser } from '@/components/rule-sentence'
 import { Page } from '@/components/shell'
 import { ButtonLink } from '@/components/ui'
 import { featured, justLaunched, kinds, lately } from '@/lib/server/activity'
+import { roomsAt } from '@/lib/server/env'
 import { tradeFees } from '@/lib/server/fees'
 import { listGames, liveCards } from '@/lib/server/explore'
 import { payoutsOn, payoutsPaused } from '@/lib/server/games'
@@ -42,7 +43,7 @@ export default async function Home() {
         <p className="mt-4 max-w-2xl text-lg text-ink-2">Say what happens and who gets what. Tap any part of this rule to change it.</p>
         <div className="mt-8 rounded-[36px] bg-surface p-6 sm:p-10 lg:p-12"><RuleTeaser /></div>
         <div className="mt-6 flex flex-col gap-5 px-1 lg:flex-row lg:items-center lg:justify-between">
-          <p className="max-w-3xl text-lg text-ink-2">You also decide where the game&apos;s money goes, what the shop sells, what holders get, when events run, and how hard, fast and dark the game is. Nothing is filled in for you.</p>
+          <p className="max-w-3xl text-lg text-ink-2">You also decide {roomsAt() !== null && 'whether people play it together, '}where the game&apos;s money goes, what the shop sells, what holders get, when events run, and how hard, fast and dark the game is. Nothing is filled in for you.</p>
           <ButtonLink href="/how#rules" className="self-start lg:self-auto">Build a rule</ButtonLink>
         </div>
       </Page>

@@ -10,6 +10,14 @@ export async function register() {
     }
     const platform = platformWarning()
     if (platform) console.warn(platform)
+    if (env().ROOMS_URL && env().ROOMS_KEY_FILE) {
+      const { programKey } = await import('@/lib/server/env'), { keepKey } = await import('../rooms/key')
+      // Without it everybody can still play alone.
+      try { keepKey(env().ROOMS_KEY_FILE!, programKey()) } catch (e) { console.error('[rooms] could not write ROOMS_KEY_FILE, so the rooms program may not start', e) }
+    }
+    // Whoever plays while a new version of the site starts loses nothing by it, see fair/proofs.ts.
+    const { BEAT, stillHere } = await import('@/lib/server/fair/proofs'), { fairOn } = await import('@/lib/server/fair/seeds')
+    if (fairOn()) { const beat = () => { try { stillHere() } catch (e) { console.error('[fair] could not write down that the site is there', e) } }; beat(); setInterval(beat, BEAT).unref() }
     // With thousands of coins the first list takes seconds to work out, and nobody should have to wait for it.
     ;(await import('@/lib/server/explore')).warmUp()
     if (process.env.NODE_ENV === 'production') {

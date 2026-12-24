@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { clamp } from './math'
 import { setAnisotropy } from './materials'
 import { Pace } from './pace'
+import { drawsAlone, plain, plainPrint, usePlain } from './plain'
 
 // Draws the scene in HDR, then: ambient occlusion, bloom, ACES tone mapping,
 // colour grade, vignette. Resolution and quality follow the frame rate.
@@ -134,6 +135,8 @@ export class Renderer {
   readonly touch: boolean
   /** True when the browser draws without a graphics card. */
   readonly software: boolean = false
+  /** True when there is no graphics card and only the plain look is drawn. A game may then leave out its own heavy shaders. */
+  get plain() { return this.short !== null }
   private shadowIn = 0
   width = 1; height = 1
   drawCalls = 0
@@ -152,6 +155,8 @@ export class Renderer {
   private quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   private mAO; private mBlur; private mDown; private mUp; private mFinal
   private pace!: Pace
+  /** The one step to the screen without a graphics card. */
+  private short: THREE.ShaderMaterial | null = null
 
   constructor(parent: HTMLElement) {
     this.canvas = document.createElement('canvas')
@@ -170,10 +175,8 @@ export class Renderer {
     r.info.autoReset = false
     setAnisotropy(Math.min(8, r.capabilities.getMaxAnisotropy()))
     this.touch = matchMedia('(pointer: coarse)').matches
-    const gl = r.getContext()
-    const ext = gl.getExtension('WEBGL_debug_renderer_info')
-    const gpu = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
-    if (/swiftshader|llvmpipe|software|basic render/i.test(gpu)) { this.software = true; this.quality = 0; this.scale = 0.5 } else if (this.touch) this.quality = 1
+    // Drawing in software: half the pixels each way for the whole picture, and the plain look on top.
+    if (drawsAlone(r.getContext())) { this.software = true; this.quality = 0; this.scale = 0.5; if (usePlain(r)) { this.scale = 1; this.short = plainPrint(this.post.tint) } } else if (this.touch) this.quality = 1
     this.pace = new Pace({ scale: this.scale, quality: this.quality })
 
     this.mAO = pass(AO, { tDepth: { value: null }, uTan: { value: new THREE.Vector2() }, uNF: { value: new THREE.Vector2() }, uPx: { value: new THREE.Vector2() }, uRadius: { value: 0.75 } })
@@ -195,7 +198,7 @@ export class Renderer {
 
   resize() {
     this.width = Math.max(1, innerWidth); this.height = Math.max(1, innerHeight)
-    this.three.setPixelRatio(Math.min(devicePixelRatio || 1, this.touch ? 1.5 : 2))
+    this.three.setPixelRatio(plain.on ? 0.5 : Math.min(devicePixelRatio || 1, this.touch ? 1.5 : 2))
     this.three.setSize(this.width, this.height)
     this.allocate()
   }
@@ -228,6 +231,12 @@ export class Renderer {
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, time: number) {
     const r = this.three, p = this.post
     r.info.reset()
+    if (this.short) {
+      r.setRenderTarget(this.main); r.autoClear = true; r.render(scene, camera); r.autoClear = false
+      this.drawCalls = r.info.render.calls; this.triangles = r.info.render.triangles
+      const s = this.short.uniforms; s.t!.value = this.main.texture; s.uExposure!.value = p.exposure * 1.15; s.uVignette!.value = p.vignette; s.uSat!.value = p.saturation
+      return this.draw(this.short, null)
+    }
     // Slow machines redraw shadows every second or third frame. Nobody sees it, and it is half the triangles.
     const every = this.quality > 0 ? 1 : this.software ? 3 : 2, shadows = --this.shadowIn <= 0
     if (shadows) this.shadowIn = every
@@ -294,7 +303,7 @@ export class Renderer {
   /** Low-resolution copy of the current frame, for tests: mean and spread of brightness. */
   sample(): { mean: number; spread: number } {
     const w = 32, h = 18, t = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false })
-    this.draw(this.mFinal, t)
+    this.draw(this.short ?? this.mFinal, t)
     const px = new Uint8Array(w * h * 4)
     this.three.readRenderTargetPixels(t, 0, 0, w, h, px)
     this.three.setRenderTarget(null)

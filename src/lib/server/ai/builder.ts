@@ -3,18 +3,22 @@ import path from 'node:path'
 import sharp from 'sharp'
 import { USD, type TemplateId } from '../../types'
 import { addEvent, all, get, kvGet, kvSet, run, type GameRow, type JobRow } from '../db'
-import { env } from '../env'
+import { env, roomsAt } from '../env'
 import { moveBuilt, noteBuilt } from '../brief'
 import { recordSpend } from '../ledger'
+import { settingsOf } from '../lookup'
 import { checkBrief, freshCheck, strayIn, type Checked } from './brief-part'
 import { demoBuild } from './demo-builder'
-import { baseKey, carried, claimJob, failJob, jobBugs, jobById, milestoneName, MOVED, openRepair, postpone, releaseBugs, seenByBot, takenDown } from './jobs'
+import { baseKey, carried, claimJob, failJob, jobBugs, jobById, milestoneName, MOVED, openRepair, postpone, releaseBugs, seenByBot, takenDown, UNTESTED, type Untested } from './jobs'
 import { AiPausedError, BudgetError, chat, priceOf, requireCredit, StoppedError, type ChargeSource, type ContentPart, type Message, type PriceTier, type ToolCall } from './openrouter'
 import { chargeNote, makeTexture } from './pictures'
-import { describeReport, playtest, slowHere } from './playtest'
+import { describeReport, describeRooms, playtest, slowHere, type PlaytestReport } from './playtest'
 import { listFiles, mapStack, readManifest } from './policy'
 import { MAX_IDLE, READ_ROOM, systemPrompt, taskPrompt } from './prompts'
-import { PlaytestUnavailable, requirePlaytest } from './stage'
+import { testTogether } from './roomtest'
+import { describeSame, NOT_SAME, notSameDetail } from './same'
+import { fileBug } from './scheduler'
+import { PlaytestUnavailable, requirePlaytest, sleep, TooSlowHere } from './stage'
 import { checkManifest, fileTool, publicText, texturePath, ToolError, TOOLS, type Workspace } from './tools'
 import { build, copySource, hashSource, jobDir, publish, removeDir, versionDir, type Tested } from './versions'
 
@@ -51,6 +55,8 @@ export interface BuildContext {
   wait(ms: number): Promise<void>
   /** Scan, bundle and playtest the files as they are now. */
   test(): Promise<TestOutcome>
+  /** Our test of playing together with the files as they are now, for a report that has passed. It takes a minute or two. */
+  testRooms(t: Tested): Promise<void>
 }
 
 /** The job ended without a publishable build. publicReason is safe to show on the site. */
@@ -115,7 +121,18 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
     if (bugs.length) run(`UPDATE bugs SET status = 'fixing' WHERE game_id = ? AND status = 'open' AND id IN (${bugs.map(() => '?').join(',')})`, game.id, ...bugs.map((b) => b.id))
 
     // How fast the version it began from runs on this machine. Without a graphics card nothing else tells whether a build is slow.
-    let before: Promise<number | null> | undefined
+    let before: Promise<PlaytestReport | null> | undefined
+    /** Played before the model was asked anything, see below. */
+    let known: { hash: string; outcome: TestOutcome } | undefined
+    const old = () => (before ??= playtest(game.id, versionDir(game.id, from), { signal, seconds: 10 }).then((r) => r.report, (e) => { if (signal.aborted) throw e; before = undefined; return null }))
+    /** Whether this machine can say something about the version it began from, and quickly. Then it could about the build too. */
+    const judged = async () => {
+      const late = new AbortController()
+      let t: NodeJS.Timeout | undefined
+      const begun = () => { clearTimeout(t); t = setTimeout(() => late.abort(), SURE_MS) }
+      try { await playtest(game.id, versionDir(game.id, from), { signal: AbortSignal.any([signal, late.signal]), seconds: 10, begun }); return true } catch (e) { if (signal.aborted) throw e; return false } finally { clearTimeout(t) }
+    }
+    const playing = patience(signal, (text) => addEvent(game.id, 'info', 'progress', text, job.id), judged)
     const context: BuildContext = {
       job, game, bugs, from, redo, resumed, left, signal,
       ws: { root: work, original: start.manifest, lockScoring: job.kind === 'autofix', editOnly: job.milestone === 'playable', ...(job.milestone === 'playable' && { readRoom: READ_ROOM }) },
@@ -130,25 +147,42 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
         const built = await build(work, out, game.id)
         if ('problems' in built) return { ok: false, text: `FAILED before playing. Fix this first:\n${built.problems}` }
         const hash = hashSource(work)
-        const result = await playtest(game.id, out, { signal })
+        if (known?.hash === hash) { const { outcome } = known; known = undefined; return outcome }
+        const result = await playing((begun) => playtest(game.id, out, { signal, begun, twice: true }))
+        if (!result) return { ok: false, text: TOO_HEAVY }
         const { report } = result
         if (slowHere(report)) {
-          before ??= playtest(game.id, versionDir(game.id, from), { signal, seconds: 10 }).then((r) => r.report.fps?.average ?? null, (e) => { if (signal.aborted) throw e; return null })
-          const was = await before, now = report.fps!.average
-          if (was !== null && now < was / 2) Object.assign(report, { ok: false, reasons: [...report.reasons, `The game runs at ${now.toFixed(1)} frames per second here, and the version it began from at ${was.toFixed(1)}. Make it lighter.`] })
+          const first = await old(), was = first?.fps?.average ?? null, now = report.fps!.average
+          // Another program may have been busy during one of the two. The work for one picture tells whose fault it is, and also
+          // speaks where both are as slow as the engine can say.
+          const times = first?.cost && report.cost ? report.cost / first.cost : null
+          const why = was !== null && now < was / 2 && (times === null || times > 1.7) ? `The game runs at ${now.toFixed(1)} frames per second here, and the version it began from at ${was.toFixed(1)}. Make it lighter.`
+            : times !== null && times > HEAVIER ? `One picture takes ${Math.round(times)} times as much work as in the version it began from. Make it lighter.` : null
+          if (why) Object.assign(report, { ok: false, reasons: [...report.reasons, why] })
         }
         return { ok: result.report.ok, text: mapStack(describeReport(result.report), out), tested: { hash, ...result } }
       },
+      async testRooms(t) {
+        // The last build in `out` can be of other files.
+        if (t.report.rooms === undefined && !('problems' in await build(work, out, game.id))) t.report.rooms = await testTogether(game.id, out, signal)
+      },
     }
 
+    // The last try ended because this machine was too slow to test. As long as it is, the model costs money for nothing.
+    if (kvGet(untestedKey(job.id))) {
+      if (resumed) known = { outcome: await context.test(), hash: hashSource(work) }
+      run('DELETE FROM kv WHERE key = ?', untestedKey(job.id))
+    }
     if (!resumed) addEvent(game.id, 'info', 'build_started', startLine(job, bugs.length, redo), job.id)
     const result = env().AI_MODE === 'demo' ? await demoBuild(context) : await modelBuild(context)
 
     // The manifest is checked again here, whatever wrote it.
     checkManifest(context.ws, readFileSync(path.join(work, 'manifest.json'), 'utf8'))
     requireSameVersion(game)
-    const fixed = new Set(result.fixedBugs)
-    await publish({
+    const again = result.tested.report.again
+    // Whoever says it is repaired is wrong when the test still sees it. So it counts as a try, and after three it is given up.
+    const fixed = new Set(result.fixedBugs.filter((id) => !(again?.same === false && isSameBug(bugs, id))))
+    const n = await publish({
       gameId: game.id, src: work, jobId: job.id, notes: result.notes, tested: result.tested,
       onLive(n) {
         // It can also happen while this is being published.
@@ -164,6 +198,8 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
         noteScoring(game.id, job.id, start.manifest.scoring, work)
       },
     })
+    if (again?.same === false) fileBug(game.id, n, NOT_SAME, notSameDetail(again.why))
+    else if (again?.same) run(`UPDATE bugs SET status = 'fixed', fixed_in = ? WHERE game_id = ? AND message = ? AND status = 'open'`, n, game.id, NOT_SAME)
   } catch (e) {
     keepWork = settleFailure(job, e, signal)
   } finally {
@@ -172,7 +208,51 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
   }
 }
 
-const forget = (gameId: string, jobId: string) => { removeDir(jobDir(gameId, jobId)); run('DELETE FROM kv WHERE key = ?', baseKey(jobId)) }
+const forget = (gameId: string, jobId: string) => { removeDir(jobDir(gameId, jobId)); run('DELETE FROM kv WHERE key IN (?,?)', baseKey(jobId), untestedKey(jobId)) }
+const untestedKey = (jobId: string) => `${UNTESTED}${jobId}`
+
+/** 5, 10, 20 and 40 minutes, then every hour. The only browser of a small server is there for other games too. */
+const pauseAfter = (times: number) => Math.min(60, 5 * 2 ** (times - 1)) * 60_000
+function noteUntested(jobId: string): Untested {
+  const known = kvGet<Untested | number>(untestedKey(jobId))
+  // An older worker left only the time.
+  const before = typeof known === 'object' ? known : { since: known ?? Date.now(), times: known ? 1 : 0 }
+  const now = { since: before.since, times: before.times + 1 }
+  kvSet(untestedKey(jobId), now)
+  return now
+}
+
+/** When the version before it can be played in less than this, a build that cannot be played in eight minutes is a fault of the build. */
+const SURE_MS = 150_000
+/** So many times the work for one picture is more than a richer game needs. Ours differ from each other by a factor of four. */
+const HEAVIER = 4
+const TOO_HEAVY = 'FAILED. This build could not be played to an end in two tries of eight minutes, and the version it began from could, in a short time and on the same machine. So the new code is far too heavy or waits for something that never comes. Look at what you have changed: do less in update, make fewer objects and lights, use smaller pictures and lighter materials, and do not keep what is no longer needed.'
+
+/**
+ * Plays a build and tells the creator when that takes long. A machine too busy for a verdict gets two more tries, which cost
+ * the game nothing. Null when it is the build and not the machine: judged is true when the version before it can be played
+ * here without trouble, and the build still could not.
+ */
+function patience(signal: AbortSignal, say: (text: string) => void, judged: () => Promise<boolean>) {
+  const told = new Set<string>()
+  const once = (text: string) => { if (!told.has(text)) say(text); told.add(text) }
+  return async <T>(play: (begun: () => void) => Promise<T>): Promise<T | null> => {
+    for (let left = 2, sure = false; ; left--) {
+      let t = setTimeout(() => once('The new build waits for its test. Another game is being tested right now.'), 45_000)
+      const begun = () => { clearTimeout(t); t = setTimeout(() => once('The new build is being played on a slow machine. This can take a few minutes.'), 45_000) }
+      try { return await play(begun) } catch (e) {
+        if (!(e instanceof TooSlowHere) || signal.aborted) throw e
+        if (sure) return null
+        if (!left) throw e
+        once('The server is busy right now, so testing the new build takes longer.')
+      } finally { clearTimeout(t) }
+      // The machine, or the build? The version that players have now is known to run.
+      sure = await judged()
+      if (!sure) await sleep(30_000)
+      if (signal.aborted) throw new StoppedError('Stopped')
+    }
+  }
+}
 
 /** Puts the files that a stopped job had changed into the new folder. What the version below has changed too stays as it is there, and is named. */
 function carryOver(stopped: string, began: string, work: string): string[] {
@@ -189,6 +269,8 @@ function carryOver(stopped: string, began: string, work: string): string[] {
   return left
 }
 
+const isSameBug = (bugs: readonly BugInfo[], id: string) => bugs.some((b) => b.id === id && b.message === NOT_SAME)
+
 /** After a rollback the work rests on a version nobody plays any more. */
 function requireSameVersion(game: GameRow) {
   if (get<{ n: number | null }>('SELECT version_n n FROM games WHERE id = ?', game.id)?.n !== game.version_n) throw new Moved()
@@ -202,7 +284,11 @@ function settleFailure(job: JobRow, e: unknown, signal: AbortSignal): boolean {
   if (e instanceof PlaytestUnavailable) {
     // A problem with this machine. Charging the game a failed try for it would be wrong.
     console.error(`[builder] ${job.id} is waiting: ${message}`)
-    postpone(job.id, 5 * 60_000)
+    if (e instanceof TooSlowHere) {
+      const { times } = noteUntested(job.id)
+      if (times === 1) addEvent(job.game_id, 'info', 'progress', 'The server is too busy to test the new build right now. It tries again in a few minutes. Nothing is lost.', job.id)
+      postpone(job.id, pauseAfter(times))
+    } else postpone(job.id, 5 * 60_000)
     return true
   }
   const reason = e instanceof BuildFailed ? e.publicReason : 'Something went wrong on our side.'
@@ -283,7 +369,7 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
   const model = modelFor(c)
   const small = isSmall(job) || isRepair(c)
   const left = () => { const j = jobById(job.id)!; return j.budget_usd - j.spent_usd }
-  const system = systemPrompt(game.template as TemplateId, small, ws.original.look)
+  const system = systemPrompt(game.template as TemplateId, small, ws.original.look, roomsAt() !== null && (settingsOf(game).together?.way ?? 'alone') !== 'alone')
   const messages: Message[] = [
     // Two marks: what every build of this template starts with, and the task, which outlives a trim.
     // OpenRouter translates them for OpenAI models.
@@ -298,6 +384,7 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
   let textures = 0
   let idle = 0
   let reminded = false
+  let roomsTold = false
   const briefState = freshCheck()
   let lastReply = Date.now()
   const spentBefore = jobById(job.id)!.spent_usd
@@ -384,8 +471,18 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
             reminded = true
             throw new ToolError(`Not accepted yet. These rules of the creator still do nothing: ${waiting.join(', ')}. The task says what each one needs. Build them. If one is truly impossible in this game, call finish again.`)
           }
+          if (!ws.editOnly && job.kind !== 'autofix' && !roomsTold) {
+            await c.testRooms(lastPass!)
+            const broken = lastPass!.report.rooms?.filter((r) => !r.ok) ?? []
+            if (broken.length) {
+              roomsTold = true
+              throw new ToolError(`Not accepted yet. ${describeRooms(broken)}\nRepair it. If it cannot be done with what is left of the budget, call finish again: then people play this version alone until a later build has repaired it.`)
+            }
+          }
           const mine = new Set(c.bugs.map((b) => b.id))
-          const fixed = Array.isArray(args.fixed_bugs) ? args.fixed_bugs.filter((x): x is string => typeof x === 'string' && mine.has(x)) : []
+          const still = lastPass!.report.again?.same === false
+          const fixed = Array.isArray(args.fixed_bugs) ? args.fixed_bugs.filter((x): x is string => typeof x === 'string' && mine.has(x) && !(still && isSameBug(c.bugs, x))) : []
+          if (job.kind === 'autofix' && !fixed.length && still && c.bugs.some((b) => b.message === NOT_SAME)) throw new ToolError(`Not accepted. ${describeSame(lastPass!.report.again)}`)
           if (job.kind === 'autofix' && !fixed.length) throw new ToolError('Not accepted. List the ids of the reports you fixed in fixed_bugs.')
           const brief = checkBrief(c, args.checklist, briefState)
           return { notes: publicText(args.notes, 600) ?? fallbackNotes(job, highlights), tested: lastPass!, fixedBugs: fixed, brief }
@@ -414,10 +511,14 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
     if (hash === startHash) throw new BuildFailed(`${why} with no changes`, `${why} before anything was ready.`)
     // The bot met these in the version this job started from. When it plays the same way and they are gone, they are fixed, also if the
     // money ran out one step before the job could say so. Nobody can say that of the others.
-    const gone = job.kind === 'autofix' ? c.bugs.filter((b) => (kvGet<number>(seenByBot(b.id)) ?? 0) >= c.from).map((b) => b.id) : []
-    if (job.kind === 'autofix' && !gone.length) throw new BuildFailed(`${why} before finishing the fix`, `${why} before the fix was ready.`)
+    const met = job.kind === 'autofix' ? c.bugs.filter((b) => (kvGet<number>(seenByBot(b.id)) ?? 0) >= c.from).map((b) => b.id) : []
+    const unfinished = () => new BuildFailed(`${why} before finishing the fix`, `${why} before the fix was ready.`)
+    if (job.kind === 'autofix' && !met.length) throw unfinished()
     const tested = lastPass?.hash === hash ? lastPass : (await test()).tested
     if (!tested?.report.ok) throw new BuildFailed(`${why}. ${tested ? describeReport(tested.report) : 'The code did not bundle.'}`, `${why} before it passed the playtest.`)
+    // The one about the same run twice is met by the test itself, and it says when it is still there.
+    const gone = met.filter((id) => !(tested.report.again?.same === false && isSameBug(c.bugs, id)))
+    if (job.kind === 'autofix' && !gone.length) throw unfinished()
     const stray = strayIn(c, briefState)
     if (stray) throw new BuildFailed(`${why}, and this must never be in the game: ${stray}`, `${why}, and there was something in it that the creator never wants.`)
     return { tested, notes: fallbackNotes(job, highlights), fixedBugs: gone }

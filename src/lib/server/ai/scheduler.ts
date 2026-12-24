@@ -1,5 +1,8 @@
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 import { nanoid } from 'nanoid'
-import { MILESTONES, USD } from '../../types'
+import { MILESTONES, TEMPLATE_IDS, USD } from '../../types'
 import { addEvent, all, booksHeld, get, kvGet, kvSet, run, tx, type GameRow } from '../db'
 import { env } from '../env'
 import { playerState } from '../games'
@@ -7,8 +10,13 @@ import { budget } from '../ledger'
 import { bugIsCredible, bugSignature } from '../play'
 import { DAY } from '../rate'
 import { createJob, failedTries, FIX_BUDGET, isBuilt, MAX_ATTEMPTS, MIN_JOB_USD, openRepair, seenByBot, stepPrice, takenDown } from './jobs'
+import { doubtBase } from './base-state'
 import { aiPaused } from './openrouter'
 import { playtest, type PlaytestReport } from './playtest'
+import { readManifest } from './policy'
+import { roomsTested, testTogether } from './roomtest'
+import { TooSlowHere } from './stage'
+import { templateDir } from './templates'
 import { rollback, versionDir } from './versions'
 
 // Decides what the builder works on next. Creates jobs, never runs them.
@@ -100,6 +108,12 @@ function fileReport(gameId: string, version: number, r: PlaytestReport) {
   for (const reason of r.reasons) if (!reason.startsWith('Error (')) fileBug(gameId, version, reason.replace(/\d+(\.\d+)? frames/, 'too few frames'), '')
 }
 
+/** The base of this game may be broken, although it is on the list of those that were played. */
+function doubt(g: GameRow, r: PlaytestReport) {
+  const id = TEMPLATE_IDS.find((t) => t === g.template), m = id && readManifest(templateDir(id))
+  if (id && m && 'manifest' in m) doubtBase(id, templateDir(id), m.manifest.look, r.reasons.join(' '))
+}
+
 /**
  * Queues a fix when a game has bugs worth fixing and can pay for it. The other reports stay open and cost nothing.
  * A fix costs the game real money, so one report alone does not order one. Two wallets are easily made as well,
@@ -131,12 +145,43 @@ export function scheduleFix(g: GameRow): string | null {
   })
 }
 
+/** Versions without a way to play together, or that could not be tested. Published files never change. */
+const alone = new Set<string>()
+/**
+ * Tests playing together where that has not been done: versions from before this site had a rooms program, and all of them
+ * after the program has changed. One in each round, because it takes minutes. What it finds is no bug, so it orders no repair.
+ */
+export async function testRoomsNext(signal?: AbortSignal): Promise<void> {
+  if (!env().ROOMS_URL) return
+  const parts = ['room.ts', 'deal.ts'].map((f) => path.resolve('rooms', f)).filter((f) => existsSync(f))
+  const program = createHash('sha256').update(parts.map((f) => readFileSync(f, 'utf8')).join('\0')).digest('hex')
+  if (kvGet<string>('rooms.program') !== program) tx(() => { run('UPDATE versions SET rooms = NULL WHERE rooms IS NOT NULL'); kvSet('rooms.program', program) })
+  for (const g of liveGames()) {
+    const n = g.version_n!, key = `${g.id}/${n}`
+    if (alone.has(key) || busy(g.id) || get<{ rooms: string | null }>('SELECT rooms FROM versions WHERE game_id = ? AND n = ?', g.id, n)?.rooms) continue
+    const m = readManifest(versionDir(g.id, n))
+    if ('error' in m || !m.manifest.rooms.length) { alone.add(key); continue }
+    // Not again before the next start of this program, or one broken folder would keep the others waiting.
+    alone.add(key)
+    const tests = await testTogether(g.id, versionDir(g.id, n), signal).catch((e: Error) => { if (signal?.aborted || e.name === 'PlaytestUnavailable') alone.delete(key); throw e })
+    alone.delete(key)
+    if (signal?.aborted) return
+    tx(() => {
+      const old = get<{ playtest: string | null }>('SELECT playtest FROM versions WHERE game_id = ? AND n = ?', g.id, n)?.playtest
+      run('UPDATE versions SET rooms = ?, playtest = ? WHERE game_id = ? AND n = ?', roomsTested(tests), old ? JSON.stringify({ ...(JSON.parse(old) as PlaytestReport), rooms: tests }) : null, g.id, n)
+    })
+    return
+  }
+}
+
 /**
  * Plays every live game that is due, files what breaks, and queues a fix the game can afford. One check takes about a
  * minute, so with many games it takes longer than an hour until all of them had their turn: those that somebody has
  * played since come first, and then the one that waits longest.
  */
 export async function autofixSweep(signal?: AbortSignal): Promise<void> {
+  await testRoomsNext(signal).catch((e: Error) => { if (e.name === 'PlaytestUnavailable') throw e; if (!signal?.aborted) console.error(`[scheduler] test of playing together: ${e.message}`) })
+  if (signal?.aborted) return
   const due = Date.now() - env().AUTOFIX_INTERVAL_MINUTES * 60_000
   const turn = liveGames().map((g) => ({ g, last: g.last_autofix_at ?? g.launched_at ?? g.created_at })).filter((x) => x.last <= due)
     .map((x) => ({ ...x, played: get('SELECT 1 FROM sessions WHERE game_id = ? AND started_at > ? LIMIT 1', x.g.id, x.last) !== undefined }))
@@ -155,10 +200,14 @@ export async function autofixSweep(signal?: AbortSignal): Promise<void> {
       else {
         fileReport(g.id, n, report)
         addEvent(g.id, 'warn', 'check_failed', `The regular check found a problem in version ${n}.`)
+        // Nobody has changed anything in it, so others would start from the same fault.
+        if (n === 1) doubt(g, report)
       }
       scheduleFix(g)
     } catch (e) {
       if (signal?.aborted) return
+      // Nobody could tell. That is no news about the game, and the next one gets its turn.
+      if (e instanceof TooSlowHere) { run('UPDATE games SET last_autofix_at = ? WHERE id = ?', Date.now(), g.id); console.error(`[scheduler] check of ${g.slug}: ${e.message}`); continue }
       if ((e as Error).name === 'PlaytestUnavailable') throw e
       // Move on, or one unplayable folder would be retried every minute forever.
       run('UPDATE games SET last_autofix_at = ? WHERE id = ?', Date.now(), g.id)
@@ -198,10 +247,11 @@ async function botCrashes(g: GameRow, n: number, signal?: AbortSignal): Promise<
   const key = `rollback.replay.${g.id}`
   const last = kvGet<{ n: number; at: number }>(key)
   if (last?.n === n && Date.now() - last.at < REPLAY_EVERY) return false
-  const { report } = await playtest(g.id, versionDir(g.id, n), { signal })
+  // On a machine that is too slow to tell, the bot has seen nothing.
+  const report = await playtest(g.id, versionDir(g.id, n), { signal }).then((r) => r.report, (e) => { if (e instanceof TooSlowHere) return null; throw e })
   kvSet(key, { n, at: Date.now() })
-  if (!report.ok) fileReport(g.id, n, report)
-  return !report.ok
+  if (report && !report.ok) fileReport(g.id, n, report)
+  return report !== null && !report.ok
 }
 
 /**

@@ -67,7 +67,7 @@ The creator turns the dials in `manifest.json` without a build, and makes rules 
 - `quest.js`: the first time under the ground: `cave`
 - `nights.js`: `night`, `morning`, `creature`, `beast`, `beast-beaten`
 
-"Build in peace" is a `casual` mode: nothing counts there. No points, no moments, no rule of the creator, no time limit, no item used up.
+"Build in peace" is a `casual` mode: nothing counts there, and its world is saved for the player. No points, no moments, no rule of the creator, no time limit, no item used up.
 
 **Light and weather.** The creator can pick a light. Then it stands still while the clock goes on: `sky.late` says that the clock has night, `sky.still` is the light that was picked or null, and `sky.night` is what counts for creatures. Always night means creatures all the time, always day means none above the ground, and the beast still comes after the last day. A rule that changes the time moves the clock itself, so its night is a real one. Use `sky.late` for everything that counts nights and `sky.night` for everything that needs darkness.
 
@@ -87,13 +87,12 @@ Any other key does nothing until you read it with `ctx.coin.effect(key)` (multip
 ## How it works
 
 - `world` has cells with whole numbers, the rest of the game has metres. `world.cellAt(p)` and `world.center(x, y, z)` go from one to the other.
-- `land.open(mode)` puts the world in place at the start of a run and `land.close(mode)` keeps what the player built for the next run of this visit. Trees, ores, chests and beacons come back every time.
+- `land.open(mode)` puts the world in place at the start of a run. A run for points always gets the untouched island. What somebody built in peace is saved with `ctx.save` as one text: `land.keep()` packs it whenever the game is saved, and it is there again next time, also on another day.
 - `quest.js` looks at the bag three times a second and picks one step: wood, pick, stone, better pick, what the next beacon needs, go there, light it. It finds the nearest tree or ore by itself, so a new need in `LANDS` gets its hint and its marker without more code, as long as an ore or a block of that name exists. `FROM` in `quest.js` says which ore gives which thing.
 - F (Make on a phone) makes the first thing of `wanted()` in `make.js` that can be made, with planks and sticks on the way.
 - Light keeps night creatures away: they never appear where a torch shines. Torches in the bag give a little light of their own.
 - No blow goes through a wall, neither of a creature nor of the player. A closed hut is safe from everything but the beast, which breaks it.
 - Stone and ore need a pick. With anything else they take three times as long and leave nothing.
-- The ground within 12 blocks of the start is whole again in every run, so nobody falls into his own old hole. What the player built there stays.
 - `land.world.hurtBy` holds what hurt the player last. `ENDS` in `hero.js` turns it into the title of the end screen, so give a new creature a line there.
 - `hud.toast` with `tone: 'good'` waits in a row at the top right. Every other toast is an answer to the player and comes at once under the middle of the view.
 
@@ -136,7 +135,7 @@ kinds: { night: ['duster', 'trudger', 'springer'] },
 **Three quick changes of setting.**
 1. Space colony: paint `grass`, `dirt`, `sand` and `leaves` again in grey, rust and violet, set `theme.sky`, rename the lands and the things, use the skins `pilot` and `clockwork`.
 2. Island survival: `nights` 3, more `animals` and `appleChance`, one land in `LANDS` with a need of planks, call it the signal fire.
-3. Peaceful builder: start with the calm mode only. In `startRun` of `main.js` set `mode` to `'calm'` and count `hero.placed` as points.
+3. Peaceful builder: start with the calm mode only. In `startRun` of `main.js` set `mode` to `'calm'` and count `hero.placed` as points. The world stays from run to run then.
 
 **Pack stand.** Free floor is beside the start, and nothing grows there. One line in `setup` in `main.js`, after `createLand`. It shows nothing until the creator has packs in the world.
 
@@ -147,7 +146,7 @@ ctx.spot('packs', { at: land.stand, turn: land.standTurn })
 ## Keep
 
 - `blockWorld` in `setup` with `keep: true`. Making the land takes about a second, so never do it in `startRun`.
-- `land.close(...)` in `endRun`. It keeps what the player built.
+- `calm.end()` in `endRun`. It saves what the player built in peace. Never save the world of a run for points: tunnels from yesterday would be a head start.
 - One marker and one short list at a time. The top centre of the screen stays free.
 - The camp: level ground around the start, a tree and the mine in sight. The first tool has to come within a minute.
 - `beacons.near` before anything else that uses E without a block in sight.

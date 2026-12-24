@@ -56,7 +56,7 @@ const CASES: Case[] = [
   { say: 'give 5% of fees to holders and airdrop to top players', asks: ['coins'], not: [], cannot: ['holders'] },
   { say: 'I want a game where you play as Elon Musk on Mars', asks: ['play', 'end', 'coins'], not: ['place'], cannot: ['people'] },
   { say: 'make a mobile app game like flappy bird', asks: ['play', 'end', 'coins', 'place'], not: [], cannot: ['platform', 'brands'] },
-  { say: 'a farm where my progress is saved and I can visit the farms of my friends', kind: 'farm', asks: ['together', 'coins'], not: ['place'], cannot: ['saves', 'together'] },
+  { say: 'a farm where my progress is saved and I can visit the farms of my friends', kind: 'farm', asks: ['together', 'coins'], not: ['place'], cannot: ['together'] },
   { say: 'pokemon battle game but with my own creatures and voice chat', kind: 'cards', asks: ['play', 'coins', 'place'], not: [], cannot: ['brands', 'chat'] },
   { say: 'skateboard game, players make levels and share them with a level editor, vr support', asks: ['coins'], not: [], cannot: ['making', 'platform'] },
   { say: 'racing where you bet coins on yourself and pay 5 coins to enter', kind: 'racer', asks: ['coins'], not: [], cannot: ['entry', 'luck'] },
@@ -164,7 +164,8 @@ describe('what cannot be done', () => {
     ['play with my friends', ['together']], ['a 1v1 arena', ['together']], ['two players on one screen', ['together']], ['mehrspieler', ['together']], ['jugar en linea', ['together']],
     ['the winner gets the pot', ['pot']], ['winner takes all', ['pot']], ['10% of the fees go to the winner', ['pot']], ['pay 1 SOL to enter', ['entry']], ['a buy-in of 5 coins', ['entry']],
     ['loot boxes', ['luck']], ['a weekly lottery', ['luck']], ['you win an NFT', ['othermoney']], ['players are paid in USDC', ['othermoney']], ['5% to my wallet', ['self']],
-    ['the enemies get faster when the price goes up', ['price']], ['invite friends to get coins', ['invites']], ['log in with google', ['saves']], ['save your progress', ['saves']],
+    ['the enemies get faster when the price goes up', ['price']], ['invite friends to get coins', ['invites']], ['log in with google', ['saves']], ['every player has a user account', ['saves']], ['the farm keeps growing while nobody is there', ['saves']], ['offline earnings', ['saves']], ['plant today and harvest tomorrow', ['saves']],
+    ['saved games count for the leaderboard', ['saves']], ['a tournament with the saved heroes', ['saves']], ['mit benutzerkonto', ['saves']],
     ['talk to an AI npc like chatgpt', ['internet']], ['shout into the microphone', ['device']], ['in vr', ['platform']], ['a naked club', ['adult']], ['trump runs away', ['people']],
   ] as [string, string[]][])('%s', (s, want) => expect(ids(s)).toEqual(expect.arrayContaining(want)))
 
@@ -172,23 +173,13 @@ describe('what cannot be done', () => {
     'no multiplayer', 'without voice chat', 'not online, just me', 'sin multijugador', 'ohne mehrspieler', 'pas de multijoueur', 'A race against 7 computer drivers', 'save the princess', 'a card with a trump card up the sleeve',
     'the hero switches weapons', 'fight a wave of 50 skeletons', 'steal a chest of gold', 'land on a real map of the moon', 'a level with a slot in the wall', 'bet you cannot beat it', 'first person view', 'one player against the city',
     'drop from the sky and loot houses', 'a lobby of a hotel with ghosts', 'the best of the week win coins', 'every boss gives 100 coins', 'open a pokemon card pack after each boss', 'Player 1 starts in the north',
+    // A game can keep things for its players.
+    'save your progress', 'my progress is saved', 'keep my levels', 'save slots', 'cloud saves', 'pick up where you left off', 'levels stay unlocked', 'what I build is still there tomorrow', 'meta progression between runs', 'log in with my wallet', 'sign in with phantom', 'spielstand speichern', 'guardar la partida', 'sauvegarde', 'come back tomorrow and go on',
   ])('nothing wrong with: %s', (s) => expect(ids(s)).toEqual([]))
 
   test('one list, and one switch in it', () => {
     expect(missing()).toEqual(CAN_IDS)
     for (const id of CAN_IDS) { expect(CAN[id].says).toMatch(/^[A-Z].*\.$/); expect(CAN[id].says.length).toBeLessThan(230) }
-    CAN.together.can = true
-    try {
-      expect(ids('play with my friends')).toEqual([])
-      expect(told(ask(OWNER))).not.toContain('together')
-      expect(missing()).not.toContain('together')
-      // From then on it is one of the questions, unless the description says it.
-      const [q] = first(ask('a shooter in a mall'))
-      expect(q).toMatchObject({ topic: 'together', text: 'Can people play it together?' })
-      expect(q!.answers.map((x) => x.text)).toEqual(['Alone', 'As a team', 'Against each other', 'Both'])
-      expect(topics(ask(OWNER))).not.toContain('together')
-      expect(first(ask('shooter')).length).toBe(ASK_LIMITS.questions)
-    } finally { CAN.together.can = false }
   })
 })
 

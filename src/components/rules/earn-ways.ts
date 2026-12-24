@@ -1,4 +1,6 @@
 import { usd } from '@/lib/client'
+import { MATCH_PRIZE } from '@/lib/limits'
+import type { MatchPrize } from '@/lib/rooms'
 import type { ContestView, Economy, GameDetail, GamePlan, Moment, Rule } from '@/lib/types'
 import { notTaken } from './chapters'
 import { stillSaid } from './evening'
@@ -11,6 +13,7 @@ type Live = Pick<GameDetail, 'contests' | 'treasury'>
 
 export interface EarnPlan {
   contests: Economy['treasury']['contests']
+  /** A part of the prize pot for whoever wins a match. */ match: MatchPrize | null
   /** Rules that are on and give coins. */ rules: Economy['rules']
   /** Planned or running. Only after the launch. */ events: ContestView[]
   /** Planned together with the coin. Only before the launch. */ launch: PlannedCup[]
@@ -26,11 +29,13 @@ export function earnPlan({ treasury: t, rules: all, items }: Economy, live: Live
   const events = (live?.contests ?? []).filter((c) => c.every === 'event')
   // A shop that sells nothing brings nothing.
   const comes = (pot: 'prizes' | 'events') => t.fees[pot] > 0 || (t.shop[pot] > 0 && items.length > 0) || (live?.treasury.pots[pot].usd ?? 0) >= 0.01
-  const missing = t.contests.length + rules.length + events.length + launch.length === 0 ? 'way'
-    : t.contests.length + rules.length > 0 && !comes('prizes') ? 'money'
+  const match = t.matchPrize ?? null
+  const fromPrizes = t.contests.length + rules.length + (match ? 1 : 0)
+  const missing = fromPrizes + events.length + launch.length === 0 ? 'way'
+    : fromPrizes > 0 && !comes('prizes') ? 'money'
       : events.length + launch.length > 0 && !comes('events') && events.every((c) => c.prizeUsd < 0.01) ? 'savings'
         : rules.length > 0 && t.rulePay.share === 0 ? 'limit' : null
-  return { contests: t.contests, rules, events, launch, missing }
+  return { contests: t.contests, match, rules, events, launch, missing }
 }
 
 /** "Players earn coins for kills": moments that shall pay, and only the number is missing. */
@@ -50,12 +55,15 @@ export function dryPrizes({ treasury: t, items }: Pick<Economy, 'treasury' | 'it
 
 /** "2 contests, 1 rule", or what is missing for them. Null when there is no way at all. */
 export function earnSummary(p: EarnPlan): string | null {
-  const parts = ([[p.contests.length, 'contest'], [p.events.length + p.launch.length, 'event'], [p.missing === 'limit' ? 0 : p.rules.length, 'rule']] as const).filter(([n]) => n > 0).map(([n, one]) => `${n} ${n === 1 ? one : `${one}s`}`)
+  const parts = ([[p.contests.length, 'contest'], [p.events.length + p.launch.length, 'event'], [p.missing === 'limit' ? 0 : p.rules.length, 'rule']] as const).filter(([n]) => n > 0).map(([n, one]) => `${n} ${n === 1 ? one : `${one}s`}`).concat(p.match ? 'a prize for every match' : [])
   if (p.missing === 'way') return null
   return p.missing === 'money' ? 'Nothing goes to prizes' : p.missing === 'savings' ? 'Nothing goes to events' : parts.join(', ') || 'Rules may pay nothing'
 }
 
 export const EXAMPLE_TRADES = 10_000
+
+/** What the winner of a full match gets from a pot of so many dollars, as prizeOver() works it out: a part of its share stays in the pot, in case the price goes up while they play. */
+export const matchWorth = (pot: number, share: number) => (pot * Math.min(share, MATCH_PRIZE.share) * Number(MATCH_PRIZE.promise)) / 10_000
 
 /** What so much trading leaves for players, with the split as it is. It is an example and says so. The coins of a prize are bought, and that costs the fee of every trade. */
 export function earnExample({ treasury: t, rules }: Economy, { treasuryBps, totalBps }: { treasuryBps: number; totalBps: number }): string {
@@ -67,6 +75,7 @@ export function earnExample({ treasury: t, rules }: Economy, { treasuryBps, tota
   const less = `before the ${totalBps / 100}% fee for buying the coins.`
   const [c] = t.contests.filter((x) => Number.isFinite(x.share))
   if (c) return `${pots} From that, ${c.name.trim() ? `“${c.name.trim()}”` : 'your contest'} pays ${usd((prizes * c.share) / 100)} the first time, ${less}`
+  if (t.matchPrize && Number.isFinite(t.matchPrize.share)) return `${pots} From that, the winner of the first full match gets coins for about ${usd(matchWorth(prizes, t.matchPrize.share))}, ${less}`
   if (rules.some((r) => r.on && r.then.some((x) => x.do === 'coins')) && t.rulePay.share > 0) return `${pots} From that, all rules together can pay ${usd((prizes * t.rulePay.share) / 100)} on the first day, ${less}`
   return pots
 }

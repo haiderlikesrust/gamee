@@ -24,13 +24,17 @@ import { createFloor } from './wet.js'
 
 // Endless run over city rooftops and a freight yard. This file connects the parts,
 // keeps the score and passes on what happens. Tuning lives in manifest.params.
-// Every run starts the same: no multiplier, the same three goals, the same first roof.
+// Every run that counts starts the same: no multiplier, the same three goals, the same first roof.
 
 let stock, floor, city, lights, place, rain, chaser, title, sky, display
-let course, runner, feel, powers, missions, stats, bot, loops
+let course, runner, feel, powers, missions, stats, bot, way, loops
 let warm = 3
-/** The longest distance while the page is open. It is only shown, it changes nothing about a run. */
-let best = 0
+/**
+ * What the player keeps until next time. start: how often three goals were done, which is the multiplier, and how far each goal
+ * has come. A run that counts begins without both, and "Continue" goes on with them. keep: the longest distance and the hints he
+ * no longer needs. They are only shown.
+ */
+let save
 /** The multiplier of the last run. */
 let had = 1
 
@@ -43,6 +47,7 @@ export default defineGame({
   },
 
   async setup(ctx) {
+    save = ctx.save({ start: { sets: 0, goals: {} }, keep: { best: 0, hints: [] } })
     await loadPaint(ctx)
     stock = createStock(ctx)
     roofLooks(stock); yardLooks(stock); hallLooks(stock); gearLooks(stock); titleLooks(stock)
@@ -50,7 +55,7 @@ export default defineGame({
     place = createPlace(ctx, stock, floor, city, lights)
     chaser = createChaser(ctx, lights)
     title = createTitle(ctx, stock, lights, chaser)
-    display = createDisplay(ctx)
+    display = createDisplay(ctx, save.keep)
     // The floor of the start, only for a card stand. The runner himself moves on the plain course.
     ctx.physics.add({ at: [0, -0.5, 6], size: [EDGE * 2, 0.5, 30] })
     addSounds(ctx.audio)
@@ -89,7 +94,7 @@ export default defineGame({
       },
       done: () => audio.play('click', { volume: 0.5, pitch: 0.7 }),
     })
-    missions = createMissions(new Rng(seed + 1), stats, {
+    missions = createMissions(stats, {
       goal(g, last) {
         pay(ctx, num('missionPoints')); ctx.moment('goal-done', g.say)
         if (last) return
@@ -98,15 +103,16 @@ export default defineGame({
       set() {
         const more = missions.sets < num('multiplierMax')
         display.goals(7, 2.4); audio.play('win', { volume: 0.6 }); ctx.moment('goals-done', missions.sets)
-        hud.banner(more ? `Score x${base(ctx)}` : 'All three goals', more ? 'Until this run ends. Here are three new goals.' : 'Here are three new ones.', 2.4)
+        hud.banner(more ? `Score x${base(ctx)}` : 'All three goals', 'Here are three new goals.', 2.4)
       },
-    })
+    }, save.start)
     chaser.begin(); display.begin()
-    bot = createBot(ctx, course, runner)
+    bot = createBot(ctx, course, runner, way)
     loops = { wind: run.own(audio.loop('wind', 0)), rain: run.own(audio.loop('rain', 0)) }
     audio.music('drive', 0.35)
     // A little later, so it does not stand on top of what the engine says about used items.
-    if (had > 1) ctx.time.after(0.8, () => hud.toast('Every run starts at x1, with the same goals', { seconds: 2.4 }))
+    const now = base(ctx)
+    if (now > 1 || had > 1) ctx.time.after(0.8, () => hud.toast(now > 1 ? `You go on with score x${now}` : 'From the start: score x1 and the first goals', { seconds: 2.4 }))
     if (coin.unlocked('gold')) ctx.time.after(3.6, () => hud.toast(`Gold trim for ${coin.tier.name}`, { seconds: 1.6 }))
   },
 
@@ -120,8 +126,8 @@ export default defineGame({
   },
 
   endRun(ctx) {
-    best = Math.max(best, stats.metres); had = base(ctx); runner.finished = true; display.learn(stats)
-    return { Distance: `${stats.metres} m`, Best: `${best} m`, Multiplier: `x${had}` }
+    save.keep.best = Math.max(save.keep.best, stats.metres); had = base(ctx); runner.finished = true; display.learn(stats)
+    return { Distance: `${stats.metres} m`, Best: `${save.keep.best} m`, Multiplier: `x${had}` }
   },
 
   idle(dt, ctx) {
@@ -139,7 +145,8 @@ export default defineGame({
 /** Lays a new course from the start. */
 function lay(ctx, seed) {
   stock.clear(); lights.clear(); floor.clear(); place.begin(seed)
-  course = createCourse({ rng: new Rng(seed), num: ctx.num, kinds: Object.keys(POWERS), speedScale: clamp(ctx.coin.effect('speed'), 0.7, 1.4), onAdd: place.add, onDrop: place.drop })
+  if (ctx.bot.active) way = []
+  course = createCourse({ rng: new Rng(seed), num: ctx.num, way, kinds: Object.keys(POWERS), speedScale: clamp(ctx.coin.effect('speed'), 0.7, 1.4), onAdd: place.add, onDrop: place.drop })
   title.begin(); if (title.standing) course.block(-1, title.standing.z)
   course.step(0); place.step(0)
 }
@@ -149,7 +156,7 @@ function over(ctx, title) { ctx.run.end({ title, hold: 1.7, slow: 0.85 }) }
 
 // ---- Score --------------------------------------------------------------------------
 
-/** One more for every three goals done in this run. */
+/** One more for every three goals done. */
 const base = (ctx) => Math.min(Math.max(1, ctx.num('multiplierMax')), 1 + missions.sets)
 const pay = (ctx, points) => ctx.run.add(points * base(ctx) * (powers.double ? 2 : 1))
 
@@ -166,7 +173,7 @@ function score(ctx) {
     if (passed(500)) ctx.moment('half-kilometre', m)
     if (Math.floor(stats.clean / 400) > Math.floor((stats.clean - more) / 400)) ctx.moment('flawless-stretch', stats.clean)
     for (const b of course.bars) if (b.roll && !b.passed && b.z1 < m) { b.passed = true; if (!b.gone) ctx.moment('train-passed') }
-    if (best && m > best && !stats.record) { stats.record = true; ctx.hud.banner('New best', 'Further than ever', 1.8); ctx.audio.play('win', { volume: 0.5 }) }
+    if (save.keep.best > 0 && m > save.keep.best && !stats.record) { stats.record = true; ctx.hud.banner('New best', 'Further than ever', 1.8); ctx.audio.play('win', { volume: 0.5 }) }
   }
   const set = course.sets.find((s) => m >= s.z0 && m < s.z1)
   if (set && set !== stats.set) { if (set.kind === 'yard') ctx.moment('yard-reached'); else if (set.kind === 'hall') ctx.moment('hall-reached'); stats.set = set }

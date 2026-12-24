@@ -1,7 +1,7 @@
 import { blockSky, blockWorld, ramp } from '@ploot/engine'
 
 // The place: the island, the camp with the old beacon, the four beacon sites, the
-// chests and the trees. Also what stays when a new run starts.
+// chests and the trees. Also what is saved of it.
 
 /** The four lands that have a beacon, in the order a player can light them. need is what the fire takes. */
 export const LANDS = [
@@ -33,10 +33,8 @@ const old = (p) => { const t = ramp('#8b8f9a', 6, 0.04), d = ramp('#8b8f9a', 3, 
 export const PALETTE = { old_stone: { paint: old, hard: Infinity, tool: 'pick', sound: 'stone', drops: null } }
 for (const l of [...LANDS, { id: 'home', color: '#ffe08a' }]) for (const lit of [false, true]) PALETTE[`${l.id}_${lit ? 'fire' : 'cold'}`] = { paint: sign(l.id, l.color, lit), hard: Infinity, sound: 'stone', drops: null, light: lit ? 15 : 0 }
 
-/** Natural blocks that are there again in the next run, and those of them that need the ground they grew on. */
-const GROWS = /_ore$|wood$|leaves$|^chest$|^cactus$/, PLANTS = /^tall_grass$|_flower$|^dry_bush$|^mushroom$/
-/** Around the start this many blocks of ground are whole again in every run, so nobody falls into his own pit. */
-const CAMP = 12
+/** Letters of a saved world at most. A save holds 32 KB, and 18,000 blocks of houses take 14. */
+const MOST = 32000
 
 export function createLand(ctx) {
   const world = blockWorld(ctx, { seed: ctx.num('worldSeed'), palette: PALETTE, keep: true })
@@ -108,30 +106,21 @@ export function createLand(ctx) {
     else if (n === 'chest') chests.set(`${x},${y},${z}`, x === cx && z === cz ? LOOT.camp : LOOT[world.biomeAt(world.center(x, y, z).x, world.center(x, y, z).z)] ?? LOOT.other)
   }
 
-  // ---- What stays. Everything a player built or dug is there again in the next run of this visit.
-  const kept = {}
+  // ---- What stays. Every run for points gets the untouched island, so all begin at the same place. What somebody built in
+  // peace is his: it is saved for him and there again next time.
+  const save = ctx.save({ keep: { peace: '' } }, () => land.saving?.())
   const land = {
     world, sky, sites, chests, start: world.start,
     /** Free floor for a pack stand: ctx.spot(id, { at: land.stand, turn: land.standTurn }). */
     stand: world.center(...((c) => [c[0], Y + 1, c[1]])(from(3, -4))).setY(world.start.at.y).clone(), standTurn: yaw + Math.PI * 0.75,
-    /** Puts the world of a mode in place. Beacons are cold again, trees, ores, chests and the ground of the camp are back. */
-    open(mode) { world.load(kept[mode] ?? []) },
-    close(mode) {
-      const all = world.save(), out = [], [w, , d] = world.size, fixed = new Set(), dug = new Set()
-      for (const s of Object.values(sites)) { fixed.add(s.cell.join()); for (const q of s.sockets) fixed.add(q.cell.join()); for (const [x, y, z] of s.posts) for (let j = 0; j < 4; j++) fixed.add(`${x},${y + j},${z}`) }
-      for (let k = 0; k < all.length; k += 2) if (!all[k + 1]) dug.add(all[k])
-      for (let k = 0; k < all.length; k += 2) {
-        const i = all[k], x = i % w, y = Math.floor(i / (w * d)), z = Math.floor(i / w) % d
-        if (fixed.has(`${x},${y},${z}`)) continue
-        if (dug.has(i)) {
-          const was = world.first(x, y, z) ?? ''
-          // A plant over a dug hole stays away: it would hide the hole.
-          if (PLANTS.test(was) ? !dug.has(i - w * d) : GROWS.test(was) || /wood$/.test(world.first(x, y + 1, z) ?? '') || (was && Math.hypot(x - sx, z - sz) < CAMP)) continue
-        } else if (Math.abs(x - sx) < 2 && Math.abs(z - sz) < 2 && y >= sy && y < sy + 3) continue
-        out.push(i, all[k + 1])
-      }
-      kept[mode] = out
-    },
+    /** Puts the world of a mode in place: 'calm' is what this player has built, everything else is untouched. */
+    open(mode) { if (mode === 'calm') world.unpack(save.keep.peace); else world.load() },
+    /** Where the player begins. Somebody may have built there in peace. Then it is on top of that. */
+    get begin() { const at = world.start.at.clone(); if (world.solid(sx, sy, sz) || world.solid(sx, sy + 1, sz)) at.y = world.top(at.x, at.z).y; return at },
+    /** calm.js puts a function here while somebody builds in peace. It is called right before the game is saved. */
+    saving: null,
+    /** Saves the peaceful world. False when it has grown too large for a save: then the last state that fits stays. */
+    keep() { const text = world.pack(), fits = text.length <= MOST; if (fits) save.keep.peace = text; return fits },
     /** Middle of the nearest trunk that still stands, or null. not("x,y,z") leaves some out. */
     tree(p, not = null) {
       let best = null, near = 1e9

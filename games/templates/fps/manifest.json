@@ -29,8 +29,14 @@
     "heavyArmour": 480, "heavyHealth": 440,
     "rounds": 2, "roundHarder": 0.2, "holdSeconds": 60,
     "killPoints": 100, "headPoints": 50, "comboSeconds": 6, "comboMost": 6, "advance": 0.06,
-    "stagePoints": 500, "precisionPoints": 800, "speedPoints": 12, "winPoints": 3000
+    "stagePoints": 500, "precisionPoints": 800, "speedPoints": 12, "winPoints": 3000,
+    "aloneMatch": 0, "matchSeats": 8, "teamSeats": 4, "matchMinutes": 4, "ringSize": 1, "rivalSkill": 0.35, "oneHit": 0, "onlyGun": "", "matchMood": "overcast"
   },
+  "rooms": [
+    { "way": "versus", "as": "last", "most": 8, "line": "Up to {n} fight until one is left.", "bots": true },
+    { "way": "versus", "as": "fight", "most": 8, "line": "Up to {n} fight for points.", "bots": true },
+    { "way": "team", "most": 4, "line": "Up to {n} take the town together.", "bots": true }
+  ],
   "packs": [],
   "dials": [
     { "key": "playerHealth", "label": "Health", "hint": "How much a player can take.", "min": 40, "max": 300, "step": 10 },
@@ -44,7 +50,9 @@
     { "key": "enemySkill", "label": "How well enemies aim", "hint": "0.1 misses a lot, 0.8 hardly ever.", "min": 0.1, "max": 0.8, "step": 0.02 },
     { "key": "enemyPace", "label": "How hard enemies push", "hint": "How often they go around, throw and attack. 1 is normal.", "min": 0.3, "max": 2, "step": 0.1 },
     { "key": "holdSeconds", "label": "Length of a counter attack", "hint": "Seconds a position has to be held.", "min": 20, "max": 120, "step": 5 },
-    { "key": "rounds", "label": "Missions in a run", "hint": "Every other one starts at the far end of the town. Each one is harder.", "min": 1, "max": 4, "step": 1 }
+    { "key": "rounds", "label": "Missions in a run", "hint": "Every other one starts at the far end of the town. Each one is harder.", "min": 1, "max": 4, "step": 1 },
+    { "key": "aloneMatch", "label": "What somebody alone plays", "hint": "0 missions. Against computers: 1 last one standing, 2 most points.", "min": 0, "max": 2, "step": 1 },
+    { "key": "rivalSkill", "label": "How well computers fight", "hint": "Those in a match. 0.1 is easy, 0.8 is very hard.", "min": 0.1, "max": 0.8, "step": 0.05 }
   ],
   "moments": [
     { "key": "enemy-beaten", "label": "an enemy falls", "also": ["shoot an enemy", "a guard is taken down", "a gunman is taken down", "a target is taken down"] },

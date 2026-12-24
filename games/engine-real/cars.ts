@@ -1,9 +1,11 @@
 import * as THREE from 'three'
 import { clamp, damp, lerp, noise3, Rng, smooth, TAU, toColor, type ColorLike, type Vec3 } from '../engine/math'
 import { FRONT, knots, REAR, SIDE, DESIGNS, CARS, type CarKind, type V3, type P2, type Row, type Tools, type Design, type Lamp } from './car-designs'
+import { hint } from '../engine/plain'
 import { realWeather, tileSet, useRenderer } from './surface'
 import { Hook } from './terrain'
 import { evening } from './sky'
+import { luck } from './luck'
 import { loadTexture } from '../engine/materials'
 import type { VehicleModel } from '../engine/models'
 import { Sculpt } from '../engine/sculpt'
@@ -425,6 +427,21 @@ const SHELL_COLOR = /* glsl */ `
   if (!gl_FrontFacing) { diffuseColor.rgb = vec3(.035, .034, .033) * (.8 + .4 * n3); gRough = .85; gMetal = gCoat = 0.; gGlow = vec3(0.); gBump = 0.; }
 #endif
 }`
+/** Without a graphics card: paint, and dark windows. */
+const PLAIN_SHELL = /*@__PURE__*/ hint(`
+#ifdef WRECK
+diffuseColor.rgb = vec3(.05, .042, .036);
+#else
+diffuseColor.rgb = planAt().b < 0. ? vec3(.02, .023, .026) : vPaint;
+#endif
+diffuseColor.a = 1.;`)
+const PLAIN_PARTS = /*@__PURE__*/ hint(`
+#ifdef WRECK
+diffuseColor.rgb = vec3(.05, .042, .036);
+#else
+if (vColor.r > .97 && vColor.b > .97 && vColor.g < .03) diffuseColor.rgb = vPaint; else if (vColor.b > .97 && vColor.r < .03) diffuseColor.rgb = vec3(.018);
+#endif
+glow += vColor.rgb * vMat.z * 10.;`)
 const finish = (f: string) => withSurroundings(f)
   .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = gMetal;')
   .replace('#include <normal_fragment_maps>', BUMP).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += gGlow;')
@@ -466,7 +483,7 @@ export function shellMaterial(c: CarParts, look: Look, wreck = false) {
     if (rust) { useRenderer(r); s.uniforms.tRust = rust.color }
     Object.assign(s.uniforms, { tPlan: { value: map }, tLamp: { value: lamps }, tPlate: { value: plates() }, uRows: { value: new THREE.Vector4(...plan.off) }, uPlan: { value: new THREE.Vector2(plan.w, plan.h) }, uFlat: { value: d.matt ? 1 : 0 }, uScratch: look.scratch, uLA: { value: A }, uLB: { value: B }, uLN: { value: count }, uEnd: { value: plan.body.length - 0.01 }, uState: look.state, uPaint: look.paint, uHits: look.hits, uHit: look.hit })
     s.vertexShader = vertex(s.vertexShader).replace('void main() {', 'attribute vec3 aAt; varying vec3 vAt; varying float vPlate;\nvoid main() {\nvAt = aAt;').replace('vUp =', 'vPlate = floor(rh(vPaint * 91.7 + 3.) * 7.99);\nvUp =')
-    s.fragmentShader = finish(s.fragmentShader.replace('#include <common>', FRAG_PARS + (wreck ? BURNT : '') + SHELL_PARS).replace('#include <color_fragment>', SHELL_COLOR))
+    s.fragmentShader = finish(s.fragmentShader.replace('#include <common>', FRAG_PARS + (wreck ? BURNT : '') + SHELL_PARS).replace('#include <color_fragment>', SHELL_COLOR + PLAIN_SHELL))
   }
   m.customProgramCacheKey = () => `carshell${wreck}`
   return m
@@ -481,7 +498,7 @@ export function glassMaterial(c: CarParts, look: Look) {
       { float hole = (texture2D(tPlan, vec2(vAt.x, vAt.y + uRows.z) / uPlan).b - .5) * ${(RANGE * 2).toFixed(3)}; if (hole > .004) discard;
         float n = rn(vObj * 3.) * .6 + rn(vObj * 17.) * .4, wiped = 0.;
         if (vObj.z > uWipe.z) for (int i = 0; i < 2; i++) { float r = length(vec2(vObj.x - uWipe.x * (i == 0 ? -.62 : .08), (vObj.y - uWipe.y) * 1.25)); wiped = max(wiped, smoothstep(uWipe.x * .68, uWipe.x * .66, r) * smoothstep(.1, .13, r)); }
-        gSmear = vState.w * (.05 + .13 * smoothstep(.25, .85, n) + .16 * smoothstep(-.05, 0., hole)) * (1. - wiped * .88); gRough = .03 + gSmear * .25; diffuseColor.rgb = vec3(.2, .165, .12); }`))
+        gSmear = vState.w * (.05 + .13 * smoothstep(.25, .85, n) + .16 * smoothstep(-.05, 0., hole)) * (1. - wiped * .88); gRough = .03 + gSmear * .25; diffuseColor.rgb = vec3(.2, .165, .12); }` + hint('discard;')))
       .replace('#include <opaque_fragment>', /* glsl */ `
         { float nv = saturate(dot(geometryNormal, geometryViewDir)), f = pow(1. - nv, 5.); float a = clamp(max(mix(uDark, 1., f), gSmear), 0., 1.);
           gl_FragColor = vec4(totalSpecular * 1.35 + totalDiffuse * gSmear + vec3(.004, .006, .006), a); }`)
@@ -518,7 +535,7 @@ export function partsMaterial(look: Look, wreck = false, wheel = false) {
         float g = grime(vState.w * 1.15) * (vMat.z > .02 ? 0. : 1.); c = mix(c, vec3(.17, .138, .1) * (.8 + .4 * f), g); gRough = mix(gRough, .95, g); gMetal *= 1. - g;
         gGlow += c * vMat.z * 10. * step(.02, vMat.z);
 #endif
-        diffuseColor.rgb = c; }`))
+        diffuseColor.rgb = c; }` + PLAIN_PARTS))
   }
   m.customProgramCacheKey = () => `carparts${wreck}${wheel}`
   return m
@@ -607,7 +624,7 @@ export class Car implements VehicleModel {
   /** Pushes the metal in where something hit. point is in world space, strength 0 to 1. */
   dent(point: { x: number; y: number; z: number } | 'front' | 'rear' | 'left' | 'right', strength = 0.5) {
     if (typeof point === 'string') {
-      const d = this.design, w = d.w * 0.96, r = () => Math.random() - 0.5, y = d.r + 0.28 + r() * 0.2
+      const d = this.design, w = d.w * 0.96, r = () => luck() - 0.5, y = d.r + 0.28 + r() * 0.2
       return this.dentAt(point === 'front' ? P.set(r() * w * 1.5, y, d.front - 0.05) : point === 'rear' ? P.set(r() * w * 1.5, y, d.rear + 0.05) : P.set(point === 'left' ? w : -w, y + 0.1, (d.front + d.rear) / 2 + r() * 2), strength)
     }
     this.object.updateWorldMatrix(true, false); return this.dentAt(this.object.worldToLocal(P.set(point.x, point.y, point.z)), strength)

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { shared } from '../engine/materials'
+import { hint, plain } from '../engine/plain'
 import { floorLight, glow } from './life'
 
 // How blocks are lit. A face is four numbers on the graphics card, its shape comes
@@ -98,11 +99,17 @@ const FINISH = /* glsl */ `
 
 const NORMAL = 'vec3 normal = normalize(vNormal), nonPerturbedNormal = normal;'
 const swap = (s: string, pairs: readonly (readonly [string, string])[]) => { for (const [a, b] of pairs) { if (!s.includes(a)) throw new Error(`Shader has no ${a}`); s = s.replace(a, () => b) } return s }
+/** Without a graphics card: the nearest dot of the tile, one light for the whole face. */
+const PLAIN = (alpha: string) => hint(`
+vec4 texel = textureLod(uTiles, vec3((floor(vPx) + .5) / 16., vInfo.x), 0.); diffuseColor = vec4(texel.rgb * vInfo.z, ${alpha}); shine = ${alpha === '1.' ? '(1. - texel.a) * 1.1' : 'vInfo.y * step(vPx.y, 7.99)'};
+${PLAIN_LIGHT}`)
+const PLAIN_LIGHT = `skyL = vSky.x; blockL = vBlock.x; if (uHeld.w > .5) blockL = max(blockL, (uHeld.w - distance(-vViewPosition, uHeld.xyz) * .85) / 15.);
+open = mix(.03, 1., skyL * skyL) * vDim * .8; sunny = .82 * smoothstep(.02, .5, skyL); more = (uTorch * (blockL * blockL * 4.2 * (1. - .72 * uDay * skyL * skyL)) + ${floorLight('(skyL * skyL)')}) * vDim; glow += diffuseColor.rgb * shine * 2.6;`
 export type LooseMaterial = THREE.MeshLambertMaterial & { lit: { value: THREE.Vector2 } }
 
 /** Materials of one world. They share their uniforms. */
 export class Shades {
-  readonly u: ShadeUniforms = { uLight: { value: null }, uQuads: { value: null }, uTiles: { value: null }, uSize: { value: new THREE.Vector3() }, uSoft: { value: 1 }, uWater: { value: [] }, uLava: { value: [] }, uHeld: { value: new THREE.Vector4() } }
+  readonly u: ShadeUniforms = { uLight: { value: null }, uQuads: { value: null }, uTiles: { value: null }, uSize: { value: new THREE.Vector3() }, uSoft: { value: plain.on ? 0 : 1 }, uWater: { value: [] }, uLava: { value: [] }, uHeld: { value: new THREE.Vector4() } }
   readonly solid = this.terrain(false); readonly cut = this.terrain(true); readonly fluid = this.liquid(false); readonly sea = this.liquid(true)
   readonly solidDepth = this.depth(false); readonly cutDepth = this.depth(true)
   dispose() { for (const m of [this.solid, this.cut, this.fluid, this.sea, this.solidDepth, this.cutDepth]) m.dispose() }
@@ -115,7 +122,7 @@ export class Shades {
       s.vertexShader = swap(s.vertexShader, [['#include <common>', `#include <common>\n${DECODE}\n${LIGHT}`], ['#include <uv_vertex>', 'readFace(); readLight();'], ['#include <beginnormal_vertex>', 'vec3 objectNormal = faceN;'], ['#include <begin_vertex>', 'vec3 transformed = faceP;']])
       s.fragmentShader = swap(s.fragmentShader, [
         ['#include <common>', `#include <common>\n${HEAD_FRAG}\n${CRISP}`],
-        ['#include <map_fragment>', `blendCorners(); vec4 texel = tileAt(vPx, vInfo.x); diffuseColor = vec4(texel.rgb * vInfo.z, ${cut ? 'texel.a' : '1.'}); shine = ${cut ? 'vInfo.y * step(vPx.y, 7.99)' : '(1. - texel.a) * 1.1'};`],
+        ['#include <map_fragment>', `blendCorners(); vec4 texel = tileAt(vPx, vInfo.x); diffuseColor = vec4(texel.rgb * vInfo.z, ${cut ? 'texel.a' : '1.'}); shine = ${cut ? 'vInfo.y * step(vPx.y, 7.99)' : '(1. - texel.a) * 1.1'};${PLAIN(cut ? 'texel.a' : '1.')}`],
         ['#include <normal_fragment_begin>', NORMAL], ['#include <lights_fragment_begin>', LAMPS], ['#include <lights_fragment_end>', FINISH],
       ])
     }
@@ -160,7 +167,8 @@ ${DECODE}\n${LIGHT}\nfloat c0(vec3 p){ vec2 q = p.xz - vec2(cell.xz); return q.x
           int k = int(clamp(floor((n - .22) * 1.75 * 5.), 0., 4.));
           float edge = pow(1. - abs(dot(normalize(vViewPosition), normalize(vNormal))), 3.);
           diffuseColor = lava ? vec4(uLava[k], 1.) : vec4(uWater[k], mix(.68, .96, edge));
-          shine = lava ? 1. : 0.;`],
+          shine = lava ? 1. : 0.;${hint(`diffuseColor = vInfo.x > .5 ? vec4(uLava[2], 1.) : vec4(uWater[2], .8); shine = vInfo.x > .5 ? 1. : 0.;
+${PLAIN_LIGHT}`)}`],
         ['#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal) * (gl_FrontFacing ? 1. : -1.), nonPerturbedNormal = normal;'], ['#include <lights_fragment_begin>', LAMPS], ['#include <lights_fragment_end>', FINISH],
         ['#include <opaque_fragment>', `#ifdef USE_FOG\n if (!lava) outgoingLight = mix(outgoingLight, fogColor * mix(.03, 1., skyL * skyL), edge * .55);\n#endif\n#include <opaque_fragment>`],
       ])

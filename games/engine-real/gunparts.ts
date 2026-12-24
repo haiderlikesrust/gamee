@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { textureLoads } from '../engine/materials'
+import { hint } from '../engine/plain'
 import { clamp, lerp, smooth, TAU, toColor, type ColorLike, type Vec3 } from '../engine/math'
 import type { Slices } from './later'
 
@@ -195,6 +196,15 @@ float gSun = 1., gAo = 1., gRef = 1., gRough, gMetal; vec2 gRelief; vec3 gTx, gT
 vec4 pick(vec2 uv, float layer){ return texture(tColor, vec3(uv, layer)); }
 vec3 openUp(vec3 c){ return c * c * 4.; }
 `
+/** Without a graphics card: the colour of the coat, cloth for gloves and sleeves, and no small marks. */
+const PLAIN = /*@__PURE__*/ hint(`
+#ifdef GUN_MARKS
+discard;
+#endif
+#ifndef GUN_REST
+if (uCoat.a > 0. && vMat.z < .7) diffuseColor.rgb = mix(diffuseColor.rgb, uCoat.rgb * .7, uCoat.a);
+#endif
+diffuseColor.rgb = max(diffuseColor.rgb, vec3(.02));`)
 const FRAG_COLOR = /* glsl */ `
 #include <color_fragment>
 float layer = vLayer;
@@ -334,7 +344,7 @@ export function gunMaterial(u: GunUniforms, o: { view?: boolean; marks?: boolean
       // Shade comes from where the player stands, not from the wall the barrel is poked into.
       .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>\n${o.view ? '#if defined( USE_ENVMAP ) || defined( USE_SHADOWMAP )\nworldPosition.xyz = mix(cameraPosition, worldPosition.xyz, .3);\n#endif' : ''}`)
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nprecision mediump sampler2DArray; precision mediump sampler3D;\n${FRAG}`)
-      .replace('#include <color_fragment>', FRAG_COLOR)
+      .replace('#include <color_fragment>', FRAG_COLOR + PLAIN)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = gMetal;')
       .replace('#include <normal_fragment_maps>', FRAG_NORMAL)

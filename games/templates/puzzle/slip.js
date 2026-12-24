@@ -30,8 +30,7 @@ export class Slip {
   ask(o) { this.o = o; this.open = true; this.armed = false; this.t = 0; this.i = 0; this.hover = -1; this.root.visible = true; this.shown = 0; this.paint(); this.move(); this.ctx.audio.play('card', { pitch: 0.7 }) }
   close() { this.open = false; this.t = 0 }
   press(i) { const b = this.o?.buttons[i]; if (!this.open || !b || this.t < SAFE) return false; this.ctx.audio.play('click'); b.act(); return true }
-  /** Where button i is in the world, for the bot. */
-  spot(i) { const s = this.spots[i]; return s && new THREE.Vector3(s.x + s.w / 2 - this.sheet.w / 2, Y, s.y + s.h / 2 - this.sheet.h / 2) }
+
   paint() {
     const { o } = this, { side } = this.layout, lit = this.lit
     this.sheet.draw((g, w, h) => {

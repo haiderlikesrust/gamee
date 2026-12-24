@@ -10,6 +10,8 @@ export const GUNS = {
   marksman: { name: 'Marksman rifle', damage: 74, spare: 50, aimFov: 34 },
   // These lie on the ground next to whoever had them.
   smg: { name: 'Compact gun', damage: 24, spare: 96 }, lmg: { name: 'Machine gun', damage: 34, spare: 200 },
+  // What everybody has in the hand when the last one standing wins.
+  pistol: { name: 'Pistol', damage: 30, spare: 60 },
 }
 export const START = ['rifle', 'shotgun', 'marksman']
 
@@ -20,16 +22,16 @@ export const LOOKS = [
 ]
 const GOLD = { coat: '#c49a45', coatAmount: 0.92, wear: 0.15, dust: 0 }
 
-export const prepare = (ctx) => prepareGuns(ctx, Object.keys(GUNS))
+export const prepare = (ctx, kinds = Object.keys(GUNS)) => prepareGuns(ctx, kinds)
 
-/** hit(mob, damage, head) runs after every hit. */
-export function createGuns(ctx, hit) {
-  const { num, coin, input } = ctx, power = () => num('gunPower') * coin.effect('damage'), look = () => ({ ...LOOKS[Math.round(coin.bonus('skin')) % LOOKS.length], ...(coin.unlocked('gold') && GOLD) })
+/** hit(mob, damage, head) runs after every hit. own: another start than the one of the operation, for versus.js. */
+export function createGuns(ctx, hit, own = {}) {
+  const { num, coin, input } = ctx, power = () => (own.power ?? num('gunPower')) * coin.effect('damage'), look = () => ({ ...LOOKS[Math.round(coin.bonus('skin')) % LOOKS.length], ...(coin.unlocked('gold') && GOLD) })
   // Gamepad: RB throws, a push on the right stick strikes, Y changes the gun, X reloads and takes things.
   input.bind('ability', { keys: ['KeyG'], pad: [5], touch: 'Grenade' }).bind('special', { keys: ['KeyV', 'KeyF'], pad: [11] }).bind('crouch', { touch: 'Duck' })
   input.bind('next', { pad: [3] }).bind('prev', { pad: [] }).bind('interact', { pad: [2] })
-  const guns = loadout(ctx, START, {
-    damage: power(), head: num('headshot'), spare: num('ammoShare'), grenades: num('grenades'), stats: GUNS,
+  const guns = loadout(ctx, own.kinds ?? START, {
+    damage: power(), head: num('headshot'), spare: num('ammoShare'), grenades: own.grenades ?? num('grenades'), stats: GUNS, all: own.all ?? Object.keys(GUNS),
     look: look(), onHit: hit,
   })
   // What is bought at the field store works at once.

@@ -2,18 +2,26 @@ import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { nanoid } from 'nanoid'
+import { waysOf } from '../../rooms'
 import { manifestSchema, TEMPLATE_IDS, TEMPLATES, type Manifest } from '../../types'
 import { addEvent, all, get, run, tx, type GameRow } from '../db'
 import { dataPath } from '../env'
+import { logError } from '../http'
+import { economyOf, settingsOf } from '../lookup'
+import { baseHash, baseState } from './base-state'
 import { strictFranchisesIn, themeFor } from './flavor'
 import { playtest, type PlaytestReport } from './playtest'
-import { ASSET_EXT, bundle, formatViolations, listFiles, readManifest, scanSource } from './policy'
+import { kindSaid } from './plan'
+import { ASSET_EXT, bundle, formatViolations, listFiles, manifestText, readManifest, scanSource, writeBundle } from './policy'
 import { withoutWords } from './read/moments'
+import type { SameTest } from './same'
 import { templateDir, templateProblem } from './templates'
+import { withoutTester } from './tester'
+import { roomsTested, testTogether } from './roomtest'
 import { droppedBy } from './wiring'
 
-// Published versions are never changed. A version folder appears complete or not
-// at all, and the database points at it only after it is in place.
+// Published versions are never changed, but for renew() below. A version folder appears
+// complete or not at all, and the database points at it only after it is in place.
 
 const ID = /^[\w-]{1,64}$/
 const gameDir = (gameId: string, ...parts: string[]) => {
@@ -90,9 +98,8 @@ export async function build(src: string, out: string, gameId: string): Promise<{
   if (dropped.length) return { problems: dropped.join('\n') }
   removeDir(out)
   mkdirSync(out, { recursive: true })
-  writeFileSync(path.join(out, 'main.js'), b.code)
-  writeFileSync(path.join(out, 'main.js.map'), b.map)
-  writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(m.manifest, null, 2))
+  writeBundle(out, b)
+  writeFileSync(path.join(out, 'manifest.json'), manifestText(m.manifest))
   if (existsSync(path.join(src, 'assets'))) copySource(path.join(src, 'assets'), path.join(out, 'assets'))
   return { manifest: m.manifest }
 }
@@ -107,8 +114,10 @@ export interface PublishInput {
   notes: string
   /** A passing playtest of exactly these files. Without it publish() runs one. */
   tested?: Tested
-  /** Only for the launch version, which is an unmodified template that ships already tested. */
+  /** Only for the launch version, a template that ships already tested, with other colours and params it was tested with, playing together included (tests/roomtest.test.ts). */
   trustedTemplate?: boolean
+  /** What is known about that template from the check of the starting games. */
+  again?: SameTest
   /** Runs in the same transaction that makes the version live. */
   onLive?: (n: number) => void
 }
@@ -126,10 +135,13 @@ export async function publish(p: PublishInput): Promise<number> {
 
     let tested = p.tested?.hash === hash && p.tested.report.ok ? p.tested : undefined
     if (!tested && !p.trustedTemplate) {
-      const r = await playtest(p.gameId, out)
+      const r = await playtest(p.gameId, out, { twice: true })
       if (!r.report.ok) throw new Error(`The playtest failed: ${r.report.reasons.join(' ')}`)
       tested = { hash, ...r }
     }
+    // Whether it can be played together decides only that. Alone it goes live in any case.
+    if (tested && tested.report.rooms === undefined) tested.report.rooms = await testTogether(p.gameId, out)
+    const rooms = p.trustedTemplate ? (built.manifest.rooms.length ? 'works' : null) : roomsTested(tested?.report.rooms)
     if (tested?.screenshot) writeFileSync(path.join(out, 'screenshot.jpg'), tested.screenshot)
     moveDir(path.join(staging, 'src'), path.join(out, 'src'))
 
@@ -140,8 +152,8 @@ export async function publish(p: PublishInput): Promise<number> {
     try {
       tx(() => {
         run(`UPDATE versions SET status = 'archived' WHERE game_id = ? AND status = 'live'`, p.gameId)
-        run('INSERT INTO versions(game_id, n, job_id, status, notes, playtest, created_at) VALUES(?,?,?,?,?,?,?)',
-          p.gameId, n, p.jobId, 'live', p.notes.slice(0, 1000), tested ? JSON.stringify(tested.report) : null, Date.now())
+        run('INSERT INTO versions(game_id, n, job_id, status, notes, playtest, rooms, created_at) VALUES(?,?,?,?,?,?,?,?)',
+          p.gameId, n, p.jobId, 'live', p.notes.slice(0, 1000), tested ? JSON.stringify(tested.report) : p.again ? JSON.stringify({ again: p.again }) : null, rooms, Date.now())
         run('UPDATE games SET version_n = ? WHERE id = ?', n, p.gameId)
         p.onLive?.(n)
       })
@@ -170,14 +182,28 @@ export async function publishTemplate(row: GameRow): Promise<number> {
     copySource(templateDir(template), work)
     const base = readManifest(work)
     if ('error' in base) throw new Error(`The ${template} template is broken. ${base.error}`)
-    const manifest = manifestSchema.parse({ ...base.manifest, moments: withoutWords(base.manifest.moments), title: row.name.slice(0, 48), tagline: tagline(row, base.manifest.tagline), theme: themeFor(`${row.name}. ${row.description} ${row.prompt}`, row.id, base.manifest.theme, base.manifest.without) })
-    writeFileSync(path.join(work, 'manifest.json'), JSON.stringify(manifest, null, 2))
-    const n = await publish({ gameId: row.id, src: work, jobId: null, notes: `First version, ready to play. Built from the ${TEMPLATES[template].name} base in this game's colours.`, trustedTemplate: true })
+    const alone = matchAlone(row, base.manifest)
+    const manifest = manifestSchema.parse({ ...base.manifest, moments: withoutWords(base.manifest.moments), title: row.name.slice(0, 48), tagline: tagline(row, alone?.line ?? base.manifest.tagline), ...(alone && { params: { ...base.manifest.params, aloneMatch: alone.param } }), theme: themeFor(`${row.name}. ${row.description} ${row.prompt}`, row.id, base.manifest.theme, base.manifest.without) })
+    writeFileSync(path.join(work, 'manifest.json'), manifestText(manifest))
+    const tried = baseState(template)
+    const n = await publish({ gameId: row.id, src: work, jobId: null, notes: `First version, ready to play. Built from the ${TEMPLATES[template].name} base in this game's colours.`, trustedTemplate: true, again: tried?.hash === baseHash(templateDir(template), base.manifest.look) ? tried.again : undefined })
     addEvent(row.id, 'good', 'published', `Version ${n} is live. It is a playable starting point while the first build gets funded.`)
     return n
   } finally {
     removeDir(work)
   }
+}
+
+/**
+ * "A pvp game where the last one to survive wins", and nobody else is here yet: then the run alone is that match too, against
+ * computers. Only when matches are all the creator wants, and no rule pays for something that happens in the other game alone.
+ * "A battle royale" says the same about the game for one player.
+ */
+function matchAlone(row: GameRow, { params, rooms }: Manifest): { param: number; line: string } | null {
+  const { together } = settingsOf(row), said = kindSaid(row.prompt), royale = said.clear && said.template === 'royale' && together?.way !== 'team'
+  const way = together?.way === 'versus' ? waysOf(together, rooms, 'works').ways[0] : royale ? waysOf({ way: 'versus', as: 'last' }, rooms, 'works').ways[0] : undefined
+  if (params.aloneMatch !== 0 || !way?.bots || (way.as !== 'last' && way.as !== 'fight') || economyOf(row).rules.some((r) => r.when.on === 'moment')) return null
+  return { param: way.as === 'last' ? 1 : 2, line: way.line }
 }
 
 function tagline(row: GameRow, fallback: string) {
@@ -199,6 +225,59 @@ export function versionFile(gameId: string, n: number, file: string): string | n
   const full = path.resolve(root, file)
   return full.startsWith(root + path.sep) && existsSync(full) ? full : null
 }
+
+// ---- Versions from before -------------------------------------------------------------
+// They had the test player in main.js, where everybody could read it and let it play. Their main.js becomes test.js and
+// players get one without it, made from that same file and not from the source, so nothing else in the game changes.
+
+const RENEWED = 'renewed.json', HALF = '.renewing'
+const EMPTY_MAP = JSON.stringify({ version: 3, sources: [], names: [], mappings: '' })
+/** When a version from before got a main.js without the test player. Null: it was built that way. */
+export function renewedAt(gameId: string, n: number): number | null {
+  const file = path.join(versionDir(gameId, n), RENEWED)
+  return existsSync(/* turbopackIgnore: true */ file) ? (JSON.parse(readFileSync(/* turbopackIgnore: true */ file, 'utf8')) as { at: number }).at : null
+}
+const going = new Map<string, Promise<boolean>>()
+/** Makes sure that players of this version get no test player. The site calls it before it gives a file away, and the worker for all of them. True when there was something to do. */
+export async function renew(gameId: string, n: number): Promise<boolean> {
+  const dir = versionDir(gameId, n), at = (name: string) => path.join(dir, name), has = (name: string) => existsSync(/* turbopackIgnore: true */ at(name))
+  if ((has('test.js') && !has(HALF)) || !has('main.js')) return false
+  const known = going.get(dir)
+  if (known) return known
+  const work = split(gameId, n, at, has).finally(() => going.delete(dir))
+  going.set(dir, work)
+  return work
+}
+/** The site and the worker can both be here, or one of them stopped half way. In every order the same two files come out. */
+async function split(gameId: string, n: number, at: (name: string) => string, has: (name: string) => boolean): Promise<boolean> {
+  const text = (name: string) => readFileSync(/* turbopackIgnore: true */ at(name), 'utf8')
+  // Nobody ever sees half a file.
+  const put = (name: string, s: string) => { const t = at(`.${name}-${nanoid(6)}`); writeFileSync(t, s); renameSync(t, at(name)) }
+  writeFileSync(at(HALF), '')
+  // First the file that may be replaced and then whether it was.
+  let map = has('main.js.map') ? text('main.js.map') : EMPTY_MAP, code = text('main.js')
+  if (has('test.js')) { code = text('test.js'); map = has('test.js.map') ? text('test.js.map') : EMPTY_MAP } else { put('test.js.map', map); put('test.js', code) }
+  const players = await withoutTester(code, map)
+  if (players.left.length) logError(`renew ${gameId} v${n}`, `Something of the test player is still in the file for players: ${players.left.slice(0, 3).map((l) => `${l.file}:${l.line ?? '?'}`).join(', ')}`)
+  if (!has(RENEWED)) put(RENEWED, JSON.stringify({ at: Date.now() }))
+  put('main.js.map', players.map)
+  put('main.js', players.code)
+  rmSync(at(HALF), { force: true })
+  // It is another file now, so the worker tests it once more.
+  run('DELETE FROM fair_versions WHERE game_id = ? AND n = ?', gameId, n)
+  return true
+}
+/** All versions that somebody can still open or that can come back. For the worker, once when it starts. */
+export async function renewVersions(signal?: AbortSignal): Promise<string | void> {
+  let done = 0
+  for (const v of all<{ game_id: string; n: number }>(`SELECT game_id, n FROM versions WHERE status <> 'rejected' ORDER BY status = 'live' DESC, created_at DESC`)) {
+    if (signal?.aborted) return
+    try { if (await renew(v.game_id, v.n)) done++ } catch (e) { logError(`renew ${v.game_id} v${v.n}`, e) }
+  }
+  if (done) return `${done} versions from before got a file for players without the test player`
+}
+/** The file a visit was played with. Tapes from before a version was renewed belong to the file it had then. */
+export const mainOf = (v: { game_id: string; version_n: number; started_at: number }): 'main.js' | 'test.js' => (v.started_at < (renewedAt(v.game_id, v.version_n) ?? 0) ? 'test.js' : 'main.js')
 
 /** Puts the last good version back. Returns its number, or null when there is nothing to go back to. */
 export function rollback(gameId: string, reason: string): number | null {

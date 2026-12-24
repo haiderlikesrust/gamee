@@ -140,6 +140,8 @@ A quiet second for an offer (`moment`) is right after a card was taken: `ctx.off
 
 **One long duel or other goals.** `rivals` at 1 is a single duel. `goOn()` in `night.js` decides what follows a duel, `finished()` what a win is worth. `close(title)` ends the run.
 
+**More to save.** `this.keep` in `night.js` comes from `ctx.save`. It holds whether the first lesson was seen and which rivals were beaten. A deck or health that a player brings along from an earlier night helps him, so it belongs into `start` and never into `keep`.
+
 ## Keep
 
 - `ai.js` works on `glimpse()`. A rival that sees your hand feels unfair within minutes.

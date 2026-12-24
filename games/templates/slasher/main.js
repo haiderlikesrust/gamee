@@ -90,12 +90,22 @@ function heart(ctx, at) { ctx.pickups.add({ kind: 'health', at: [at.x, 0, at.z],
 // ---- Test player ------------------------------------------------------------
 
 const memo = { next: 0, chain: 0, side: 1, x: 0, z: 0, stuck: 0 }
+/** What to do right now: roll, parry or nothing. */
+function alarmOf(ctx, from) {
+  const { zones } = foes, { now } = ctx.time
+  while (zones.length && zones[0].when < now - 1) zones.shift()
+  for (const z of zones) if (z.when > now && z.when - now < 0.32 && flatDistance(z.at, from) < z.radius + 0.5) return { act: 'roll', from: z.at }
+  const near = (w) => { const d = flatDistance(from, w.at); return w.amount && !w.done && w.r < d && d - w.r < 2.2 }
+  for (const m of ctx.mobs.list) if (!m.dead && m.data.golem?.waves.some(near)) return { act: 'roll', from: m.position, through: true }
+  const m = foes.threat(from, 5), left = m ? m.data.threat - m.age : 9
+  return left > 0 && left < 0.18 ? { act: 'parry', from: m.position } : null
+}
 /** Fights the nearest enemy, rolls out of red circles, parries what glints, and walks on when a gate opens. */
 function bot(ctx) {
   const b = ctx.bot, p = ctx.player, t = ctx.time.now
   if (!p || !hero || p.dead) return
   if (t < memo.next - 3) memo.next = 0
-  const foe = foes.pick(p.position, p.yaw, 60), alarm = foes.alarm(p.position)
+  const foe = foes.pick(p.position, p.yaw, 60), alarm = alarmOf(ctx, p.position)
   b.hold('sprint', false); b.hold('block', false)
   if (alarm?.act === 'roll' && p.dodging <= 0) {
     const away = Math.atan2(p.position.x - alarm.from.x, p.position.z - alarm.from.z) + (alarm.through ? Math.PI : 0)

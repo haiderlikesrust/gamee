@@ -61,14 +61,28 @@ export async function hasTwin(g: GameRow, png: Buffer): Promise<boolean> {
  * Opens a published version like a visitor does and takes pictures of its title view, or of a run after
  * `playFor` seconds. Returns the one with the most to see.
  */
-export function pictureOf(g: GameRow, n: number, playFor: number, signal?: AbortSignal): Promise<Buffer> {
-  return onStage(g.id, versionDir(g.id, n), { viewport: SIZE, deviceScaleFactor: 1.5 }, signal, async ({ context, url, manifest }) => {
+export async function pictureOf(g: GameRow, n: number, playFor: number, signal?: AbortSignal): Promise<Buffer> {
+  try {
+    return await pictureIn(g, n, playFor, true, signal)
+  } catch (e) {
+    // Only where the processor draws. The plain look of the engine is ready much sooner.
+    if (!(e instanceof NotInTime) || signal?.aborted) throw e
+    return pictureIn(g, n, playFor, false, signal)
+  }
+}
+
+class NotInTime extends Error {}
+
+function pictureIn(g: GameRow, n: number, playFor: number, full: boolean, signal?: AbortSignal): Promise<Buffer> {
+  return onStage(g.id, versionDir(g.id, n), { viewport: SIZE, deviceScaleFactor: 1.5 }, signal, async ({ context, url, manifest, software }) => {
+    // All of the realistic look takes minutes and gigabytes there.
+    if (full && software && (manifest.look === 'real' || playFor)) throw new NotInTime()
     const { dials, look, minutes } = settingsOf(g)
     const page = await context.newPage()
     const post = (m: HostToGame) => page.evaluate((x) => (window as unknown as { send(m: unknown): void }).send(x), m as unknown)
-    await page.goto(url(playFor > 0), { waitUntil: 'commit' })
-    for (let ready = false, end = Date.now() + readyMsOf(manifest.look) + 5000; !ready; await sleep(60)) {
-      if (Date.now() > end) throw new Error('The game did not start.')
+    await page.goto(url(playFor > 0 ? 'bot' : full ? 'full' : undefined), { waitUntil: 'commit' })
+    for (let ready = false, end = Date.now() + (readyMsOf(manifest.look) + 5000) * (software ? 3 : 1); !ready; await sleep(60)) {
+      if (Date.now() > end) throw new (full && software ? NotInTime : Error)('The game did not start.')
       for (const raw of JSON.parse(await page.evaluate(() => (window as unknown as { take(): string }).take())) as unknown[]) {
         const m = parseGameMessage(raw)
         if (m?.t === 'hello') await post({ t: 'setup', dials, look, minutes })

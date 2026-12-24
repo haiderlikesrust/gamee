@@ -37,4 +37,6 @@ export const PinIcon = (p: P) => <Icon {...p}><path d="M7.2 3.5h5.6M8 3.5v4.3L5.
 export const FlagIcon = (p: P) => <Icon {...p}><path d="M5.5 17V3.5M5.5 4.5c3-1.5 5.5 1.5 9 0v7c-3.5 1.5-6-1.5-9 0" /></Icon>
 export const PicturesIcon = (p: P) => <Icon {...p}><path d="M4.5 3.5h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1zM12.5 3.5h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1zM4.5 11.5h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1zM12.5 11.5h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z" /></Icon>
 export const RowsIcon = (p: P) => <Icon {...p}><path d="M3.5 5.5h.01M7.5 5.5h9M3.5 10h.01M7.5 10h9M3.5 14.5h.01M7.5 14.5h9" /></Icon>
+export const AgainIcon = (p: P) => <Icon {...p}><path d="M4.2 8.2A6.2 6.2 0 1 1 3.8 11M4 4.2v4h4" /></Icon>
 export const DownIcon = (p: P) => <Icon {...p}><path d="m5.5 8 4.5 4.5L14.5 8" /></Icon>
+export const PeopleIcon = (p: P) => <Icon {...p}><path d="M7.5 9.5a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6zM2.5 16c.3-2.6 2.3-4.2 5-4.2s4.7 1.6 5 4.2M13 4.3a2.6 2.6 0 0 1 0 4.9M14.7 12.2c1.6.6 2.6 1.9 2.8 3.8" /></Icon>

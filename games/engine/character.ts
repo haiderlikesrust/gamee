@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { tape } from './tape'
 import { angleDelta, clamp, lerp, Rng, shade, smooth, TAU, toColor, type ColorLike, type Vec3 } from './math'
 import { clayMaterial, type ClayMaterial } from './materials'
 import { MORE_CLIPS } from './clips'
@@ -450,8 +451,8 @@ export class Character {
   private goal = new Float32Array(N)
   private clips: Playing[] = []
   private vx = 0; private vz = 0
-  private phase = Math.random() * TAU
-  private clock = Math.random() * 10
+  private phase = tape.looks.next() * TAU
+  private clock = tape.looks.next() * 10
   private flashLeft = 0; private flashFor = 1
   private cape: Cloth | null = null
   private scarf: Cloth | null = null

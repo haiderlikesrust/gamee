@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { clamp, lerp, smooth, type Vec3 } from '../engine/math'
 import { loadTexture, type ClayMaterial } from '../engine/materials'
+import { hint, plain } from '../engine/plain'
 import { brick, egg, frame, hand, over, panel, ring, rod, Shape, tube, weights, wire, type Field, type Frame, type Hold, type Masses, type Skin, type Slice, type Solid, type Stand, type Tube } from './body'
 import { Later, type Slices } from './later'
 import { thin } from './thin'
@@ -37,7 +38,7 @@ export type PhotoMaterial = ClayMaterial & { tint: { value: THREE.Vector3[] }; g
 /** One material for a whole person: three pictures, relief from the pictures themselves, contact shade, dirt. */
 export function photoMaterial(body: string, head: string, face?: string): PhotoMaterial {
   const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }) as PhotoMaterial
-  const tex = (n: string) => ({ value: loadTexture(`${BASE}${n}.webp`, { repeat: false }) })
+  const tex = (n: string) => ({ value: plain.on ? null : loadTexture(`${BASE}${n}.webp`, { repeat: false }) })
   const u = { uBody: tex(body), uHead: tex(head), uHand: tex('hands'), ...(face && { uFace: tex(face) }) }
   if (face) m.defines = { ...m.defines, REAL_FACE: '' }
   m.flash = { value: new THREE.Vector4(0, 0, 0, 0) }; m.tint = { value: [0, 1, 2, 3].map(() => new THREE.Vector3(1, 1, 1)) }; m.grime = { value: new THREE.Vector4(0.2, 0.16, 0.11, 0) }
@@ -45,13 +46,17 @@ export function photoMaterial(body: string, head: string, face?: string): PhotoM
     Object.assign(s.uniforms, u, { uFlash: m.flash, uTint: m.tint, uGrime: m.grime })
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aUv; attribute vec4 aMix; attribute vec4 aCode; varying vec4 vPic; varying vec4 vMix; varying vec4 vCode; varying vec3 vRest;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPic = aUv; vMix = aMix; vCode = aCode; vRest = position;')
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', HEAD).replace('#include <color_fragment>', COLOR)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', HEAD).replace('#include <color_fragment>', COLOR + PLAIN)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vMix.z + (.28 - gLum) * .22 * step(.5, vMix.z), .04, 1.);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMix.w;')
       .replace('#include <normal_fragment_maps>', NORMAL).replace('#include <aomap_fragment>', SHADE).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += uFlash.rgb * uFlash.a; diffuseColor.rgb *= 1. - uFlash.a * .7;')
   }
   m.customProgramCacheKey = () => (face ? 'real-person-face' : 'real-person')
   return m
 }
+/** Without a graphics card: cloth in its tint, skin on head and hands. */
+const PLAIN = /*@__PURE__*/ hint(`
+diffuseColor.rgb = (vCode.x < .5 ? vec3(.2, .185, .15) : vec3(.33, .2, .14)) * uTint[int(vCode.y + .5)] * mix(.6, 1., vMix.y);
+diffuseColor.rgb = mix(diffuseColor.rgb, uFlash.rgb, uFlash.a * .7);`)
 const HEAD = /* glsl */ `
 #include <common>
 varying vec4 vPic; varying vec4 vMix; varying vec4 vCode; varying vec3 vRest;

@@ -18,7 +18,7 @@ There is no sky over this table, no time of day, no weather and no health. The m
 | `grid.js` | the rules: lines, special stones, falling, keys, shuffle. No drawing, no sound | change the rules |
 | `order.js` | what a tray asks for, how much is done, what is missing in words, how much a swap would help | add a goal |
 | `round.js` | one tray from the first stone to the last: swaps, waves, points, finale | change the flow of a tray |
-| `game.js` | a run: tray after tray, spare trays, moments, shop, sounds, `progress` | change the run, texts, rewards |
+| `game.js` | a run: tray after tray, spare trays, moments, shop, sounds, what is saved | change the run, texts, rewards |
 | `hands.js` | mouse, finger, keys and gamepad | change how a swap is made |
 | `stage.js`, `ripple.js` | moves the stones and shows every event, rings of light | change animation and effects |
 | `pieces.js` | models of opals, keys, rough stones and settings | change how those look |
@@ -87,7 +87,7 @@ ctx.onRule('free-star-stone', () => { this.round?.charge(1, 'star'); this.say('A
 
 `damage` and `speed` are read at every swap, together with `ctx.run.boost` from a rule. Moves, stones and gold are read when a tray is laid out, so something bought in the shop between two trays counts at once. At the start of a run the card says what a player owns. The stars on the card count points without the multiplier, so they are fair for everybody. The shop button on the sheet after a tray opens the shop of the engine.
 
-Without any of this every tray can be set: a new player sets about two of three trays at the first try, and after a failed try the same tray gives more moves (`mercyMoves`).
+Without any of this every tray can be set: a new player sets about two of three trays at the first try, and whoever continues at a tray that went wrong gets more moves there (`mercyMoves`).
 
 ## How a swap works
 
@@ -167,7 +167,7 @@ this.ctx.spot('counter', this.layout.stand).object.rotation.x = -0.7
 ctx.offerPack('tray-gift')
 ```
 
-**Saving.** `progress` in `game.js` is the only thing that outlives a run.
+**Saving.** `this.save` in `game.js` is the only thing that outlives a run, see `ctx.save`. The tray reached and the failed tries are in `start`: "Continue" goes on there, and a run that counts begins at `firstTray`. The stars are in `keep`.
 
 ## Keep
 

@@ -13,7 +13,7 @@ const project = process.cwd()
 const root = sandbox({ DEMO_AI_LIMIT_USD: '1000' })
 for (const p of ['games/ENGINE.md', 'games/docs', 'games/templates/fps']) cpSync(path.join(project, p), path.join(root, p), { recursive: true })
 // Nothing is played here, so an empty engine for its look is enough.
-mkdirSync(path.join(root, 'public/engine/v1'), { recursive: true }); writeFileSync(path.join(root, 'public/engine/v1/engine-real.js'), '')
+for (const d of ['public/engine/v1', 'engine-test/v1']) { mkdirSync(path.join(root, d), { recursive: true }); writeFileSync(path.join(root, d, 'engine-real.js'), '') }
 const pt = vi.hoisted(() => ({ shot: Buffer.alloc(0) }))
 vi.mock('../src/lib/server/ai/stage', async (original) => ({ ...(await original<typeof import('../src/lib/server/ai/stage')>()), requirePlaytest: async () => {} }))
 vi.mock('../src/lib/server/ai/playtest', async (original) => ({

@@ -43,15 +43,19 @@ export interface CopyPaper {
   /** Missing while the copy is being made. */
   db?: { bytes: number; sha256: string; games: number }
   files?: { count: number; bytes: number }
+  /** What games keep for their players. Missing when it was left out: it is large, and everything else comes first. */
+  saves?: { bytes: number; sha256: string }
   /** hour: the daily copy that has all the older files. */
   base: string | null
 }
 export interface Copy { name: string; dir: string; paper: CopyPaper }
 
 const NAME = /^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_(hour|day|hand)(\.partial)?$/
-const PARTS = new Set(['copy.json', 'ploot.db', 'ploot.db-journal', 'games', 'uploads'])
+const PARTS = new Set(['copy.json', 'ploot.db', 'ploot.db-journal', 'saves.db', 'saves.db-journal', 'games', 'uploads'])
 /** Beside a database that was still being written when the worker was killed. */
-const HALF_PARTS = new Set([...PARTS, 'ploot.db-wal', 'ploot.db-shm'])
+const HALF_PARTS = new Set([...PARTS, 'ploot.db-wal', 'ploot.db-shm', 'saves.db-wal', 'saves.db-shm'])
+/** The saved progress may take this part of what is still free, or a copy goes on without it. One made by hand takes it whenever it fits. */
+const SAVES_SHARE: Record<CopyKind, number> = { hour: 0.01, day: 0.05, hand: 1 }
 const nameOf = (at: number, kind: CopyKind) => `${new Date(at).toISOString().slice(0, 19).replace('T', '_').replaceAll(':', '-')}_${kind}`
 
 /** The same for good, also in a database that was put back. */
@@ -90,18 +94,19 @@ async function flush(file: string) {
 const CHECK = `const { parentPort, workerData } = require('node:worker_threads'); const { DatabaseSync } = require('node:sqlite')
 const d = new DatabaseSync(workerData, { readOnly: true })
 const state = d.prepare('PRAGMA integrity_check(3)').all().map((r) => r.integrity_check).join(' ')
-parentPort.postMessage({ state, games: state === 'ok' ? d.prepare("SELECT COUNT(*) n FROM games WHERE status = 'live'").get().n : 0 }); d.close()`
+const has = (t) => state === 'ok' && d.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t)
+parentPort.postMessage({ state, games: has('games') ? d.prepare("SELECT COUNT(*) n FROM games WHERE status = 'live'").get().n : 0, saves: !!has('saves') }); d.close()`
 
 /** Reads every page of a database that nobody writes to. Throws when it is damaged. */
-export async function checkDatabase(file: string): Promise<{ games: number }> {
-  const { state, games } = await new Promise<{ state: string; games: number }>((resolve, reject) => {
+export async function checkDatabase(file: string): Promise<{ games: number; /** It is the one with the saved progress. */ saves: boolean }> {
+  const { state, games, saves } = await new Promise<{ state: string; games: number; saves: boolean }>((resolve, reject) => {
     const w = new Worker(CHECK, { eval: true, workerData: file, execArgv: [] })
     w.once('message', resolve)
     w.once('error', reject)
     w.once('exit', () => reject(new Error('The check of the database stopped early.')))
-  }).catch((e: unknown) => ({ state: (e as Error).message, games: 0 }))
+  }).catch((e: unknown) => ({ state: (e as Error).message, games: 0, saves: false }))
   if (state !== 'ok') throw new Error(`The database in this copy is damaged: ${state}`)
-  return { games }
+  return { games, saves }
 }
 
 // ---- Files --------------------------------------------------------------------
@@ -222,6 +227,28 @@ async function roomFor(place: string, bytes: number): Promise<number> {
 /** Takes a half away that was made here just now, so that failed tries never fill the disk. The failure itself is what counts. */
 const drop = (half: string) => rm(half, { recursive: true, force: true, maxRetries: 5 }).catch(() => {})
 
+/**
+ * What games keep for their players, beside a database that is copied already. Never a reason for a copy to fail: nobody loses
+ * money with it, so when it is too large, busy or damaged the copy goes on without it, and says so.
+ */
+async function putSaves(partial: string, kind: CopyKind, room: number): Promise<CopyPaper['saves']> {
+  const file = dataPath('saves.db'), to = path.join(partial, 'saves.db')
+  try {
+    if (!existsSync(file) || (await stat(file)).size > room * SAVES_SHARE[kind]) return undefined
+    const live = new DatabaseSync(file, { readOnly: true })
+    try { await backup(live, to, { rate: 2 ** 31 - 1 }) } finally { live.close() }
+    const d = new DatabaseSync(to)
+    try { d.exec('PRAGMA journal_mode = DELETE') } finally { d.close() }
+    await flush(to)
+    await checkDatabase(to)
+    return { bytes: (await stat(to)).size, sha256: await sha256(to) }
+  } catch (e) {
+    console.error('[backups] this copy goes without the saved progress of players:', (e as Error).message)
+    for (const end of ['', '-journal', '-wal', '-shm']) await rm(to + end, { force: true, maxRetries: 5 })
+    return undefined
+  }
+}
+
 /** Copies this site's data into place. The site and the worker can go on meanwhile. */
 export async function makeCopy(place: string, kind: CopyKind, now = Date.now()): Promise<Copy> {
   const file = dataPath('ploot.db')
@@ -260,6 +287,9 @@ export async function makeCopy(place: string, kind: CopyKind, now = Date.now()):
     // After the database, so every version it knows has been published by now.
     const { count, bytes } = await putFiles(dataPath(), partial, earlier?.dir ?? null, base !== null, room)
     paper.files = { count, bytes }
+    // Last, so it only takes what is left.
+    const saves = await putSaves(partial, kind, await leftAfter(place, 0))
+    if (saves) paper.saves = saves
     await writePaper(partial, paper)
     await flush(path.join(partial, 'copy.json'))
     await move(partial, target)
@@ -302,6 +332,12 @@ export async function mirrorCopy(c: Copy, place: string): Promise<void> {
     if ((await sha256(path.join(partial, 'ploot.db'))) !== c.paper.db!.sha256) throw new Error('The database arrived damaged.')
     const files = await putFiles(c.dir, partial, earlier, false, room)
     if (files.count !== c.paper.files!.count || files.bytes !== c.paper.files!.bytes) throw new Error('Some files did not arrive.')
+    if (c.paper.saves) {
+      const [from, to] = [c.dir, partial].map((d) => path.join(d, 'saves.db')) as [string, string]
+      const whole = await leftAfter(place, c.paper.saves.bytes) >= 0 && await copyFile(from, to).then(() => flush(to)).then(() => sha256(to)).then((sum) => sum === c.paper.saves!.sha256, () => false)
+      // The money is here, and that is what a second place is for.
+      if (!whole) { await rm(to, { force: true }); await writePaper(partial, { ...c.paper, saves: undefined }) }
+    }
     await move(partial, path.join(place, c.name))
   } catch (e) {
     await drop(partial)
@@ -450,10 +486,39 @@ export interface Restored {
   older: string[]
   /** Games of which no version was found. The worker publishes their first version again. */
   bare: string[]
+  /** What games keep for their players. kept: what was there is newer and stays. back: out of a copy. none: there is none anywhere, and everybody begins anew. */
+  saves: 'kept' | 'back' | 'none'
 }
 
 /** What is replaced. Everything else in the data folder stays, above all the stop switches and spent.log. */
 const REPLACED = ['ploot.db', 'ploot.db-wal', 'ploot.db-shm', 'games', 'uploads', 'cache']
+const SAVES = ['saves.db', 'saves.db-wal', 'saves.db-shm']
+
+/**
+ * The saved progress of players has nothing to do with money, so the newest one that can be read is the right one, and that is
+ * the one that is there. Only a new or broken disk takes it out of a copy: this one, or the newest other one that has it.
+ */
+async function fetchSaves(c: Copy, others: string[], data: string, to: string, room: number): Promise<Restored['saves']> {
+  const whole = (file: string) => checkDatabase(file).then((d) => d.saves, () => false)
+  const present = path.join(data, 'saves.db')
+  if (existsSync(present) && databaseInUse(present) === 'no' && await whole(present)) return 'kept'
+  const places = [...new Set([path.dirname(c.dir), ...others.map((p) => path.resolve(p))])]
+  const more = (await Promise.all(places.map((p) => listCopies(p)))).flat().filter((x) => x.dir !== c.dir && (!c.paper.site || x.paper.site === c.paper.site))
+  const file = path.join(to, 'saves.db')
+  for (const { dir, paper } of [c, ...more]) {
+    const from = path.join(dir, 'saves.db')
+    if (!existsSync(from) || (await stat(from)).size > room) continue
+    try {
+      await copyFile(from, file)
+      if (existsSync(`${from}-wal`)) await copyFile(`${from}-wal`, `${file}-wal`)
+      const d = new DatabaseSync(file)
+      try { d.exec('PRAGMA journal_mode = DELETE') } finally { d.close() }
+      if ((!paper.saves || await sha256(from) === paper.saves.sha256) && await whole(file)) { await flush(file); return 'back' }
+    } catch { /* the next one */ }
+    for (const end of ['', '-journal', '-wal', '-shm']) await rm(file + end, { force: true, maxRetries: 5 })
+  }
+  return 'none'
+}
 
 /**
  * Puts a copy back. The data that is there now is moved into a folder beside it and never deleted. The database carries
@@ -488,7 +553,7 @@ export async function restoreCopy(o: { copy: Copy; others?: string[]; /** Somebo
     // Somebody copied a running site by hand: the newest changes are in the file beside it.
     if (existsSync(`${source}-wal`)) await copyFile(`${source}-wal`, `${file}-wal`)
     const d = new DatabaseSync(file)
-    const result: Restored = { games: 0, madeAt: c.paper.madeAt, aside: null, older: [], bare: [] }
+    const result: Restored = { games: 0, madeAt: c.paper.madeAt, aside: null, older: [], bare: [], saves: 'none' }
     try {
       d.exec('PRAGMA journal_mode = DELETE')
       const marked = d.prepare(`SELECT value FROM kv WHERE key = 'db.copy'`).get() as { value: string } | undefined
@@ -498,6 +563,7 @@ export async function restoreCopy(o: { copy: Copy; others?: string[]; /** Somebo
     } finally { d.close() }
     result.games = (await checkDatabase(file)).games
     await flush(file)
+    result.saves = await fetchSaves(c, o.others ?? [], data, fresh, await leftAfter(data, 0))
 
     // From here on only names change, and a failure puts them back.
     let aside = path.join(data, `before-restore-${stamp}`)
@@ -505,7 +571,8 @@ export async function restoreCopy(o: { copy: Copy; others?: string[]; /** Somebo
     for (let i = 2; existsSync(aside); i++) aside = path.join(data, `before-restore-${stamp}-${i}`)
     const moved: [from: string, to: string][] = []
     try {
-      for (const n of REPLACED) if (existsSync(path.join(data, n))) {
+      // Broken saves move aside too, so the next start makes a new file.
+      for (const n of result.saves === 'kept' ? REPLACED : [...REPLACED, ...SAVES]) if (existsSync(path.join(data, n))) {
         await mkdir(aside, { recursive: true })
         await move(path.join(data, n), path.join(aside, n))
         moved.push([path.join(data, n), path.join(aside, n)])

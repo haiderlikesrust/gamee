@@ -1,8 +1,10 @@
+import { tape } from './tape'
 import * as THREE from 'three'
 import type { AudioEngine } from './audio'
 import type { Tap } from './beat'
 import type { Input } from './input'
 import { clamp, toColor } from './math'
+
 
 // Bigger display pieces: bars to pick from, hands of cards, cards to choose,
 // talks, bags, fights, turns, teams and rhythm lanes. A game calls the pieces that
@@ -83,7 +85,7 @@ export type Screen = 'title' | 'pause' | 'over' | 'shop' | 'controls' | 'setting
 interface Slot { el: HTMLButtonElement; id: string; name: string; icon: string | undefined; color: string | undefined; key: string; action: string; cost: number | undefined; count: number | undefined; off: boolean; on: boolean; cool: number }
 interface Held { el: HTMLElement; card: HandCard; name: string; text: string | undefined; icon: string | undefined; cost: number | undefined; off: boolean; x: number; up: boolean; stats: string }
 /** A card of your own that stops the game, for hud.open. draw fills it, a click on something with data-m="x" calls press('x'), auto answers for the playtest. */
-export interface Modal { kind: 'choose' | 'dialog' | 'bag'; draw(e: HTMLElement): void; press(data: string): void; key?(code: string): boolean; frame?(dt: number): void; /** Undefined when it cannot be left without an answer. */ leave?: () => void; auto(): void }
+export interface Modal { kind: 'choose' | 'dialog' | 'bag'; draw(e: HTMLElement): void; press(data: string): void; key?(code: string): boolean; frame?(dt: number): void; /** Undefined when it cannot be left without an answer. */ leave?: () => void; auto(first?: boolean): void }
 const V = new THREE.Vector3()
 const LANES: Record<number, { keys: string[]; pad: number[] }> = {
   1: { keys: ['Space'], pad: [0] }, 2: { keys: ['KeyF', 'KeyJ'], pad: [14, 1] }, 3: { keys: ['KeyF', 'Space', 'KeyJ'], pad: [14, 0, 1] }, 4: { keys: ['KeyD', 'KeyF', 'KeyJ', 'KeyK'], pad: [14, 15, 2, 1] }, 5: { keys: ['KeyD', 'KeyF', 'Space', 'KeyJ', 'KeyK'], pad: [14, 15, 0, 2, 1] }, 6: { keys: ['KeyS', 'KeyD', 'KeyF', 'KeyJ', 'KeyK', 'KeyL'], pad: [14, 13, 15, 2, 0, 1] },
@@ -116,7 +118,7 @@ export abstract class Pieces {
   private walking = false; protected tidyT = 0
   private ticked = new Set<string>(); private scores = new Map<string, number | string>()
   private padWas = 0; private padT = 0; private at: HTMLElement | null = null
-  private bot = /[?&]bot=1/.test(location.search)
+  private bot = TESTER && /[?&]bot=1/.test(location.search)
 
   constructor(protected act: HudActions) {}
 
@@ -288,7 +290,7 @@ export abstract class Pieces {
     const h = this.cards_[g.i]; if (!h) { this.grab = null; return }
     if (!g.moved && Math.hypot(e.clientX - g.x, e.clientY - g.y) > 12) { g.moved = true; this.up = -1; this.fan = ''; this.layCards() }
     if (!g.moved) return
-    const box = this.el.hand!.getBoundingClientRect(), ready = e.clientY < box.top - 10 && !h.off
+    const box = this.el.hand!.getBoundingClientRect(), ready = e.clientY < tape.ask(() => box.top) - 10 && !h.off
     h.el.style.transform = `translate(calc(${e.clientX - box.left - box.width / 2}px - 50%),${e.clientY - box.bottom + 60}px) rotate(0) scale(${ready ? 0.82 : 1.05})`; h.el.classList.toggle('ready', ready)
     this.held = { card: h.card, i: g.i, x: e.clientX, y: e.clientY, ready }
   }
@@ -299,7 +301,7 @@ export abstract class Pieces {
     const h = this.held; this.held = null
     this.cards_[g.i]?.el.classList.remove('ready')
     if (cancel) return
-    if (g.moved) { if (h?.ready || (h && e.clientY < this.el.hand!.getBoundingClientRect().top - 10)) this.playAt = { i: g.i, x: e.clientX, y: e.clientY, dragged: true } }
+    if (g.moved) { if (h?.ready || (h && e.clientY < tape.ask(() => this.el.hand!.getBoundingClientRect().top) - 10)) this.playAt = { i: g.i, x: e.clientX, y: e.clientY, dragged: true } }
     else if (this.up === g.i) this.playAt = this.middle(g.i); else this.raise(g.i)
   }
 
@@ -421,7 +423,7 @@ export abstract class Pieces {
     const skip = o.skip ? () => this.shut(() => o.onSkip?.()) : undefined
     this.open({
       kind: 'choose', leave: skip, press: (d) => (d === 'skip' ? skip?.() : pick(Number(d))), key: (code) => { const k = /^(?:Digit|Numpad)([1-4])$/.exec(code); if (k) pick(Number(k[1]) - 1); return !!k },
-      auto: () => { const free = cards.map((c, i) => (c.disabled ? -1 : i)).filter((i) => i >= 0); if (free.length) pick(free[Math.floor(Math.random() * free.length)]!); else this.shut(() => o.onSkip?.()) },
+      auto: (first) => { const free = cards.map((c, i) => (c.disabled ? -1 : i)).filter((i) => i >= 0); if (free.length) pick(free[first ? 0 : Math.floor(Math.random() * free.length)]!); else this.shut(() => o.onSkip?.()) },
       draw: (e) => { e.classList.add('mid', 'dim'); e.innerHTML = `<div class="cg-choose"><div class="cg-ask"><h2>${esc(o.title)}</h2>${o.sub ? `<p>${esc(o.sub)}</p>` : ''}</div><div class="cg-choices" style="--n:${cards.length}">${cards.map((c, i) => `<button type="button" class="cg-choice" data-m="${i}" ${c.disabled ? 'aria-disabled="true"' : ''}${tint(c.color)}><i>${icon(c.icon ?? 'star', 34)}</i><span>${c.tag ? `<small>${esc(c.tag)}</small>` : ''}<b>${esc(c.name)}</b>${c.text ? `<em>${esc(c.text)}</em>` : ''}</span>${c.cost === undefined ? '' : `<strong class="num">${num(c.cost)}</strong>`}<kbd>${i + 1}</kbd></button>`).join('')}</div>${o.skip ? `<button type="button" class="cg-skip" data-m="skip">${esc(o.skip)}</button>` : ''}</div>` },
     })
   }
@@ -433,7 +435,7 @@ export abstract class Pieces {
     const pick = (k: number) => { if (!full || !last() || ask[k] === undefined) return; this.audio.play('click'); this.shut(() => o.onPick?.(k, ask[k]!)) }
     const next = () => { if (!full) { done(); return } if (!last()) { i++; this.audio.play('click', { volume: 0.5 }); this.redraw() } else if (!ask.length) { this.audio.play('click', { volume: 0.5 }); this.shut(() => o.onEnd?.()) } }
     this.open({
-      kind: 'dialog', press: (d) => (d === 'next' ? next() : pick(Number(d))), auto: () => (!full || !last() || !ask.length ? next() : pick(Math.floor(Math.random() * ask.length))),
+      kind: 'dialog', press: (d) => (d === 'next' ? next() : pick(Number(d))), auto: (first) => (!full || !last() || !ask.length ? next() : pick(first ? 0 : Math.floor(Math.random() * ask.length))),
       key: (code) => { const k = /^(?:Digit|Numpad)([1-9])$/.exec(code); if (k) { pick(Number(k[1]) - 1); return true } if ((full && last() && ask.length) || !/^(Space|Enter|KeyE|Pad)$/.test(code)) return false; next(); return true },
       frame: (dt) => { const t = all[i]?.text ?? ''; if (full || !box) return; shown += dt * 62; const n = Math.min(t.length, Math.floor(shown)); if (n >= t.length) done(); else { box.querySelector('p span')!.textContent = t.slice(0, n); box.querySelector('p s')!.textContent = t.slice(n) } },
       draw: (e) => {
@@ -474,7 +476,14 @@ export abstract class Pieces {
     this.modal = m; this.age = 0; this.redraw(); this.audio.play('flip', { volume: 0.4 })
   }
   /** Stops the game without the pause menu. False when no run is going on. */
-  protected still() { if (!this.paused_) { this.quiet = true; this.audio.keep = true; this.pauseTap?.(); this.quiet = this.audio.keep = false } return this.paused_ }
+  protected still() {
+    // With others nothing stops: only the own keys rest until the choice is made.
+    if (this.live) { if (!this.live()) return false; this.input.setEnabled(false); return true }
+    if (!this.paused_) { this.quiet = true; this.audio.keep = true; this.pauseTap?.(); this.quiet = this.audio.keep = false }
+    return this.paused_
+  }
+  /** Set in a room: whether a match is going on. */
+  live: (() => boolean) | null = null
   /** Runs once the game goes on. */
   protected next(fn: () => void) { this.later.push(fn) }
   /** The page has just got the keyboard: an open choice takes it. */
@@ -490,7 +499,7 @@ export abstract class Pieces {
   /** Closes the open card. then runs as soon as the game goes on. */
   shut(then: () => void = () => {}) { this.modal = null; this.at = null; this.later.push(then); this.leaving = true; const e = this.el.modal!; e.className = 'cg-screen cg-modal'; e.innerHTML = ''; this.el.hud!.classList.remove('talk') }
   /** Drops every open and waiting choice. Called when a run ends or starts. */
-  protected dropModals() { if (this.modal) this.shut(() => {}); this.queue.length = this.later.length = 0; this.leaving = false }
+  dropModals() { if (this.modal) this.shut(() => {}); this.queue.length = this.later.length = 0; this.leaving = false }
   /** Escape over a choice: the pause menu comes on top and goes again. */
   protected backModal() { if (!this.modal) return false; if (this.screen === 'pause') { this.show(null); return true } if (this.screen) return false; if (this.modal.leave) this.modal.leave(); else this.show('pause'); return true }
   abstract show(s: Screen): void
@@ -500,7 +509,7 @@ export abstract class Pieces {
   protected get panel(): HTMLElement | null { return this.screen ? this.el.screen! : this.modal ? this.el.modal! : null }
   private focusable() { return [...(this.panel?.querySelectorAll<HTMLElement>('button:not([disabled]),input') ?? [])].filter((e) => e.offsetParent !== null) }
   /** Puts the highlight and the keyboard on a button of the open card. */
-  look(e: HTMLElement | null) { this.at?.classList.remove('at'); this.at = e; if (!e) return; if (document.hasFocus()) e.focus({ preventScroll: true }); e.classList.toggle('at', this.input.device === 'pad'); e.scrollIntoView({ block: 'nearest' }) }
+  look(e: HTMLElement | null) { this.at?.classList.remove('at'); this.at = e; if (!e) return; if (tape.focused()) e.focus({ preventScroll: true }); e.classList.toggle('at', this.input.device === 'pad'); e.scrollIntoView({ block: 'nearest' }) }
   /** Moves the highlight to the nearest thing in a direction. */
   private steer(dx: number, dy: number) {
     const all = this.focusable(), now = this.at?.isConnected ? this.at : all.includes(document.activeElement as HTMLElement) ? (document.activeElement as HTMLElement) : null
@@ -508,6 +517,8 @@ export abstract class Pieces {
     if ((now as HTMLInputElement).type === 'range' && dx) { const r = now as HTMLInputElement; r.value = String(Number(r.value) + dx * Number(r.step)); r.dispatchEvent(new Event('input', { bubbles: true })); return }
     const a = now.getBoundingClientRect(), x = a.left + a.width / 2, y = a.top + a.height / 2; let best: HTMLElement | null = null, near = Infinity
     for (const e of all) { if (e === now) continue; const b = e.getBoundingClientRect(), ex = clamp(x, b.left, b.right) - x || (b.left + b.width / 2 - x) * 0.05, ey = clamp(y, b.top, b.bottom) - y || (b.top + b.height / 2 - y) * 0.05, along = ex * dx + ey * dy, off = Math.abs(ex * dy) + Math.abs(ey * dx); if (along < 4) continue; const d = along + off * 2.5; if (d < near) { near = d; best = e } }
+    // Where a button stands depends on the fonts and on the moment. The tape keeps which one it was.
+    best = all[tape.ask(() => (best ? all.indexOf(best) : -1))] ?? null
     if (best) { this.look(best); this.audio.play('click', { volume: 0.25 }) }
   }
   /** True when the key was for an open choice. */
@@ -554,9 +565,12 @@ export abstract class Pieces {
   protected framePieces(dt: number, camera: THREE.PerspectiveCamera, walking: boolean) {
     this.walking = walking; this.age += dt
     this.once('device', this.input.device, () => { this.root.classList.toggle('pad', this.input.device === 'pad'); if (this.input.device !== 'pad') this.at?.classList.remove('at') })
-    if (this.leaving) { this.leaving = false; if (this.paused_) this.act.resume() }
-    if (this.bot && this.screen === 'shop' && this.age > 0.6) this.leaveShop()
-    if (this.modal) { this.paused_ = true; this.input.unlock(); if (!this.screen) this.modal.frame?.(dt); if (this.bot && this.age > 0.6) { this.age = 0.3; this.modal.auto() } }
+    if (this.leaving) { this.leaving = false; if (this.paused_ || this.live?.()) this.act.resume() }
+    if (TESTER && this.bot && this.screen === 'shop' && this.age > 0.6) this.leaveShop()
+    if (this.modal) {
+      this.paused_ = !this.live; this.input.unlock(); if (!this.screen) this.modal.frame?.(dt)
+      // The others play on, so nobody thinks for ever.
+      if (this.live && this.age > 15) { this.age = 11; this.modal.auto(true) } else if (TESTER && this.bot && this.age > 0.6) { this.age = 0.3; this.modal.auto() } }
     this.readPad(dt)
     if (this.laneN && this.laneAt) this.standLanes(camera)
     if ((this.tidyT -= dt) <= 0) { this.tidyT = 0.5; this.tidy() }

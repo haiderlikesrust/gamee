@@ -1,5 +1,5 @@
 import { browserRpc, chain, launchCost } from '@/lib/server/chain'
-import { env } from '@/lib/server/env'
+import { env, roomsAt } from '@/lib/server/env'
 import { tradeFees } from '@/lib/server/fees'
 import { higgsfieldOn, payoutsOn } from '@/lib/server/games'
 import { siteStates } from '@/lib/server/plugins/settings'
@@ -30,5 +30,6 @@ export const GET = route({ name: 'config', limits: [{ per: 'ip', max: 120, every
     payoutsEnabled: payoutsOn(),
     paused: { payouts: payoutsHeld() !== null, launches: stopped('launches'), building: stopped('building') },
     plugins: siteStates(),
+    together: roomsAt() !== null,
   }
 })

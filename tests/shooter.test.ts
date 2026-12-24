@@ -11,7 +11,7 @@ const m = manifestSchema.parse(JSON.parse(read('manifest.json'))), P = m.params 
 const code = readdirSync(DIR).filter((f) => f.endsWith('.js')).map(read).join('\n')
 
 test('every dial and every number is read, and every moment happens somewhere', () => {
-  expect(Object.keys(m.params).filter((k) => !code.includes(`num('${k}')`))).toEqual([])
+  expect(Object.keys(m.params).filter((k) => !code.includes(`num('${k}')`) && !(typeof m.params[k] === 'string' && code.includes(`params.${k}`)))).toEqual([])
   expect(m.moments.filter((x) => !code.includes(`ctx.moment('${x.key}'`)).map((x) => x.key)).toEqual([])
   expect([...code.matchAll(/ctx\.moment\('([\w-]+)'/g)].map((x) => x[1]!).filter((k) => !m.moments.some((x) => x.key === k))).toEqual([])
   for (const k of ['damage', 'speed', 'health', 'skin']) expect(code, k).toMatch(new RegExp(`coin\\.(?:effect|bonus)\\('${k}'\\)`))

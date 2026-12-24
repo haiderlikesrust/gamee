@@ -3,6 +3,7 @@ import { fbm, toColor, type ColorLike, type Vec3 } from '../engine/math'
 import type { Ctx } from '../engine/types'
 import { decal } from './decal'
 import { landTouch } from './touch'
+import { hint } from '../engine/plain'
 import { drawInto, dressShader, FRAG_AGE, onBake, recipeOf, sharedUniforms, surface, surfaceKind, tileSet, useRenderer, type RealSurface, type SurfaceKind, type TileName } from './surface'
 
 // Terrain and streets in one mesh. Layers of photographed ground meet along their
@@ -155,6 +156,14 @@ const MAIN = /* glsl */ `
 }
 `
 
+/** Without a graphics card: the middle colour of the layer that lies on top. */
+const PLAIN = /*@__PURE__*/ hint(`
+int gi = 0; float gw = vGW[0]; for (int i = 1; i < 4 && i < LAYERS; i++) if (vGW[i] > gw) { gw = vGW[i]; gi = i; }
+#ifdef GROUND_ROAD
+if (vGD.x < 0.) gi = ROAD; else if (vGD.x < uRoad.y) gi = ROAD + 2;
+#endif
+diffuseColor.rgb = mix(textureLod(tGC, vec3(.5, .5, float(gi)), 12.).rgb, uG1[gi].rgb, uG1[gi].a);`)
+
 const v4 = (x = 0, y = 0, z = 0, w = 0) => new THREE.Vector4(x, y, z, w)
 const COPY = 'uniform sampler2D t; void main(){ o = textureLod(t, vUv, 0.); }'
 
@@ -203,7 +212,7 @@ function material(layers: GroundLayer[], road: number, track: number, pavement: 
   m.name = 'ground'; m.userData.surface = layers[0]!.surface; m.userData.surfaceKind = surfaceKind(layers[0]!.surface)
   if (road >= 0) m.defines = { ...m.defines, GROUND_ROAD: '', ROAD: String(road), TRACK: String(track) }
   m.onBeforeCompile = (s, renderer) => {
-    useRenderer(renderer as THREE.WebGLRenderer); Object.assign(s.uniforms, u); dressShader(s, MAIN)
+    useRenderer(renderer as THREE.WebGLRenderer); Object.assign(s.uniforms, u); dressShader(s, MAIN, PLAIN)
     s.vertexShader = s.vertexShader.replace('attribute vec4 aEdge;', 'attribute vec4 aLayers; attribute vec2 aRoad; varying vec4 vGW; varying highp vec2 vGD;').replace('vRE = aEdge;', 'vRE = vec4(0.); vGW = aLayers; vGD = aRoad;')
     s.fragmentShader = s.fragmentShader.replace('#include <lights_physical_pars_fragment>', `${HEAD(layers.length)}\n#include <lights_physical_pars_fragment>`)
   }

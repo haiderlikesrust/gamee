@@ -6,6 +6,8 @@ import { coins, parseUnits, sol, usd } from '@/lib/client'
 import { COIN_SUPPLY, MILESTONES, QUOTE_DECIMALS, type PublicConfig } from '@/lib/types'
 import { earnPlan, earnSummary } from '@/components/rules/earn-ways'
 import { usablePlugins } from '@/components/rules/plugins'
+import { togetherWords } from '@/components/together/words'
+import type { ManifestRoom } from '@/lib/rooms'
 import { hasRules, type Form } from './form'
 import { CoinFace } from './logo'
 
@@ -36,12 +38,15 @@ function Line({ label, children, sub }: { label: string; children: ReactNode; su
   )
 }
 
-export function Summary({ form, base, config, children }: { form: Form; /** Name of the game it starts from. */ base: string | null; config: PublicConfig; children: ReactNode }) {
+export function Summary({ form, base, rooms, config, children }: { form: Form; /** Name of the game it starts from. */ base: string | null; /** How people can play that one together. */ rooms: readonly ManifestRoom[]; config: PublicConfig; children: ReactNode }) {
   const buy = parseUnits(form.firstBuy || '0', QUOTE_DECIMALS) ?? 0n
   const cost = BigInt(config.launchCost)
   const real = config.chainMode !== 'demo'
   const packs = !!usablePlugins(form.plugins, config)['collector-crypt']
   const set = form.economy.rules.length
+  const { together: way } = form.settings
+  // Only said when something was chosen, because every other game is for one player.
+  const together = config.together && way && way.way !== 'alone' ? togetherWords(way, rooms) : ''
   return (
     <>
       <div className="flex items-center gap-4">
@@ -58,6 +63,7 @@ export function Summary({ form, base, config, children }: { form: Form; /** Name
         <Line label="Bonds at">{usd(config.bondCapUsd)} market cap</Line>
         {base && <Line label="Game starts from">{base}</Line>}
         {packs && <Line label="Card packs">On</Line>}
+        {together && <Line label="Together">{together}</Line>}
         {hasRules(form) && <Line label="Your rules">{set ? `${set} written` : 'Set'}</Line>}
         <Line label={`Ways to earn ${form.symbol || 'the coin'}`}>{earnSummary(earnPlan(form.economy, null, form.events)) ?? 'None yet'}</Line>
         <div className="space-y-1.5 pt-1.5">

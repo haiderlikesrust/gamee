@@ -8,12 +8,13 @@ import type { Way } from '@/components/game/earn'
 import { cx } from '@/components/ui'
 import { coins as amount, usd } from '@/lib/client'
 import { KEPT_A_DAY, payHours } from '@/lib/limits'
+import { LEAST_HOLD } from '@/lib/rooms'
 import { blankEconomy, describeRule } from '@/lib/rules'
 import type { Loose } from '@/lib/brief'
 import type { Rule, When } from '@/lib/types'
 import { aboutSaid, notTaken, ruleLine } from './chapters'
 import { blankContest, contestLine, MOST_CONTESTS } from './contests'
-import { stopped, useDesk, worth } from './context'
+import { stopped, useDesk, waysNow, worth } from './context'
 import { earnExample, earnPlan, noNumberYet } from './earn-ways'
 import { Example, Examples } from './entry'
 import { stillSaid } from './evening'
@@ -34,7 +35,9 @@ const paysCoins = (r: { then: { do: string }[] }) => r.then.some((t) => t.do ===
 
 /** The first question of the rulebook, above its chapters: how do players earn this coin? */
 export function EarnFirst() {
-  const { book, game, change, terms, goTo, openRow, showNew, plugins, startEvent } = useDesk()
+  const desk = useDesk(), { book, game, change, terms, goTo, openRow, showNew, plugins, startEvent } = desk
+  const ways = waysNow(desk)
+  const versus = ways.some((w) => w.way === 'versus')
   const { economy: e } = book
   const plan = earnPlan(e, game.live, book.events)
   const launch = useLaunchEvents()
@@ -69,12 +72,16 @@ export function EarnFirst() {
     if (writing?.from) loose?.onHeard(writing.from.words)
   }
 
+  const toMatch = () => { goTo('money'); setTimeout(() => document.getElementById('part-match')?.scrollIntoView({ block: 'start' }), 60) }
+  const startMatch = () => { change({ treasury: { ...e.treasury, matchPrize: { share: NaN, minHold: LEAST_HOLD } } }); toMatch() }
+
   const set: { key: string; kind: Way['kind']; text: ReactNode; note?: string; onClick: () => void }[] = [
     ...plan.events.map((c) => ({ key: c.id, kind: 'event' as const, text: c.name, note: `${spanLine(c.startsAt, c.endsAt)}.`, onClick: showEvents })),
     ...plan.launch.map((c) => ({ key: c.id, kind: 'event' as const, text: c.name.trim() || 'An event without a name', note: eventLine(c), onClick: () => { goTo('money'); openRow(c.id) } })),
+    ...(plan.match ? [{ key: 'match', kind: 'match' as const, text: 'Winning a match', note: versus ? `The winner gets ${Number.isFinite(plan.match.share) ? `up to ${plan.match.share}% of the prize pot` : 'a part of the prize pot. Say how much'}.` : 'Nobody can play this game against each other now, so this pays nobody.', onClick: toMatch }] : []),
     ...plan.contests.map((c) => ({ key: c.id, kind: 'contest' as const, text: c.name.trim() || 'A contest without a name', note: contestLine(c, game.symbol), onClick: () => { goTo('money'); openRow(c.id) } })),
     ...plan.rules.map((r) => {
-      const { is, why } = ruleStatus(r, game, !!plugins['collector-crypt'], true, payHours(e.treasury.rulePay))
+      const { is, why } = ruleStatus(r, game, !!plugins['collector-crypt'], true, payHours(e.treasury.rulePay), ways)
       return { key: r.id, kind: 'rule' as const, text: ruleLine(r, terms), note: is === 'works' ? undefined : why, onClick: () => showRule(r.id) }
     }),
   ]
@@ -83,7 +90,7 @@ export function EarnFirst() {
   return (
     <section aria-labelledby="earn-first" className="mb-4! rounded-card bg-surface px-4 pb-6 pt-6 sm:px-8 sm:pb-8 sm:pt-8">
       <h2 id="earn-first" className="text-[28px] leading-tight sm:text-4xl">How can players earn {game.symbol}?</h2>
-      <p className="mt-2 max-w-[62ch] text-pretty text-[17px] leading-relaxed text-ink-2">There are three ways. What they pay comes from trading fees and the shop of your game, never from your wallet.</p>
+      <p className="mt-2 max-w-[62ch] text-pretty text-[17px] leading-relaxed text-ink-2">There are {versus ? 'four' : 'three'} ways. What they pay comes from trading fees and the shop of your game, never from your wallet.</p>
 
       {many > 0 && (
         <div className="mt-6">
@@ -114,10 +121,11 @@ export function EarnFirst() {
         </ul>
       )}
 
-      <div className="mt-6 grid gap-2 sm:grid-cols-3">
+      <div className={cx('mt-6 grid gap-2', versus ? 'sm:grid-cols-2' : 'sm:grid-cols-3')}>
         <Start kind="contest" name={plan.contests.length ? 'Another contest' : 'A contest'} text="The best scores of a round win a part of the prize pot. A round lasts from 10 minutes to 4 weeks." onClick={startContest} off={plan.contests.length >= MOST_CONTESTS ? `${MOST_CONTESTS} contests is the most a game can have.` : undefined} />
         <Start kind="event" name={plan.events.length + plan.launch.length ? 'Another event' : 'An event'} text={game.live ? 'A contest at a time you choose, with a prize of its own.' : 'A contest at a time you choose, like an hour after the launch, with a prize of its own.'} onClick={game.live ? startEvent : () => launch.add()} off={locked && !game.live ? 'Payouts are switched off on this site right now, so there is no prize to plan with.' : game.live ? undefined : launch.full ?? undefined} />
         <Start ref={ruleButton} kind="rule" name={plan.rules.length ? 'Another rule' : 'A rule'} text="You say for what, and how many coins it gives." onClick={() => setWriting({ anchor: ruleButton.current })} off={!knows ? 'It gives coins for something in the game, so describe your game first.' : rulesFull ? `${MOST_RULES} rules is the most a game can have.` : undefined} />
+        {versus && <Start kind="match" name="Winning a match" text="Whoever wins against the others gets a part of the prize pot." onClick={startMatch} off={plan.match ? 'You have it already. It stands in the chapter Money.' : undefined} />}
       </div>
       {writing && <NewCoinRule {...writing} onAdd={addRule} onClose={() => setWriting(null)} />}
 

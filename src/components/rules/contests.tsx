@@ -5,7 +5,7 @@ import { everyText, isShort, mostShare, mostWinners, SHORT, usualShare } from '@
 import { contestSchema, type Contest } from '@/lib/types'
 import { ContestFields } from './contest-fields'
 import { ContestTime } from './contest-time'
-import { useDesk } from './context'
+import { useDesk, waysNow } from './context'
 import { dryPrizes } from './earn-ways'
 import { AddButton, Entry, Example, Examples, Part } from './entry'
 import { Stepper, TextButton, TextField } from './fields'
@@ -28,7 +28,7 @@ export const offeredContest = ({ name, every, step, share, winners }: Pick<Conte
 /** One that the creator starts by hand: no name yet, and no number that they did not type. */
 export const blankContest = (every?: Contest['every']): Contest => ({ ...DAY(), id: newId(), name: '', ...(every ? { every } : { every: 'minute', step: NaN }), share: NaN, winners: NaN, minHold: NaN })
 
-const said = (c: Contest, symbol: string) => describeContest(c, symbol).replace(/\bNaN\b/g, '...')
+const said = (c: Contest, symbol: string, together = false) => describeContest(c, symbol, together).replace(/\bNaN\b/g, '...')
 /** Its first sentence: how often, how many, how much. */
 export const contestLine = (c: Contest, symbol: string) => `${said(c, symbol).split('. ')[0]}.`
 
@@ -42,7 +42,8 @@ const Cup = ({ c }: { c: Contest }) => <span className="grid size-11 shrink-0 pl
 const sits = (c: Contest) => (other(c) ? 'Rounds' : c.every === 'week' ? 'Weeks' : 'Days')
 
 export function Contests() {
-  const { book, change, game, showNew, problem, checked, row } = useDesk()
+  const desk = useDesk(), { book, change, game, showNew, problem, checked, row } = desk
+  const together = waysNow(desk).length > 0
   const t = book.economy.treasury
   const set = (contests: Contest[]) => change({ treasury: { ...t, contests } })
   const patch = (id: string, next: Partial<Contest>) => set(t.contests.map((c) => (c.id === id ? { ...c, ...next } : c)))
@@ -56,7 +57,7 @@ export function Contests() {
         <>
           <ul className="space-y-2">
             {t.contests.map((c) => (
-              <Entry key={c.id} id={c.id} at={`contests.${c.id}`} name={c.name} text={contestLine(c, game.symbol)} full={said(c, game.symbol)} mark={<Cup c={c} />} removeLabel="Remove this contest" onRemove={() => set(t.contests.filter((x) => x.id !== c.id))}>
+              <Entry key={c.id} id={c.id} at={`contests.${c.id}`} name={c.name} text={contestLine(c, game.symbol)} full={said(c, game.symbol, together)} mark={<Cup c={c} />} removeLabel="Remove this contest" onRemove={() => set(t.contests.filter((x) => x.id !== c.id))}>
                 <div className="space-y-7">
                   <div className="grid gap-x-8 gap-y-6 lg:grid-cols-2">
                     <TextField label="Name" max={32} value={c.name} onChange={(name) => patch(c.id, { name })} error={problem(`contests.${c.id}.name`)} checked={checked} />

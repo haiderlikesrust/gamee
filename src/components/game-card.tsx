@@ -64,7 +64,8 @@ export function GameCard({ game, className }: { game: Game; className?: string }
             <span className="num shrink-0 font-display text-xl font-semibold">{usd(game.marketCapUsd)}</span>
           </div>
           <div className="flex items-baseline justify-between gap-3 text-[15px] text-ink-2">
-            <span className="num truncate">${game.symbol}{game.players24h > 0 && <span className="text-ink-3">{`, ${compact(game.players24h)} ${game.players24h === 1 ? 'player' : 'players'} today`}</span>}</span>
+            <span className="num truncate">${game.symbol}{game.inRooms >= 2 ? <>, <span className="font-medium text-ink">{compact(game.inRooms)} in matches</span></>
+              : game.players24h > 0 && <span className="text-ink-3">{`, ${compact(game.players24h)} ${game.players24h === 1 ? 'player' : 'players'} today`}</span>}</span>
             {change === null ? <span className="shrink-0 text-sm text-ink-3">market cap</span> : (
               <span className={cx('num shrink-0 text-sm font-medium', change > 0 ? 'text-up' : change < 0 ? 'text-down' : 'text-ink-3')}>
                 <span className="sr-only">{inADay(game.createdAt)}: </span>{change > 0 ? '+' : ''}{change.toFixed(1)}%

@@ -140,6 +140,19 @@ A row begins at its left end as seen from the street in front of it, and `turn` 
 
 `operation(ctx, { missions, zones, place, enemies, on })` plays goals one after the other: take, clear, hold, reach and kinds of your own. `trooper(ctx, { guns, cover, goal })` is a test player for `bot`. Both are used in `main.js` of the base `fps`, and its `missions.js` shows the data.
 
+## People against each other
+
+The rules stand in the guide together.md. With the look `real` other people are soldiers by themselves: they walk, duck, aim, fire, reload and fall as their player does, with the gun he holds. `loadout` hits them like any enemy.
+
+```js
+prepareCompany(ctx)                                  // setup: the soldiers of up to 8 seats
+room.fill(8)                                         // startRun: computers on the empty seats
+rivals(ctx, { guns: ['rifle', 'smg'], skill: 0.35, damage: 0.55, cover: place.cover, loot: (seat) => places })
+equip(ctx, seat, 'shotgun')                          // the gun of a computer that this browser runs. Without a kind: what he holds
+```
+
+`skill` 0.1 is easy, 0.8 very hard. `loot` gives places worth a way, like guns on the ground. Computers see only what is in front of them and hear shots. `versus.js` of the base `fps` is a whole match with guns to pick up.
+
 ## Making it fair
 
 - The first men should be `calm` and 15 to 25 m away. That gives ten seconds to look around.

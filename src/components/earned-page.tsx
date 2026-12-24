@@ -8,7 +8,7 @@ import { Ago, CoinAmount, CoinLogo, PayoutsPaused } from './game/bits'
 import { PlayIcon } from './game/icons'
 import { useEarned } from './game/use-earned'
 import { useProblem } from './game/use-player'
-import { Coming } from './game/you-card'
+import { Coming, LookedAt } from './game/you-card'
 import { Button, ButtonLink, Spinner } from './ui'
 import { useWallet } from './wallet'
 
@@ -17,7 +17,7 @@ export function EarnedPage({ payouts, paused }: { payouts: boolean; /** They are
   const { session, ready, connecting, signIn } = useWallet()
   const { earned, error, refresh } = useEarned()
   const problem = useProblem()
-  const waits = earned?.games.some((g) => g.coming.length > 0)
+  const waits = earned?.games.some((g) => g.coming.some((c) => c.upTo))
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4">
@@ -41,7 +41,7 @@ export function EarnedPage({ payouts, paused }: { payouts: boolean; /** They are
   )
 }
 
-function InGame({ game, paid, paidUsd, payments, coming, paused }: EarnedIn & { paused: boolean }) {
+function InGame({ game, paid, paidUsd, payments, coming, back = [], paused }: EarnedIn & { paused: boolean }) {
   return (
     <article className="rounded-card bg-surface p-5 sm:p-7">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
@@ -52,7 +52,7 @@ function InGame({ game, paid, paidUsd, payments, coming, paused }: EarnedIn & { 
         </div>
         <a href={playPath(game.mint)} aria-label={`Play ${game.name}`} className="inline-flex h-11 items-center gap-1.5 rounded-control bg-sunken pl-3.5 pr-5 font-semibold transition hover:bg-line dark:bg-line/50 dark:hover:bg-line"><PlayIcon />Play</a>
       </div>
-      {(coming.length > 0 || payments.length > 0) && (
+      {(coming.length > 0 || payments.length > 0 || back.length > 0) && (
         <div className="mt-5 grid gap-x-14 gap-y-6 border-t border-line pt-5 lg:grid-cols-2">
           {coming.length > 0 && <Coming bare coming={coming} game={game} paused={paused} />}
           {payments.length > 0 && (
@@ -68,6 +68,7 @@ function InGame({ game, paid, paidUsd, payments, coming, paused }: EarnedIn & { 
               </ul>
             </section>
           )}
+          {back.length > 0 && <LookedAt bare runs={back} game={game} />}
         </div>
       )}
     </article>

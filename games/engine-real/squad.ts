@@ -12,7 +12,9 @@ import { GUN_STATS } from './recoil'
 import type { Role, Side } from './outfit'
 import { prepareSoldiers, soldier, type RealBody } from './soldier'
 import { effects } from './smoke'
-import { sound } from './sounds'
+import { heard, sound } from './sounds'
+import { luck } from './luck'
+import { veil } from './veil'
 
 // Soldiers that fight like people: they run to cover, duck, come up, fire a
 // short burst, duck again, reload behind it, move on when it no longer protects
@@ -111,7 +113,7 @@ export class Fighter {
     this.mob = ctx.mobs.add({
       body: this.body, at: o.at as Vec3, yaw: o.yaw, kind: this.team, health: o.health ?? 100, speed: o.speed ?? (kind === 'lmg' ? 4.3 : 5.2), headshot: 1, turn: o.march ? 4 : 8, weight: o.march ? 0.92 : 0.3,
       think: (_m, dt) => this.think(dt),
-      absorb: (_m, n, hit) => (this.team === 'player' && hit.from === ctx.player?.position ? 0 : this.soak(n, hit)),
+      absorb: (_m, n, hit) => (this.team === 'player' && (hit.from === ctx.player?.position || (ctx.room.together && typeof hit.by === 'number')) ? 0 : this.soak(n, hit)),
       onHurt: () => { this.shy = 1.2; if (this.calm) this.wake(0.1); if (this.state === 'peek' && this.order !== 'suppress') this.duck(0.8 + Math.random()); if (this.mob.health < this.mob.maxHealth * 0.3 && !this.order && !o.march && this.state !== 'post') this.obey('retreat', 6); this.mind.say(this, 'pain', 0.4) },
       onDeath: (m, hit) => { taken.delete(this.key()); fighters.get(ctx)?.delete(this); this.mind.men.delete(this); const near = [...this.mind.men].find((q) => !q.calm && q.mob.distance(m.position) < 26); if (near) this.mind.say(near, 'down', 0.45); o.onDeath?.(m, hit) },
     })
@@ -126,7 +128,7 @@ export class Fighter {
   /** The fight is over for him: he runs to a place out of sight and is gone once nobody looks. */
   leave(to: { x: number; y: number; z: number }) { this.exit = true; this.calm = false; this.order = null; this.state = 'run'; this.spot.set(to.x, to.y, to.z); this.t = 14; this.mind.men.delete(this); taken.delete(this.key()) }
   /** He has heard or seen something. */
-  wake(delay = 0) { if (!this.calm) return; this.calm = false; this.look = 0; this.wait = delay + 0.25; this.has = this.state === 'post' && this.has; const p = this.ctx.player; if (p && this.mind.hidden > 90) { this.mind.last.copy(p.position); this.mind.hidden = 30 } }
+  wake(delay = 0) { if (!this.calm) return; this.calm = false; this.look = 0; this.wait = delay + 0.25; this.has = this.state === 'post' && this.has; const p = this.ctx.room.together ? this.ctx.room.target(this.mob) : this.ctx.player; if (p && this.mind.hidden > 90) { this.mind.last.copy(p.position); this.mind.hidden = 30 } }
   /** What gets through his plates. */
   private soak(n: number, hit: HitInfo) {
     if (this.armour <= 0) return n
@@ -134,7 +136,7 @@ export class Fighter {
     const at = hit.point ?? this.mob.center(A)
     sound(this.ctx, 'hit-metal', { at, volume: 0.8, pitch: 0.75 })
     if (this.armour > 0) return n * (hit.crit ? 0.25 : hit.point ? 0.1 : 0.3)
-    const b = bits(this.ctx); for (let i = 0; i < 9; i++) b.add('chip', at.x, at.y, at.z, { size: 0.05 + Math.random() * 0.07, vx: Math.random() * 5 - 2.5, vy: 1.5 + Math.random() * 2.5, vz: Math.random() * 5 - 2.5 })
+    const b = bits(this.ctx); for (let i = 0; i < 9; i++) b.add('chip', at.x, at.y, at.z, { size: 0.05 + luck() * 0.07, vx: luck() * 5 - 2.5, vy: 1.5 + luck() * 2.5, vz: luck() * 5 - 2.5 })
     this.body.play('stagger', { seconds: 1.1 }); this.phase = 0; this.t = 1.2; this.mind.say(this, 'pain'); this.o.onArmour?.(this.mob)
     return n * 0.6
   }
@@ -158,7 +160,7 @@ export class Fighter {
     let best: Aim | null = null, score = 1e9
     this.eye(EYE, 0)
     const weigh = (a: Aim, eye: THREE.Vector3) => { const d = mob.distance(a.position), s = d + (ctx.physics.sees(EYE, eye) ? 0 : 25) + (a === this.foe ? -4 : 0); if (s < score) { score = s; best = a } }
-    if (p && !p.dead && this.team !== 'player') weigh(p, p.eye)
+    if (ctx.room.together) { if (this.team !== 'player') for (const q of ctx.room.folk) if (!q.dead) weigh(q, q.eye) } else if (p && !p.dead && this.team !== 'player') weigh(p, p.eye)
     for (const f of fighters.get(ctx) ?? []) if (f !== this && !f.dead && f.team !== this.team) weigh(f.mob, f.eye(A))
     this.foe = best
   }
@@ -207,7 +209,7 @@ export class Fighter {
   private think(dt: number) {
     const { mob, body, ctx } = this
     this.look -= dt; this.t -= dt; this.wait -= dt; this.shy -= dt
-    if (this.look <= 0) { this.look = 0.35 + Math.random() * 0.3; this.pickFoe(); this.seen = this.foe && ctx.physics.sees(this.eye(EYE, 0), this.foeEye(C)) && effects(ctx).sprites.veil(EYE, C) < 0.6 ? 1 : 0; this.sight = this.seen > 0; if (this.calm) { if (this.foe && this.seen && mob.distance(this.foe.position) < this.o.calm! && (mob.offAngle(this.foe.position) < 1.1 || mob.distance(this.foe.position) < 2.4)) this.wake(0.35) } else if (this.seen) this.mind.sees(this.foe!.position as THREE.Vector3, this) }
+    if (this.look <= 0) { this.look = 0.35 + Math.random() * 0.3; this.pickFoe(); this.seen = this.foe && ctx.physics.sees(this.eye(EYE, 0), this.foeEye(C)) && veil(ctx).between(EYE, C) < 0.6 ? 1 : 0; this.sight = this.seen > 0; if (this.calm) { if (this.foe && this.seen && mob.distance(this.foe.position) < this.o.calm! && (mob.offAngle(this.foe.position) < 1.1 || mob.distance(this.foe.position) < 2.4)) this.wake(0.35) } else if (this.seen) this.mind.sees(this.foe!.position as THREE.Vector3, this) }
     if (this.exit) {
       this.stand(0, dt); body.raise = 0; body.lean = damp(body.lean, 0, 6, dt)
       if ((this.walk(mob.speed * 1.1) < 1 || this.t < 8) && !this.seen || this.t < 0) mob.remove()
@@ -291,7 +293,7 @@ export class Fighter {
     if (this.rounds > 0 && this.wait <= 0) this.shoot(dt, d, this.seen ? undefined : this.mind.last)
     if (this.rounds <= 0) { this.phase = 3; this.reload() } else if (this.t <= 0) { this.phase = 0; this.peeks++; this.t = 0.9 + Math.random() * 0.6 }
   }
-  private reload() { if (this.body.isPlaying('reload')) return; sound(this.ctx, 'reload-rifle', { at: this.eye(EYE), volume: 0.8 }); this.mind.say(this, 'reload', 0.5); this.body.play('reload', { onEnd: () => { this.rounds = GUN_STATS[this.kind].magazine } }) }
+  private reload() { if (this.body.isPlaying('reload')) return; heard(this.ctx, this.mob, 'reload-rifle', this.eye(EYE), 0.8); this.mind.say(this, 'reload', 0.5); this.body.play('reload', { onEnd: () => { this.rounds = GUN_STATS[this.kind].magazine } }) }
   private toss(to: THREE.Vector3) {
     this.grenades--
     const p = to.clone()
@@ -316,11 +318,11 @@ export class Fighter {
     mob.collider.enabled = mine
     // His own people in the line of fire: he waits.
     if (hit && hit.collider.layer === 'enemy' && who?.o?.kind === this.team) { this.burst = 0; this.wait = 0.4; return }
-    body.play('shoot'); body.weapon!.tip.getWorldPosition(TIP)
-    shot(ctx, { at: TIP, dir: DIR, gun: this.kind as MuzzleGun, hit, by: mob })
+    const seen = () => { body.play('shoot'); body.weapon!.tip.getWorldPosition(TIP); shot(ctx, { at: TIP, dir: DIR, gun: this.kind as MuzzleGun, hit, by: mob }) }
+    if (ctx.room.together) ctx.room.echo('shot', [this.kind, hit ? hit.point.clone() : eye.clone().addScaledVector(DIR, 90)], mob, seen); else seen()
     if (hit && hit.collider.layer === 'enemy') (who as { body?: { wound?: RealBody['wound'] } } | null)?.body?.wound?.(hit.point, DIR, 1)
     // Shot spreads: beyond a room it does little. And the last third of the player's health lasts longer, so that he has a moment to get away.
-    const p = ctx.player, low = p && (who as unknown) === p && p.health < p.maxHealth * 0.35 ? 0.65 : 1, spread = g.pellets > 1 ? g.pellets * 0.6 * clamp(1.25 - d / 16, 0.2, 1) : 1
+    const p = ctx.room.together ? ctx.room.folk.find((q) => q === (who as unknown)) : ctx.player, low = p && (who as unknown) === p && p.health < p.maxHealth * 0.35 ? 0.65 : 1, spread = g.pellets > 1 ? g.pellets * 0.6 * clamp(1.25 - d / 16, 0.2, 1) : 1
     if (hit && who?.hurt && (hit.collider.layer === 'player' || hit.collider.layer === 'enemy')) who.hurt(hit.collider.layer === 'player' ? this.damage * spread * low : g.damage * 0.6, { from: mob.position, point: hit.point.clone(), silent: hit.collider.layer === 'enemy' })
     this.o.onShot?.(mob)
   }

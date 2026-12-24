@@ -3,7 +3,9 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, afterEach, describe, expect, test, vi } from 'vitest'
+import { macOf, roomsKey } from '../rooms/key'
 import { gamePlayer, gameRule, MAX_SCORE, parseGameMessage, practiceRules, spotInfo, widestScore, type HostToGame } from '../src/lib/bridge'
+import { LIMITS, writeUp } from '../src/lib/rooms'
 import { draftSchema, manifestSchema, PLUGIN_IDS, PLUGINS, pluginsSchema, ruleSchema, type PlayerState, type Rule, type Spot } from '../src/lib/types'
 
 // What games, creators and settings may say about plugins, and what the database refuses.
@@ -32,7 +34,7 @@ describe('messages from a game', () => {
   })
   test('the end of a run is numbers, whatever a game sends', () => {
     const end = (m: object) => parseGameMessage({ t: 'runEnd', score: 100, durationMs: 1000, ...m })
-    expect(end({ plain: 80, rules: { bonus: 20 } })).toEqual({ t: 'runEnd', score: 100, durationMs: 1000, plain: 80, rules: { bonus: 20 } })
+    expect(end({ plain: 80, rules: { bonus: 20 } })).toEqual({ t: 'runEnd', score: 100, durationMs: 1000, plain: 80, rules: { bonus: 20 }, played: { acts: 0, minutes: 0, of: 1 } })
     // The game itself never gave more than the player saw.
     expect(end({ plain: 5000 })).toMatchObject({ plain: 100 })
     expect(end({ plain: 'all', rules: 'many' })).toMatchObject({ plain: 100, rules: {} })
@@ -51,9 +53,30 @@ describe('messages from a game', () => {
   })
   test('the older messages still work', () => {
     expect(parseGameMessage({ t: 'buy', requestId: 'b1', itemId: 'boots' })).toEqual({ t: 'buy', requestId: 'b1', itemId: 'boots' })
-    expect(parseGameMessage({ t: 'runEnd', score: Infinity, durationMs: -5 })).toEqual({ t: 'runEnd', score: 0, durationMs: 0, plain: 0, rules: {} })
+    expect(parseGameMessage({ t: 'runEnd', score: Infinity, durationMs: -5 })).toEqual({ t: 'runEnd', score: 0, durationMs: 0, plain: 0, rules: {}, played: { acts: 0, minutes: 0, of: 1 } })
     for (const junk of [null, undefined, 1, 'spot', [], {}]) expect(parseGameMessage(junk)).toBeNull()
   })
+
+  // What a room adds. Which of these a page takes from which frame is the page's business, see ROOM_FRAME_SAYS in rooms.ts.
+  test('the messages of a room come through, with nothing added', () => {
+    expect(parseGameMessage({ t: 'together', want: 'any', way: 'versus', wallet: 'x' })).toEqual({ t: 'together', want: 'any', way: 'versus' })
+    expect(parseGameMessage({ t: 'together', want: 'friends', way: 'alone' })).toEqual({ t: 'together', want: 'friends', way: null })
+    for (const t of ['start', 'leave', 'done']) expect(parseGameMessage({ t, more: 1 })).toEqual({ t })
+    expect(parseGameMessage({ t: 'over', era: 3, places: [1] })).toEqual({ t: 'over', era: 3 })
+    expect(parseGameMessage({ t: 'result', match: 2, score: 40, says: [1, 2, 0, 0, 0, 0, 0, 0], prize: 9 })).toEqual({ t: 'result', match: 2, score: 40, says: [1, 2, 0, 0, 0, 0, 0, 0] })
+    expect(parseGameMessage({ t: 'deal', piles: [[1, 2, 3], [4]] })).toEqual({ t: 'deal', piles: [[1, 2, 3], [4]] })
+  })
+  test('a packet is copied, and only a packet of the right form and size passes', () => {
+    const b = writeUp({ k: 'state', body: new Uint8Array([7, 8, 9]) })
+    const sent = b.buffer.slice(0) as ArrayBuffer, got = parseGameMessage({ t: 'net', b: sent }) as { b: ArrayBuffer }
+    expect(new Uint8Array(got.b)).toEqual(new Uint8Array(sent)); expect(got.b).not.toBe(sent)
+    for (const bad of [new Uint8Array(sent), new ArrayBuffer(0), new ArrayBuffer(LIMITS.frame + 1), new Uint8Array([99, 1]).buffer, 'net', null]) expect(parseGameMessage({ t: 'net', b: bad })).toBeNull()
+  })
+  test.each([
+    ['together without a wish', { t: 'together' }], ['an end without an era', { t: 'over' }], ['a score that is none', { t: 'score', score: NaN }], ['a score below zero', { t: 'score', score: -1 }],
+    ['a result with too few places', { t: 'result', match: 1, score: 1, says: [1] }], ['a result of no match', { t: 'result', match: 0, score: 1, says: null }], ['piles that are none', { t: 'deal', piles: 'all' }],
+    ['what only the page says: room', { t: 'room', room: {} }], ['go', { t: 'go', match: 1 }], ['alone', { t: 'alone', why: 'down' }], ['need', { t: 'need', seat: 1 }], ['dealt', { t: 'dealt', piles: null }], ['prove', { t: 'prove' }], ['something new', { t: 'pay', coins: 1 }],
+  ])('refuses %s', (_, m) => expect(parseGameMessage(m)).toBeNull())
 })
 
 describe('messages to a game', () => {
@@ -86,6 +109,12 @@ describe('rules on their way to a game', () => {
     const r = gameRule(rule({ when: { on: 'words', text: 'somebody pets the dog' }, then: [{ do: 'words', text: 'the dog follows them' }] }))
     expect(r.when).toEqual({ on: 'moment', key: 'rule-r1', nth: 1 })
     expect(r.then).toEqual([{ do: 'words' }])
+  })
+  test('a game never hears of a rule for the winner of a match, and cannot say that it came true', () => {
+    const r = gameRule(rule({ when: { on: 'won' }, then: [{ do: 'coins', coins: 500 }, { do: 'badge', name: 'Winner' }], limit: { times: 1, per: 'day' }, counts: ['versus'] }))
+    expect(r).toEqual({ id: 'r1', when: { on: 'moment', key: 'rule-r1', nth: 1 }, then: [], times: 1, report: false })
+    // What a winner gets is kept by the site. Everything else would be too late, because the match is over.
+    expect(ruleSchema.safeParse({ id: 'r1', on: true, when: { on: 'won' }, who: {}, then: [{ do: 'points', points: 100 }], limit: { times: 1, per: 'run' } }).success).toBe(false)
   })
   test('nothing more is counted than the player can still get', () => {
     expect(gameRule(rule({ limit: { times: 5, per: 'day' } }), 2).times).toBe(2)
@@ -132,7 +161,7 @@ describe('where a game offers packs', () => {
 
 describe('settings', () => {
   const KEYS = ['CHAIN_MODE', 'SITE_URL', 'SESSION_SECRET', 'OPS_WALLET', 'TREASURY_SEED', 'RPC_URL', 'AI_MODE', 'HIGGSFIELD_KEY_ID', 'HIGGSFIELD_KEY_SECRET',
-    'COLLECTOR_CRYPT_MODE', 'COLLECTOR_CRYPT_API_KEY', 'COLLECTOR_CRYPT_APPROVAL', 'JUPITER_API_KEY', 'JUPITER_APPROVAL', 'COUNTRY_HEADER', 'BLOCKED_COUNTRIES', 'PACKS_ALLOWED', 'PACKS_PER_DAY', 'PACK_USD_PER_DAY']
+    'COLLECTOR_CRYPT_MODE', 'COLLECTOR_CRYPT_API_KEY', 'COLLECTOR_CRYPT_APPROVAL', 'JUPITER_API_KEY', 'JUPITER_APPROVAL', 'COUNTRY_HEADER', 'BLOCKED_COUNTRIES', 'PACKS_ALLOWED', 'PACKS_PER_DAY', 'PACK_USD_PER_DAY', 'ROOMS_URL', 'ROOMS_KEY', 'ROOMS_KEY_NUMBER', 'ROOMS_KEY_FILE']
   /** The settings file as a new process with these variables would see it. */
   const load = async (vars: Record<string, string>) => {
     vi.resetModules()
@@ -201,6 +230,29 @@ describe('settings', () => {
       const x = await load(bad)
       expect(() => x.env(), JSON.stringify(bad)).toThrow()
     }
+  })
+  test('without the address of a rooms program there is none, and nothing asks for one', async () => {
+    for (const vars of [{}, { ROOMS_URL: '  ' }, { ROOMS_KEY_NUMBER: '3' }, main] as Record<string, string>[]) { const e = await load(vars); e.env(); expect(e.roomsAt()).toBeNull() }
+  })
+  test('the rooms program gets the key that npm run rooms:key prints, and no other', async () => {
+    const at = async (vars: Record<string, string>) => (await load({ ...main, ROOMS_URL: 'https://rooms.test', ...vars })).roomsAt()!
+    const [plain, second, own] = [await at({}), await at({ ROOMS_KEY_NUMBER: '2' }), await at({ ROOMS_KEY: 'k'.repeat(43) })]
+    expect(plain.url).toBe('https://rooms.test')
+    expect(plain.mac('stats')).toBe(macOf(roomsKey(real.SESSION_SECRET))('stats'))
+    expect(second.mac('stats')).toBe(macOf(roomsKey(real.SESSION_SECRET, 2))('stats'))
+    expect(own.mac('stats')).toBe(macOf('k'.repeat(43))('stats'))
+    expect(new Set([plain, second, own].map((w) => w.mac('stats'))).size).toBe(3)
+  })
+  test('an address or a key that cannot work stops the start, in words that help', async () => {
+    const says = async (vars: Record<string, string>) => { const e = await load(vars); try { e.env(); return '' } catch (x) { return String(x) } }
+    for (const url of ['http://rooms.test', 'https://rooms.test/path', 'rooms.test', 'ftp://rooms.test']) expect(await says({ ...main, ROOMS_URL: url }), url).toMatch(/ROOMS_URL|address/i)
+    expect(await says({ ...main, ROOMS_URL: 'https://rooms.test', ROOMS_KEY: 'short' })).toContain('ROOMS_KEY')
+    // In a demo on this computer the key in the source code is enough. On a public address it would let anybody in.
+    expect(await says({ ROOMS_URL: 'http://localhost:3400' })).toBe('')
+    expect(await says({ ROOMS_URL: 'https://rooms.test', SITE_URL: 'https://demo.test' })).toContain('SESSION_SECRET')
+    expect(await says({ SITE_URL: 'https://demo.test' })).toBe('')
+    // With a file for the key a site with play money may use the secret that it has made for itself.
+    expect(await says({ ROOMS_URL: 'https://demo.test', SITE_URL: 'https://demo.test', ROOMS_KEY_FILE: '/rooms-key/key' })).toBe('')
   })
   test('.env.example starts, and shows the built-in country list', async () => {
     const file = readFileSync(path.join(import.meta.dirname, '..', '.env.example'), 'utf8')

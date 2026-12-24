@@ -108,7 +108,8 @@ export abstract class Player {
   /** Ends this life at once. A spare life brings the player back, otherwise the run ends. */
   die() {
     if (this.dead) return
-    const { run, hud, fx, audio } = this.ctx
+    const { run, hud, fx, audio, room } = this.ctx
+    if (room.together || room.fights) { this.health = 0; this.dead = true; this.enabled = false; this.body?.play('death'); audio.play('death'); room.dies(); return }
     if (run.useLife()) { this.health = this.maxHealth; this.safe = 2.5; hud.banner('Extra life', run.lives ? `${run.lives} left` : 'That was the last one', 1.6); fx.heal(this.position); fx.ring(this.position, { color: '#7dffb0', radius: 6, life: 0.7 }); audio.play('powerup'); this.onRevive?.(); return }
     this.health = 0; this.dead = true; this.enabled = false
     this.body?.play('death'); audio.play('death')
@@ -125,7 +126,7 @@ export abstract class Player {
     if (this.regen > 0 && this.quiet > 5 && !this.dead) this.health = Math.min(this.maxHealth, this.health + this.regen * dt)
     this.step(dt)
     this.syncCollider()
-    this.ctx.fx.setLowHealth(this.dead ? 0.6 : clamp(1 - this.health / this.maxHealth / 0.35))
+    this.ctx.fx.setLowHealth(this.dead ? (this.ctx.room.watched ? 0 : 0.6) : clamp(1 - this.health / this.maxHealth / 0.35))
   }
   protected abstract step(dt: number): void
   /** Reads the mouse. Called every drawn frame. */

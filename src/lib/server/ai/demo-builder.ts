@@ -7,6 +7,7 @@ import type { BuildContext, BuildResult } from './builder'
 import { wireWords } from './demo-wiring'
 import { seeded } from './flavor'
 import { describeReport } from './playtest'
+import { manifestText } from './policy'
 import { copySource, versionDir } from './versions'
 
 // Demo mode has no model. This builder makes small real changes to the theme and
@@ -62,7 +63,7 @@ export async function demoBuild(c: BuildContext): Promise<BuildResult> {
   }
 
   const wired = job.kind === 'autofix' ? null : wireWords(c.game, ws.root, c.from, before)
-  const save = (m: Manifest) => writeFileSync(path.join(ws.root, 'manifest.json'), JSON.stringify(m, null, 2))
+  const save = (m: Manifest) => writeFileSync(path.join(ws.root, 'manifest.json'), manifestText(m))
   save({ ...before, theme, params, ...(wired && { moments: wired.moments, packs: wired.packs }) })
   c.say('info', `Demo builder: ${wired ? 'putting the rules in words into the game' : steps[1]}.`)
   await c.wait(1500)

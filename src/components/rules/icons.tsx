@@ -23,3 +23,4 @@ export const BinIcon = (p: P) => <Icon {...p}><path d="M3.8 5.8h12.4M8 5.5V4a1 1
 export const SearchIcon = (p: P) => <Icon {...p}><path d="M9 14.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM13 13l3.5 3.5" /></Icon>
 export const WaitIcon = (p: P) => <Icon {...p}><path d="M10 16.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM10 6.5V10l2.3 1.5" /></Icon>
 export const PenIcon = (p: P) => <Icon {...p}><path d="m12.5 4.5 3 3L7 16H4v-3zM10.8 6.2l3 3" /></Icon>
+export const PeopleIcon = (p: P) => <Icon {...p}><path d="M7.5 9.5a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6zM2.5 16c.3-2.6 2.3-4.2 5-4.2s4.7 1.6 5 4.2M13 4.3a2.6 2.6 0 0 1 0 4.9M14.7 12.2c1.6.6 2.6 1.9 2.8 3.8" /></Icon>

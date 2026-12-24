@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { Mob } from '../engine/mobs'
-import type { FirstPerson } from '../engine/players'
+import type { FirstPerson, Player } from '../engine/players'
 import type { Ctx } from '../engine/types'
 import type { Loadout } from './loadout'
 import { way, type Way } from './squad'
@@ -19,7 +19,8 @@ export interface Mission { name: string; stages: readonly StageData[]; hard?: nu
 export interface Stage extends StageBase {
   at: readonly [number, number]; men: Group[]; alive: Mob[]; /** Men who are still to come. */ waiting: number; total: number
   /** No more men will come. */ empty: boolean; /** Seconds since it began. */ t: number; box: Zone; /** Metres to the goal when it began. */ far: number
-  seconds: number; clock: number; near: boolean; arrived?: boolean; queue: { make: () => Mob; boss: boolean }[]; gap: number; lost?: number
+  /** With others: how many more men than alone, 1 is the same. */ count: number
+  seconds: number; clock: number; near: boolean; arrived?: boolean; queue: { make: () => Mob; boss: boolean }[]; gap: number; lost?: number; sent?: boolean
   /** The player has been in the middle of it. From then on the marker stays with the men. */ there?: boolean
 }
 export interface StageKind {
@@ -54,7 +55,7 @@ const STAGES: Record<string, StageKind> = {
     // When the time is over the position does not matter any more, only the last man does.
     label: (s) => (s.arrived && s.clock <= 0 ? `Bring down the ${String(s.alive.find((m) => m.data.boss)?.data.boss ?? 'last one').toLowerCase()}` : !s.near ? (s.arrived ? 'Get back to the position' : 'Get into position') : `${s.say} · ${Math.ceil(s.clock)} s`),
     share: (s) => 1 - Math.max(0, s.clock) / s.seconds,
-    step: (s, g, dt) => { s.near = inside(g.ctx.player!.position, s.box, 3); if (s.near && s.arrived) s.clock -= dt; else if (s.near) { s.arrived = true; g.on.hold(s) } },
+    step: (s, g, dt) => { s.near = g.folk().some((p) => inside(p.position, s.box, 3)); if (!g.leads) return; if (s.near && s.arrived) s.clock -= dt; else if (s.near) { s.arrived = true; g.on.hold(s) } },
   },
   reach: { done: (s, g) => g.left() < 4.2, label: (s, g) => `${s.say} · ${Math.round(g.left())} m`, share: (s, g) => 1 - g.left() / s.far },
 }
@@ -66,8 +67,28 @@ export class Operation {
   readonly on: OperationEvents
   private rest = 0; private won = false
   private readonly kinds: Record<string, StageKind>; private readonly at = new THREE.Vector3()
-  constructor(readonly ctx: Ctx, private readonly o: OperationOptions) { this.on = o.on; this.kinds = { ...STAGES, ...o.kinds } }
-  private flat(q: { x: number; z: number }) { const p = this.ctx.player!.position; return Math.hypot(p.x - q.x, p.z - q.z) }
+  /** With others the host leads: he says when a stage begins and when it is done, and every screen does it. Alone null. */
+  private readonly tells: { mission(n: number): unknown; stage(n: number, i: number, count: number): unknown; done(n: number, i: number, t: number): unknown } | null = null
+  private due = 0; private dueFor = 0; private said = ''; private had = true; private told = ''
+  constructor(readonly ctx: Ctx, private readonly o: OperationOptions) {
+    this.on = o.on; this.kinds = { ...STAGES, ...o.kinds }
+    const { room } = ctx
+    if (!room.together) return
+    this.had = room.host
+    this.tells = {
+      mission: room.shared('op-mission', (n: number) => { if (n > this.n) this.begin(n) }),
+      stage: room.shared('op-stage', (n: number, i: number, count: number) => { if (n === this.n && i > this.i) this.enter(i, count) }),
+      done: room.shared('op-done', (n: number, i: number, t: number) => { if (this.stage && n === this.n && i === this.i) this.finish(this.stage, t) }),
+    }
+  }
+  /** This browser decides how it goes on. */
+  get leads() { return !this.tells || this.ctx.room.host }
+  /** Everybody who stands. */
+  folk(): readonly Player[] { const { room, player } = this.ctx, all = this.tells ? room.folk.filter((p) => !p.dead) : []; return all.length ? all : [player!] }
+  /** With others the men are made on every screen by a function of ctx.room.shared(). It has to say here that one of a group has come. */
+  joins(m: Mob) { if (!this.tells || !this.stage) return; this.stage.alive.push(m); this.due = Math.max(0, this.due - 1) }
+  /** The nearest of us counts. */
+  private flat(q: { x: number; z: number }) { let d = Infinity; for (const { position: p } of this.folk()) d = Math.min(d, Math.hypot(p.x - q.x, p.z - q.z)); return d }
   /** Metres from the player to the goal of the stage. */
   left() { const s = this.stage; return s ? this.flat({ x: s.at[0], z: s.at[1] }) : 0 }
   /** What was left to do, for the card at the end of a run. */
@@ -87,39 +108,75 @@ export class Operation {
     this.n = n; this.i = -1; this.won = false; this.mission = m; this.stage = null; this.rest = 1.2
     enemies.of({ ...m, hard: (m.hard ?? 0) + Math.floor(n / missions.length) }); this.on.mission(m, n)
   }
-  private next() {
-    const { o, on } = this, data = this.mission.stages[++this.i]
+  private enter(i: number, count = 1) {
+    const { o, on } = this, data = this.mission.stages[(this.i = i)]
     if (!data) { this.stage = null; this.won = true; on.won(this.mission, this.n); if (this.n + 1 < (o.rounds ?? 1)) this.rest = 5; else { this.over = true; on.over() } return }
     if (!this.kinds[data.kind]) throw new Error(`Stage "${data.name}": there is no kind "${data.kind}". Kinds: ${Object.keys(this.kinds).join(', ')}`)
     const h = data.house ? o.place.named[data.house] : null, hold = o.hold ?? 60
     if (!h && !data.at) throw new Error(`Stage "${data.name}" needs at: [x, z] or a house of the place`)
-    const s: Stage = (this.stage = { ...data, at: data.at ?? [h!.at[0]!, h!.at[2]!], men: [...data.men], alive: [], queue: [], waiting: 0, gap: 0, t: 0, empty: false, near: true, far: 1, total: 1, seconds: hold, clock: hold, box: typeof data.zone === 'object' ? data.zone : o.zones[data.zone ?? ''] ?? [-1e3, -1e3, 1e3, 1e3] })
-    s.far = Math.max(1, this.left()); s.total = s.waiting = Math.max(1, Math.round(s.men.reduce((a, g) => a + g.who.length, 0) * (o.count ?? 1)))
-    on.stage(s); this.send(s, true)
+    const s: Stage = (this.stage = { ...data, at: data.at ?? [h!.at[0]!, h!.at[2]!], men: [...data.men], alive: [], queue: [], waiting: 0, gap: 0, t: 0, empty: false, near: true, far: 1, total: 1, count, seconds: hold, clock: hold, box: typeof data.zone === 'object' ? data.zone : o.zones[data.zone ?? ''] ?? [-1e3, -1e3, 1e3, 1e3] })
+    s.far = Math.max(1, this.left()); s.total = s.waiting = Math.max(1, Math.round(s.men.reduce((a, g) => a + g.who.length, 0) * (o.count ?? 1) * count)); this.due = 0
+    on.stage(s); if (!this.tells) this.send(s, true)
+  }
+  private finish(s: Stage, t: number) {
+    this.taken++; this.stage = null; this.rest = 1.6; this.ctx.hud.wave(s.done, 1); if (this.leads) this.o.enemies.fallBack(s.alive); this.on.done(s, t)
+    // Whoever lies on the ground stands up again for the next one.
+    if (this.tells) this.ctx.room.calls_()
   }
   /** Sends the next group when it is time for it. */
   private send(s: Stage, first = false) {
     const q = s.men[0], late = this.kinds[s.kind]!.late
     if (!q) { s.empty = !s.queue.length; return }
-    const awake = s.alive.length + s.queue.length
+    const awake = s.alive.length + s.queue.length + this.due
     if (first ? late : !(late ? s.arrived && s.seconds - s.clock >= (q.after ?? 0) * (s.seconds / 60) && (q.after === undefined || awake <= (q.left ?? 6)) : awake <= (q.left ?? 2) || (q.pass !== undefined && this.left() < s.far - q.pass))) return
     s.men.shift(); const boss = q.who.some((w) => this.o.enemies.boss?.(w))
     const makes = this.o.enemies.group(q, s).map((make) => ({ make, boss }))
-    if (first) for (const m of makes) s.alive.push(m.make()); else s.queue.push(...makes)
+    if (first) for (const m of makes) this.come(s, m); else s.queue.push(...makes)
+  }
+  private come(s: Stage, q: { make: () => Mob }) { const m = q.make(); if (!this.tells) s.alive.push(m); else { this.due++; this.dueFor = 0 } }
+  /** What the next host needs to know: groups sent, men of the last one who are still to come, the clock and whether we got there. */
+  private follow(s: Stage, dt: number) {
+    const { room } = this.ctx, st = room.state.op as number[] | undefined, mine = st && st[0] === this.n && st[1] === this.i, data = this.mission.stages[this.i]!
+    if (this.leads) {
+      if (!this.had && mine) { s.sent = true; const g = data.men[st[2]! - 1]; if (g && st[3]) s.queue = this.o.enemies.group(g, s).slice(-st[3]).map((make) => ({ make, boss: g.who.some((w) => this.o.enemies.boss?.(w)) })) }
+      // Somebody who was asked for and never came does not hold up the others.
+      if (this.due && (this.dueFor += dt) > 4) this.due = 0
+      const now = [this.n, this.i, data.men.length - s.men.length, s.queue.length + this.due, Math.ceil(s.clock * 2) / 2, s.arrived ? 1 : 0], text = now.join()
+      if (text !== this.told) { this.told = text; room.state.op = now }
+    } else if (mine) {
+      s.men = data.men.slice(st[2]); s.clock = st[4]!; s.empty = !s.men.length && !st[3]
+      s.waiting = st[3]! + s.men.reduce((a, g) => a + g.who.length, 0)
+      if (st[5] && !s.arrived) { s.arrived = true; this.on.hold(s) }
+    }
+    this.had = this.leads
   }
   update(dt: number) {
-    const { ctx } = this, p = ctx.player
-    if (this.over || !p || p.dead) return
+    const { ctx, tells } = this, p = ctx.player
+    if (this.over || !p || (p.dead && !tells)) return
     const s = this.stage
-    if (!s) { if ((this.rest -= dt) <= 0) { if (this.won) this.begin(this.n + 1); else this.next() } return }
+    if (!s) {
+      if ((this.rest -= dt) > 0) return
+      if (!tells) { if (this.won) this.begin(this.n + 1); else this.enter(this.i + 1) } else if (this.leads) {
+        // Said once. It happens here too when it comes back from the program.
+        this.rest = 2.5; if (this.won) tells.mission(this.n + 1); else tells.stage(this.n, this.i + 1, 1 + 0.4 * (Math.min(4, ctx.room.seats.filter((q) => q.there || q.bot).length) - 1))
+      }
+      return
+    }
     const k = this.kinds[s.kind]!, { enemies } = this.o
     s.t += dt; s.gap -= dt; s.alive = s.alive.filter((m) => !m.dead)
+    if (tells) {
+      this.follow(s, dt)
+      if (!this.leads) { k.step?.(s, this, dt); ctx.hud.wave(k.label(s, this), k.share(s, this)); return }
+      if (!s.sent) { s.sent = true; this.send(s, true) }
+    }
     // The last ones hide where nobody finds them: they give up, so no stage lasts for ever.
-    if (s.alive.length && s.alive.length < 3 && s.empty && k.hunt) { s.lost = s.alive.some((m) => ctx.physics.sees(p.eye, m.eye())) ? 0 : (s.lost ?? 0) + dt * (s.alive.some((m) => this.flat(m.position) < 9) ? 5 : 1); if (s.lost > 45) { enemies.fallBack(s.alive); s.alive = [] } }
-    if (s.queue.length && s.gap <= 0 && s.alive.length < (this.o.atOnce ?? 9)) { s.gap = 0.75; s.alive.push(s.queue.shift()!.make()) }
-    this.send(s); s.waiting = s.queue.length + s.men.reduce((a, g) => a + g.who.length, 0)
+    if (s.alive.length && s.alive.length < 3 && s.empty && k.hunt) { s.lost = s.alive.some((m) => this.folk().some((q) => ctx.physics.sees(q.eye, m.eye()))) ? 0 : (s.lost ?? 0) + dt * (s.alive.some((m) => this.flat(m.position) < 9) ? 5 : 1); if (s.lost > 45) { enemies.fallBack(s.alive); s.alive = [] } }
+    if (s.queue.length && s.gap <= 0 && s.alive.length + this.due < (this.o.atOnce ?? 9)) { s.gap = 0.75; this.come(s, s.queue.shift()!) }
+    this.send(s); s.waiting = s.queue.length + this.due + s.men.reduce((a, g) => a + g.who.length, 0)
     k.step?.(s, this, dt); ctx.hud.wave(k.label(s, this), k.share(s, this))
-    if (k.done(s, this)) { this.taken++; this.stage = null; this.rest = 1.6; ctx.hud.wave(s.done, 1); enemies.fallBack(s.alive); this.on.done(s, s.t) }
+    if (!k.done(s, this) || (tells && this.due)) return
+    if (!tells) { this.finish(s, s.t); return }
+    const key = `${this.n}/${this.i}`; if (this.said !== key) { this.said = key; tells.done(this.n, this.i, Math.round(s.t * 10) / 10) }
   }
 }
 /** Missions from data. Make it in startRun, call begin(0) and then update(dt). */
@@ -130,6 +187,7 @@ export const operation = (ctx: Ctx, o: OperationOptions) => new Operation(ctx, o
  * Returns what bot(ctx) has to call before every update.
  */
 export function trooper(ctx: Ctx, o: { guns: Loadout; cover: readonly { at: readonly number[] }[]; /** Where to go now. */ goal(): { x: number; y: number; z: number } | null; /** Stays where it is once it is there. */ holds?(): boolean }) {
+  if (!TESTER) return () => {}
   const b = ctx.bot, p = ctx.player as FirstPerson, { guns } = o, path = way(ctx), home = way(ctx), dir = p.position.clone(), eye = p.eye.clone(), DIR = { x: 0, z: 0 }, dt = 1 / 60
   let look = 0, foe: Mob | null = null, still = 0, x = 0, z = 0, cover: { x: number; y: number; z: number } | null = null, throwAt = 6, dodge = 1, since = 0, back = 0
   const far = (q: { x: number; z: number }) => Math.hypot(q.x - p.position.x, q.z - p.position.z)

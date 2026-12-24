@@ -47,10 +47,10 @@ export function createBoxes(ctx, track) {
 
 /** One per run. order() returns the karts from first to last. */
 export function createGadgets(ctx, track, karts, player, boxes, order, tell) {
-  const { fx, audio, scene, theme } = ctx, art = models(theme), buoys = [], ropes = [], waves = [], force = ctx.num('gadgetPower'), refill = ctx.num('boxRefill')
+  const { fx, audio, scene, theme, room } = ctx, art = models(theme), buoys = [], ropes = [], waves = [], force = ctx.num('gadgetPower'), refill = ctx.num('boxRefill')
   boxes.reset()
   for (const k of karts) {
-    k.gadget = null; k.reel = 0; k.carry = {}
+    k.gadget = null; k.reel = 0; k.dropped = 0; k.carry = {}
     for (const kind of KINDS) { const g = art[kind].clone(); g.visible = false; g.position.set(0, kind === 'buoy' ? 1.0 : 1.05, -1.25); if (kind === 'buoy') g.scale.setScalar(0.42); k.model.lean.add(g); k.carry[kind] = g }
   }
   const strength = (k) => (k === player ? force * ctx.coin.effect('damage') * ctx.run.boost('damage') : force * 0.85)
@@ -59,16 +59,22 @@ export function createGadgets(ctx, track, karts, player, boxes, order, tell) {
   const drop = (i) => { const [b] = buoys.splice(i, 1); fx.debris(b.mesh.position, { count: 7, color: theme.primary, size: 0.16, speed: 5 }); b.mesh.removeFromParent() }
   ctx.run.own({ dispose: () => { for (const b of buoys) b.mesh.removeFromParent(); buoys.length = 0 } })
 
+  // What a gadget needs to know is chosen where it is used. The rest happens on every screen, and each looks after its own karts.
+  const aims = {
+    hook(k) { const list = order(), me = list.indexOf(k), target = list.slice(0, me).reverse().find((o) => !o.finished && track.delta(k.on.s, o.on.s) > 1 && track.delta(k.on.s, o.on.s) < 85); return target ? [target.seat.n] : [] },
+    buoy: (k) => [k.position.x - Math.sin(k.dir) * 2.6, k.position.y + 0.42, k.position.z - Math.cos(k.dir) * 2.6, track.wrap(k.on.s - 2.6), k.on.cut ? 99 : k.on.side],
+    squall: () => [],
+  }
   const actions = {
-    hook(k) {
-      const list = order(), me = list.indexOf(k), target = list.slice(0, me).reverse().find((o) => !o.finished && track.delta(k.on.s, o.on.s) > 1 && track.delta(k.on.s, o.on.s) < 85)
-      if (target) { ropes.push({ from: k, to: target, left: 1.05 }); k.boost(1.15 * strength(k), 1.1); target.pace *= clamp(1 - 0.16 * strength(k), 0.6, 1); tell('hook', k, target) } else k.boost(1.2 * strength(k), 1.05)
+    hook(k, [n]) {
+      const target = karts.find((o) => o.seat.n === n)
+      if (target) { ropes.push({ from: k, to: target, left: 1.05 }); k.boost(1.15 * strength(k), 1.1); if (room.mine(target)) target.pace *= clamp(1 - 0.16 * strength(k), 0.6, 1); tell('hook', k, target) } else k.boost(1.2 * strength(k), 1.05)
       audio.play('swing', { at: k === player ? undefined : k.position, pitch: 1.2 })
     },
-    buoy(k) {
-      const mesh = art.buoy.clone(), st = k.on
-      mesh.position.set(k.position.x - Math.sin(k.dir) * 2.6, k.position.y + 0.42, k.position.z - Math.cos(k.dir) * 2.6); scene.add(mesh); ctx.smooth(mesh)
-      buoys.push({ mesh, owner: k, age: 0, s: track.wrap(st.s - 2.6), side: st.cut ? 99 : st.side, size: 1.35 + strength(k) * 0.25, y: mesh.position.y, force: strength(k) })
+    buoy(k, [x, y, z, s, side]) {
+      const mesh = art.buoy.clone()
+      mesh.position.set(x, y, z); scene.add(mesh); ctx.smooth(mesh)
+      buoys.push({ mesh, owner: k, id: k.seat.n * 1000 + k.dropped++, age: 0, s, side, size: 1.35 + strength(k) * 0.25, y: mesh.position.y, force: strength(k) })
       if (buoys.length > 14) drop(0)
       audio.play('splash', { at: k === player ? undefined : k.position, volume: 0.6 })
     },
@@ -78,7 +84,18 @@ export function createGadgets(ctx, track, karts, player, boxes, order, tell) {
       fx.burst({ at: A.copy(k.position).setY(k.position.y + 0.6), count: 18, color: '#ffffff', color2: theme.accent, speed: 18, size: 0.3, grow: 1.6, shape: 'smoke', life: 0.42, alpha: 0.26, drag: 2 }); audio.play('dash', { at: k === player ? undefined : k.position, pitch: 0.7, volume: 1.2 })
     },
   }
-  const use = (k) => { if (!k.gadget || k.reel > 0 || k.spin > 0 || k.falling) return false; const kind = k.gadget; k.gadget = null; actions[kind](k); return true }
+  const use = (k) => { if (!k.gadget || k.reel > 0 || k.spin > 0 || k.falling) return false; const kind = k.gadget; k.gadget = null; room.send('gadget', [kind, ...(aims[kind]?.(k) ?? [])], { as: k.seat, now: true }); return true }
+  const of = (seat) => karts.find((k) => k.seat === seat)
+  room.on('gadget', ([kind, ...how], seat) => { const k = of(seat); if (k && actions[kind]) actions[kind](k, how) })
+  // The driver who was hit says so.
+  room.on('hit', ([what, n, id], seat) => {
+    const hit = of(seat), from = karts.find((k) => k.seat.n === n)
+    if (!hit || !from) return
+    if (what === 'squall') return tell('squall', from, hit)
+    const i = buoys.findIndex((b) => b.id === id), at = i < 0 ? hit.position : buoys[i].mesh.position
+    audio.play('splash', { at: hit === player ? undefined : hit.position }); fx.burst({ at, count: 22, color: '#ffffff', color2: theme.accent, speed: 7, size: 0.22, dir: Y, spread: 0.8, gravity: 13, life: 0.7 }); tell('buoy', from, hit)
+    if (i >= 0) drop(i)
+  })
 
   /** Rivals wait for a good moment. */
   const think = (k, dt) => {
@@ -96,28 +113,30 @@ export function createGadgets(ctx, track, karts, player, boxes, order, tell) {
     update(dt) {
       const t = ctx.time.now
       for (const k of karts) {
+        const mine = room.mine(k)
         for (const b of boxes.list) {
           if (b.off > 0 || b.grow < 0.6 || Math.abs(b.x - k.position.x) > 1.7 || Math.abs(b.z - k.position.z) > 1.7 || (b.x - k.position.x) ** 2 + (b.z - k.position.z) ** 2 > 2.7 || Math.abs(k.position.y + 0.85 - b.y) > 1.6) continue
           b.off = refill; fx.pickup(A.set(b.x, b.y, b.z), theme.accent)
           if (k === player) audio.play('pickup')
-          if (!k.gadget && !k.finished) { k.gadget = roll(k); k.reel = k === player ? 0.7 : 0.4; if (k.brain) k.brain.item = 0; if (k === player) tell('got', k) }
+          if (mine && !k.gadget && !k.finished) { k.gadget = roll(k); k.reel = k === player ? 0.7 : 0.4; if (k.brain) k.brain.item = 0; if (k === player) tell('got', k) }
         }
         if (k.reel > 0) { k.reel -= dt; if (k.reel <= 0 && k === player) { audio.play('powerup', { volume: 0.7 }); tell('ready', k) } }
-        const show = k.reel > 0 ? KINDS[Math.floor(t * 14) % 3] : k.gadget
+        if (mine) k.holds = k.reel > 0 ? 4 : KINDS.indexOf(k.gadget) + 1
+        const show = k.holds === 4 ? KINDS[Math.floor(t * 14) % 3] : KINDS[k.holds - 1]
         for (const kind of KINDS) { const g = k.carry[kind]; g.visible = show === kind; if (g.visible) { g.rotation.y = kind === 'hook' ? 0 : t * 3; g.position.x = Math.sin(t * 2.4) * 0.05 } }
-        think(k, dt)
+        if (mine && (!room.together || k !== player)) think(k, dt)
       }
       for (let i = buoys.length - 1; i >= 0; i--) {
         const b = buoys[i]; b.age += dt; b.mesh.position.y = b.y + Math.sin(b.age * 4) * 0.09; b.mesh.rotation.y += dt * 2.2; b.mesh.rotation.z = Math.sin(b.age * 3) * 0.14
-        const hit = karts.find((k) => (k !== b.owner || b.age > 1.2) && k.guard <= 0 && (k.position.x - b.mesh.position.x) ** 2 + (k.position.z - b.mesh.position.z) ** 2 < b.size ** 2 && Math.abs(k.position.y + 0.4 - b.y) < 1.5)
-        if (hit && hit.spinOut(1.05 * Math.sqrt(b.force))) { audio.play('splash', { at: hit === player ? undefined : hit.position }); fx.burst({ at: b.mesh.position, count: 22, color: '#ffffff', color2: theme.accent, speed: 7, size: 0.22, dir: Y, spread: 0.8, gravity: 13, life: 0.7 }); tell('buoy', b.owner, hit); drop(i) } else if (b.age > 40) drop(i)
+        const hit = karts.find((k) => room.mine(k) && (k !== b.owner || b.age > 1.2) && k.guard <= 0 && (k.position.x - b.mesh.position.x) ** 2 + (k.position.z - b.mesh.position.z) ** 2 < b.size ** 2 && Math.abs(k.position.y + 0.4 - b.y) < 1.5)
+        if (hit && hit.spinOut(1.05 * Math.sqrt(b.force))) room.send('hit', ['buoy', b.owner.seat.n, b.id], { as: hit.seat, now: true }); else if (b.age > 40) drop(i)
       }
       for (let i = ropes.length - 1; i >= 0; i--) {
         const r = ropes[i]; r.left -= dt
         if (r.left <= 0 || track.delta(r.from.on.s, r.to.on.s) < 2 || r.from.spin > 0) { ropes.splice(i, 1); continue }
         A.copy(r.from.position).setY(r.from.position.y + 0.7); B.copy(r.to.position).setY(r.to.position.y + 0.7)
         fx.beam(A, B, { color: theme.accent, width: 0.09, life: 0.05, glow: 2.6 })
-        r.from.dir += clamp(angleDelta(r.from.dir, Math.atan2(B.x - A.x, B.z - A.z)), -0.5, 0.5) * dt * 0.5
+        if (room.mine(r.from)) r.from.dir += clamp(angleDelta(r.from.dir, Math.atan2(B.x - A.x, B.z - A.z)), -0.5, 0.5) * dt * 0.5
       }
       for (let i = waves.length - 1; i >= 0; i--) {
         const w = waves[i]; w.t += dt; const reach = w.reach * clamp(w.t / 0.35), p = w.from.position
@@ -125,8 +144,8 @@ export function createGadgets(ctx, track, karts, player, boxes, order, tell) {
           const dx = k.position.x - p.x, dz = k.position.z - p.z, d = Math.hypot(dx, dz)
           if (w.hit.has(k) || d > reach || Math.abs(k.position.y - p.y) > 4) continue
           w.hit.add(k)
-          if (k.guard > 0) continue
-          k.shove.x += (dx / (d || 1)) * 11 * w.force; k.shove.z += (dz / (d || 1)) * 11 * w.force; k.spinOut(0.7); tell('squall', w.from, k)
+          if (k.guard > 0 || !room.mine(k)) continue
+          k.shove.x += (dx / (d || 1)) * 11 * w.force; k.shove.z += (dz / (d || 1)) * 11 * w.force; k.spinOut(0.7); room.send('hit', ['squall', w.from.seat.n], { as: k.seat, now: true })
         }
         for (let q = buoys.length - 1; q >= 0; q--) { const m = buoys[q].mesh.position; if ((m.x - p.x) ** 2 + (m.z - p.z) ** 2 < reach * reach) drop(q) }
         if (w.t > 0.4) waves.splice(i, 1)

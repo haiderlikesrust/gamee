@@ -2,14 +2,15 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { byCalendar, everyText, lengthOf, ruleOpenAt } from '../../limits'
 import { describeRule } from '../../rules'
+import { WAY_NAMES, waysOf } from '../../rooms'
 import { MILESTONES, SPOT_LINES, type Economy, type GameLook, type Settings, type TemplateId } from '../../types'
-import { all } from '../db'
+import { all, get } from '../db'
 import { economyOf, settingsOf } from '../lookup'
 import { CAN, missing, type CanId } from './ask/can'
 import { pluginsOf, spotsWith } from '../plugins/settings'
 import { briefPart } from './brief-part'
 import type { BugInfo, BuildContext } from './builder'
-import { engineParts, pagesFor, templateGuide } from './guides'
+import { engineParts, pagesFor, readDoc, templateGuide } from './guides'
 import { listFiles, mapStack, readManifest, SOURCE_EXT } from './policy'
 import { versionDir } from './versions'
 import { lackingFor, publishedHooks } from './wiring'
@@ -25,7 +26,8 @@ export const READ_ROOM = 24_000
 /** Every character here is paid for on every turn, and a first build has 50 cents. The rule above the list says four of these, and a wish for another look is told to the one game that has it (briefPart). */
 const SAID_BEFORE = new Set<CanId>(['adult', 'people', 'luck', 'price', 'look'])
 
-export function systemPrompt(template: TemplateId, small: boolean, look?: GameLook) {
+/** others: people play this game together, so the list of what is not possible does not say that there are none. */
+export function systemPrompt(template: TemplateId, small: boolean, look?: GameLook, others = false) {
   const guide = templateGuide(template, look), pages = pagesFor(guide, small)
   return `You are the game builder of Ploot. People launch a coin and you build the 3D browser game that uses it as currency. You improve one existing game, one job at a time, with the tools you are given. Real players get your work minutes after you finish.
 
@@ -47,7 +49,7 @@ export function systemPrompt(template: TemplateId, small: boolean, look?: GameLo
 - Nothing that costs coins is ever required to finish a run. Items make play different or prettier. They never block it.
 
 # Hard rules
-- Plain JavaScript modules. Import only from @ploot/engine and this game's own relative files. No other packages, no web addresses, no network, no storage, no eval, no access to the page around the game. The engine handles players, items, purchases and scores.
+- Plain JavaScript modules. Import only from @ploot/engine and this game's own relative files. No other packages, no web addresses, no network, no storage but ctx.save, no eval, no access to the page around the game. The engine handles players, items, purchases and scores.
 - main.js default-exports the result of defineGame. manifest.json must stay valid, with the same template and the same look. The look says which engine the game runs on.
 - You cannot change prices, items, tiers, balances or rewards. The game reads them from the engine while it runs. Handle every item and tier listed in the task, and keep working when an id or effect is unknown.
 - scoring.maxPerSecond and scoring.maxPerRun must fit what a very good player can really reach. The server rejects anything above.
@@ -55,7 +57,7 @@ export function systemPrompt(template: TemplateId, small: boolean, look?: GameLo
 - Every moment in manifest.moments fires with ctx.moment at the instant it happens, and every dial is read with ctx.num where the number is used. Add moments and dials when you add something worth a rule or worth turning. manifest.without lists what this game does not have (time, weather, life, heal, damage, speed). Take a word out only when you have built that, and never add one to get out of work.
 - Be original. If the creator names an existing game, film, brand or person, take only the genre and the mood. Never use its names, characters, logos, places, music or slogans, in the game, in code or in notes.
 - No hate, sexual content, real people, gambling (slot machine, wheel, lottery, bet), prices, charts, trades or promises about money or the coin's price.
-- Not possible here. Never build or pretend it, in whatever language the idea asks: ${missing().filter((id) => !SAID_BEFORE.has(id)).flatMap((id) => CAN[id].build ?? []).join(' ')}
+- Not possible here. Never build or pretend it, in whatever language the idea asks: ${missing().filter((id) => !SAID_BEFORE.has(id) && !(others && id === 'together')).flatMap((id) => CAN[id].build ?? []).join(' ')}
 - Nothing random is ever sold for coins. The only paid random thing is a card pack, and only when the task has a card pack section. manifest.packs says where: menu and shop need no code, a stand in the world needs ctx.spot(id, { at }) away from the path to the goal, a moment needs ctx.offerPack(id). Never write a price, odds, a brand or a result. Never time, block, score, heal or strengthen a player because of a pack. ctx.onPack may only change how things look or what is said.
 - When the task has no card pack section, leave manifest.packs empty.
 
@@ -113,6 +115,7 @@ export function taskPrompt(c: BuildContext, small = false) {
   if (settings.never) parts.push(`# What the creator never wants in this game\nLeave these out, also when the idea or a milestone suggests them.\n${untrusted('creator never', settings.never)}`)
   parts.push(...rulesPart(c, economy), ...contestsPart(economy), ...dialsPart(c, settings))
   if (job.kind !== 'autofix') parts.push(...packsPart(c, small))
+  parts.push(...togetherPart(c, settings))
   if (c.resumed) parts.push(`# Note\nThis job was interrupted earlier. The files already contain part of the work. Run a playtest first to see where it stands.${c.left?.length ? ` These files were changed in the live version since then, so your earlier changes to them are not in and have to be made again: ${c.left.join(', ')}.` : ''}`)
   parts.push(`# Current files\n${currentFiles(c.ws.root, small, job.kind === 'autofix' ? filesIn(c.bugs.map((b) => bugText(game.id, b)).join('\n')) : undefined)}`)
   return parts.join('\n\n')
@@ -173,6 +176,43 @@ This game offers packs of real collectible cards. The page sells them, the game 
 - Titles name the place in this game's world, like "Card stand" or "Trader's table". No amounts, brands, chances or promises.
 - ctx.onPack((card) => { ... }) hears the name and rarity of an opened card. Use it to show the card in the world: on a shelf, as a line from a character. Looks and words only.
 ${on.idea ? `What the creator said about packs:\n${untrusted('pack idea', on.idea)}` : 'The creator said nothing special about packs, so read it from the idea above. If that says nothing either, one place in the menu is enough.'}${small ? `\n\n${engineParts().find((p) => p.name === 'card-packs')?.text ?? ''}` : ''}`]
+}
+
+const HOW = { race: 'a race', fight: 'a fight for points', last: 'the last one standing wins', turns: 'taking turns at one table' } as const
+/**
+ * A visitor at night has nobody to play with. A template that can play the match against computers does it for him, when
+ * the match is what the creator asked for.
+ */
+function alonePart(c: BuildContext, settings: Settings, ways: readonly { as: keyof typeof HOW | null }[]) {
+  const m = readManifest(c.ws.root), { params } = 'manifest' in m ? m.manifest : c.ws.original, w = ways.find((x) => x.as === 'last' || x.as === 'fight')
+  return w && params.aloneMatch === 0 && settings.dials.aloneMatch === undefined ? ` Somebody who comes alone plays what the param aloneMatch says, now 0: not the match. If the match is what the creator asked for, set it to ${w.as === 'last' ? 1 : 2}, then he plays the same match against computers at once.` : ''
+}
+/**
+ * Playing together, when the creator wants it. The first build has no money for it: it only must not break what the
+ * template can do, and droppedBy() and the room test see to that.
+ */
+function togetherPart(c: BuildContext, settings: Settings): string[] {
+  const wish = settings.together
+  if (!wish || wish.way === 'alone') return []
+  if (c.ws.editOnly) {
+    const { ways } = waysOf(wish, c.ws.original.rooms, 'works')
+    return ways.length ? [`# Playing together\nPeople can play this game together already, and our page does all of it. Leave that code and rooms in manifest.json as they are. Never draw a waiting room, a link or a list of names.${alonePart(c, settings, ways)}`] : []
+  }
+  const m = readManifest(c.ws.root), rooms = 'manifest' in m ? m.manifest.rooms : c.ws.original.rooms
+  const v = get<{ rooms: 'works' | 'broken' | null; playtest: string | null }>('SELECT rooms, playtest FROM versions WHERE game_id = ? AND n = ?', c.game.id, c.from)
+  // Never tested is no fault, and the test at the end of this build says more.
+  const { ways, waits } = waysOf(wish, rooms, 'works'), broken = v?.rooms === 'broken'
+  const said = (w: { way: 'team' | 'versus'; as: keyof typeof HOW | null }) => `${WAY_NAMES[w.way].toLowerCase()}${w.as ? `, ${HOW[w.as]}` : ''}`
+  const lines = ['# Playing together', `The creator lets people play this game together: ${[...ways, ...waits].map(said).join(', and ')}${wish.most ? `. At most ${wish.most} people` : ''}. The page finds the people, and the engine carries them from screen to screen. Never draw a waiting room, a link, a list of names or a sum of coins, and never decide who has won: the last one standing is the work of the engine.`]
+  if (ways.length) lines.push(`This game can do it already: ${ways.map(said).join(', and ')}. Keep it. What you add has to be the same on every screen: new enemies and things in startRun, in ctx.waves, in room.on or in a room.shared function, chance only from ctx.rng, and what a player does to the others through room.send.${c.job.kind === 'autofix' ? '' : alonePart(c, settings, ways)}`)
+  if (c.job.kind === 'autofix') return ways.length ? [lines.join('\n')] : []
+  if (waits.length) lines.push(`It cannot do this yet, so people play alone until you have built it: ${waits.map((w) => `${said(w)} (${JSON.stringify({ way: w.way, ...(w.as && { as: w.as }) })} in rooms)`).join(', and ')}.`)
+  if (broken) {
+    const why = v.playtest ? (JSON.parse(v.playtest) as { rooms?: { ok: boolean; reasons: string[] }[] }).rooms?.flatMap((r) => (r.ok ? [] : r.reasons)) ?? [] : []
+    lines.push(`Our test with two players failed for the version people play now, so playing together rests. Repair it in this job.${why.length ? `\n${[...new Set(why)].map((x) => `- ${x}`).join('\n')}` : ''}`)
+  }
+  if (waits.length || broken) lines.push(`finish plays the game with two people as well.\n\n${readDoc(path.resolve('games/docs/together.md'), 'The guide for playing together')}`)
+  return [lines.join('\n')]
 }
 
 /** Why the last try at this milestone had to go, for the model that repairs it. */

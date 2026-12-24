@@ -74,6 +74,11 @@ export function requeueExpired(everything = false) {
 export const failedTries = (gameId: string, milestone: string) =>
   get<{ n: number }>(`SELECT COUNT(*) n FROM jobs WHERE game_id = ? AND milestone = ? AND status = 'failed' AND COALESCE(error, '') <> ?`, gameId, milestone, MOVED)!.n
 
+/** How many times this work waited because nobody could test it here, and since when. */
+export interface Untested { since: number; times: number }
+/** Under this name and the id of the job. */
+export const UNTESTED = 'job.untested.'
+
 /** Under this name stands which version a job began with, as long as its files are there. */
 export const baseKey = (jobId: string) => `job.base.${jobId}`
 /** Work on a milestone that ended because the version under it was taken down: the job with the files, and what was paid for them. */

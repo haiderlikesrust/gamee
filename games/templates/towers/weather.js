@@ -16,7 +16,7 @@ const SIZE = new THREE.Vector3(64, 15, 40)
 
 export class Weather {
   constructor(ctx) {
-    const n = (this.max = ctx.renderer.touch ? 900 : 1700), g = (this.shape = new THREE.InstancedBufferGeometry()), seeds = Float32Array.from({ length: n * 4 }, () => Math.random())
+    const n = (this.max = ctx.renderer.plain ? 200 : ctx.renderer.touch ? 900 : 1700), g = (this.shape = new THREE.InstancedBufferGeometry()), seeds = Float32Array.from({ length: n * 4 }, () => Math.random())
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3])
     g.setAttribute('seed', new THREE.InstancedBufferAttribute(seeds, 4))
     this.u = { uSize: { value: SIZE }, uTime: { value: 0 }, uFall: { value: 0 }, uForm: { value: new THREE.Vector3() }, uColor: { value: new THREE.Color() }, uAlpha: { value: 0 }, uSoft: { value: 0 } }

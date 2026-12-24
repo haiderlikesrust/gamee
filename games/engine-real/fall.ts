@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { clamp, smooth } from '../engine/math'
 import type { Frame } from './body'
+import { luck } from './luck'
 
 // A body that loses its strength. Seventeen points with fixed distances between
 // them fall under gravity, joints only bend the way joints bend, and the legs
@@ -80,7 +81,7 @@ export class Fall {
 
   /** Starts from the pose the bones are in, moving with the body's speed. */
   begin(vx: number, vy: number, vz: number, gun: THREE.Object3D | null, blow: Blow | null = null, reach: readonly [number, number] = [0.2, 0.55]) {
-    const r = Math.random, p = this.p, q = this.q
+    const r = luck, p = this.p, q = this.q
     this.wait = false; this.read(p); this.t = 0; this.still = false; this.weak = r() < 0.5 ? 0 : 1; this.walls.length = 0; this.lift = this.prop = 0; this.reach[0] = reach[0]; this.reach[1] = reach[1]
     this.push(vx, vy, vz, 1)
     const power = blow?.power ?? 0.8, high = blow ? blow.at.y : 1.2, head = blow !== null && high > p[N * 3 + 1]! + 0.04, leg = blow !== null && high < p[HL * 3 + 1]! - 0.08, thrown = (this.thrown = power > 2.2)
@@ -111,7 +112,7 @@ export class Fall {
     // The arms fly wherever they like.
     for (const [e, w, sd] of [[EL, WL, 1], [ER, WR, -1]] as const) { const out = 0.3 + r() * (thrown ? 3 : 2), up = (r() - 0.35) * 2.4, on = (r() - 0.5) * 2.6; for (const [i, k] of [[e, 0.6], [w, 1.2]] as const) { q[i * 3]! -= sd * out * k / 60; q[i * 3 + 1]! -= up * k / 60; q[i * 3 + 2]! -= on * k / 60 } }
     // One shoulder drops first, so nobody falls like a board.
-    const s = this.weak ? -1 : 1, spin = (Math.random() * 0.5 + 0.35) * s / 60
+    const s = this.weak ? -1 : 1, spin = (luck() * 0.5 + 0.35) * s / 60
     this.q[(this.weak ? SR : SL) * 3 + 2]! -= spin; this.q[(this.weak ? SL : SR) * 3 + 2]! += spin * 0.6; this.q[H * 3]! -= spin * 0.4
     this.gun = gun
     if (gun) {

@@ -1,4 +1,4 @@
-import { lookIn, MAX_SCORE, widestScore, type GameRule, type GameSetup, type GameThen, type OpenedCard } from '../../src/lib/bridge'
+import { lookIn, MAX_SCORE, widestScore, type FirstSetup, type GameRule, type GameSetup, type GameThen, type OpenedCard } from '../../src/lib/bridge'
 import type { Manifest } from '../../src/lib/types'
 import { clamp } from './math'
 
@@ -126,10 +126,10 @@ export class Score {
 
 // ---- What is set before the game is built ----------------------------------------
 
-/** The page's answer to "hello". Anything it does not need is left out. */
-export function readSetup(v: unknown): GameSetup {
+/** The page's answer to "hello". Anything it does not need is left out. A match has no save. */
+export function readSetup(v: unknown): FirstSetup {
   const m = record(v) ? v : {}, look = record(m.look) ? m.look : {}, minutes = Number(m.minutes)
-  return { dials: (record(m.dials) ? m.dials : {}) as GameSetup['dials'], look: look as GameSetup['look'], minutes: minutes > 0 && minutes <= 60 ? minutes : 0 }
+  return { dials: (record(m.dials) ? m.dials : {}) as GameSetup['dials'], look: look as GameSetup['look'], minutes: minutes > 0 && minutes <= 60 ? minutes : 0, ...(record(m.room) ? { room: m.room as unknown as FirstSetup['room'] } : (m.save === null || typeof m.save === 'string') && { save: m.save }) }
 }
 
 const TIMES = ['dawn', 'day', 'dusk', 'night'], WEATHERS = ['clear', 'fog', 'rain', 'snow', 'embers']

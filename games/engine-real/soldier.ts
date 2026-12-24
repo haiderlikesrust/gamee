@@ -12,6 +12,7 @@ import { closeUp } from './guns'
 import { ACTS, Motion, soften, type ActName, type GunFit, type Intent } from './motion'
 import { photoMaterial, soldierOutfit, type Extent, type Role, type Side } from './outfit'
 import { bareFace } from './people'
+import { luck, watch } from './luck'
 
 // A real body that behaves exactly like Character, so mobs, players and dialogue
 // take it unchanged. Soldiers are at the end of this file, civilians in people.ts.
@@ -68,7 +69,7 @@ export class RealBody extends Character {
   /** Lets a falling body meet walls, cars and cover. A game with the realistic look sets it for every body it adds. */
   world: Physics | null = null
   private readonly blow: Blow & { on: boolean } = { on: false, at: new THREE.Vector3(), dir: new THREE.Vector3(), power: 1 }
-  private far = 5; private level = -1; private owed = 0; private tick = Math.floor(Math.random() * 6); private unseen = 0
+  private far = 5; private level = -1; private owed = 0; private tick = Math.floor(luck() * 6); private unseen = 0
   private readonly was = new Float32Array(NB * 4 + 10); private readonly now = new Float32Array(NB * 4 + 10); private readonly from = new THREE.Vector3(); private readonly to = new THREE.Vector3(); private blended = false
 
   constructor(readonly kit: Kit) {
@@ -88,7 +89,7 @@ export class RealBody extends Character {
     mesh.onAfterShadow = (_r, _o, _c, _s, g) => { const e = g.userData.extent as Extent | undefined; if (e?.count) g.setDrawRange(0, e.from) }
     this.motion = new Motion(f, this.all, { wide: kit.wide }); this.motion.onStep = () => { if (this.grounded) this.onStep?.() }
     // Bodies made while a game loads get their middle detail at once, as long as that stays short. During play it would hold the picture for 60 ms a man.
-    if (spent < 1500 && spare.now !== spare.play) { const t = performance.now(); kit.levels[Math.min(1, kit.levels.length - 1)]!.now(); spent += performance.now() - t }
+    if (spent < 1500 && spare.now !== spare.play) { const t = watch(); kit.levels[Math.min(1, kit.levels.length - 1)]!.now(); spent += watch() - t }
     this.pick(1)
     const o = this.object, up = THREE.Object3D.prototype.updateMatrixWorld
     // The engine draws bodies between two steps of the game. The pose has to follow, or planted feet would tremble.
@@ -176,6 +177,8 @@ export class RealBody extends Character {
     return i
   }
 
+  /** Another player: aimed at from far away too, so his feet stay where he put them at every distance. */
+  person = false
   override update(dt: number) {
     work()
     const o = this.own
@@ -192,7 +195,7 @@ export class RealBody extends Character {
       if (l > 0.6) { x /= l; z /= l } else { x = -Math.sin(y); z = -Math.cos(y) }
       this.motion.kick(x * Math.cos(y) - z * Math.sin(y), x * Math.sin(y) + z * Math.cos(y), clamp(0.7 + l * 0.12, 0.7, 1.7)); this.struck = 0
     }
-    const step = this.far > 34 || this.unseen > 0.4 ? 3 : this.far > 20 ? 2 : 1
+    const step = this.unseen > 0.4 ? 3 : this.person ? 1 : this.far > 34 ? 3 : this.far > 20 ? 2 : 1
     this.unseen += dt; this.owed += dt; this.tick++
     if (dt > 0 && this.tick % step) return
     dt = Math.min(0.1, this.owed); this.owed = 0

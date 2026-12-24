@@ -8,8 +8,9 @@ import { addEvent, all, booksHeld, get, holdBooks, kvGet, kvSet, releaseBooks, r
 import { credits, KEY_USED, siteSpendUsd, type KeyUsed } from './ai/openrouter'
 import { backupPlaces } from './backup-state'
 import { env } from './env'
+import { doubtOf, laterOnChain, laterRound, PAID_LATER } from './fair/doubts'
 import { budget, creditFees, divide, isBooked, post, pots, recordSpend, takenByHand, treasury, type Money, type Parts } from './ledger'
-import { coinValueMicros, economyOf, gameById, gameRef, worthUsd } from './lookup'
+import { coinValueMicros, economyOf, gameById, gameRef, utcDay, worthUsd } from './lookup'
 import { DAY, HOUR, MINUTE, oneAtATime, SECOND } from './rate'
 import type { Recovered } from './recover'
 import { bookRound, finished, freePlace, titleOf, type Plan } from './rounds'
@@ -144,11 +145,37 @@ function closeRound(row: GameRow, id: string, place: number, wallet: string, coi
   found.notes.push(`${row.name}: “${titleOf(r)}” was paid after the copy was made. Only winners who had their coins already are known.`)
 }
 
+/** The prize of a match is called 'm-' and the match. All other rounds begin with the id of their game, which has no hyphen. */
+const isMatch = (round: string) => round.startsWith('m-')
+
+/**
+ * The chain says who won a match that the copy does not know, or knows only as one that goes on. The wall around prizes
+ * asks for a winner, so they are written down before the prize is. An open match stays open: the rooms program may still have
+ * its receipt. How this winner came is not known, and 'chain' is no visitor.
+ */
+function wonOnChain(row: GameRow, match: string, wallet: string, at: number) {
+  run(`INSERT OR IGNORE INTO matches(id, game_id, version_n, way, met, began_at, ended_at, why, created_at) VALUES(?,?,?,'versus','open',?,?,'lost',?)`, match, row.id, row.version_n ?? 1, at, at, at)
+  run(`INSERT INTO prize_seats(match_id, game_id, wallet, came, day, won) VALUES(?,?,?,'chain',?,1) ON CONFLICT(match_id, wallet) DO UPDATE SET won = 1`, match, row.id, wallet, utcDay(at))
+}
+
 /**
  * A round that began and ended after the copy was made. Only its name and its dates are missing in the results. Its id has
  * the day in it, and for one that is not a day or a week long the minute in which it began.
  */
 function addRound(row: GameRow, id: string, at: number) {
+  if (isMatch(id)) {
+    run(`INSERT OR IGNORE INTO rounds(id, game_id, kind, rules, status, starts_at, ends_at, capped, created_at) VALUES(?,?,'match',?,'done',?,?,1,?)`, id, row.id, JSON.stringify({ match: id.slice(2) }), at, at, at)
+    return
+  }
+  const later = laterRound(row.id, id)
+  if (later) {
+    // The owner has paid a run of an older round. When the copy knows its line, it is known what that was.
+    const d = doubtOf(later.doubt), of = d && get<RoundRow>('SELECT * FROM rounds WHERE id = ?', d.round_id), old = of ? JSON.parse(of.rules) as Record<string, unknown> : { name: later.event ? 'Event' : 'Contest', every: 'day' }
+    const kind = later.event ? 'event' : d?.kind === 'rules' ? 'rules' : 'contest'
+    run(`INSERT OR IGNORE INTO rounds(id, game_id, kind, contest_id, rules, status, starts_at, ends_at, capped, created_at) VALUES(?1,?2,?3,'${PAID_LATER}',?4,'done',?5,?5,1,?5)`, id, row.id, kind, JSON.stringify(kind === 'rules' ? old : { ...old, name: `${String(old.name)}, paid later` }), at)
+    laterOnChain(row.id, id, at)
+    return
+  }
   const [, what, name, day, clock] = /^-(?:(c)-(.+?)-|[re]-)?(\d{4}-\d\d-\d\d)?(?:T(\d{4}))?$/.exec(id.slice(row.id.length)) ?? []
   const event = id.startsWith(`${row.id}-e-`), { contests, rulePay } = economyOf(row).treasury
   // One that nobody knows any more and that began at some minute was most likely a short one, so it counts towards their limit.
@@ -172,19 +199,21 @@ function claimed(row: GameRow, round: string, wallet: string) {
 }
 
 /** What a round has paid that was settled after the copy was made. It counts towards what may leave the prize pot in 24 hours, like every other. */
-function countTaken(id: string, coin: bigint, at: number, found: Found) {
+function countTaken(id: string, coin: bigint, at: number, found: Found, already: boolean) {
   const r = get<RoundRow>('SELECT * FROM rounds WHERE id = ?', id)
   if (!r || r.kind === 'event') return
   // Its coins were bought just before, so what has left the pot is the SOL for them.
   const had = found.bought ?? { quote: 0n, coin: 0n }, part = least(coin, had.coin), spent = part ? (had.quote * part) / had.coin : 0n
   found.bought = { quote: had.quote - spent, coin: had.coin - part }
-  run('UPDATE rounds SET settled_at = COALESCE(settled_at, ?), took_quote = ?, took_coin = ? WHERE id = ?', at, String(BigInt(r.took_quote) + spent), String(BigInt(r.took_coin) + coin - part), id)
+  if (!already) run('UPDATE rounds SET settled_at = COALESCE(settled_at, ?), took_quote = ?, took_coin = ? WHERE id = ?', at, String(BigInt(r.took_quote) + spent), String(BigInt(r.took_coin) + coin - part), id)
 }
 
 /** A prize is off the list and in the books. False when they have it already. */
 function paid(row: GameRow, id: string, pot: PotId, coin: bigint, signature: string, at: number): boolean {
   if (!post({ gameId: row.id, account: 'treasury', kind: 'reward', usd: -coinValueMicros(row, coin), ...parts(none(), takenFrom(row.id, { quote: 0n, coin }, pot)), ref: id, note: signature, at })) return false
-  run(`UPDATE rewards SET status = 'paid', signature = ?, paid_at = ? WHERE id = ? AND status = 'pending'`, signature, at, id)
+  // Also one that the owner did not want to pay, in a copy from a time in which it was not sent yet.
+  run(`UPDATE rewards SET status = 'paid', signature = ?, paid_at = ? WHERE id = ? AND status <> 'paid'`, signature, at, id)
+  run(`UPDATE fair_prizes SET state = 'pay' WHERE reward_id = ? AND state = 'back'`, id)
   return true
 }
 
@@ -192,42 +221,59 @@ function paid(row: GameRow, id: string, pot: PotId, coin: bigint, signature: str
  * The name of a payment has its round and a place in it. After a restore a round can end a second time, with its winners in
  * another order. When a copy from the first time is used after that, somebody else has this place. Whoever got the coins is
  * paid, and the other one is still owed, with a place that nobody was paid for. In a contest the coins belong to the place, so
- * the two change places and no more is owed than was set aside. Coins from rules belong to whoever earned them.
+ * the two change places and no more is owed than was set aside. Coins from rules belong to whoever earned them. What was decided
+ * about the runs of a player stays with this player.
+ * A match has set aside one prize, when it began. Whoever has it on the chain has won it, and nobody else is owed one for it.
  */
-function atItsPlace(row: GameRow, id: string, round: string, wallet: string, coin: bigint) {
-  const there = get<{ wallet: string; rank: number }>('SELECT wallet, rank FROM rewards WHERE id = ?', id)
+function atItsPlace(row: GameRow, id: string, round: string, wallet: string, coin: bigint, found: Found) {
+  type Line = { id: string; wallet: string; rank: number; coin: string }
+  const there = get<Line>('SELECT id, wallet, rank, coin FROM rewards WHERE id = ?', id)
   // One that is in the books under this name already is there twice, see record().
   if (!wallet || there?.wallet === wallet || get(`SELECT 1 FROM ledger WHERE kind = 'reward' AND ref = ?`, id)) return
-  const mine = get<{ id: string }>(`SELECT id FROM rewards WHERE game_id = ? AND round = ? AND wallet = ? AND status = 'pending'`, row.id, round, wallet)
-  if (there && mine && there.rank > 0) {
-    // Nobody can stand in a round twice, not even for a moment.
-    run('UPDATE rewards SET wallet = ? WHERE id = ?', `${wallet}~`, mine.id)
-    run('UPDATE rewards SET wallet = ?, coin = ? WHERE id = ?', wallet, String(coin), id)
-    return void run('UPDATE rewards SET wallet = ? WHERE id = ?', there.wallet, mine.id)
+  const mine = get<Line>(`SELECT id, wallet, rank, coin FROM rewards WHERE game_id = ? AND round = ? AND wallet = ? AND status <> 'paid'`, row.id, round, wallet)
+  const name = (from: string, to: string) => {
+    run('UPDATE rewards SET id = ? WHERE id = ?', to, from)
+    run('UPDATE fair_prizes SET reward_id = ? WHERE reward_id = ?', to, from)
   }
-  const free = mine?.id ?? freePlace(row.id, round)
-  if (there) run('UPDATE rewards SET id = ? WHERE id = ?', mine ? `${id}~` : free, id)
+  if (there && !mine && isMatch(round)) {
+    // Also when our list has several who came in first together: their parts are the same prize.
+    for (const wrong of all<Line>(`SELECT id, wallet, rank, coin FROM rewards WHERE round = ? AND status <> 'paid'`, round)) {
+      run('DELETE FROM rewards WHERE id = ?', wrong.id)
+      run('DELETE FROM fair_prizes WHERE reward_id = ?', wrong.id)
+      run('UPDATE prize_seats SET won = 0 WHERE match_id = ? AND wallet = ?', round.slice(2), wrong.wallet)
+    }
+    return void found.notes.push(`${row.name}: the prize of a match had gone to somebody else than the copy says. It is not paid a second time.`)
+  }
+  const other = mine?.id ?? freePlace(row.id, round), between = `${id}~`
+  if (there) name(id, between)
+  if (mine) name(mine.id, id)
+  if (there) name(between, other)
   if (!mine) return
-  run('UPDATE rewards SET id = ?, coin = ? WHERE id = ?', id, String(coin), mine.id)
-  if (there) run('UPDATE rewards SET id = ? WHERE id = ?', free, `${id}~`)
+  run('UPDATE rewards SET coin = ? WHERE id = ?', String(coin), id)
+  if (!there || there.rank < 1) return
+  run('UPDATE rewards SET rank = ? WHERE id = ?', there.rank, id)
+  run('UPDATE rewards SET rank = ?, coin = ? WHERE id = ?', mine.rank, mine.coin, other)
 }
 
 function prize(row: GameRow, t: TreasuryTx, id: string, at: number, found: Found): boolean {
   const wallet = t.others.find((o) => o.coin > 0n)?.wallet ?? ''
   const [, round, place] = /^(.*)-(\d+)$/.exec(id) ?? [id, id, '0']
-  atItsPlace(row, id, round!, wallet, -t.coin)
+  atItsPlace(row, id, round!, wallet, -t.coin, found)
   const known = get<{ round: string; pot: PotId }>('SELECT round, pot FROM rewards WHERE id = ?', id)
   const pot = known?.pot ?? (id.startsWith(`${row.id}-e-`) ? 'events' : 'prizes')
   if (!paid(row, id, pot, -t.coin, t.signature, at)) return false
   found.prizes++
   if (known) return true
+  // Whoever is paid for a match came in first, also when several share that.
+  const later = laterRound(row.id, round!), rank = id.startsWith(`${row.id}-r-`) ? 0 : isMatch(id) ? 1 : later ? doubtOf(later.doubt)?.place ?? 1 : Number(place)
+  if (isMatch(id)) wonOnChain(row, round!.slice(2), wallet, at)
   run(`INSERT OR IGNORE INTO rewards(id, game_id, round, pot, wallet, rank, coin, status, signature, created_at, paid_at) VALUES(?,?,?,?,?,?,?,'paid',?,?,?)`,
-    id, row.id, round!, pot, wallet, id.startsWith(`${row.id}-r-`) ? 0 : Number(place), String(-t.coin), t.signature, at, at)
-  // While it is being paid, the books have what it took already.
-  const settled = get(`SELECT 1 FROM rounds WHERE id = ? AND status = 'paying'`, round!) !== undefined
+    id, row.id, round!, pot, wallet, rank, String(-t.coin), t.signature, at, at)
+  // While it is being paid, the books have what it took already. A match has set its prize aside when it began, and that counts from then on.
+  const was = get<Pick<RoundRow, 'kind' | 'status'>>('SELECT kind, status FROM rounds WHERE id = ?', round!)
   if (id.startsWith(`${row.id}-r-`)) claimed(row, round!, wallet)
   closeRound(row, round!, Number(place), wallet, -t.coin, at, found)
-  if (!settled) countTaken(round!, -t.coin, at, found)
+  if (was?.status !== 'paying') countTaken(round!, -t.coin, at, found, was?.kind === 'match')
   return true
 }
 

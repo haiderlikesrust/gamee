@@ -1,5 +1,7 @@
 import * as THREE from 'three'
+import { tape } from '../engine/tape'
 import type { Block, Blocks } from './blocks'
+import { plain } from '../engine/plain'
 import type { Light } from './light'
 import { Shades } from './shade'
 import { ramp, tiles } from './textures'
@@ -70,6 +72,7 @@ const CORNERS = new Float32Array([0, 0, 0, 0, 1, 1, 1, 1, 2, 1, 0, 3])
 
 /** One draw call: a face, repeated. */
 function faces(room: number): THREE.InstancedBufferGeometry {
+  if (plain.on) return written(room)
   const g = new THREE.InstancedBufferGeometry(), a = new THREE.InstancedBufferAttribute(new Uint32Array(room * 2), 2)
   a.setUsage(THREE.DynamicDrawUsage)
   g.setAttribute('position', new THREE.BufferAttribute(CORNERS.slice(), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(12), 3)); g.setAttribute('aFace', a)
@@ -77,14 +80,29 @@ function faces(room: number): THREE.InstancedBufferGeometry {
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1); g.boundingBox = new THREE.Box3()
   return g
 }
+/** The same without a graphics card, where a copy costs as much as a draw call: every face is written out. instanceCount still counts faces. */
+function written(room: number) {
+  const g = new THREE.BufferGeometry(), a = new THREE.BufferAttribute(new Uint32Array(room * 8), 2), pos = new Float32Array(room * 12), idx = new Uint32Array(room * 6)
+  for (let i = 0; i < room; i++) { pos.set(CORNERS, i * 12); for (let k = 0; k < 6; k++) idx[i * 6 + k] = i * 4 + [0, 1, 2, 0, 2, 3][k]! }
+  a.setUsage(THREE.DynamicDrawUsage)
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(room * 12), 3)); g.setAttribute('aFace', a); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.setDrawRange(0, 0)
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1); g.boundingBox = new THREE.Box3()
+  Object.defineProperty(g, 'instanceCount', { get: () => g.drawRange.count / 6, set: (n: number) => g.setDrawRange(0, n * 6) })
+  return g as unknown as THREE.InstancedBufferGeometry
+}
 function put(m: THREE.Mesh, parts: readonly Uint32Array[], x: number, z: number): number {
   let n = 0, low = 255, high = 0
   for (const p of parts) n += p.length / 2
   let g = m.geometry as THREE.InstancedBufferGeometry, a = g.getAttribute('aFace') as THREE.InstancedBufferAttribute
-  if (n > a.count) { g.dispose(); m.geometry = g = faces(Math.ceil(n * 1.25) + 64); a = g.getAttribute('aFace') as THREE.InstancedBufferAttribute }
+  const wide = plain.on ? 4 : 1
+  if (n * wide > a.count) { g.dispose(); m.geometry = g = faces(Math.ceil(n * 1.25) + 64); a = g.getAttribute('aFace') as THREE.InstancedBufferAttribute }
   let at = 0
-  for (const p of parts) { (a.array as Uint32Array).set(p, at); at += p.length }
-  for (let i = 0; i < at; i += 2) { const y = (a.array[i]! >>> 8) & 255; if (y < low) low = y; if (y > high) high = y }
+  for (const p of parts) {
+    if (wide === 1) (a.array as Uint32Array).set(p, at); else for (let i = 0; i < p.length; i += 2) for (let k = 0; k < 4; k++) { a.array[(at + i) * 4 + k * 2] = p[i]!; a.array[(at + i) * 4 + k * 2 + 1] = p[i + 1]! }
+    at += p.length
+  }
+  at *= wide
+  for (let i = 0; i < at; i += 2 * wide) { const y = (a.array[i]! >>> 8) & 255; if (y < low) low = y; if (y > high) high = y }
   a.clearUpdateRanges(); a.addUpdateRange(0, at); a.needsUpdate = true
   g.instanceCount = n; m.visible = n > 0
   const s = g.boundingSphere!, half = (high + 1 - low) / 2
@@ -153,14 +171,15 @@ export class WorldMesh {
   get waiting() { let n = 0; for (const r of this.regions) if (!r.built) n++; return n }
   /** Builds whole regions, the nearest first, until the time in milliseconds is used up. */
   grow(ms: number, x: number, z: number) {
-    const end = performance.now() + ms
+    // How far it gets depends on the computer. Nothing in the game may ask for it.
+    const end = tape.real() + ms
     do {
       let best: Region | null = null, near = 1e9
       for (const r of this.regions) if (!r.built) { const q = (r.mid.x - x) ** 2 + (r.mid.z - z) ** 2; if (q < near) { near = q; best = r } }
       if (!best) return
       for (let i = 0; i < best.sections.length; i++) best.sections[i] = this.section(best.x + (i & 1) * SW, (i >> 2) * SH, best.z + ((i >> 1) & 1) * SW)
       best.built = true; this.join(best)
-    } while (performance.now() < end)
+    } while (tape.real() < end)
   }
 
   /** Brings shapes and light of changed cells to the screen. */

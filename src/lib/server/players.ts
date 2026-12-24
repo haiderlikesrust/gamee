@@ -57,7 +57,7 @@ async function belongs(row: GameRow, { who: w }: Group, wallet: string): Promise
       return first != null && first <= earlyUntil(row.id, w.first)
     }
     // Rank 0 are coins from rules, which nobody won.
-    case 'won': return get<{ n: number }>('SELECT COUNT(*) n FROM rewards WHERE game_id = ? AND wallet = ? AND rank > 0', row.id, wallet)!.n >= w.times
+    case 'won': return get<{ n: number }>('SELECT COUNT(*) n FROM rewards WHERE game_id = ? AND wallet = ? AND rank > 0 AND status <> \'back\'', row.id, wallet)!.n >= w.times
     case 'holds': {
       const mint = findGame(w.game)?.mint
       // The other coin must not be able to close this game's page, so without an answer nobody is in the group for now.

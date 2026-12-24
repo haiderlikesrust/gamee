@@ -19,7 +19,7 @@ export function createHero(ctx, land, { bag, drops, herd, calm = false, onUse, o
 
   /** Takes over in the first person or from behind. Place, view and health go along. */
   function stand(first) {
-    const was = ctx.player, o = { at: was ? was.position.toArray() : land.start.at.toArray(), yaw: was ? was.yaw : land.start.yaw, walk: num('walkSpeed'), jump: num('jumpPower'), health: max, regen: calm ? 50 : num('playerRegen'), grace: 0.5, airJumps: calm ? 99 : 0 }, v = was?.velocity.clone(), pitch = was?.pitch ?? 0, health = was?.health ?? max, safe = was?.safe ?? 0
+    const was = ctx.player, o = { at: was ? was.position.toArray() : land.begin.toArray(), yaw: was ? was.yaw : land.start.yaw, walk: num('walkSpeed'), jump: num('jumpPower'), health: max, regen: calm ? 50 : num('playerRegen'), grace: 0.5, airJumps: calm ? 99 : 0 }, v = was?.velocity.clone(), pitch = was?.pitch ?? 0, health = was?.health ?? max, safe = was?.safe ?? 0
     hand?.dispose(); hand = body = null; held = undefined
     if (first) { p = ctx.firstPerson({ ...o, sprint: num('runSpeed'), slide: false, fov: 74 }); hand = blockHand(ctx, { sleeve: gold ? '#f2b632' : SLEEVES[look] }) } else { body = boxBody({ look: gold && !look ? 'gold' : LOOKS[look] }); p = ctx.thirdPerson({ ...o, body, run: num('runSpeed'), distance: 4.6, shoulder: 0.7, strafe: true, dodge: false }) }
     p.pitch = pitch; p.health = health; p.safe = safe; if (v) p.velocity.copy(v)

@@ -8,7 +8,7 @@ Launch a game, players earn its coin. People launch a Solana coin on a Meteora b
 
 Ploot holds the treasuries: their keys follow from your `TREASURY_SEED`. The site uses them only for what the rules of a game say, and the creator's wallet gets nothing from them.
 
-More: [when something goes wrong](docs/EMERGENCY.md), [how it works inside](docs/ARCHITECTURE.md), [game bases](docs/TEMPLATES.md), [card packs](docs/PLUGINS.md), [the game engine](games/ENGINE.md).
+More: [when something goes wrong](docs/EMERGENCY.md), [how it works inside](docs/ARCHITECTURE.md), [game bases](docs/TEMPLATES.md), [saved progress](docs/SAVES.md), [card packs](docs/PLUGINS.md), [the game engine](games/ENGINE.md).
 
 ## Try it
 
@@ -110,6 +110,8 @@ Every copy holds the whole database, so the copies need about 80 times the size 
 | `npm run restore` | lists all copies |
 | `npm run restore -- newest` | puts the newest one back, or the one you name. Stop the site first. What is there now is moved aside, not deleted |
 
+What games keep for their players is in `data/saves.db`, and in the copies too. When somebody asks to be forgotten, `npm run forget -- <wallet>` deletes it (`docs/SAVES.md`).
+
 After a restore no treasury pays until the worker has compared every one with the chain and written down what the copy did not know. So nobody is paid twice, also when somebody copied the files back by hand. Practise a restore once before the first real coin.
 
 ## Checks
@@ -118,6 +120,7 @@ After a restore no treasury pays until the worker has compared every one with th
 npm run typecheck
 npm test
 npm run templates:check
+npm run templates:prove
 ```
 
-The last one plays every game base on a pretend desktop and phone and saves pictures in `data/shots`.
+`templates:check` plays every game base on a pretend desktop and phone and saves pictures in `data/shots`. `templates:prove` does the same for those that have changed and writes them down in `games/proven.json`, so that a server without a graphics card does not have to. It needs a graphics card. Run it last before a release and commit the file, see "Updates" in docs/SERVER.md. `npm test` fails while the file is out of date.

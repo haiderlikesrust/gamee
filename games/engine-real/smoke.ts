@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import { loadTexture, shared, textureLoads } from '../engine/materials'
 import { clamp, toColor, toVec, type ColorLike, type Vec3 } from '../engine/math'
 import { card, drawInto, onBake, unpacked } from './surface'
+import { luck, soon } from './luck'
+import { veil } from './veil'
 import type { Ctx } from '../engine/types'
 
 // Smoke, dust, fire and water made of photographed sprites. All of it is one
@@ -124,7 +126,7 @@ export class Puff {
   /** Direction for sprites that stand up (dirt, water, flame), or which side of a cloud this puff is on. */
   ax = 0; ay = 0; az = 0
   floor = -1e4; shade = 1; frame = -1; spin = 0.25; soft = 0.35; fog = 1; age = 0
-  color(c: ColorLike, vary = 0.08) { toColor(c, TINT); const k = 1 + (Math.random() - 0.5) * 2 * vary; this.r = TINT.r * k; this.g = TINT.g * k; this.b = TINT.b * k; return this }
+  color(c: ColorLike, vary = 0.08) { toColor(c, TINT); const k = 1 + (luck() - 0.5) * 2 * vary; this.r = TINT.r * k; this.g = TINT.g * k; this.b = TINT.b * k; return this }
 }
 const FRESH = new Puff(), TINT = new THREE.Color()
 // Slots of one live puff.
@@ -188,17 +190,17 @@ export class Sprites {
     if (this.n < this.max) { slot = this.free[this.max - 1 - this.n]!; this.live[this.n++] = slot } else {
       // Full: the one that is closest to its end makes room.
       let worst = -1; slot = 0
-      for (let i = 0; i < 12; i++) { const s = this.live[(Math.random() * this.n) | 0]!, k = D[s * W + AGE]! / D[s * W + LIFE]!; if (k > worst) { worst = k; slot = s } }
+      for (let i = 0; i < 12; i++) { const s = this.live[(luck() * this.n) | 0]!, k = D[s * W + AGE]! / D[s * W + LIFE]!; if (k > worst) { worst = k; slot = s } }
     }
     const o = slot * W, stands = p.kind > 0 && p.ax * p.ax + p.ay * p.ay + p.az * p.az > 0.25
     D[o] = p.x; D[o + 1] = p.y; D[o + 2] = p.z; D[o + VX] = p.vx; D[o + VX + 1] = p.vy; D[o + VX + 2] = p.vz
     D[o + AGE] = 0; D[o + LIFE] = p.life; D[o + SIZE] = p.size; D[o + GROW] = p.grow; D[o + RUSH] = p.rush
-    D[o + TURN] = stands ? 0 : Math.random() * 6.2832; D[o + SPIN] = (Math.random() - 0.5) * 2 * p.spin; D[o + DRAG] = p.drag; D[o + LIFT] = p.lift
+    D[o + TURN] = stands ? 0 : luck() * 6.2832; D[o + SPIN] = (luck() - 0.5) * 2 * p.spin; D[o + DRAG] = p.drag; D[o + LIFT] = p.lift
     D[o + ALPHA] = p.alpha; D[o + IN] = p.fadeIn; D[o + OUT] = p.fadeOut
-    const f = p.frame >= 0 ? p.frame : (Math.random() * 16) | 0
-    D[o + FA] = f; D[o + FB] = p.kind === 5 ? f : (f + 1 + ((Math.random() * 15) | 0)) % 16
+    const f = p.frame >= 0 ? p.frame : (luck() * 16) | 0
+    D[o + FA] = f; D[o + FB] = p.kind === 5 ? f : (f + 1 + ((luck() * 15) | 0)) % 16
     D[o + COL] = p.r; D[o + COL + 1] = p.g; D[o + COL + 2] = p.b; D[o + HEAT] = p.heat; D[o + COOL] = p.cool; D[o + KIND] = p.kind; D[o + FLOOR] = p.floor; D[o + SHADE] = p.shade
-    D[o + AX] = p.ax; D[o + AX + 1] = p.ay; D[o + AX + 2] = p.az; D[o + WIND] = p.wind; D[o + SWIRL] = p.swirl; D[o + SEED] = Math.random() * 100; D[o + FOG] = p.fog * (Math.random() < 0.5 ? -1 : 1); D[o + SOFT] = p.soft
+    D[o + AX] = p.ax; D[o + AX + 1] = p.ay; D[o + AX + 2] = p.az; D[o + WIND] = p.wind; D[o + SWIRL] = p.swirl; D[o + SEED] = luck() * 100; D[o + FOG] = p.fog * (luck() < 0.5 ? -1 : 1); D[o + SOFT] = p.soft
     // Standing smoke starts with its whole history.
     for (let a = p.age; a > 0; a -= 0.1) this.move(o, Math.min(a, 0.1))
   }
@@ -216,7 +218,7 @@ export class Sprites {
 
   /** Big clouds climb out of the shade of a street, so a few are asked again every picture. */
   relight(sunAt: (x: number, y: number, z: number) => number) {
-    for (let i = 0; i < 3 && this.n; i++) { const o = this.live[(Math.random() * this.n) | 0]! * W, D = this.d; if (D[o + KIND]! < 0.5 && D[o + SIZE]! * D[o + GROW]! > 0.8) D[o + SHADE]! += (sunAt(D[o]!, D[o + 1]!, D[o + 2]!) - D[o + SHADE]!) * 0.6 }
+    for (let i = 0; i < 3 && this.n; i++) { const o = this.live[(luck() * this.n) | 0]! * W, D = this.d; if (D[o + KIND]! < 0.5 && D[o + SIZE]! * D[o + GROW]! > 0.8) D[o + SHADE]! += (sunAt(D[o]!, D[o + 1]!, D[o + 2]!) - D[o + SHADE]!) * 0.6 }
   }
 
   frame(dt: number, camera: THREE.PerspectiveCamera, light: Light, flashes: Flash[]) {
@@ -276,18 +278,6 @@ export class Sprites {
     const f = this.ctx.scene.fog as (THREE.FogExp2 & THREE.Fog) | null
     if (f) { u.uFog!.value.copy(f.color); u.uFogK!.value = f.density ?? 1.4 / f.far } else u.uFogK!.value = 0
     u.uNF!.value.set(camera.near, camera.far)
-  }
-  /** How much smoke hangs between two points: 0 is clear air, 1 hides everything. */
-  veil(a: THREE.Vector3, b: THREE.Vector3) {
-    const D = this.d, dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, ll = dx * dx + dy * dy + dz * dz || 1; let through = 1
-    for (let i = 0; i < this.n; i++) {
-      const o = this.live[i]! * W; if (D[o + KIND]! > 0.5) continue
-      const px = D[o]! - a.x, py = D[o + 1]! - a.y, pz = D[o + 2]! - a.z, k = (px * dx + py * dy + pz * dz) / ll; if (k <= 0 || k >= 1) continue
-      const t = D[o + AGE]! / D[o + LIFE]!, r = D[o + SIZE]! * (1 + (D[o + GROW]! - 1) * (1 - Math.pow(Math.max(0, 1 - t), D[o + RUSH]!))) * 0.75, q = ((px - dx * k) ** 2 + (py - dy * k) ** 2 + (pz - dz * k) ** 2) / (r * r)
-      if (q < 1) through *= 1 - D[o + ALPHA]! * (1 - q) * 0.62 * (t > D[o + OUT]! ? Math.max(0, 1 - (t - D[o + OUT]!) / (1 - D[o + OUT]!)) : 1)
-      if (through < 0.05) return 1
-    }
-    return 1 - through
   }
   get count() { return this.n }
   clear() { this.n = 0; for (let i = 0; i < this.max; i++) this.free[i] = i }
@@ -388,7 +378,7 @@ export class RealFx {
     if (!(t as THREE.CubeTexture).isCubeTexture || steps < 2) return
     // Between two pictures, never in the middle of one, and not while the level loads: the answer would hold everything up until all shaders are built.
     const ask = async () => {
-      if (!this.ctx.renderer.drawCalls) { setTimeout(ask, 250); return }
+      if (!this.ctx.renderer.drawCalls) { soon(ask, 250); return }
       const r = this.ctx.renderer.three, out = new THREE.WebGLRenderTarget(2, 1, { type: THREE.HalfFloatType, depthBuffer: false }), scene = new THREE.Scene(), px = new Uint16Array(8), main = r.getRenderTarget()
       const m = new THREE.ShaderMaterial({ uniforms: { t: { value: t } }, depthTest: false, vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: `uniform samplerCube t; void main(){ gl_FragColor = vec4(textureLod(t, vec3(0., gl_FragCoord.x < 1. ? 1. : -1., 0.), ${steps - 1}.).rgb, 1.); }` })
       const card = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m); card.frustumCulled = false; scene.add(card)
@@ -399,7 +389,7 @@ export class RealFx {
         if (E.of === t && v.every(Number.isFinite) && v[0]! + v[1]! + v[2]! > 0) { E.up.setRGB(v[0]!, v[1]!, v[2]!); E.down.setRGB(v[4]!, v[5]!, v[6]!); E.known = true; this.look = 0 }
       } catch { this.env.known = false } finally { out.dispose(); m.dispose(); card.geometry.dispose() }
     }
-    setTimeout(ask, 0)
+    soon(ask)
   }
 
   private shadeOf = (x: number, y: number, z: number) => this.sunAt(x, y, z)
@@ -437,7 +427,7 @@ export function onEffects(fn: (ctx: Ctx) => void) { alsoReady.push(fn) }
 export function effects(ctx: Ctx, o: { wind?: Vec3 } = {}): RealFx {
   let f = made.get(ctx)
   if (!f) { f = new RealFx(ctx); made.set(ctx, f); for (const fn of alsoReady) fn(ctx) } else f.sync()
-  if (o.wind) f.sprites.wind.set(...o.wind)
+  if (o.wind) { f.sprites.wind.set(...o.wind); veil(ctx).wind.set(...o.wind) }
   return f
 }
 
@@ -484,10 +474,10 @@ export function smoke(ctx: Ctx, o: SmokeOptions): Standing {
   const rate = ((3.1 * L.thick) / Math.sqrt(size)) * Math.min(1.6, Math.max(0.4, dense)) * (screen ? 1.9 : 1)
   let due = 0, sun = 1, floor = 0, seen = 0, left = o.seconds ?? Infinity
   const puff = (p: THREE.Vector3, k: number, age: number) => {
-    const s = S.next(), a = Math.random() * 6.2832, r = Math.sqrt(Math.random())
-    s.x = p.x + Math.cos(a) * r * size * 0.55; s.z = p.z + Math.sin(a) * r * size * 0.55; s.y = p.y + Math.random() * size * 0.3
-    if (screen) { const v = 2.6 * (0.4 + Math.random() * 0.9); s.vx = Math.cos(a) * v; s.vz = Math.sin(a) * v; s.vy = 0.5 + Math.random() * 1.1; s.drag = 0.95; s.wind = 0.35; s.rush = 2.6 } else { s.vx = Math.cos(a) * r * 0.25; s.vz = Math.sin(a) * r * 0.25; s.vy = rise * (0.8 + Math.random() * 0.5); s.drag = 0.35; s.lift = rise * 0.16; s.wind = 0.9; s.rush = 1.5 }
-    s.size = size * (0.6 + Math.random() * 0.35); s.grow = screen ? 2.5 : 3.6; s.life = life * (0.75 + Math.random() * 0.5); s.alpha = L.alpha * Math.min(1.25, 0.4 + dense * 0.6) * k; s.fadeIn = 0.07; s.fadeOut = screen ? 0.55 : 0.2; s.swirl = 0.22 + size * 0.1
+    const s = S.next(), a = luck() * 6.2832, r = Math.sqrt(luck())
+    s.x = p.x + Math.cos(a) * r * size * 0.55; s.z = p.z + Math.sin(a) * r * size * 0.55; s.y = p.y + luck() * size * 0.3
+    if (screen) { const v = 2.6 * (0.4 + luck() * 0.9); s.vx = Math.cos(a) * v; s.vz = Math.sin(a) * v; s.vy = 0.5 + luck() * 1.1; s.drag = 0.95; s.wind = 0.35; s.rush = 2.6 } else { s.vx = Math.cos(a) * r * 0.25; s.vz = Math.sin(a) * r * 0.25; s.vy = rise * (0.8 + luck() * 0.5); s.drag = 0.35; s.lift = rise * 0.16; s.wind = 0.9; s.rush = 1.5 }
+    s.size = size * (0.6 + luck() * 0.35); s.grow = screen ? 2.5 : 3.6; s.life = life * (0.75 + luck() * 0.5); s.alpha = L.alpha * Math.min(1.25, 0.4 + dense * 0.6) * k; s.fadeIn = 0.07; s.fadeOut = screen ? 0.55 : 0.2; s.swirl = 0.22 + size * 0.1
     s.ax = Math.cos(a) * r; s.az = Math.sin(a) * r; s.ay = screen ? 0.35 : 0.1; s.floor = floor; s.shade = sun; s.soft = size; s.spin = 0.22; s.age = age; s.color(color, 0.1); S.put()
   }
   floor = f.floorAt(toVec(o.at).x, toVec(o.at).y, toVec(o.at).z)
@@ -497,6 +487,7 @@ export function smoke(ctx: Ctx, o: SmokeOptions): Standing {
     due += dt * rate * s.strength * f.share(s.at.x, s.at.y, s.at.z)
     while (due > 1) { due--; puff(s.at, 1, 0) }
   })
-  if (!o.seconds) already(ctx, st, () => { for (let i = 0, n = Math.round(rate * life * 0.9); i < n; i++) puff(st.at, 1, Math.random() * life * 0.85) })
+  veil(ctx).add({ at: st.at, rate, running: () => st.running, strength: () => st.strength, drift: { wide: size * 0.55, up: [0, size * 0.3], ...(screen ? { out: [1.04, 3.38], rise: [0.5, 1.6], drag: 0.95, lift: 0, wind: 0.35, rush: 2.6 } : { out: [0, 0.25], rise: [rise * 0.8, rise * 1.3], drag: 0.35, lift: rise * 0.16, wind: 0.9, rush: 1.5 }), size: [size * 0.6, size * 0.95], grow: screen ? 2.5 : 3.6, life: [life * 0.75, life * 1.25], alpha: L.alpha * Math.min(1.25, 0.4 + dense * 0.6), fadeOut: screen ? 0.55 : 0.2, floor } })
+  if (!o.seconds) already(ctx, st, () => { for (let i = 0, n = Math.round(rate * life * 0.9); i < n; i++) puff(st.at, 1, luck() * life * 0.85) })
   return st
 }

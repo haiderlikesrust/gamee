@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { tape } from './tape'
 import { bell, bp, env, hp, INST2, LOOPS2, lp, MOODS2, notes, nz, osc, sat, Score, soft, SOUNDS2, type Mood2, type Recipe, type Written } from './audio2'
 import { compose, Song, type SongOptions } from './beat'
 import { clamp, Rng, TAU } from './math'
@@ -140,7 +141,7 @@ export class AudioEngine {
   private work() {
     if (typeof AudioBuffer === 'undefined') { this.ahead.length = 0; return }
     if (!this.making) { const key = this.ahead.shift(); if (key === undefined) return; if (this.buffers.has(key)) return; const [, kind, n] = /^(loop:|inst:)?(.*)$/.exec(key)!; this.making = this.begin(n!, (kind ?? '') as '' | 'loop:' | 'inst:', key) }
-    if (this.making && this.write(this.making, performance.now() + 2.5)) this.making = null
+    if (this.making && this.write(this.making, tape.real() + 2.5)) this.making = null
   }
   /** Goes on with a sound until the clock says stop. The buffer once it is finished. */
   private write(m: Making, until: number): AudioBuffer | null {
@@ -148,7 +149,7 @@ export class AudioEngine {
     let top = m.top
     for (let i = m.i; i < n; i++) {
       const v = g(i / rate, i); d[i] = Number.isFinite(v) ? (r.even ? v : clamp(v, -1, 1)) : 0; top = Math.max(top, Math.abs(d[i]!))
-      if ((i & 255) === 255 && performance.now() > until) { m.i = i + 1; m.top = top; return null }
+      if ((i & 255) === 255 && tape.real() > until) { m.i = i + 1; m.top = top; return null }
     }
     if (r.even && top > 0) for (let i = 0; i < n; i++) d[i]! *= 0.85 / top
     if (r.loop) { const f = Math.floor(n * 0.08); for (let i = 0; i < f; i++) { const k = i / f; d[i] = d[i]! * k + d[n - f + i]! * (1 - k) } const cut = new AudioBuffer({ numberOfChannels: 1, length: n - f, sampleRate: rate }); cut.getChannelData(0).set(d.subarray(0, n - f)); this.buffers.set(key, cut); return cut }
@@ -264,11 +265,17 @@ export class AudioEngine {
     if (this.making || this.ahead.length) this.work()
     // The instruments are made a little in every frame, so starting the music never makes the picture stutter.
     if (on && this.warm.length) { this.warm = this.warm.filter((n) => INST[n] && !this.buffers.has(`inst:${n}`)); for (const n of this.warm) if (this.making?.key !== `inst:${n}`) this.queue(`inst:${n}`, true); this.nextAt = Math.max(this.nextAt, c!.currentTime + 0.08) }
-    if (song) { song.offset = this.delay; song.frame(dt, on ? c!.currentTime : null, (c?.outputLatency || c?.baseLatency) ?? 0, this.paused); if (song.done) this.stopSong() }
+    if (song) this.lead(song, dt)
     if (!c || !on || !this.mood || song?.playing || this.warm.length) return
     if (this.fadeBack > 0) { this.fadeBack -= dt; if (this.fadeBack > 0) return; this.beat = 0; this.tune(); this.nextAt = c.currentTime + 0.1; return }
     if (this.nextAt < c.currentTime - 0.3) this.nextAt = c.currentTime + 0.05
     this.pump(c.currentTime + 0.18)
+  }
+  /** The one place where sound decides something in a game: its clock is the clock of the notes. */
+  private lead(song: Song, dt: number) {
+    const c = this.ctx, sound = tape.ask(() => (c?.state === 'running' ? c.currentTime : -1)), late = tape.ask(() => (c?.outputLatency || c?.baseLatency) ?? 0)
+    song.offset = this.delay; song.frame(dt, sound < 0 ? null : sound, late, this.paused)
+    if (song.done) this.stopSong()
   }
   private loud = 1
   private score = new Score((inst, at, midi, vol, pan, len) => this.emit(inst, at, midi, vol * this.loud, pan, len))

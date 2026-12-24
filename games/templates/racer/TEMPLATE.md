@@ -100,7 +100,7 @@ pear(s, c, t) { s.lathe([[0, 0], [0.32, 0.1], [0.3, 0.3], [0.14, 0.55], [0, 0.62
 
 **Other vehicles.** Replace the body of `hull` in `racers.js`. Forward is +Z, the origin is the ground under the kart, about 2.6 m long and 1.5 m wide. The driver sits at the origin. Leave the flame and `exhausts` in `buildKart`.
 
-**New gadget.** Add it to `GADGETS`, give it a model in `models`, a weight in `roll` and a function in `actions`. Things that spin a kart call `k.spinOut(seconds)`, things that push add to `k.shove`, and `tell(kind, from, to)` pays the player for a hit.
+**New gadget.** Add it to `GADGETS`, give it a model in `models`, a weight in `roll` and a function in `actions`. Things that spin a kart call `k.spinOut(seconds)`, things that push add to `k.shove`, and `tell(kind, from, to)` pays the player for a hit. An action runs on every screen. What only the one who uses it knows, like a target or a place, goes through `aims` as numbers.
 
 ```js
 // GADGETS
@@ -114,9 +114,18 @@ ctx.rng.weighted({ gust: 1.2, hook: ..., buoy: ..., squall: 1.5 })
 gust(k) { k.boost(2.2 * strength(k), 1.1) },
 ```
 
-**New rule.** The race is a small state machine in `main.js`: `count`, `race`, `done`. Put new state in `g` in `startRun`, step it in `update`, show it with `ctx.hud.stat`, pay with `pay(ctx, points, 'Why')`, and finish with `ctx.run.end({ title })`. For an elimination race, set the last kart's `enabled` to false at the end of each lap.
+**New rule.** What you add has to hold with other people too, see below. The race is a small state machine in `main.js`: `count`, `race`, `done`. Put new state in `g` in `startRun`, step it in `update`, show it with `ctx.hud.stat`, pay with `pay(ctx, points, 'Why')`, and finish with `ctx.run.end({ title })`. For an elimination race, set the last kart's `enabled` to false at the end of each lap.
 
 **New place.** Swap the landmarks in `scenery.js` first. Every corner needs one thing that no other corner has. `by(key, side)` gives a spot beside the road. Scenery never collides, the guard rails keep karts on the course.
+
+## With other people
+
+`rooms` in the manifest lists a race for up to 8. It is the same code: every seat of `ctx.room` has a kart, alone all others are computers.
+
+- Each browser drives its own kart, the host also those of computers. Ask `room.mine(k)` before you change the way, the pace or the spin of a kart that is not `player`.
+- `Kart.TRAVELS` names the numbers that travel with a kart. A new one that changes how it drives or looks belongs in there.
+- What one kart does to others goes through `room.send` and `room.on`: `gadget`, `hit` and `home` (over the line).
+- Points, texts and moments only for `player`. The rubber band is off, and the grid is drawn by lot.
 
 ## Keep
 

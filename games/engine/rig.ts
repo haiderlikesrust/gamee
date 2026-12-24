@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { tape } from './tape'
 import { clamp, shade, TAU, toColor, type ColorLike, type Vec3 } from './math'
 import { Sculpt, type BoneRef, type ShapeOptions } from './sculpt'
 
@@ -101,7 +102,7 @@ export class Motion {
   leanX = 0; leanZ = 0
   /** World yaw, for parts that stay put while the rest turns. */
   yaw = 0
-  readonly seed = Math.random() * 9
+  readonly seed = tape.looks.next() * 9
   constructor(readonly bones: Record<string, THREE.Object3D>, readonly defs: JointDefs) {}
   rot(n: string, x: number, y = 0, z = 0) { this.bones[n]!.quaternion.setFromEuler(E.set(x, y, z)); return this }
   /** Moves a joint away from where it rests. */

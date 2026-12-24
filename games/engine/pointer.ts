@@ -3,6 +3,7 @@ import { clamp, damp, toColor, type ColorLike, type Vec3 } from './math'
 import type { Hit, Layer } from './physics'
 import type { Ctx } from './types'
 
+
 // One pointer for mouse, finger and gamepad cursor. Presses are frozen once per
 // update, like the actions in input.ts, so a game sees every tap exactly once.
 // It never captures the mouse. While a controller has the mouse, it points at
@@ -329,16 +330,16 @@ export class Pointer {
   // ---- Tests ------------------------------------------------------------------
 
   /** Taps a point in the world, for the bot. Cells of a board work too. */
-  tapAt(p: Point) { if (this.script.length) return; this.script.push({ at: this.clock, to: p, down: true }, { at: this.clock + 0.05, to: p, down: false }) }
+  tapAt(p: Point) { if (!TESTER || this.script.length) return; this.script.push({ at: this.clock, to: p, down: true }, { at: this.clock + 0.05, to: p, down: false }) }
   /** Drags from one point to another, for the bot. */
   dragAt(from: Point, to: Point, seconds = 0.3) {
-    if (this.script.length) return
+    if (!TESTER || this.script.length) return
     const n = Math.max(3, Math.round(seconds * 30))
     for (let i = 0; i <= n; i++) this.script.push({ at: this.clock + (i / n) * seconds, to: { x: from.x + ((to.x - from.x) * i) / n, y: from.y + ((to.y - from.y) * i) / n, z: from.z + ((to.z - from.z) * i) / n }, down: true })
     this.script.push({ at: this.clock + seconds + 0.05, to, down: false })
   }
   /** Points at a place without pressing, for the bot. */
-  moveAt(p: Point) { this.toPixel(p); this.kind = 'bot'; this.present = true }
+  moveAt(p: Point) { if (!TESTER) return; this.toPixel(p); this.kind = 'bot'; this.present = true }
   private toPixel(p: Point) { lo.set(p.x, p.y, p.z).project(this.ctx.camera); this.live.set((lo.x * 0.5 + 0.5) * innerWidth, (0.5 - lo.y * 0.5) * innerHeight); return this.live }
 
   // ---- Per step ---------------------------------------------------------------
@@ -351,7 +352,7 @@ export class Pointer {
     this.released = this.lost; this.lost = false
     this.alt = this.altWant; this.altWant = false
     this.ctx.camera.updateMatrixWorld()
-    while (this.script.length && this.script[0]!.at <= this.clock) {
+    if (TESTER) while (this.script.length && this.script[0]!.at <= this.clock) {
       const s = this.script.shift()!
       this.kind = 'bot'; this.toPixel(s.to)
       if (s.down !== this.down && s.down !== this.scriptDown) { this.scriptDown = s.down; this.queue.push({ down: s.down, x: this.live.x, y: this.live.y }) }
@@ -453,6 +454,7 @@ export class Pointer {
 
   /** Forgets everything of the last run. */
   clear() {
+    this.touches.clear(); this.multi = this.lost = this.altWant = this.longPress = false; this.main = -1; this.clock = this.time = this.altAt = this.altMove = this.tick = 0; this.hitTick = -1
     for (const o of [...this.shells.keys()]) this.outline(o, null)
     for (const t of [...this.targets]) if (!t.keep) this.forget(t)
     this.gliding.length = this.queue.length = this.script.length = 0

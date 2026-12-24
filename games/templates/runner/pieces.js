@@ -4,7 +4,7 @@ import { clamp, TAU, THREE } from '@ploot/engine'
 //   { kind, x, y, z, r }  middle of the top and how far it reaches
 //   step(t, dt)           runs every update while it exists
 //   land(player)          runs when the explorer touches down on it
-//   predict(seconds)      where it will be, for the test player
+//   predict(seconds)      where it will be. Only there for the test player
 // The course adds order and removes pieces that are far behind.
 
 export function createPieces(ctx, stock, theme) {
@@ -46,7 +46,7 @@ export function createPieces(ctx, stock, theme) {
       const k = at(t); p.x = mx + hx * k; p.y = my + hy * k; p.z = mz + hz * k
       body.set(p.x, p.y, p.z); rotor.set(p.x, p.y - 0.72 * r, p.z, rotor.turn + dt * 9); carry(c, p.x, p.y - 0.4, p.z, dt)
     }
-    p.predict = (s, out) => { const k = at(ctx.time.now + s); return out.set(mx + hx * k, my + hy * k, mz + hz * k) }
+    if (ctx.bot.active) p.predict = (s, out) => { const k = at(ctx.time.now + s); return out.set(mx + hx * k, my + hy * k, mz + hz * k) }
     p.step(ctx.time.now, 1 / 60)
     return p
   }

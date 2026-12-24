@@ -2,6 +2,7 @@
 
 import { createContext, useContext } from 'react'
 import type { Loose, Offer } from '@/lib/brief'
+import { waysOf, type ManifestRoom, type RoomsTested, type RoomWayView, type TogetherSaid } from '@/lib/rooms'
 import type { Terms } from '@/lib/rules'
 import type { DialView, Economy, GameDetail, GamePlan, Moment, Plugins, PublicConfig, Rule, Settings, TemplateId, Without } from '@/lib/types'
 import type { Book, Chapter } from './problems'
@@ -17,6 +18,12 @@ export interface Game {
   moments: Moment[]
   /** What means nothing in this game, like the weather at a table. It is shown as such and cannot be picked. */
   without: readonly Without[]
+  /** How people can play this game together. Empty: they cannot, or this site has no program for it. Then nothing speaks of it. */
+  rooms: readonly ManifestRoom[]
+  /** Our own test of playing together in the version players have. Only in the studio. */
+  roomsTested?: RoomsTested
+  /** What the description says about playing together. Only in the studio, because the create page shows it next to the question. */
+  saidTogether?: TogetherSaid | null
   /** Rules that stand in the description and could be taken from there. */
   said: Rule[]
   /** What has to be said about one of them, by its id. */
@@ -66,6 +73,9 @@ export interface Desk {
   /** Our idea for this game. Asks the server when it is not here yet. */
   plan: () => Promise<GamePlan>
 }
+
+/** The ways people can play it together, as it is chosen right now. */
+export const waysNow = ({ game, book }: Pick<Desk, 'game' | 'book'>): RoomWayView[] => waysOf(book.settings.together, game.rooms, 'works').ways
 
 const DeskContext = createContext<Desk | null>(null)
 export const DeskProvider = DeskContext.Provider

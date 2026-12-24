@@ -2,8 +2,10 @@ import * as THREE from 'three'
 import type { Loop } from '../engine/audio'
 import type { Vec3 } from '../engine/math'
 import type { Ctx } from '../engine/types'
+import type { Mob } from '../engine/mobs'
 import { spare } from './later'
 import { effects, onEffects } from './smoke'
+import { luck, watch } from './luck'
 
 // The sound of a fight, computed from noise and resonances. A shot is a pressure
 // wave, a burst of gas and a thump, followed by a tail that belongs to the place:
@@ -24,8 +26,8 @@ export class Tape {
   constructor(readonly seconds: number) { this.d = new Float32Array(Math.floor(seconds * SR)) }
   /** Works for a few milliseconds. True when finished. Long jobs pause at every yield, so that no picture has to wait. */
   run(ms = Infinity) {
-    const t = performance.now()
-    while (this.going || this.jobs.length) { this.going ??= this.jobs.shift()!() ?? null; if (this.going?.next().done) this.going = null; if (performance.now() - t > ms) break }
+    const t = watch()
+    while (this.going || this.jobs.length) { this.going ??= this.jobs.shift()!() ?? null; if (this.going?.next().done) this.going = null; if (watch() - t > ms) break }
     return !this.jobs.length && !this.going
   }
   do(fn: (d: Float32Array) => Iterator<void> | void) { this.jobs.push(() => fn(this.d)); return this }
@@ -328,6 +330,11 @@ export function soundLoop(ctx: Ctx, name: string, volume = 1): Loop {
 export function sound(ctx: Ctx, name: string, o: Omit<PlayOptions, 'at'> & { at?: THREE.Vector3 | Vec3 } = {}) { speaker(ctx).play(name, { ...o, at: Array.isArray(o.at) ? new THREE.Vector3(...o.at) : (o.at as THREE.Vector3 | undefined) }) }
 
 const HEAVY = new Set(['sniper', 'shotgun', 'launcher', 'marksman'])
+/** A sound that an enemy makes. With others every screen hears it. */
+export function heard(ctx: Ctx, m: Mob, name: string, at: THREE.Vector3, volume = 1, pitch?: number, vary?: number) {
+  const play = () => sound(ctx, name, { at, volume, ...(pitch !== undefined && { pitch }), ...(vary !== undefined && { vary }) })
+  if (ctx.room.together) ctx.room.echo('sound', [name, at.clone(), volume, pitch ?? 1], m, play); else play()
+}
 /** A gunshot the way it reaches the camera: the bang, the echo of the place, or a late dull thud from far away. */
 export function gunSound(ctx: Ctx, gun: string, at?: THREE.Vector3, o: { volume?: number; quiet?: boolean } = {}) {
   const s = speaker(ctx), v = o.volume ?? 1, d = at ? at.distanceTo(effects(ctx).eye) : 0, heavy = HEAVY.has(gun), name = `gun-${o.quiet ? 'quiet' : gun}`
@@ -349,6 +356,6 @@ const STEPS: Record<string, string> = { flesh: 'fabric', rock: 'concrete', tile:
 export function footstep(ctx: Ctx, kind = 'concrete', at?: THREE.Vector3, o: { run?: boolean; gear?: boolean } = {}) {
   const k = STEPS[kind] ?? kind, v = o.run ? 1.25 : 0.8
   sound(ctx, R[`step-${k}`] ? `step-${k}` : 'step-concrete', { at, volume: v, vary: 0.11 })
-  if (o.gear !== false && Math.random() < (o.run ? 0.55 : 0.25)) sound(ctx, Math.random() < 0.6 ? 'cloth' : 'gear', { at, volume: v * 0.8, vary: 0.15 })
+  if (o.gear !== false && luck() < (o.run ? 0.55 : 0.25)) sound(ctx, luck() < 0.6 ? 'cloth' : 'gear', { at, volume: v * 0.8, vary: 0.15 })
 }
 onEffects((ctx) => { speaker(ctx) })

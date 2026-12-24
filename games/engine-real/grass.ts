@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { clamp, Rng, toColor, type ColorLike } from '../engine/math'
+import { plain } from '../engine/plain'
 import { loadTexture, shared } from '../engine/materials'
 import type { Ctx } from '../engine/types'
 import { sharedUniforms } from './surface'
@@ -114,7 +115,7 @@ export class Foliage {
     // Side of the carpet, how far it shows, share of the plants, width of a tuft.
     const near = reach * 0.25, layers = q === 2 ? [[near * 2, near, 15, 3, 2, 1.15], [reach * 2, reach, 2.4, 2, 1, 2.1]] : q === 1 ? [[near * 2, near, 11, 2, 2, 1.35], [reach * 2, reach, 2, 2, 1, 2.3]] : [[reach * 2, reach, 3, 2, 1, 2]]
     for (const [L, R, per, quads, rows, wide] of layers as number[][]) {
-      const g = carpet(Math.min(60000, Math.round(L! * L! * per! * Math.min(1.4, 0.35 + dens * 0.65))), quads!, rows!, Math.round(L!)), m = this.material(new THREE.Vector4(L, R, clamp(dens, 0, 1.3), wide)), x = new THREE.Mesh(g, m); x.frustumCulled = false; x.receiveShadow = true; x.userData.noBounce = true; x.renderOrder = 3; this.object.add(x); this.trash.push(g, m)
+      const g = carpet(Math.min(60000, Math.round((plain.on ? 0.15 : 1) * L! * L! * per! * Math.min(1.4, 0.35 + dens * 0.65))), quads!, rows!, Math.round(L!)), m = this.material(new THREE.Vector4(L, R, clamp(dens, 0, 1.3), wide)), x = new THREE.Mesh(g, m); x.frustumCulled = false; x.receiveShadow = true; x.userData.noBounce = true; x.renderOrder = 3; this.object.add(x); this.trash.push(g, m)
     }
     this.object.add(new Hook(() => this.frame())); this.object.name = 'foliage'; ctx.scene.add(this.object)
   }

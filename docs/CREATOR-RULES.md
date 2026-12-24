@@ -109,6 +109,10 @@ A coin is decided in its first hours. A creator must be able to run a contest of
 - one payment from rules goes to as many players as that leaves room for, the biggest claims first, and players read it when somebody was left out,
 - together that is about 0.04 SOL a day for a game that uses everything, and a little over 0.4 SOL if the network is full all day, the purchases of the prizes included. A new token account (0.002 SOL) is only opened for a prize of 0.02 SOL or more, as before.
 
+**20 times what you hold.** A switch for each contest and event (`holdCap`), off by default. A prize is then at most 20 times what the winner holds from the run until the payment, and what is above it goes to the other places. What somebody has to hold for the first prize stands beside the prize, before the run. See FAIR-PLAY.md.
+
+**Runs that earn nothing.** A run in which nobody played counts for no contest, event or rule. Every winner is played again before the round is paid. A run that does not come out the same has no place, everybody behind it moves up, and the owner of the site can pay it later from the same pot.
+
 **Sentences.** The box for rules reads "once an hour", "3 times in 30 minutes", "in the first hour after the launch" and "for the next 2 hours" in English, Spanish, French, German and Portuguese. A contest ("every 30 minutes the best 3 share 4%") or an event ("30 minutes after the launch, for an hour") is no rule, so the answer says where those are, and has them ready in `contest` and `event`. A plan from a prompt has them in `GamePlan.timed`. They are offered and never added by themselves.
 
 **The controls.** Every length of time is chosen with one control, a number and a unit (`src/components/rules/length.tsx`). What it may be, what it means in words and which way out there is when it does not fit are pure functions in `lengths.ts` with tests. A refusal always says which limit was reached, and where something else works it is one tap away ("Take 10 minutes", "Pay 5% instead"). Every such way out is checked against the same limits before it is offered.
@@ -159,3 +163,14 @@ Decided by the owner on 2026-12-23. Ready at opening: fps, slasher, racer, runne
 - A kind counts as ready when its folder in `games/templates` exists. Ask the server for that, never keep a second list in a page, so a new kind shows up by itself the day it is added.
 - Pages show, count and offer only kinds that are ready. No "coming soon" tiles, no promise of a number or a date.
 - A prompt for a kind that is not ready is not launched quietly from a neighbour: the page says that it is not possible yet, and the creator picks the ready game that comes closest, or waits. See "The lock" in QUESTIONS.md.
+
+## 10. Playing together
+
+Only on a site with a program for matches (`ROOMS_URL`). Without it no page has a word about any of this. The whole plan is in [MULTIPLAYER.md](MULTIPLAYER.md).
+
+- The creator decides, on the create page and in the studio ("Can people play it together?"). Without an answer the game is for one player. Only what the manifest of the game lists is offered (`rooms`).
+- What the description says about it is found by words, not by a model (`ai/plan-together.ts`), and stands next to the question with "Use it". The same for "the winner gets 500 coins", which becomes a rule for the winner of a match (`winsInPrompt` in `ai/read-together.ts`). Nothing is ever set by itself.
+- "The winner gets the whole pot" cannot be done. The page says what a match pays instead: 5% of the prize pot at most.
+- Rules, contests and events can say where they count: alone, as a team, against each other. A win over people is known from the receipt of the match, never from the game.
+- Entry fees, stakes and coins for bringing friends are refused with a sentence that says what works instead.
+- Players see in the menu what each button can earn now, before the match whether it counts for them, and after it one reason when something did not. All of these sentences are in `src/lib/rooms.ts`.

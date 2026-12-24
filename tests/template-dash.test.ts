@@ -67,11 +67,24 @@ test('every run begins with the same roof, whatever comes after it', async () =>
   for (const seed of [2, 99, 123456]) expect(await firstRoof(seed)).toEqual(first)
 })
 
+/** What a course holds on its first 3000 metres, about two minutes of a good run. */
+async function holds(seed: number) {
+  const { createCourse } = await load('course.js'), n: Record<string, number> = { powers: 0, fuses: 0, decks: 0 }
+  const course = createCourse({ rng: new Rng(seed), num: (k: string) => manifest.params[k] as number, onAdd: (list: string, p: { z?: number; z0?: number }) => { if ((p.z ?? p.z0)! < 3000) n[list] = (n[list] ?? 0) + 1 } })
+  for (let z = 0; z < 3000; z += 20) course.step(z)
+  return n
+}
+test('no course holds much more than another, so luck does not decide who wins', async () => {
+  const all = await Promise.all(Array.from({ length: 40 }, (_, i) => holds(1 + i * 7919)))
+  // With dice instead of bags one course had 15 wagons to run on and another 43.
+  for (const [k, most] of [['decks', 1.3], ['fuses', 1.1], ['powers', 1.6]] as const) { const n = all.map((a) => a[k]!); expect(Math.max(...n) / Math.min(...n), k).toBeLessThan(most) }
+})
+
 test('every run begins with the same goals and nothing done', async () => {
   const { createMissions } = await load('missions.js')
   const stats: Record<string, number> = { fuses: 0, metres: 0, slides: 0 }
   const goals: string[] = []
-  const first = createMissions(new Rng(5), stats, { goal: (g: { id: string }) => goals.push(g.id), set() {} })
+  const first = createMissions(stats, { goal: (g: { id: string }) => goals.push(g.id), set() {} })
   const start = first.list()
   Object.assign(stats, { fuses: 40, metres: 500, slides: 4 })
   first.update()
@@ -79,7 +92,7 @@ test('every run begins with the same goals and nothing done', async () => {
   expect(first.sets).toBe(1)
   expect(first.list()).not.toEqual(start)
   // The next run knows nothing of it.
-  const second = createMissions(new Rng(5), { fuses: 0, metres: 0, slides: 0 }, { goal() {}, set() {} })
+  const second = createMissions({ fuses: 0, metres: 0, slides: 0 }, { goal() {}, set() {} })
   expect(second.sets).toBe(0)
   expect(second.list()).toEqual(start)
 })

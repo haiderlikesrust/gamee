@@ -9,10 +9,11 @@ import sharp from 'sharp'
 import { gameRule, parseGameMessage, widestScore, type GameRule, type GameSetup, type GameToHost } from '../src/lib/bridge'
 import { bundle, formatViolations, readManifest, scanSource } from '../src/lib/server/ai/policy'
 import { CONNECTIONS, gameCsp, SANDBOX } from '../src/lib/server/ai/shell'
+import { TESTER_FILES } from '../src/lib/server/ai/stage'
 import { childEnv } from '../src/lib/server/env'
 import { gameHtml } from '../src/lib/server/play'
 import { ruleSchema, type GameLook, type GamePlayer, type Item, type Manifest, type Tier } from '../src/lib/types'
-import { buildEngine, enginePath, engineRoot } from './build-engine'
+import { buildEngine, enginePath, engineRoot, testerPath, testerRoot } from './build-engine'
 
 // On Windows a mouse lock in a hidden browser grabs the real mouse of the person at the computer.
 const NO_MOUSE_LOCK = "Element.prototype.requestPointerLock = () => { document.dispatchEvent(new Event('pointerlockerror')); return Promise.reject(new DOMException('Off in tests', 'NotSupportedError')) }"
@@ -69,7 +70,7 @@ const RULES: GameRule[] = (flag('plain') ? [] : [
 ]).map((r, i) => gameRule(ruleSchema.parse({ id: `r${i}`, ...r })))
 const SPOTS = [{ id: 'menu', place: 'menu', title: 'Card packs', line: 'Open a pack of collectible cards.' }]
 
-interface Entry { id: string; dir: string; manifest: Manifest; code: string }
+interface Entry { id: string; dir: string; manifest: Manifest; code: string; /** The same with the test player. */ test: string }
 
 const MIME: Record<string, string> = { '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg' }
 
@@ -89,11 +90,11 @@ function serve(entries: Map<string, Entry>) {
       const e = entries.get(play[1]!), nonce = randomBytes(16).toString('base64')
       if (!e) return send(404, 'text/plain', 'Not found')
       const csp = { 'Content-Security-Policy': gameCsp(origin, nonce), 'Connection-Allowlist': CONNECTIONS }
-      if (play[2] === 'index.html') return send(200, 'text/html; charset=utf-8', gameHtml(origin, e.manifest.title, e.manifest.theme.fog, nonce, e.manifest.look), csp)
-      if (play[2] === 'main.js') return send(200, MIME['.js']!, e.code, csp)
+      if (play[2] === 'index.html') return send(200, 'text/html; charset=utf-8', gameHtml(origin, e.manifest.title, e.manifest.theme.fog, nonce, e.manifest.look, true, undefined, undefined, url.searchParams.has('bot') ? TESTER_FILES : {}), csp)
+      if (play[2] === 'main.js' || play[2] === 'test.js') return send(200, MIME['.js']!, play[2] === 'main.js' ? e.code : e.test, csp)
       return file(e.dir, play[2]!)
     }
-    for (const [p, dir] of [['/engine/', engineRoot], ['/game-assets/', path.join(root, 'public/game-assets')]] as const) if (url.pathname.startsWith(p)) return file(dir, url.pathname.slice(p.length))
+    for (const [p, dir] of [['/engine/test/', testerRoot], ['/engine/', engineRoot], ['/game-assets/', path.join(root, 'public/game-assets')]] as const) if (url.pathname.startsWith(p)) return file(dir, url.pathname.slice(p.length))
     send(404, 'text/plain', 'Not found')
   })
   return new Promise<{ origin: string; close: () => void }>((resolve) => server.listen(0, '127.0.0.1', () => { origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`; resolve({ origin, close: () => { server.closeAllConnections(); server.close() } }) }))
@@ -117,7 +118,7 @@ class Host {
   problems: string[] = []
   seen: GameToHost[] = []
   perf: { fps: number; low: number; drawCalls: number; triangles: number }[] = []
-  player: GamePlayer = structuredClone(PLAYER)
+  player: GamePlayer = structuredClone(PLAYER); private seed = 1
   constructor(readonly page: Page, private origin: string, private label: string, private setup: GameSetup) {
     page.on('pageerror', (e) => this.fail(`uncaught: ${e.message}\n${e.stack ?? ''}`))
     page.on('console', (m) => { if (m.location().url.endsWith('favicon.ico')) return; if (m.type() === 'error' || /shader|WebGL: INVALID|GL_INVALID/i.test(m.text())) this.fail(`console: ${m.text().slice(0, 1500)}`) })
@@ -128,6 +129,8 @@ class Host {
   send(m: unknown) { return this.page.evaluate((x) => (window as unknown as { send(m: unknown): void }).send(x), m) }
   async pump() {
     for (const raw of JSON.parse(await this.page.evaluate(() => (window as unknown as { take(): string }).take())) as unknown[]) {
+      // Tapes lose their bytes on the way out of the page. again-check.ts is for those.
+      if ((raw as { t?: unknown } | null)?.t === 'tape') continue
       const m = parseGameMessage(raw)
       if (!m) { this.fail(`message the host does not accept: ${JSON.stringify(raw).slice(0, 200)}`); continue }
       this.seen.push(m)
@@ -135,6 +138,7 @@ class Host {
       if (m.t === 'perf') this.perf.push(m)
       if (m.t === 'hello') await this.send({ t: 'setup', ...this.setup })
       if (m.t === 'ready') await this.send({ t: 'init', v: 1, symbol: 'TEST', player: this.player, items: ITEMS, tiers: TIERS, muted: true, practice: false, spots: SPOTS, rules: RULES })
+      if (m.t === 'play') await this.send({ t: 'seed', seed: this.seed++ })
       if (m.t === 'rule') await this.send({ t: 'given', ruleId: m.ruleId, text: 'You got the badge Five seconds' })
       if (m.t === 'buy') {
         const known = ITEMS.some((i) => i.id === m.itemId)
@@ -148,9 +152,9 @@ class Host {
   notes(what: 'moments' | 'rules') { return this.frame!.evaluate((k) => (document.querySelector('.cg') as HTMLElement).dataset[k] ?? '', what) }
   get frame(): Frame | undefined { return this.page.frames().find((f) => f !== this.page.mainFrame()) }
   async shot(name: string) { const file = path.join(shots, `${this.label}-${name}.jpg`); await this.page.screenshot({ path: file, type: 'jpeg', quality: 88 }); return file }
-  /** How much the 3D picture varies. A blank canvas scores near zero. */
+  /** How much the 3D picture varies. A blank canvas scores near zero. The engine draws after the callback, so it waits for that. */
   async variety() {
-    const url = await this.frame?.evaluate(() => new Promise<string>((done) => requestAnimationFrame(() => { const c = document.querySelector('canvas.cg-canvas') as HTMLCanvasElement | null, o = document.createElement('canvas'); o.width = 96; o.height = 54; if (!c) return done(''); o.getContext('2d')!.drawImage(c, 0, 0, 96, 54); done(o.toDataURL('image/png')) })))
+    const url = await this.frame?.evaluate(() => new Promise<string>((done) => { const r = new ResizeObserver(() => { r.disconnect(); const c = document.querySelector('canvas.cg-canvas') as HTMLCanvasElement | null, o = document.createElement('canvas'); o.width = 96; o.height = 54; if (!c) return done(''); o.getContext('2d')!.drawImage(c, 0, 0, 96, 54); done(o.toDataURL('image/png')) }); r.observe(document.documentElement) }))
     if (!url) return 0
     const s = await sharp(Buffer.from(url.slice(22), 'base64')).stats()
     return Math.max(...s.channels.slice(0, 3).map((c) => c.stdev))
@@ -174,8 +178,9 @@ async function check(browser: Browser, origin: string, e: Entry, device: typeof 
       await f.locator('[data-a=shop]').first().click({ timeout: 5000 }); await sleep(500); await h.shot('shop')
       await f.locator('[data-a=buy]').first().click({ timeout: 5000 }); await sleep(400); await h.pump(); await sleep(300)
       if (!(await f.locator('.cg-item button.own').count())) h.fail('a bought item does not show as owned')
-      await f.locator('[data-a=close]').first().click(); await f.locator('[data-a=play]').first().click(); await sleep(1500); await h.pump()
-      if (!h.seen.some((m) => m.t === 'runStart')) h.fail('Play did not start a run')
+      await f.locator('[data-a=close]').first().click(); await f.locator('[data-a=play]').first().click()
+      if (!(await h.until('runStart', 3000))) h.fail('Play did not start a run')
+      await sleep(1000); await h.pump()
       await h.page.keyboard.press('Escape'); await sleep(500)
       if (device === DESKTOP) { if (!(await f.locator('[data-a=resume]').count())) h.fail('Escape did not pause the game'); await h.shot('pause') }
     } catch (x) { h.fail(`menus: ${(x as Error).message.split('\n')[0]}`); await h.shot('failed').catch(() => {}) } finally { problems.push(...h.problems); await ctx.close() }
@@ -209,9 +214,10 @@ async function check(browser: Browser, origin: string, e: Entry, device: typeof 
 }
 
 async function openBrowser() {
+  // IsolateSandboxedIframes: Chrome 159 tells a sandboxed frame half the size when a sharp phone is only simulated.
   const why: string[] = []
   for (const channel of ['chrome', 'msedge']) {
-    try { return await chromium.launch({ channel, headless: true, env: childEnv(), args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : [])] }) } catch (e) { why.push(`${channel}: ${(e as Error).message.split('\n')[0]}`) }
+    try { return await chromium.launch({ channel, headless: true, env: childEnv(), args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio', '--disable-features=IsolateSandboxedIframes', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : [])] }) } catch (e) { why.push(`${channel}: ${(e as Error).message.split('\n')[0]}`) }
   }
   throw new Error(`Chrome or Edge is needed to check templates. ${why.join(' ')}`)
 }
@@ -240,11 +246,11 @@ async function main() {
     if (rules.length) return bad(formatViolations(rules))
     const b = await bundle(dir)
     if ('errors' in b) return bad(formatViolations(b.errors))
-    entries.set(id, { id, dir, manifest: m.manifest, code: b.code })
+    entries.set(id, { id, dir, manifest: m.manifest, code: b.code, test: b.test.code })
   }))
   // Only the engines these games run on.
-  const looks = [...new Set([...entries.values()].map((e) => e.manifest.look))].filter((l) => !flag('no-build') || !existsSync(enginePath(l)))
-  for (const b of await Promise.all(looks.map((l: GameLook) => buildEngine(l)))) console.log(`Engine built, ${b.look} look, ${Math.round(b.bytes / 1024)} KB`)
+  const looks = [...new Set([...entries.values()].map((e) => e.manifest.look))].filter((l) => !flag('no-build') || !existsSync(enginePath(l)) || !existsSync(testerPath(l)))
+  for (const [b] of await Promise.all(looks.map((l: GameLook) => Promise.all([buildEngine(l), buildEngine(l, true)])))) console.log(`Engine built, ${b.look} look, ${Math.round(b.bytes / 1024)} KB`)
   const server = await serve(entries)
   const browser = await openBrowser()
   try {

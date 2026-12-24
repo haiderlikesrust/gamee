@@ -19,6 +19,8 @@ export function createSupplies(ctx, guns) {
   const carried = (d) => guns.slots.some((s) => s.kind === d.gun)
   /** What E does here, the closest thing first. */
   const near = () => {
+    // E helps a friend up first.
+    if (ctx.room.seats.some((s) => !s.me && s.down >= 0 && s.player && s.player.position.distanceTo(p.position) < 2.4)) return null
     let best = null, far = 2.1
     for (const d of dropped) {
       if (carried(d)) continue

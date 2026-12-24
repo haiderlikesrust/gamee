@@ -3,7 +3,7 @@ import { BRIEF_LIMITS, briefSchema, BUILD_STEPS, isEmpty, settleSteps, stepFor, 
 import { isMeant, settledLine } from '../lock'
 import { MILESTONES, type GameLook, type TemplateId } from '../types'
 import { askFromWords } from './ai/ask'
-import { cannotIn, cannotSay, entryOf } from './ai/ask/can'
+import { canHere, cannotIn, cannotSay, entryOf, madeHere, type CanId, type Made } from './ai/ask/can'
 import { failedTries, isBuilt, MAX_ATTEMPTS } from './ai/jobs'
 import { openLines } from './ai/lock'
 import { templateManifest } from './ai/plan'
@@ -24,13 +24,13 @@ interface Row { brief: string; built: string }
 const plain = (s: string) => s.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]+/g, ' ').replace(/\s+/g, ' ').trim()
 
 /** What a game is like, from its own files: the base can have got another look since it was launched. */
-const madeOf = (g: Pick<GameRow, 'id' | 'template' | 'version_n'>) => liveManifest(g) ?? templateManifest(g.template as TemplateId)
+const madeOf = (g: Pick<GameRow, 'id' | 'template' | 'version_n'>) => madeHere(liveManifest(g) ?? templateManifest(g.template as TemplateId))
 
 /** The checklist of the builder names what must never be in as never-1, never-2, and what stands under a name every object has would always look built. */
 const taken = (id: string) => id.startsWith('never') || id in {}
 
-/** Every line in its place: single lines, no impossible promise among what must be in, and a new id for new words. look: how the game is drawn. */
-export function settleBrief(input: Brief, before?: Brief, look?: GameLook): Brief {
+/** Every line in its place: single lines, no impossible promise among what must be in, and a new id for new words. look: how the game is drawn. rooms: how people can play it together. */
+export function settleBrief(input: Brief, before?: Brief, look?: GameLook, rooms?: Made['rooms']): Brief {
   const old = new Map(before?.must.map((m) => [m.id, m]))
   const used = new Set<string>()
   const [not, coins] = [[...input.not], [...input.coins]]
@@ -38,7 +38,7 @@ export function settleBrief(input: Brief, before?: Brief, look?: GameLook): Brie
   const must = input.must.flatMap((m): Must[] => {
     const text = plain(m.text)
     if (text.length < 2) return []
-    const no = cannotSay(text, look)
+    const no = cannotSay(text, look, rooms)
     // Who earns coins is for the rulebook, and the studio reminds of it.
     if (no?.id === 'paying') { coins.push(text); return [] }
     if (no && !cannotIn(text, true, look).every((f) => meant(f.id, f.quote))) { not.push({ wish: text, id: no.id }); return [] }
@@ -50,7 +50,7 @@ export function settleBrief(input: Brief, before?: Brief, look?: GameLook): Brie
   })
   // The text about the game stays as it was written. What it asks for and cannot be had is named, for the studio and for the builder.
   const game = plain(input.game)
-  for (const f of cannotIn(game, false, look)) if (!meant(f.id, f.quote)) not.push({ wish: f.quote, id: f.id })
+  for (const f of cannotIn(game, false, look)) if (!canHere(f.id, { rooms }) && !meant(f.id, f.quote)) not.push({ wish: f.quote, id: f.id })
   const unique = (lines: string[]) => lines.map(plain).filter((l, i, all) => l.length > 1 && all.findIndex((x) => x.toLowerCase() === l.toLowerCase()) === i)
   const wishes = not.map((n) => { const instead = n.how === 'out' || n.how === 'meant' ? '' : plain(n.instead ?? ''); return { wish: plain(n.wish), id: n.id, ...(n.how && { how: n.how }), ...(n.how && instead.length > 1 && { instead }) } }).filter((n, i, all) => (entryOf(n.id) || n.id === 'kind') && n.wish.length > 1 && all.findIndex((x) => x.id === n.id && (x.wish === n.wish || x.wish.toLowerCase().includes(n.wish.toLowerCase()))) === i)
   return { game, must: settleSteps(must), never: unique(input.never), not: wishes.slice(0, BRIEF_LIMITS.not), coins: unique(coins).slice(0, BRIEF_LIMITS.coins) }
@@ -59,7 +59,8 @@ export function settleBrief(input: Brief, before?: Brief, look?: GameLook): Brie
 export function saveBrief(gameId: string, input: Brief | undefined, before?: Brief): Brief | null {
   if (!input || (isEmpty(input) && !before)) return null
   const row = get<Pick<GameRow, 'id' | 'template' | 'version_n'>>('SELECT id, template, version_n FROM games WHERE id = ?', gameId)
-  const brief = settleBrief(input, before, row && madeOf(row).look)
+  const made = row && madeOf(row)
+  const brief = settleBrief(input, before, made?.look, made?.rooms)
   run('INSERT INTO briefs(game_id, brief, updated_at) VALUES(?,?,?) ON CONFLICT(game_id) DO UPDATE SET brief = excluded.brief, updated_at = excluded.updated_at', gameId, JSON.stringify(brief), Date.now())
   return brief
 }
@@ -102,12 +103,15 @@ export function moveBuilt(gameId: string, from: number, to: number) {
 
 export interface PutAside extends Note { possible: boolean; /** What the creator said should become of it. */ settled?: string }
 /** Wishes that cannot be done, each with its sentence. One that became possible since then says so, unless it was never meant that way. */
-const putAside = (not: Brief['not']): PutAside[] => not.flatMap(({ wish, id, how, instead }) => {
+const putAside = (not: Brief['not'], made: Pick<Made, 'rooms'>): PutAside[] => not.flatMap(({ wish, id, how, instead }) => {
   const entry = entryOf(id)
   const settled = settledLine({ how, instead })
   if (id === 'kind') return [{ wish, id, possible: false, says: 'This kind of game was not possible when you launched.', ...(settled && { settled }) }]
-  if (!entry || (entry.can && how === 'meant')) return []
-  return [{ wish, id, possible: entry.can, says: entry.can ? 'This can be built now. Add it to what must be in.' : entry.says, ...(settled && !entry.can && { settled }) }]
+  if (!entry) return []
+  const can = canHere(id as CanId, made)
+  if (can && how === 'meant') return []
+  if (id === 'together' && can) return [{ wish, id, possible: true, says: 'People can play this game together now. Switch it on under “Playing together”.' }]
+  return [{ wish, id, possible: can, says: can ? 'This can be built now. Add it to what must be in.' : entry.says, ...(settled && !can && { settled }) }]
 })
 
 // ---- For the studio ----------------------------------------------------------------------
@@ -146,15 +150,16 @@ export function briefView(row: GameRow): BriefView {
     const comes = left.find((s) => BUILD_STEPS.indexOf(s) >= BUILD_STEPS.indexOf(m.step))
     return { ...m, state: !comes ? 'late' : d && !d.ok ? 'tried' : 'next', ...(comes && { comes }), ...(d?.why && { why: d.why }) }
   })
+  const made = madeOf(row)
   const still = brief.never.flatMap((text) => { const d = done[stillId(text)]; return d && !d.ok ? [{ text, n: d.n }] : [] })
-  return { brief, must, still, not: putAside(brief.not), fresh: !saved, recovered: kvGet(`recovered:${row.id}`) !== undefined, look: madeOf(row).look, demo: env().AI_MODE === 'demo' }
+  return { brief, must, still, not: putAside(brief.not, made), fresh: !saved, recovered: kvGet(`recovered:${row.id}`) !== undefined, look: made.look, demo: env().AI_MODE === 'demo' }
 }
 
 /** For a game that was launched without one: what its description says, as a start. */
 function fromPrompt(row: GameRow): Brief {
   const made = madeOf(row)
   const ask = askFromWords(row.prompt, { template: row.template as TemplateId, close: true }, made.moments, made)
-  return settleBrief({ game: ask.game, must: ask.must.map((m, i) => ({ id: `m${i + 1}`, ...m })), never: ask.never, not: [...ask.questions.flatMap((q) => (q.cannot && q.quote ? [{ wish: q.quote, id: q.cannot }] : [])), ...ask.notes.filter((n) => n.id !== 'rule')], coins: [...ask.coins, ...ask.loose.map((l) => l.words)].slice(0, BRIEF_LIMITS.coins) }, undefined, made.look)
+  return settleBrief({ game: ask.game, must: ask.must.map((m, i) => ({ id: `m${i + 1}`, ...m })), never: ask.never, not: [...ask.questions.flatMap((q) => (q.cannot && q.quote ? [{ wish: q.quote, id: q.cannot }] : [])), ...ask.notes.filter((n) => n.id !== 'rule')], coins: [...ask.coins, ...ask.loose.map((l) => l.words)].slice(0, BRIEF_LIMITS.coins) }, undefined, made.look, made.rooms)
 }
 
 export function updateBrief(row: GameRow, wallet: string, input: unknown): BriefView {

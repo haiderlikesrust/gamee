@@ -96,10 +96,10 @@ export const NOTHING: Taken = { short: { quote: 0n, coin: 0n }, rules: { quote: 
 export const grownShare = (c: Rhythm & { share: number }, passed: number) => (isShort(c) ? Math.min(c.share * (1 + passed), Math.max(SHORT.aDay, c.share)) : c.share)
 
 export const paysCoins = (rules: Economy['rules']) => rules.some((r) => r.on && r.then.some((t) => t.do === 'coins'))
-/** What short contests and coins from rules can take out of the prize pot in 24 hours with these settings, percent. */
-export const besideOf = ({ rules, treasury: t }: Pick<Economy, 'rules' | 'treasury'>) => (t.contests.some(isShort) ? SHORT.aDay : 0) + (paysCoins(rules) ? t.rulePay.share : 0)
+/** What short contests, matches and coins from rules can take out of the prize pot in 24 hours with these settings, percent. */
+export const besideOf = ({ rules, treasury: t }: Pick<Economy, 'rules' | 'treasury'>) => (t.contests.some(isShort) || t.matchPrize ? SHORT.aDay : 0) + (paysCoins(rules) ? t.rulePay.share : 0)
 
-/** What short contests may still pay: 20% of all that was in the pot in these 24 hours. Coins from rules that left it do not make the 20% smaller, or they would eat into rounds that people play in. */
+/** What short contests and matches may still pay: 20% of all that was in the pot in these 24 hours. Coins from rules that left it do not make the 20% smaller, or they would eat into rounds that people play in. */
 export const shortLeft = (free: bigint, took: { short: bigint; all: bigint }) => above0(part(above0(free) + took.all, SHORT.aDay) - took.short)
 
 /** A round of a contest whose prize is not fixed yet. */
@@ -111,6 +111,8 @@ export interface Unpaid extends Rhythm {
   capped: boolean
   /** What short contests and rules could take in 24 hours when it began, percent. That was part of what its players were told. */
   beside: number
+  /** What was paid later for older rounds since this one began, see laterTake(). Its share is worked out as if that was still there. */
+  gone?: Sum
 }
 /** held: which limit makes it less than its share, the one of the short contests or the one of the whole pot. */
 export interface Prize extends Sum { held: 'short' | 'pot' | null }
@@ -146,7 +148,7 @@ export function prizesOf(rounds: Unpaid[], free: Sum, taken: (end: number) => Ta
     const b = behind(r.endsAt, done, free, taken(r.endsAt))
     let held: Prize['held'] = null
     const prize = both((k) => {
-      const own = part(b.free[k], grownShare(r, r.passed))
+      const own = smallest(part(b.free[k] + (r.gone?.[k] ?? 0n), grownShare(r, r.passed)), b.free[k])
       const short = isShort(r) ? above0(shortLeft(b.free[k], { short: b.took.short[k], all: b.took.all[k] }) - b.kept.short[k]) : own
       const pot = r.capped ? above0(leftOf24h(b.free[k], b.took.all[k], POT_A_DAY) - b.kept.all[k]) : own
       const pays = smallest(own, short, pot)
@@ -157,6 +159,36 @@ export function prizesOf(rounds: Unpaid[], free: Sum, taken: (end: number) => Ta
   }
   return done.map((d) => d.prize)
 }
+
+// ---- The prize of a match ---------------------------------------------------------
+
+export const MATCH_PRIZE = {
+  /** Most of the prize pot one match can pay, percent. The same as one round of a short contest. */
+  share: SHORT.share,
+  /** With so many others who count for him, the winner gets all of the share. With fewer it is a part of it: one other is a seventh. */
+  others: 7,
+  /** One match takes at most this part of what is left of the 24 hours, so the last winner of a busy day also gets something. */
+  left: 4n,
+  /**
+   * On one UTC day, each by wallet AND by connection, or one stack of coins could travel through fresh wallets all day:
+   * so many prizes one player can win, so often somebody can be beaten for a prize, whoever wins, and so often by the same person.
+   */
+  wins: 2, beaten: 2, pair: 1,
+  /** Less than this is no prize, lamports. The same as for one winner of a short contest. */
+  worth: SHORT.worth,
+  /** Of the coins the SOL of a prize buys at its start, so much is promised, percent. The rest is room for a price that goes up, and stays in the pot. */
+  promise: 80n,
+} as const
+
+/**
+ * What the winner of a match can take from the pot. share: what the creator has set. others: people in it who count for him.
+ * took.short: contests shorter than a day AND matches, also what is set aside for a match that still runs.
+ */
+export const matchTakes = (share: number, others: number, free: Sum, took: Taken): Sum => both((k) => smallest(
+  part(free[k], (Math.min(share, MATCH_PRIZE.share) * Math.min(others, MATCH_PRIZE.others)) / MATCH_PRIZE.others),
+  shortLeft(free[k], { short: took.short[k], all: took.all[k] }) / MATCH_PRIZE.left,
+  leftOf24h(free[k], took.all[k], POT_A_DAY),
+))
 
 // ---- Coins from rules ------------------------------------------------------------
 
@@ -175,13 +207,35 @@ export const RULE_WORTH = 200_000
 export const paidAtOnce = (pay: Treasury['rulePay']) => pay.share * Math.max(0.25, payHours(pay) / 24)
 
 /** last: nothing is paid after it that day, so it can use up what is left of the day's limit. */
-export function rulesTake(pay: Treasury['rulePay'], pot: Sum, taken: Taken, { last = true, capped = true, end = 0, ahead = [] as { r: Unpaid; prize: Sum }[] } = {}): Sum {
+export function rulesTake(pay: Treasury['rulePay'], pot: Sum, taken: Taken, { last = true, capped = true, end = 0, ahead = [] as { r: Unpaid; prize: Sum }[], gone = NOTHING.all } = {}): Sum {
   const { free, took, kept } = behind(end, ahead, pot, taken)
   return both((k) => smallest(
-    part(free[k], last ? pay.share : paidAtOnce(pay)),
-    leftOf24h(free[k], took.rules[k], pay.share),
+    free[k],
+    part(free[k] + gone[k], last ? pay.share : paidAtOnce(pay)),
+    leftOf24h(free[k] + gone[k], took.rules[k], pay.share),
     ...(capped ? [above0(leftOf24h(free[k], took.all[k], POT_A_DAY) - kept.all[k])] : []),
   ))
+}
+
+// ---- Payments that come later -----------------------------------------------------
+
+/**
+ * What a prize can still be paid with when the owner says yes days after its round. It has no limit of its own and comes behind
+ * everybody else: ahead are all rounds that are not paid yet, however new they are, with what they would pay now. kept: what
+ * else was promised out of this pot, to rules of today. want: the part that this player would have got, and never more.
+ */
+export function laterTake(want: Sum, pot: Sum, taken: Taken, { end, ahead, kept, short = false, rules }: { end: number; ahead: { r: Unpaid; prize: Sum }[]; kept: Sum; /** It was a contest shorter than a day. */ short?: boolean; /** The share of coins from rules, when it was one of those. */ rules?: number }): Sum {
+  const b = behind(end, ahead, pot, taken)
+  return both((k) => {
+    const shown = ahead.reduce((n, a) => n + a.prize[k], kept[k])
+    return smallest(
+      above0(want[k]),
+      above0(pot[k] - shown),
+      above0(leftOf24h(b.free[k], b.took.all[k], POT_A_DAY) - b.kept.all[k] - kept[k]),
+      ...(short ? [above0(shortLeft(b.free[k], { short: b.took.short[k], all: b.took.all[k] }) - b.kept.short[k])] : []),
+      ...(rules === undefined ? [] : [above0(leftOf24h(b.free[k], b.took.rules[k], rules) - kept[k])]),
+    )
+  })
 }
 
 // ---- What it costs us --------------------------------------------------------------

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { clamp, toColor, type ColorLike } from './math'
 import { shared, surface } from './materials'
+import { plain } from './plain'
 import type { Hit, Layer, Physics } from './physics'
 import { Sculpt } from './sculpt'
 
@@ -116,6 +117,8 @@ class Pool {
   private data: Record<string, Float32Array> = {}
   private lo = Infinity; private hi = -1
   constructor(private max: number, private layout: Record<string, number>, vert: string, frag: string) {
+    // Without a graphics card every copy costs as much as a draw call, also one that nobody sees.
+    if (plain.on) max = this.max = Math.max(64, max >> 3)
     const g = new THREE.InstancedBufferGeometry()
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3])
     for (const [n, size] of Object.entries(layout)) { const a = (this.data[n] = new Float32Array(max * size)); if (n === 'aTime' || n === 'aInfo') for (let i = 0; i < max; i++) { a[i * size] = -1e6; a[i * size + 1] = 1 } g.setAttribute(n, new THREE.InstancedBufferAttribute(a, size).setUsage(THREE.DynamicDrawUsage)) }

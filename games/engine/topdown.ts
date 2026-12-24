@@ -6,6 +6,7 @@ import { Nav, type Foe } from './mobs'
 import { Player, type FirstPersonOptions } from './players'
 import type { Ctx } from './types'
 
+
 // A hero on a plane under a high camera: horde survival, dungeons, farms, shops.
 // yaw is the camera turn and never changes by itself. The aim has its own angle.
 
@@ -135,6 +136,7 @@ export class TopDown extends Player {
 
   /** Used by ctx.bot.aimAt. */
   botAim(p: THREE.Vector3, speed: number) {
+    if (!TESTER) return 0
     const want = Math.atan2(p.x - this.position.x, p.z - this.position.z)
     this.botT = 0.25; this.stickT = 0
     this.aimYaw = dampAngle(this.aimYaw, want, speed * 60, 1 / 60)

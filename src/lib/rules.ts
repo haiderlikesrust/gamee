@@ -2,6 +2,8 @@ import {
   economySchema, EFFECTS, KEPT_ACTIONS, MILESTONES, POT_IDS, UNLOCKS,
   type Contest, type ContestView, type DialView, type Economy, type EffectKey, type Group, type Item, type Moment, type Perks, type Plugins, type PotId, type Rule, type Settings, type Tier, type Then, type Treasury, type When, type Without,
 } from './types'
+import { COUNTS, KIND_NAMES, waysOf, type Counts, type ManifestRoom, type MatchPrize, type RoomKind, type Together } from './rooms'
+import { HOLD } from './fair'
 import { byCalendar, everyText, isShort, KEPT_A_DAY, lasting as span, LONG_EVENT, lengthOf, limitWindow, paidAtOnce, payHours, POT_A_DAY, SHORT } from './limits'
 
 // The rulebook in words and defaults, shared by the pages, the server and the AI prompt.
@@ -108,6 +110,7 @@ export function describeWhen(w: When, g: Terms, limit?: Rule['limit']): string {
     }
     case 'start': return 'When a run starts'
     case 'end': return 'When a run ends'
+    case 'won': return w.first === 1 ? 'When somebody wins a match against others' : `When somebody comes in among the first ${w.first === 2 ? 'two' : 'three'} of a match against others`
     case 'score': return `When a run reaches ${many(w.points, 'point')}`
     case 'seconds': return `When a run has lasted ${lasting(w.seconds)}`
     case 'streak': return `When somebody has played ${w.days} days in a row`
@@ -181,7 +184,7 @@ export function describeLimit(r: Pick<Rule, 'limit' | 'when'> & Partial<Pick<Rul
     // Otherwise "once an hour" would promise 24 a day.
     return r.then?.some((t) => (KEPT_ACTIONS as readonly string[]).includes(t.do)) ? `${often} and ${KEPT_A_DAY} times a day at most` : often
   }
-  if (per === 'run' && ['start', 'end', 'streak', 'buy', 'pack'].includes(r.when.on)) return ''
+  if (per === 'run' && ['start', 'end', 'won', 'streak', 'buy', 'pack'].includes(r.when.on)) return ''
   if (per === 'ever') return times === 1 ? 'only once' : `up to ${times} times in all`
   return times === 1 ? `once a ${per}` : `up to ${times} times a ${per}`
 }
@@ -195,6 +198,35 @@ const moment = (ts: number) => {
 export const describeTime = ({ time }: Pick<Rule, 'time'>): string | null =>
   listed([...(time?.first ? [`in the first ${span(time.first * 60_000).replace(/^an? /, '')} after the launch`] : []), ...(time?.until ? [`until ${moment(time.until)}`] : [])]) || null
 
+// ---- Playing together ---------------------------------------------------------------
+
+const WHERE = { alone: 'alone', team: 'as a team', versus: 'against others' } as const
+/** Which runs count, as the end of a sentence: "as a team", "with others". Empty: nothing is limited. */
+export function whereWords(counts: readonly Counts[] | undefined): string {
+  if (!counts || counts.length === COUNTS.length) return ''
+  return counts.length === 2 && !counts.includes('alone') ? 'with others' : counts.map((c) => WHERE[c]).join(' or ')
+}
+/** Which matches or runs a contest counts, and how its prize is divided. together: people can play this game together. */
+function describeCounts(counts: readonly Counts[] | undefined, together: boolean): string[] {
+  const lists = 'have a list each, and the prize is divided by how many people played each way.'
+  if (!counts || counts.length === COUNTS.length) return together ? [`Runs alone and matches with others ${lists}`] : []
+  if (counts.length === 1) return [{ alone: 'Only runs alone count.', team: 'Only matches as a team count. A team shares its prize equally.', versus: 'Only matches against others count.' }[counts[0]!]]
+  return counts.includes('alone') ? [`Runs alone and matches ${counts.includes('team') ? 'as a team' : 'against others'} ${lists}`] : [`Only matches with others count. Matches as a team and against each other ${lists}`]
+}
+
+/** What the winner of a match gets, in full. */
+export const describeMatchPrize = (p: MatchPrize, symbol: string) =>
+  `Whoever wins a match against others gets up to ${num(p.share)}% of the prize pot. That is for a match with 8 people who can win. With fewer people it is less. To win it, a player must hold ${num(p.minHold)} ${symbol}.`
+
+/** "Up to 8 people can play against each other, last one standing." rooms: what the game can do right now. */
+export function describeTogether(t: Together | undefined, rooms: readonly ManifestRoom[]): string {
+  if (!t || t.way === 'alone') return 'The game is for one player.'
+  const { ways, waits } = waysOf(t, rooms, 'works')
+  const how = (w: { way: 'team' | 'versus'; as: RoomKind | null }) => (w.way === 'team' ? 'as a team' : `against each other${w.as ? `, ${lower(KIND_NAMES[w.as])}` : ''}`)
+  const parts = ways.map((w) => `Up to ${w.most} people can play ${w.way === 'team' ? 'together as a team' : how(w)}.`)
+  return [...parts, ...waits.map((w) => `Playing ${how(w)} waits until the game can do it.`)].join(' ')
+}
+
 /** "When a boss is beaten, Veterans get up to 500 MOSS, once a day." */
 export function describeRule(r: Rule, g: Terms): string {
   // Not "everyone gets": that would read as if all players were paid when one of them beats the boss.
@@ -204,8 +236,9 @@ export function describeRule(r: Rule, g: Terms): string {
   const rest = does.filter((d) => !d.get).map((d) => d.text)
   const happens = [...(gets.length ? [`${who} ${all ? 'gets' : 'get'} ${listed(gets)}`] : []), ...rest]
   const limit = describeLimit(r)
-  const time = describeTime(r), when = describeWhen(r.when, g, r.limit)
-  return `${time ? `${upper(time)}, ${when.charAt(0).toLowerCase()}${when.slice(1)}` : when}, ${gets.length || all ? '' : `for ${who}, `}${listed(happens)}${limit ? `, ${limit}` : ''}.`
+  // The winner of a match is known by itself, so nothing more is said there.
+  const time = describeTime(r), when = describeWhen(r.when, g, r.limit), where = r.when.on === 'won' ? '' : whereWords(r.counts)
+  return `${time ? `${upper(time)}, ${when.charAt(0).toLowerCase()}${when.slice(1)}` : when}, ${gets.length || all ? '' : `for ${who}, `}${listed(happens)}${limit ? `, ${limit}` : ''}.${where && ` Only ${where}.`}`
 }
 
 // ---- Players ----------------------------------------------------------------------
@@ -261,7 +294,7 @@ export function describeSplit(parts: Partial<Record<PotId, number>>, of: 'fees' 
 }
 
 /** The rules of a contest or an event in a few sentences. Its name is not in them. */
-export function describeContest(c: Omit<Contest, 'every' | 'id'> & { every: ContestView['every']; /** Of an event: its times, or how many minutes it lasts. */ startsAt?: number; endsAt?: number; lasts?: number }, symbol: string): string {
+export function describeContest(c: Omit<Contest, 'every' | 'id'> & { every: ContestView['every']; /** Of an event: its times, or how many minutes it lasts. */ startsAt?: number; endsAt?: number; lasts?: number }, symbol: string, together = false): string {
   const rhythm = c.every === 'event' ? null : { every: c.every, step: c.step }
   const when = rhythm ? upper(everyText(rhythm)) : ''
   // "Sits out the next day" is clear. "The next 30 minutes" would be wrong after a round that nobody was counted in.
@@ -270,17 +303,21 @@ export function describeContest(c: Omit<Contest, 'every' | 'id'> & { every: Cont
   const who = c.winners === 1 ? `the best player gets ${pot}` : `the ${c.winners} best players share ${pot}`
   return [
     `${when ? `${when} ${who}` : upper(who)}.`,
-    c.measure === 'total' ? 'All runs of a player are added up.' : 'The best run of each player counts.',
+    c.measure === 'beaten' ? 'Every other player somebody beats in a match is one point. The same person counts once a day.' : c.measure === 'total' ? 'All runs of a player are added up.' : 'The best run of each player counts.',
+    ...(c.measure === 'beaten' ? [] : describeCounts(c.counts, together)),
     ...(c.winners === 1 ? [] : [{ ladder: 'First place gets the most.', steep: 'Every place gets half of the one above.', even: 'Everybody gets the same.' }[c.split]]),
     c.boosts ? 'Score boosts from tiers, groups and items count, but never those of wallets the creator picked by hand.' : 'Score boosts from tiers, groups and items do not count.',
     ...(c.minScore ? [`Only a score of ${num(c.minScore)} or more can win.`] : []),
     ...(c.minHold ? [`Winners must hold ${num(c.minHold)} ${symbol}.`] : []),
+    ...(c.holdCap ? [CAP_RULE] : []),
     ...(c.sitOut ? [`A winner sits out the next ${c.sitOut === 1 ? '' : `${c.sitOut} `}${round}${c.sitOut === 1 ? '' : 's'}.`] : []),
     ...(short ? [SHORT_RULE, PASSES_ON] : []),
     ...(c.every === 'event' && (c.lasts !== undefined ? c.lasts * 60_000 : (c.endsAt ?? Infinity) - (c.startsAt ?? 0)) < LONG_EVENT ? [`With fewer than ${SHORT.players} players who could win, the prize goes back into the savings for events.`] : []),
   ].join(' ')
 }
 
+/** What a creator can switch on for a contest or an event. ContestView.holdLine says it with the numbers of the moment. */
+export const CAP_RULE = `A prize is at most ${HOLD.times} times what the winner holds.`
 /** What keeps many short rounds from emptying a treasury, in one sentence. */
 export const SHORT_RULE = `All contests shorter than a day together pay ${SHORT.aDay}% of the prize pot in 24 hours at most.`
 export const PASSES_ON = `With fewer than ${SHORT.players} players, or too little for every winner, a round passes its prize on to the next one.`
@@ -349,7 +386,7 @@ function compare<T extends { id: string }>(before: T[], after: T[], said: { adde
 }
 
 /** Every difference between two economies as a sentence. The texts may name things that are gone, so both sides are needed. payEnds: when the payment of coins from rules ends that runs now. */
-export function diffEconomy(before: Economy, after: Economy, g: Pick<Terms, 'symbol' | 'moments'> & { payEnds?: number }): string[] {
+export function diffEconomy(before: Economy, after: Economy, g: Pick<Terms, 'symbol' | 'moments'> & { payEnds?: number; /** People can play this game together. */ together?: boolean }): string[] {
   const was: Terms = { ...g, economy: before }
   const now: Terms = { ...g, economy: after }
   const out: string[] = []
@@ -357,10 +394,12 @@ export function diffEconomy(before: Economy, after: Economy, g: Pick<Terms, 'sym
   if (!same(before.treasury.shop, after.treasury.shop)) out.push(`New plan for what comes in from now on: ${lower(describeSplit(after.treasury.shop, 'shop'))}`)
   out.push(...compare(before.treasury.contests, after.treasury.contests, {
     // One that does not wait for midnight is on as soon as it is saved.
-    added: (c) => `New contest, ${quoted(c.name)}, ${byCalendar(c) ? 'from the next round' : 'from now on'}. ${describeContest(c, g.symbol)}`,
+    added: (c) => `New contest, ${quoted(c.name)}, ${byCalendar(c) ? 'from the next round' : 'from now on'}. ${describeContest(c, g.symbol, g.together)}`,
     removed: (c) => `The contest ${quoted(c.name)} ends after its current round.`,
-    changed: (c, o) => (same({ ...o, name: '' }, { ...c, name: '' }) ? [`The contest ${quoted(o.name)} is now called ${quoted(c.name)}.`] : [`The contest ${quoted(c.name)} changes from its next round. ${describeContest(c, g.symbol)}`]),
+    changed: (c, o) => (same({ ...o, name: '' }, { ...c, name: '' }) ? [`The contest ${quoted(o.name)} is now called ${quoted(c.name)}.`] : [`The contest ${quoted(c.name)} changes from its next round. ${describeContest(c, g.symbol, g.together)}`]),
   }))
+  const [had, has] = [before.treasury.matchPrize, after.treasury.matchPrize]
+  if (!same(had, has)) out.push(has ? `${had ? 'The prize for winning a match changes from the next match' : 'New, from the next match'}. ${describeMatchPrize(has, g.symbol)}` : 'The winner of a match no longer gets a part of the prize pot.')
   out.push(...diffRulePay(before.treasury, after.treasury, g.symbol, g.payEnds))
   out.push(...compare(before.rules, after.rules, {
     added: (r) => `New rule${r.on ? '' : ', still switched off'}: ${describeRule(r, now)}`,
@@ -404,9 +443,11 @@ export function diffPlugins(before: Plugins, after: Plugins): string[] {
   ]
 }
 
-/** Wishes and the "never" list are notes to the AI, so players only hear that they changed. */
-export function diffSettings(before: Settings, after: Settings, dials: DialView[]): string[] {
+/** Wishes and the "never" list are notes to the AI, so players only hear that they changed. rooms: how people can play the game together. */
+export function diffSettings(before: Settings, after: Settings, dials: DialView[], rooms: readonly ManifestRoom[] = []): string[] {
   const out: string[] = []
+  const [was, is] = [describeTogether(before.together, rooms), describeTogether(after.together, rooms)]
+  if (was !== is) out.push(after.together && after.together.way !== 'alone' ? `From the next match: ${lower(is)}` : 'The game is for one player again.')
   for (const d of dials) {
     const [a, b] = [before.dials[d.key] ?? d.start, after.dials[d.key] ?? d.start]
     if (a !== b) out.push(`${d.label} is now ${num(b)}, ${b === d.start ? 'as the game had it at first' : `it was ${num(a)}`}.`)

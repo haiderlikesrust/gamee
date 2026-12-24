@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { checkManifest } from '../games/engine/manifest'
+import { ROOM_KINDS, ROOM_MOST, ROOM_WAYS } from '../src/lib/rooms'
 import { LOOKS, manifestSchema } from '../src/lib/types'
 
 // The engine checks manifests by hand to stay small. It must agree with the schema of the server.
@@ -41,6 +42,28 @@ describe('manifest check of the engine', () => {
       const said = moments.flatMap((m) => [m.label, ...(m.also ?? [])].map((s) => s.toLowerCase()))
       expect(said.filter((s, i) => said.indexOf(s) !== i), t).toEqual([])
     }
+  })
+  it('agrees on which places a moment can mean', () => {
+    for (const place of [...VALUES, 2, 3, 4, 1.5]) agree({ ...good, moments: [{ key: 'won', label: 'You win', place }] })
+    expect(checkManifest({ ...good, moments: [{ key: 'won', label: 'You win' }] }).moments[0]).not.toHaveProperty('place')
+  })
+  it('agrees on every way to play together', () => {
+    const base = { way: 'versus', as: 'last', most: 8, line: 'Up to {n} people. The last one standing wins.', bots: true }
+    const rooms = (...r: unknown[]) => agree({ ...good, rooms: r })
+    for (const v of VALUES) { agree({ ...good, rooms: v }); for (const k of ['way', 'as', 'side', 'most', 'line', 'bots']) { rooms({ ...base, [k]: v }); rooms({ way: 'team', most: 4, line: 'Together', [k]: v }) } }
+    let fits = 0
+    for (const way of [...ROOM_WAYS, 'alone']) for (const as of [undefined, ...ROOM_KINDS, 'duel']) for (const side of [undefined, 1, 2, 3, 4, 5]) for (const most of [1, 2, 3, 4, 6, ROOM_MOST, ROOM_MOST + 1, 2.5]) {
+      const r = { way, as, side, most, line: `${way} ${as}` }
+      rooms(r)
+      if (manifestSchema.safeParse({ ...good, rooms: [r] }).success) fits++
+    }
+    // 2 to 8 people: a team, a race (said or not), a fight and "last" have five sizes here, turns one, and "last" has its sides on top.
+    expect(fits).toBe(5 + 4 * 5 + 1 + 3 + 2 + 1)
+    rooms({ ...base, as: undefined }, { ...base, as: 'race' }); rooms({ ...base, as: 'fight' }, { ...base, as: 'race' }, base); rooms(base, base); rooms(base, { ...base, side: 2 })
+    rooms({ way: 'team', most: 4, line: 'a' }, { way: 'team', most: 2, line: 'b' }); rooms(...Array(6).fill(base)); rooms({ ...base, extra: 1 }); rooms({ ...base, line: ' x '.repeat(20) }); rooms({ ...base, line: 'x'.repeat(61) })
+    const { rooms: _, ...before } = good
+    expect(checkManifest(before).rooms).toEqual([])
+    expect(() => checkManifest({ ...good, rooms: [{ way: 'team', as: 'race', most: 9, line: '' }] })).toThrow(/rooms\.0\.most.*rooms\.0\.line.*only for the way "versus"/)
   })
   it('takes a game from before there were looks as soft', () => { const { look: _, ...old } = good; expect(checkManifest(old).look).toBe('soft'); expect(manifestSchema.parse(old).look).toBe('soft') })
   it('names everything that is wrong at once', () => { expect(() => checkManifest({ ...good, title: '', theme: { ...good.theme, sky: 'blue' } })).toThrow(/title: .*; .*|theme\.sky: .*; title: /) })

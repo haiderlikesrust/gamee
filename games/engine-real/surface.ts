@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { shared as engineShared, textureLoads } from '../engine/materials'
+import { hint, plain } from '../engine/plain'
 import { cutaway, whenOpen } from '../engine/cutaway'
 import { toColor, type ColorLike } from '../engine/math'
 import { SCAN_TILES } from './scan-tiles'
@@ -243,6 +244,8 @@ export function tileSet(name: TileName): TileSet {
   const c = new THREE.Color(TILES[name][0]).getHex(), set: TileSet = { color: { value: flat([c >> 16, (c >> 8) & 255, c & 255, 255], true) }, map: { value: flat([128, 128, 160, 150]) }, slope: { value: TILES[name][2] }, images: [], baked: [] }
   sets.set(name, (s = set))
   const at = `/game-assets/real/${name in SCAN_TILES ? 'surface-scan' : 'surface'}/${name}`
+  // Without a graphics card a surface keeps the plain colour.
+  if (plain.on) return s
   void Promise.all([image(`${at}-c.webp`), image(`${at}-m.webp`)]).then((i) => { set.images = i; soon() }, () => {})
   return s
 }
@@ -339,6 +342,7 @@ let built: Promise<unknown> | null = null
 
 /** Tells the surfaces which renderer draws them. Every material does this by itself when it is first compiled. The bakes wait for `shaders`, so that nobody stands still while the graphics card builds them. */
 export function useRenderer(r: THREE.WebGLRenderer, shaders?: Promise<unknown>) {
+  if (plain.on) return
   if (gpu === r) { if (!noises.length) soon(); return }
   gpu = r; if (shaders) built = shaders.catch(() => {}).then(() => { built = null })
   // A lost graphics card forgets everything that was drawn, so draw it again.
@@ -681,7 +685,7 @@ function build(name: RealSurface, o: SurfaceOptions): RealMaterial {
   m.onBeforeCompile = (s, renderer) => {
     useRenderer(renderer as THREE.WebGLRenderer)
     Object.assign(s.uniforms, u)
-    dressShader(s)
+    dressShader(s, FRAG_MAIN, PLAIN)
   }
   m.customProgramCacheKey = () => (glass ? 'real-glass' : 'real')
   whenOpen(() => cutaway(m))
@@ -690,13 +694,22 @@ function build(name: RealSurface, o: SurfaceOptions): RealMaterial {
   return m
 }
 
+/** The same without a graphics card: the middle colour of the photo, its tint or its paint. */
+const PLAIN = /*@__PURE__*/ hint(`
+diffuseColor.rgb = mix(textureLod(tC, vec2(.5), 12.).rgb, uTintC.rgb, uTintC.a);
+if (uCamoAt.x > 0.) diffuseColor.rgb = (uCamo[0] + uCamo[1] + uCamo[2]) / 3.;
+diffuseColor.rgb = mix(diffuseColor.rgb * mix(vec3(1.), vColor.rgb, uObject.y), uFlash.rgb, uFlash.a * .7);
+#ifdef REAL_GLASS
+diffuseColor.a = 1. - uGlass.x * .7;
+#endif`)
+
 /** Puts the surface shader into a standard three.js shader. The ground uses it with its own way of mixing tiles. */
-export function dressShader(s: { vertexShader: string; fragmentShader: string }, main = FRAG_MAIN) {
+export function dressShader(s: { vertexShader: string; fragmentShader: string }, main = FRAG_MAIN, plainly = '') {
   s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${VERT_HEAD}`).replace('#include <project_vertex>', `#include <project_vertex>\n${VERT_MAIN}`)
   s.fragmentShader = s.fragmentShader
     .replace('#include <common>', `#include <common>\n${FRAG_HEAD}${main === FRAG_MAIN ? FRAG_TILE : ''}`)
     .replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>\n${FRAG_LIGHT}`)
-    .replace('#include <map_fragment>', main)
+    .replace('#include <map_fragment>', main + plainly)
     .replace('#include <color_fragment>', '')
     .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rR;')
     .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = rMetal;')

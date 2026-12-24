@@ -11,7 +11,7 @@ import { payHoursNow, shareLine, waysOf } from './earn'
 import { NothingOn, WayLine } from './earn-here'
 import { HUNDRED, ofHundred } from './first-day'
 import { LastPaid, lastTitle, PaidLine, Winners } from './live-now'
-import { Coming } from './you-card'
+import { Coming, LookedAt } from './you-card'
 
 /** Everything that pays coins: contests and events with their boards, rules, what is on its way, and who won before. */
 export function PrizesSection({ game, config, wallet, player, payouts }: { game: GameDetail; config: PublicConfig | undefined; wallet: string | null; player: PlayerState | null; /** False: treasuries are locked on this site. */ payouts: boolean | undefined }) {
@@ -24,6 +24,7 @@ export function PrizesSection({ game, config, wallet, player, payouts }: { game:
   return (
     <div className="space-y-14">
       {coming.length > 0 && <Coming coming={coming} game={game} paused={game.payoutsPaused} />}
+      {(player?.back || player?.off) && <LookedAt runs={player.back} off={player.off} game={game} />}
 
       <section>
         <SectionHead title={running.length ? 'To win right now' : rules.length ? 'No contest right now' : `No ${game.symbol} to earn right now`}>
@@ -32,7 +33,7 @@ export function PrizesSection({ game, config, wallet, player, payouts }: { game:
         {running.length > 0 && (
           <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
             {/* An odd one would leave a hole, so the first gets the whole width. */}
-            {running.map((c, i) => <ContestPanel key={c.id} c={c} game={game} wallet={wallet} balance={balance} rests={player?.rests} rows={8} large={i === 0 && running.length % 2 === 1} className={cx(i === 0 && running.length % 2 === 1 && 'lg:col-span-2')} />)}
+            {running.map((c, i) => <ContestPanel key={c.id} c={c} game={game} wallet={wallet} balance={balance} rests={player?.rests} off={player?.off} rows={8} large={i === 0 && running.length % 2 === 1} className={cx(i === 0 && running.length % 2 === 1 && 'lg:col-span-2')} />)}
           </div>
         )}
         {running.length === 0 && <div className="grid items-start gap-5 lg:grid-cols-2"><Today game={game} wallet={wallet} /><Source game={game} config={config} /></div>}
@@ -79,7 +80,7 @@ export function PrizesList({ game, wallet, player }: { game: GameDetail; wallet:
       </>
     )
   }
-  return <div className="divide-y divide-line">{past}{contests.map((c) => <ContestPanel key={c.id} c={c} game={game} wallet={wallet} balance={player?.balance ?? null} rests={player?.rests} rows={5} brief className={`rounded-none! px-0! py-6!${past ? '' : ' first:pt-0!'} last:pb-0!`} />)}</div>
+  return <div className="divide-y divide-line">{past}{contests.map((c) => <ContestPanel key={c.id} c={c} game={game} wallet={wallet} balance={player?.balance ?? null} rests={player?.rests} off={player?.off} rows={5} brief className={`rounded-none! px-0! py-6!${past ? '' : ' first:pt-0!'} last:pb-0!`} />)}</div>
 }
 
 /** While nothing is on: what there is for players already, and where more would come from. */

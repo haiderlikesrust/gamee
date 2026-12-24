@@ -8,15 +8,19 @@ import { afterAll, beforeEach, expect, test, vi } from 'vitest'
 const ROOT = mkdtempSync(path.join(tmpdir(), 'ploot-browser-'))
 Object.assign(process.env, { DATA_DIR: path.join(ROOT, 'data'), CHAIN_MODE: 'demo', AI_MODE: 'demo', SITE_URL: 'http://localhost:3101', BROWSERS_AT_ONCE: '1' })
 
-const chrome = { opens: true, open: 0, most: 0 }
+const chrome = { opens: true, open: 0, most: 0, args: [] as string[][], hangs: false, renderer: 'NVIDIA', canvas: 'enabled' }
+const ended = vi.spyOn(process, 'kill').mockImplementation(() => true)
 vi.mock('playwright-core', () => ({
   chromium: {
-    launch: async (o: { channel?: string }) => {
+    launch: async (o: { channel?: string; args: string[] }) => {
       if (o.channel) throw new Error(`browserType.launch: Chromium distribution '${o.channel}' is not found`)
       if (!chrome.opens) throw new Error('browserType.launch: Target page, context or browser has been closed\nBrowser logs:\n\nChromium sandboxing failed!\n================================\nTo avoid the sandboxing issue, do either of the following:')
       chrome.most = Math.max(chrome.most, ++chrome.open)
+      chrome.args.push(o.args)
+      const plain = o.args.includes('--disable-gpu')
+      const line = { send: async (what: string) => (what === 'SystemInfo.getInfo' ? { gpu: { auxAttributes: { glRenderer: chrome.renderer }, featureStatus: { '2d_canvas': plain ? 'unavailable_software' : chrome.canvas } } } : { processInfo: [{ type: 'browser', id: 91_001, cpuTime: 1 }, { type: 'GPU', id: 91_002, cpuTime: 1 }] }) }
       const context = { addInitScript: async () => {}, route: async () => {}, routeWebSocket: async () => {} }
-      return { version: () => '161', close: async () => { chrome.open-- }, newContext: async () => context }
+      return { version: () => '161', on() {}, close: async () => { if (chrome.hangs) await new Promise(() => {}); chrome.open-- }, newContext: async () => context, newBrowserCDPSession: async () => line }
     },
   },
 }))
@@ -28,9 +32,8 @@ const { safetyView } = await import('../src/app/admin/safety-server')
 const { db } = await import('../src/lib/server/db')
 const alert = () => safetyView().alerts.find((a) => a.title === 'The worker cannot open a browser')
 
-mkdirSync(path.join(ROOT, 'public/engine/v1'), { recursive: true })
 const { ENGINE_FILES } = await import('../src/lib/types')
-writeFileSync(path.join(ROOT, 'public/engine/v1', ENGINE_FILES.soft), '')
+for (const at of ['public/engine/v1', 'engine-test/v1']) { mkdirSync(path.join(ROOT, at), { recursive: true }); writeFileSync(path.join(ROOT, at, ENGINE_FILES.soft), '') }
 const theme = { primary: '#112233', secondary: '#112233', accent: '#112233', sky: '#112233', ground: '#112233', fog: '#112233', time: 'day', weather: 'clear' }
 writeFileSync(path.join(ROOT, 'manifest.json'), JSON.stringify({ engine: 1, template: 'racer', title: 'T', tagline: '', controls: [], scoring: { label: 'Points', maxPerSecond: 1000, maxPerRun: 1_000_000 }, theme, params: {} }))
 
@@ -72,3 +75,27 @@ test('one browser at a time when the settings say so', async () => {
   await Promise.all([visit(), visit(), visit()])
   expect([chrome.most, chrome.open]).toEqual([1, 0])
 })
+
+test('a browser that only believes to have a graphics card is started again without one, once, and then always like that', async () => {
+  vi.resetModules()
+  Object.assign(chrome, { renderer: 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)))', args: [], open: 0 })
+  const fresh = await import('../src/lib/server/ai/stage')
+  const seen = await fresh.onStage('g', ROOT, {}, undefined, async (s) => [s.software, s.url(), s.url('bot').replace(/^.*\//, ''), s.url('full').replace(/^.*\//, '')])
+  expect(seen).toEqual([true, expect.stringMatching(/\/$/), '?bot=1', '?full=1'])
+  await fresh.onStage('g', ROOT, {}, undefined, async () => {})
+  expect(chrome.args.map((a) => a.includes('--disable-gpu'))).toEqual([false, true, true])
+  expect(chrome.open).toBe(0)
+  // With a card nothing is added.
+  vi.resetModules()
+  Object.assign(chrome, { renderer: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 5090 Direct3D11)', args: [] })
+  expect(await (await import('../src/lib/server/ai/stage')).onStage('g', ROOT, {}, undefined, async (s) => s.software)).toBe(false)
+  expect(chrome.args.map((a) => a.includes('--disable-gpu'))).toEqual([false])
+})
+
+test('a browser that hangs in a picture is ended by hand, or it would keep the processor for ever', async () => {
+  chrome.hangs = true
+  ended.mockClear()
+  await onStage('g', ROOT, {}, undefined, async () => {})
+  expect(ended.mock.calls).toEqual([[91_001, 'SIGKILL'], [91_002, 'SIGKILL']])
+  chrome.hangs = false
+}, 20_000)

@@ -58,6 +58,8 @@ Skipping settles nothing. The other questions can still be skipped. Next to the 
 
 **What only some games can do** is asked with `canHere(id, made)` in `can.ts`, where `made` is the manifest of the game it starts from. Playing together is the only such entry. The launch, the page and the studio all ask there, so the lock opens for the kinds that can do it and stays shut for the others.
 
+**"The winner gets the pot"** is the one promise about money with two answers. In a game people can play against each other the pot is not refused, it becomes a question with the answer "Whoever wins a match gets up to 5% of it" (`paidByMatch` in `ask/locks.ts`). The page puts that answer into the form with `withMatch` in `components/together/words.ts`: playing together on, the prize of a match, and the trading fees into that pot when nothing goes there yet. The server believes none of it. It reads `matches` in `aboutOf` from the economy that is launched, so the lock opens when a match really pays. In a game for one person the pot stays refused, with the prizes that game can pay instead.
+
 **Whether one of our games fits** is decided by `missingKind` in `ask/kinds.ts`, for the lock and for the pages (`ours` in the answer of `POST /api/plan`). What a description says about coins does not count for its kind.
 
 That the finished game itself runs is the other half: see "A game that runs, before anybody signs" in ARCHITECTURE.md.
@@ -110,7 +112,7 @@ The questions go with the manifest of the base, so a new base or a changed one n
 
 Set `can: true` in `can.ts`. The wish is not refused any more, the prompts change, and descriptions are read anew. A brief that had put the wish aside says "This can be built now" in the studio.
 
-`together` also has a question for that day: "Can people play it together?" (`peopleQuestion` in `ask/index.ts`). It comes first, unless the description says it.
+`together` is different: whether people can play a game together depends on the game. So its entry stays `can: false`, and `canHere()` asks the manifest (`rooms`) of the game it starts from, on a site with a program for matches. Where it says yes, nothing here calls the wish impossible, and nothing here asks about it: the page asks "Can people play it together?" itself and shows what it found in the words (`ai/plan-together.ts`). The words about other people stay out of the lines of the brief, because the switch decides, not a line. The builder is told "not possible" as long as the creator has not switched it on.
 
 ## Nothing is dropped silently
 

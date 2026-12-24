@@ -7,7 +7,7 @@ import { FakeRouter, MANIFEST, sandbox } from './builder-helpers'
 const shooter = manifestSchema.parse(JSON.parse(readFileSync('games/templates/fps/manifest.json', 'utf8')))
 const root = sandbox()
 // The shooter runs on the realistic engine. Nothing is played here, so an empty file is enough.
-mkdirSync(path.join(root, 'public/engine/v1'), { recursive: true }); writeFileSync(path.join(root, 'public/engine/v1/engine-real.js'), '')
+for (const d of ['public/engine/v1', 'engine-test/v1']) { mkdirSync(path.join(root, d), { recursive: true }); writeFileSync(path.join(root, d, 'engine-real.js'), '') }
 const D = await import('../src/lib/server/db')
 const O = await import('../src/lib/server/ai/openrouter')
 const { effectProblems, planFor, planIsFree, templateFromWords } = await import('../src/lib/server/ai/plan')

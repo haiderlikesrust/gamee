@@ -54,7 +54,7 @@ An island with plains, forest, desert, snow, a mountain with a mine, a lake and 
 - `generate(x, y, z)` returns a block name or null and replaces the land.
 - `colors: { grass: '#c9873a', leaves: '#d2552a' }` recolours ready blocks.
 - `palette: { ruby_ore: { color: '#e03050', pattern: 'ore', hard: 2, tool: 'pick', light: 5, drops: ['ruby', 2] } }` adds blocks. `pattern` is also `'brick'` or `'boards'`. `paint: (p) => p.fill('#667').rect(4, 4, 8, 8, '#fd8')` paints one yourself, 16 by 16 pixels. `hard: Infinity` never breaks.
-- `keep: true`: what a player built stays for the next run. Without it every run starts fresh.
+- `keep: true`: what a player built stays for the next run. Only for a mode where nothing counts, because yesterday's tunnels are a head start. Without it every run starts fresh.
 - `breath: 16`: seconds under water before it hurts, 0 is for ever.
 
 Cells are whole numbers from a corner. Points are metres. The ground is near y 28, so never guess a height.
@@ -72,7 +72,9 @@ Cells are whole numbers from a corner. Points are metres. The ground is near y 2
 | `biomeAt(x, z)`, `lightAt(point)`, `inLiquid(point)` | region, `{ sky, block }` from 0 to 1, water or lava |
 | `spawnSpots({ count, near, min, max, dark, cave, biome })` | free places to stand |
 | `route(from, to, near = 1.5)` | points to walk along, or null. For a new goal, not in every update. A fourth argument `(name) => cost` lets the way lead through blocks |
-| `save()`, `load(edits)` | changes as a list of numbers |
+| `pack()`, `unpack(text)`, `load()` | changes as a short text and back, and the world new again |
+
+Until next time: `save = ctx.save({ start: { land: '' } }, () => { save.start.land = world.pack() })` in `setup`, `world.unpack(save.start.land)` in `startRun`. The function runs right before it is written. 5,000 blocks of tunnels take 10 KB of the 32.
 
 `world.start` is `{ at, yaw }`. `world.places`: `cave` (mouth of the mine), `hall`, `den`, `tower`, `gate`, `ring`, `lake`. Small lands lack some. `world.onChange = (x, y, z, now, was) => {}`. `world.hurtBy` is what hurt the player last (`'trudger'`, `'lava'`, `'cactus'`, `'water'`), for the title at the end.
 

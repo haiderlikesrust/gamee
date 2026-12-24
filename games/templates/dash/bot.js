@@ -1,9 +1,9 @@
 import { laneX } from './lanes.js'
 
-// Plays the game in tests. It follows the safe way the course plans (course.way)
-// and reads the lanes itself when a mistake has thrown it off.
+// Plays the game in tests. It follows the safe way the course plans (way) and
+// reads the lanes itself when a mistake has thrown it off.
 
-export function createBot(ctx, course, runner) {
+export function createBot(ctx, course, runner, way) {
   let wait = 0
   const press = (a) => { ctx.bot.press(a); wait = 0.09 }
   /** First thing in a lane that stops a runner on the ground, as distance. */
@@ -16,7 +16,7 @@ export function createBot(ctx, course, runner) {
     const z = runner.position.z, v = Math.max(6, runner.speed), air = runner.air
     wait -= 1 / 60
     if (wait > 0 || runner.dead) return
-    const next = course.way.find((w) => w.z > z + 0.2)
+    const next = way.find((w) => w.z > z + 0.2)
     let goal = next && next.z - z < v * 2.4 ? next.lane : runner.lane
     if (block(goal, z) < v * 0.5 && !runner.jetting) goal = [0, -1, 1].reduce((a, b) => (block(b, z) > block(a, z) ? b : a), runner.lane)
     if (goal !== runner.lane && !runner.wall) {

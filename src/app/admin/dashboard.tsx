@@ -9,10 +9,12 @@ import { GoldTag, OWN_COIN } from '@/components/gold'
 import { Button, cx, Pill, Stat } from '@/components/ui'
 import { useWallet, WalletCancelled } from '@/components/wallet'
 import { ago, compact, errorText, gamePath, shortAddress, useApi, useConfig, usd } from '@/lib/client'
+import type { FairView } from '@/lib/fair-wire'
 import type { PlatformState } from '@/lib/server/platform'
 import { MILESTONES } from '@/lib/types'
 import { PluginSection, type PluginView } from './plugins'
 import { BasesSection, type BaseLine } from './bases'
+import { fairAlerts, FairSection } from './fair'
 import { SafetySection, type SafetyView } from './safety'
 import { StopSection, type StopView } from './stops'
 import { Cell, Table } from './table'
@@ -116,7 +118,8 @@ function Overview({ data: d, server, stale }: { data: AdminOverview; server: Fro
   const margin = (earned: number, spent: number, games = 1) => earned - spent - starter * games
   const t = d.totals
   const { jobs, higgsfield, demoLimit, plugins, platform } = server
-  const alerts = warnings(d, server)
+  const fair = useApi<FairView>('/api/admin/fair', { every: 15_000 })
+  const alerts = [...fairAlerts(fair.data), ...warnings(d, server)]
   const active = jobs.filter((j) => j.status !== 'failed')
   const failed = jobs.filter((j) => j.status === 'failed')
 
@@ -155,6 +158,8 @@ function Overview({ data: d, server, stale }: { data: AdminOverview; server: Fro
       {config && <p className="mt-3 text-sm text-ink-3">{config.opsWallet ? <>Expenses go to <span className="num break-all">{config.opsWallet}</span>. </> : 'No OPS_WALLET is set, so demo mode uses a stand-in address. '}Margin is fees received minus AI spend. The {usd(starter)} starter each game gets is not counted as income.</p>}
 
       <OwnCoin state={platform} />
+
+      <FairSection state={fair} />
 
       <Table title="Games" empty={d.games.length === 0 ? 'No live games yet.' : null} label="Live games"
         head={['Game', 'Market cap', 'Traded', 'Received', 'AI spend', 'Margin', 'Left to spend', 'Open bugs', 'Working on']}>

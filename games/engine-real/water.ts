@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { clamp, Rng, TAU, toColor, type ColorLike, type Vec3 } from '../engine/math'
 import { shared } from '../engine/materials'
+import { hint } from '../engine/plain'
 import type { Ctx } from '../engine/types'
 import { measureLand, type Lie } from './grass'
 import { Hook, type LandRoad, type Terrain, type XZ } from './terrain'
@@ -113,6 +114,15 @@ const FRAG = /* glsl */ `
 #endif
   diffuseColor.a = max(max(murk * smoothstep(-.01, .05, wDepth), fres * smoothstep(.0, .06, wDepth)), wFoam * smoothstep(-.02, .03, wDepth));
 }`
+/** Without a graphics card, see engine/plain.ts. */
+const PLAIN = /*@__PURE__*/ hint(`
+  #ifdef PUDDLE
+  if (length(vFlow) > .34) discard;
+  diffuseColor = vec4(mix(uShallow, uDeep, .5), .5);
+  #else
+  float deep = vW.y - bedAt(vW.xz, uLevel); if (deep < 0.) discard;
+  diffuseColor = vec4(mix(uShallow, uDeep, 1. - exp(-deep / uClear * .55)), max(.35, 1. - exp(-deep / uClear * 1.35))); more = vec3(.06, .07, .08);
+  #endif`)
 const FRAG_END = /* glsl */ `
 if (uMirror > .5 && abs(vW.y - uMirrorY) < 1.2) {
   vec4 mp = uMirrorM * vec4(vW.x, uMirrorY, vW.z, 1.); vec2 mu = mp.xy / mp.w + wN.xz * .07; vec3 seen = texture2D(tMirror, clamp(mu, .002, .998)).rgb;
@@ -165,7 +175,7 @@ function material(u: Record<string, { value: unknown }>, kind: 'open' | 'river' 
   const m = new THREE.MeshStandardMaterial({ transparent: true, depthWrite: kind !== 'puddle', roughness: 0.05, metalness: 0, side: kind === 'open' ? THREE.DoubleSide : THREE.FrontSide }); if (kind === 'river') m.defines!.RIVER = ''; if (kind === 'puddle') { m.defines!.PUDDLE = ''; m.polygonOffset = true; m.polygonOffsetFactor = m.polygonOffsetUnits = -2 }
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u); s.vertexShader = s.vertexShader.replace('#include <common>', VERT).replace('#include <begin_vertex>', VERT_POS)
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', FRAG_PARS).replace('#include <map_fragment>', FRAG).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = wRough;').replace('#include <normal_fragment_begin>', 'vec3 normal = normalize((viewMatrix * vec4(wN, 0.)).xyz); vec3 nonPerturbedNormal = normal;').replace('#include <aomap_fragment>', FRAG_END)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', FRAG_PARS).replace('#include <map_fragment>', FRAG + PLAIN).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = wRough;').replace('#include <normal_fragment_begin>', 'vec3 normal = normalize((viewMatrix * vec4(wN, 0.)).xyz); vec3 nonPerturbedNormal = normal;').replace('#include <aomap_fragment>', FRAG_END)
   }
   m.customProgramCacheKey = () => `realwater${kind}`
   return m

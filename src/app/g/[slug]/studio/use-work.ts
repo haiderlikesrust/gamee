@@ -7,11 +7,15 @@ import { problemsOf, refusedField, type Problems } from '@/components/rules/prob
 import type { Suggested } from '@/components/rules/suggest'
 import { useWallet, WalletCancelled } from '@/components/wallet'
 import { api, ApiFailure, errorText, useApi } from '@/lib/client'
+import type { StudioTogether } from '@/lib/server/creator'
 import type { Economy, GameDetail, Plugins, PublicConfig, Settings } from '@/lib/types'
 import type { Work } from './changes'
 
 /** What the server can refuse about card packs. */
 const ABOUT_PACKS = ['no_plugin', 'no_pack', 'brand', 'wording']
+
+/** Nobody can play it together, or nobody knows yet. */
+const NO_ROOMS: StudioTogether = { rooms: [], tested: null, said: null }
 
 const draftKey = (mint: string) => `ploot:studio:${mint}`
 
@@ -21,7 +25,7 @@ export function useWork(game: GameDetail, config: PublicConfig | undefined, onSa
   const { mint } = game
   const mine = session === game.creator
   // The one place that also has the wallets somebody picked by hand.
-  const read = useApi<{ economy: Economy }>(mine ? `/api/games/${mint}/economy` : null)
+  const read = useApi<{ economy: Economy; together?: StudioTogether }>(mine ? `/api/games/${mint}/economy` : null)
   const [saved, setSaved] = useState<Work | null>(null)
   const [work, setWork] = useState<Work | null>(null)
   const [suggested, setSuggested] = useState<Suggested>({})
@@ -102,5 +106,5 @@ export function useWork(game: GameDetail, config: PublicConfig | undefined, onSa
 
   const undo = () => { if (saved) { setWork(saved); setSuggested({}); setRefused({}); setError(null); setCanMean(false) } }
 
-  return { mine, read, saved: base, work, ready, dirty, change, suggested, setSuggested, problems, save, undo, busy, error, canMean }
+  return { mine, read, together: read.data?.together ?? NO_ROOMS, saved: base, work, ready, dirty, change, suggested, setSuggested, problems, save, undo, busy, error, canMean }
 }

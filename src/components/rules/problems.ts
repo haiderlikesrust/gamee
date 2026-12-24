@@ -1,4 +1,5 @@
 import { mostShare } from '@/lib/limits'
+import { LEAST_HOLD } from '@/lib/rooms'
 import { launchEventProblems, type PlannedCup } from './lengths'
 import { COIN_SUPPLY, economySchema, EFFECTS, settingsSchema, type DialView, type Economy, type EffectKey, type Settings } from '@/lib/types'
 
@@ -6,12 +7,12 @@ import { COIN_SUPPLY, economySchema, EFFECTS, settingsSchema, type DialView, typ
 // A key names the field: "items.<id>.price", "rules.<id>.when", "dials.<key>", "news".
 
 export type Problems = Record<string, string>
-export type Chapter = 'money' | 'rules' | 'players' | 'shop' | 'feel' | 'notes' | 'packs'
+export type Chapter = 'money' | 'rules' | 'players' | 'together' | 'shop' | 'feel' | 'notes' | 'packs'
 
 export interface Book { economy: Economy; settings: Settings; /** Planned together with the coin. Only before the launch. */ events?: PlannedCup[] }
 
 const CHAPTER: Record<string, Chapter> = {
-  fees: 'money', spent: 'money', contests: 'money', events: 'money', rulePay: 'rules', rules: 'rules', tiers: 'players', groups: 'players', items: 'shop',
+  fees: 'money', spent: 'money', contests: 'money', events: 'money', matchPrize: 'money', together: 'together', rulePay: 'rules', rules: 'rules', tiers: 'players', groups: 'players', items: 'shop',
   dials: 'feel', news: 'feel', wishes: 'notes', never: 'notes', packs: 'packs',
 }
 export const chapterOf = (key: string): Chapter => CHAPTER[key.split('.')[0]!] ?? 'rules'
@@ -69,6 +70,7 @@ export function problemsOf({ economy: typed, settings, events }: Book, dials: Di
       add(key, fx ? from(fx.min, fx.max) : 'Pick what this item does.')
     } else if (issue.code === 'custom') add(key, issue.message)
     else if (list === 'rulePay' && field === 'share') add(key, from(0, 20))
+    else if (list === 'matchPrize') add(key, field === 'share' ? 'Between 0.5% and 5%.' : `At least ${LEAST_HOLD.toLocaleString('en-US')} coins, so that nobody can win over wallets that cost nothing.`)
     else add(key, SAYS[`${list}.${field}`] ?? SAYS[field] ?? 'This does not work yet. Change it.')
   }
   for (const i of economy.items) {
@@ -89,7 +91,7 @@ export function problemsOf({ economy: typed, settings, events }: Book, dials: Di
   return inOrder(out)
 }
 
-const ORDER: Chapter[] = ['money', 'rules', 'players', 'shop', 'feel', 'notes', 'packs']
+const ORDER: Chapter[] = ['money', 'rules', 'players', 'together', 'shop', 'feel', 'notes', 'packs']
 /** In the order of the page, so the first one is the topmost. */
 const inOrder = (p: Problems): Problems => Object.fromEntries(Object.entries(p).toSorted(([a], [b]) => ORDER.indexOf(chapterOf(a)) - ORDER.indexOf(chapterOf(b))))
 

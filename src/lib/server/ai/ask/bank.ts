@@ -72,7 +72,7 @@ export const KINDS: Record<KindId, Kind> = {
     place: ['Where does it take place?', ['A foggy field', 'It takes place on a foggy field.'], ['An empty city', 'It takes place in an empty city.'], ['A graveyard', 'It takes place in a graveyard.']],
   },
   royale: {
-    noun: 'A last one standing game against computer players', best: 'The longest survivors', rivals: 'fighters',
+    noun: 'A last one standing game', best: 'The longest survivors', rivals: 'fighters',
     play: ['What does the player do most of the time?', ['Search for good gear', 'The player searches houses for good gear before the fights begin.'], ['Hide and wait', 'Hiding and waiting is as good as fighting.'], ['Look for every fight', 'Fights are quick and close, and there is always one nearby.']],
     end: ['How does a round end?', ['When one is left', 'A round ends when only one is left.'], ['When the storm has closed', 'A storm closes in, and the round ends when nothing is left outside of it.'], CLOCK],
     must: ['What should players find?', ['Weapons of all kinds', 'Players find weapons of all kinds.'], ['Vehicles', 'Players find vehicles they can drive.'], ['Tools to build cover', 'Players find tools to build their own cover.']],

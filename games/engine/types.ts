@@ -18,6 +18,7 @@ import type { Movers } from './movers'
 import type { Physics } from './physics'
 import type { FirstPerson, FirstPersonOptions, Player, Runner, RunnerOptions, ThirdPerson, ThirdPersonOptions, TitleView, Vehicle, VehicleOptions } from './players'
 import type { Renderer } from './render'
+import type { Room } from './room'
 import type { Sky } from './sky'
 import type { Stand, StandOptions } from './spots'
 import type { World } from './world'
@@ -66,7 +67,7 @@ export interface Run {
   /** Uses one life. Returns false when there is none. player.hurt() does this for you. */
   useLife(): boolean
   /** Ends the run and shows the result. facts are extra lines, for example { Wave: 7, Accuracy: '62%' }. */
-  end(o?: { title?: string; facts?: Record<string, string | number>; /** Seconds until the result shows, 0 to 6. Default 1.5. */ hold?: number; /** How fast time runs until then. Default 0.35, 1 is normal. */ slow?: number }): void
+  end(o?: { title?: string; facts?: Record<string, string | number>; /** Seconds until the result shows, 0 to 6. Default 1.5. */ hold?: number; /** How fast time runs until then. Default 0.35, 1 is normal. */ slow?: number; /** A race with others: seconds at the finish, less is better. Without it the score decides who is ahead. */ time?: number; /** A duel with others: true when this player has won, null for a draw. */ won?: boolean | null }): void
   /** Removes an object, controller, sound loop or anything with dispose() when the next run starts. Returns it. */
   own<T>(thing: T): T
 }
@@ -113,11 +114,15 @@ export interface Ctx extends BoardCtx, CastCtx, Movers {
   thirdPerson(o: ThirdPersonOptions): ThirdPerson
   vehicle(o: VehicleOptions): Vehicle
   runner(o: RunnerOptions): Runner
+  /** Playing with others. Alone it is a room with one seat, and everything in it works the same. See together.md. */
+  room: Room
   /**
    * Says that something from manifest.moments happened, at the very moment it does. Rules of the creator start from it.
    * value is for rules in words, for example the wave or the name of the boss.
    */
   moment(key: string, value?: number | string): void
+  /** What the player keeps until next time. Once, in setup, with the defaults: save = ctx.save({ start: { reached: 1 }, keep: { stars: {} } }). Then just change save.start.reached. `start` is whatever makes a run easier, longer or worth more. Read it in startRun: a ranked run has the defaults in it. before() runs right before it is written, for what takes work to put together, like a world of blocks. */
+  save<S extends object = object, K extends object = object>(d: { start?: S; keep?: K }, before?: () => void): { start: S; keep: K }
   /** Carries out the "then" of a rule in words. The task names the id. Call it in setup, or in startRun for what lives in one run. */
   onRule(id: string, fn: (h: Happening) => void): void
   /** For a game without a player who has health: what a rule does that gives health back. share is 0.1 to 1. */

@@ -19,7 +19,7 @@ export const paidIn = (r: RoundResult): number | null => (r.paidAt && !r.waiting
 
 /** "All of the last 6 rounds with winners were paid within 40 seconds." Only from three rounds on, and only when it is true for every one of them: not while somebody still waits. */
 export function trackRecord(results: RoundResult[]): string | null {
-  const done = results.filter((r) => r.winners.length > 0 && !r.rules).map(paidIn)
+  const done = results.filter((r) => r.winners.length > 0 && !r.rules && !r.later).map(paidIn)
   if (done.length < 3 || done.some((ms) => ms === null)) return null
   return `All of the last ${done.length} rounds with winners were paid within ${tookText(Math.max(...(done as number[])))}.`
 }

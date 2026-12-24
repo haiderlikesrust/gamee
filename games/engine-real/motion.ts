@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { angleDelta, clamp, lerp, smooth } from '../engine/math'
 import type { Frame } from './body'
+import { luck } from './luck'
 
 // How a real person moves. Feet are planted in the world and stay there until
 // they are lifted, the pelvis hangs between them, the chest turns against the
@@ -52,7 +53,7 @@ export class Motion {
   act: ActName | null = null
   actT = 0; actFor = 1
   private feet: [Foot, Foot] = [foot(), foot()]
-  private phase = 0; private moving = false; private clock = Math.random() * 20; private started = false
+  private phase = 0; private moving = false; private clock = luck() * 20; private started = false
   private sx = 0; private sz = 0; private ax = 0; private az = 0
   private m = 0; private run = 0; private air = 0; private wasGrounded = true
   private hipsY: number; private hipX = 0; private hipZ = 0; private roll = 0; private yawP = 0; private dip = 0; private dipV = 0; private crouch = 0; private lean = 0; private sprint = 0; private blade = 0; private aimed = 0; private aim = 0
@@ -65,14 +66,14 @@ export class Motion {
   constructor(private f: Frame, private b: Record<string, THREE.Bone>, o: { /** How far the arms hang away from the clothes. */ wide?: number } = {}) { this.hipsY = f.stand.hips[1]; this.tight = o.wide ?? 0.12; for (let i = 0; i < 20; i++) this.curl[i] = LOOSE[i % 10]! }
 
   /** A blow. dx, dz is the direction it pushes, in the body's own space. */
-  kick(dx: number, dz: number, strength = 1) { const s = this.s; s[1]! += dz * 5.5 * strength; s[5]! -= dx * 5.5 * strength; s[3]! += (dx * 3 + (Math.random() - 0.5) * 3) * strength; this.dipV -= 0.5 * strength; this.hipZ += dz * 0.02 * strength; this.hipX += dx * 0.02 * strength }
+  kick(dx: number, dz: number, strength = 1) { const s = this.s; s[1]! += dz * 5.5 * strength; s[5]! -= dx * 5.5 * strength; s[3]! += (dx * 3 + (luck() - 0.5) * 3) * strength; this.dipV -= 0.5 * strength; this.hipZ += dz * 0.02 * strength; this.hipX += dx * 0.02 * strength }
   /** A bullet. at and dir are in the body's own space. The part that was hit gives way, the head follows a moment later and the gun leaves its aim. */
   struck(at: THREE.Vector3, dir: THREE.Vector3, power: number) {
     const s = this.s, k = Math.min(power, 1.8), high = clamp((at.y - this.pelvis.y) / 0.5), head = at.y > this.headAt.y - 0.03, turn = at.z * dir.x - at.x * dir.z
-    s[1]! += dir.z * (2 + 4.5 * high) * k * (head ? 0.4 : 1); s[5]! -= dir.x * (2 + 4.5 * high) * k * (head ? 0.4 : 1); s[3]! += (clamp(turn, -0.24, 0.24) * 38 + (Math.random() - 0.5) * 2.4) * k
-    s[7]! += dir.z * (head ? 11 : -3.4) * k; s[9]! += (head ? dir.x * -9 + (Math.random() - 0.5) * 5 : (Math.random() - 0.5) * 4) * k
+    s[1]! += dir.z * (2 + 4.5 * high) * k * (head ? 0.4 : 1); s[5]! -= dir.x * (2 + 4.5 * high) * k * (head ? 0.4 : 1); s[3]! += (clamp(turn, -0.24, 0.24) * 38 + (luck() - 0.5) * 2.4) * k
+    s[7]! += dir.z * (head ? 11 : -3.4) * k; s[9]! += (head ? dir.x * -9 + (luck() - 0.5) * 5 : (luck() - 0.5) * 4) * k
     if (high < 0.1) { this.dipV -= 1.5 * k; this.hipX -= Math.sign(at.x) * 0.05 * k; this.s[5]! += at.x * 16 * k } else this.dipV -= 0.6 * k
-    this.hipZ += dir.z * 0.035 * k; this.hipX += dir.x * 0.035 * k; this.flinch = Math.min(1, this.flinch + 0.65 * k); this.flinchTo = Math.random() < 0.7 ? 1 : -1
+    this.hipZ += dir.z * 0.035 * k; this.hipX += dir.x * 0.035 * k; this.flinch = Math.min(1, this.flinch + 0.65 * k); this.flinchTo = luck() < 0.7 ? 1 : -1
   }
   recoil(strength = 1) { this.kickBack = Math.min(0.05, this.kickBack + 0.022 * strength); this.kickUp = Math.min(0.08, this.kickUp + 0.026 * strength); this.s[1]! -= 0.5 * strength; this.s[3]! -= 0.35 * strength }
   start(name: ActName, seconds: number) { this.act = name; this.actT = 0; this.actFor = seconds; if (name === 'stagger') this.kick(0, -1, 1.6) }

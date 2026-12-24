@@ -5,7 +5,8 @@ import { Field } from '@/components/ui'
 import { usd } from '@/lib/client'
 import { payHours } from '@/lib/limits'
 import type { Rule, Then, When } from '@/lib/types'
-import { stopped, useDesk, worth } from './context'
+import { stopped, useDesk, waysNow, worth } from './context'
+import { WhereItCounts } from './counts'
 import { LookPicker } from './feel-parts'
 import { Choice, fieldClass, NumberField, Select, Slider, Stepper, TextButton, TextField } from './fields'
 import { paidWhen } from './lengths'
@@ -20,8 +21,9 @@ const usePacks = () => !!useDesk().plugins['collector-crypt']
 const WITH_FIELDS: When['on'][] = ['score', 'seconds', 'streak', 'words']
 
 export function WhenPicker({ anchor, onClose, value, onChange, coins, title = 'When does it happen?' }: Base & { value: When | undefined; onChange: (w: When) => void; /** Only moments that can pay coins. */ coins?: boolean; title?: string }) {
-  const { game, book: { economy: e } } = useDesk()
+  const desk = useDesk(), { game, book: { economy: e } } = desk
   const packs = usePacks()
+  const versus = value?.on === 'won' || waysNow(desk).some((w) => w.way === 'versus')
   const pick = (id: string, typed: string) => {
     const next = whenOf(id, value)
     onChange(next.on === 'words' && !next.text ? { on: 'words', text: typed } : next)
@@ -31,7 +33,7 @@ export function WhenPicker({ anchor, onClose, value, onChange, coins, title = 'W
   return (
     <Picker anchor={anchor} title={title} onClose={onClose}>
       {value && (WITH_FIELDS.includes(value.on) || value.on === 'moment' || value.on === 'buy') && <PickerFields onDone={onClose}>{fields}</PickerFields>}
-      <OptionList label={title} search="Search moments" options={whenOptions(game, e, packs).filter((o) => !coins || (o.id !== 'buy' && o.id !== 'pack'))} value={whenId(value)} onPick={pick} words="In my own words" />
+      <OptionList label={title} search="Search moments" options={whenOptions(game, e, packs, versus).filter((o) => !coins || (o.id !== 'buy' && o.id !== 'pack'))} value={whenId(value)} onPick={pick} words="In my own words" />
     </Picker>
   )
 }
@@ -56,6 +58,17 @@ function WhenFields({ value: w, onChange }: { value: When; onChange: (w: When) =
     case 'words': return <TextField label="When" rows={2} max={200} placeholder={`somebody finds the hidden door${game.live ? '' : ' in the cave'}`} value={w.text} onChange={(text) => onChange({ on: 'words', text })} checked={false} hint="Say what has to happen. The AI adds that moment to your game." />
     default: return null
   }
+}
+
+/** Runs alone, matches with others, or both. */
+export function WherePicker({ anchor, onClose, rule: r, onChange }: Base & { rule: Rule; onChange: (counts: Rule['counts']) => void }) {
+  return (
+    <Picker anchor={anchor} title="Where does this rule count?" onClose={onClose} width={400}>
+      <PickerFields onDone={onClose}>
+        <WhereItCounts label="Where it counts" hideLabel value={r.counts} onChange={onChange} hint="It counts however somebody plays." />
+      </PickerFields>
+    </Picker>
+  )
 }
 
 const Row = ({ label, children }: { label: string; children: React.ReactNode }) => <div><p className="mb-1.5 text-sm font-semibold">{label}</p>{children}</div>

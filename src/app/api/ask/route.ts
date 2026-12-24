@@ -20,7 +20,7 @@ export const POST = route({
   body: z.object({ prompt: draftSchema.shape.prompt, template: z.enum(TEMPLATE_IDS).optional(), start: draftSchema.shape.start, quick: z.boolean().optional(),
     // The rest of the launch, as far as it is written.
     about: z.object({ name: z.string().max(200).default(''), description: z.string().max(2000).default(''), wishes: z.array(z.string().max(400)).max(10).default([]), rules: z.array(z.string().max(300)).max(100).default([]),
-      names: z.array(z.string().max(60)).max(120).optional(), lines: z.array(z.string().max(200)).max(120).optional() }).optional() }),
+      names: z.array(z.string().max(60)).max(120).optional(), lines: z.array(z.string().max(200)).max(120).optional(), matches: z.boolean().optional() }).optional() }),
 }, async ({ req, wallet, body }) => {
   const plan = await planFor(body.prompt, { mayUseModel: false, start: body.start })
   // A base the creator chose decides, and so does another one than ours that a model found for the plan. The questions are about that one.

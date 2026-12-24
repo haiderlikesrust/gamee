@@ -1,7 +1,7 @@
 import type { Missing } from '../../../lock'
 import type { TemplateId } from '../../../types'
 import { GENRES } from '../genres'
-import { isUnread, kindSaid, modelFoundNone, planFor } from '../plan'
+import { isUnread, kindSaid, modelFoundNone, planFor, playedBy } from '../plan'
 import { folderProblem, templatesOnDisk } from '../templates'
 import { kindFor } from './bank'
 
@@ -35,14 +35,15 @@ export async function missingKind(prompt: string): Promise<Missing | null> {
   const said = kindSaid(prompt)
   if (!said.found && saysLittle(prompt)) return { why: 'nothing', wish: '', says: NOTHING, close: closestTo('runner', ready) }
   const plan = await planFor(prompt, { mayUseModel: false })
+  const ours = playedBy(said.template)
   // The words name a kind that is none of ours. A model that calls it a good match all the same does not count.
-  const another = said.other !== null || (said.alone && !ready.includes(said.template))
+  const another = said.other !== null || (said.alone && !ours)
   if (plan.fit === 'good' && !another) return null
   const noneOfOurs = modelFoundNone(prompt)
-  const fits = ready.includes(said.template) && plan.template === said.template
+  const fits = ours !== null && plan.template === ours
   if (fits && !noneOfOurs && (said.clear || (said.own && said.alone))) return null
   const close = closestTo(said.other || !said.own ? plan.template : said.template, ready)
-  if ((said.clear || said.own) && !ready.includes(said.template)) {
+  if ((said.clear || said.own) && !ours) {
     const { noun } = kindFor(said.template, prompt)
     // The files are there and did not run: it was possible before, and will be again.
     const broken = folderProblem(said.template) === null

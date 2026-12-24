@@ -3,6 +3,7 @@ import path from 'node:path'
 import { transform } from 'esbuild'
 import { wordsMoment } from '../../bridge'
 import { settingsSchema, type Economy, type Manifest } from '../../types'
+import { waysOf } from '../../rooms'
 import { describeThen, notInGame, readEconomy } from '../../rules'
 import { get, type GameRow } from '../db'
 import { dataPath, withoutSecrets } from '../env'
@@ -71,8 +72,73 @@ export function unwired(m: Manifest, code: string): string[] {
     if (p.place === 'moment' && !calls(offers, p.id, code)) out.push(`The pack place "${p.id}" is for a moment, but the code never calls ctx.offerPack('${p.id}').`)
     if (p.place === 'world' && !calls(stands, p.id, code)) out.push(`The pack place "${p.id}" is in the world, but the code never puts it there with ctx.spot('${p.id}', { at }).`)
   }
+  out.push(...roomsUnwired(m, code), ...savesUnwired(code))
   const lost = [...offers.only].filter((k) => !m.packs.some((p) => p.id === k))
   if (lost.length) out.push(`The code calls ctx.offerPack with ${quoted(lost)}, but packs does not list ${lost.length === 1 ? 'it' : 'them'}.`)
+  return out
+}
+
+/** What the engine cannot carry to other screens yet, see RoomApi in rooms.ts. */
+const NOT_TOGETHER = { topDown: 'ctx.topDown', flyer: 'ctx.flyer', armor: 'ctx.armor', duel: 'ctx.duel', crowd: 'ctx.crowd', path: 'ctx.path', balls: 'ctx.balls' }
+const FROM_CTX = /\{([^{}]*)\}\s*=\s*(?:\w+\.)?ctx\b/g
+
+function roomsUnwired(m: Manifest, code: string): string[] {
+  // Written as ctx.room, or taken out of ctx by name. A room of a dungeon that is called room is something else.
+  const taken = new Set([...code.matchAll(FROM_CTX)].flatMap((x) => x[1]!.split(',').map((n) => n.split(':')[0]!.trim())))
+  const has = (name: string) => taken.has(name) || new RegExp(`\\bctx\\.${name}\\b`).test(code)
+  if (!m.rooms.length) return has('room') && /\broom\.(?:shared|send|bind|fill|deal|body)\(/.test(code) ? ['The code shares things through ctx.room, but rooms in manifest.json is empty. List there how people play together, or take that code out.'] : []
+  // In a parameter like ({ room }) it cannot be told whose it is, so that counts as well.
+  if (!has('room') && !/\{[^{}]*\broom\b[^{}]*\}/.test(code)) return ['rooms in manifest.json says that people play together, but the code never uses ctx.room. Build it, or make rooms an empty list.']
+  const not = Object.entries(NOT_TOGETHER).filter(([k]) => has(k)).map(([, name]) => name)
+  return not.length ? [`rooms in manifest.json says that people play together, but other screens cannot see ${not.join(', ')} yet. Use something else for it, or make rooms an empty list.`] : []
+}
+
+// ---- What a game keeps for its players ----------------------------------------------------
+
+/** The text of the object that begins at `from`, or null when something else stands there. */
+function objectAt(code: string, from: number): string | null {
+  if (code[from] !== '{') return null
+  for (let i = from, depth = 0; i < code.length; i++) {
+    const c = code[i]!
+    if (c === '"' || c === "'" || c === '`') { for (i++; i < code.length && code[i] !== c; i++) if (code[i] === '\\') i++ } else if ('([{'.includes(c)) depth++
+    else if (')]}'.includes(c) && --depth === 0) return code.slice(from, i + 1)
+  }
+  return null
+}
+/** Names and values of an object that is written out. A shorthand, a spread or a worked out name has the value ''. */
+function fieldsOf(object: string): [name: string, value: string][] {
+  const out: [string, string][] = []
+  let part = '', depth = 0
+  const done = () => { const m = /^\s*(?:([\w$]+)|"([^"]*)"|'([^']*)')\s*(?::([\s\S]*))?$/.exec(part); if (part.trim()) out.push([m ? m[1] ?? m[2] ?? m[3]! : part.trim().slice(0, 40), m?.[4]?.trim() ?? '']); part = '' }
+  for (let i = 1; i < object.length - 1; i++) {
+    const c = object[i]!
+    if (c === '"' || c === "'" || c === '`') { const from = i; for (i++; i < object.length && object[i] !== c; i++) if (object[i] === '\\') i++; part += object.slice(from, i + 1); continue }
+    if ('([{'.includes(c)) depth++; else if (')]}'.includes(c)) depth--
+    if (c === ',' && depth === 0) done(); else part += c
+  }
+  done()
+  return out
+}
+/** Words of a name like bestWave or max_level. */
+const wordsIn = (name: string) => name.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/)
+/** What usually makes the next run easier, and the words that turn it into a mere record of what was. */
+const HELPS = /^(?:levels?|waves?|stages?|chapters?|floors?|unlock(?:s|ed)?|reached|progress|upgrades?|perks?|weapons?|damage|power|skills?|strength|lives|health|money|gold|cash|gems|xp|exp|experience)$/
+const RECORD = /^(?:best|most|top|high|highest|longest|farthest|fastest|record|records|last|seen|known|knows|beaten|won|played|told|taught|total|ever|shown|look|skin|color|colour)$/
+const OWNED = /^(?:coins?|tokens?|balance|tiers?|wallet)$/
+
+/** The engine refuses what is wrong as soon as the game runs. This says it earlier, and looks for what only a reader can see. */
+function savesUnwired(code: string): string[] {
+  const taken = [...code.matchAll(FROM_CTX)].some((x) => x[1]!.split(',').some((n) => /^\s*save\s*$/.test(n)))
+  // A canvas is often called ctx too, and its save() takes nothing.
+  const calls = [...code.matchAll(taken ? /(?:\bctx\.|(?<![\w$.]))save\((?!\s*\))/g : /\bctx\.save\((?!\s*\))/g)].map((m) => m.index + m[0].length)
+  if (!calls.length) return []
+  if (calls.length > 1) return ['ctx.save is called in more than one place. There is one save in a game: call it once in setup, with everything in it.']
+  const o = objectAt(code, calls[0]!), parts = o && fieldsOf(o)
+  if (!parts || parts.some(([k, v]) => (k !== 'start' && k !== 'keep') || !v.startsWith('{'))) return ['Write the defaults right into the call: ctx.save({ start: { ... }, keep: { ... } }), with nothing else beside start and keep.']
+  const out: string[] = [], inside = (v: string): [string, string][] => (v.startsWith('{') ? fieldsOf(v) : [])
+  for (const [part, v] of parts) for (const [k] of inside(v)) if (wordsIn(k).some((w) => OWNED.test(w))) out.push(`ctx.save has "${k}" in ${part}. Coins, items and tiers of a player come from the page, see 15, and are never kept by a game. If it is something else, give it another name.`)
+  const helps = inside(parts.find(([k]) => k === 'keep')?.[1] ?? '').flatMap(([k, v]) => [k, ...inside(v).map(([x]) => x)]).filter((k) => wordsIn(k).some((w) => HELPS.test(w)) && !wordsIn(k).some((w) => RECORD.test(w)))
+  if (helps.length) out.push(`ctx.save has ${quoted(helps)} in keep. keep is there in ranked runs too, so whatever makes a run easier, longer or worth more belongs in start. If it is only shown, call it what it is, for example "bestLevel".`)
   return out
 }
 
@@ -136,7 +202,10 @@ export function droppedBy(gameId: string, m: Manifest, code: string): string[] {
     const lack = notInGame(t, added)
     if (lack) out.push(`A rule of the creator does this: ${describeThen(t, { symbol: '', economy: readEconomy(row.economy), moments: [] }).text}. This build lists "${lack}" in without. Take it out and make it work.`)
   }
-  const set = Object.keys(settingsSchema.parse(JSON.parse(row.settings)).dials)
+  const settings = settingsSchema.parse(JSON.parse(row.settings)), set = Object.keys(settings.dials)
+  const ways = (r: Manifest['rooms'] | undefined) => waysOf(settings.together, r ?? [], 'works').ways.map((w) => `${w.way}${w.as ? ` (${w.as})` : ''}`)
+  const kept = ways(m.rooms), gone = ways(live.rooms).filter((w) => !kept.includes(w))
+  if (gone.length) out.push(`People play this game together: ${gone.join(' and ')}. This build no longer has it in rooms. Put it back, and keep it working.`)
   for (const key of set) {
     if (live.dials?.some((d) => d.key === key) && !m.dials.some((d) => d.key === key)) out.push(`The creator has set the dial "${key}", and this build no longer has it. Keep it in dials.`)
   }

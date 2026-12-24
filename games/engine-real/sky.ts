@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { loadTexture, shared } from '../engine/materials'
+import { cut, plain } from '../engine/plain'
 import { Rng, toColor, type ColorLike } from '../engine/math'
 import type { Renderer } from '../engine/render'
 import type { Theme, TimeOfDay, Weather } from '../engine/sky'
@@ -101,6 +102,13 @@ vec3 skyColor(vec3 d){
 const DOME = /* glsl */ `${SKY}
 varying vec3 vDir;
 void main(){ gl_FragColor = vec4(skyColor(normalize(vDir)), 1.); }`
+/** Without a graphics card: haze below, the middle colour of the sky above, a pale sun. */
+const PLAIN_DOME = /* glsl */ `
+uniform vec3 uRlNear, uRlFar, uRlSun, uRlSunC, uGain, uGround; varying vec3 vDir;
+void main(){
+  vec3 d = normalize(vDir), c = mix((uRlNear + uRlFar) * .5, uGain * vec3(.3, .37, .5), smoothstep(0., .5, d.y)); float s = max(dot(d, uRlSun), 0.); s *= s; s *= s; s *= s;
+  gl_FragColor = vec4(mix(c + uRlSunC * s * s * .3, uGround, smoothstep(.01, .2, -d.y)), 1.);
+}`
 const EQUIRECT = /* glsl */ `${SKY}
 varying vec2 vUv;
 void main(){ float a = (vUv.x - .5) * 6.2831853, e = (vUv.y - .5) * 3.14159265; gl_FragColor = vec4(skyColor(vec3(sin(a) * cos(e), sin(e), cos(a) * cos(e))), 1.); }`
@@ -130,6 +138,8 @@ const AIR_FRAG = /* glsl */ `
 uniform vec3 uColor; uniform float uAlpha; varying vec2 vP; varying vec4 vC;
 void main(){ float a = (1. - smoothstep(.2, 1., length(vP))) * vC.a * uAlpha; if (a < .003) discard; gl_FragColor = vec4(uColor * vC.rgb, a); }`
 
+let nothing: THREE.Texture | undefined
+const noPicture = () => (nothing ??= new THREE.Texture())
 interface AirKind { n: number; box: [number, number, number]; fall: [number, number, number]; size: number; long: number; color: string; gain: number; alpha: number; add?: boolean; self?: boolean; /** Falls outside only. */ out?: boolean }
 const AIR: Record<'dust' | Exclude<Weather, 'clear' | 'fog'>, AirKind> = {
   dust: { n: 420, box: [11, 6, 11], fall: [0.05, -0.015, 0.03], size: 0.0016, long: 0, color: '#fff2dc', gain: 0.8, alpha: 0.5, add: true },
@@ -195,12 +205,14 @@ export class RealSky {
       uLod: { value: 0 }, uTime: shared.time, uBoost: { value: 1 }, uHazy: { value: 16 }, uHas: { value: 0 },
     }
     const state = { side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, toneMapped: false } as const
-    this.dome = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), new THREE.ShaderMaterial({ ...state, uniforms: this.u, fragmentShader: DOME, vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position * 100., 1.); }' }))
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), new THREE.ShaderMaterial({ ...state, uniforms: this.u, fragmentShader: cut(DOME, PLAIN_DOME), vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position * 100., 1.); }' }))
     this.dome.frustumCulled = false; this.dome.renderOrder = -1000; this.dome.userData.noBounce = true
     const tri = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3))
     this.flat = new THREE.Mesh(tri, new THREE.ShaderMaterial({ ...state, side: THREE.DoubleSide, uniforms: { ...this.u, uLod: { value: 4 }, uDisc: { value: new THREE.Color(0) } }, fragmentShader: EQUIRECT, vertexShader: 'varying vec2 vUv; void main(){ vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }' }))
     this.flat.frustumCulled = false
     scene.add(this.dome, this.sun)
+    // Bounce light is worked out by the graphics card. Without one, sky and ground light everything from above and below.
+    if (plain.on) scene.add(this.hemi)
     scene.fog = this.fog
     const size = (q: number) => { shadow.mapSize.setScalar(q === 2 ? 1536 : 1024); shadow.distance = q === 0 ? 60 : q === 1 ? 85 : 115; shadow.slow = q < 2 }
     r.onQuality = (q) => { size(q); shadow.map?.dispose(); shadow.map = null }
@@ -228,7 +240,7 @@ export class RealSky {
   private shown = ''
   private show() {
     const { own } = this, want = { ...this.picked, ...this.over }, time = want.time ?? TIME_OF[own.mood], weather = want.weather ?? own.weather, same = time === TIME_OF[own.mood]
-    const mood = same && (weather === own.weather || time !== 'day') ? own.mood : moodFor(time, weather), path = `/game-assets/real/light-scan/sky-${mood}.webp`, t = loadTexture(path), now = performance.now()
+    const mood = same && (weather === own.weather || time !== 'day') ? own.mood : moodFor(time, weather), path = `/game-assets/real/light-scan/sky-${mood}.webp`, t = plain.on ? noPicture() : loadTexture(path), now = performance.now()
     // In a run, the sky changes when its picture is there and not before.
     if (!t.image && this.u.uHas!.value) { if (!this.wait) this.wait = now + 3000; if (now < this.wait) return this }
     this.wait = 0; this.mood = mood; this.time = time; this.weather = weather; evening.value = EVENING[this.mood] ?? 0; evening.day = Math.min(1, Math.max(0.08, MOODS[this.mood].sky * 2))
@@ -265,6 +277,7 @@ export class RealSky {
     const g = toColor(k.ground ?? this.theme.ground), grey = g.r * 0.3 + g.g * 0.6 + g.b * 0.1, albedo = new THREE.Color(grey, grey, grey).lerp(g, 0.45)
     albedo.multiplyScalar(Math.min(1, 0.24 / Math.max(grey, 0.02)))
     this.ground.copy(this.sunLight).multiplyScalar(this.sunDirection.y).add(new THREE.Color().setRGB(...m.mean).multiply(gain)).multiply(albedo)
+    if (plain.on) { this.hemi.color.setRGB(...m.mean).multiply(gain); this.hemi.groundColor.copy(this.ground); this.hemi.intensity = Math.PI / 1.5 }
     // The painted rim light of the clay look has no place in a photograph.
     shared.rim.value.setRGB(0, 0, 0)
     this.airU.uSunC.value.copy(this.sunLight); this.airU.uShade.value.copy(near).lerp(far, 0.5)
@@ -279,6 +292,7 @@ export class RealSky {
   private blur: THREE.PMREMGenerator | null = null
   /** Rebuilds reflections and the light of the sky. Called by set and after a lost graphics context. */
   bake() {
+    if (plain.on) { this.onLight?.(); return }
     const r = this.r.three, pm = (this.blur ??= new THREE.PMREMGenerator(r)), s = new THREE.Scene(), disc = this.u.uDisc!.value as THREE.Color, keep = disc.clone(), old = this.env
     if (this.picture?.image) { this.u.uMap!.value = this.picture; this.u.uHas!.value = 1 }
     const target = r.getRenderTarget(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
@@ -297,10 +311,10 @@ export class RealSky {
     for (const a of this.airs) { this.scene.remove(a); a.geometry.dispose(); a.material.dispose() }
     this.airs.length = 0
     const add = (k: AirKind) => {
-      const g = new THREE.InstancedBufferGeometry(), rng = new Rng(5), seeds = new Float32Array(k.n * 3)
+      const g = new THREE.InstancedBufferGeometry(), rng = new Rng(5), n = plain.on ? k.n >> 3 : k.n, seeds = new Float32Array(n * 3)
       for (let i = 0; i < seeds.length; i++) seeds[i] = rng.next()
       g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3])
-      g.setAttribute('seed', new THREE.InstancedBufferAttribute(seeds, 3)); g.instanceCount = k.n
+      g.setAttribute('seed', new THREE.InstancedBufferAttribute(seeds, 3)); g.instanceCount = n
       const self = k.self ? { uSunC: { value: new THREE.Color(0, 0, 0) }, uShade: { value: new THREE.Color(1, 1, 1) } } : {}
       const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
         vertexShader: AIR_VERT.replace('uRlSunDir()', 'uRlSun').replace('attribute vec3 seed;', 'attribute vec3 seed; uniform vec3 uRlSun;'), fragmentShader: AIR_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: k.add ? THREE.AdditiveBlending : THREE.NormalBlending,
@@ -310,7 +324,7 @@ export class RealSky {
       this.scene.add(m); this.airs.push(m)
     }
     if (this.weather === 'rain' || this.weather === 'snow' || this.weather === 'embers') add(AIR[this.weather])
-    if (MOODS[this.mood].shafts > 0.45 && this.weather !== 'rain') add(AIR.dust)
+    if (!plain.on && MOODS[this.mood].shafts > 0.45 && this.weather !== 'rain') add(AIR.dust)
   }
 
   frame(camera: THREE.Camera) {

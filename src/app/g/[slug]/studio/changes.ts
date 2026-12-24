@@ -1,4 +1,5 @@
 import { diffEconomy, diffPlugins, diffSettings } from '@/lib/rules'
+import { waysOf, type ManifestRoom } from '@/lib/rooms'
 import type { Book } from '@/components/rules/problems'
 import type { DialView, Economy, Moment, Plugins, Rule } from '@/lib/types'
 
@@ -6,17 +7,18 @@ import type { DialView, Economy, Moment, Plugins, Rule } from '@/lib/types'
 
 export interface Work extends Book { plugins: Plugins }
 export interface Changes { when: string; lines: string[] }
-interface Known { symbol: string; moments: Moment[]; dials: DialView[]; /** When the payment of coins from rules ends that runs now. */ payEnds?: number; /** Whether a game can already do this rule. */ works: (r: Rule) => boolean }
+interface Known { symbol: string; moments: Moment[]; dials: DialView[]; /** When the payment of coins from rules ends that runs now. */ payEnds?: number; /** How people can play it together. */ rooms?: readonly ManifestRoom[]; /** Whether a game can already do this rule. */ works: (r: Rule) => boolean }
 
 /** The parts of an economy in the order diffEconomy goes through them. */
-const PARTS = ['money', 'contests', 'rulePay', 'rules', 'tiers', 'groups', 'items'] as const
+const PARTS = ['money', 'contests', 'matchPrize', 'rulePay', 'rules', 'tiers', 'groups', 'items'] as const
 type EconomyPart = (typeof PARTS)[number]
 
 /** The new economy with one part as it was. */
 function without(part: EconomyPart, before: Economy, after: Economy): Economy {
-  const { fees, shop, contests, rulePay } = before.treasury
+  const { fees, shop, contests, matchPrize, rulePay } = before.treasury
   if (part === 'money') return { ...after, treasury: { ...after.treasury, fees, shop } }
   if (part === 'contests') return { ...after, treasury: { ...after.treasury, contests } }
+  if (part === 'matchPrize') return { ...after, treasury: { ...after.treasury, matchPrize } }
   if (part === 'rulePay') return { ...after, treasury: { ...after.treasury, rulePay } }
   return { ...after, [part]: before[part] }
 }
@@ -38,20 +40,28 @@ const AT_ONCE = /^New contest, “.*?”, from now on\. /
 const NEXT_PAYMENT = /^(From the next payment, at .*? UTC): /
 const NEWS = /^(?:News from the creator|The creator took the news)/
 
-export function changesOf(before: Work, after: Work, g: Known): Changes[] {
+/** What diffSettings says about playing together. */
+const PLAYING = /^(?:From the next match: |The game is for one player again)/
+
+export function changesOf(before: Work, after: Work, known: Known): Changes[] {
+  const { rooms = [] } = known, meets = (w: Work) => waysOf(w.settings.together, rooms, 'works').ways.length > 0
+  const g = { ...known, together: meets(after) }
   const e = byPart(before.economy, after.economy, g)
   const waits = (r: Rule) => r.on && !g.works(r)
   const old = new Map(before.economy.rules.map((r) => [r.id, JSON.stringify(r)]))
   const waiting = after.economy.rules.filter((r) => waits(r) && old.get(r.id) !== JSON.stringify(r))
   const waitingLines = new Set(waiting.length ? diffEconomy({ ...after.economy, rules: before.economy.rules.filter((r) => waiting.some((w) => w.id === r.id)) }, { ...after.economy, rules: waiting }, g) : [])
-  const settings = diffSettings(before.settings, after.settings, g.dials)
+  const settings = diffSettings(before.settings, after.settings, g.dials, rooms)
+  // Whoever switches it on changes contests that nobody touched, so that is said too.
+  const joins = meets(after) && !meets(before) ? after.economy.treasury.contests.filter((c) => !c.counts && before.economy.treasury.contests.some((b) => b.id === c.id)).map((c) => `Matches with others count in “${c.name.trim()}” too.`) : []
   const packs = diffPlugins(before.plugins, after.plugins)
   return [
     { when: 'Right away', lines: [...e.contests.filter((x) => AT_ONCE.test(x)), ...e.rulePay.filter((x) => !NEXT_PAYMENT.test(x)), ...e.rules.filter((x) => !waitingLines.has(x)), ...e.tiers, ...e.groups, ...e.items, ...settings.filter((x) => NEWS.test(x)), ...packs.filter((x) => !NEXT_BUILD.test(x))] },
     ...e.rulePay.filter((x) => NEXT_PAYMENT.test(x)).map((x) => ({ when: NEXT_PAYMENT.exec(x)![1]!, lines: [x.replace(NEXT_PAYMENT, '')] })),
     { when: 'From the next trade and the next purchase', lines: e.money },
-    { when: 'From the next round', lines: e.contests.filter((x) => !AT_ONCE.test(x)) },
-    { when: 'The next time somebody opens the game', lines: settings.filter((x) => !NEWS.test(x) && !NEXT_BUILD.test(x)) },
+    { when: 'From the next match', lines: [...settings.filter((x) => PLAYING.test(x)), ...e.matchPrize] },
+    { when: 'From the next round', lines: [...e.contests.filter((x) => !AT_ONCE.test(x)), ...joins] },
+    { when: 'The next time somebody opens the game', lines: settings.filter((x) => !NEWS.test(x) && !NEXT_BUILD.test(x) && !PLAYING.test(x)) },
     { when: 'With the next build of the AI', lines: [...waitingLines, ...settings.filter((x) => NEXT_BUILD.test(x)), ...packs.filter((x) => NEXT_BUILD.test(x))] },
   ].filter((c) => c.lines.length)
 }

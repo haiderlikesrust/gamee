@@ -9,15 +9,24 @@ import { orderMissing } from '../src/lib/server/ai/cover-orders'
 import { paintNext, resetPainters } from '../src/lib/server/ai/cover-queue'
 import { checkBases } from '../src/lib/server/ai/health'
 import { aiPaused, siteRoom } from '../src/lib/server/ai/openrouter'
+import { renewVersions } from '../src/lib/server/ai/versions'
 import { autofixSweep, rollbackCheck, scheduleBuilds } from '../src/lib/server/ai/scheduler'
 import { requirePlaytest } from '../src/lib/server/ai/stage'
 import { backupRound } from '../src/lib/server/backups'
 import { claimGameFees, syncGame } from '../src/lib/server/chain/sync'
 import { compareClock } from '../src/lib/server/clock'
 import { watchKeeper } from '../src/lib/server/keeper'
+import { checkTapes } from '../src/lib/server/fair/check'
+import { endDoubts } from '../src/lib/server/fair/doubts'
+import { watchHolders } from '../src/lib/server/fair/hold'
+import { testVersions } from '../src/lib/server/fair/own-test'
+
+import { tidyTapes } from '../src/lib/server/fair/tapes'
 import { noteSeed, sweepLaunches } from '../src/lib/server/launch'
 import { sweepOrders } from '../src/lib/server/plugins'
 import { comparePass } from '../src/lib/server/reconcile'
+import { tidyMatches, watchMatches } from '../src/lib/server/matches'
+import { tidySaves } from '../src/lib/server/saves'
 import { dueGames, finishRounds, forgetRounds } from '../src/lib/server/rounds'
 import { stopped } from '../src/lib/server/stops'
 import { noticePacks, noticePurchases } from '../src/lib/server/rulebook'
@@ -196,12 +205,24 @@ async function main() {
     loop('orders', MINUTE, orderMissing),
     // A round can last ten minutes, and its winners are waiting. One short query says which games have something to do.
     loop('rounds', 2 * SECOND, rounds),
+    // Matches with others. A page says when one is over, and this is for when all of them are closed.
+    loop('matches', 10 * SECOND, watchMatches),
     // On its own, so that nobody waits for the rounds of other games.
     loop('payments', SECOND, payPending),
+    // Plays runs again that a payment depends on, in one browser of its own. Payments that need none of it do not wait for it.
+    loop('tapes', SECOND, async () => { const done = await checkTapes(stopping.signal); if (done) log(`[tapes] ${done}`) }),
+    loop('doubts', MINUTE, () => { const n = endDoubts(); if (n) log(`[doubts] ${n === 1 ? 'one run' : `${n} runs`} closed, nobody decided in time`) }),
+    loop('old tapes', 10 * MINUTE, () => tidyTapes()),
+    // Versions from before had the test player in the file for players. The site does the same when somebody opens one first.
+    loop('renewed', 24 * 60 * MINUTE, async () => { const done = await renewVersions(stopping.signal); if (done) log(`[renewed] ${done}`) }),
+    loop('versions', 20 * SECOND, async () => { const done = await testVersions(stopping.signal); if (done) log(`[versions] ${done}`) }),
+    loop('holders', 5 * MINUTE, () => watchHolders(stopping.signal)),
     // Before the rounds, because after a restore nothing is paid until this has gone over every game.
     loop('books', MINUTE, async () => { const done = await comparePass(stopping.signal); if (done) log(`[books] ${done}`) }),
     loop('pots', 5 * MINUTE, () => forLive('pots', 1, (g) => workPots(g.id))),
     loop('old rounds', 60 * MINUTE, () => forgetRounds()),
+    loop('old matches', 30 * MINUTE, () => tidyMatches()),
+    loop('old saves', 10 * MINUTE, () => tidySaves()),
     loop('launches', MINUTE, () => sweepLaunches()),
     loop('keeper', 5 * MINUTE, watchKeeper),
     // Every finished game is opened once per version of its files, so that no coin starts from one that does not run.

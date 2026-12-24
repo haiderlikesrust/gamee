@@ -61,6 +61,7 @@ export function createGolem(ctx, k) {
   const shatter = (c) => { c.alive = false; c.o.getWorldPosition(A); c.o.removeFromParent(); fx.debris(A, { color: k.cold, count: 14, size: 0.24, speed: 8 }); fx.burst({ at: A, count: 30, color: k.cold, color2: '#ffffff', speed: 9, size: 0.11, life: 0.7, glow: 3, gravity: 6, shape: 'dot' }); fx.flashLight(A, k.cold, 90, 0.3); audio.play('explosion', { at: A, pitch: 1.7 }) }
   const kneel = (seconds) => { D.turn++; D.busy = 0; D.air = 0; D.kneeling = true; body.stop(); body.play('kneel', { seconds: 0.45 }); m.stunned = seconds; time.after(0.4, () => { if (!m.dead) { fx.shake(0.45); k.snow(m.position, 2.4); audio.play('land', { at: m.position, pitch: 0.7 }) } }) }
 
+  const waves = []
   D.golem = {
     armor: () => (m.stunned > 0 ? 1 : n('golemArmor')),
     /** A blow against the golem. Returns a result when it met a crystal. */
@@ -79,8 +80,7 @@ export function createGolem(ctx, k) {
       if (best.health <= 0) { shatter(best); k.rules.onCrystal(best.pos); kneel(n('golemKneelSeconds')); if (crystals.every((c) => !c.alive)) D.regrow = m.age + n('golemKneelSeconds') + 8; return 'broken' }
       return 'weak'
     },
-    /** True when a wall of snow is about to reach a point. */
-    waveNear: (from) => waves.some((w) => w.amount && !w.done && w.r < flatDistance(from, w.at) && flatDistance(from, w.at) - w.r < 2.2),
+    waves,
     /** The sweep was parried. */
     parried() { kneel(2.2) },
     /** Whether a flying axe has met a crystal, or the body itself. */
@@ -166,7 +166,6 @@ export function createGolem(ctx, k) {
   }
   const landed = () => { body.stop(); body.play('landing', { seconds: 0.9 }); D.busy = m.age + 0.9; D.aim = 0; thud(m.position, 2.6); hits(m.position, 4.2, damage * 1.15, 11); ring(3, damage * 0.5) }
   /** A wall of snow that runs outward. Roll through it. */
-  const waves = []
   const ring = (r, amount) => { waves.push({ at: m.position.clone(), r, amount, done: false, t: 0 }); fx.ring(A.copy(m.position).setY(0.1), { color: amount ? RED : k.cold, radius: 14, life: 1.2, glow: 2.4 }) }
 
   function props(dt) {

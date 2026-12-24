@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { clamp, fbm, lerp, noise, Rng, smooth, TAU, toColor, type ColorLike, type Vec3 } from '../engine/math'
 import { loadTexture } from '../engine/materials'
+import { hint } from '../engine/plain'
 import type { Collider } from '../engine/physics'
 import type { Ctx } from '../engine/types'
 import { sharedUniforms, tileSet, useRenderer, type TileName } from './surface'
@@ -281,7 +282,7 @@ export class Terrain {
       Object.assign(s.uniforms, sharedUniforms(flash), this.u, { tHeight: { value: this.heights }, tLie: { value: this.lie }, tGloom: { value: this.dusk }, uGrid: { value: new THREE.Vector4(-this.half, -this.half, this.cell, this.n) }, uSteps: { value: new THREE.Vector4(70, 165, 380, 1e9) }, uTint: { value: tint }, uKeepC: { value: def.keep }, uShore: { value: Number.isFinite(this.water) ? this.water : -9999 }, uSnowy: { value: def.snow }, uFlatRough: { value: this.look === 'desert' ? 1 : 0 } })
       sets.forEach((t, i) => { s.uniforms[`tC${i}`] = t.color; s.uniforms[`tM${i}`] = t.map; s.uniforms[`uS${i}`] = t.slope })
       s.vertexShader = s.vertexShader.replace('#include <common>', LAND_VERT).replace('#include <begin_vertex>', LAND_POS)
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', LAND_PARS).replace('#include <color_fragment>', LAND_COLOR).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gR;').replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(gN, 0.)).xyz);')
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', LAND_PARS).replace('#include <color_fragment>', LAND_COLOR + PLAIN_LAND).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gR;').replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(gN, 0.)).xyz);')
     }
     m.customProgramCacheKey = () => 'realland'
     this.trash.push(m)
@@ -451,6 +452,12 @@ const LAND_COLOR = /* glsl */ `
   float white = max(uSnowy, uReal.z); if (white > .01) { float s = smoothstep(.08, .4, (white - .5) * 1.1 + (N.y - .8) * 1.2 + (m1.b - .5) * 1.7 + (n - .5) * .5 - wPath * .3 - a.s.x * .08); c = mix(c, vec3(.53, .57, .62) * (.8 + m2.g * .2 + m1.b * .2), s); gR = mix(gR, .82, s); gN = normalize(mix(gN, normalize(N + (gN - N) * .35), s)); }
   diffuseColor.rgb = c * (1. - texture2D(tGloom, (q - uGrid.xy) / (uGrid.z * uGrid.w)).r * .72);
 }`
+/** Without a graphics card, see engine/plain.ts. */
+const PLAIN_LAND = /*@__PURE__*/ hint(`
+  vec4 lie = texture2D(tLie, (vLand.xz - uGrid.xy) / (uGrid.z * uGrid.w)); vec2 tip = lie.xy * 2. - 1.004; float steep = 1. - sqrt(max(.05, 1. - dot(tip, tip)));
+  diffuseColor.rgb = mix(mix(uTint[1], uTint[0], .5), uTint[2], max(lie.z, smoothstep(.055, .15, steep) * .85));
+  diffuseColor.rgb = mix(mix(diffuseColor.rgb, uTint[4], smoothstep(uShore + 1.7, uShore + .35, vLand.y)), uTint[3], smoothstep(.15, .27, steep)) * (1. - steep);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.53, .57, .62), max(uSnowy, uReal.z));`)
 
 /** Asphalt with lines, repairs, cracks and tyre marks, or two ruts through the grass. */
 function roadMaterial(r: LandRoad) {
@@ -463,11 +470,21 @@ function roadMaterial(r: LandRoad) {
       // A little nearer to the eye than the land under it, more so far away, without moving on screen.
       .replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 q = projectionMatrix * vec4(mvPosition.xyz * .9965, 1.); gl_Position.z = q.z / q.w * gl_Position.w; }')
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${track ? '#define TRACK\n' : ''}varying vec4 vRoad; varying highp vec3 vLand; varying vec3 vNw; uniform sampler2D tC0, tC1, tM0, tM1, tMacro; uniform float uS0, uS1; uniform vec4 uWide, uReal; vec3 gN; float gR;\n${TILE_READ}`)
-      .replace('#include <color_fragment>', ROAD_COLOR).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gR;').replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(gN, 0.)).xyz);')
+      .replace('#include <color_fragment>', ROAD_COLOR + PLAIN_ROAD).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gR;').replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(gN, 0.)).xyz);')
   }
   m.customProgramCacheKey = () => `realroad${track}`
   return m
 }
+/** Without a graphics card, see engine/plain.ts. */
+const PLAIN_ROAD = /*@__PURE__*/ hint(`
+  if (vRoad.w < -.35 || abs(vRoad.x) > uWide.x + .1) discard;
+  #ifdef TRACK
+  diffuseColor = vec4(mix(vec3(.155, .115, .078), vec3(.075, .054, .038), exp(-pow((abs(vRoad.x) - .78) / .3, 2.))), smoothstep(.05, .75, uWide.x - abs(vRoad.x)));
+  #else
+  float side = abs(abs(vRoad.x) - uWide.x + .32) - .06, mid = uWide.w > .5 ? abs(abs(vRoad.x) - .13) - .06 : max(abs(vRoad.x) - .06, abs(fract(vRoad.y / 9.) - .5) * 9. - 1.5);
+  diffuseColor.rgb = mix(vec3(.075, .074, .072), vec3(.4), uWide.y * step(.7, vRoad.z) * step(min(side, mid), 0.));
+  #endif
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .66, .71), uReal.z * .8);`)
 const ROAD_COLOR = /* glsl */ `
 {
   vec2 q = vLand.xz, dx = dFdx(q), dy = dFdy(q); float dist = length(vViewPosition), x = vRoad.x, y = vRoad.y, wet = uReal.x, px = max(fwidth(x), fwidth(y)), hw = uWide.x;

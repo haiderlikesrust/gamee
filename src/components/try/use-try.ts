@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { BRIDGE_VERSION, parseGameMessage, type HostToGame } from '@/lib/bridge'
+import { ownSeed } from '@/lib/fair-wire'
 import { buy, earned, firstPurse, gameRules, playerOf, PRACTICE, use, type Purse, type TryGame } from '@/lib/try'
 import { NO_ENGINE, useMuted } from '../game/game-host'
 
@@ -62,6 +63,10 @@ export function useTry(game: TryGame, frame: RefObject<HTMLIFrameElement | null>
           setPhase('ready')
           // Not "practice": to a game that word means that there is no wallet, and its shop would ask for one.
           post({ t: 'init', v: BRIDGE_VERSION, symbol: PRACTICE, player: playerOf(s.purse, game.tiers), items: game.items, tiers: game.tiers, muted: s.muted, practice: false, spots: [], rules: gameRules(game.rules) })
+          break
+        // Nothing can be won here, so nobody has to be asked where chance starts.
+        case 'play':
+          post({ t: 'seed', seed: ownSeed() })
           break
         case 'runStart':
           run.current = { times: {}, earned: 0 }

@@ -1,4 +1,4 @@
-import { defineGame, operation as play, trooper } from '@ploot/engine'
+import { defineGame, operation as play, prepareCompany, rivals, trooper } from '@ploot/engine'
 import { createEnemies, ENEMIES, prepareEnemies } from './enemies.js'
 import { createGuns, GUNS, prepare } from './guns.js'
 import manifest from './manifest.json'
@@ -8,11 +8,15 @@ import { createPlayer } from './player.js'
 import { createScore } from './score.js'
 import { createSupplies } from './supplies.js'
 import { titleCast, VIEW } from './title.js'
+import { createVersus } from './versus.js'
 
 // A small operation in a town at war. This file connects the parts and says what
 // happens when something happens. What it is about stands in missions.js.
 
-let place, cast, player, guns, enemies, operation, score, supplies, bot, boss, bossSeen, streak
+let place, cast, player, guns, enemies, operation, score, supplies, bot, boss, bossSeen, streak, versus = null
+
+/** People against each other, or alone against computers when the creator wants that. Otherwise the operation, alone or as a team. */
+const against = (ctx) => (ctx.room.together ? ctx.room.way === 'versus' : ctx.num('aloneMatch') > 0)
 
 /** Says so when the goal is on another floor. */
 const floor = (up) => (up > 2 ? ' upstairs' : up < -2 ? ' downstairs' : '')
@@ -24,24 +28,33 @@ export default defineGame({
   async setup(ctx) {
     await ctx.loading('Building the town', 0.1)
     // First, because their pictures come in while the town is built.
-    prepareEnemies(ctx, [...new Set(MISSIONS.map((m) => m.side))])
+    if (!against(ctx)) prepareEnemies(ctx, [...new Set(MISSIONS.map((m) => m.side))])
+    if (against(ctx) || ctx.room.together) prepareCompany(ctx)
     place = buildPlace(ctx)
     setMood(ctx, MISSIONS[0].mood)
     await ctx.loading('Getting the men and the guns ready', 0.45)
-    cast = titleCast(ctx)
+    cast = ctx.room.together ? null : titleCast(ctx)
     prepare(ctx)
     ctx.audio.music('tense', 0.14)
     await ctx.loading('Light, dust and smoke', 0.75)
   },
 
   startRun(ctx) {
-    cast.show(false); boss = null; streak = []; bossSeen = null
-    player = createPlayer(ctx, place, MISSIONS[0].start, () => (operation.stage?.kind === 'hold' ? operation.stage.box : null))
+    cast?.show(false); versus = null
+    if (against(ctx)) {
+      ctx.room.alone(ctx.num('aloneMatch') > 1 ? 'fight' : 'last', ctx.num('matchMinutes'))
+      versus = createVersus(ctx, place); return
+    }
+    boss = null; streak = []; bossSeen = null
+    // As a team everybody plays the same operation. Computers take the empty places.
+    const { room } = ctx
+    if (room.together) { room.fill(Math.min(ctx.num('teamSeats'), room.most)); rivals(ctx, { guns: ['rifle', 'smg', 'lmg'], skill: ctx.num('rivalSkill') + 0.15, damage: 0.7 * ctx.num('gunPower'), stats: GUNS, cover: place.cover }) }
+    player = createPlayer(ctx, place, startOf(ctx, MISSIONS[0]), () => (operation.stage?.kind === 'hold' ? operation.stage.box : null))
     guns = createGuns(ctx, () => {})
-    enemies = createEnemies(ctx, place, { fall: (mob, hit) => fall(ctx, mob, hit), armour: () => { ctx.moment('armour-broken'); ctx.hud.toast('His plates are gone', { tone: 'good' }) } })
+    enemies = createEnemies(ctx, place, { fall: (mob, hit) => fall(ctx, mob, hit), come: (mob) => operation.joins(mob), armour: () => { ctx.moment('armour-broken'); ctx.hud.toast('His plates are gone', { tone: 'good' }) } })
     operation = play(ctx, { missions: MISSIONS, kinds: KINDS, zones: ZONES, place, enemies, rounds: ctx.num('rounds'), count: ctx.num('enemyCount'), hold: ctx.num('holdSeconds'), atOnce: ctx.renderer.quality ? 9 : 6, on: events(ctx) })
     score = createScore(ctx, operation); supplies = createSupplies(ctx, guns)
-    bot = ctx.bot.active ? trooper(ctx, { guns, cover: place.cover, goal: () => operation.goal(), holds: () => operation.stage?.kind === 'hold' }) : null
+    bot = ctx.bot.active ? trooper(ctx, { guns, cover: place.cover, goal: () => (room.together && friend(ctx)) || operation.goal(), holds: () => operation.stage?.kind === 'hold' }) : null
     player.body.onDeath = () => ctx.run.end({ title: operation.where() })
     operation.begin(0)
     // What the player has earned here goes on the sleeve.
@@ -50,6 +63,7 @@ export default defineGame({
   },
 
   update(dt, ctx) {
+    if (versus) { versus.update(dt); return }
     operation.update(dt); player.update(dt); supplies.update(dt); guns.update(dt); score.update(dt, guns)
     const { hud } = ctx, goal = operation.goal(), s = operation.stage
     if (goal && !(s.kind === 'hold' && s.near && s.clock > 0)) {
@@ -62,17 +76,28 @@ export default defineGame({
     if (boss && boss !== bossSeen) { bossSeen = boss; ctx.moment('boss-comes', boss.data.boss); hud.banner(boss.data.boss, 'Break his plates, or aim for the head', 2.4); ctx.audio.intensity(1) }
   },
 
-  endRun() { return { Precision: `${Math.round(score.aim * 100)}%`, 'Head shots': score.heads, 'Best streak': `x${score.best}`, Positions: operation.taken } },
+  endRun() { return versus ? versus.facts() : { Precision: `${Math.round(score.aim * 100)}%`, 'Head shots': score.heads, 'Best streak': `x${score.best}`, Positions: operation.taken } },
 
   // Behind the menu, before the first run and after the last one.
-  idle(dt, ctx) { cast.show(ctx.hud.screen === 'title'); cast.update(dt) },
+  idle(dt, ctx) { cast?.show(ctx.hud.screen === 'title'); cast?.update(dt) },
   // Nobody is asked about a card pack in the middle of a fight.
-  calm: () => { const s = operation.stage; return !boss && (!s || (player.quiet > 4 && !(s.kind === 'hold' && s.arrived))) },
-  bot() { bot?.() },
+  calm: () => { if (versus) return false; const s = operation.stage; return !boss && (!s || (player.quiet > 4 && !(s.kind === 'hold' && s.arrived))) },
+  bot() { (versus ? versus.bot : bot)?.() },
 })
 
+/** Friends begin side by side. */
+const startOf = (ctx, m) => { const k = ctx.room.me.n % 4, { at, turn } = m.start; return { at: [at[0] + [0, 1.5, -1.5, 0.8][k], at[1] + [0, 0.6, 0.6, 1.8][k] * Math.sign(at[1])], turn } }
+/** The test player helps a friend who is down. */
+const friend = (ctx) => {
+  const p = ctx.player.position, far = (s) => s.player.position.distanceTo(p), s = ctx.room.seats.filter((q) => !q.me && q.down >= 0 && q.player && far(q) < 45).sort((a, b) => far(a) - far(b))[0]
+  ctx.bot.hold('interact', !!s && far(s) < 2)
+  return s?.player.position
+}
+
 function fall(ctx, mob, hit) {
-  const head = !!hit.crit
+  const head = !!hit.crit, gun = ENEMIES[mob.data.kind].gun
+  // Everybody sees him fall. The points go to whoever did it.
+  if (ctx.room.together && mob.by !== ctx.room.me.n) { if (GUNS[gun]) supplies.leave(mob, gun, GUNS[gun].name); return }
   score.fall(mob, head)
   const now = ctx.time.now, kind = ENEMIES[mob.data.kind]
   streak = [...streak.filter((t) => now - t < 9), now]
@@ -92,7 +117,7 @@ const nameOf = (ctx, m) => (ctx.sky.fixed && m.plain) || m.name
 const events = (ctx) => ({
   mission(m, n) {
     const { hud, fx } = ctx, p = player.body, name = nameOf(ctx, m)
-    if (n > 0) { ctx.mobs.clear(); p.teleport([m.start.at[0], 0.1, m.start.at[1]], m.start.turn); p.heal(p.maxHealth); guns.addAmmo(0.5); guns.grenades = Math.max(guns.grenades, ctx.num('grenades')); player.spare(1) }
+    if (n > 0) { const { at, turn } = startOf(ctx, m); ctx.mobs.clear(); p.teleport([at[0], 0.1, at[1]], turn); p.heal(p.maxHealth); guns.addAmmo(0.5); guns.grenades = Math.max(guns.grenades, ctx.num('grenades')); if (!ctx.room.together) player.spare(1) }
     setMood(ctx, m.mood); fx.tint('#000000', 1, 1.6)
     hud.banner(name, m.stages[0].say, 3)
     ctx.audio.intensity(0.5)

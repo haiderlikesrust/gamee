@@ -5,6 +5,8 @@ import { LANES } from './lanes.js'
 // way: a row may block any lane but that one, so there is always a way through.
 // Add your own section here and put it into plan().
 
+const ACTS = ['free', 'free', 'free', 'free', 'jump', 'jump', 'jump', 'slide', 'slide', 'slide'], HARD_ACTS = ACTS.slice(1)
+
 export function layRows(c) {
   const { rng, num } = c, queue = [], told = new Set()
   let planks = 2, tour = 0
@@ -15,7 +17,7 @@ export function layRows(c) {
     if (!c.set) { queue.push(start); return }
     // Rooftops, freight yard, rooftops, loading hall, and again.
     const roofs = Math.max(1, Math.round(num('roofBlocks')) - (tour ? 0 : 1)) // The first yard comes early.
-    if (tour % 2 === 0) for (let i = 0; i < roofs; i++) queue.push(() => roof(rng.int(3, 5), i === roofs - 1 ? 'gap' : i % 2 ? 'gap' : 'wall'))
+    if (tour % 2 === 0) for (let i = 0; i < roofs; i++) queue.push(() => roof(c.deal('roof', [3, 4, 5, 0]), i === roofs - 1 ? 'gap' : i % 2 ? 'gap' : 'wall'))
     else if (tour % 4 === 1) queue.push(yard)
     else queue.push(hall)
     tour++
@@ -23,10 +25,10 @@ export function layRows(c) {
 
   // ---- Sections -----------------------------------------------------------------
 
-  /** One rooftop: n rows, then a jump or a wall run to the next house. */
+  /** One rooftop: n rows, or an upper route for 0, then a jump or a wall run to the next house. */
   function roof(n, exit = 'gap') {
     c.open('roof'); c.z += c.rowGap(c.z) * 0.85
-    if (n > 3 && rng.chance(0.35)) upper(3); else rows(n)
+    if (n) rows(n); else upper(3)
     c.z += c.rowGap(c.z) * 0.6
     if (exit === 'wall') wallGap(); else gap()
   }
@@ -34,7 +36,7 @@ export function layRows(c) {
   /** The freight deck: rows, a track with coming trains, a string of wagons to run on. */
   function yard() {
     c.open('yard'); c.z += c.rowGap(c.z) * 0.7
-    const end = c.z + num('yardMetres'), parts = [() => express(), () => upper(rng.int(4, 6)), () => rows(3)]
+    const end = c.z + num('yardMetres'), parts = [() => express(), () => upper(c.deal('wagons', [4, 5, 6])), () => rows(3)]
     rows(2)
     for (let i = 0; c.z < end; i++) parts[i % parts.length]()
     c.z += c.rowGap(c.z) * 0.6
@@ -46,7 +48,7 @@ export function layRows(c) {
     c.open('hall'); c.z += c.rowGap(c.z) * 0.8
     const end = c.z + num('hallMetres')
     rows(4)
-    if (rng.chance(0.6)) upper(4)
+    upper(4)
     while (c.z < end) rows(1)
     c.z += c.rowGap(c.z) * 0.6
     gap()
@@ -66,7 +68,7 @@ export function layRows(c) {
     c.close()
     const v = c.speedAt(c.z), long = v * 1.4 + 6, side = c.lane || rng.sign(), z = c.z
     c.wall(side, z - 4, z + long + 2)
-    if (planks-- > 0 || rng.chance(0.4)) c.floor(z - 1, z + long + 1, -side)
+    if (planks-- > 0 || c.deal('plank', [1, 1, 0, 0, 0])) c.floor(z - 1, z + long + 1, -side)
     for (let q = z + v * 0.3; q < z + long - v * 0.15; q += 2.2) c.fuse(side, q, 2.55, { wall: true })
     c.go(z + 1, side, 'wall')
     c.z += long
@@ -79,7 +81,7 @@ export function layRows(c) {
    */
   function upper(n) {
     c.z += c.rowGap(c.z) * 0.6
-    const lane = c.lane || rng.sign(), rest = LANES.filter((l) => l !== lane), z0 = c.z, climb = rng.chance(0.6)
+    const lane = c.lane || rng.sign(), rest = LANES.filter((l) => l !== lane), z0 = c.z, climb = c.deal('climb', [1, 1, 1, 0, 0])
     c.deck(lane, z0, z0 + 6.4, { ramp: true })
     let z = z0 + 6.4
     const holes = []
@@ -112,7 +114,7 @@ export function layRows(c) {
   /** One lane is a live track: a train comes toward the runner. The other two have rows. */
   function express() {
     const free = c.lane, track = rng.pick(LANES.filter((l) => l !== free)), rest = LANES.filter((l) => l !== track), z0 = c.z, long = 13.4, meet = z0 + c.rowGap(z0) * 1.4
-    const trains = c.hardAt(z0) > 0.35 && rng.chance(0.6) ? 2 : 1, apart = c.speedAt(z0) * 2.4, end = meet + (trains - 1) * apart + 62
+    const trains = c.hardAt(z0) > 0.35 && c.deal('trains', [1, 1, 0]) ? 2 : 1, apart = c.speedAt(z0) * 2.4, end = meet + (trains - 1) * apart + 62
     for (let i = 0; i < trains; i++) c.bar('full', track, meet + i * apart + long / 2, long, { roll: 0.55, meet: meet + i * apart, long, look: 'loco' })
     c.set.tracks = [...(c.set.tracks ?? []), { lane: track, z0: z0 - 4, z1: end }]
     while (c.z < end) row(c.z += c.rowGap(c.z), rest)
@@ -137,7 +139,7 @@ export function layRows(c) {
   function row(z, lanes = LANES, who = c) {
     const hard = c.hardAt(z), can = reachable(z, lanes, who.lane), moved = can.filter((q) => q !== who.lane)
     const lane = moved.length && rng.chance(0.7) ? rng.pick(moved) : can.includes(who.lane) ? who.lane : can[0] ?? who.lane
-    const act = rng.weighted({ free: 5 - hard * 2, jump: 3, slide: 3 }), all = lanes.length === 3 && act !== 'free' && rng.chance(0.22)
+    const act = c.deal('act', hard < 0.5 ? ACTS : HARD_ACTS), all = lanes.length === 3 && act !== 'free' && c.deal('all', [1, 0, 0, 0, 0])
     const before = c.until[lane], half = c.rowGap(z) * 0.5
     if (act === 'jump') c.bar('low', lane, z, 0.9); else if (act === 'slide') c.bar('high', lane, z, 0.9)
     let open = 0
@@ -152,7 +154,7 @@ export function layRows(c) {
     if (who.quiet) { who.lane = lane; return }
     c.go(z, lane, act === 'free' ? '' : act)
     if (z - half > before + 1) c.power(lane, z - half)
-    if (!rng.chance(0.68)) return
+    if (!c.deal('fuses', [1, 1, 0])) return
     if (act === 'jump') c.fuseArc(lane, z)
     else if (act === 'slide') for (let i = -1; i <= 1; i++) c.fuse(lane, z + i * 2, 0.6)
     else c.fuseLine(lane, Math.max(before + 2, z - 4.4), z + 4.4)

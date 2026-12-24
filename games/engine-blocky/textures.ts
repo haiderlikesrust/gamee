@@ -253,7 +253,7 @@ export class TileSet {
     const key = `${name}|${size}`
     let u = this.pics.get(key)
     if (u) return u
-    const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true })!, one = (p: Pen, dark: number) => { const s = document.createElement('canvas'); s.width = s.height = p.size; const q = s.getContext('2d')!, d = q.createImageData(p.size, p.size), see = p === flat; for (let i = 0; i < d.data.length; i += 4) { for (let k = 0; k < 3; k++) d.data[i + k] = p.data[i + k]! * dark; d.data[i + 3] = see ? p.data[i + 3]! : this.cut[this.pens.indexOf(p)] ? p.data[i + 3]! : 255 } q.putImageData(d, 0, 0); return s }
+    const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true })!, one = (p: Pen, dark: number) => { const s = document.createElement('canvas'); s.width = s.height = p.size; const q = s.getContext('2d', { willReadFrequently: true })!, d = q.createImageData(p.size, p.size), see = p === flat; for (let i = 0; i < d.data.length; i += 4) { for (let k = 0; k < 3; k++) d.data[i + k] = p.data[i + k]! * dark; d.data[i + 3] = see ? p.data[i + 3]! : this.cut[this.pens.indexOf(p)] ? p.data[i + 3]! : 255 } q.putImageData(d, 0, 0); return s }
     c.width = c.height = size; g.imageSmoothingEnabled = false
     if (flat) g.drawImage(one(flat, 1), 0, 0, size, size)
     else if (faces) {

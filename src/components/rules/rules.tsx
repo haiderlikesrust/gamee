@@ -8,7 +8,7 @@ import { COIN_RULES_A_DAY, COIN_RUN_SECONDS, describeRule } from '@/lib/rules'
 import type { Rule, Then, Treasury, When } from '@/lib/types'
 import { aboutSaid, notTaken } from './chapters'
 import { dryPrizes } from './earn-ways'
-import { useDesk, worth } from './context'
+import { useDesk, waysNow, worth } from './context'
 import { Example, Examples, Part } from './entry'
 import { Choice, NumberField, Slider, TextButton } from './fields'
 import { newRuleId } from './ids'
@@ -24,14 +24,15 @@ export const MOST_RULES = 20
 const MANY = 4
 
 export function Rules() {
-  const { book: { economy: e }, change, game, terms, goTo, row, openRow, plugins } = useDesk()
+  const desk = useDesk(), { book: { economy: e }, change, game, terms, goTo, row, openRow, plugins } = desk
   const [text, setText] = useState('')
   const [fresh, setFresh] = useState<string | null>(null)
   const full = e.rules.length >= MOST_RULES
   const set = (rules: Rule[]) => change({ rules })
   // The newest one comes first, right under the line it was written in.
   const add = (r: Rule) => { set([r, ...e.rules]); setFresh(r.id); openRow(r.id) }
-  const states = e.rules.map((r) => ruleStatus(r, game, !!plugins['collector-crypt'], true).is)
+  const ways = waysNow(desk)
+  const states = e.rules.map((r) => ruleStatus(r, game, !!plugins['collector-crypt'], true, undefined, ways).is)
   const [works, waits] = [states.filter((s) => s === 'works').length, states.filter((s) => s === 'waits').length]
   const countLine = [`${e.rules.length} rules.`, ...(works ? [`${works} ${works === 1 ? 'works' : 'work'} ${game.live ? 'already' : 'from the first run'}.`] : []), ...(waits ? [`${waits} ${waits === 1 ? 'waits' : 'wait'} for the AI.`] : [])].join(' ')
   const said = notTaken(game.said, e.rules)

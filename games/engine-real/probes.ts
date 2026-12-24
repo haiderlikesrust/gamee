@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { RealSky } from './sky'
+import { watch } from './luck'
 
 // Bounce light. The level is turned into small coloured blocks, once. Then the
 // graphics card stands in every cell of a grid, looks around through those
@@ -216,12 +217,12 @@ export class Probes {
 
   /** Lights the whole level now. Called once while the game loads. */
   bake(scene: THREE.Scene, sky: RealSky, eye: THREE.Vector3) {
-    const t = performance.now()
+    const t = watch()
     this.plan(scene, eye)
     this.job = this.fill(scene, this.next.clone())
     while (!this.job.next().done);
     this.job = null; this.warm = false
-    this.cost = performance.now() - t
+    this.cost = watch() - t
     this.light(scene, sky, this.ny * 3)
   }
 
@@ -352,7 +353,7 @@ export class Probes {
   frame(scene: THREE.Scene, sky: RealSky, eye: THREE.Vector3) {
     if (!this.vox) return
     this.uniforms.uRlMin.value.w = this.uniforms.uRlSize.value.x > 1 ? this.strength : 0
-    if (this.job) { const end = performance.now() + (this.quality() === 2 ? 2 : 1.2); while (performance.now() < end) if (this.job.next().done) { this.job = null; break } return }
+    if (this.job) { const end = watch() + (this.quality() === 2 ? 2 : 1.2); while (watch() < end) if (this.job.next().done) { this.job = null; break } return }
     if (this.pass) { this.light(scene, sky, this.cut ? this.ny * 3 : this.quality() === 2 ? 2 : 1); this.cut = false; return }
     if (!this.follow) return
     const size = this.nx * PER * this.cell, dx = eye.x - this.min.x - size / 2, dz = eye.z - this.min.z - size / 2

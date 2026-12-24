@@ -1,0 +1,69 @@
+import { askStats } from '../../../rooms/ask'
+import { TIMES, waysOf, type RoomStats, type RoomsTested, type TogetherView } from '../rooms'
+import type { Manifest } from '../types'
+import { get, type GameRow } from './db'
+import { roomsAt } from './env'
+import { liveManifest, settingsOf } from './lookup'
+import { SECOND } from './rate'
+
+// Whether a game can be played together right now, and who is there. games.ts shows it, and rooms.ts opens the door with it.
+
+// ---- What the program says about everybody ---------------------------------------------
+
+/** at: when it was asked last. good: when it answered last. */
+let seen: { at: number; good: number; is: RoomStats | null } = { at: -Infinity, good: -Infinity, is: null }
+let asking: Promise<void> | null = null
+const since = (t: number) => Math.abs(Date.now() - t)
+/** Asks the program who is in its rooms, once for everybody who wants to know at the same time. */
+export function lookAround(older = 5 * SECOND): Promise<void> {
+  const at = roomsAt()
+  if (!at || since(seen.at) < older) return Promise.resolve()
+  return asking ??= askStats(at).then((is) => { seen = { at: Date.now(), good: is ? Date.now() : seen.good, is } }).finally(() => { asking = null })
+}
+/** For a page, which must not wait long when the program does not answer. */
+export async function lookQuickly(): Promise<void> {
+  const asks = lookAround()
+  if (asking) await Promise.race([asks, new Promise<void>((done) => { setTimeout(done, 400).unref() })])
+}
+
+/** The last answer, also when it is some seconds old. Pages of all games read it, so it is never waited for here. */
+function around(): RoomStats | null {
+  void lookAround()
+  return seen.is && since(seen.good) < 30 * SECOND ? seen.is : null
+}
+/** One question that got lost is not the end. */
+const away = () => seen.at > -Infinity && seen.is === null && since(seen.good) > 15 * SECOND
+/** People in rooms of this game. open: only those whom a stranger could meet. */
+export const inRoomsOf = (gameId: string, which: 'games' | 'open' = 'games') => { const all = around()?.[which]; return all && Object.hasOwn(all, gameId) ? all[gameId]! : 0 }
+
+// ---- One game ------------------------------------------------------------------------------
+
+/** GameDetail.together. Null: this site has no program, or the creator wants it for one player. */
+export function togetherOf(row: GameRow, manifest?: Manifest | null): TogetherView | null {
+  if (!roomsAt()) return null
+  const { together } = settingsOf(row)
+  if (!together || together.way === 'alone') return null
+  const { rooms } = get<{ rooms: RoomsTested }>('SELECT rooms FROM versions WHERE game_id = ? AND n = ?', row.id, row.version_n) ?? { rooms: null }
+  const view = waysOf(together, (manifest === undefined ? liveManifest(row) : manifest)?.rooms ?? [], rooms)
+  void around()
+  return view.ways.length && away() ? { ...view, ways: [], rests: 'away' } : view
+}
+
+/** Whoever has just been given a ticket is on his way, and the program does not know him yet. Two who press the button in the same second should meet. */
+const ON_THE_WAY = 10 * SECOND
+
+/** visitor: visitorOf() of his address. */
+export interface Asker { wallet: string | null; visitor: string | null }
+/**
+ * Other people who play this game now: those in open rooms, and those with a run alone that began a moment ago. Never the
+ * one who asks. Signed in he is his wallet, because two people can share a connection.
+ */
+export function hereOf(row: GameRow, { wallet, visitor }: Asker = { wallet: null, visitor: null }): number {
+  const now = Date.now()
+  /** His runs, also from before he signed in. */
+  const his = `(s.wallet IS ?1 AND ?1 IS NOT NULL) OR (s.visitor IS ?2 AND ?2 IS NOT NULL AND (?1 IS NULL OR s.wallet IS NULL))`
+  const others = (room: 0 | 1, since: number) => get<{ n: number }>(`SELECT COUNT(DISTINCT COALESCE(s.wallet, s.visitor, s.id)) n FROM runs r JOIN sessions s ON s.id = r.session_id
+    WHERE r.game_id = ?3 AND r.started_at > ?4 AND r.ended_at IS NULL AND s.room = ?5 AND NOT (${his})`, wallet, visitor, row.id, now - since, room)!.n
+  const mine = get(`SELECT 1 FROM runs r JOIN sessions s ON s.id = r.session_id WHERE r.game_id = ?3 AND r.started_at > ?4 AND r.ended_at IS NULL AND s.room = 1 AND (${his}) LIMIT 1`, wallet, visitor, row.id, now - TIMES.recent) ? 1 : 0
+  return others(0, TIMES.recent) + Math.max(inRoomsOf(row.id, 'open') - mine, others(1, ON_THE_WAY))
+}

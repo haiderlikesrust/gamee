@@ -174,7 +174,7 @@ test('the switches and the keys work while the database is locked, broken or gon
     expect(type('scripts/stop.ts', 'stop', 'payouts')).toMatch(/PAYOUTS: STOPPED/)
     // A second person, a moment later.
     expect(type('scripts/stop.ts', 'stop', 'all')).toMatch(/PAYOUTS: STOPPED[^]*CARD PACKS: STOPPED/)
-    expect(readdirSync(path.join(data, 'stop')).sort()).toEqual(['building', 'launches', 'packs', 'payouts'])
+    expect(readdirSync(path.join(data, 'stop')).sort()).toEqual(['building', 'launches', 'matches', 'packs', 'payouts'])
     expect(type('scripts/keys.ts', mint)).toContain(keys.treasuryAddresses(mint, keys.seeds({ CHAIN_MODE: 'demo' }))[0])
     expect(type('scripts/stop.ts', 'go', 'all')).toMatch(/PAYOUTS: running/)
   }

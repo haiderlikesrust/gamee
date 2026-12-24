@@ -3,7 +3,7 @@ import { go, NEVER_STOPS, STOP_INFO, STOPS, stop, stopFolder, stopStates, type S
 // The owner's hand on the brake. Works while the site is down or the database is broken: it only makes and deletes
 // small files. It takes hold with the next thing the site or the worker wants to do, without a restart.
 //
-//   npm run stop -- all                 payouts, launches, building and card packs
+//   npm run stop -- all                 payouts, launches, building, card packs and matches
 //   npm run stop -- payouts launches    only these
 //   npm run stop -- status              what is stopped right now
 //   npm run go -- all                   on again, also for single words

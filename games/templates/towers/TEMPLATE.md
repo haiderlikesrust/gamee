@@ -153,6 +153,8 @@ A quiet second for an offer (`moment`) is when a wave is held: `ctx.offerPack(id
 
 **Another world.** Swap `foe-looks.js`, `tower-looks.js` and `scenery.js`, then the words in `towers.js`, `foes.js` and `gifts.js`. The rules can stay.
 
+**More to save.** `g.save` in `main.js` is made with `ctx.save`. It holds the most waves held and whether the first lesson was seen. Something that makes a run easier, for example better towers from an earlier day, belongs into `start` and never into `keep`.
+
 ## Keep
 
 - The first wave within 15 seconds, the first hint, and the full price back until `fullRefundWaves`. They make the first minutes easy to read and mistakes cheap.

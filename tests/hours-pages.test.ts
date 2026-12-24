@@ -14,7 +14,7 @@ import { span } from '../src/components/game/units'
 import { learn } from '../src/lib/clock'
 import { contestProblem } from '../src/lib/limits'
 import { blankEconomy, describeContest } from '../src/lib/rules'
-import { economySchema, launchCupSchema, settingsSchema, type ContestView, type Economy, type RoundResult } from '../src/lib/types'
+import { economySchema, launchCupSchema, settingsSchema, type ContestView, type Economy, type GameDetail, type RoundResult } from '../src/lib/types'
 import { contest, DAY, event, fees, HOUR, kit, plan, UNIT, wallet } from './kit'
 
 // What the pages say about minutes and hours. What the server does with them is in hours.test.ts.
@@ -306,7 +306,7 @@ test('the results name the time of the payment, and in the demo no link', async 
 })
 
 describe('nobody is told they win when they would not', () => {
-  const page = { creator: wallet(), symbol: 'RAIN' }
+  const page = { creator: wallet(), symbol: 'RAIN', pool: { priceUsd: 1 } as GameDetail['pool'] }
   const board = (n: number, me: string) => [me, ...Array.from({ length: n - 1 }, wallet)].map((w, i) => ({ wallet: w, score: 100 - i, tier: 'Everyone', ts: 0 }))
   const view = (c: Partial<ContestView>): ContestView => ({ ...half(), line: '', twist: null, state: 'running', startsAt: 0, endsAt: 30 * MINUTE, prizeUsd: 3, board: [], ...c })
 

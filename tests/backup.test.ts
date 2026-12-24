@@ -185,7 +185,7 @@ test('a copy comes back, the present data moves aside, and payouts wait', async 
   await gone(running)
 
   const done = await B.restoreCopy({ copy: hour, now: T0 })
-  expect(done).toEqual({ games: 2, madeAt: T0 + HOUR, aside: path.join(DATA, 'before-restore-2027-01-13_11-30-00'), older: [], bare: [] })
+  expect(done).toEqual({ games: 2, madeAt: T0 + HOUR, aside: path.join(DATA, 'before-restore-2027-01-13_11-30-00'), older: [], bare: [], saves: 'none' })
   expect(readdirSync(path.join(DATA, 'games', 'one')).sort()).toEqual(['v1', 'v2', 'v3'])
   expect(readdirSync(done.aside!).filter((n) => n !== 'ploot.db-shm').sort()).toEqual(['games', 'ploot.db', 'uploads'])
   expect(existsSync(path.join(done.aside!, 'games', 'one', 'v4', 'main.js'))).toBe(true)

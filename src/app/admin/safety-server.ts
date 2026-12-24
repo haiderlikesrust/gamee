@@ -1,4 +1,5 @@
 import { browserTrouble } from '@/lib/server/ai/browser-state'
+import { UNTESTED, type Untested } from '@/lib/server/ai/jobs'
 import { backupPlaces, backupState, GB, LOW_SPACE, type BackupState, type Place } from '@/lib/server/backup-state'
 import { clockOff } from '@/lib/server/clock'
 import type { MeantNote } from '@/lib/server/ai/lock'
@@ -39,6 +40,10 @@ export function backupAlerts(s: BackupState, to: NonNullable<ReturnType<typeof b
 const meantLately = () => all<{ name: string; value: string }>(`SELECT g.name, k.value FROM kv k JOIN games g ON k.key = 'meant:' || g.id WHERE g.status = 'live' AND k.updated_at > ? ORDER BY k.updated_at DESC`, Date.now() - 336 * HOUR)
   .map((r) => ({ name: r.name, quotes: (JSON.parse(r.value) as MeantNote).quotes }))
 
+/** Builds that nobody could test here for an hour or longer, the oldest first. */
+const untestedBuilds = () => all<{ name: string; value: string }>(`SELECT g.name, k.value FROM kv k JOIN jobs j ON k.key = ? || j.id JOIN games g ON g.id = j.game_id WHERE j.status IN ('queued','running')`, UNTESTED)
+  .map((r) => ({ name: r.name, since: Number((JSON.parse(r.value) as Partial<Untested>).since) })).filter((b) => b.since < Date.now() - HOUR).sort((a, b) => a.since - b.since)
+
 /** Only runs for admins. The page re-renders on a timer, so this stays current. */
 export function safetyView(): SafetyView {
   const [books, to] = [booksView(), backupPlaces()]
@@ -63,6 +68,8 @@ export function safetyView(): SafetyView {
   const names = (list: string[]) => list.slice(0, 5).join(', ') + (list.length > 5 ? ` and ${list.length - 5} more` : '')
   const browser = browserTrouble()
   if (browser) alerts.push({ bad: true, title: 'The worker cannot open a browser', text: `The site runs and coins can launch, but no game can be tested, so nothing is built or changed since ${day(browser.at)}. It is tried again every few minutes. On a server see "The browser" in docs/SERVER.md. ${browser.why}` })
+  const slow = untestedBuilds()
+  if (slow.length) alerts.push({ bad: true, title: slow.length === 1 ? 'One build waits because this server is too busy to test it' : `${slow.length} builds wait because this server is too busy to test them`, text: `${names(slow.map((b) => b.name))}. The oldest one waits since ${day(slow[0]!.since)}. Each is tried again by itself, at most an hour later. Nobody pays for that, but the money for the build stays set aside. When this stays here, the server needs more processor time or memory, see "The browser" in docs/SERVER.md.` })
   // The demo chain asks for no keys, and older demo data has wallets that no seed makes.
   if (real && books.noSeed.length) alerts.push({ bad: true, title: `TREASURY_SEED does not open ${books.noSeed.length === 1 ? 'one treasury' : `${books.noSeed.length} treasuries`}`, text: `${names(books.noSeed)}. Nothing can leave these wallets with this seed. Put the right one back into .env.local and start the site again.` })
   if (books.oldSeed.length) alerts.push({ bad: true, title: `${books.oldSeed.length === 1 ? 'One treasury is' : `${books.oldSeed.length} treasuries are`} still in a wallet of the old seed`, text: `${names(books.oldSeed)}. Stop the worker and run npm run move-treasuries. After putting back a copy from before a move, run it once more too.` })

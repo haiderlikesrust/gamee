@@ -22,7 +22,7 @@ Engine: sculpt, players, physics
 | `poses.js` | the run cycle and `POSES` | change the animation |
 | `body.js` | the figure, `JACKETS` | change the character |
 | `powers.js`, `gear.js` | what power-ups do, `POWERS` and their models | add a power-up |
-| `missions.js` | `GOALS`, `FIRST` (the three every run begins with) | add goals |
+| `missions.js` | `GOALS`, in the order in which everybody gets them, three at a time | add goals |
 | `chaser.js` | the drone and its search light | change who follows |
 | `display.js` | goals, bars, `TIPS` for new players, `PLACES` on the screen | change words and layout |
 | `feel.js` | sounds, sparks and shaking for every move | change how a move feels |
@@ -56,7 +56,7 @@ Change them in `manifest.json`. Nothing else needs an edit.
 | `tripCost`, `bumpCost`, `crashCost`, `fallCost` | 55, 34, 70, 70 | what a mistake costs. Two that add up to more than `leadFull` end the run | 20 to 100 |
 | `metrePoints`, `fusePoints`, `cellPoints`, `closePoints`, `missionPoints` | 1, 10, 50, 25, 500 | points | `fusePoints` 0 to 20, `missionPoints` 0 to 1000 |
 | `closeSeconds` | 0.28 | a lane change this late counts as a last moment dodge | 0.2 to 0.4 |
-| `multiplierMax` | 5 | three goals done add one, up to this and until the run ends | 1 to 6 |
+| `multiplierMax` | 5 | three goals done add one, up to this | 1 to 6 |
 | `fuseReach` | 1.05 | metres from which a fuse is picked up | 0.9 to 1.6 |
 | `powerEveryMetres` | 210 | metres between two power-ups | 120 to 600 |
 | `magnetSeconds`, `doubleSeconds`, `jetSeconds`, `shieldSeconds` | 9, 11, 5.5, 16 | how long they last | 4 to 20, `jetSeconds` 3 to 8 |
@@ -71,9 +71,11 @@ Rows, gaps and walls are worked out from the speed and the time of a jump, so th
 
 The limits in `scoring` are worked out for a perfect run with every dial at its widest, double points, all items and the best tier (1.9 together): about 180 points a second before multipliers. If you raise a point value, the end of a dial or the speed, raise `scoring.maxPerSecond` by the same factor.
 
-## Every run starts the same
+## Every run that counts starts the same
 
-A run can count in a contest, so nothing from an earlier run may help the next one. Each begins with no multiplier, the three goals in `FIRST` and the first roof that `start()` in `rows.js` lays, where the drone catches nobody. The goals say "Goals for x2", the banner says "Until this run ends", and after a run with a multiplier the game says that every run starts at x1. Only the best distance and the hints a player no longer needs stay while the page is open, and neither changes a run. What the player owns and the tier are the coin's part and stay. If you add something that grows, a level, a purse or a map, set it back in `startRun` or let the engine keep it, never a variable of your own.
+A run can count in a contest, so nothing from an earlier run may help there. It begins with no multiplier, the first three goals of `GOALS` and the first roof that `start()` in `rows.js` lays, where the drone catches nobody. `save.start` in `main.js` holds the multiplier and how far the goals have come: the engine empties it for a run that counts, and fills it for whoever presses "Continue", whose run counts nowhere. `save.keep` holds the best distance and the hints a player no longer needs, and neither changes a run. What the player owns and the tier are the coin's part and stay. If you add something that grows, a level, a purse or a map, put it into `start` of `ctx.save`, never into a variable of your own.
+
+Everybody gets the same luck too. What brings points or takes time comes out of a bag: `c.deal('climb', [1, 1, 1, 0, 0])` in `rows.js` gives a climb three times out of five, never five times without one. Use `c.deal(name, answers)` for whatever you add there, and `rng` only for what does not matter for the score. With `rng.chance()` everywhere the luckiest courses were worth two and a half times the unluckiest.
 
 ## Dials and moments
 
@@ -166,7 +168,7 @@ roof: { low: ['duct', 'condenser', 'bench'], ...
 
 The number is how many can exist at once. `surface` is a photograph from `PICTURES` in `paint.js`, a name with `*` takes the colour of the copy.
 
-**New goal.** Add an entry to `GOALS` and count a field with the same id in `stats` in `main.js`. It comes up after the first three.
+**New goal.** Add an entry to `GOALS` and count a field with the same id in `stats` in `main.js`. Its place in the list says when it comes, and everybody gets the goals in the same order. Leave the first three, they teach the game.
 
 ```js
 { id: 'shields', say: 'Pick up shields', of: [1, 2, 4, 6, 8] },          // missions.js
@@ -197,6 +199,6 @@ if (powers.left.boots > 0) runner.lead = Math.min(runner.leadFull, runner.lead +
 - `heard` in `main.js` and `events` in `feel.js`: every move passes there once.
 - `place.drop` and `c.step`. The course has no end, so what is behind must go.
 - The free floor on the left, one to five metres ahead of the start. A card stand may stand there.
-- The fair start: see "Every run starts the same".
+- The fair start: see "Every run that counts starts the same".
 - `runner.onOver` in `main.js` and `finished` in `endRun`. The end of a run and its camera hang on them.
 - `bot.js`. Automatic tests play the game with it.

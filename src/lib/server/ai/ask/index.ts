@@ -8,10 +8,12 @@ import { oneAtATime } from '../../rate'
 import { earningsIn, type Spoken } from '../read/earn'
 import { paysCoins, readPrompt } from '../read/prompt'
 import { isDatedEvent, shortRhythm } from '../read/times'
+import { besideWins, winsInPrompt } from '../read-together'
 import { kindInWords, templateFromWords, templateManifest } from '../plan'
+import { saidTogether } from '../plan-together'
 import { templatesOnDisk } from '../templates'
 import { build, HARD, kindFor, LENGTH, moodFor, NEVER, NEVER_CALM, type Kind as About } from './bank'
-import { CAN, CAN_IDS, cannotIn, isMoney, PLAIN, withoutLook, type Found, type Made } from './can'
+import { CAN, CAN_IDS, canHere, cannotIn, isMoney, madeHere, PLAIN, withoutLook, type Found, type Made } from './can'
 import { coinQuestions, contestsIn, heldToLimits, payFor, PRIZES } from './coins'
 import { isPaidOut } from './locks'
 import { questionsFromModel } from './model'
@@ -62,10 +64,12 @@ export function togetherQuestion({ rivals }: Pick<About, 'rivals'>, quote: strin
 }
 
 /** The description says itself whether people play alone, as a team or against each other. */
-const SAYS_WHO = /\b(?:single ?player|solo|alone|pvp|versus|vs|\d ?v ?\d|co ?-?op|(?:against|with) (?:each other|others?|other (?:players|people)|(?:my |your )?friends)|as a team|last (?:one|man|player)(?: \w+)? (?:standing|survives?|to survive))\b/i
-/** For the day when people can play together: from then on this is one of the questions, and nobody has to add it. */
-const peopleQuestion = (): Question => ({ ...build('together', 'together', ['Can people play it together?',
-  ['Alone', 'Every player is on their own.'], ['As a team', 'People play it together as a team.'], ['Against each other', 'People play it against each other.'], ['Both', 'People can play it as a team and against each other.']]), step: 'core' })
+/** What the page says itself when several people can play this game: whether they do, what the winner of a match gets, and which part of the wish nobody gets. So it is not asked or said here a second time. See plan-together.ts and SAID_NOT in rooms.ts. */
+function onThePage(prompt: string, { rooms = [] }: Made): { ids: Set<Found['id']>; prize: boolean; /** The words it is said with. */ words: string[] } {
+  const said = rooms.length ? saidTogether(prompt, rooms) : null
+  const words = said?.parts.filter((p) => p.take === 'prize' || p.take === 'big').map((p) => p.said) ?? [], prize = words.length > 0, not = (why: string) => said?.not.some((n) => n.why === why)
+  return { prize, words, ids: new Set<Found['id']>([...(rooms.length ? ['together' as const] : []), ...(prize ? ['pot' as const] : []), ...(not('stake') ? ['entry' as const] : []), ...(not('sol') ? ['othermoney' as const] : [])]) }
+}
 
 /** Two wishes that cannot both be true. A model finds more of them than these two. */
 function clashes({ both, easyAndHard }: Reading): Question[] {
@@ -85,22 +89,24 @@ export function deskFor(prompt: string, start: Start, moments: Moment[], made: M
   const base = start.template
   // A wish for another look leaves the question about the mood open.
   const read = readDescription(withoutLook(prompt, made.look), kind, moments, made.without)
-  const book = readPrompt(prompt, moments, made.without), offered = [...book.said.filter((s) => paysCoins(s.rule)), ...book.open].map((s) => s.quote)
+  const wins = winsInPrompt(prompt, { moments, without: made.without }, made.rooms ?? []), book = besideWins(readPrompt(prompt, moments, made.without), wins)
+  const offered = [...[...wins, ...book.said].filter((s) => paysCoins(s.rule)), ...book.open].map((s) => s.quote)
   read.cannot = read.cannot.filter((f) => !isPaidOut(f.id, f.quote, offered, prompt))
   read.cannot.push(...cannotIn(prompt, false, made.look).filter((f) => f.id === 'look'))
-  const each = read.cannot.filter((f, i, all) => all.findIndex((x) => x.id === f.id && (f.id !== 'brands' || x.quote.toLowerCase() === f.quote.toLowerCase())) === i)
+  const page = onThePage(prompt, made)
+  offered.push(...page.words)
+  // Who earns coins is said as well: whoever wins a match.
+  if (page.prize) read.said.add('coins')
+  const each = read.cannot.filter((f) => !page.ids.has(f.id)).filter((f, i, all) => all.findIndex((x) => x.id === f.id && (f.id !== 'brands' || x.quote.toLowerCase() === f.quote.toLowerCase())) === i)
   const together = each.find((f) => f.id === 'together')
   const prize = read.said.has('coins') ? undefined : PRIZES.flatMap((id) => each.find((f) => f.id === id) ?? [])[0]
   const coins = read.said.has('coins') ? [] : coinQuestions(about, { template: base, own: kind === base }, moments, prize, prize ? shortRhythm(sentenceWith(prompt, prize.quote)) : null)
-  if (together) {
-    // Against whom they play is what happens minute by minute. How it ends has to be asked again when nobody else is there.
-    if (!AS_FRIENDS.test(together.quote)) read.said.add('play')
-  }
+  // Against whom they play is what happens minute by minute. How it ends has to be asked again when nobody else is there.
+  const meet = read.cannot.find((f) => f.id === 'together')
+  if (meet && !AS_FRIENDS.test(meet.quote)) read.said.add('play')
   const others = together && togetherQuestion(about, together.quote, prompt)
   const alone: Question[] = others && read.said.has('end') ? [{ ...build('alone', 'end', about.end), step: 'core', after: { question: others.id, answers: [others.answers.at(-1)!.id] } }] : []
-  if (SAYS_WHO.test(prompt)) read.said.add('together')
-  const people = CAN.together.can && !read.said.has('together') ? [peopleQuestion()] : []
-  const ours = [...(others ? [others] : people), ...clashes(read), ...alone, ...coins]
+  const ours = [...(others ? [others] : []), ...clashes(read), ...alone, ...coins]
   // Somebody said who earns coins, and neither the plan nor we could make an offer for step 3 from it.
   const left = isForFun(prompt) || (!offered.length && contestsIn(prompt).length) ? [] : [...book.unclear.filter((s) => !contestsIn(s).length && !cannotIn(s).some((f) => isMoney(f.id))), ...earningsLeft(prompt, [...offered, ...book.unclear])]
   const contests = contestNotes(prompt, offered)
@@ -271,10 +277,10 @@ export function askFromWords(typed: string, start: Start, moments: Moment[], mad
 
 // ---- With a model, once per description ------------------------------------------------
 
-const madeOf = (base: TemplateId): Made => { const { look, without } = templateManifest(base); return { look, without } }
+const madeOf = (base: TemplateId): Made => { const { look, without, rooms } = madeHere(templateManifest(base)); return { look, without, rooms } }
 const normal = (prompt: string) => prompt.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}%]+/gu, ' ').trim()
 /** Another base, another list of what can be done, or a new way of asking gives a description new questions. */
-const hashOf = (prompt: string, start: Start, { look, without } = madeOf(start.template)) => createHash('sha256').update(`ask:v11:${start.template}:${start.chosen ? 'chosen' : start.close}:${look}:${without}:${CAN_IDS.filter((id) => CAN[id].can)}:${normal(prompt)}`).digest('hex')
+const hashOf = (prompt: string, start: Start, made = madeOf(start.template)) => createHash('sha256').update(`ask:v12:${start.template}:${start.chosen ? 'chosen' : start.close}:${made.look}:${made.without}:${[...CAN_IDS.filter((id) => canHere(id, made)), ...(made.rooms ?? []).map((r) => `${r.way}-${r.as ?? ''}`)]}:${normal(prompt)}`).digest('hex')
 /** Our own questions in place of an answer that was paid for and could not be used. The model gets another chance a day later. */
 const GIVEN_UP_MS = 24 * 3_600_000
 function known(hash: string): Ask | null {

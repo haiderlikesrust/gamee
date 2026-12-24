@@ -1,3 +1,6 @@
+import { parseRoomMessage, type RoomFromGame, type RoomSetup, type RoomToGame } from './rooms'
+import { saveProblem } from './saves'
+import { SMALL } from './tape-form'
 import type { Economy, GamePlayer, Item, Manifest, PlayerState, Rule, Spot, SpotInfo, Then, Tier, When, Without } from './types'
 
 // Messages between a game (sandboxed iframe, opaque origin, no network) and the
@@ -9,6 +12,7 @@ import type { Economy, GamePlayer, Item, Manifest, PlayerState, Rule, Spot, Spot
 // - a "buy" message only opens a confirmation. It never signs anything by itself
 // - prices, discounts, balances, tiers and score limits always come from the server
 // - a "rule" message is a claim. Whether anything is given is decided by the server
+// - "played" and "tape" are claims too. A tape is believed only after our own side played it again
 // - a "spot" message only opens our sheet. The game never learns the price, or what a card is worth
 
 export const BRIDGE_VERSION = 1
@@ -28,7 +32,8 @@ export const lookIn = ({ time, weather }: GameSetup['look'], without: readonly W
 type Kept = 'item' | 'badge' | 'coins'
 /** What a rule does inside the game. What the server keeps is left out, and words are a function the AI wrote. */
 export type GameThen = Exclude<Then, { do: Kept | 'words' }> | { do: 'words' }
-export type GameWhen = Exclude<When, { on: 'words' }>
+/** A won match is no part of it: only the site knows who has won. */
+export type GameWhen = Exclude<When, { on: 'words' | 'won' }>
 
 /** A rule that counts for this player now. It does not say why, or what the server gives for it. */
 export interface GameRule {
@@ -44,9 +49,27 @@ export interface GameRule {
 /** All a game hears about an opened pack. */
 export interface OpenedCard { name: string; rarity: string }
 
+/** What a person did in a run. See somebodyPlayed() in fair.ts. */
+export interface Played {
+  /** Presses, and seconds in which the mouse, a finger or a stick moved. */
+  acts: number
+  /** Minutes of play with at least one act, of all minutes of play that were begun. */
+  minutes: number
+  of: number
+}
+
+/** time: 20 seconds went by. pause, resume: it was stopped and went on. end: it is over. */
+export const SEALS = ['time', 'pause', 'resume', 'end'] as const
+/** The SHA-256 of a piece of the tape of a run. n counts from 1. t: milliseconds since the seed was there. steps: updates of the game so far. */
+export interface Seal { n: number; t: number; steps: number; sum: string; why: (typeof SEALS)[number] }
+
+/** save: what this player has saved, see saves.ts. Null when there is nothing yet. Without it nothing is kept at all, as in a match. */
+export type FirstSetup = RoomSetup & { save?: string | null }
+
 export type HostToGame =
   /** The answer to "hello". */
-  | ({ t: 'setup' } & GameSetup)
+  | ({ t: 'setup' } & FirstSetup)
+  | RoomToGame
   | {
       t: 'init'
       v: typeof BRIDGE_VERSION
@@ -69,6 +92,10 @@ export type HostToGame =
   | { t: 'rules'; rules: GameRule[] }
   /** The server gave something for a rule. text says what, in a short line. */
   | { t: 'given'; ruleId: string; text: string }
+  /** The answer to "play", and the run begins with it: where chance starts. A number from 1 to 2^32 - 1 that nobody knew before. */
+  | { t: 'seed'; seed: number }
+  /** The answer to the seal with this number: a fresh number from 0 to 2^32 - 1 that goes into all chance from here on. */
+  | { t: 'luck'; n: number; v: number }
   /** Something the page knows first. Rules can wait for it. */
   | { t: 'bought'; itemId: string }
   | { t: 'packOpened'; card: OpenedCard }
@@ -82,12 +109,25 @@ export type GameToHost =
   /** Sent again and again until "setup" arrives, before anything is built. A game goes on without an answer after two seconds. */
   | { t: 'hello'; v: typeof BRIDGE_VERSION }
   | { t: 'ready'; v: typeof BRIDGE_VERSION }
-  | { t: 'runStart' }
+  /** Somebody pressed Play. The run begins when "seed" is there. Not sent where no run counts: see practice in "init". */
+  | { t: 'play' }
+  /** carried: it goes on from saved progress. Such a run counts nowhere. */
+  | { t: 'runStart'; carried?: true }
+  /** Every 20 seconds of a run alone, when it is stopped and when it goes on: what was played since the last one can not be changed any more. See fair-wire.ts. */
+  | { t: 'seal'; seal: Seal }
   /**
    * score is what the player saw. plain is what the game itself gave, before the boosts of tiers, items and rules.
    * rules is what each rule added to that, also before the boosts of tiers and items. widestScore() is the limit for score.
+   * played is what a person did. parseGameMessage() always fills it in: a run that does not say it counts as one without a player.
+   * seal is the last one, of the rest of the run.
    */
-  | { t: 'runEnd'; score: number; durationMs: number; plain: number; rules: Record<string, number> }
+  | { t: 'runEnd'; score: number; durationMs: number; plain: number; rules: Record<string, number>; played?: Played; seal?: Seal; /** The game broke, and this run with it. */ broken?: true }
+  /** The game fell over before a run began, so there is no run to end. */
+  | { t: 'stuck' }
+  /** The newest state of what the game keeps for this player. The page writes it when it is time. */
+  | { t: 'save'; text: string }
+  /** One piece of the tape of everything the player did since the last run ended, after "runEnd". See TapeBox. */
+  | { t: 'tape'; i: number; of: number; data: ArrayBuffer }
   /** A rule with `report` happened in this run. */
   | { t: 'rule'; ruleId: string }
   | { t: 'buy'; requestId: string; itemId: string }
@@ -100,6 +140,7 @@ export type GameToHost =
   | { t: 'muted'; muted: boolean }
   | { t: 'error'; message: string; stack: string; phase: 'load' | 'setup' | 'update' | 'event' }
   | { t: 'perf'; fps: number; low: number; drawCalls: number; triangles: number }
+  | RoomFromGame
 
 /** The player without the wallet address. The fields are named one by one, so a new one stays out until somebody adds it here. */
 export const gamePlayer = (p: PlayerState | GamePlayer): GamePlayer => ({ balance: p.balance, tier: p.tier, groups: p.groups, badges: p.badges, inventory: p.inventory })
@@ -108,7 +149,7 @@ export const spotInfo = (s: Spot | SpotInfo): SpotInfo => ({ id: s.id, place: s.
 
 // ---- Rules -------------------------------------------------------------------
 
-/** The moment the AI adds to a game for a "when" in words. */
+/** The moment the AI adds to a game for a "when" in words. For a won match it is a moment that never comes: the server knows about it, and the game hears nothing. */
 export const wordsMoment = (ruleId: string) => `rule-${ruleId}`
 
 /**
@@ -119,10 +160,10 @@ export function gameRule(r: Rule, left = r.limit.times): GameRule {
   const then = r.then.flatMap((t): GameThen[] => (t.do === 'words' ? [{ do: 'words' }] : t.do === 'item' || t.do === 'badge' || t.do === 'coins' ? [] : [t]))
   return {
     id: r.id,
-    when: r.when.on === 'words' ? { on: 'moment', key: wordsMoment(r.id), nth: 1 } : r.when,
+    when: r.when.on === 'words' || r.when.on === 'won' ? { on: 'moment', key: wordsMoment(r.id), nth: 1 } : r.when,
     then,
     times: Math.min(r.limit.times, left),
-    report: !['end', 'streak', 'buy', 'pack'].includes(r.when.on) && (r.limit.per !== 'run' || then.length < r.then.length),
+    report: !['end', 'won', 'streak', 'buy', 'pack'].includes(r.when.on) && (r.limit.per !== 'run' || then.length < r.then.length),
   }
 }
 
@@ -157,6 +198,44 @@ function perRule(v: unknown): Record<string, number> {
   return { ...out }
 }
 
+/** Bytes of a tape in one message, and in one whole tape. The engine makes no more, and what is more is thrown away. */
+export const TAPE_PIECE = 60_000, TAPE_BYTES = SMALL
+const PIECES = Math.ceil(TAPE_BYTES / TAPE_PIECE)
+
+/** A day of play has no more seals than this. */
+const MOST_SEALS = 10_000
+function sealOf(v: unknown): Seal | null {
+  const s = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>, n = whole(s.n, MOST_SEALS), why = SEALS.find((w) => w === s.why)
+  return n >= 1 && why && typeof s.sum === 'string' && /^[0-9a-f]{64}$/.test(s.sum) ? { n, t: whole(s.t, 86_400_000), steps: whole(s.steps, 1e8), sum: s.sum, why } : null
+}
+
+/** Nothing that is missing or strange counts as playing. */
+function playedOf(v: unknown): Played {
+  const p = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>, of = Math.max(1, whole(p.of, 1440))
+  return { acts: whole(p.acts, 1e6), minutes: whole(p.minutes, of), of }
+}
+
+/**
+ * Puts the pieces of a tape together, one tape at a time. A game can send pieces for ever, in any order:
+ * only the next piece of the tape that was begun counts, and never more is kept than one tape.
+ */
+export class TapeBox {
+  private pieces: ArrayBuffer[] = []; private of = 0
+  /** Returns the whole tape with its last piece, else null. */
+  add(m: Extract<GameToHost, { t: 'tape' }>): Uint8Array<ArrayBuffer> | null {
+    if (m.i === 0) { this.pieces = []; this.of = m.of }
+    if (m.i !== this.pieces.length || m.of !== this.of) { this.clear(); return null }
+    this.pieces.push(m.data)
+    if (this.pieces.length < this.of) return null
+    const all = new Uint8Array(this.pieces.reduce((n, p) => n + p.byteLength, 0))
+    let at = 0
+    for (const p of this.pieces) { all.set(new Uint8Array(p), at); at += p.byteLength }
+    this.clear()
+    return all.length <= TAPE_BYTES ? all : null
+  }
+  clear() { this.pieces = []; this.of = 0 }
+}
+
 /** Turns anything a game posts into a safe message, or null. */
 export function parseGameMessage(data: unknown): GameToHost | null {
   if (typeof data !== 'object' || data === null) return null
@@ -166,11 +245,27 @@ export function parseGameMessage(data: unknown): GameToHost | null {
       return { t: 'hello', v: BRIDGE_VERSION }
     case 'ready':
       return { t: 'ready', v: BRIDGE_VERSION }
+    case 'play':
+      return { t: 'play' }
     case 'runStart':
-      return { t: 'runStart' }
+      return { t: 'runStart', ...(m.carried === true && { carried: true as const }) }
+    case 'seal': {
+      const seal = sealOf(m.seal)
+      return seal && seal.why !== 'end' ? { t: 'seal', seal } : null
+    }
+    case 'stuck':
+      return { t: 'stuck' }
+    case 'save':
+      return saveProblem(m.text) ? null : { t: 'save', text: m.text as string }
     case 'runEnd': {
-      const score = whole(m.score, MAX_SCORE)
-      return { t: 'runEnd', score, durationMs: whole(m.durationMs, 86_400_000), plain: typeof m.plain === 'number' ? whole(m.plain, score) : score, rules: perRule(m.rules) }
+      const score = whole(m.score, MAX_SCORE), seal = sealOf(m.seal)
+      return { t: 'runEnd', score, durationMs: whole(m.durationMs, 86_400_000), plain: typeof m.plain === 'number' ? whole(m.plain, score) : score, rules: perRule(m.rules), played: playedOf(m.played), ...(seal?.why === 'end' && { seal }), ...(m.broken === true && { broken: true as const }) }
+    }
+    case 'tape': {
+      const { i, of, data } = m
+      if (!Number.isInteger(i) || !Number.isInteger(of) || !(data instanceof ArrayBuffer)) return null
+      const n = i as number, all = of as number
+      return n >= 0 && n < all && all <= PIECES && data.byteLength > 0 && data.byteLength <= TAPE_PIECE ? { t: 'tape', i: n, of: all, data } : null
     }
     case 'rule': {
       const ruleId = text(m.ruleId, 40)
@@ -200,6 +295,6 @@ export function parseGameMessage(data: unknown): GameToHost | null {
     case 'perf':
       return { t: 'perf', fps: count(m.fps, 1000), low: count(m.low, 1000), drawCalls: count(m.drawCalls, 1e6), triangles: count(m.triangles, 1e9) }
     default:
-      return null
+      return parseRoomMessage(m)
   }
 }

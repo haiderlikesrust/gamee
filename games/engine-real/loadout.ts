@@ -11,6 +11,7 @@ import { tracer } from './muzzle'
 import { GUN_STATS, type GunStats } from './recoil'
 import type { RealBody } from './soldier'
 import { sound } from './sounds'
+import { noise } from './rival'
 import { touched } from './touch'
 import { viewGun, type ViewGun, type ViewGunLook } from './viewgun'
 
@@ -24,6 +25,7 @@ export interface LoadoutOptions {
   /** Hand grenades on the ability key, 0. */ grenades?: number
   /** Changes single numbers: { rifle: { damage: 40, magazine: 45 } }. */ stats?: Partial<Record<GunKind, Partial<GunStats>>>
   /** Paint and gloves, see viewGun. */ look?: ViewGunLook
+  /** Every gun a player of this game can get, also from the ground. With others nobody is believed who hits harder or farther than these. All guns when left out. */ all?: readonly GunKind[]
   onShot?: (kind: GunKind) => void
   /** After a hit on an enemy. */ onHit?: (m: Foe, damage: number, head: boolean) => void
 }
@@ -51,6 +53,7 @@ export class Loadout {
     for (const [a, key, arrow] of [['up', 'KeyW', 'ArrowUp'], ['down', 'KeyS', 'ArrowDown'], ['left', 'KeyA', 'ArrowLeft'], ['right', 'KeyD', 'ArrowRight']] as const) i.bind(a, { keys: [key] }).bind(`look-${a}`, { keys: [arrow] })
     if (kinds.length > 1) i.bind('next', { touch: 'Swap' })
     if (this.grenades) i.bind('ability', { touch: 'Grenade' })
+    if (ctx.room.together) for (const k of new Set([...(o.all ?? GUN_KINDS), ...kinds])) { const g = { ...GUN_STATS[k], ...o.stats?.[k] }; ctx.room.knows(Math.max(g.damage * g.pellets * this.damage * (o.head ?? 2.4), 75 * this.damage), Math.max(g.range, 3)) }
     this.equip(0)
   }
   get kind() { return this.slots[this.at]!.kind }
@@ -102,28 +105,31 @@ export class Loadout {
   }
   /** Changes paint and sleeves, for something bought in the middle of a run. */
   dress(look: LoadoutOptions['look']) { this.o.look = look; this.equip(this.at) }
-  private equip(i: number) { this.at = i; this.raised = 0; this.view = viewGun(this.ctx, this.kind, { sounds: true, ...this.o.look }); const p = this.player; if (p) p.aimFov = this.stats.aimFov; this.show() }
+  private equip(i: number) { this.at = i; this.raised = 0; this.view = viewGun(this.ctx, this.kind, { sounds: true, ...this.o.look }); const p = this.player; if (p) p.aimFov = this.stats.aimFov; this.show(); this.ctx.room.takes_(this.kind) }
   private show() {
     const s = this.slots[this.at]!, hud = this.ctx.hud, blade = s.kind === 'knife'
-    hud.ammo(blade ? null : s.ammo, s.left, s.stats.name); hud.slots(this.slots.map((k) => k.stats.name), this.at)
+    hud.ammo(blade || this.gone ? null : s.ammo, s.left, s.stats.name); hud.slots(this.slots.map((k) => k.stats.name), this.at)
     if (this.o.grenades !== undefined) hud.stat('grenades', 'Grenades', this.grenades)
   }
   reload() {
     const s = this.slots[this.at]!
     if (this.busy > 0 || this.raised > 0 || s.ammo >= s.stats.magazine || s.left <= 0 || s.kind === 'knife') return
     const need = Math.min(s.stats.magazine - s.ammo, s.left), secs = this.view.reload(undefined, { empty: s.ammo === 0, shells: need })
+    this.ctx.room.does('reload')
     this.busy = secs; this.after = () => { s.ammo += need; s.left -= need; this.show() }
   }
   private fire() {
     const s = this.slots[this.at]!, g = s.stats, p = this.player!, { ctx } = this
     this.wait = 1 / g.rate; this.shots++; this.o.onShot?.(s.kind)
+    ctx.room.fires(); this.shown = 0.7
     if (s.kind === 'knife') { this.view.attack({ onHit: () => this.strike(g.damage, 2.2) }); return }
-    s.ammo--; alarm(ctx, p.position, 42, 'player')
-    const cam = ctx.camera, spread = lerp(g.spread, g.aimSpread, p.aim) * (1 + this.bloom * 1.5) * (p.grounded ? 1 : 1.8) * (p.crouching ? 0.75 : 1) * (1 + clamp(p.speed / 6) * 0.7 * (1 - p.aim))
+    s.ammo--; alarm(ctx, p.position, 42, 'player'); if (ctx.room.fights) noise(ctx, p.position, p)
+    const spread = lerp(g.spread, g.aimSpread, p.aim) * (1 + this.bloom * 1.5) * (p.grounded ? 1 : 1.8) * (p.crouching ? 0.75 : 1) * (1 + clamp(p.speed / 6) * 0.7 * (1 - p.aim))
     this.bloom = Math.min(1, this.bloom + 0.15)
-    RIGHT.setFromMatrixColumn(cam.matrixWorld, 0); UP.setFromMatrixColumn(cam.matrixWorld, 1)
+    // From where he looks, not from the picture on the screen: played again, a run does not have the same pictures.
+    RIGHT.crossVectors(p.forward, ctx.camera.up).normalize(); UP.crossVectors(RIGHT, p.forward)
     this.view.weapon.tip.getWorldPosition(TIP)
-    if (s.kind === 'launcher') { grenade(ctx, { from: TIP, dir: p.forward, rocket: true, damage: g.damage * this.damage, by: p }) } else {
+    if (s.kind === 'launcher') { TIP.copy(p.eye).addScaledVector(p.forward, 0.7).addScaledVector(RIGHT, 0.17).addScaledVector(UP, -0.1); grenade(ctx, { from: TIP, dir: p.forward, rocket: true, damage: g.damage * this.damage, by: p }) } else {
       const hurt = new Map<Foe, { dmg: number; head: boolean; at: THREE.Vector3; n: number }>()
       for (let i = 0; i < g.pellets; i++) {
         const a = Math.random() * 6.2832, r = Math.sqrt(Math.random()) * spread
@@ -144,7 +150,7 @@ export class Loadout {
     // A gun without any rounds left makes room for one that has some, nobody has to work that out in a fight.
     if (s.ammo <= 0) ctx.time.after(s.left > 0 ? 0.22 : 0.5, () => { if (this.slots[this.at] !== s) return; if (s.left > 0) this.reload(); else if (!s.ammo && this.raised <= 0) this.empty() })
   }
-  private bare = 0
+  private bare = 0; private shown = 0; private gone = false
   /** Nothing left for this gun: a click, and the next one with rounds comes up. */
   private empty() {
     this.view.dry(); sound(this.ctx, 'dry-fire')
@@ -156,6 +162,8 @@ export class Loadout {
   /** Call it once in update. */
   update(dt: number) {
     const p = this.player, { input, hud } = this.ctx, s = this.slots[this.at]!, on = !!p && !p.dead && p.enabled && this.enabled
+    // Whoever is beaten in a match lets go of it, and sees the match through other eyes.
+    if (this.ctx.room.fights) { const gone = !!p?.dead; this.view.object.visible = !gone; if (gone !== this.gone) { this.gone = gone; this.show() } }
     this.wait -= dt; this.raised = Math.max(0, this.raised - dt); this.bloom = damp(this.bloom, 0, 7, dt)
     if (this.busy > 0 && (this.busy -= dt) <= 0) { const f = this.after; this.after = null; f?.() }
     if (!p) return
@@ -167,6 +175,8 @@ export class Loadout {
     // Keys turn slowly at first, for aiming, and fast when held.
     this.turning = x || y ? Math.min(1, this.turning + dt * 1.8) : 0; if (on && (x || y)) p.look(TURN.set(x * dt * (0.7 + this.turning * 2.3), y * dt * (0.5 + this.turning * 0.8)))
     p.aim = damp(p.aim, free && !blade && (glass ? this.sights : input.down('aim')) ? 1 : 0, 3 / Math.max(0.05, s.stats.aimTime), dt); if (p.aim < 0.004) p.aim = 0
+    // How the others see him: the gun down while he runs, at the eye while he aims and for a moment after a shot from the hip.
+    this.shown -= dt; const { hands } = this.ctx.room; hands.raise = p.aim > 0.35 || this.shown > 0 ? 2 : p.sprinting ? 0 : 1; hands.slide = p.sliding
     const near = Math.round(p.aim * 5) / 5; if (near !== this.near) { this.near = near; hud.root.style.setProperty('--aim', String(near)) }
     if (on) {
       for (let i = 0; i < this.slots.length && i < 4; i++) if (input.pressed(`slot${i + 1}`)) this.take(i)
@@ -177,8 +187,8 @@ export class Loadout {
       this.bare = !blade && this.busy <= 0 && this.raised <= 0 && !s.ammo && s.left > 0 ? this.bare + dt : 0; if (this.bare > 0.4) { this.bare = 0; this.reload() }
       // A throw or a blow does not wait for the magazine: the reload is broken off.
       const quick = this.raised <= 0 && this.wait <= 0, drop = () => { if (this.busy > 0) { this.busy = 0; this.after = null; this.view.cancel() } }
-      if (this.grenades > 0 && quick && input.pressed('ability')) { drop(); this.grenades--; this.wait = 0.75; sound(this.ctx, 'grenade-pin'); this.view.melee({ seconds: 0.7 }); this.ctx.time.after(0.3, () => { if (!p.dead) grenade(this.ctx, { from: DIR.copy(p.eye).addScaledVector(p.forward, 0.4), dir: p.forward, by: p, damage: 150 * this.damage }) }); this.show() }
-      if (quick && input.pressed('special')) { drop(); this.wait = 0.7; this.view.melee({ onHit: () => this.strike(75, 2) }) }
+      if (this.grenades > 0 && quick && input.pressed('ability')) { drop(); this.grenades--; this.wait = 0.75; this.ctx.room.does('throw'); sound(this.ctx, 'grenade-pin'); this.view.melee({ seconds: 0.7 }); this.ctx.time.after(0.3, () => { if (!p.dead) grenade(this.ctx, { from: DIR.copy(p.eye).addScaledVector(p.forward, 0.4), dir: p.forward, by: p, damage: 150 * this.damage }) }); this.show() }
+      if (quick && input.pressed('special')) { drop(); this.wait = 0.7; this.ctx.room.does('melee'); this.view.melee({ onHit: () => this.strike(75, 2) }) }
       if (this.raised <= 0 && this.wait <= 0 && (s.stats.auto ? input.down('fire') : input.pressed('fire'))) {
         if (blade || s.ammo > 0) { if (this.busy > 0 && s.kind === 'shotgun') { this.busy = 0; this.after = null; this.view.cancel() } if (this.busy <= 0) this.fire() } else if (this.busy <= 0) { this.wait = 0.25; if (s.left > 0) this.reload(); else this.empty() }
       }

@@ -15,8 +15,11 @@ export interface About {
   name: string; description: string; wishes: string[]; rules: string[]
   /** What else players read beside the game: names of contests, events, items and badges, and the news, the lines of events, items and rules. */
   names?: string[]; lines?: string[]
+  /** People play against each other, and whoever wins a match gets a part of the prize pot. */
+  matches?: boolean
 }
-export type Where = keyof About
+export const WHERE = ['name', 'description', 'wishes', 'rules', 'names', 'lines'] as const
+export type Where = (typeof WHERE)[number]
 export function aboutOf({ name = '', description = '', settings, economy, events = [] }: Partial<Pick<Draft, 'name' | 'description' | 'settings' | 'economy'>> & { events?: { name: string; line: string }[] }): About {
   const words = (x: object) => ('text' in x && typeof x.text === 'string' ? [x.text] : [])
   const then = (economy?.rules ?? []).flatMap((r) => r.then), items = economy?.items ?? []
@@ -26,6 +29,7 @@ export function aboutOf({ name = '', description = '', settings, economy, events
     name, description, wishes: Object.values(settings?.wishes ?? {}),
     rules: (economy?.rules ?? []).flatMap((r) => [...(r.when.on === 'words' ? words(r.when) : []), ...r.then.flatMap((t) => (t.do === 'words' ? words(t) : []))]),
     ...(names.length > 0 && { names }), ...(lines.length > 0 && { lines }),
+    ...(economy?.treasury.matchPrize && ['versus', 'both'].includes(settings?.together?.way ?? '') && { matches: true }),
   }
 }
 const PLACES: Record<Where, string> = { name: 'the name of your coin', description: 'the description of your coin', wishes: 'a wish for a build step', rules: 'a rule in your words', names: 'the name of a contest, an event, an item or a badge', lines: 'the news or a line about an event, an item or a rule' }

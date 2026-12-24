@@ -42,7 +42,7 @@ export class Panel {
   reset() {
     // On a phone these three have round buttons of their own.
     this.skills = [{ id: 'rock', name: 'Rockfall. Then click the road', icon: ROCKS, color: ink(this.ctx.theme, '#e3c08e'), key: 'Q' }, { id: 'horn', name: 'Horn. Every tower works twice as fast', icon: HORN, color: ink(this.ctx.theme, '#f0c96a'), key: 'E' }, { id: 'fast', name: 'Fast forward', icon: 'clock', color: ink(this.ctx.theme, '#b9cbd6'), key: 'F' }]
-    Object.assign(this, { post: null, asked: null, spot: null, cursor: null, aiming: false, step_: 0, key: '', items: [], shownFree: false, notes: [], still: true }); this.ring.hide(); this.after.hide(); this.pace()
+    Object.assign(this, { post: null, asked: null, spot: null, cursor: null, aiming: false, step_: this.g.save.keep.taught ? 3 : 0, key: '', items: [], shownFree: false, notes: [], still: true }); this.ring.hide(); this.after.hide(); this.pace()
   }
 
   step(dt) {
@@ -81,13 +81,16 @@ export class Panel {
   }
   /** Every press on the bar. on is false when a lit item was pressed again, and that pays. */
   press(id, on) {
-    if (id === 'back') return this.letGo()
+    if (id === 'back' || this.gone(id)) return this.letGo()
     if (id === 'rock' || id === 'horn' || id === 'fast') { this.ctx.hud.select(null); this.asked = null; return this[id]() }
     if (!on) return this.pay(id)
     this.asked = id; this.aiming = false
   }
+  /** A press on "improve" or "take it down" that comes after its tower was put away: the bar changes one step later than the valley. */
+  gone(id) { return !this.post && (id === 'a' || id === 'b' || id === 'sell') }
   /** The second press. */
   pay(id) {
+    if (this.gone(id)) return this.letGo()
     // The first tower is already picked. A newcomer who presses its button must not put it away again.
     if (this.step_ === 1 && !this.spot && towerOf(id)) { this.ctx.hud.select(id); this.asked = id; return }
     this.ctx.hud.select(null); this.asked = null
@@ -229,7 +232,7 @@ export class Panel {
     if (open) ctx.hud.marker('wagon', HERE.set(WAGON.x, height(WAGON.x, WAGON.z) + 3.1, WAGON.z), { icon: 'cart', color: '#8a5a2c', label: `Shop, ${ctx.coin.symbol}`, edge: false })
     if (this.overWagon && ctx.pointer.tapped) { this.letGo(); ctx.hud.openShop() }
   }
-  /** The first two minutes, taught by doing. */
+  /** The first two minutes, taught by doing. Whoever has done it once is not told again. */
   lesson() {
     const { g, ctx } = this, n = g.posts.list.length
     if (this.step_ === 0) { g.hint ??= bestCell(g, 'bolt', FIRST_X, g.waves.next.road); ctx.hud.select('bolt'); this.step_ = 1; return }
@@ -238,6 +241,6 @@ export class Panel {
       const t = g.posts.list.find((x) => g.posts.stepPrice(x, 'a') <= g.supplies)
       if (t && !this.post && !this.spot) ctx.hud.marker('hint', HERE.set(t.at.x, t.at.y + 3.1, t.at.z), { icon: 'up', label: 'Improve it' })
     }
-    if (g.posts.list.some((t) => t.step)) this.step_ = 3
+    if (this.step_ < 3 && g.posts.list.some((t) => t.step)) { this.step_ = 3; g.save.keep.taught = true }
   }
 }

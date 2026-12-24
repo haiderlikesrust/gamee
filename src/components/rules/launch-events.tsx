@@ -4,7 +4,7 @@ import { CalendarIcon } from '@/components/game/icons'
 import { describeContest } from '@/lib/rules'
 import { CUP_LIMITS, launchCupSchema, MAX_SHARE, type LaunchCup } from '@/lib/types'
 import { ContestFields } from './contest-fields'
-import { useDesk } from './context'
+import { useDesk, waysNow } from './context'
 import { AddButton, Entry } from './entry'
 import { halfToEvents } from './evening'
 import { Dials, LookPicker } from './feel-parts'
@@ -35,7 +35,7 @@ export function useLaunchEvents() {
 /** What an event is, in two short sentences: when, and what it pays. */
 export const launchEventLine = (e: LaunchCup, symbol: string) => `${eventLine(e)} ${describeContest({ ...e, every: 'event', sitOut: 0 }, symbol).split('. ')[0]}.`
 
-const words = (e: PlannedCup, symbol: string) => describeContest({ ...e, every: 'event', sitOut: 0 }, symbol).replace(/\bNaN\b/g, '...')
+const words = (e: PlannedCup, symbol: string, together: boolean) => describeContest({ ...e, every: 'event', sitOut: 0 }, symbol, together).replace(/\bNaN\b/g, '...')
 
 /** When an event starts after the launch, and how long it lasts. */
 export function EventTime({ event: e, onChange }: { event: PlannedCup; onChange: (next: Partial<PlannedCup>) => void }) {
@@ -59,7 +59,8 @@ export function EventTime({ event: e, onChange }: { event: PlannedCup; onChange:
 
 /** The events of the chapter Money, as long as the coin is not launched. */
 export function LaunchEvents() {
-  const { game, book: { economy: { treasury: t }, settings }, change, problem, checked } = useDesk()
+  const desk = useDesk(), { game, book: { economy: { treasury: t }, settings }, change, problem, checked } = desk
+  const together = waysNow(desk).length > 0
   const { events, full, patch, remove, add } = useLaunchEvents()
   if (game.config?.payoutsEnabled === false) return <p className="text-ink-2">Payouts are switched off on this site right now, so there is no prize to plan with.</p>
   return (
@@ -69,7 +70,7 @@ export function LaunchEvents() {
           {events.map((e) => {
             const at = (field: string) => problem(`events.${e.id}.${field}`)
             return (
-              <Entry key={e.id} id={e.id} at={`events.${e.id}`} name={e.name} text={eventLine(e)} full={`${eventLine(e)} ${words(e, game.symbol)}`} removeLabel="Remove this event" onRemove={() => remove(e.id)}
+              <Entry key={e.id} id={e.id} at={`events.${e.id}`} name={e.name} text={eventLine(e)} full={`${eventLine(e)} ${words(e, game.symbol, together)}`} removeLabel="Remove this event" onRemove={() => remove(e.id)}
                 mark={<span className="grid size-11 shrink-0 place-items-center rounded-[14px] bg-pot-events text-white"><CalendarIcon className="size-6" /></span>}>
                 <div className="space-y-7">
                   <div className="grid gap-x-8 gap-y-6 lg:grid-cols-2">

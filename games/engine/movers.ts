@@ -6,6 +6,7 @@ import { takeControl } from './machine'
 import { TopDown, type TopDownOptions } from './topdown'
 import type { Ctx } from './types'
 
+
 /** Controllers for more kinds of games. Part of every Ctx. */
 export interface Movers {
   /** Hero under a high camera: survival, dungeons, farms, shops. */
@@ -39,7 +40,7 @@ const need = (thing: unknown, message: string) => { if (!thing) throw new Error(
 export function movers(ctx: Ctx): Movers {
   // The aim of a top-down hero is not the camera's yaw, so the bot asks the hero.
   const aimAt = ctx.bot.aimAt
-  ctx.bot.aimAt = (p, speed) => (ctx.player instanceof TopDown ? ctx.player.botAim(p, speed ?? 0.22) : aimAt(p, speed))
+  if (TESTER) ctx.bot.aimAt = (p, speed) => (ctx.player instanceof TopDown ? ctx.player.botAim(p, speed ?? 0.22) : aimAt(p, speed))
   return {
     topDown: (o) => (need(o?.body, "ctx.topDown needs a body: ctx.topDown({ body: humanoid({ look: 'adventurer' }) })"), takeControl(ctx, () => new TopDown(ctx, o))),
     flyer: (o) => (need(o?.model, "ctx.flyer needs a model: ctx.flyer({ model: vehicle('plane') })"), o.player === false ? new Flyer(ctx, o) : takeControl(ctx, () => new Flyer(ctx, o))),

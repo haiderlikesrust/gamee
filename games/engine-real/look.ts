@@ -23,6 +23,8 @@ import { isRealSurface, surface as photo, surfaceQuality, type RealMaterial, typ
 import { touched, touchedAt, underfoot } from './touch'
 import { hudStyle, warmHud } from './hudstyle'
 import { viewGun, type ViewGunLook } from './viewgun'
+import { company, grounded } from './company'
+import { luck } from './luck'
 
 // "look": "real" in manifest.json turns a game realistic. It puts the
 // light, the lens and the effects in place before the game's own setup runs, and
@@ -120,9 +122,9 @@ function dressEffects(ctx: Ctx, o: RealLook) {
   const puffs = (at: THREE.Vector3, n: number, size: number, color: ColorLike, rise: number, life: number, spread: number) => {
     const sun = f.sunAt(at.x, at.y + 0.2, at.z), floor = f.floorAt(at.x, at.y, at.z)
     for (let i = 0; i < n; i++) {
-      const s = S.next(i % 3 === 2 ? 'wisp' : 'smoke'), a = Math.random() * 6.2832, r = Math.sqrt(Math.random()) * spread
-      s.x = at.x + Math.cos(a) * r * 0.3; s.y = at.y + Math.random() * size * 0.4; s.z = at.z + Math.sin(a) * r * 0.3; s.vx = Math.cos(a) * r * 2.4; s.vz = Math.sin(a) * r * 2.4; s.vy = rise * (0.5 + Math.random())
-      s.size = size * (0.6 + Math.random() * 0.5); s.grow = 3.2; s.rush = 2.6; s.life = life * (0.7 + Math.random() * 0.6); s.alpha = 0.42; s.fadeOut = 0.15; s.drag = 2.6; s.wind = 0.7; s.floor = floor; s.shade = sun; s.soft = 0.2; s.color(color); S.put()
+      const s = S.next(i % 3 === 2 ? 'wisp' : 'smoke'), a = luck() * 6.2832, r = Math.sqrt(luck()) * spread
+      s.x = at.x + Math.cos(a) * r * 0.3; s.y = at.y + luck() * size * 0.4; s.z = at.z + Math.sin(a) * r * 0.3; s.vx = Math.cos(a) * r * 2.4; s.vz = Math.sin(a) * r * 2.4; s.vy = rise * (0.5 + luck())
+      s.size = size * (0.6 + luck() * 0.5); s.grow = 3.2; s.rush = 2.6; s.life = life * (0.7 + luck() * 0.6); s.alpha = 0.42; s.fadeOut = 0.15; s.drag = 2.6; s.wind = 0.7; s.floor = floor; s.shade = sun; s.soft = 0.2; s.color(color); S.put()
     }
   }
   /** Asked for bright dust, it takes the hue and stays dull. */
@@ -138,7 +140,7 @@ function dressEffects(ctx: Ctx, o: RealLook) {
   fx.muzzle = (at, dir, _color, size = 1) => muzzle(ctx, { at, dir, gun: size > 1.5 ? 'shotgun' : 'rifle', own: near(at) })
   fx.tracer = (a, b) => { tracer(ctx, a, b) }
   fx.explosion = (at, k = {}) => { const s = k.size ?? 1; blastFx(ctx, { at, size: s < 1.3 ? 'grenade' : s < 2.6 ? 'vehicle' : 'building', scale: s < 1.3 ? clamp(s, 0.6, 1.2) : clamp(s / (s < 2.6 ? 1.8 : 3.2), 0.8, 1.3), shake: k.shake === undefined ? 1 : k.shake * 1.6, sound: false }) }
-  fx.debris = (at, k = {}) => { const b = bits(ctx), n = Math.min(16, k.count ?? 8), v = k.speed ?? 5; if ((k.size ?? 1) < 0.05 && n === 1) { casing(ctx, at, k.dir ?? UP); return } for (let i = 0; i < n; i++) { D.randomDirection().multiplyScalar(v * (0.4 + Math.random() * 0.6)); if (k.dir) D.addScaledVector(k.dir, v * 0.6); b.add('chip', at.x, at.y, at.z, { size: (k.size ?? 0.12) * (0.4 + Math.random() * 0.7), vx: D.x, vy: Math.abs(D.y) + v * 0.3, vz: D.z, life: k.life, color: dull(k.color, 0.3) }) } }
+  fx.debris = (at, k = {}) => { const b = bits(ctx), n = Math.min(16, k.count ?? 8), v = k.speed ?? 5; if ((k.size ?? 1) < 0.05 && n === 1) { casing(ctx, at, k.dir ?? UP); return } for (let i = 0; i < n; i++) { D.set(luck() - 0.5, luck() - 0.5, luck() - 0.5).normalize().multiplyScalar(v * (0.4 + luck() * 0.6)); if (k.dir) D.addScaledVector(k.dir, v * 0.6); b.add('chip', at.x, at.y, at.z, { size: (k.size ?? 0.12) * (0.4 + luck() * 0.7), vx: D.x, vy: Math.abs(D.y) + v * 0.3, vz: D.z, life: k.life, color: dull(k.color, 0.3) }) } }
   fx.decal = (at, normal, k = {}) => { const big = (k.size ?? 0.12) > 0.45; decal(ctx, big ? { kind: 'scorch', at, normal, size: k.size! * 2 } : { kind: 'bullet', at, normal, on: touchedAt(ctx, at, normal).on, size: k.size }) }
   fx.flashLight = (at, color, power = 20, seconds = 0.1) => f.flash(at, color, power * 2, seconds)
   // Rings, stars and floating numbers are the language of soft games. Warnings on the ground stay.
@@ -195,6 +197,8 @@ export function realLook(ctx: Ctx, o: RealLook = {}): RealLight {
   surfaceQuality(ctx.renderer.quality as 0 | 1 | 2)
   effects(ctx, { wind }); sounds(ctx, { place: place ?? null })
   dressEffects(ctx, o); dressWorld(ctx); hudStyle(); warmHud(ctx.hud.root)
+  // Other people carry the guns of this look and are shown its way.
+  ctx.room.weapons = () => [...GUN_KINDS]; ctx.room.give = (k) => gun(k as GunKind); ctx.room.look = company(ctx)
 
   // People walk and run at the pace of people.
   const first = ctx.firstPerson, third = ctx.thirdPerson, add = ctx.mobs.add.bind(ctx.mobs), plainHands = ctx.viewModel
@@ -204,7 +208,7 @@ export function realLook(ctx: Ctx, o: RealLook = {}): RealLight {
   ctx.mobs.add = (k: MobOptions) => {
     // Bodies stay where they fell for a while instead of dissolving in front of the player.
     const m = add({ linger: 16, ...k }), b = m.body
-    if (b instanceof RealBody) { const floor = ctx.physics; b.world ??= floor; b.ground ??= (x, z) => { const y = floor.groundAt(x, z, m.position.y + 0.5); return y > m.position.y - 0.6 ? y : m.position.y }; b.onStep ??= () => { if (m.position.distanceToSquared(ctx.camera.position) < 480) footstep(ctx, underfoot(ctx, m.position), m.position, { run: m.velocity.lengthSq() > 9 }) } }
+    if (b instanceof RealBody) grounded(ctx, b, m)
     return m
   }
   return ctx.light

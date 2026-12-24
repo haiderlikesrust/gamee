@@ -1,6 +1,7 @@
 import { LEFT_OUT, stepFor, TOPICS, type Answer, type Ask, type Note, type Offer, type Question } from '../../../brief'
-import { whereLine, wishText, type About, type Where, type Wish } from '../../../lock'
+import { WHERE, whereLine, wishText, type About, type Where, type Wish } from '../../../lock'
 import { CAN, canHere, cannotIn, isMoney, type CanId, type Made, type MoneyId } from './can'
+import { MOST_SHARE, saidTogether } from '../plan-together'
 import { contest, PRIZES } from './coins'
 import { paidIn } from '../read/prompt'
 import { overlaps, saysNoMore, within } from './wishes'
@@ -39,8 +40,8 @@ export const LOCKS: { [K in CanId]: Lock & { stops: K extends MoneyId ? 'money' 
     ways: [['Characters in the game talk', 'Characters run by the computer talk to the player.']],
   },
   saves: {
-    stops: 'game', why: 'A world that is still there tomorrow is another game than one that starts anew with every run.',
-    ways: [['Every run is complete in itself', 'Every run starts fresh and is complete in itself.'], ['A best score to beat', 'Every run starts fresh, and the player tries to beat their best score.']],
+    stops: 'game', why: 'A world that goes on by itself is another game than one that waits for its player.',
+    ways: [['It waits until the player is back', 'What the player has reached or built is kept, and it is as they left it on the next visit.'], ['The wallet is enough', 'What the player has reached is kept for their next visit, without anything to fill in.'], ['Every run is complete in itself', 'Every run starts fresh and is complete in itself.']],
   },
   making: {
     stops: 'game', why: 'Making levels for others is what the others are missing then.',
@@ -83,9 +84,23 @@ export const isStop = (id: string, made?: Made): id is CanId => Object.hasOwn(LO
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 const once = (quotes: string[]) => quotes.filter((q, i) => quotes.findIndex((x) => same(x, q)) === i)
 
+/**
+ * "The winner of every race gets 5% of the prize pot" is possible where people race each other, like "every 10 minutes the
+ * best 3 share 5%". The page offers it next to the words, see plan-together.ts. The whole pot is still a promise nobody keeps.
+ */
+function paidByMatch(text: string, made?: Made): (at: number) => boolean {
+  const said = made?.rooms?.length ? saidTogether(text, made.rooms) : null
+  const prize = said?.parts.find((p) => p.take === 'prize' || p.take === 'big')
+  if (!prize || said!.not.some((n) => n.why === 'whole' || n.why === 'half')) return () => false
+  const from = text.indexOf(prize.said)
+  return (at) => at >= from && at < from + prize.said.length
+}
+
 /** What a text asks for that has to be settled, by its words. */
 export function wishesOf(text: string, line = false, made?: Made): Wish[] {
-  const found = cannotIn(text, line).filter((f) => isStop(f.id, made))
+  // The AI has to build a line, and it builds no prize.
+  const paid = line ? () => false : paidByMatch(text, made)
+  const found = cannotIn(text, line).filter((f) => isStop(f.id, made) && !(f.id === 'pot' && paid(f.at)))
   return [...new Set(found.map((f) => f.id))].map((id) => ({ id, says: CAN[id].says, quotes: once(found.filter((f) => f.id === id).map((f) => f.quote)).slice(0, 20) }))
 }
 
@@ -101,7 +116,7 @@ export const promisesIn = (text: string, name: boolean, made?: Made): Wish[] => 
 /** What the rest of a launch asks for, by its words: its name, the text buyers read, the wishes for the build steps and the rules in words. The names and lines in its rulebook are only read for promises about money. */
 export function wishesAbout(about: About, made?: Made): Wish[] {
   const read = (where: Where, text: string) => (where === 'names' || where === 'lines' ? promisesIn(text, where === 'names', made) : besideOf(text, made).filter((w) => where !== 'name' || !NOT_IN_A_NAME.includes(w.id)))
-  const found = (Object.keys(about) as Where[]).flatMap((where) => [about[where] ?? []].flat().flatMap((text) => read(where, text)).map((w) => ({ ...w, where })))
+  const found = WHERE.flatMap((where) => [about[where] ?? []].flat().flatMap((text) => read(where, text)).map((w) => ({ ...w, where })))
   return [...new Set(found.map((w) => w.id))].map((id) => {
     const mine = found.filter((w) => w.id === id), where = [...new Set(mine.map((w) => w.where))]
     return { id, says: CAN[id as CanId].says, quotes: once(mine.flatMap((w) => w.quotes)).slice(0, 20), where, ...(isMoney(id) && where.some((w) => w !== 'wishes' && w !== 'rules') && { promise: true as const }) }
@@ -135,9 +150,11 @@ function allWishes(prompt: string, asks: Ask[], made?: Made, paid: string[] = []
 }
 
 const INSTEAD = 'What should happen instead?'
-function questionFor(w: Wish): Question {
+/** What comes closest to "the winner gets the pot" where people play against each other. The page sets it when it is picked. */
+const MATCH: Answer = { id: 'match', text: `Whoever wins a match gets up to ${MOST_SHARE}% of it`, line: '', offers: [], match: true }
+function questionFor(w: Wish, match = false): Question {
   const { ask, ways = [] } = LOCKS[w.id as CanId]
-  const answers = ways.map(([text, line, offer], i): Answer => ({ id: `a${i + 1}`, text, line, offers: offer ? [offer] : [] }))
+  const answers = [...(match && w.id === 'pot' ? [MATCH] : []), ...ways.map(([text, line, offer], i): Answer => ({ id: `a${i + 1}`, text, line, offers: offer ? [offer] : [] }))].slice(0, 3)
   return {
     id: `no-${w.id}`, topic: 'cannot', says: w.says, cannot: w.id, quote: wishText(w.quotes), ...(w.where && { where: whereLine(w) }), text: ways.length ? ask ?? INSTEAD : 'Can it be left out?',
     answers: [...answers, { id: LEFT_OUT, text: ways.length ? 'Leave it out' : 'Yes, leave it out', line: '', offers: [] }].slice(0, 4),
@@ -152,7 +169,10 @@ const note = (w: Wish): Note => ({ wish: wishText(w.quotes), says: w.says, id: w
  * settles every impossible prize at once. asks: everything a model has said about this text before. about: the rest of the launch. made: the game it starts from. paid: the words that the rules on offer stand on.
  */
 export function withLocks(ask: Ask, prompt: string, { asks = [], about, made, paid }: { asks?: Ask[]; about?: About; made?: Made; paid?: string[] } = {}): Ask {
-  const wishes = withAbout(allWishes(prompt, [ask, ...asks], made, paid), about, made)
+  // What the launch pays whoever wins a match is all that can be had of "the winner gets the pot". The text that buyers read must still not say more.
+  const mine = allWishes(prompt, [ask, ...asks], made, paid).filter((w) => w.id !== 'pot' || !about?.matches || !made?.rooms?.length)
+  const wishes = withAbout(mine, about, made)
+  const match = !!made?.rooms?.length && !!saidTogether(prompt, made.rooms)?.parts.some((p) => p.take === 'prize')
   const by = new Map(wishes.map((w) => [w.id, w]))
   const coins = ask.questions.find((q) => q.topic === 'coins' && q.cannot && by.has(q.cannot))
   const prizes = coins ? wishes.filter((w) => w.id !== coins.cannot && (PRIZES as readonly string[]).includes(w.id)) : []
@@ -163,7 +183,7 @@ export function withLocks(ask: Ask, prompt: string, { asks = [], about, made, pa
   }
   const all = [
     ...ask.questions.map((q): Question => (q.cannot && by.has(q.cannot) ? { ...q, quote: wishText(by.get(q.cannot)!.quotes), ...placed(q), ...(q === coins && prizes.length > 0 && { also: prizes.map(note) }) } : q)),
-    ...wishes.filter((w) => !asked.has(w.id)).map(questionFor),
+    ...wishes.filter((w) => !asked.has(w.id)).map((w) => questionFor(w, match)),
   ]
   const order = (q: Question) => (q.cannot ? TOPICS.indexOf(q.topic) : 100)
   // An entry fee that has a question already is not said back as well.

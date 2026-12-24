@@ -6,7 +6,7 @@ import { everyText } from '@/lib/limits'
 import { describeContest } from '@/lib/rules'
 import type { ContestView, GameDetail, PlayerState, ScoreRow } from '@/lib/types'
 import { TimeLeft, useBrowser } from './bits'
-import { neverFills, placeLine, spanLine, toWin, twistLine } from './contest-lines'
+import { capLine, neverFills, placeLine, spanLine, toWin, twistLine } from './contest-lines'
 import { CalendarIcon, TrophyIcon } from './icons'
 
 export function Board({ rows, wallet, label, prizes = 0, max = 10 }: { rows: ScoreRow[]; wallet: string | null; label: string; /** This many places win something. */ prizes?: number; max?: number }) {
@@ -35,8 +35,8 @@ export function Board({ rows, wallet, label, prizes = 0, max = 10 }: { rows: Sco
 }
 
 /** One contest or event. The large version leads its section, with the board next to the words where there is room. */
-export function ContestPanel({ c, game, wallet, balance, rests, rows = 10, brief, large, className }: {
-  c: ContestView; game: GameDetail; wallet: string | null; balance: number | null; /** From the player's state. */ rests?: PlayerState['rests']; rows?: number
+export function ContestPanel({ c, game, wallet, balance, rests, off, rows = 10, brief, large, className }: {
+  c: ContestView; game: GameDetail; wallet: string | null; balance: number | null; /** From the player's state. */ rests?: PlayerState['rests']; off?: PlayerState['off']; rows?: number
   /** Leaves out the fine print. */ brief?: boolean; large?: boolean; className?: string
 }) {
   const event = c.every === 'event'
@@ -45,7 +45,7 @@ export function ContestPanel({ c, game, wallet, balance, rests, rows = 10, brief
   // The server does not know what time it is where the player lives.
   const hours = useBrowser(() => `${spanLine(c.startsAt, c.endsAt)}, your time.`, '')
   const note = c.note && <p className="mt-3 text-[15px] text-ink-2">{c.note}</p>
-  const fine = !brief && <p className="num text-[15px] text-ink-2">{describeContest(c, game.symbol)}</p>
+  const fine = !brief && <p className="num text-[15px] text-ink-2">{describeContest(c, game.symbol, !!game.together?.ways.length)}</p>
   const what = (
     <>
       <p className="flex items-center gap-2 text-[15px] text-ink-2">
@@ -64,11 +64,12 @@ export function ContestPanel({ c, game, wallet, balance, rests, rows = 10, brief
       <div><dt className="text-[13px] text-ink-3">{running ? 'Ends in' : 'Starts in'}</dt><dd className="font-display text-[28px] font-semibold leading-tight"><TimeLeft ts={running ? c.endsAt : c.startsAt} /></dd></div>
     </dl>
   )
+  const cap = capLine(c) && <p className="num text-[15px] text-ink-2">{capLine(c)}</p>
   const board = running ? (
     <>
       {c.board.length > 0 ? <Board rows={c.board} wallet={wallet} label={game.scoreLabel} prizes={c.winners} max={rows} />
         : <p className="rounded-[18px] bg-sunken px-4 py-4 text-[15px] text-ink-2 dark:bg-bg">Nobody has a score in this round yet. The first run takes the top spot.</p>}
-      <p className="num mt-4 text-[15px] font-medium">{placeLine(c, game, wallet, balance, rests)}</p>
+      <p className="num mt-4 text-[15px] font-medium">{placeLine(c, game, wallet, balance, rests, off)}</p>
     </>
   ) : <p className="min-h-[1.5em] text-[15px] text-ink-2">{hours}</p>
 
@@ -77,7 +78,7 @@ export function ContestPanel({ c, game, wallet, balance, rests, rows = 10, brief
       <article className={cx('grid grid-cols-1 gap-x-12 gap-y-6 rounded-card bg-surface p-5 sm:p-7 lg:grid-cols-2', className)}>
         <div className="flex flex-col gap-6">
           <div>{what}</div>
-          {numbers}
+          {cap ? <div className="space-y-2">{numbers}{cap}</div> : numbers}
           {fine && <div className="mt-auto">{fine}</div>}
         </div>
         <div>{board}</div>
@@ -87,6 +88,7 @@ export function ContestPanel({ c, game, wallet, balance, rests, rows = 10, brief
   return (
     <article className={cx('rounded-card bg-surface p-5 sm:p-7', className)}>
       <div className="grid grid-cols-1 items-start gap-x-8 gap-y-4 sm:grid-cols-[minmax(0,1fr)_auto]"><div>{what}</div>{numbers}</div>
+      {cap && <div className="mt-3">{cap}</div>}
       <div className="mt-5">{board}</div>
       {fine && <div className="mt-4 border-t border-line pt-4">{fine}</div>}
     </article>

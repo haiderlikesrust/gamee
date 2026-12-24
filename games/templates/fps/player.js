@@ -7,7 +7,8 @@ export function createPlayer(ctx, place, start, within) {
   const { num, coin, hud, fx } = ctx
   const p = ctx.firstPerson({ at: [start.at[0], 0.1, start.at[1]], yaw: start.turn, slide: true, grace: 0.06, health: num('playerHealth') + coin.bonus('health') })
   const spare = (n) => { ctx.run.lives += n; hud.lives(ctx.run.lives) }
-  spare(num('spareLives'))
+  // Friends help each other up, so nobody has lives to spare.
+  if (!ctx.room.together) spare(num('spareLives'))
   let look = 0, hidden = 0, heart = 0
   const equip = () => { const most = num('playerHealth') + coin.bonus('health'); p.speedScale = num('playerSpeed') * coin.effect('speed'); if (most !== p.maxHealth) { p.health = Math.max(1, p.health + most - p.maxHealth); p.maxHealth = most } }
   equip(); ctx.run.own({ dispose: coin.on('change', equip) })
@@ -20,6 +21,7 @@ export function createPlayer(ctx, place, start, within) {
     return place.cover.filter((q) => far(q) < 32 && inside(q)).sort((a, b) => far(a) - far(b)).find((q) => { V.set(q.at[0], q.at[1], q.at[2]); if (men.some((m) => m.distance(V) < 11) || !paths.reaches(V)) return false; V.y += 1; return !men.some((m) => ctx.physics.sees(m.eye(), V)) })
   }
   p.onRevive = () => {
+    if (ctx.room.together) { hidden = 9; for (const m of ctx.mobs.list) if (!m.dead && m.distance(p.position) < 10) m.stun(1.2); hud.banner('You are up again', '', 1.6); return }
     ctx.moment('life-lost')
     const q = shelter()
     if (q) { const m = ctx.mobs.nearest(p.position, 60), yaw = m ? Math.atan2(m.position.x - q.at[0], m.position.z - q.at[2]) : p.yaw; p.teleport([q.at[0], q.at[1] + 0.05, q.at[2]], yaw) }

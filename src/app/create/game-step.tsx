@@ -6,6 +6,7 @@ import { PacksLine } from '@/components/plugins-panel'
 import { Switch } from '@/components/rules/fields'
 import { borrowedNames } from '@/components/rules/plugins'
 import type { Problems } from '@/components/rules/problems'
+import { TogetherQuestion } from '@/components/together/question'
 import { Button, cx, Field, Spinner } from '@/components/ui'
 import { BUILDERS, TEMPLATES, type Builder, type GamePlan, type Plugins, type PublicConfig } from '@/lib/types'
 import { MAX_PROMPT, MIN_PROMPT, promptParts, type Form } from './form'
@@ -30,7 +31,8 @@ const BUILDER_TEXT: Record<Builder, { name: string; by: string }> = {
 
 export interface PlanView { plan: GamePlan | null; busy: boolean; error: string | null; finalise: (again?: boolean) => Promise<GamePlan> }
 
-export function GameStep({ form, problems, refusedPacks, config, plan, starters, talk, held, led, onRule, onChange, onPlugins }: {
+export function GameStep({ form, problems, refusedPacks, config, plan, starters, talk, held, led, onRule, onChange, onPlugins, onPlanEvent }: {
+  /** A match at a set time is an event, and those are planned in the next step. */ onPlanEvent: () => void
   talk: TalkView; held: boolean; /** How often the page has led here to what is open. */ led: number; /** They want a rule from these words. */ onRule: (words: string) => void
   form: Form; problems: Problems; refusedPacks?: string; config: PublicConfig | undefined; plan: PlanView; starters: Choice[]
   onChange: (next: Partial<Form>) => void; onPlugins: (next: Plugins) => void
@@ -77,6 +79,10 @@ export function GameStep({ form, problems, refusedPacks, config, plan, starters,
 
       {(plan.plan?.packs || form.plugins['collector-crypt'] || refusedPacks) && (
         <PacksLine value={form.plugins} onChange={onPlugins} config={config} prompt={promptParts(form.prompt).used} words={[form.name, form.symbol, form.description]} refused={refusedPacks} />
+      )}
+
+      {config?.together && plan.plan && (
+        <TogetherQuestion said={plan.plan.together} rooms={plan.plan.rooms} book={form} error={problems.together} onTake={({ economy, settings }) => onChange({ economy, settings })} onPlan={onPlanEvent} />
       )}
 
       <fieldset className="mt-9">

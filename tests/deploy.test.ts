@@ -21,19 +21,20 @@ describe('Dockerfile', () => {
   const stages = Object.fromEntries(file.split(/^FROM /m).slice(1).map((s) => [/ AS (\S+)/.exec(s)![1]!, s]))
   const filesOf = (dir: string): string[] => readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && /\.(ts|tsx|mjs)$/.test(f.name)).map((f) => path.join(f.parentPath, f.name))
 
-  test('the worker gets every folder that its code comes from', () => {
-    const has = [...stages.worker!.matchAll(/^COPY (?:--from=\S+ )?(\S+) \.\/(\S+)$/gm)].map((m) => m[2]!)
+  test.each(['worker', 'rooms'])('the %s gets every folder that its code comes from', (stage) => {
+    const has = [...stages[stage]!.matchAll(/^COPY (?:--from=\S+ )?(\S+) \.\/(\S+)$/gm)].map((m) => m[2]!)
     const wanted = new Set<string>()
     for (const dir of has.filter((d) => existsSync(d) && d !== 'public' && d !== 'games')) {
-      for (const f of filesOf(dir)) for (const m of read(f).matchAll(/(?:from|import)\s*\(?'(\.\.?\/[^']+)'/g)) wanted.add(path.relative('.', path.resolve(path.dirname(f), m[1]!)).split(path.sep)[0]!)
+      // Nothing in rooms/ comes near the server code of the site, see tests/rooms-key.test.ts.
+      for (const f of filesOf(dir).filter((f) => stage === 'worker' || !f.startsWith(path.join('src', 'lib', 'server')))) for (const m of read(f).matchAll(/(?:from|import)\s*\(?'(\.\.?\/[^']+)'/g)) wanted.add(path.relative('.', path.resolve(path.dirname(f), m[1]!)).split(path.sep)[0]!)
     }
     expect(wanted).toContain('src')
-    expect([...wanted].filter((d) => !has.includes(d))).toEqual([])
+    expect([...wanted].filter((d) => !has.some((h) => h.split('/')[0] === d))).toEqual([])
   })
 
   test('the web server is what comes out without a target, nobody runs as root, and the worker can start without the tools of the build', () => {
     expect(Object.keys(stages).at(-1)).toBe('web')
-    for (const s of ['web', 'worker']) expect(stages[s]).toMatch(/^USER node$/m)
+    for (const s of ['web', 'worker', 'rooms']) expect(stages[s]).toMatch(/^USER node$/m)
     const p = JSON.parse(read('package.json')) as { dependencies: Record<string, string> }
     for (const name of ['tsx', 'esbuild', 'playwright-core', 'next']) expect(p.dependencies).toHaveProperty(name)
   })
@@ -75,6 +76,36 @@ describe('the rights of the worker', () => {
     expect(read('node_modules/playwright-core/lib/coreBundle.js')).toContain('"--disable-dev-shm-usage"')
     expect(compose).toMatch(/^ {4}tmpfs:\n {6}- \/tmp:size=1g,mode=1777$/m)
     expect(/^ {4}memswap_limit: (\S+)$/m.exec(compose)?.[1]).toBe(/^ {4}mem_limit: (\S+)$/m.exec(compose)?.[1])
+  })
+})
+
+describe('the program for matches', () => {
+  const compose = read('compose.rooms.yml'), image = read('Dockerfile')
+
+  test('strangers talk to it, so it gets neither data nor keys, only the file with the key of its own door', () => {
+    expect([...compose.matchAll(/^ {6}- (\S*\/\S+:\S+|\S+:\/\S+)$/gm)].map((m) => m[1])).toEqual(['key:/rooms-key:ro', '/tmp:size=64m,mode=1777'])
+    for (const l of ['target: rooms', 'read_only: true', 'no-new-privileges:true', 'name: ploot-rooms', 'external: true', 'restart: unless-stopped']) expect(compose).toContain(l)
+    expect(compose).toMatch(/cap_drop:\n {6}- ALL/)
+    expect(compose).not.toMatch(/ploot-data|ploot-keys|privileged: true|unconfined|cap_add|^ +ports:/m)
+  })
+
+  test('it has time to let the last matches end, and web, image and guide use the same place for the key', () => {
+    const waits = Number(/PATIENCE = (\d+) \* 60_000/.exec(read('rooms/index.ts'))?.[1])
+    expect(waits).toBeGreaterThan(1)
+    expect(Number(/stop_grace_period: (\d+)s/.exec(compose)![1])).toBeGreaterThan(waits * 60 + 20)
+    for (const t of [compose, image, read('docs/SERVER.md')]) expect(t).toContain('/rooms-key/key')
+    expect(read('docs/SERVER.md')).toContain('| `ploot-rooms` | `/rooms-key` |')
+  })
+
+  test('its health check says yes while the last matches end, and no when nobody answers', async () => {
+    const state = { status: 200, text: 'ok' }, s = await (async () => { const h = createServer((_, res) => res.writeHead(state.status).end(state.text)); await new Promise<void>((r) => h.listen(0, '127.0.0.1', r)); return h })()
+    const port = String((s.address() as AddressInfo).port), check = () => run('deploy/rooms-health.mjs', [], { ROOMS_PORT: `0.0.0.0:${port}` })
+    try {
+      expect(await check()).toEqual({ code: 0, said: '200 ok' })
+      Object.assign(state, { status: 503, text: 'restarting' }); expect(await check()).toEqual({ code: 0, said: '503 restarting' })
+      Object.assign(state, { status: 502, text: 'bad gateway' }); expect((await check()).code).toBe(1)
+    } finally { s.closeAllConnections(); s.close() }
+    expect((await check()).code).toBe(1)
   })
 })
 

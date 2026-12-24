@@ -1,5 +1,7 @@
 import * as THREE from 'three'
+import { tape } from './tape'
 import { clamp } from './math'
+
 
 // Games ask about actions ("jump"), never about keys. Keyboard, mouse, gamepad,
 // touch and the test bot all feed the same actions.
@@ -101,8 +103,7 @@ export class Input {
       if (was && !this.locked && this.enabled && this.wantLock) this.onPause?.()
     })
     // Where the mouse cannot be captured, moving it still turns the view.
-    let refused = 0
-    document.addEventListener('pointerlockerror', () => { if (++refused >= 3) this.noLock = true })
+    document.addEventListener('pointerlockerror', () => { if (++this.refused >= 3) this.noLock = true })
     if (this.touch) this.touchUi()
   }
 
@@ -182,7 +183,7 @@ export class Input {
   capture(on: boolean) { this.wantLock = on; if (!on && this.locked) document.exitPointerLock() }
   lock() {
     // On Windows a hidden test browser would grab the real mouse of the person at the computer.
-    if (navigator.webdriver) { this.noLock = true; return }
+    if (tape.ask(() => (navigator.webdriver ? 1 : 0))) { this.noLock = true; return }
     if (!this.wantLock || this.touch || this.locked) return
     // Browsers refuse a new lock for about a second after Escape. The next click works.
     try { const p = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined; p?.catch?.(() => {}) } catch { /* not available in this frame */ }
@@ -190,17 +191,20 @@ export class Input {
   unlock() { if (this.locked) document.exitPointerLock() }
   get hasLock() { return this.locked || !this.wantLock || this.touch || this.noLock || this.device !== 'keys' }
 
+  private refused = 0
+  /** Forgets everything a bot or a finger of the last run left behind. */
+  fresh() { this.release(); for (const s of this.states.values()) s.held = s.pressed = s.released = s.wantPress = s.bot = false; this.botMoveOn = false; this.look.set(0, 0); this.stickOn = {} }
   setEnabled(on: boolean) {
     this.enabled = on
     if (!on) { this.release(); this.look.set(0, 0) }
     if (this.ui) this.ui.style.display = on ? '' : 'none'
   }
 
-  // ---- Bot ------------------------------------------------------------------
-  botHold(action: string, on: boolean) { const s = this.state(action); if (on && !s.bot) s.wantPress = true; s.bot = on }
-  botPress(action: string) { this.state(action).wantPress = true }
-  botStick(x: number, y: number) { this.botMoveOn = true; this.botMove.set(clamp(x, -1, 1), clamp(y, -1, 1)) }
-  botLook(x: number, y: number) { this.look.x += x; this.look.y += y }
+  // ---- Test player ------------------------------------------------------------
+  botHold(action: string, on: boolean) { if (!TESTER) return; const s = this.state(action); if (on && !s.bot) s.wantPress = true; s.bot = on }
+  botPress(action: string) { if (TESTER) this.state(action).wantPress = true }
+  botStick(x: number, y: number) { if (!TESTER) return; this.botMoveOn = true; this.botMove.set(clamp(x, -1, 1), clamp(y, -1, 1)) }
+  botLook(x: number, y: number) { if (!TESTER) return; this.look.x += x; this.look.y += y }
 
   // ---- Per step -------------------------------------------------------------
 

@@ -1,14 +1,16 @@
 import { gameRule, type GameRule } from '../bridge'
 import { KEPT_A_DAY, limitWindow, ruleOpenAt } from '../limits'
+import type { Counts } from '../rooms'
 import { COIN_RULES_A_DAY, COIN_RUN_SECONDS, describeThen, describeWhen, describeWho, listed, type Terms } from '../rules'
 import { KEPT_ACTIONS, type Coming, type Economy, type Rule, type RuleHit } from '../types'
 import { waitingRules } from './ai/wiring'
 import { all, get, run, tx, type GameRow, type RoundRow, type RuleHitRow } from './db'
+
 import { fail } from './http'
 import { COIN_UNIT, economyOf, gameById, liveManifest, payoutsOn, utcDay } from './lookup'
 import { standingOf, type Standing } from './players'
 import { DAY, MINUTE, SECOND } from './rate'
-import { openRuleDay, titleOf } from './rounds'
+import { openRuleDay, titleOf, WON } from './rounds'
 import { payoutsHeld } from './stops'
 import { NO_COINS } from './treasury'
 
@@ -65,10 +67,10 @@ export function rulesLeft(row: GameRow, wallet: string, who: Standing, economy =
 /** open: anybody can have it, so its points are part of the plain score. picked: only for wallets that the creator chose by hand. */
 export type RunRule = GameRule & { open: boolean; picked?: true }
 /** The rules that can raise the score of a run that starts now. Stored with it, because the creator may change them while it is going. */
-export function scoringRules(row: GameRow, wallet: string | null, who: Standing, economy = economyOf(row)): RunRule[] {
+export function scoringRules(row: GameRow, wallet: string | null, who: Standing, way: 'alone' | 'room' = 'alone', economy = economyOf(row)): RunRule[] {
   const left = wallet ? rulesLeft(row, wallet, who, economy) : {}
   const picked = new Set(economy.groups.filter((g) => g.who.kind === 'wallets').map((g) => g.id))
-  return openTo(row, who, economy).filter((r) => (!wallet || left[r.id]) && r.then.some((t) => t.do === 'points' || t.do === 'score'))
+  return openTo(row, who, economy).filter((r) => countsIn(r, way) && (!wallet || left[r.id]) && r.then.some((t) => t.do === 'points' || t.do === 'score'))
     .map((r) => ({ ...gameRule(r, left[r.id]), open: !r.who.tier && !r.who.group, ...(r.who.group && picked.has(r.who.group) ? { picked: true as const } : {}) }))
 }
 
@@ -118,8 +120,13 @@ function give(row: GameRow, h: RuleHitRow, noCoins: string | null): RuleHit {
   return { rule: h.rule_id, given: kept, note: noCoins }
 }
 
+/** Whether a rule counts where this happened. room: a match that still runs, and only its receipt says which way it was. What happens outside of a run counts always. */
+export const countsIn = (r: Pick<Rule, 'counts'>, way: Counts | 'room' | undefined): boolean => !r.counts || !way || (way === 'room' ? r.counts.some((c) => c !== 'alone') : r.counts.includes(way))
+
 export interface OpenRun {
   id: string; wallet: string; startedAt: number
+  /** In a match with others. */
+  room?: boolean
   /** The highest score this run can have by now, and the highest that everybody could have. */
   reach: number; open: number
 }
@@ -135,7 +142,7 @@ export function reportRule(row: GameRow, r: OpenRun, ruleId: string, who: Known)
     if (!rule) fail(404, 'no_rule', 'The creator has changed this rule.')
     if (!gameRule(rule).report) fail(400, 'not_reported', 'A game cannot report this rule.')
     if (waitingRules(row, economy, liveManifest(row)).includes(rule.id)) fail(409, 'not_built', 'The AI has not built this rule yet.')
-    if (!ruleOpenAt(rule.time, r.startedAt, row.launched_at)) return []
+    if (!ruleOpenAt(rule.time, r.startedAt, row.launched_at) || !countsIn(rule, r.room ? 'room' : 'alone')) return []
     if (who.sure === false && (rule.who.tier || rule.who.group)) fail(503, 'balance_unavailable', 'We could not read your balance from Solana.')
     if (!isFor(rule, who, economy)) return [{ rule: rule.id, given: [], note: `This one is only for ${describeWho(rule.who, termsOf(row, economy))}.` }]
     const all = keptBy(rule, economy)
@@ -173,17 +180,19 @@ export const dropHits = (where: string, ...args: (string | number)[]) => void ru
 
 // ---- What the server sees for itself -----------------------------------------------------
 
-export type Seen = { on: 'end'; run: string; lasted: number } | { on: 'streak'; days: number; lasted: number } | { on: 'buy'; item: string; purchase: string } | { on: 'pack'; order: string }
+/** way: left out for a run alone. among: whether he came in among the first so many of a match, see inFirst() in lib/matches.ts. */
+export type Seen = { on: 'end'; run: string; lasted: number; way?: Counts } | { on: 'won'; run: string; lasted: number; way: Counts; among: (first: number) => boolean } | { on: 'streak'; days: number; lasted: number; way?: Counts } | { on: 'buy'; item: string; purchase: string } | { on: 'pack'; order: string }
 
 /** Carries out the rules for something that is certain. Repeating it for the same event changes nothing. */
 export function noticed(row: GameRow, wallet: string, who: Known, what: Seen): RuleHit[] {
   const economy = economyOf(row)
-  const matches = (r: Rule) => r.when.on === what.on
+  const matches = (r: Rule) => r.when.on === what.on && countsIn(r, 'lasted' in what ? what.way ?? 'alone' : undefined)
+    && (r.when.on !== 'won' || (what.on === 'won' && what.among(r.when.first)))
     && (r.when.on !== 'streak' || (what.on === 'streak' && what.days > 0 && what.days % r.when.days === 0))
     && (r.when.on !== 'buy' || !r.when.item || (what.on === 'buy' && what.item === r.when.item))
   if (!economy.rules.some((r) => r.on && matches(r))) return []
   // One streak a day, however many runs the day has.
-  const ref = what.on === 'end' ? what.run : what.on === 'buy' ? `buy:${what.purchase}` : what.on === 'pack' ? `pack:${what.order}` : `streak:${utcDay(Date.now())}`
+  const ref = what.on === 'end' ? what.run : what.on === 'won' ? `${WON}${what.run}` : what.on === 'buy' ? `buy:${what.purchase}` : what.on === 'pack' ? `pack:${what.order}` : `streak:${utcDay(Date.now())}`
   return tx(() => openTo(row, who, economy, Date.now() - ('lasted' in what ? what.lasted : 0)).filter(matches).flatMap((r) => {
     if (get('SELECT 1 FROM rule_hits WHERE ref = ? AND rule_id = ? AND wallet = ? AND game_id = ?', ref, r.id, wallet, row.id)) return []
     if (leftOf(row.id, wallet, r, HELD) < 1) return []
@@ -229,6 +238,11 @@ export async function noticePacks(order?: string): Promise<void> {
 
 // ---- What is on its way --------------------------------------------------------------------
 
+/** What a prize was for. Whoever is paid for a match has won it, so there is no place to say. */
+export const nameOfPrize = (r: RoundRow | undefined, rank: number): string =>
+  rank === 0 ? 'Coins from rules' : r?.kind === 'match' ? MATCH_WON : `${r ? titleOf(r) : 'Best of the day'}, place ${rank}`
+export const MATCH_WON = 'A match won against others'
+
 /** Coins a player will get: prizes that are booked, and what rules promised today. */
 export function comingTo(row: GameRow, wallet: string): Coming[] {
   const paidAt = new Map<number, number>()
@@ -245,9 +259,9 @@ export function comingTo(row: GameRow, wallet: string): Coming[] {
     ? `The treasury does not hold enough coins right now. It is sent ${held ? 'when it does and payouts run again' : 'as soon as it does'}.`
     : `Hold some ${row.symbol} and it is sent${held ? ' when payouts run again' : ''}.`
   return [
-    ...all<{ coin: string; rank: number; round: string; waits: number }>(`SELECT coin, rank, round, waits FROM rewards WHERE game_id = ? AND wallet = ? AND status = 'pending' ORDER BY created_at`, row.id, wallet).map((r): Coming => {
+    ...all<{ id: string; coin: string; rank: number; round: string; waits: number }>(`SELECT id, coin, rank, round, waits FROM rewards WHERE game_id = ? AND wallet = ? AND status = 'pending' ORDER BY created_at`, row.id, wallet).map((r): Coming => {
       const round = get<RoundRow>('SELECT * FROM rounds WHERE id = ?', r.round)
-      return { text: r.rank === 0 ? 'Coins from rules' : `${round ? titleOf(round) : 'Best of the day'}, place ${r.rank}`, coins: whole(r.coin), upTo: false, at: now, ...(r.waits ? { needs: needs(r.waits) } : {}) }
+      return { text: nameOfPrize(round, r.rank), coins: whole(r.coin), upTo: false, at: now, ...(r.waits ? { needs: needs(r.waits) } : {}) }
     }),
     ...all<RuleHitRow>(`SELECT * FROM rule_hits WHERE game_id = ? AND wallet = ? AND status IN ('waiting','counted') AND coin <> '0' ORDER BY id`, row.id, wallet)
       .map((h): Coming => ({ text: h.text, coins: whole(h.coin), upTo: true, at: payday(h) })),

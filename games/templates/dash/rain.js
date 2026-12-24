@@ -13,7 +13,7 @@ const KINDS = {
 }
 
 export function createRain(ctx) {
-  const n = ctx.renderer.touch ? 700 : 1500, g = new THREE.InstancedBufferGeometry(), seeds = new Float32Array(n * 4)
+  const n = ctx.renderer.plain ? 190 : ctx.renderer.touch ? 700 : 1500, g = new THREE.InstancedBufferGeometry(), seeds = new Float32Array(n * 4)
   for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random()
   g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3])
   g.setAttribute('seed', new THREE.InstancedBufferAttribute(seeds, 4)); g.instanceCount = n

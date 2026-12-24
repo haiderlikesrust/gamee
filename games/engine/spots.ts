@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { tape } from './tape'
 import { askSpot } from './coin'
 import { shade, toColor, type Vec3 } from './math'
 import type { Collider } from './physics'
@@ -46,7 +47,7 @@ export class Spots {
     ctx.coin.on('change', () => this.refresh())
     // Not an action of ctx.input: a game can press those itself, or move them to a key the player holds anyway.
     addEventListener('keydown', (e) => { if (e.isTrusted && !e.repeat && !e.metaKey && !e.ctrlKey && this.near && e.code === this.key && ctx.input.enabled) this.wanted = true })
-    addEventListener('pointerup', (e) => { if (e.isTrusted && e.button === 0) this.pressedAt = performance.now() }, true)
+    addEventListener('pointerup', (e) => { if (tape.trusted(e) && e.button === 0) this.pressedAt = performance.now() }, true)
   }
 
   /**

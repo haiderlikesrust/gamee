@@ -80,3 +80,39 @@ test('every dial is read by the game and every moment is told by it', async () =
   const told = new Set([...code.matchAll(/ctx\.moment\((?:[\w.() ]+\? )?'([a-z-]+)'(?: : '([a-z-]+)')?/g)].flatMap((m) => (m[2] ? [m[1]!, m[2]] : [m[1]!])))
   expect([...told].sort()).toEqual(manifest.moments.map((m) => m.key).sort())
 })
+
+/** One file of the game by itself, with only what it needs of the engine: enough to press buttons. */
+async function loaded(file: string) {
+  const { build } = await import('esbuild')
+  const stub = { name: 'stub', setup(b: import('esbuild').PluginBuild) {
+    b.onResolve({ filter: /^(@ploot\/engine|\.\/.*)$/ }, (a) => (a.importer.includes('node_modules') ? undefined : { path: 'engine', namespace: 'stub' }))
+    b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ resolveDir: dir, contents: `module.exports = { THREE: require('three'), TAU: Math.PI * 2 }` }))
+  } }
+  const out = await build({ entryPoints: [path.join(dir, file)], bundle: true, write: false, format: 'esm', logLevel: 'silent', plugins: [stub] })
+  return import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0]!.text).toString('base64')}`) as Promise<Record<string, new (...a: unknown[]) => never>>
+}
+test('rocks thrown beside the road are heard from a real place', async () => {
+  const heard: { at: { x: number; y: number; z: number } }[] = []
+  const { Powers } = await loaded('powers.js')
+  const ctx = { copies: () => ({}), params: manifest.params, physics: { fieldAt: () => 2 }, moment() {}, fx: { warn() {} }, audio: { play: (_: string, o: never) => heard.push(o) } }
+  const powers = new Powers!(ctx, { wave: 3 }, {}) as unknown as { fall(at: object): boolean; stones: { y: number }[] }
+  // What panel.js hands over for a press beside the road: no height.
+  expect(powers.fall({ x: 4, z: -3 })).toBe(true)
+  expect(powers.fall({ x: 4, z: -3 }), 'it has to cool down first').toBe(false)
+  expect(heard).toHaveLength(1)
+  expect([heard[0]!.at.x, heard[0]!.at.y, heard[0]!.at.z].every(Number.isFinite)).toBe(true)
+  expect(powers.stones.every((s) => Number.isFinite(s.y))).toBe(true)
+})
+test('a press on "improve" that comes after its tower was put away does nothing', async () => {
+  const { Panel } = await loaded('panel.js')
+  const did: string[] = []
+  const press = (post: object | null, id: string, on: boolean) => {
+    const panel = Object.assign(Object.create(Panel!.prototype) as object, { post, asked: null, spot: null, ctx: { hud: { select() {} } }, g: { improve: (t: object, b: string) => { if (!t) throw new Error('no tower'); did.push(b) }, sell: (t: object) => { if (!t) throw new Error('no tower'); did.push('sell') } } }) as unknown as { press(id: string, on: boolean): void; pay(id: string): void; asked: string | null }
+    panel.press(id, on)
+    return panel
+  }
+  for (const id of ['a', 'b', 'sell']) { expect(press(null, id, true).asked, 'a tower that is not there cannot be asked about').toBeNull(); press(null, id, false).pay(id) }
+  expect(did).toEqual([])
+  press({}, 'b', false); press({}, 'sell', false)
+  expect(did).toEqual(['b', 'sell'])
+})

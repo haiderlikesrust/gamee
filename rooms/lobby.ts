@@ -1,0 +1,195 @@
+import { randomBytes, randomInt } from 'node:crypto'
+import {
+  CODE_LENGTH, CODE_LETTERS, LIMITS, openTicket, TIMES,
+  type CloseCode, type Mac, type RoomLine, type RoomLook, type RoomMatch, type RoomStats, type Ticket, type ToProgram,
+} from '../src/lib/rooms'
+import { createRoom, type Room } from './room'
+
+// All rooms of this program: who goes into which one, and what our site hears about them. Still no network in here.
+// It remembers nothing longer than TIMES.receipt, and nothing on disk.
+
+export interface LobbyOptions {
+  mac: Mac
+  /** The time of day, only for tickets. Everything else runs on `now`, which never jumps. */
+  today: () => number
+  /** Tests give their own. */
+  random?: () => number
+  /** The computer has so much to do that new people would make it bad for all. Whoever comes back to his seat still gets in. */
+  crowded?: () => boolean
+  /** An error in one room closes that room and nothing else. */
+  oops?: (e: unknown) => void
+  /** A ticket that is not good. old: the clocks of the two computers differ, or it was on its way for very long. key: not signed with our key. */
+  odd?: (what: 'old' | 'used' | 'key') => void
+}
+/** Somebody who has got in. */
+export interface Guest {
+  /** False: he has left. */
+  text(m: ToProgram, now: number): boolean
+  binary(b: Uint8Array, now: number): void
+  /** The connection is gone, since this moment. */
+  lost(since: number): void
+}
+type Entry = { readonly key: string; readonly room: Room; due: number }
+
+/** So long a ticket is still good after its time, because the clocks of two servers never show quite the same. Each is good once all the same. */
+const SLACK = 30_000
+/** After its start the program lets everybody in who says that he comes back, also when it has much to do. They were all here a moment ago. */
+const WARM = 60_000
+
+const newCode = () => Array.from(randomBytes(CODE_LENGTH), (b) => CODE_LETTERS[b & 31]!).join('')
+const secure = () => randomInt(2 ** 32) / 2 ** 32
+
+export type Lobby = ReturnType<typeof createLobby>
+export function createLobby({ mac, today, random = secure, crowded = () => false, oops = () => {}, odd = () => {} }: LobbyOptions) {
+  const rooms = new Map<string, Entry>(), guests = new Set<{ game: string; open: boolean; from: string | null }>()
+  /** Which room knows about a match, and which results the site has got. */
+  const matches = new Map<string, Entry>(), told = new Set<string>()
+  /**
+   * Tickets that were used, until they run out. Each is good for one time. A fresh one for the same run is another ticket.
+   * And runs that were in a match: none is in a second one. Both on `now`, so a clock that is set back makes nothing good again.
+   */
+  const used = new Map<string, number>(), played = new Map<string, number>()
+  let resting = false, tidied = 0, began: number | null = null
+
+  /** The code of another game opens a room of its own. Nobody comes from one game into the room of another. */
+  const keyOf = (game: string, code: string) => `${code} ${game}`
+  function make(first: Ticket, code: string, now: number): Entry {
+    const id = () => { const m = randomBytes(18).toString('base64url'); matches.set(m, e); return m }
+    const e: Entry = { key: keyOf(first.game, code), room: createRoom({ code, met: first.met, first, now, random, id, played }), due: now + random() * TIMES.gather }
+    rooms.set(e.key, e)
+    return e
+  }
+  /** Runs something in a room. When it breaks, only this room is gone, and the site hears that its matches are not known. */
+  function within<T>(e: Entry, fn: () => T, otherwise: T): T {
+    try { return fn() } catch (error) {
+      oops(error)
+      rooms.delete(e.key)
+      for (const [id, x] of matches) if (x === e) { matches.delete(id); told.delete(id) }
+      try { e.room.shut(1012) } catch (again) { oops(again) }
+      return otherwise
+    }
+  }
+
+  /** The room this ticket names. The code of a room of friends is none for strangers: he goes to whoever is here. */
+  function named(t: Ticket): Entry | undefined {
+    const e = t.room === null ? undefined : rooms.get(keyOf(t.game, t.room))
+    return e && t.met === 'open' && e.room.met !== 'open' ? undefined : e
+  }
+  const openOnes = (game: string) => [...rooms.values()].filter((e) => e.room.game === game && e.room.met === 'open')
+  /** Where he has a seat already. */
+  function seatOf(t: Ticket): Entry | undefined {
+    const there = named(t)
+    if (there) return within(there, () => there.room.has(t.p), false) ? there : undefined
+    return t.met === 'open' ? openOnes(t.game).find((e) => within(e, () => e.room.sits(t.p), false)) : undefined
+  }
+  function placeFor(t: Ticket, now: number): Entry {
+    const there = named(t)
+    if (there) return there
+    if (t.met === 'link') return make(t, t.room ?? newCode(), now)
+    // Whoever is here. Also when an open room is gone since the last visit, for example after a restart: all of them meet again like this.
+    const fit = openOnes(t.game).flatMap((e) => within(e, () => { const s = e.room.suits(t, now); return s ? [{ e, ...s, runs: e.room.look(now).phase === 'match' }] : [] }, []))
+    const best = (list: typeof fit) => list.toSorted((a, b) => b.people - a.people || a.inMs - b.inMs)[0]?.e
+    // One that starts soon, else a match that lets people in, else one to watch until the next match, else a new one.
+    return best(fit.filter((r) => !r.runs && r.inMs <= TIMES.soon)) ?? best(fit.filter((r) => r.runs && r.inMs < Infinity)) ?? best(fit.filter((r) => r.inMs === Infinity)) ?? make(t, newCode(), now)
+  }
+
+  function open(sealed: string, now: number): Ticket | null {
+    const day = today(), t = openTicket(sealed, mac, -Infinity), stamp = sealed.slice(sealed.indexOf('.') + 1)
+    const wrong = !t ? 'key' : used.has(stamp) ? 'used' : t.until + SLACK <= day ? 'old' : null
+    if (!t || wrong) { odd(wrong ?? 'key'); return null }
+    used.set(stamp, now + t.until + SLACK - day)
+    return t
+  }
+
+  return {
+    enter(sealed: string, back: { match: number; seen: number } | undefined, line: RoomLine, now: number): Guest | { no: CloseCode } {
+      began ??= now
+      const t = open(sealed, now), { people, perAddress } = LIMITS.program
+      if (!t) return { no: 4003 }
+      const seat0 = seatOf(t)
+      // Until the end somebody can still come back into the match he is in.
+      if (resting && !(seat0 && within(seat0, () => seat0.room.busy() && seat0.room.sits(t.p), false))) return { no: 1012 }
+      // Whoever has a seat gets back to it, however full it is. A page can say that it comes back without having been here.
+      if (!seat0 && (guests.size >= people || (crowded() && !(back && now - began < WARM)) || (t.a !== null && [...guests].filter((g) => g.from === t.a).length >= perAddress))) return { no: 1013 }
+      const e = seat0 ?? placeFor(t, now), { room } = e, me = { game: t.game, open: room.met === 'open', from: t.a }
+      let seat = -1, gone = false
+      const leave = () => { gone = true; guests.delete(me) }
+      // Whoever comes by quick join, comes without a code, also when his page still knows an old one.
+      const ticket = room.met === 'open' && t.room !== room.code ? { ...t, room: null } : t
+      const got = within(e, () => room.enter(ticket, { ...line, text: (m) => line.text(m), binary: (b) => line.binary(b), close: (no) => { leave(); line.close(no) } }, now, back), { no: 1012 } as const)
+      if ('no' in got) return got
+      seat = got.seat
+      if (!gone) guests.add(me)
+      const guest: Guest = {
+        text(m, now) {
+          if (gone) return true
+          if (m.t === 'enter' || m.t === 'ticket') {
+            const fresh = m.t === 'ticket' ? open(m.ticket, now) : null
+            if (!fresh || !within(e, () => room.renew(seat, fresh, now), true)) { guest.lost(now); line.close(4003) }
+            return true
+          }
+          if (m.t === 'leave') leave()
+          within(e, () => room.text(seat, m, now), undefined)
+          return m.t !== 'leave'
+        },
+        binary(b, now) { if (!gone) within(e, () => room.binary(seat, b, now), undefined) },
+        lost(since) { if (!gone) { leave(); within(e, () => room.lost(seat, since), undefined) } },
+      }
+      return guest
+    },
+
+    /** Often. Each room moves on every TIMES.gather, and not all of them at the same moment. */
+    tick(now: number) {
+      began ??= now
+      for (const e of rooms.values()) {
+        if (now < e.due) continue
+        e.due = Math.max(e.due + TIMES.gather, now + TIMES.gather / 2)
+        within(e, () => {
+          e.room.tick(now)
+          if (resting && !e.room.busy()) e.room.shut(1012)
+          if (e.room.forgotten(now)) rooms.delete(e.key)
+        }, undefined)
+      }
+      if (now - tidied < 10_000) return
+      tidied = now
+      for (const [t, until] of used) if (until <= now) used.delete(t)
+      for (const [run, since] of played) if (now - since > 2 * TIMES.receipt) played.delete(run)
+      for (const [id, e] of matches) if (!within(e, () => e.room.one(id, now), null)) { matches.delete(id); told.delete(id) }
+    },
+
+    // ---- What our site asks ---------------------------------------------------------------
+
+    matches: (ids: readonly string[], now: number): (RoomMatch | null)[] => ids.map((id) => {
+      const e = matches.get(id), m = e ? within(e, () => e.room.one(id, now), null) : null
+      if (m?.phase === 'over') told.add(id)
+      return m
+    }),
+    /** Nobody there is no error: whoever goes in opens the room again. */
+    look(game: string, code: string, now: number): RoomLook {
+      const e = rooms.get(keyOf(game, code)), nobody: RoomLook = { names: [], people: 0, most: 0, way: null, phase: 'waiting', left: null }
+      return e ? within(e, () => e.room.look(now), nobody) : nobody
+    },
+    /** open: only those whom a stranger could meet. */
+    stats(): RoomStats & { open: Record<string, number> } {
+      const games: Record<string, number> = Object.create(null), open: Record<string, number> = Object.create(null)
+      for (const g of guests) { games[g.game] = (games[g.game] ?? 0) + 1; if (g.open) open[g.game] = (open[g.game] ?? 0) + 1 }
+      return { people: guests.size, games, open }
+    },
+
+    // ---- Stopping -------------------------------------------------------------------------------
+
+    /** Nobody new comes in and nothing begins. Matches that run go on. */
+    rest() { resting = true; for (const e of rooms.values()) within(e, () => e.room.rest(), undefined) },
+    /** They end now, and nobody has won. */
+    halt(now: number) { for (const e of rooms.values()) within(e, () => e.room.halt(now), undefined) },
+    /** Matches that are not over yet, and results that the site has not got. */
+    left(now: number): { running: number; untold: number } {
+      const running = [...rooms.values()].filter((e) => within(e, () => e.room.busy(), false)).length
+      const untold = [...matches].filter(([id, e]) => !told.has(id) && within(e, () => e.room.one(id, now)?.phase === 'over', false)).length
+      return { running, untold }
+    },
+    /** Every match that can be asked for. */
+    known: () => matches.keys(),
+    size: () => ({ people: guests.size, rooms: rooms.size, matches: [...rooms.values()].filter((e) => within(e, () => e.room.busy(), false)).length }),
+  }
+}

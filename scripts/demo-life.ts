@@ -50,6 +50,8 @@ const PLAYERS = Array.from({ length: 40 }, (_, i) => bs58.encode(nacl.sign.keyPa
 /** The owner of the preview. Only for this script it is an admin, because nobody else may use the name of the site. */
 const OWNER = bs58.encode(nacl.sign.keyPair.fromSeed(createHash('sha256').update('ploot-demo-owner').digest()).publicKey)
 process.env.ADMIN_WALLETS = [process.env.ADMIN_WALLETS, OWNER].filter(Boolean).join(',')
+// Nobody played these runs in a browser, so there is no tape to look at.
+process.env.FAIR_PLAY = 'off'
 const OWN = 'ploot'
 
 async function main() {

@@ -14,7 +14,7 @@ export function basesView(): BaseLine[] {
     const m = readManifest(templateDir(id))
     if (problem || 'error' in m) return { ...line, state: 'unfinished', why: problem ?? ('error' in m ? m.error : null), at: null }
     const s = baseState(id)
-    return s && s.hash === baseHash(templateDir(id), m.manifest.look) ? { ...line, state: s.state, why: s.why ?? null, at: s.at } : { ...line, state: 'waiting', why: null, at: null }
+    return s && s.hash === baseHash(templateDir(id), m.manifest.look) ? { ...line, state: s.state, why: s.why ?? (s.again?.same === false ? `The same run does not come out the same twice, so winners of coins that start from it are checked by hand. ${s.again.why ?? ''}` : null), at: s.at } : { ...line, state: 'waiting', why: null, at: null }
   })
 }
 

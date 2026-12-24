@@ -3,7 +3,8 @@ import { coins, usd } from '@/lib/client'
 import { CENT, earningOf } from '@/lib/explore'
 import { closesAt, limitWindow, payHours } from '@/lib/limits'
 import { COIN_RULES_A_DAY, describeLimit, describeTime, describeWhen, describeWho } from '@/lib/rules'
-import { notYet, toWin } from './contest-lines'
+import { capLine, capUsd, notYet, toWin } from './contest-lines'
+import type { Counts } from '@/lib/rooms'
 import type { ContestView, GameCard, GameDetail, PlayerState, Rule, RuleHit } from '@/lib/types'
 
 // What players can earn in a game, worked out from what the server says is really there. Every page that talks
@@ -17,7 +18,7 @@ const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 /** One way to earn coins that is on at this moment. */
 export interface Way {
   id: string
-  kind: 'event' | 'contest' | 'rule'
+  kind: 'event' | 'contest' | 'match' | 'rule'
   name: string
   /** Who gets it, and how often. */
   who: string
@@ -27,11 +28,22 @@ export interface Way {
   coins: number | null
   /** Whole coins a player has to hold to be paid. */
   minHold: number
-  /** When it is over. Of a rule: when it closes, or when what is there now is paid. */
-  endsAt: number
+  /** When it is over. Of a rule: when it closes, or when what is there now is paid. Null for a match: there is a next one as long as somebody plays. */
+  endsAt: number | null
   /** A contest only: there is something in it, but too little to send. */
   small?: boolean
+  /** Where it counts: alone, as a team, against others. Left out: everywhere. */
+  counts?: readonly Counts[]
+  /** Only for beating somebody. That is never worth anything between friends who came by a link. */
+  beats?: true
+  /** Only where a prize is limited by what the winner holds: the sentence for it, and what the first place gets without that. */
+  cap?: { line: string; first: number }
 }
+
+/** What is for beating somebody counts nowhere else, whatever its own list says. */
+const BEATS = { counts: ['versus'], beats: true } as const
+/** Whether a run of this sort counts for it. */
+export const countsWhen = (w: Pick<Way, 'counts'>, where: Counts) => !w.counts || w.counts.includes(where)
 
 /** What a place of a contest gets when all of its places are taken. With fewer winners it is more. */
 export const placeUsd = (c: Pick<ContestView, 'prizeUsd' | 'pays' | 'split' | 'winners'>, place: number) => toWin(c) * (places(c.split, c.winners)[place - 1] ?? 0)
@@ -45,16 +57,27 @@ function sharing(c: ContestView): string {
 }
 
 const coinsOf = (r: Rule) => r.then.reduce((n, t) => n + (t.do === 'coins' ? t.coins : 0), 0)
-type WayGame = Pick<GameDetail, 'contests' | 'rulePot' | 'economy' | 'moments' | 'symbol' | 'pool' | 'createdAt'>
+type WayGame = Pick<GameDetail, 'contests' | 'rulePot' | 'economy' | 'moments' | 'symbol' | 'pool' | 'createdAt'> & Partial<Pick<GameDetail, 'winNow' | 'together'>>
 /** How often rules pay, as it is for the payment that runs now. The creator may have changed it for the next one. */
 export const payHoursNow = ({ rulePot, economy }: Pick<GameDetail, 'rulePot'> & Partial<Pick<GameDetail, 'economy'>>) => rulePot?.hours ?? (economy ? payHours(economy.treasury.rulePay) : 24)
 
-/** Everything that is on: an event that pays something first, then the largest prizes, then rules. */
+/** The prize for the winner of a match against others, from the function that pays it. Null when there is none now, or nobody can play such a match. */
+function matchWay(game: WayGame): Way | null {
+  const way = game.together?.ways.find((w) => w.way === 'versus'), { winNow } = game
+  if (!way || !winNow) return null
+  return {
+    id: 'match', kind: 'match', name: way.side > 1 ? 'Being in the team that wins a match' : 'Winning a match against others', usd: winNow.most * game.pool.priceUsd, coins: winNow.most,
+    minHold: game.economy.treasury.matchPrize?.minHold ?? 0, endsAt: null, ...BEATS,
+    who: winNow.least < winNow.most ? `With ${way.most} people in it. With ${2 * way.side} it is ${coins(winNow.least)}` : 'Every match brings a new one',
+  }
+}
+
+/** Everything that is on: an event that pays something first, then the largest prizes, then the prize of a match, then rules. */
 export function waysOf(game: WayGame): Way[] {
   const { rulePot: pot } = game
   const contests = game.contests.filter((c) => c.state === 'running').map((c): Way => ({
     id: c.id, kind: c.every === 'event' ? 'event' : 'contest', name: c.name, usd: toWin(c), coins: null, minHold: c.minHold, endsAt: c.endsAt,
-    who: sharing(c), ...(c.pays === false && { small: true }),
+    who: sharing(c), ...(c.pays === false && { small: true }), ...(c.holdCap && { cap: { line: capLine(c)!, first: placeUsd(c, 1) } }), ...(c.measure === 'beaten' ? BEATS : c.counts && { counts: c.counts }),
   })).sort((a, b) => Number(b.kind === 'event' && pays(b)) - Number(a.kind === 'event' && pays(a)) || b.usd - a.usd)
   const rules = !pot ? [] : game.economy.rules.filter((r) => pot.rules.includes(r.id)).map((r): Way => {
     const most = Math.min(coinsOf(r), pot.coins)
@@ -63,10 +86,11 @@ export function waysOf(game: WayGame): Way[] {
     const tier = r.who.tier ? game.economy.tiers.find((t) => t.id === r.who.tier)?.minHold ?? 0 : 0
     return {
       id: r.id, kind: 'rule', name: describeWhen(r.when, game, r.limit), usd: most * game.pool.priceUsd, coins: most, minHold: Math.max(pot.minHold, tier), endsAt: Math.min(pot.endsAt, closesAt(r.time, game.createdAt)),
-      who: upper([who, describeLimit(r), describeTime(r)].filter(Boolean).join(', ') || 'Every time'),
+      who: upper([who, describeLimit(r), describeTime(r)].filter(Boolean).join(', ') || 'Every time'), ...(r.when.on === 'won' ? BEATS : r.counts && { counts: r.counts }),
     }
   }).sort((a, b) => b.coins! - a.coins!)
-  return [...contests, ...rules]
+  const match = matchWay(game)
+  return [...contests, ...(match ? [match] : []), ...rules]
 }
 
 /** The same with the best of each kind in front, for a place that shows only a few. */
@@ -123,13 +147,14 @@ export function holdLine(ways: Way[], symbol: string): { text: string; most: num
  * What the next run of this player can bring. usd: the one prize that a card of the game shows too, for all of its winners
  * together. Contests share one pot, so their prizes are never added up. coins: what rules can still pay this player for
  * one run. A run starts, ends and reaches a score once.
+ * Only for a run alone: what somebody can get with others is never promised for it. See together/lines.ts.
  */
-export interface NextRun { usd: number; coins: number; endsAt: number }
+export interface NextRun { usd: number; coins: number; endsAt: number; /** The most this player can win of it with the coins they hold, when that is less than the first place gets. */ most?: number }
 const ONCE_A_RUN: readonly Rule['when']['on'][] = ['start', 'end', 'score', 'seconds', 'streak']
 
 export function nextRun(game: WayGame & Pick<GameDetail, 'creator'>, player: Pick<PlayerState, 'wallet' | 'balance' | 'rules' | 'coming' | 'coinRules' | 'rests'> | null): NextRun | null {
   if (player?.wallet === game.creator) return null
-  const all = waysOf(game).filter((w) => pays(w) && !restOf(w, player))
+  const all = waysOf(game).filter((w) => pays(w) && countsWhen(w, 'alone') && !restOf(w, player))
   // Somebody who holds too little sees everything, because the page also says how much is missing.
   const enough = player?.wallet ? all.filter((w) => w.minHold <= player.balance) : []
   const ways = enough.length ? enough : all
@@ -137,14 +162,18 @@ export function nextRun(game: WayGame & Pick<GameDetail, 'creator'>, player: Pic
     const rule = game.economy.rules.find((r) => r.id === id)!
     return Math.min(player?.wallet ? player.rules[id] ?? 0 : rule.limit.times, ONCE_A_RUN.includes(rule.when.on) ? 1 : Infinity)
   }
-  // Over all rules together a player is paid only so many times a day. What was paid this morning counts too, and only the server knows it.
-  const free = !player?.wallet ? COIN_RULES_A_DAY : player.coinRules ?? COIN_RULES_A_DAY - player.coming.filter((c) => c.upTo && c.at === game.rulePot?.endsAt).length
+  const free = coinRulesLeft(game, player)
   const claims = ways.flatMap((w) => (w.coins === null ? [] : Array.from({ length: Math.min(left(w.id), COIN_RULES_A_DAY) }, () => w.coins!))).sort((a, b) => b - a).slice(0, Math.max(0, free))
   const prize = ways.find((w) => w.coins === null)
   const sum = Math.min(claims.reduce((n, c) => n + c, 0), game.rulePot?.coins ?? 0)
   if (!prize && sum < 1) return null
-  return { usd: prize?.usd ?? 0, coins: sum, endsAt: prize?.endsAt ?? Math.min(...ways.filter((w) => w.coins !== null && left(w.id) > 0).map((w) => w.endsAt)) }
+  const most = prize?.cap && player?.wallet ? capUsd({ holdCap: true }, player, game.pool.priceUsd) : Infinity
+  return { usd: prize?.usd ?? 0, coins: sum, endsAt: prize?.endsAt ?? Math.min(...ways.filter((w) => w.coins !== null && left(w.id) > 0).map((w) => w.endsAt ?? Infinity)), ...(prize?.cap && most < prize.cap.first && { most }) }
 }
+
+/** Over all rules together a player is paid only so many times a day. What was paid this morning counts too, and only the server knows it. */
+export const coinRulesLeft = (game: Pick<GameDetail, 'rulePot'>, player: Pick<PlayerState, 'wallet' | 'coming' | 'coinRules'> | null) =>
+  (!player?.wallet ? COIN_RULES_A_DAY : player.coinRules ?? COIN_RULES_A_DAY - player.coming.filter((c) => c.upTo && c.at === game.rulePot?.endsAt).length)
 
 /** The best that a card can say about a game, from the little that a card knows. */
 export type CardEarning = { is: 'win'; usd: number; endsAt: number; name: string; event: boolean } | { is: 'earn'; coins: number; endsAt: number } | { is: 'empty'; event: boolean } | { is: 'nothing' }
@@ -162,6 +191,8 @@ export interface RunResult {
   score: number
   /** Without a wallet: it was only for fun. */ practice: boolean
   /** Whether the server counts it. */ counted: boolean
+  /** It does not count because nobody played. See NOBODY_LINE. */ nobody?: true
+  /** It does not count because it went on from saved progress. */ carried?: true
   /** Coins from rules that it brought, at most. Paid when the day is over, or the hours the creator chose. */ coins: number
 }
 

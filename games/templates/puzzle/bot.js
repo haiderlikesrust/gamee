@@ -1,3 +1,4 @@
+import { THREE } from '@ploot/engine'
 import { at } from './tray.js'
 
 // Plays by itself for tests. It thinks with the same numbers as the hint, then uses the pointer
@@ -9,7 +10,7 @@ export function createBot(ctx, game) {
     wait -= 1 / 60
     if (wait > 0) return
     const { slip, round } = game, { pointer } = ctx
-    if (slip.open) { const p = slip.spot(0); if (p && slip.t > 1.3) { pointer.tapAt(p); wait = 0.8 } return }
+    if (slip.open) { const s = slip.spots[0]; if (s && slip.t > 1.3) { pointer.tapAt(new THREE.Vector3(s.x + s.w / 2 - slip.sheet.w / 2, slip.root.position.y, s.y + s.h / 2 - slip.sheet.h / 2)); wait = 0.8 } return }
     if (!round?.ready || round.quiet < 0.25) return
     const move = round.hint()
     if (!move) return

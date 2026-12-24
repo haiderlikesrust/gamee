@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { BUILD_STEPS, type Brief, type BuildStep, type Must } from '../../brief'
 import { doneOf, isIn, stillId, storedBrief } from '../brief'
+import { roomsAt } from '../env'
 import { settingsOf } from '../lookup'
 import { cannotIn, entryOf, isMoney } from './ask/can'
 import type { BuildContext } from './builder'
@@ -70,7 +71,9 @@ export function briefPart(c: Context): string[] {
 
   // Also for somebody who skipped the questions: a wish that cannot be done must not come back as a pretence.
   const made = readManifest(path.join(versionDir(c.game.id, c.from), 'src'))
-  const told = [...new Set([...cannotIn(c.game.prompt, false, 'manifest' in made ? made.manifest.look : undefined).map((f) => f.id as string), ...(brief?.not ?? []).map((n) => n.id)])].filter((id) => id !== 'brands').flatMap((id) => entryOf(id) ?? []).filter((e) => !e.can)
+  // Only when the creator has switched it on. Without that a wish for other people must not become a pretence of them.
+  const meet = roomsAt() !== null && 'manifest' in made && made.manifest.rooms.length > 0 && (settingsOf(c.game).together?.way ?? 'alone') !== 'alone'
+  const told = [...new Set([...cannotIn(c.game.prompt, false, 'manifest' in made ? made.manifest.look : undefined).map((f) => f.id as string), ...(brief?.not ?? []).map((n) => n.id)])].filter((id) => id !== 'brands' && !(meet && id === 'together')).flatMap((id) => entryOf(id) ?? []).filter((e) => !e.can)
   if (told.length) out.push(`# Asked for, but not possible on this site\nLeave it out, and never let the game look as if it were there.\n${told.map((e) => `- ${e.what}. ${e.build ?? ''}`.trim()).join('\n')}`)
   const settled = (brief?.not ?? []).flatMap((n) => settledFor(n) ?? [])
   if (settled.length) out.push(`# What the creator settled about it before the launch\n${settled.map((s) => `- ${s}`).join('\n')}`)

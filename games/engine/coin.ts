@@ -1,7 +1,9 @@
-import type { GameRule, GameSetup, GameToHost, HostToGame, OpenedCard } from '../../src/lib/bridge'
+import { ROOM_FRAME_SAYS } from '../../src/lib/rooms'
+import type { FirstSetup, GameRule, GameToHost, HostToGame, OpenedCard } from '../../src/lib/bridge'
 import type { GamePlayer, Item, SpotInfo, Tier } from '../../src/lib/types'
 import { clamp } from './math'
 import { readSetup, ruleList } from './rules'
+import { tape } from './tape'
 
 // The game's side of src/lib/bridge.ts. The game only listens to the window
 // that framed it, and never decides a price, a balance or a tier.
@@ -26,6 +28,8 @@ export interface BuyResult { ok: boolean; reason?: string }
 const FORGET = 10
 /** Milliseconds between two hellos, and how long the page has to answer one. */
 const HELLO = 120, HELLO_FOR = 2000
+/** Bytes of a tape in one message. */
+const PIECE = 60_000
 /**
  * What the player owns. The page is always right. A use only lowers the page's
  * number until the page has counted it too, so nothing is taken off twice.
@@ -90,16 +94,19 @@ export class Coin {
   /** Tells whoever asked for the setup that it is here, or that nobody will answer. */
   private answered: ((s: unknown) => void) | null = null
 
+  /** This page is for a match with others. */
+  room = false
+
   constructor() {
-    if (this.hosted) addEventListener('message', (e) => { if (e.source === window.parent) this.receive(e.data) })
+    if (this.hosted) addEventListener('message', (e) => { if (e.source !== window.parent) return; const m = e.data as { t?: unknown; tape?: unknown } | null; if (m?.t === 'again') return this.taped?.(m.tape); if (m?.t === 'againSize') return this.sized?.(); if (tape.mode === 'play') return; if (m?.t !== 'setup') tape.host(e.data); this.receive(e.data) })
   }
 
   /** What the creator has set. Without a page, or without an answer in time, the game's own values stay. */
-  setup(): Promise<GameSetup> {
+  setup(): Promise<FirstSetup> {
     if (!this.hosted) return Promise.resolve(readSetup(null))
     return new Promise((done) => {
       const hello = () => this.send({ t: 'hello', v: V }), again = setInterval(hello, HELLO), end = setTimeout(() => this.answered?.(null), HELLO_FOR)
-      this.answered = (s) => { this.answered = null; clearInterval(again); clearTimeout(end); done(readSetup(s)) }
+      this.answered = (s) => { this.answered = null; clearInterval(again); clearTimeout(end); const setup = readSetup(s); this.room = !!setup.room; done(setup) }
       hello()
     })
   }
@@ -107,17 +114,44 @@ export class Coin {
   /** Talks to the Ploot page. The game's own code does not need this. */
   send(m: Exclude<GameToHost, { t: 'spot' }>) {
     if ((m as GameToHost).t === 'spot') throw new Error('Only a player at a stand or in the menu opens a pack spot. Place the stand with ctx.spot(id, { at }).')
+    // A game in a room says nothing about a run of its own, a purchase or an item. The page would drop it anyway.
+    if (this.room && !ROOM_FRAME_SAYS.has(m.t)) return
     if (this.hosted) window.parent.postMessage(m, '*')
     if (m.t === 'runStart') { this.open_ = true; for (const itemId of this.held.splice(0)) this.send({ t: 'use', itemId }) } else if (m.t === 'runEnd') this.open_ = false
   }
 
-  private receive(data: unknown) {
+  // ---- Playing a run again
+  private seed = 0; private asked = false; private alone = false; private taped: ((v: unknown) => void) | null = null; private sized: (() => void) | null = null
+  /** Where chance starts in this run. The server says it. Without one the browser's own is used. */
+  takeSeed() { const s = this.seed || tape.dice(); this.seed = 0; this.asked = false; return s }
+  /**
+   * Whether a run that somebody wants to start has to wait: it asks the page for a seed, and nobody knows it before. Where no
+   * run counts there is nothing to wait for. A page that has said nothing about the player yet is about to do so.
+   */
+  seedComing() {
+    if (!this.hosted || this.alone || this.seed || (this.connected && this.practice)) return false
+    if (this.connected && !this.asked) { this.asked = true; this.send({ t: 'play' }) }
+    return true
+  }
+  /** This page gives none. From now on nobody waits for one. */
+  noSeeds() { this.alone = true }
+  /** Waits for the tape of the run that has to be played. */
+  tape(): Promise<Uint8Array> { return new Promise((done, no) => { this.taped = (v) => { this.taped = null; if (v instanceof ArrayBuffer) done(new Uint8Array(v)); else no(new Error('There is no tape')) }; window.parent.postMessage({ t: 'again', v: V }, '*') }) }
+  /** Asks the page to give the frame this size, because some of the menus are laid out by the browser. */
+  sizeAgain(w: number, h: number) { return new Promise<void>((done) => { this.sized = () => { this.sized = null; done() }; window.parent.postMessage({ t: 'againSize', w, h }, '*') }) }
+  sayAgain(o: Record<string, unknown>) { window.parent.postMessage({ t: 'againEnd', ...o }, '*') }
+  /** Hands the tape of the run that just ended to the page, in pieces. */
+  sendTape(b: Uint8Array) { if (!this.hosted) return; const of = Math.ceil(b.length / PIECE); for (let i = 0; i < of; i++) { const data = b.slice(i * PIECE, (i + 1) * PIECE).buffer; window.parent.postMessage({ t: 'tape', i, of, data }, '*', [data]) } }
+
+  receive(data: unknown) {
+    if ((data as { t?: unknown } | null)?.t === 'seed') { const s = Number((data as { seed?: unknown }).seed); if (Number.isInteger(s) && s > 0 && s <= 0xffffffff) { this.seed = s; tape.seeded() } return }
+    if ((data as { t?: unknown } | null)?.t === 'luck') { const v = Number((data as { v?: unknown }).v); if (Number.isInteger(v)) tape.stir(v); return }
     if (typeof data !== 'object' || data === null) return
     const m = data as HostToGame
     if (m.t === 'init') { this.connected = true; this.symbol = String(m.symbol ?? 'COIN').slice(0, 12); this.items = list<Item>(m.items); this.tiers = list<Tier>(m.tiers).length ? list<Tier>(m.tiers) : [OPEN_TIER]; this.practice = !!m.practice; this.spots = spotList(m.spots); this.setPlayer(m.player); this.onRules?.(ruleList(m.rules)) }
     else if (m.t === 'setup') this.answered?.(m)
     else if (m.t === 'player') this.setPlayer(m.player)
-    else if (m.t === 'purchase') { const w = this.waiting.get(m.requestId); if (w) { this.waiting.delete(m.requestId); w({ ok: !!m.ok, reason: m.reason }) } }
+    else if (m.t === 'purchase') { const id = tape.mode === 'play' ? [...this.waiting.keys()][0] ?? '' : m.requestId, w = this.waiting.get(id); if (w) { this.waiting.delete(id); w({ ok: !!m.ok, reason: m.reason }) } }
     else if (m.t === 'spots') { this.spots = spotList(m.spots); this.emit() }
     else if (m.t === 'rules') this.onRules?.(ruleList(m.rules))
     else if (m.t === 'packOpened') this.onPackOpened?.({ name: String(m.card?.name ?? '').slice(0, 80), rarity: String(m.card?.rarity ?? '').slice(0, 24) })

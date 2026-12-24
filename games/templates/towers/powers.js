@@ -28,7 +28,9 @@ export class Powers {
     // The army grows, so the stones hit harder too.
     this.power = (p.rockfallDamage / 3) * this.rockScale * (1 + p.healthGrowth * 0.8) ** Math.max(0, this.army.wave - 1)
     this.under = new Set(); ctx.moment('rocks-fall')
-    ctx.fx.warn(new THREE.Vector3(at.x, ctx.physics.fieldAt(at.x, at.z) + 0.1, at.z), this.radius, 0.7, '#ffb35c'); ctx.audio.play('rumble', { at, volume: 0.8 })
+    // The road gives a place without a height, and nobody can say how far away a sound without one is.
+    const spot = new THREE.Vector3(at.x, ctx.physics.fieldAt(at.x, at.z) + 0.1, at.z)
+    ctx.fx.warn(spot, this.radius, 0.7, '#ffb35c'); ctx.audio.play('rumble', { at: spot, volume: 0.8 })
     return true
   }
   blow() {

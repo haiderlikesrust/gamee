@@ -3,8 +3,10 @@ import { customAlphabet } from 'nanoid'
 import { draftSchema, TEMPLATES, type Draft, type GamePlan, type RuleHit, type Signable } from '../types'
 import { orderCover } from './ai/cover-orders'
 import { planFor } from './ai/plan'
-import { lookAgain } from './ai/base-state'
+import { lookAgain, untried } from './ai/base-state'
 import { checkLock, noteMeant, promisesOf } from './ai/lock'
+import { readManifest } from './ai/policy'
+import { templateDir } from './ai/templates'
 import { publishTemplate, removeGameFiles } from './ai/versions'
 import { saveBrief } from './brief'
 import { chain } from './chain'
@@ -21,6 +23,7 @@ import { owns } from './players'
 import { checkPlugins, savePlugins } from './plugins/settings'
 import { HOUR, MINUTE, oneAtATime } from './rate'
 import { openRounds } from './rounds'
+import { forgetGame } from './saves'
 import { starterClash } from './starters'
 import { noticePurchase } from './rulebook'
 import { recordPurchase } from './shop'
@@ -82,6 +85,7 @@ const forget = (gameId: string) => {
     for (const table of ['versions', 'events']) run(`DELETE FROM ${table} WHERE game_id = ?`, gameId)
     run(`DELETE FROM games WHERE id = ? AND status = 'launching'`, gameId)
   })
+  forgetGame(gameId)
 }
 
 /** The game people play from the first minute, built before anybody signs. When it does not build there is no coin, and nothing was paid. */
@@ -172,10 +176,13 @@ async function prepare(input: unknown, wallet: string, firstBuy: bigint): Promis
   if (draft.higgsfield && !higgsfieldOn()) fail(409, 'no_higgsfield', 'Higgsfield pictures are not available right now. Untick "Use Higgsfield" and launch again.')
   // Last, because it is the only check that can cost money. The template is decided here, whatever the page showed.
   const plan = await planFor(draft.prompt, { mayUseModel: true, start: draft.start })
+  // Nor for a game that nobody has seen running yet, as long as somebody is about to look.
+  const base = readManifest(templateDir(plan.template))
+  if ('manifest' in base && untried(plan.template, templateDir(plan.template), base.manifest.look)) fail(503, 'not_tried', 'The game your coin starts with has just been changed on this site and is being tried out right now. That takes a few minutes. Nothing was launched and nothing was charged. Keep this page open and launch again then.')
   // No coin for a game that cannot be built. The same text gets the same answer here and on the page.
   const brief = await checkLock(draft, plan, wallet)
   checkRulesFit(draft.economy, plan.without, draft.symbol)
-  const settings = checkSettings(draft.settings, plan.dials, plan.without)
+  const settings = checkSettings(draft.settings, plan.dials, plan.without, undefined, plan.rooms)
   const events = checkLaunchEvents(draft.events ?? [], plan.dials, plan.without)
 
   // Once more, because the planner can take a while.

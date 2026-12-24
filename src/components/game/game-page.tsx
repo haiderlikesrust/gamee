@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { Page } from '@/components/shell'
 import { Button, cx, Sheet } from '@/components/ui'
+import { PlayTogether, upTo } from '@/components/together/page-bits'
 import { useWallet } from '@/components/wallet'
 import { api, compact, playPath, useConfig, usd } from '@/lib/client'
 import type { GameDetail, Item, PlaySession } from '@/lib/types'
@@ -26,6 +27,7 @@ import { PrizesSection } from './prizes-section'
 import { PurchaseSheet } from './purchase-sheet'
 import { RulesSection } from './rules-section'
 import { ShopSection } from './shop'
+import { StartOver } from './start-over'
 import { Stage, useRoomy } from './stage'
 import { TradePanel, type TradeHandle } from './trade-panel'
 import { inADay } from './units'
@@ -47,6 +49,8 @@ export function GamePage({ initial, payouts: known }: { initial: GameDetail; /**
   const { view, show, game: met } = useStageView(section)
   const [running, setRunning] = useState(false)
   const [reporting, setReporting] = useState(false)
+  /** The game keeps something for this player, and the question whether to delete it is open. */
+  const [saved, setSaved] = useState(false), [startingOver, setStartingOver] = useState(false)
   const [buying, setBuying] = useState<Item | null>(null)
   /** The trade sheet of a small screen, and how many coins it should start with. */
   const [trading, setTrading] = useState<{ coins?: number } | null>(null)
@@ -100,6 +104,7 @@ export function GamePage({ initial, payouts: known }: { initial: GameDetail; /**
             <span>{usd(marketCap)} market cap</span>
             {game.change24h !== null && Math.abs(game.change24h) >= 0.05 && <span className={game.change24h >= 0 ? 'text-up' : 'text-down'}><span className="sr-only">{inADay(game.createdAt)} </span>{game.change24h >= 0 ? '+' : ''}{game.change24h.toFixed(1)}%</span>}
             {game.players24h > 0 && <span className="max-sm:hidden">{compact(game.players24h)} {game.players24h === 1 ? 'player' : 'players'} today</span>}
+            {upTo(game) && <span className="max-sm:hidden">{upTo(game)}</span>}
           </p>
           <CopyAddress value={game.mint} label="Coin address" className="-my-1.5 text-[15px] sm:hidden" />
         </div>
@@ -119,18 +124,20 @@ export function GamePage({ initial, payouts: known }: { initial: GameDetail; /**
           <StageSwitch view={view} onShow={show} onNear={() => fetchAhead(game.mint, game.createdAt)} className="mb-2.5 sm:w-fit" />
           <Stage game={game} chart={view === 'chart' && <CoinChart mint={game.mint} symbol={game.symbol} launchedAt={game.createdAt} onBuy={openTrade} brief className="size-full" />}>
             {/* Behind the chart a game is paused and moved out of the frame, where the browser stops drawing it. It keeps its size and its run. */}
-            {roomy && met ? <div inert={view === 'chart'} className={cx('absolute inset-0', view === 'chart' && '-translate-x-full')}><GameHost ref={host} game={game} account={account} onOpen={onOpen} onChanged={changed} onRunning={setRunning} paused={view === 'chart' || reporting || buying !== null || trading !== null} className="absolute inset-0 size-full" /></div> : null}
+            {roomy && met ? <div inert={view === 'chart'} className={cx('absolute inset-0', view === 'chart' && '-translate-x-full')}><GameHost ref={host} game={game} account={account} onOpen={onOpen} onChanged={changed} onRunning={setRunning} onSaved={setSaved} paused={view === 'chart' || reporting || startingOver || buying !== null || trading !== null} className="absolute inset-0 size-full" /></div> : null}
           </Stage>
           <div className="mt-2 flex min-h-11 items-center gap-3">
             <p className="num min-w-0 text-[15px] text-ink-2 sm:px-1">
               {view === 'chart' && running ? 'Your run is paused. Go back to the game and it waits for you there.' : playable ? `Free to play, also without a wallet. ${game.symbol} is the money in it.` : 'The first version is being published. It opens here by itself.'}
             </p>
             {roomy && view === 'game' && <div className="ml-auto flex sm:-mr-2">
+              {saved && !running && <Button tone="ghost" size="sm" className="h-10!" onClick={() => setStartingOver(true)}>Start over</Button>}
               <IconButton label={muted ? 'Turn sound on' : 'Turn sound off'} onClick={() => setMuted(!muted)}>{muted ? <MutedIcon /> : <SoundIcon />}</IconButton>
               {/* Keeps a run going that was started here. */}
               {canFull && <IconButton label={full ? 'Leave fullscreen' : 'Fullscreen, without leaving this page'} onClick={() => host.current?.toggleFullscreen()}>{full ? <ShrinkIcon /> : <ExpandIcon />}</IconButton>}
             </div>}
           </div>
+          <PlayTogether game={game} />
         </div>
         <div className="flex min-w-0 flex-col gap-4">
           <EarnHere game={game} player={player} payouts={payouts} onMore={() => go('prizes')} onGet={openTrade} />
@@ -166,6 +173,7 @@ export function GamePage({ initial, payouts: known }: { initial: GameDetail; /**
         <TradePanel bare game={game} account={account} wanted={trading?.coins} onDone={() => { onTraded(); if (session) setTrading(null) }} />
       </Sheet>
       <PurchaseSheet game={game} item={buying} account={account} onClose={(bought) => { setBuying(null); if (bought) changed() }} onTrade={() => { setBuying(null); openTrade() }} />
+      <StartOver open={startingOver} onClose={() => setStartingOver(false)} name={game.name} wallet={session} go={async () => { await host.current?.startOver() }} />
       <ReportSheet open={reporting} onClose={() => setReporting(false)} mint={game.mint} version={game.versionN} onSent={changed} getSession={getSession} />
     </Page>
   )

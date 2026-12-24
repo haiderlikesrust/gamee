@@ -11,6 +11,7 @@ import { Part } from './entry'
 import { Events } from './events'
 import { TextButton } from './fields'
 import { PotIcon, TickIcon } from './icons'
+import { MatchPrizePart } from '../together/match-prize'
 import { likeTrades, ofTrades } from './split'
 import { MiniBar, SplitBar } from './split-bar'
 
@@ -49,6 +50,7 @@ export function Money() {
       </Part>
 
       <Contests />
+      <MatchPrizePart />
       <Events />
     </>
   )

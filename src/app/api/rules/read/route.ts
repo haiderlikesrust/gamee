@@ -1,11 +1,13 @@
 import { z } from 'zod'
 import { templateManifest } from '@/lib/server/ai/plan'
 import { readRule } from '@/lib/server/ai/read'
+import { readTogether } from '@/lib/server/ai/read-together'
+import { roomsAt } from '@/lib/server/env'
 import { readIsFree, readWithModel } from '@/lib/server/ai/read/model'
 import { withWords } from '@/lib/server/ai/read/moments'
 import { templateMoments } from '@/lib/server/ai/templates'
 import { clientIp } from '@/lib/server/http'
-import { liveGame } from '@/lib/server/lookup'
+import { liveGame, liveManifest } from '@/lib/server/lookup'
 import { DAY, HOUR, limit, MINUTE } from '@/lib/server/rate'
 import { termsOf } from '@/lib/server/rulebook'
 import { blankEconomy, type Terms } from '@/lib/rules'
@@ -42,7 +44,9 @@ export const POST = route({
   // Reading and describing a rule only takes the names.
   const terms: Terms = { ...saved, economy: (body.economy as Terms['economy'] | undefined) ?? saved.economy }
   const clock = { now: Date.now(), launched: game?.launched_at ?? null }
-  const read = readRule(body.text, terms, clock)
+  // Without a program for matches a sentence reads as it always did.
+  const rooms = roomsAt() ? (game ? liveManifest(game)?.rooms : base!.rooms) ?? [] : null
+  const read = rooms ? readTogether(body.text, terms, rooms, clock) : readRule(body.text, terms, clock)
   if ((read.rule && !read.words) || read.settled || !body.final || !wallet) return read
   if (!readIsFree(body.text, terms)) {
     limit(`rules-model:wallet:${wallet}`, 20, HOUR, ENOUGH)

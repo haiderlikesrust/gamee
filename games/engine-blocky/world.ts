@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { tape } from '../engine/tape'
 import { clamp, damp, type ColorLike, type PointLike, Rng, toVec, type Vec3 } from '../engine/math'
 import { textureLoads } from '../engine/materials'
 import type { Collider } from '../engine/physics'
@@ -13,6 +14,7 @@ import { Light } from './light'
 import { cubeGeometry, FLIMSY, Matter } from './matter'
 import { DIRS, WorldMesh } from './mesh'
 import { BlockNav, route, type DigCost } from './nav'
+import { packWorld, unpackWorld } from './pack'
 import { attach } from './part'
 import { BlockScreen } from './screen'
 import { looseMaterial, type LooseMaterial } from './shade'
@@ -64,10 +66,11 @@ const dir = new THREE.Vector3(), eye = new THREE.Vector3(), tmp = new THREE.Vect
 const FACTOR: Record<string, number> = { wood: 2.2, stone: 3.2, iron: 4.6, opal: 6.4, copper: 3.8 }
 /** How much slower stone and ore give way to anything but a pick. */
 const NO_PICK = 3
-const now = () => performance.now()
+const now = () => tape.real()
 
 export class BlockWorld {
   readonly size: readonly [number, number, number]
+  private readonly seed: number
   /** Height of the sea in blocks. */
   get sea() { return this.land.sea }
   /** Edge of a block. Always one metre. */
@@ -112,7 +115,7 @@ export class BlockWorld {
     if (w > 256 || h > 128 || d > 256) throw new Error('blockWorld: at most 256 by 128 by 256 blocks')
     if (o.colors) tiles.recolor(o.colors)
     this.blocks = new Blocks(o.palette)
-    const at = o.at ?? [0, 0, 0], sea = o.sea ?? (o.generate || o.land === 'empty' ? 0 : Math.round(Math.min(24, h * 0.4))), seed = o.seed ?? 7
+    const at = o.at ?? [0, 0, 0], sea = o.sea ?? (o.generate || o.land === 'empty' ? 0 : Math.round(Math.min(24, h * 0.4))), seed = this.seed = o.seed ?? 7
     this.origin.set(at[0] - w / 2, at[1], at[2] - d / 2)
     if (o.generate || o.land === 'empty') {
       this.land = emptyLand(w, h, d); this.land.sea = sea
@@ -271,7 +274,21 @@ export class BlockWorld {
     }
     return n
   }
-  /** Changes since the world was made, small enough to keep in a variable. Give it to load(). */
+  /**
+   * What the player changed, as one short text for ctx.save: save.keep.land = world.pack(). About 11 KB after 5,000 blocks of
+   * tunnels, and a save holds 32 KB. An untouched world gives ''. Where the world helps in a run, it belongs in `start`.
+   */
+  pack(): string { this.made(); return packWorld({ size: this.size, seed: this.seed, cells: this.land.cells, meta: this.land.meta, fresh: this.fresh, freshMeta: this.firstMeta }, (id) => this.blocks.list[id]!.name) }
+  /** Puts back what pack() gave, in startRun. False, and an untouched world, when the text is empty, broken or from a world of another size or seed. Blocks this game no longer has are left out. */
+  unpack(text: string): boolean {
+    this.made()
+    const edits = typeof text === 'string' && text ? unpackWorld(text, { size: this.size, seed: this.seed }, (name) => (this.blocks.has(name) ? this.blocks.id(name) : undefined)) : null
+    this.load(edits ?? [])
+    return edits !== null
+  }
+  /** From here on the world counts as made, and every change to it as the work of a player. */
+  private made() { if (!this.begun) { this.begun = true; this.fresh.set(this.land.cells); this.firstMeta.set(this.land.meta) } }
+  /** Changes since the world was made, for a variable that lives as long as the page. Give it to load(). */
   save(): number[] { const out: number[] = [], { cells, meta } = this.land; for (let i = 0; i < cells.length; i++) if (cells[i] !== this.fresh[i] || meta[i] !== this.firstMeta[i]) out.push(i, cells[i]! + meta[i]! * 256); return out }
   /** Brings saved changes back. Without an argument the world is new again. */
   load(edits: readonly number[] = []) {
@@ -448,7 +465,7 @@ export class BlockWorld {
   }
   /** Called before a new run. What setup() dug and built belongs to the world. */
   reset() {
-    if (!this.begun) { this.begun = true; this.fresh.set(this.land.cells); this.firstMeta.set(this.land.meta) }
+    this.made()
     this.digging = -1; this.dug = 0; this.aimed = null; this.showFor = 0; this.crack.visible = false; this.tool = this.hurtBy = null; this.carried = 0; this.feel.reset()
     if (!this.o.keep) this.load(); else this.matter.clear()
   }

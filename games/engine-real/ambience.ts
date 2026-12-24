@@ -1,11 +1,14 @@
 import * as THREE from 'three'
 import type { Loop } from '../engine/audio'
 import { shared } from '../engine/materials'
+import { plain } from '../engine/plain'
 import { clamp, toVec, type ColorLike, type Vec3 } from '../engine/math'
 import type { Ctx } from '../engine/types'
 import { streaks } from './impacts'
 import { already, effects, standing, type Standing } from './smoke'
 import { soundLoop, sounds, type Place } from './sounds'
+import { luck } from './luck'
+import { veil } from './veil'
 
 // What goes on while nobody shoots: burning wrecks, smoke on the horizon,
 // embers, dust, rain, ash, and the sound of the place.
@@ -27,9 +30,9 @@ export function burning(ctx: Ctx, o: FireOptions): Standing {
   let flames = 0, bed = 0, soot = 0, spark = 0, seen = 0, left = o.seconds ?? Infinity, sun = 1, volume = 0, loop: Loop | null = null
   const lamp = new THREE.Vector3()
   const puff = (s: Standing, age: number) => {
-    const p = S.next(), a = Math.random() * 6.2832, r = Math.sqrt(Math.random()) * size * 0.6
-    p.x = s.at.x + Math.cos(a) * r; p.z = s.at.z + Math.sin(a) * r; p.y = s.at.y + tall * (0.75 + Math.random() * 0.4); p.vy = 1.7 + size * 0.35 + Math.random() * 0.8; p.vx = Math.cos(a) * 0.32; p.vz = Math.sin(a) * 0.32; p.drag = 0.3; p.lift = 0.45; p.wind = 0.75 + Math.random() * 0.45; p.swirl = 0.35
-    p.size = size * (0.36 + Math.random() * 0.24) + 0.1; p.grow = 5.2; p.rush = 1.35; p.life = (4.2 + size * 1.6) * (0.7 + Math.random() * 0.6); p.alpha = 0.82 * Math.min(1, 0.45 + thick * 0.45); p.fadeIn = 0.05; p.fadeOut = 0.13; p.heat = age ? 0 : 0.62; p.cool = 0.32; p.shade = sun; p.soft = size * 0.8; p.spin = 0.35; p.ax = Math.cos(a) * r / size * 1.4; p.az = Math.sin(a) * r / size * 1.4; p.ay = 0.1; p.age = age; p.color('#38332e', 0.3); S.put()
+    const p = S.next(), a = luck() * 6.2832, r = Math.sqrt(luck()) * size * 0.6
+    p.x = s.at.x + Math.cos(a) * r; p.z = s.at.z + Math.sin(a) * r; p.y = s.at.y + tall * (0.75 + luck() * 0.4); p.vy = 1.7 + size * 0.35 + luck() * 0.8; p.vx = Math.cos(a) * 0.32; p.vz = Math.sin(a) * 0.32; p.drag = 0.3; p.lift = 0.45; p.wind = 0.75 + luck() * 0.45; p.swirl = 0.35
+    p.size = size * (0.36 + luck() * 0.24) + 0.1; p.grow = 5.2; p.rush = 1.35; p.life = (4.2 + size * 1.6) * (0.7 + luck() * 0.6); p.alpha = 0.82 * Math.min(1, 0.45 + thick * 0.45); p.fadeIn = 0.05; p.fadeOut = 0.13; p.heat = age ? 0 : 0.62; p.cool = 0.32; p.shade = sun; p.soft = size * 0.8; p.spin = 0.35; p.ax = Math.cos(a) * r / size * 1.4; p.az = Math.sin(a) * r / size * 1.4; p.ay = 0.1; p.age = age; p.color('#38332e', 0.3); S.put()
   }
   const st = standing(ctx, o.at, (dt, s) => {
     if ((left -= dt) <= 0) { s.stop(); return }
@@ -42,20 +45,21 @@ export function burning(ctx: Ctx, o: FireOptions): Standing {
     flames += dt * k * (20 + size * 22)
     while (flames > 1) {
       flames--
-      const p = S.next('flame'), a = Math.random() * 6.2832, r = Math.sqrt(Math.random()) * size, edge = 1 - (r / size) * 0.55
-      p.x = s.at.x + Math.cos(a) * r; p.z = s.at.z + Math.sin(a) * r; p.vy = 0.55 + Math.random() * 0.5; p.vx = -Math.cos(a) * r * 0.3; p.vz = -Math.sin(a) * r * 0.3; p.drag = 0.4; p.wind = 0.25; p.swirl = 0.15
-      p.ax = S.wind.x * 0.14 - Math.cos(a) * r * 0.16 + (Math.random() - 0.5) * 0.24; p.az = S.wind.z * 0.14 - Math.sin(a) * r * 0.16 + (Math.random() - 0.5) * 0.24; p.ay = 1
-      p.size = tall * 0.6 * edge * (0.55 + Math.random() * 0.8); p.y = s.at.y - p.size * (0.2 + Math.random() * 0.25); p.grow = 1.35; p.life = 0.42 + Math.random() * 0.45; p.heat = 0.95 + Math.random() * 0.45; p.alpha = 1; p.fadeIn = 0.2; p.fadeOut = 0.35; p.soft = 0.16; Object.assign(p, WHITE); S.put()
+      const p = S.next('flame'), a = luck() * 6.2832, r = Math.sqrt(luck()) * size, edge = 1 - (r / size) * 0.55
+      p.x = s.at.x + Math.cos(a) * r; p.z = s.at.z + Math.sin(a) * r; p.vy = 0.55 + luck() * 0.5; p.vx = -Math.cos(a) * r * 0.3; p.vz = -Math.sin(a) * r * 0.3; p.drag = 0.4; p.wind = 0.25; p.swirl = 0.15
+      p.ax = S.wind.x * 0.14 - Math.cos(a) * r * 0.16 + (luck() - 0.5) * 0.24; p.az = S.wind.z * 0.14 - Math.sin(a) * r * 0.16 + (luck() - 0.5) * 0.24; p.ay = 1
+      p.size = tall * 0.6 * edge * (0.55 + luck() * 0.8); p.y = s.at.y - p.size * (0.2 + luck() * 0.25); p.grow = 1.35; p.life = 0.42 + luck() * 0.45; p.heat = 0.95 + luck() * 0.45; p.alpha = 1; p.fadeIn = 0.2; p.fadeOut = 0.35; p.soft = 0.16; Object.assign(p, WHITE); S.put()
     }
     // A low bed of burning gas joins the tongues together.
     bed += dt * k * (5 + size * 5)
-    while (bed > 1) { bed--; const p = S.next(), a = Math.random() * 6.2832, r = Math.sqrt(Math.random()) * size * 0.75; p.x = s.at.x + Math.cos(a) * r; p.z = s.at.z + Math.sin(a) * r; p.y = s.at.y + 0.02; p.vy = 0.8; p.drag = 0.5; p.wind = 0.3; p.size = 0.1 + tall * 0.16; p.grow = 2; p.life = 0.45 + Math.random() * 0.3; p.heat = 1.25; p.cool = 0.5; p.alpha = 0.5; p.fadeIn = 0.15; p.fadeOut = 0.3; p.soft = 0.12; p.shade = sun; p.color('#2c2723', 0.2); S.put() }
+    while (bed > 1) { bed--; const p = S.next(), a = luck() * 6.2832, r = Math.sqrt(luck()) * size * 0.75; p.x = s.at.x + Math.cos(a) * r; p.z = s.at.z + Math.sin(a) * r; p.y = s.at.y + 0.02; p.vy = 0.8; p.drag = 0.5; p.wind = 0.3; p.size = 0.1 + tall * 0.16; p.grow = 2; p.life = 0.45 + luck() * 0.3; p.heat = 1.25; p.cool = 0.5; p.alpha = 0.5; p.fadeIn = 0.15; p.fadeOut = 0.3; p.soft = 0.12; p.shade = sun; p.color('#2c2723', 0.2); S.put() }
     if (thick > 0) { soot += dt * k * (3.4 + thick * 3.2) / Math.sqrt(size); while (soot > 1) { soot--; puff(s, 0) } }
     spark += dt * k * 7 * size
-    while (spark > 1) { spark--; streaks(ctx).add(s.at.x + (Math.random() - 0.5) * size, s.at.y + tall * 0.6, s.at.z + (Math.random() - 0.5) * size, S.wind.x + (Math.random() - 0.5) * 1.2, 1.6 + Math.random() * 1.8, S.wind.z + (Math.random() - 0.5) * 1.2, 0.8 + Math.random() * 1.8, 0.004 + Math.random() * 0.005, 14, 0.7, -0.5, -1e4) }
+    while (spark > 1) { spark--; streaks(ctx).add(s.at.x + (luck() - 0.5) * size, s.at.y + tall * 0.6, s.at.z + (luck() - 0.5) * size, S.wind.x + (luck() - 0.5) * 1.2, 1.6 + luck() * 1.8, S.wind.z + (luck() - 0.5) * 1.2, 0.8 + luck() * 1.8, 0.004 + luck() * 0.005, 14, 0.7, -0.5, -1e4) }
     if (o.light !== false) { const t = shared.time.value; lamp.copy(s.at); lamp.y += tall * 0.8; lamp.x += Math.sin(t * 11) * 0.06 * size; f.glow(lamp, '#ffb56c', (16 + size * 20) * s.strength * (0.82 + 0.11 * Math.sin(t * 13.7) + 0.09 * Math.sin(t * 29.3 + 2) + 0.06 * Math.sin(t * 7.1))) }
   }, () => { loop?.stop(); loop = null })
-  if (thick > 0) already(ctx, st, () => { for (let i = 0; i < 26; i++) puff(st, 0.3 + Math.random() * 4.5) })
+  if (thick > 0) veil(ctx).add({ at: st.at, rate: (3.4 + thick * 3.2) / Math.sqrt(size), running: () => st.running, strength: () => Math.min(1, st.strength), drift: { wide: size * 0.6, up: [tall * 0.75, tall * 1.15], out: [0.32, 0.32], rise: [1.7 + size * 0.35, 2.5 + size * 0.35], drag: 0.3, lift: 0.45, wind: 0.97, size: [size * 0.36 + 0.1, size * 0.6 + 0.1], grow: 5.2, rush: 1.35, life: [(4.2 + size * 1.6) * 0.7, (4.2 + size * 1.6) * 1.3], alpha: 0.82 * Math.min(1, 0.45 + thick * 0.45), fadeOut: 0.13 } })
+  if (thick > 0) already(ctx, st, () => { for (let i = 0; i < 26; i++) puff(st, 0.3 + luck() * 4.5) })
   return st
 }
 const WHITE = { r: 1, g: 1, b: 1 }, UP = new THREE.Vector3(0, 1, 0)
@@ -65,9 +69,9 @@ export function smokeColumn(ctx: Ctx, o: { at: Vec3 | THREE.Vector3; height?: nu
   const f = effects(ctx), S = f.sprites, tall = o.height ?? 85, wide = o.width ?? tall * 0.2, life = 46, rise = (tall / life) * 1.25, count = f.ctx.renderer.touch ? 20 : 44
   let due = 0
   const puff = (at: THREE.Vector3, age: number) => {
-    const p = S.next(), a = Math.random() * 6.2832, r = Math.random() * wide * 0.16
-    p.x = at.x + Math.cos(a) * r; p.y = at.y + wide * 0.1; p.z = at.z + Math.sin(a) * r; p.vy = rise * (1.45 + Math.random() * 0.35); p.vx = Math.cos(a) * rise * 0.16 * Math.random(); p.vz = Math.sin(a) * rise * 0.16 * Math.random(); p.lift = rise * 0.05; p.drag = 0.045; p.wind = 0.75 + Math.random() * 0.5; p.swirl = 0.03
-    p.size = wide * (0.17 + Math.random() * 0.08); p.grow = 5; p.rush = 1.25; p.life = life * (0.8 + Math.random() * 0.4); p.alpha = 0.72 * (o.density ?? 1); p.fadeIn = 0.03; p.fadeOut = 0.12; p.soft = wide * 0.2; p.spin = 0.03; p.fog = 0.55; p.ax = Math.cos(a) * 0.7; p.az = Math.sin(a) * 0.7; p.ay = 0.1; p.age = age; p.color(o.color ?? '#3b3631', 0.22); S.put()
+    const p = S.next(), a = luck() * 6.2832, r = luck() * wide * 0.16
+    p.x = at.x + Math.cos(a) * r; p.y = at.y + wide * 0.1; p.z = at.z + Math.sin(a) * r; p.vy = rise * (1.45 + luck() * 0.35); p.vx = Math.cos(a) * rise * 0.16 * luck(); p.vz = Math.sin(a) * rise * 0.16 * luck(); p.lift = rise * 0.05; p.drag = 0.045; p.wind = 0.75 + luck() * 0.5; p.swirl = 0.03
+    p.size = wide * (0.17 + luck() * 0.08); p.grow = 5; p.rush = 1.25; p.life = life * (0.8 + luck() * 0.4); p.alpha = 0.72 * (o.density ?? 1); p.fadeIn = 0.03; p.fadeOut = 0.12; p.soft = wide * 0.2; p.spin = 0.03; p.fog = 0.55; p.ax = Math.cos(a) * 0.7; p.az = Math.sin(a) * 0.7; p.ay = 0.1; p.age = age; p.color(o.color ?? '#3b3631', 0.22); S.put()
   }
   const s = standing(ctx, o.at, (dt, me) => { due += (dt * count * me.strength) / life; while (due > 1) { due--; puff(me.at, 0) } })
   const fill = () => { for (let i = 0; i < count; i++) puff(s.at, (i / count) * life * 0.98) }
@@ -80,7 +84,7 @@ export function embers(ctx: Ctx, o: { amount?: number } = {}): Standing {
   const f = effects(ctx); let due = 0
   return standing(ctx, [0, 0, 0], (dt, s) => {
     due += dt * 42 * (o.amount ?? 1) * s.strength
-    while (due > 1) { due--; const a = Math.random() * 6.2832, r = 1.5 + Math.random() ** 1.5 * 15; const w = f.sprites.wind; streaks(ctx).add(f.eye.x + Math.cos(a) * r, f.eye.y - 1.4 + Math.random() * 3.2, f.eye.z + Math.sin(a) * r, w.x * 1.4 + (Math.random() - 0.5), 0.2 + Math.random() * 0.8, w.z * 1.4 + (Math.random() - 0.5), 2 + Math.random() * 3.5, 0.0035 + Math.random() * 0.0045, 14, 0.15, -0.12, -1e4) }
+    while (due > 1) { due--; const a = luck() * 6.2832, r = 1.5 + luck() ** 1.5 * 15; const w = f.sprites.wind; streaks(ctx).add(f.eye.x + Math.cos(a) * r, f.eye.y - 1.4 + luck() * 3.2, f.eye.z + Math.sin(a) * r, w.x * 1.4 + (luck() - 0.5), 0.2 + luck() * 0.8, w.z * 1.4 + (luck() - 0.5), 2 + luck() * 3.5, 0.0035 + luck() * 0.0045, 14, 0.15, -0.12, -1e4) }
   })
 }
 
@@ -89,12 +93,12 @@ export function driftDust(ctx: Ctx, o: { amount?: number; color?: ColorLike } = 
   const f = effects(ctx), S = f.sprites, amount = o.amount ?? 1; let due = 0
   const motes = new Falling(ctx, { n: 700, box: [15, 7, 15], fall: [0.16, -0.05, 0.1], size: 0.0022, kind: 2, alpha: 0.42 * Math.min(1.3, amount) })
   const veil = (age: number) => {
-    const p = S.next(), a = Math.random() * 6.2832, r = 7 + Math.random() * 24, x = f.eye.x + Math.cos(a) * r - S.wind.x * 4, z = f.eye.z + Math.sin(a) * r - S.wind.z * 4, y = f.floorAt(x, f.eye.y + 1, z, 12)
+    const p = S.next(), a = luck() * 6.2832, r = 7 + luck() * 24, x = f.eye.x + Math.cos(a) * r - S.wind.x * 4, z = f.eye.z + Math.sin(a) * r - S.wind.z * 4, y = f.floorAt(x, f.eye.y + 1, z, 12)
     if (y < -1e3) return
-    p.x = x; p.z = z; p.y = y + 0.35; p.floor = y; p.vy = 0.04; p.drag = 0.4; p.wind = 1.7; p.swirl = 0.12; p.size = 1.4 + Math.random() * 1.8; p.grow = 2.2; p.life = 7 + Math.random() * 5; p.alpha = 0.13 * Math.min(1.6, amount); p.fadeIn = 0.35; p.fadeOut = 0.45; p.soft = 2.6; p.spin = 0.12; p.shade = f.sunAt(x, y + 1, z); p.ay = 0.3; p.age = age; p.color(o.color ?? '#9b9285'); S.put()
+    p.x = x; p.z = z; p.y = y + 0.35; p.floor = y; p.vy = 0.04; p.drag = 0.4; p.wind = 1.7; p.swirl = 0.12; p.size = 1.4 + luck() * 1.8; p.grow = 2.2; p.life = 7 + luck() * 5; p.alpha = 0.13 * Math.min(1.6, amount); p.fadeIn = 0.35; p.fadeOut = 0.45; p.soft = 2.6; p.spin = 0.12; p.shade = f.sunAt(x, y + 1, z); p.ay = 0.3; p.age = age; p.color(o.color ?? '#9b9285'); S.put()
   }
   // It has been blowing for a while.
-  const fill = () => { for (let i = 0; i < 24 * amount; i++) veil(1 + Math.random() * 6) }
+  const fill = () => { for (let i = 0; i < 24 * amount; i++) veil(1 + luck() * 6) }
   const st = standing(ctx, [0, 0, 0], (dt, s) => { motes.on(s.strength); due += dt * 3 * amount * s.strength; while (due > 1) { due--; veil(0) } }, () => motes.dispose())
   if (ctx.run.active) fill(); else already(ctx, st, fill)
   return st
@@ -112,12 +116,12 @@ export function rain(ctx: Ctx, o: { amount?: number; sound?: boolean } = {}): St
     hit += dt * 560 * amount * s.strength * (ctx.renderer.quality === 2 ? 1 : 0.4)
     while (hit > 1) {
       hit--
-      const a = Math.random() * 6.2832, r = 0.7 + Math.random() ** 0.8 * 8, x = f.eye.x + Math.cos(a) * r, z = f.eye.z + Math.sin(a) * r, y = drops.top(x, z)
+      const a = luck() * 6.2832, r = 0.7 + luck() ** 0.8 * 8, x = f.eye.x + Math.cos(a) * r, z = f.eye.z + Math.sin(a) * r, y = drops.top(x, z)
       if (y < -1e3 || y > f.eye.y + 3) continue
-      const p = S.next('water'); p.x = x; p.y = y; p.z = z; p.ay = 1; p.size = 0.018 + Math.random() ** 2 * 0.04; p.grow = 1.7; p.rush = 2; p.life = 0.12 + Math.random() * 0.1; p.alpha = 1; p.fadeIn = 0.05; p.fadeOut = 0.3; p.wind = p.swirl = 0; p.soft = 0.02; p.color('#c6ced2'); S.put()
+      const p = S.next('water'); p.x = x; p.y = y; p.z = z; p.ay = 1; p.size = 0.018 + luck() ** 2 * 0.04; p.grow = 1.7; p.rush = 2; p.life = 0.12 + luck() * 0.1; p.alpha = 1; p.fadeIn = 0.05; p.fadeOut = 0.3; p.wind = p.swirl = 0; p.soft = 0.02; p.color('#c6ced2'); S.put()
     }
     mist += dt * 1.6 * amount * s.strength
-    while (mist > 1) { mist--; const a = Math.random() * 6.2832, r = 5 + Math.random() * 16, x = f.eye.x + Math.cos(a) * r, z = f.eye.z + Math.sin(a) * r, y = f.floorAt(x, f.eye.y, z, 10); if (y < -1e3) continue; const p = S.next(); p.x = x; p.y = y + 0.1; p.z = z; p.floor = y; p.size = 1.2; p.grow = 1.7; p.life = 3.4; p.alpha = 0.13; p.fadeIn = 0.35; p.fadeOut = 0.4; p.wind = 1.4; p.soft = 0.9; p.ay = 0.4; p.color('#a9b1b5'); S.put() }
+    while (mist > 1) { mist--; const a = luck() * 6.2832, r = 5 + luck() * 16, x = f.eye.x + Math.cos(a) * r, z = f.eye.z + Math.sin(a) * r, y = f.floorAt(x, f.eye.y, z, 10); if (y < -1e3) continue; const p = S.next(); p.x = x; p.y = y + 0.1; p.z = z; p.floor = y; p.size = 1.2; p.grow = 1.7; p.life = 3.4; p.alpha = 0.13; p.fadeIn = 0.35; p.fadeOut = 0.4; p.wind = 1.4; p.soft = 0.9; p.ay = 0.4; p.color('#a9b1b5'); S.put() }
   }, () => { drops.dispose(); loop?.stop(); loop = null })
 }
 
@@ -159,7 +163,7 @@ interface FallOptions { n: number; box: Vec3; fall: Vec3; size: number; /** 0 ra
 class Falling {
   private mesh: THREE.Mesh; private u: Record<string, THREE.IUniform>; private map: THREE.DataTexture; private keys = new Int32Array(CELLS * CELLS).fill(-1e9); private at = 0; private off: () => void; private left = 0; private warm = 4
   constructor(private ctx: Ctx, private o: FallOptions) {
-    const f = effects(ctx), g = new THREE.InstancedBufferGeometry(), n = ctx.renderer.touch ? o.n >> 1 : o.n, seeds = new Float32Array(n * 4).map(() => Math.random())
+    const f = effects(ctx), g = new THREE.InstancedBufferGeometry(), n = plain.on ? o.n >> 3 : ctx.renderer.touch ? o.n >> 1 : o.n, seeds = new Float32Array(n * 4).map(() => luck())
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.setAttribute('seed', new THREE.InstancedBufferAttribute(seeds, 4)); g.instanceCount = n
     this.map = new THREE.DataTexture(new Float32Array(CELLS * CELLS).fill(-1e4), CELLS, CELLS, THREE.RedFormat, THREE.FloatType); this.map.wrapS = this.map.wrapT = THREE.RepeatWrapping; this.map.needsUpdate = true
     this.u = { uCam: { value: new THREE.Vector3() }, uFall: { value: new THREE.Vector3(...o.fall) }, uBox: { value: new THREE.Vector3(...o.box) }, uTime: shared.time, uSize: { value: o.size }, uKind: { value: o.kind }, uColor: { value: new THREE.Color() }, uAlpha: { value: o.alpha }, tRoof: { value: this.map }, uSpan: { value: SPAN } }

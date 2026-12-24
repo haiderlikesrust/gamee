@@ -1,16 +1,21 @@
 import { customAlphabet, nanoid } from 'nanoid'
 import { lookIn } from '../bridge'
 import { slotProblem, type Slot } from '../limits'
+import { AI_BUILDS_ROOMS, waysOf, type ManifestRoom, type RoomsTested, type TogetherSaid } from '../rooms'
 import { describeContest, describeRule, diffEconomy, diffSettings, NOT_IN_GAME, ruleNotInGame } from '../rules'
-import { CUP_LIMITS, cupSchema, economySchema, settingsSchema, type CupInput, type DialView, type Economy, type Group, type LaunchCup, type Rule, type Settings, type Without } from '../types'
+import { CUP_LIMITS, cupSchema, economySchema, settingsSchema, type CupInput, type DialView, type Economy, type Group, type LaunchCup, type Rule, type Settings, type TemplateId, type Without } from '../types'
 import { createJob, milestoneName, openRepair } from './ai/jobs'
 import { aboutOf } from '../lock'
+import { madeHere } from './ai/ask/can'
 import { checkAdded, checkPromises, noteMeant, openRequest } from './ai/lock'
-import { effectProblems } from './ai/plan'
+import { effectProblems, templateManifest } from './ai/plan'
 import { wantsPacks } from './ai/plan-packs'
+import { saidTogether } from './ai/plan-together'
 import { waitingRules } from './ai/wiring'
 import { storedBrief } from './brief'
 import { addEvent, all, get, publishChanges, run, tx, type GameRow, type RoundRow } from './db'
+import { roomsAt } from './env'
+import { notePast } from './fair/runs'
 import { fail, parse } from './http'
 import { budget, usdMicros } from './ledger'
 import { dialsOf, economyOf, findGame, gameById, liveManifest, mustOwn, payoutsOn, settingsOf } from './lookup'
@@ -22,10 +27,37 @@ import { checkEconomyWords, checkWords, linesOf, textProblem } from './wording'
 // Everything a creator can change after the launch. Each change that players should know about is written to the
 // public list in the same sentences the pages use, together with the change itself.
 
+// ---- Playing together -----------------------------------------------------------------
+
+/** Counts only what people do with each other. Runs alone must never be paid as if they were matches. */
+const withOthers = (x: { measure?: string; counts?: readonly string[] }) => x.measure === 'beaten' || (x.counts !== undefined && !x.counts.includes('alone'))
+const partsWithOthers = ({ rules, treasury: { contests, matchPrize } }: Economy) => [
+  ...rules.filter((r) => r.when.on === 'won' || withOthers(r)).map((r) => `rule ${r.id}`), ...contests.filter(withOthers).map((c) => `contest ${c.id}`), ...(matchPrize ? ['prize'] : []),
+]
+/**
+ * A site without a rooms program takes nothing that needs one, however it is sent. What was saved while there was one may
+ * stay, so that every other change is still possible.
+ */
+function needsRooms(next: string[], before: string[] = []): void {
+  if (next.some((p) => !before.includes(p)) && roomsAt() === null) fail(409, 'no_rooms', 'Playing with others is not switched on on this site, so nothing can be paid or counted for it.')
+}
+
+/** How people can play a game together: by its live version, and before there is one by the game it starts from. */
+const madeOf = (row: GameRow) => madeHere(liveManifest(row) ?? templateManifest(row.template as TemplateId))
+const roomsOf = (row: GameRow): ManifestRoom[] => madeOf(row).rooms
+
+/** What the studio needs for its question: the ways the live version has, what our test said, and what the creator once wrote about it. */
+export function togetherFor(row: GameRow): StudioTogether {
+  const rooms = roomsOf(row)
+  return { rooms, tested: get<{ rooms: RoomsTested }>('SELECT rooms FROM versions WHERE game_id = ? AND n = ?', row.id, row.version_n)?.rooms ?? null, said: rooms.length ? saidTogether(row.prompt, rooms) : null }
+}
+export interface StudioTogether { rooms: ManifestRoom[]; tested: RoomsTested; said: TogetherSaid | null }
+
 // ---- Shop, tiers, groups, rules and treasury ------------------------------------------
 
 /** Selling something games do not understand would take a player's coins for nothing. A group for holders of another coin gets the address and the name of that coin. */
-export function checkEconomy(economy: Economy): void {
+export function checkEconomy(economy: Economy, before?: Economy): void {
+  needsRooms(partsWithOthers(economy), before && partsWithOthers(before))
   const problem = effectProblems(economy.items)[0]
   if (problem) fail(400, 'bad_effect', problem)
   checkEconomyWords(economy)
@@ -96,14 +128,16 @@ export function updateEconomy(row: GameRow, wallet: string, input: unknown, mean
     const now = gameById(row.id)!
     const before = economyOf(now)
     const next = renewed(now, before, parse(economySchema, withWallets(input, before)))
-    checkEconomy(next)
-    if (!meant) checkAdded(aboutOf({ economy: before }), aboutOf({ economy: next }), liveManifest(now) ?? undefined)
+    checkEconomy(next, before)
+    const manifest = liveManifest(now)
+    if (!meant) checkAdded(aboutOf({ economy: before }), aboutOf({ economy: next }), madeOf(now))
     noteMeant(row.id, checkPromises(linesOf(next), { before: linesOf(before).map(([, text]) => text), meant }))
-    checkRulesFit(next, liveManifest(now)?.without, row.symbol, before)
+    checkRulesFit(next, manifest?.without, row.symbol, before)
     keepSold(now, next)
+    notePast(row.id, now.economy)
     run('UPDATE games SET economy = ?, next_round = 0 WHERE id = ?', JSON.stringify(next), row.id)
     const pay = ruleRound(row.id, Date.now(), before.treasury.rulePay)
-    publishChanges(row.id, diffEconomy(before, next, { symbol: row.symbol, moments: liveManifest(now)?.moments ?? [], ...(pay.id && { payEnds: pay.ends_at }) }))
+    publishChanges(row.id, diffEconomy(before, next, { symbol: row.symbol, moments: manifest?.moments ?? [], together: waysOf(settingsOf(now).together, roomsOf(now), 'works').ways.length > 0, ...(pay.id && { payEnds: pay.ends_at }) }))
     // A contest of minutes or hours starts right now.
     openRounds(row.id)
     return next
@@ -125,7 +159,16 @@ function checkDials(values: Record<string, number>, dials: DialView[]): Record<s
   return out
 }
 
-export function checkSettings(settings: Settings, dials: DialView[], without: readonly Without[] = []): Settings {
+/** rooms: how people can play it together. Left out: not checked, only whether the site can do it at all. */
+export function checkSettings(settings: Settings, dials: DialView[], without: readonly Without[] = [], before?: Settings, rooms?: readonly ManifestRoom[]): Settings {
+  const way = (s?: Settings) => (s?.together && s.together.way !== 'alone' ? ['together'] : [])
+  needsRooms(way(settings), way(before))
+  // Until the AI has shown that it can add a way, only what the game has can be chosen. What was chosen before the game changed may stay.
+  const { together } = settings
+  if (rooms && way(settings).length && !AI_BUILDS_ROOMS && JSON.stringify(together) !== JSON.stringify(before?.together)) {
+    const [gone] = waysOf(together, rooms, 'works').waits
+    if (gone) fail(400, 'not_together', rooms.length ? `This game cannot be played ${gone.way === 'team' ? 'as a team' : 'like that against each other'} yet.` : 'This game is for one player. People cannot play it together yet.')
+  }
   checkWords([['The news', settings.news]])
   // What the game starts with anyway is not stored, so a later version can improve it.
   const own = Object.entries(checkDials(settings.dials, dials)).filter(([key, v]) => v !== dials.find((d) => d.key === key)!.start)
@@ -139,14 +182,14 @@ export function updateSettings(row: GameRow, wallet: string, input: unknown, mea
     const now = gameById(row.id)!
     const before = settingsOf(now)
     const manifest = liveManifest(now), dials = dialsOf(manifest)
-    const next = checkSettings(parse(settingsSchema, typeof input === 'object' && !Array.isArray(input) ? { ...before, ...input } : input), dials, manifest?.without)
-    if (!meant) checkAdded(aboutOf({ settings: before }), aboutOf({ settings: next }), manifest ?? undefined)
+    const next = checkSettings(parse(settingsSchema, typeof input === 'object' && !Array.isArray(input) ? { ...before, ...input } : input), dials, manifest?.without, before, roomsOf(now))
+    if (!meant) checkAdded(aboutOf({ settings: before }), aboutOf({ settings: next }), madeOf(now))
     noteMeant(row.id, checkPromises([['The news', next.news]], { before: [before.news], meant }))
     run('UPDATE games SET settings = ? WHERE id = ?', JSON.stringify(next), row.id)
-    const said = diffSettings(before, next, dials)
+    const said = diffSettings(before, next, dials, roomsOf(now))
     // A round that is going has players who were measured by the old game.
     const plays = JSON.stringify([before.dials, before.look, before.minutes]) !== JSON.stringify([next.dials, next.look, next.minutes])
-    if (plays && get(`SELECT 1 FROM rounds WHERE game_id = ? AND kind <> 'rules' AND status = 'running' AND ends_at > ?`, row.id, Date.now())) said.push('That holds from the next run on, also in contests that are running now.')
+    if (plays && get(`SELECT 1 FROM rounds WHERE game_id = ? AND kind NOT IN ('rules','match') AND status = 'running' AND ends_at > ?`, row.id, Date.now())) said.push('That holds from the next run on, also in contests that are running now.')
     publishChanges(row.id, said)
     return next
   })
@@ -174,6 +217,7 @@ const atLaunch = ({ after, lasts, ...rules }: LaunchCup, launched: number): CupI
 /** Events that are planned together with the coin, checked while it can still be changed. */
 export function checkLaunchEvents(cups: LaunchCup[], dials: DialView[], without: readonly Without[] = []): LaunchCup[] {
   if (!cups.length) return cups
+  needsRooms(cups.filter(withOthers).map((c) => c.name))
   if (!payoutsOn()) fail(409, 'payouts_off', 'Payouts are switched off on this site right now, so there is no prize to plan with.')
   // One after the other, like events that are planned later on: each one is counted together with those before it.
   const slots = cups.map((c) => atLaunch(c, 0)).sort((a, b) => a.startsAt - b.startsAt)
@@ -198,6 +242,7 @@ export function planEvent(row: GameRow, wallet: string, input: unknown, meant = 
   mustOwn(row, wallet)
   if (!payoutsOn()) fail(409, 'payouts_off', 'Payouts are switched off on this site right now, so there is no prize to plan with.')
   const { startsAt, endsAt, ...rules }: CupInput = parse(cupSchema, input)
+  if (withOthers(rules)) needsRooms([rules.name])
   const now = Date.now()
   if (startsAt > now + CUP_LIMITS.aheadDays * DAY) fail(400, 'too_far', `An event can start in ${CUP_LIMITS.aheadDays} days at most.`)
   if (endsAt - startsAt > CUP_LIMITS.maxDays * DAY) fail(400, 'bad_length', `An event lasts ${CUP_LIMITS.maxDays} days at most.`)
@@ -236,7 +281,7 @@ export function requestChange(row: GameRow, wallet: string, instructions: string
   if (!row.version_n) fail(409, 'no_version', 'The first version is still being published. Try again in a minute.')
   const micros = usdMicros(budgetUsd)
   if (micros < usdMicros(MIN_REQUEST_USD)) fail(400, 'too_small', `Give the AI at least $${MIN_REQUEST_USD.toFixed(2)} for a change.`)
-  const open = meant ? undefined : openRequest(instructions, storedBrief(row.id)?.not ?? [], liveManifest(row) ?? undefined)
+  const open = meant ? undefined : openRequest(instructions, storedBrief(row.id)?.not ?? [], madeOf(row))
   if (open) fail(409, open.code, open.text)
   const busy = () => fail(409, 'builder_busy', 'The AI is already working on this game. Ask again when it is done.')
   return tx(() => {

@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { OLD_CONTEST, readEconomy } from '../rules'
+import { FAIR_TABLES } from './fair/tables'
 
 // What the database looks like, and how one from an earlier version gets there. Only db.ts uses it.
 
@@ -129,7 +130,8 @@ CREATE INDEX IF NOT EXISTS moves_game ON moves(game_id);
 CREATE TABLE IF NOT EXISTS rounds (
   id TEXT PRIMARY KEY,
   game_id TEXT NOT NULL REFERENCES games(id),
-  kind TEXT NOT NULL CHECK (kind IN ('contest','event','rules')),
+  -- match: the prize of one match, its id is 'm-' and the id of the match.
+  kind TEXT NOT NULL CHECK (kind IN ('contest','event','rules','match')),
   contest_id TEXT,
   -- What was agreed when it started, as JSON. Nothing the creator saves later changes it.
   rules TEXT NOT NULL,
@@ -224,6 +226,8 @@ CREATE TABLE IF NOT EXISTS versions (
   sessions INTEGER NOT NULL DEFAULT 0,
   crashed_sessions INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
+  -- What our room test said about playing it together. Null: it has no such way, or was never tested, and then nobody plays it together.
+  rooms TEXT CHECK (rooms IN ('works','broken')),
   PRIMARY KEY (game_id, n)
 ) STRICT;
 
@@ -275,7 +279,9 @@ CREATE TABLE IF NOT EXISTS sessions (
   started_at INTEGER NOT NULL,
   last_seen INTEGER NOT NULL,
   runs INTEGER NOT NULL DEFAULT 0,
-  crashed INTEGER NOT NULL DEFAULT 0
+  crashed INTEGER NOT NULL DEFAULT 0,
+  -- 0: alone. In a match with others: 1 the rooms program put them together, 2 they came by a link.
+  room INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE INDEX IF NOT EXISTS sessions_game ON sessions(game_id, started_at);
 
@@ -519,6 +525,34 @@ CREATE UNIQUE INDEX IF NOT EXISTS plugin_orders_one_open ON plugin_orders(wallet
 CREATE INDEX IF NOT EXISTS plugin_orders_wallet ON plugin_orders(wallet, created_at);
 CREATE INDEX IF NOT EXISTS plugin_orders_status ON plugin_orders(status, updated_at);
 
+-- ---- Playing together, see docs/MULTIPLAYER.md. What these may say is held by the walls at the end of this file. ----
+CREATE TABLE IF NOT EXISTS matches (
+  id TEXT PRIMARY KEY, game_id TEXT NOT NULL REFERENCES games(id), version_n INTEGER NOT NULL,
+  way TEXT NOT NULL CHECK (way IN ('team','versus')), kind TEXT CHECK (kind IN ('race','fight','last','turns')),
+  met TEXT NOT NULL CHECK (met IN ('open','link')),
+  -- By the clock of this server. ended_at and why are null while it goes on. why is 'lost' when the program no longer knows it.
+  began_at INTEGER NOT NULL, ended_at INTEGER, why TEXT,
+  -- What each player was told before the start, by run, as JSON. The receipt is kept for thirty days, to answer questions.
+  worth TEXT, receipt TEXT, created_at INTEGER NOT NULL, CHECK ((ended_at IS NULL) = (why IS NULL))
+) STRICT;
+CREATE TABLE IF NOT EXISTS seats (run_id TEXT PRIMARY KEY REFERENCES runs(id), match_id TEXT NOT NULL REFERENCES matches(id),
+  -- holds: had the coins when it started, null for whoever came later. ms: how long he played, null until it is over.
+  holds INTEGER, ms INTEGER) STRICT;
+CREATE INDEX IF NOT EXISTS seats_match ON seats(match_id);
+CREATE INDEX IF NOT EXISTS matches_open ON matches(game_id) WHERE ended_at IS NULL;
+-- Everybody a prize was worked out with. Counts from the start of the match, and is taken back when nobody won it.
+CREATE TABLE IF NOT EXISTS prize_seats (
+  match_id TEXT NOT NULL REFERENCES matches(id), game_id TEXT NOT NULL, wallet TEXT NOT NULL, came TEXT NOT NULL, day INTEGER NOT NULL,
+  -- Null while it goes on, 1 for whoever won it.
+  won INTEGER, PRIMARY KEY (match_id, wallet)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS prize_seats_day ON prize_seats(game_id, day, wallet);
+CREATE TABLE IF NOT EXISTS beats (
+  run_id TEXT NOT NULL REFERENCES seats(run_id), game_id TEXT NOT NULL, winner TEXT NOT NULL, loser TEXT NOT NULL, loser_from TEXT NOT NULL, day INTEGER NOT NULL,
+  points INTEGER NOT NULL CHECK (points BETWEEN 0 AND 1), PRIMARY KEY (run_id, loser), CHECK (winner <> loser)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS beats_pair ON beats(game_id, winner, day);
+
 -- Demo chain state. Unused on devnet and mainnet.
 CREATE TABLE IF NOT EXISTS demo_pools (mint TEXT PRIMARY KEY, state TEXT NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS demo_balances (owner TEXT NOT NULL, mint TEXT NOT NULL, amount TEXT NOT NULL, PRIMARY KEY (owner, mint)) STRICT;
@@ -562,6 +596,8 @@ export function migrate(d: DatabaseSync) {
     if (before) rulebook(d)
   })
 
+  step(() => !knowsMatches(d), () => matchRounds(d))
+
   // Not in SCHEMA, because there an older table does not have the columns yet.
   d.exec(`
     -- What left a pot in the last 24 hours.
@@ -576,9 +612,71 @@ export function migrate(d: DatabaseSync) {
     -- What rules paid last, for the list of everybody who earned something.
     CREATE INDEX IF NOT EXISTS rounds_rules ON rounds(game_id, settled_at) WHERE kind = 'rules' AND settled_at IS NOT NULL;
   `)
+  // Tapes, checks and prizes that wait for somebody to look.
+  d.exec(FAIR_TABLES)
+  // Time that a phone slept, or a page could not reach us.
+  for (const c of ['lost', 'slept', 'spent', 'had']) step(() => !has('fair_runs', c), () => d.exec(`ALTER TABLE fair_runs ADD COLUMN ${c} INTEGER NOT NULL DEFAULT 0`))
+  // A run that did not come out the same takes no place. Those that were found before this column was there take none from now on either.
+  step(() => !has('fair_runs', 'out'), () => d.exec(`ALTER TABLE fair_runs ADD COLUMN out TEXT CHECK (out IN ('none','clock','lie','other','copy','lost'));
+    UPDATE fair_runs SET out = again WHERE again IN ('other','lie');
+    UPDATE fair_runs SET had = 1 WHERE visit IN (SELECT visit FROM fair_tapes);`))
+  d.exec('CREATE INDEX IF NOT EXISTS fair_runs_out ON fair_runs(game_id, wallet) WHERE out IS NOT NULL')
   // Which wallets signed in from where.
   d.exec('CREATE INDEX IF NOT EXISTS sessions_visitor ON sessions(visitor, wallet) WHERE wallet IS NOT NULL')
+  // Last: they need the new columns, and copying the rounds would take away the ones that stand on them.
+  d.exec(ROOM_WALLS)
 }
+
+const roundsSql = (d: DatabaseSync) => (d.prepare(`SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'rounds'`).get() as { sql: string }).sql
+const knowsMatches = (d: DatabaseSync) => roundsSql(d).includes(`'match'`)
+
+/** The list of kinds of an existing table cannot be changed, so an older one is copied once, with everything in it. No table points at rounds with a foreign key. */
+function matchRounds(d: DatabaseSync) {
+  const made = roundsSql(d), old = `kind IN ('contest','event','rules')`, name = /^CREATE TABLE "?rounds"?/
+  if (!made.includes(old) || !name.test(made)) throw new Error('The table of rounds in this database is not one that Ploot has made. Nothing was changed.')
+  const indexes = d.prepare(`SELECT sql FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'rounds' AND sql IS NOT NULL`).all() as { sql: string }[]
+  d.exec(made.replace(name, 'CREATE TABLE rounds_new').replace(old, `kind IN ('contest','event','rules','match')`))
+  d.exec('INSERT INTO rounds_new SELECT * FROM rounds; DROP TABLE rounds; ALTER TABLE rounds_new RENAME TO rounds')
+  for (const { sql } of indexes) d.exec(sql)
+}
+
+/**
+ * What a match can never do, whatever a page, a game or a mistake of ours asks for. A run with others counts only by a
+ * receipt, a win only between people who were in that match, and its prize only for somebody who won it. Taking away always works.
+ */
+const ROOM_WALLS = /* sql */ `
+CREATE TRIGGER IF NOT EXISTS room_stays BEFORE UPDATE OF room ON sessions WHEN NEW.room <> OLD.room
+  BEGIN SELECT RAISE(ABORT, 'a session stays what it is'); END;
+-- Only for a run in a match, and so that none becomes one. Runs alone are as they always were.
+CREATE TRIGGER IF NOT EXISTS run_stays BEFORE UPDATE OF session_id, game_id, wallet, started_at ON runs
+  WHEN (NEW.session_id <> OLD.session_id OR NEW.game_id <> OLD.game_id OR NEW.wallet IS NOT OLD.wallet OR NEW.started_at <> OLD.started_at)
+    AND EXISTS (SELECT 1 FROM sessions WHERE id IN (OLD.session_id, NEW.session_id) AND room <> 0)
+  BEGIN SELECT RAISE(ABORT, 'a run stays with its player'); END;
+CREATE TRIGGER IF NOT EXISTS room_run_open BEFORE INSERT ON runs WHEN NEW.accepted <> 0 AND (SELECT room FROM sessions WHERE id = NEW.session_id) <> 0
+  BEGIN SELECT RAISE(ABORT, 'a match counts by its receipt'); END;
+CREATE TRIGGER IF NOT EXISTS room_run_counts BEFORE UPDATE OF accepted ON runs
+  WHEN NEW.accepted <> 0 AND OLD.accepted = 0 AND (SELECT room FROM sessions WHERE id = NEW.session_id) <> 0 AND NOT EXISTS (SELECT 1 FROM seats x JOIN matches m ON m.id = x.match_id WHERE x.run_id = NEW.id AND x.ms IS NOT NULL AND m.receipt IS NOT NULL)
+  BEGIN SELECT RAISE(ABORT, 'a match counts by its receipt'); END;
+CREATE TRIGGER IF NOT EXISTS seat_fits BEFORE INSERT ON seats
+  WHEN NOT EXISTS (SELECT 1 FROM runs r JOIN sessions s ON s.id = r.session_id JOIN matches m ON m.id = NEW.match_id
+                   WHERE r.id = NEW.run_id AND s.room = CASE m.met WHEN 'open' THEN 1 ELSE 2 END AND r.accepted = 0 AND r.game_id = m.game_id AND s.version_n = m.version_n)
+  BEGIN SELECT RAISE(ABORT, 'this run was not in this match'); END;
+CREATE TRIGGER IF NOT EXISTS beat_fits BEFORE INSERT ON beats
+  WHEN NOT EXISTS (SELECT 1 FROM runs a JOIN seats x ON x.run_id = a.id JOIN matches m ON m.id = x.match_id JOIN seats y ON y.match_id = m.id JOIN runs b ON b.id = y.run_id
+                   WHERE a.id = NEW.run_id AND a.accepted = 1 AND a.wallet = NEW.winner AND b.wallet = NEW.loser AND m.way = 'versus' AND m.met = 'open' AND m.why <> 'restart' AND a.game_id = NEW.game_id)
+  BEGIN SELECT RAISE(ABORT, 'nobody was beaten here'); END;
+CREATE TRIGGER IF NOT EXISTS match_stays BEFORE UPDATE OF id, game_id, version_n, way, kind, met, began_at ON matches BEGIN SELECT RAISE(ABORT, 'a match is written once'); END;
+CREATE TRIGGER IF NOT EXISTS match_ends BEFORE UPDATE OF ended_at, why, receipt ON matches WHEN OLD.ended_at IS NOT NULL AND (NEW.ended_at IS NOT OLD.ended_at OR NEW.why IS NOT OLD.why OR NEW.receipt IS NOT NULL)
+  BEGIN SELECT RAISE(ABORT, 'a match ends once'); END;
+CREATE TRIGGER IF NOT EXISTS seat_stays BEFORE UPDATE ON seats WHEN OLD.ms IS NOT NULL OR NEW.run_id <> OLD.run_id OR NEW.match_id <> OLD.match_id OR NEW.holds IS NOT OLD.holds
+  BEGIN SELECT RAISE(ABORT, 'a match is written once'); END;
+-- The prize of a match is a round 'm-<match>'. It is paid when the match is over with a receipt, and only to somebody who won it.
+CREATE TRIGGER IF NOT EXISTS prize_waits BEFORE UPDATE OF status ON rounds WHEN NEW.kind = 'match' AND NEW.status = 'paying' AND NOT EXISTS (SELECT 1 FROM matches WHERE 'm-' || id = NEW.id AND receipt IS NOT NULL AND way = 'versus' AND met = 'open')
+  BEGIN SELECT RAISE(ABORT, 'this match is not over'); END;
+CREATE TRIGGER IF NOT EXISTS prize_fits BEFORE INSERT ON rewards WHEN EXISTS (SELECT 1 FROM rounds WHERE id = NEW.round AND kind = 'match') AND NOT EXISTS (SELECT 1 FROM prize_seats WHERE 'm-' || match_id = NEW.round AND wallet = NEW.wallet AND won = 1)
+  BEGIN SELECT RAISE(ABORT, 'this player did not win this match'); END;
+CREATE TRIGGER IF NOT EXISTS beat_stays BEFORE UPDATE ON beats BEGIN SELECT RAISE(ABORT, 'a match is written once'); END;
+`
 
 /** What the rulebook added to older tables. */
 const RULEBOOK: [table: string, column: string][] = [
@@ -594,6 +692,8 @@ const RULEBOOK: [table: string, column: string][] = [
   // What a run is measured by, fixed when it starts.
   ['sessions', 'fair REAL'], ['sessions', 'told TEXT'], ['runs', 'minutes INTEGER'], ['runs', 'fair_boost REAL'], ['runs', 'fair INTEGER'], ['item_uses', 'value REAL'],
   ['purchases', 'noticed INTEGER NOT NULL DEFAULT 1'],
+  // Playing together.
+  ['sessions', 'room INTEGER NOT NULL DEFAULT 0'], ['versions', "rooms TEXT CHECK (rooms IN ('works','broken'))"],
 ]
 
 /**

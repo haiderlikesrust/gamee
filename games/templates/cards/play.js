@@ -71,8 +71,6 @@ export class Play {
   drop() { this.lift = null; this.hand.look = this.hand.carry = -1; this.hand.aiming = false; this.aim.hide() }
   cancel() { if (this.lift) this.ctx.audio.play('card', { volume: 0.4, pitch: 0.8 }); this.drop() }
   use(target) { const l = this.lift; return this.act(l.kind === 'card' ? { play: l.uid, target } : { strike: l.uid, target }) }
-  /** Shows a move without doing it. For the test bot. */
-  point(m) { this.focus = null; if (this.pick(m.play ? 'card' : 'unit', m.play ?? m.strike, false)) this.lift.show = m.target ?? 0 }
 
   /** What the move you are aiming would do, in a few words. It is played on a copy, so it is always right. */
   forecast(l, at) {

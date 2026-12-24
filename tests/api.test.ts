@@ -850,7 +850,7 @@ describe('routes', () => {
     const res = await plan({ prompt: 'Drift racing in the rain' })
     expect(res.status).toBe(200)
     const { plan: got } = await res.json() as { plan: Record<string, unknown> }
-    expect(Object.keys(got).sort()).toEqual(['dials', 'economy', 'fit', 'moments', 'ours', 'packs', 'said', 'template', 'timed', 'without'])
+    expect(Object.keys(got).sort()).toEqual(['dials', 'economy', 'fit', 'moments', 'ours', 'packs', 'rooms', 'said', 'template', 'timed', 'together', 'without'])
     expect(got).toMatchObject({ template: 'racer', fit: 'good' })
     expect((await plan({ prompt: 'short' })).status).toBe(400)
   })

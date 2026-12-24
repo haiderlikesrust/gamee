@@ -22,6 +22,8 @@ export { viewGun, prepareGuns, type ViewGun, type ViewGunLook } from './viewgun'
 export { loadout, Loadout, type LoadoutOptions } from './loadout'
 export { operation, Operation, trooper, type Group, type Mission, type OperationEvents, type OperationOptions, type Stage, type StageData, type StageKind, type Zone } from './operation'
 export { grenade, type GrenadeOptions } from './grenade'
+export { rivals, type RivalOptions } from './rival'
+export { equip, prepareCompany } from './company'
 
 export { building, STOREY, type BuildingOptions, type BuildingStyle, type House } from './building'
 export { street, warStreet, cityBlock, townLamps, bellTower, type StreetOptions, type TownPlace, type WarStreetOptions, type CityBlockOptions } from './street'

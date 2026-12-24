@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { SunLight } from 'three/addons/lights/SunLight.js'
 import { Rng, toColor, type ColorLike } from './math'
 import { shared, surface } from './materials'
+import { plain } from './plain'
 import type { Renderer } from './render'
 import { Sculpt } from './sculpt'
 
@@ -242,12 +243,12 @@ export class Sky {
     }
     const k = kinds[this.weather]
     if (!k || this.asked.drops === false) return
-    const g = new THREE.InstancedBufferGeometry(), rng = new Rng(5), seeds = new Float32Array(k.n * 3)
+    const g = new THREE.InstancedBufferGeometry(), rng = new Rng(5), n = plain.on ? k.n >> 3 : k.n, seeds = new Float32Array(n * 3)
     for (let i = 0; i < seeds.length; i++) seeds[i] = rng.next()
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3))
     g.setIndex([0, 1, 2, 0, 2, 3])
     g.setAttribute('seed', new THREE.InstancedBufferAttribute(seeds, 3))
-    g.instanceCount = k.n
+    g.instanceCount = n
     this.drops = new THREE.Mesh(g, new THREE.ShaderMaterial({
       vertexShader: DROP_VERT, fragmentShader: DROP_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: k.add ? THREE.AdditiveBlending : THREE.NormalBlending,
       uniforms: { uCam: { value: new THREE.Vector3() }, uFall: { value: new THREE.Vector3(...k.fall) }, uBox: { value: new THREE.Vector3(...k.box) }, uTime: shared.time, uSize: { value: k.size }, uLong: { value: k.long }, uColor: { value: toColor(k.color).multiplyScalar(k.gain) }, uAlpha: { value: k.alpha } },

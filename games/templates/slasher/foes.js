@@ -16,9 +16,9 @@ export function createFoes(ctx, rules) {
 
   // ---- Shared -----------------------------------------------------------------
 
-  /** Red circles that have not struck yet: { at, radius, when }. */
+  /** Red circles that have not struck yet: { at, radius, when }. Only the test player keeps them. */
   const zones = []
-  const warn = (at, radius, seconds) => { fx.warn(A.copy(at).setY(0.08), radius, seconds, DANGER); zones.push({ at: at.clone(), radius, when: time.now + seconds }) }
+  const warn = (at, radius, seconds) => { fx.warn(A.copy(at).setY(0.08), radius, seconds, DANGER); if (ctx.bot.active) zones.push({ at: at.clone(), radius, when: time.now + seconds }) }
 
   /** Everything that hurts the player goes through here, so rolls and parries work against all of it. */
   const strikePlayer = (m, damage, o = {}) => {
@@ -248,14 +248,7 @@ export function createFoes(ctx, rules) {
       }
       return best
     },
-    /** What the player should do right now: roll, parry or nothing. The test bot reads it. */
-    alarm(from) {
-      while (zones.length && zones[0].when < time.now - 1) zones.shift()
-      for (const z of zones) if (z.when > time.now && z.when - time.now < 0.32 && flatDistance(z.at, from) < z.radius + 0.5) return { act: 'roll', from: z.at }
-      for (const m of mobs.list) if (!m.dead && m.data.golem?.waveNear(from)) return { act: 'roll', from: m.position, through: true }
-      const m = this.threat(from, 5), left = m ? m.data.threat - m.age : 9
-      return left > 0 && left < 0.18 ? { act: 'parry', from: m.position } : null
-    },
+    zones,
     /** Whoever is about to hit the player, for turning into a parry. */
     threat(from, range = 7) { let best = null, at = Infinity; for (const m of mobs.list) { const t = m.data.threat ?? 0; if (!m.dead && t > m.age - 0.1 && t - m.age < at && flatDistance(m.position, from) < range + m.radius) { at = t - m.age; best = m } } return best },
   }

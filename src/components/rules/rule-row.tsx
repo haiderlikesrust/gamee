@@ -2,30 +2,32 @@
 
 import { useRef, useState, type ReactNode } from 'react'
 import { cx } from '@/components/ui'
-import { describeTime } from '@/lib/rules'
+import { describeTime, whereWords } from '@/lib/rules'
 import type { Rule } from '@/lib/types'
-import { useDesk } from './context'
+import { useDesk, waysNow } from './context'
 import { ruleLine } from './chapters'
 import { Chevron, Switch } from './fields'
-import { BinIcon, CloseIcon, CopyIcon, PlusIcon, TickIcon, WaitIcon } from './icons'
-import { atMost, limitPart, ruleStatus, thenPart, whenPart, whoPart, withLimit, type PartId } from './rule-parts'
-import { ThenPicker, WhenPicker, WhoPicker } from './rule-pickers'
+import { BinIcon, CloseIcon, CopyIcon, PeopleIcon, PlusIcon, TickIcon, WaitIcon } from './icons'
+import { atMost, canSayWhere, limitPart, ruleStatus, thenPart, whenPart, whoPart, withLimit, type PartId } from './rule-parts'
+import { ThenPicker, WhenPicker, WherePicker, WhoPicker } from './rule-pickers'
 import { LimitPicker, TimePicker } from './rule-time'
 
 /** One rule, as the sentence players read. Every part of it is a button. */
 export function RuleRow({ rule: r, fresh, brief, onChange, onCopy, onRemove }: { rule: Rule; /** It was just added. */ fresh: boolean; /** Only its sentence, until somebody opens it. */ brief: boolean; onChange: (r: Rule) => void; onCopy?: () => void; onRemove: () => void }) {
-  const { game, terms, plugins, problem, openRow, book: { economy } } = useDesk()
+  const desk = useDesk(), { game, terms, plugins, problem, openRow, book: { economy } } = desk
+  const ways = waysNow(desk)
+  const says = canSayWhere(r.when) && (ways.length > 0 || !!r.counts)
   const [open, setOpen] = useState<PartId | 'more' | null>(null)
   const parts = useRef(new Map<PartId | 'more', HTMLButtonElement>())
   const { fees, shop, rulePay } = economy.treasury
-  const status = ruleStatus(r, game, !!plugins['collector-crypt'], fees.prizes + shop.prizes > 0 || (game.live?.treasury.pots.prizes.usd ?? 0) > 0, rulePay.hours)
+  const status = ruleStatus(r, game, !!plugins['collector-crypt'], fees.prizes + shop.prizes > 0 || (game.live?.treasury.pots.prizes.usd ?? 0) > 0, rulePay.hours, ways)
   const wrong = ['when', 'who', 'then', 'limit', 'time'].map((k) => problem(`rules.${r.id}.${k}`))
   const [badWhen, badWho, badThen, badLimit, badTime] = wrong
   const when = whenPart(r.when, terms)
   const hold = (id: PartId | 'more') => (el: HTMLButtonElement | null) => { if (el) parts.current.set(id, el); else parts.current.delete(id) }
   const chip = (id: PartId | 'more') => ({ ref: hold(id), open: open === id, onClick: () => setOpen(id) })
   const at = (id: PartId | 'more') => ({ anchor: parts.current.get(id) ?? null, onClose: () => setOpen(null) })
-  const edit = (next: Partial<Rule>) => onChange(withLimit({ ...r, ...next }))
+  const edit = (next: Partial<Rule>) => onChange(withLimit({ ...r, ...next, ...(next.when && !canSayWhere(next.when) && { counts: undefined }) }))
 
   if (brief) {
     const bad = wrong.some(Boolean)
@@ -54,6 +56,7 @@ export function RuleRow({ rule: r, fresh, brief, onChange, onCopy, onRemove }: {
           </span>
         ))}
         <Chip {...chip('limit')} label="How often" bad={badLimit} after=".">{limitPart(r)}</Chip>
+        {says && r.counts && <>{' Only '}<Chip {...chip('where')} label="Where it counts" after=".">{whereWords(r.counts)}</Chip></>}
         {r.time && <>{' Only '}<Chip {...chip('time')} label="From when to when" bad={badTime} after=".">{describeTime(r)?.replace(/\bNaN\b/g, '...')}</Chip></>}
       </p>
       {wrong.some(Boolean) && <p className="mt-1 text-[15px] font-medium text-down">{[...new Set(wrong.filter(Boolean))].join(' ')}</p>}
@@ -65,6 +68,7 @@ export function RuleRow({ rule: r, fresh, brief, onChange, onCopy, onRemove }: {
         </p>
         <div className="-mr-2 flex items-center gap-0.5 max-sm:ml-auto">
           {r.then.length < 3 && <Tool ref={hold('more')} label="Add something else that happens" onClick={() => setOpen('more')}><PlusIcon /></Tool>}
+          {says && !r.counts && <Tool ref={hold('where')} label="Only alone, or only with others" onClick={() => setOpen('where')}><PeopleIcon /></Tool>}
           {!r.time && <Tool ref={hold('time')} label="Only for some time" onClick={() => setOpen('time')}><WaitIcon /></Tool>}
           {onCopy && <Tool label="Make a copy" onClick={onCopy}><CopyIcon /></Tool>}
           <Tool label="Remove this rule" onClick={onRemove}><BinIcon /></Tool>
@@ -73,6 +77,7 @@ export function RuleRow({ rule: r, fresh, brief, onChange, onCopy, onRemove }: {
       </div>
       {open === 'when' && <WhenPicker {...at('when')} value={r.when} onChange={(w) => edit({ when: w })} />}
       {open === 'who' && <WhoPicker {...at('who')} value={r.who} coins={r.then.some((t) => t.do === 'coins')} onChange={(who) => edit({ who })} />}
+      {open === 'where' && <WherePicker {...at('where')} rule={r} onChange={(counts) => { const { counts: _old, ...rest } = r; onChange(counts ? { ...rest, counts } : rest) }} />}
       {open === 'limit' && <LimitPicker {...at('limit')} rule={r} onChange={(limit) => edit({ limit })} />}
       {open === 'time' && <TimePicker {...at('time')} rule={r} onChange={(time) => { const { time: _old, ...rest } = r; onChange(withLimit(time ? { ...rest, time } : rest)) }} />}
       {typeof open === 'number' && r.then[open] && (

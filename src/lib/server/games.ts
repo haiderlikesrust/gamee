@@ -11,16 +11,22 @@ import { versionFile } from './ai/versions'
 import { waitingRules } from './ai/wiring'
 import { leaderboard } from './boards'
 import { all, CHANGE, get, type GameRow, type JobRow, type RoundRow } from './db'
-import { bestRule, comingFor, eventPrize, mayBePaid, payable, rulePot, waiting, winnersOver } from './earn'
+import { bestRule, comingFor, eventPrize, mayBePaid, payable, rulePot, waiting, winnersOver, winNow } from './earn'
 import { env } from './env'
+import { holdLineOf } from './fair/hold'
+import { doubtsOf, isLater, lookedAt } from './fair/doubts'
+import { clockOf, offBoards } from './fair/places'
+import { noteTold } from './fair/runs'
+import { isByHand } from './fair/view'
 import { firstCover } from './first-cover'
+import { hereOf, inRoomsOf, togetherOf, type Asker } from './here'
 import { budget, done, milestoneCost, pots, treasury, type Budget } from './ledger'
 import { COIN_UNIT, coinPriceUsd, dialsOf, economyOf, liveManifest, payoutsOn, payoutsPaused, settingsOf, utcDay, worthUsd } from './lookup'
 import { isPlatform } from './platform'
 import { badgesOf, inventoryOf, standingOf } from './players'
 import { pluginsOf, spotsOf } from './plugins/settings'
 import { DAY, HOUR, MINUTE } from './rate'
-import { bestOf, contestPrizes, minuteOf, restsOf, rivalsNow, rulesOf, taken, titleOf, tooLittle, type EventRules } from './rounds'
+import { boardView, contestPrizes, minuteOf, restsOf, rivalsNow, rulesOf, taken, titleOf, tooLittle, type EventRules } from './rounds'
 import { coinRulesLeft, rulesLeft } from './rulebook'
 import { shopOf } from './shop'
 import { NO_COINS, percentOf } from './treasury'
@@ -74,8 +80,9 @@ function change24h(gameId: string, now: number): number | null {
   return (last.cap / base.cap - 1) * 100
 }
 
-function card(row: GameRow, milestones: MilestoneView[], earned: number): GameCard {
+function card(row: GameRow, milestones: MilestoneView[], earned: number, together = togetherOf(row)): GameCard {
   const now = Date.now()
+  const ways = together?.ways ?? [], inRooms = ways.length ? inRoomsOf(row.id) : 0
   const current = milestones.find((m) => m.state === 'building' || m.state === 'queued') ?? milestones.find((m) => m.state === 'locked') ?? milestones.at(-1)!
   const target = BigInt(row.quote_target)
   return {
@@ -106,13 +113,16 @@ function card(row: GameRow, milestones: MilestoneView[], earned: number): GameCa
     prize: largestPrize(row, now),
     rulePay: bestRule(row, now),
     createdAt: row.launched_at ?? row.created_at,
+    playWith: ways.length ? Math.max(...ways.map((w) => w.most)) : null,
+    // "1 is waiting" helps nobody.
+    inRooms: inRooms > 1 ? inRooms : 0,
   }
 }
 
 /** For a card: the event that is on, as long as it pays something, otherwise the contest with the most to win. */
 function largestPrize(row: GameRow, now: number): GameCard['prize'] {
   if (!payoutsOn()) return null
-  const open = all<RoundRow>(`SELECT * FROM rounds WHERE game_id = ? AND kind <> 'rules' AND status IN ('waiting','running') AND starts_at <= ? AND ends_at > ?`, row.id, now, now)
+  const open = all<RoundRow>(`SELECT * FROM rounds WHERE game_id = ? AND kind NOT IN ('rules','match') AND status IN ('waiting','running') AND starts_at <= ? AND ends_at > ?`, row.id, now, now)
   if (open.length === 0) return null
   const { left, before } = waiting(row, now)
   const prizes = contestPrizes(row.id, left, { before })
@@ -133,12 +143,15 @@ export function gameCard(row: GameRow): GameCard {
 
 // ---- Rounds ----------------------------------------------------------------
 
+/** Next to a board on which not everybody plays the same way. */
+const SEVERAL = 'Runs alone, teams and matches against others each have a list of their own. The more people are on a list, the more of the prize it gets.'
+
 /** Today's and this week's contests and the events ahead, with who leads. A contest added in the middle of a round is already here, waiting for its first one. */
 function contestViews(row: GameRow, economy: Economy, now: number): ContestView[] {
   if (!payoutsOn()) return []
   // Rounds that are over and wait for their coins come first. What they take is not shown again.
   const { left, before } = waiting(row, now)
-  const open = all<RoundRow>(`SELECT * FROM rounds WHERE game_id = ? AND kind <> 'rules' AND ends_at > ? AND status IN ('waiting','running') ORDER BY status = 'waiting', kind = 'event', starts_at, id`, row.id, now)
+  const open = all<RoundRow>(`SELECT * FROM rounds WHERE game_id = ? AND kind NOT IN ('rules','match') AND ends_at > ? AND status IN ('waiting','running') ORDER BY status = 'waiting', kind = 'event', starts_at, id`, row.id, now)
   const beside = besideOf(economy)
   const next = economy.treasury.contests.filter((c) => !open.some((r) => r.contest_id === c.id)).map((c) => {
     // One of minutes or hours starts at once, so it is only here for the moment until somebody looks after it.
@@ -156,22 +169,26 @@ function contestViews(row: GameRow, economy: Economy, now: number): ContestView[
     const enough = !tooLittle(row, prize, c.winners)
     return { prizeUsd: worthUsd(row, payable(prize)), dayUsd: worthUsd(row, payable(day)), passed, pays: enough, note: describePrize(enough ? 'pays' : held ? 'limit' : 'little', passed, held) }
   }
-  const boardFor = (r: RoundRow): Pick<ContestView, 'board' | 'rivals'> => { const rivals = rivalsNow(row, r); return { board: bestOf(row, r, BOARD_ROWS), ...(rivals !== undefined && { rivals }) } }
+  const boardFor = (r: RoundRow, note: string | null = null): Pick<ContestView, 'board' | 'rivals' | 'note'> => {
+    const { board, lists } = boardView(row, r, BOARD_ROWS), text = [note, lists > 1 ? SEVERAL : null].filter(Boolean).join(' '), rivals = rivalsNow(row, r)
+    return { board, ...(rivals !== undefined && { rivals }), ...(text ? { note: text } : {}) }
+  }
   const views = open.map((r): ContestView => {
     if (r.kind === 'contest') {
       const c = rulesOf<Contest>(r)
-      return { ...c, line: '', twist: null, state: 'running', startsAt: r.starts_at, endsAt: r.ends_at, ...prizeOf(r, c), ...boardFor(r) }
+      const prize = prizeOf(r, c)
+      return { ...c, line: '', twist: null, state: 'running', startsAt: r.starts_at, endsAt: r.ends_at, ...prize, ...boardFor(r, prize.note), ...holdLineOf(row, c, payable(pays.get(r.id)!)) }
     }
     const e = rulesOf<EventRules>(r)
-    const running = r.starts_at <= now
+    const running = r.starts_at <= now, money = eventPrize(row, r, now)
     return {
       ...e, id: r.id, every: 'event', sitOut: 0, state: running ? 'running' : 'waiting', startsAt: r.starts_at, endsAt: r.ends_at,
-      prizeUsd: worthUsd(row, payable(eventPrize(row, r, now))), ...(running ? boardFor(r) : { board: [] }),
+      prizeUsd: worthUsd(row, payable(money)), ...(running ? boardFor(r) : { board: [] }), ...holdLineOf(row, e, payable(money)),
     }
   })
   return [...views, ...next.map((r): ContestView => {
     const c = JSON.parse(r.rules) as Contest
-    return { ...c, line: '', twist: null, state: 'waiting', startsAt: r.starts_at, endsAt: r.ends_at, ...prizeOf(r, c), board: [] }
+    return { ...c, line: '', twist: null, state: 'waiting', startsAt: r.starts_at, endsAt: r.ends_at, ...prizeOf(r, c), board: [], ...holdLineOf(row, c, payable(pays.get(r.id)!)) }
   })]
 }
 
@@ -180,9 +197,11 @@ function contestViews(row: GameRow, economy: Economy, now: number): ContestView[
  * While payouts are stopped it takes as long as that, and then those that have nothing to give are left out.
  */
 const counting = (row: GameRow, now: number): GameDetail['counting'] =>
-  mayBePaid() ? [] : all<RoundRow>(`SELECT * FROM rounds WHERE game_id = ? AND status IN ('running','paying','waiting') AND kind <> 'rules' AND (status = 'paying' OR ends_at <= ?) ORDER BY ends_at DESC LIMIT 50`, row.id, now)
+  mayBePaid() ? [] : all<RoundRow>(`SELECT * FROM rounds WHERE game_id = ? AND status IN ('running','paying','waiting') AND kind NOT IN ('rules','match') AND (status = 'paying' OR ends_at <= ?) ORDER BY ends_at DESC LIMIT 50`, row.id, now)
     .filter((r) => r.status === 'paying' || now - r.ends_at < MINUTE || (r.kind === 'event' ? winnersOver(row, r, now) > 0 : waiting(row, now).each.has(r.id))).slice(0, 5)
-    .map((r) => ({ id: r.id, name: titleOf(r), endedAt: r.ends_at }))
+    .map((r) => ({ id: r.id, name: titleOf(r), endedAt: r.ends_at, ...(r.status === 'running' && now - r.ends_at > CHECKING && clockOf(r.id) && { checking: true as const }) }))
+/** After this long it is worth a word that runs are played again, and that this is why it takes longer. */
+const CHECKING = 15_000
 
 /** How many payments of rules are listed beside the last twelve rounds. Rules can pay every hour, and must not push the winners out. */
 const RULES_LISTED = 4
@@ -191,36 +210,39 @@ const PAID_LISTED = 50
 /** Everybody who was paid last, the newest first: the winners of rounds, and players who did what a rule says. */
 const results = (row: GameRow): RoundResult[] => [...roundsWon(row), ...paidByRules(row)].sort((a, b) => b.endedAt - a.endedAt)
 
-type Reward = { wallet: string; rank: number; coin: string; status: string; waits: number; paid_at: number | null; signature: string | null }
-const REWARD = 'SELECT wallet, rank, coin, status, waits, paid_at, signature FROM rewards WHERE game_id = ? AND round = ?'
+type Reward = { id: string; wallet: string; rank: number; coin: string; status: string; waits: number; paid_at: number | null; signature: string | null }
+/** Without those that went back into their pot. */
+const REWARD = `SELECT id, wallet, rank, coin, status, waits, paid_at, signature FROM rewards WHERE game_id = ? AND round = ? AND status <> 'back'`
 const paidAt = (won: Reward[]) => (won.every((w) => w.paid_at) ? Math.max(...won.map((w) => w.paid_at!)) : null)
 const toWinner = (w: Reward): RoundResult['winners'][number] => ({
   wallet: w.wallet, rank: w.rank, coin: w.coin, paid: w.status === 'paid',
   ...(w.status === 'pending' && w.waits === NO_COINS && { short: true as const }),
+
   ...(w.signature && env().CHAIN_MODE !== 'demo' && { signature: w.signature }),
 })
 
 /** What rules paid the last times. A time in which they paid nobody is not in it. */
 function paidByRules(row: GameRow): RoundResult[] {
-  const last = all<RoundRow>(`SELECT * FROM rounds r WHERE game_id = ? AND kind = 'rules' AND settled_at IS NOT NULL AND EXISTS (SELECT 1 FROM rewards w WHERE w.game_id = r.game_id AND w.round = r.id) ORDER BY settled_at DESC LIMIT ${RULES_LISTED}`, row.id)
+  const last = all<RoundRow>(`SELECT * FROM rounds r WHERE game_id = ? AND kind = 'rules' AND settled_at IS NOT NULL AND EXISTS (SELECT 1 FROM rewards w WHERE w.game_id = r.game_id AND w.round = r.id AND w.status <> 'back') ORDER BY settled_at DESC LIMIT ${RULES_LISTED}`, row.id)
   return last.map((r) => {
     const won = all<Reward>(REWARD, row.id, r.id).sort((a, b) => Number(BigInt(b.coin) - BigInt(a.coin)) || a.wallet.localeCompare(b.wallet)), waiting = won.filter((w) => w.status !== 'paid').length
     return {
-      id: r.id, name: titleOf(r), endedAt: r.ends_at, rules: true, paidAt: paidAt(won), winners: won.slice(0, PAID_LISTED).map(toWinner),
+      id: r.id, name: titleOf(r), endedAt: r.ends_at, rules: true, ...(isLater(r) && { later: true as const }), paidAt: paidAt(won), winners: won.slice(0, PAID_LISTED).map(toWinner),
       ...(won.length > PAID_LISTED && { more: won.length - PAID_LISTED }), ...(waiting > 0 && { waiting }),
     }
   })
 }
 
-/** The last rounds somebody won. */
+/** The last rounds somebody won, or would have won with a run that a person looks at. */
 function roundsWon(row: GameRow): RoundResult[] {
   // A round has 50 winners at most, so the last 600 are enough for twelve rounds, however many there have been.
-  const last = all<{ round: string }>('SELECT round FROM (SELECT round, created_at FROM rewards WHERE game_id = ? AND rank > 0 ORDER BY created_at DESC LIMIT 600) GROUP BY round ORDER BY MAX(created_at) DESC LIMIT 12', row.id)
-  return last.map(({ round: id }) => {
+  const last = all<{ round: string }>(`SELECT round FROM (SELECT round, created_at FROM rewards WHERE game_id = ? AND rank > 0 AND status <> 'back' AND round NOT IN (SELECT id FROM rounds WHERE game_id = rewards.game_id AND kind = 'match') ORDER BY created_at DESC LIMIT 600) GROUP BY round ORDER BY MAX(created_at) DESC LIMIT 12`, row.id)
+  const nobody = all<{ round: string }>(`SELECT DISTINCT d.round_id round FROM fair_doubts d JOIN rounds r ON r.id = d.round_id WHERE d.game_id = ? AND d.kind = 'place' AND d.state = 'open' AND NOT EXISTS (SELECT 1 FROM rewards w WHERE w.game_id = d.game_id AND w.round = d.round_id AND w.status <> 'back') ORDER BY r.ends_at DESC LIMIT 4`, row.id)
+  return [...last, ...nobody].map(({ round: id }): RoundResult => {
     const r = get<RoundRow>('SELECT * FROM rounds WHERE id = ?', id)
-    const won = all<Reward>(`${REWARD} ORDER BY rank`, row.id, id)
+    const won = all<Reward>(`${REWARD} ORDER BY rank`, row.id, id), looked = lookedAt(id)
     // Before there were rounds, a round was a day.
-    return { id, name: r ? titleOf(r) : 'Best of the day', endedAt: r?.ends_at ?? Date.parse(id) + DAY, paidAt: paidAt(won), winners: won.map(toWinner) }
+    return { id, name: r ? titleOf(r) : 'Best of the day', endedAt: r?.ends_at ?? Date.parse(id) + DAY, paidAt: won.length ? paidAt(won) : null, winners: won.map(toWinner), ...(r && isLater(r) && { later: true as const }), ...(looked && { looked }) }
   })
 }
 
@@ -239,15 +261,18 @@ function treasuryView(row: GameRow): GameDetail['treasury'] {
   }
 }
 
-export function gameDetail(row: GameRow): GameDetail {
+/** asker: whoever looks at it is not one of the others who are here. */
+export function gameDetail(row: GameRow, asker?: Asker): GameDetail {
   const now = Date.now()
   const money = budget(row.id)
   const economy = economyOf(row)
   const milestones = milestoneViews(row, money)
   const manifest = liveManifest(row)
+  const together = togetherOf(row, manifest)
+  const against = together?.ways.find((w) => w.way === 'versus')
   const job = get<Pick<JobRow, 'id' | 'kind' | 'milestone' | 'status'>>(`SELECT id, kind, milestone, status FROM jobs WHERE game_id = ? AND status IN ('queued','running')`, row.id)
   return {
-    ...card(row, milestones, money.earned),
+    ...card(row, milestones, money.earned, together),
     prompt: row.prompt,
     builder: row.builder as GameDetail['builder'],
     higgsfield: row.higgsfield === 1,
@@ -284,7 +309,7 @@ export function gameDetail(row: GameRow): GameDetail {
     },
     versions: all<Omit<VersionView, 'picture'>>(
       `SELECT v.n, v.status, v.notes, v.created_at createdAt, j.kind jobKind, j.milestone FROM versions v LEFT JOIN jobs j ON j.id = v.job_id
-       WHERE v.game_id = ? ORDER BY v.n DESC LIMIT 30`, row.id).map((v) => ({ ...v, picture: versionFile(row.id, v.n, 'screenshot.jpg') ? `/api/play/${row.id}/${v.n}/screenshot.jpg` : null })),
+       WHERE v.game_id = ? ORDER BY v.n DESC LIMIT 30`, row.id).map((v) => ({ ...v, ...(v.n === row.version_n && isByHand(row.id, v.n) ? { byHand: true } : {}), picture: versionFile(row.id, v.n, 'screenshot.jpg') ? `/api/play/${row.id}/${v.n}/screenshot.jpg` : null })),
     bugs: all<BugView>(
       `SELECT id, message, source, count, status, fixed_in fixedIn, last_seen lastSeen FROM bugs
        WHERE game_id = ? AND status != 'ignored' ORDER BY status = 'fixed', last_seen DESC LIMIT 30`, row.id)
@@ -293,6 +318,9 @@ export function gameDetail(row: GameRow): GameDetail {
     nextAutofixAt: row.version_n ? (row.last_autofix_at ?? row.launched_at ?? now) + env().AUTOFIX_INTERVAL_MINUTES * MINUTE : null,
     plugins: pluginsOf(row.id),
     spots: spotsOf(row.id),
+    together,
+    here: together?.ways.length ? hereOf(row, asker) : 0,
+    winNow: against ? winNow(row, against, now) : null,
   }
 }
 
@@ -312,13 +340,15 @@ export function feed(gameId: string, after?: number): BuildEvent[] {
 export async function playerState(row: GameRow, wallet: string | null): Promise<PlayerState> {
   const economy = economyOf(row)
   const who = await standingOf(row, wallet, economy)
-  const rests = wallet ? restsOf(row, wallet) : {}
-  return {
-    ...(Object.keys(rests).length > 0 && { rests }),
+  const rests = wallet ? restsOf(row, wallet) : {}, off = wallet ? offBoards(row.id, wallet) : null, back = wallet ? doubtsOf(row, wallet) : []
+  const state: PlayerState = {
+    ...(Object.keys(rests).length > 0 && { rests }), ...(off && { off }), ...(back.length > 0 && { back }),
     wallet, balance: who.balance, tier: who.tier, groups: who.groups.map((g) => g.name),
     inventory: inventoryOf(row, wallet, who.tier.perks, economy),
     ...(wallet ? { badges: badgesOf(row.id, wallet), rules: rulesLeft(row, wallet, who, economy), coinRules: coinRulesLeft(row, wallet), coming: comingFor(row, wallet) } : { badges: [], rules: {}, coming: [] }),
   }
+  noteTold(row, state)
+  return state
 }
 
 // ---- Operator -------------------------------------------------------------
