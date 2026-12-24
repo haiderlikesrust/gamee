@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, describe, expect, test } from 'vitest'
+import { engineRoot, testerRoot } from '../scripts/build-engine'
+import { TESTER_ENGINE } from '../src/lib/types'
 
 // The files for a server: Dockerfile, compose.worker.yml and deploy/. No Docker is needed for this.
 
@@ -30,6 +32,16 @@ describe('Dockerfile', () => {
     }
     expect(wanted).toContain('src')
     expect([...wanted].filter((d) => !has.some((h) => h.split('/')[0] === d))).toEqual([])
+  })
+
+  test('the worker gets both engines that "npm run engine" makes, and the one with the test player goes nowhere else', () => {
+    const made = [path.basename(path.dirname(engineRoot)), path.basename(testerRoot)]
+    expect(made).toEqual(['public', TESTER_ENGINE])
+    const gets = (stage: string) => made.filter((d) => stages[stage]!.includes(`\nCOPY --from=engine /app/${d} ./${d}\n`))
+    expect(gets('worker')).toEqual(made)
+    expect(gets('web')).toEqual(['public'])
+    for (const s of ['web', 'rooms', 'run']) expect(stages[s]).not.toContain(`/${TESTER_ENGINE}`)
+    expect(read('.dockerignore').split('\n')).toContain(`${TESTER_ENGINE}*`)
   })
 
   test('the web server is what comes out without a target, nobody runs as root, and the worker can start without the tools of the build', () => {

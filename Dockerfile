@@ -44,6 +44,8 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
 RUN node node_modules/playwright-core/cli.js install --with-deps --only-shell chromium && rm -rf /var/lib/apt/lists/*
 COPY package.json tsconfig.json ./
 COPY --from=engine /app/public ./public
+# The engine with the test player. Only the worker gets it, never the web server.
+COPY --from=engine /app/engine-test ./engine-test
 COPY games ./games
 COPY src ./src
 COPY rooms ./rooms

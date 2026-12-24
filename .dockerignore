@@ -11,6 +11,7 @@ keys
 **/*.tsbuildinfo
 # Made anew inside.
 public/engine*
+engine-test*
 # Nobody needs these to run the site.
 assets-source
 tests
