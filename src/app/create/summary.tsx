@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { cx } from '@/components/ui'
 import { coins, parseUnits, sol, usd } from '@/lib/client'
 import { buybackRules, buybackWhen, runsByItself } from '@/lib/rules'
-import { COIN_SUPPLY, MILESTONES, QUOTE_DECIMALS, type BuybackSaid, type PublicConfig } from '@/lib/types'
+import { COIN_SUPPLY, MILESTONES, QUOTE_DECIMALS, type BuybackSaid, type Contest, type PublicConfig } from '@/lib/types'
 import { earnPlan, earnSummary } from '@/components/rules/earn-ways'
 import { usablePlugins } from '@/components/rules/plugins'
 import { meetWords } from '@/components/together/words'
@@ -39,14 +39,14 @@ function Line({ label, children, sub }: { label: string; children: ReactNode; su
   )
 }
 
-export function Summary({ form, base, plays, written, buyback, config, children }: { /** As it would be launched now. */ form: Form; /** The creator has written rules of their own. */ written: boolean; /** What the description says about buybacks. */ buyback?: BuybackSaid; /** Name of the game it starts from. */ base: string | null; /** How people can play that one together. */ plays: Plays; config: PublicConfig; children: ReactNode }) {
+export function Summary({ form, base, plays, written, buyback, asked, config, children }: { /** As it would be launched now. */ form: Form; /** The creator has written rules of their own. */ written: boolean; /** What the description says about buybacks. */ buyback?: BuybackSaid; /** The contests it asks for. */ asked?: Contest[] | undefined; /** Name of the game it starts from. */ base: string | null; /** How people can play that one together. */ plays: Plays; config: PublicConfig; children: ReactNode }) {
   const buy = parseUnits(form.firstBuy || '0', QUOTE_DECIMALS) ?? 0n
   const cost = BigInt(config.launchCost)
   const real = config.chainMode !== 'demo'
   const packs = !!usablePlugins(form.plugins, config)['collector-crypt']
   const set = form.economy.rules.length
   const { together: way } = form.settings
-  const runs = runsByItself(form.economy, form.events.length > 0, buyback), { fees, buybacks } = runs.treasury, own = buybackRules(runs).length > 0
+  const runs = runsByItself(form.economy, form.events.length > 0, buyback, asked), { fees, buybacks } = runs.treasury, own = buybackRules(runs).length > 0
   // Only said when something was chosen, because every other game is for one player.
   const together = config.together && way && way.way !== 'alone' ? meetWords(form.settings, plays) : ''
   return (

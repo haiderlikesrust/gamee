@@ -10,7 +10,7 @@ import { borrowedNames } from '@/components/rules/plugins'
 import { Button, cx, Spinner } from '@/components/ui'
 import { alsoWanted, answer, briefOf, ASK_LIMITS, BRIEF_LIMITS, givenTo, hear, isAboutCoins, isLock, linesOf, looseOf, notesOf, openQuestions, questionsOf, settleSteps, strayEdits, type BuildStep, type Drawn, type Given, type Loose, type Question, type Talk as State, type Told } from '@/lib/brief'
 import { settledLine } from '@/lib/lock'
-import { MILESTONES, type BuybackSaid, type Economy, type PublicConfig } from '@/lib/types'
+import { MILESTONES, type BuybackSaid, type Contest, type Economy, type PublicConfig } from '@/lib/types'
 import { CoinLines, coinsOf } from './coin-lines'
 import type { TalkView } from './use-talk'
 
@@ -24,7 +24,7 @@ const word = (n: number) => ['no', 'one', 'two', 'three', 'four', 'five', 'six',
 const NO_ANSWER = 'The questions did not load. Try again, or go on. If something has to be settled first, the launch tells you, and it costs nothing.'
 
 /** The rulebook of this launch, for what can be added to it from here. */
-interface Money { /** What the description says about buybacks. */ buyback?: BuybackSaid; economy: Economy; symbol: string; onEconomy: (next: Economy) => void }
+interface Money { /** What the description says about buybacks. */ buyback?: BuybackSaid; /** The contests it asks for. */ asked?: Contest[] | undefined; economy: Economy; symbol: string; onEconomy: (next: Economy) => void }
 
 export function Talk({ view, config, typed, held, money, onRule }: { view: TalkView; config: PublicConfig | undefined; /** Enough words to read. */ typed: boolean; /** They wanted to go on without having seen the questions. */ held: boolean; money: Money; /** They want a rule from these words about coins. */ onRule: (words: string) => void }) {
   const { talk, busy, stale, failed, read, set } = view
@@ -57,7 +57,7 @@ export function Talk({ view, config, typed, held, money, onRule }: { view: TalkV
   const loose = { onMake: (l: Loose) => onRule(l.words), onNothing: (words: string) => set(hear(talk, words)) }
   const said = coinsOf(talk)
   /** Who earns coins has one place, at the end of the questions. */
-  const coins = said && <Lines title="Coins for players"><CoinLines {...said} {...loose} economy={money.economy} symbol={money.symbol} buyback={money.buyback} onChange={money.onEconomy} /><Payouts config={config} className="my-2" /></Lines>
+  const coins = said && <Lines title="Coins for players"><CoinLines {...said} {...loose} economy={money.economy} symbol={money.symbol} buyback={money.buyback} asked={money.asked} onChange={money.onEconomy} /><Payouts config={config} className="my-2" /></Lines>
   const give = (g: Given) => { goTo(null); set(answer(talk, g)) }
   return (
     <section aria-label="Questions about your game" className={box}>

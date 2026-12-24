@@ -14,7 +14,7 @@ import type { Loose } from '@/lib/brief'
 import type { Rule, When } from '@/lib/types'
 import { aboutSaid, notTaken, ruleLine } from './chapters'
 import { blankContest, contestLine, MOST_CONTESTS } from './contests'
-import { asItRuns, stopped, useDesk, waysNow, worth } from './context'
+import { asItRuns, askedNow, stopped, useDesk, waysNow, worth } from './context'
 import { earnExample, earnPlan, noNumberYet } from './earn-ways'
 import { Example, Examples } from './entry'
 import { stillSaid } from './evening'
@@ -151,7 +151,7 @@ export function EarnFirst() {
             <TextButton className="text-down! decoration-current!" onClick={() => showRule(plan.rules[0]!.id)}>Change that</TextButton>
           </p>
         ) : own.missing === 'way' && !plan.missing ? (
-          <p className="max-w-[70ch] text-pretty font-semibold">Nothing to do here if you like: until you decide, the best players of every day win a part of the prize pot by themselves.</p>
+          <p className="max-w-[70ch] text-pretty font-semibold">{askedNow(desk).length ? <>From your description: {askedNow(desk).map((c) => contestLine(c, game.symbol)).join(' ')} You can add more ways here.</> : 'Nothing to do here if you like: until you decide, the best players of every day win a part of the prize pot by themselves.'}</p>
         ) : plan.missing === 'way' && (
           <p className="font-semibold">Nobody can earn {game.symbol} yet. {game.live ? 'Your game stays free to play, and players see that there is nothing to earn.' : 'You can launch anyway and decide later.'}</p>
         )}

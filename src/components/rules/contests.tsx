@@ -5,7 +5,7 @@ import { everyText, isShort, mostShare, mostWinners, SHORT, usualShare } from '@
 import { contestSchema, type Contest } from '@/lib/types'
 import { ContestFields } from './contest-fields'
 import { ContestTime } from './contest-time'
-import { asItRuns, useDesk, waysNow } from './context'
+import { asItRuns, askedNow, useDesk, waysNow } from './context'
 import { dryPrizes } from './earn-ways'
 import { AddButton, Entry, Example, Examples, Part } from './entry'
 import { Stepper, TextButton, TextField } from './fields'
@@ -42,7 +42,7 @@ const Cup = ({ c }: { c: Contest }) => <span className="grid size-11 shrink-0 pl
 const sits = (c: Contest) => (other(c) ? 'Rounds' : c.every === 'week' ? 'Weeks' : 'Days')
 
 export function Contests() {
-  const desk = useDesk(), { book, change, game, showNew, problem, checked, row } = desk
+  const desk = useDesk(), { book, change, game, openRow, showNew, problem, checked, row } = desk, asked = askedNow(desk)
   const together = waysNow(desk).length > 0
   const t = book.economy.treasury
   const set = (contests: Contest[]) => change({ treasury: { ...t, contests } })
@@ -53,6 +53,14 @@ export function Contests() {
   const crowded = t.contests.findLast((c) => crowdStop(c, t.contests.filter((x) => x !== c)))
   return (
     <Part title="Contests" text="The best players win a part of the prize pot, again and again. A round can last from 10 minutes to 4 weeks, and its rules are fixed when it starts.">
+      {asked.length > 0 && (
+        <div role="status" className="mb-4 rounded-[22px] bg-sunken px-5 py-4 dark:bg-line/50">
+          <p className="font-semibold">{asked.length > 1 ? 'Contests' : 'A contest'}, from your description</p>
+          <ul className="num mt-1 space-y-0.5">{asked.map((c) => <li key={c.id} className="max-w-[64ch] text-pretty text-ink-2">{contestLine(c, game.symbol)}</li>)}</ul>
+          {/* From then on the money is divided by hand, or what is taken out would come back by itself. */}
+          <p className="mt-2 text-[15px] text-ink-2">{asked.length > 1 ? 'They run' : 'It runs'} like this. <TextButton className="inline! min-h-0! py-0!" onClick={() => { const { treasury, rules } = asItRuns(desk); change({ treasury, rules }); openRow(asked[0]!.id) }}>Change it</TextButton></p>
+        </div>
+      )}
       {t.contests.length ? (
         <>
           <ul className="space-y-2">

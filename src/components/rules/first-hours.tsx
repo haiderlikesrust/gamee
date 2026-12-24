@@ -5,7 +5,7 @@ import { Button, cx } from '@/components/ui'
 import type { Treasury } from '@/lib/types'
 import { ContestTime } from './contest-time'
 import { blankContest, contestLine, MOST_CONTESTS } from './contests'
-import { useDesk } from './context'
+import { askedNow, useDesk } from './context'
 import { Example, Examples } from './entry'
 import { firstEvening, lanesOf, markText, scaleOf, stillSaid, type Idea, type Lane } from './evening'
 import { Chevron, TextButton } from './fields'
@@ -31,7 +31,7 @@ export function FirstHours() {
   const t = book.economy.treasury
   const setContests = (contests: typeof t.contests) => replace({ ...book, economy: { ...book.economy, treasury: { ...t, contests } } })
   const lanes = lanesOf(book), scale = scaleOf(lanes)
-  const said = stillSaid(game.timed, book), offers = said.contests.length + said.events.length
+  const asked = askedNow({ game, book }), said = stillSaid(game.timed, book, asked), offers = said.contests.length + said.events.length
   const locked = game.config?.payoutsEnabled === false
   const contestsFull = t.contests.length >= MOST_CONTESTS
 
@@ -57,7 +57,7 @@ export function FirstHours() {
 
       <div className="mt-6">
         <Marks {...scale} quiet={!lanes.length} />
-        {lanes.length === 0 ? <p className="pt-3 text-ink-2">Nothing is planned yet.</p> : (
+        {lanes.length === 0 ? <p className="num pt-3 text-ink-2">{asked.length ? `From your description: ${asked.map((c) => contestLine(c, game.symbol)).join(' ')}` : 'Nothing is planned yet.'}</p> : (
           <ul aria-label="After the launch, in order">
             {lanes.map((l) => (
               <OnLine key={l.id} lane={l} {...scale} open={open === l.id} bad={problems(`${l.kind}s.${l.id}`).length > 0} onToggle={() => setOpen(open === l.id ? null : l.id)}>

@@ -46,8 +46,8 @@ export function Buybacks() {
   const alone = written || mine.length || rules.length ? [] : describeBuybacks(runs, game.symbol)
   return (
     <Part id="part-buybacks" title="Buybacks" text={`The money you set aside for this buys ${game.symbol} on the market and burns it, so those coins are gone for good. You say when, or it runs by itself.`}>
-      {offer && <div className="mb-6"><BuybackOffer said={offer} terms={terms} title="From your description. It counts once you add it." onTake={() => change(withBuyback(e, offer, !!game.live, !!book.events?.length))} /></div>}
-      {written && <div className="mb-6"><BuybackSet said={written} terms={terms}>It runs like this. <TextButton className="inline! min-h-0! py-0!" onClick={() => change(withBuyback(e, written, false, !!book.events?.length))}>Change it</TextButton></BuybackSet></div>}
+      {offer && <div className="mb-6"><BuybackOffer said={offer} terms={terms} title="From your description. It counts once you add it." onTake={() => change(withBuyback(e, offer, !!game.live, !!book.events?.length, game.asked))} /></div>}
+      {written && <div className="mb-6"><BuybackSet said={written} terms={terms}>It runs like this. <TextButton className="inline! min-h-0! py-0!" onClick={() => change(withBuyback(e, written, false, !!book.events?.length, game.asked))}>Change it</TextButton></BuybackSet></div>}
       {mine.length > 0 && (
         <ul className="space-y-2">
           {mine.map((b) => (

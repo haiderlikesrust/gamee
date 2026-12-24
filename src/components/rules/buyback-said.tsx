@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react'
 import { setPart } from '@/lib/split'
 import { describeBuyback, describeRule, runsByItself, sameRule, undecided, type Terms } from '@/lib/rules'
-import type { BuybackSaid, Economy } from '@/lib/types'
+import type { BuybackSaid, Contest, Economy } from '@/lib/types'
 import { Example, Examples } from './entry'
 import { newId, newRuleId } from './ids'
 
@@ -29,12 +29,12 @@ export function buybackLines(said: BuybackSaid, terms: Terms): string[] {
 }
 
 /** The rules with it. launched: the game is live, so nothing that nobody decided runs by itself any more. */
-export function withBuyback(e: Economy, said: BuybackSaid, launched: boolean, events = false): Economy {
+export function withBuyback(e: Economy, said: BuybackSaid, launched: boolean, events = false, asked?: readonly Contest[]): Economy {
   const { percent, rule } = said
   let t = e.treasury
   if (percent !== undefined) {
     // The rest goes where it goes by itself: to the players.
-    const from = launched ? t : runsByItself(e, events).treasury, { own: _own, ...rest } = from
+    const from = launched ? t : runsByItself(e, events, null, asked).treasury, { own: _own, ...rest } = from
     t = { ...rest, fees: setPart(from.fees, 'burn', percent, 'events', 'prizes'), shop: setPart(from.shop, 'burn', percent, 'events', 'prizes') }
   }
   // Whoever wants none has no use for a time either.

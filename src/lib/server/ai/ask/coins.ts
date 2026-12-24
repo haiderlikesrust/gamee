@@ -1,6 +1,6 @@
 import { asSentence, type Answer, type Offer, type Question } from '../../../brief'
-import { everyText, lengthOf, mostWinners, usualShare, type Rhythm } from '../../../limits'
-import type { Contest, Moment, Rule, TemplateId, Without } from '../../../types'
+import { everyText, lengthOf, mostShare, mostWinners, usualShare, type Rhythm } from '../../../limits'
+import { contestSchema, type Contest, type Moment, type Rule, type TemplateId, type Without } from '../../../types'
 import { readPrompt } from '../read/prompt'
 import { canPay, contestName, FIXED, placesNamed, readContest, readLaunchEvent, shortRhythm, timedInPrompt } from '../read/times'
 import { toNumber } from '../read/words'
@@ -109,4 +109,21 @@ export function coinsSaid(text: string, moments: Moment[], without: readonly Wit
   const [no] = cannotIn(text).filter((f) => f.id !== 'brands')
   const says = no ? CAN[no.id].says : rules.length || offers.length ? readContest(text)?.notes.join(' ') || less || null : 'Add it as a rule in the next step. There you also say how many coins it pays.'
   return { rules, offers, says, cannot: no?.id ?? null }
+}
+
+/** A sentence that is about money, or in which somebody simply wins. "The best gets a golden sword" is a part of the game. */
+const FOR_COINS = /(?<![a-z])(?:coins?|tokens?|earn(?:s|ed)?|pays?|paid|prizes?|pot|treasury|fees?|contests?|tournaments?|competitions?|monedas?|munzen|pieces|moedas?|premios?|preis(?:e|geld)?|prix|concursos?|turnier(?:e)?|tournois?|torneos?)(?![a-z])|\$[a-z]|(?<![a-z])(?:wins?|gana|gagne|gewinnt|ganha)\s*$/
+/** Words that turn it around, or put it off. Then it is only offered. */
+const DOUBT = /(?<![a-z])(?:no|not|never|nobody|none|nothing|without|cannot|(?:do|does|did|is|are|was|wo|ca|should|would|could|must)n['’]?t|later|maybe|perhaps|some ?day|eventually|if|could|might|instead|skip|remove|kein(?:e[nrsm]?)?|nicht|nie|niemand|ohne|vielleicht|spater|sin|nunca|nadie|ningun[ao]?|quizas?|sans|pas|jamais|personne|sem|nao|ninguem|talvez)(?![a-z])/
+/**
+ * The contests that a description plainly asks for, ready for the rulebook: they count at the launch without another press.
+ * That takes a sentence about coins, or two next to each other, with nothing in it that turns it around. The rest stays an offer.
+ */
+export function contestsAsked(text: string): Contest[] {
+  const said = text.split(/(?<=[.!?;])\s+|\n+/).map((t) => ({ t, low: evenly(t).replace(/[.!?;\s]+$/, '') })), clear = said.map((x) => (DOUBT.test(x.low) ? null : x))
+  const about = clear.flatMap((x, i) => { const y = clear[i + 1]; return [x && FOR_COINS.test(x.low) ? x.t : null, x && y && FOR_COINS.test(y.low) ? `${x.t} ${y.t}` : null].filter((t) => t !== null) })
+  const sure = new Set(about.flatMap((t) => contestsIn(t)).flatMap((o) => (o.kind === 'contest' ? [lengthOf(o)] : [])))
+  return contestsIn(clear.flatMap((x) => (x ? [x.t] : [])).join(' ')).flatMap((o, i) => (o.kind !== 'contest' || !sure.has(lengthOf(o)) ? [] : [contestSchema.parse({
+    id: `said-${i + 1}`, name: o.name, every: o.every, ...(o.step && { step: o.step }), winners: Math.min(o.winners, mostWinners(o)), share: Math.min(o.share ?? usualShare(o), mostShare(o)),
+  })]))
 }

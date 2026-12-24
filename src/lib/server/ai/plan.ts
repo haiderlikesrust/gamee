@@ -11,6 +11,7 @@ import { fail } from '../http'
 import { dialsOf } from '../lookup'
 import { oneAtATime } from '../rate'
 import { cannotIn, isMoney } from './ask/can'
+import { contestsAsked } from './ask/coins'
 import { strictFranchisesIn } from './flavor'
 import { ELSEWHERE, GENRES, MISREAD, negatedIn, ORDINARY, REAL_WORDS } from './genres'
 import { shopFromWords, suggested } from './plan-economy'
@@ -93,9 +94,9 @@ export async function planFor(prompt: string, { mayUseModel, start }: { mayUseMo
   const { said: buyback, rest } = buybackInPrompt(said, { symbol: 'coins', economy: blankEconomy(), moments: withWords(m.moments, templateMoments(kept.template)), without: m.without }, !!rooms?.length)
   // "The winner gets the fee pot, 30% for buybacks": the winner is paid from what is left, see runsByItself().
   const meets = rooms && saidTogether(rest, rooms, m.match), together = meets && buyback ? { ...meets, parts: meets.parts.filter((p) => p.take !== 'fees' || p.to !== 'prizes') } : meets
-  const book = besideWins(readPrompt(rest, m.moments, m.without), wins), notes = book.said.filter((s) => s.notes.length).map((s) => [s.rule.id, s.notes.join(' ')])
+  const book = besideWins(readPrompt(rest, m.moments, m.without), wins), asked = contestsAsked(rest), notes = book.said.filter((s) => s.notes.length).map((s) => [s.rule.id, s.notes.join(' ')])
   return {
-    ...kept, dials: dialsOf(m), moments: m.moments, without: m.without, rooms: rooms ?? [], ...(rooms && m.match && { match: m.match }), together, packs: wantsPacks(said), said: [...wins, ...book.said].map((s) => s.rule), timed: timedInPrompt(rest), ...(buyback && { buyback }),
+    ...kept, dials: dialsOf(m), moments: m.moments, without: m.without, rooms: rooms ?? [], ...(rooms && m.match && { match: m.match }), together, packs: wantsPacks(said), said: [...wins, ...book.said].map((s) => s.rule), timed: timedInPrompt(rest), ...(asked.length && { asked }), ...(buyback && { buyback }),
     ...(notes.length && { notes: Object.fromEntries(notes) }), ...(book.open.length && { open: book.open.map((o) => o.moment) }),
   }
 }

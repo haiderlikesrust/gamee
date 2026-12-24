@@ -358,7 +358,7 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
         <aside aria-label="Launch summary" className={cx(wide ? 'xl:sticky xl:top-6' : 'lg:sticky lg:top-6')}>
           <Card>
             {c ? (
-              <Summary form={form} written={hasRules(typed)} base={base} plays={plays ?? NOBODY} buyback={plan.plan?.buyback} config={c}>
+              <Summary form={form} written={hasRules(typed)} base={base} plays={plays ?? NOBODY} buyback={plan.plan?.buyback} asked={plan.plan?.asked} config={c}>
                 {/* Phones have the same buttons fixed to the bottom of the screen. */}
                 <div className={cx('mt-5 hidden', wide ? 'xl:block' : 'lg:block')}>
                   {step === 'coin' ? <Button tone="ink" size="lg" className="w-full" onClick={() => goTo('game')}>Next: your game</Button> : start}

@@ -692,6 +692,8 @@ export interface GamePlan extends PlanTogether {
   open?: Moment[]
   /** Contests and events that stand in the prompt with a time, offered the same way. */
   timed?: { contests: Contest[]; events: LaunchCup[] }
+  /** Contests that the prompt asks for, however it says so. They count at the launch in place of our usual one, see runsByItself(). */
+  asked?: Contest[]
   /** What the prompt says about buybacks, offered the same way. */
   buyback?: BuybackSaid
 }

@@ -6,7 +6,7 @@ import { formatsOf, linesOf, type MatchFormat, type MatchSettings, type Plays } 
 import { COUNTS, KIND_NAMES, waysOf, type Counts, type ManifestRoom, type MatchPrize, type RoomKind, type Together } from './rooms'
 import { HOLD } from './fair'
 import { likeTrades } from './split'
-import { byCalendar, everyText, isShort, KEPT_A_DAY, lasting as span, LONG_EVENT, lengthOf, limitWindow, paidAtOnce, payHours, POT_A_DAY, SHORT } from './limits'
+import { byCalendar, everyText, isShort, KEPT_A_DAY, lasting as span, LONG_EVENT, lengthOf, limitWindow, paidAtOnce, payHours, POT_A_DAY, SHORT, winnersAnHour } from './limits'
 
 // The rulebook in words and defaults, shared by the pages, the server and the AI prompt.
 // See docs/CREATOR-RULES.md. Every sentence a player reads about a rule comes from here.
@@ -78,19 +78,25 @@ export const TREASURY_PLANS: TreasuryPlan[] = [
 /** What the treasury does when nobody has decided anything: half for the players, half for buybacks. */
 const BY_ITSELF = { prizes: 50, burn: 50 } as const
 const saved = (t: Treasury) => ({ fees: t.fees.events === 100, shop: t.shop.events === 100 })
+/** The creator's own contests, and those of the description that are not among them, as far as the limits allow. */
+const withAsked = (mine: Contest[], asked: readonly Contest[]) => asked.reduce<Contest[]>((all, c, i) => {
+  const next = [...all, { ...c, id: `said-${i + 1}` }]
+  return all.some((x) => lengthOf(x) === lengthOf(c)) || next.length > 4 || winnersAnHour(next) > SHORT.winnersAnHour ? all : next
+}, mine)
 /** Nobody has said where the money goes. "Save all of it" is a decision too, and then own is set. */
 export const undecided = (t: Treasury) => !t.own && saved(t).fees
 /**
  * A new game never starts with a treasury that does nothing. What the creator has decided stays, and the rest runs by itself:
  * half buys coins back, and half goes to whatever prizes there are. Without any, the best players of every day get them.
- * said: what the description says about buybacks. The creator wrote it, so it counts like this until they change it.
+ * said: what the description says about buybacks. asked: the contests it asks for. The creator wrote it, so it counts like this until they change it.
  */
-export function runsByItself(e: Economy, planned = false, said?: Pick<BuybackSaid, 'percent' | 'buybacks' | 'rule'> | null): Economy {
+export function runsByItself(e: Economy, planned = false, said?: Pick<BuybackSaid, 'percent' | 'buybacks' | 'rule'> | null, asked: readonly Contest[] = []): Economy {
   const t = e.treasury, open = { fees: undecided(t), shop: !t.own && saved(t).shop }
   if (!open.fees && !open.shop) return e
   let { fees, contests } = t, { rules } = e, { buybacks } = t
   if (open.fees) {
     const burn = said?.percent ?? BY_ITSELF.burn, rest = 100 - burn
+    if (rest) contests = withAsked(contests, asked)
     const pays = contests.length > 0 || !!t.matchPrize || e.rules.some((r) => r.on && r.then.some((x) => x.do === 'coins'))
     if (!pays && !planned && rest) contests = [economySchema.shape.treasury.shape.contests.element.parse(contest({ id: 'day', name: 'Best of the day', every: 'day', share: 10 }))]
     const events = !planned ? 0 : pays ? Math.round(rest * 0.4) : rest

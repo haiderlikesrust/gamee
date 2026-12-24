@@ -6,7 +6,7 @@ import { coins, usd } from '@/lib/client'
 import { blankEconomy, describeContest, describeSplit, TREASURY_PLANS, type TreasuryPlan } from '@/lib/rules'
 import type { PotId, Treasury } from '@/lib/types'
 import { Buybacks } from './buybacks'
-import { asItRuns, itself, useDesk } from './context'
+import { asItRuns, askedNow, itself, useDesk } from './context'
 import { Contests } from './contests'
 import { Part } from './entry'
 import { Events } from './events'
@@ -40,7 +40,7 @@ export function Money() {
         text={`When people trade ${usd(TRADED)} of ${game.symbol}, that is ${cents((TRADED * bps) / 10_000)}.${decided.fees ? ' Drag the dividers, or use the buttons.' : ''}`}>
         <Plans current={t} decided={!!decided.fees} onUse={(plan) => { setOwn({ fees: true, shop: true }); set(plan.treasury) }} />
         {auto ? (
-          <Undecided pot="burn" text={<>Until you decide, it runs by itself: {describeSplit(runs.fees, 'fees').replace(/^Of the trading fees,? /, '').replace(/\.$/, '')} of what comes in.{runs.contests.length > t.contests.length && ' The best players of every day win the prizes.'} Buybacks take the coins they buy out of the supply for good.</>}>
+          <Undecided pot="burn" text={<>Until you decide, it runs by itself: {describeSplit(runs.fees, 'fees').replace(/^Of the trading fees,? /, '').replace(/\.$/, '')} of what comes in.{askedNow(desk).length ? ' The contests of your description pay the prizes.' : runs.contests.length > t.contests.length && ' The best players of every day win the prizes.'} Buybacks take the coins they buy out of the supply for good.</>}>
             <TextButton onClick={() => { change({ treasury: runs, rules: asItRuns(desk).rules }); setAsked('fees') }}>Divide it myself</TextButton>
             <TextButton onClick={() => set({})}>Save all of it for events</TextButton>
           </Undecided>

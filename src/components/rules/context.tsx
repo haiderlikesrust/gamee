@@ -5,7 +5,7 @@ import type { Loose, Offer } from '@/lib/brief'
 import { meetOf, type ManifestMatch } from '@/lib/match'
 import type { ManifestRoom, RoomsTested, RoomWayView, TogetherSaid } from '@/lib/rooms'
 import { runsByItself, undecided, type Terms } from '@/lib/rules'
-import type { DialView, Economy, GameDetail, GamePlan, Moment, Plugins, PublicConfig, Rule, Settings, TemplateId, Without } from '@/lib/types'
+import type { Contest, DialView, Economy, GameDetail, GamePlan, Moment, Plugins, PublicConfig, Rule, Settings, TemplateId, Without } from '@/lib/types'
 import type { Book, Chapter } from './problems'
 
 // What every chapter needs to know. The create page and the studio each put their own in here.
@@ -35,6 +35,8 @@ export interface Game {
   open?: Moment[]
   /** Contests and events that stand in the description with a time, offered the same way. */
   timed?: GamePlan['timed']
+  /** Contests that the description asks for. They count from the launch, as long as nobody has divided the money. */
+  asked?: GamePlan['asked']
   /** What the description says about buybacks, offered the same way. */
   buyback?: GamePlan['buyback']
   config: PublicConfig | undefined
@@ -83,9 +85,12 @@ export interface Desk {
 export const waysNow = ({ game, book }: Pick<Desk, 'game' | 'book'>): RoomWayView[] => meetOf(book.settings, game, 'works').ways
 
 /** The rules as they will run. Before the launch, what nobody has decided about the money runs by itself. */
-export const asItRuns = ({ game, book }: Pick<Desk, 'game' | 'book'>): Economy => (game.live ? book.economy : runsByItself(book.economy, !!book.events?.length, game.buyback))
+export const asItRuns = ({ game, book }: Pick<Desk, 'game' | 'book'>): Economy => (game.live ? book.economy : runsByItself(book.economy, !!book.events?.length, game.buyback, game.asked))
 /** Nobody has said yet where the money goes, and it will run by itself. */
 export const itself = ({ game, book }: Pick<Desk, 'game' | 'book'>) => !game.live && undecided(book.economy.treasury)
+
+/** Contests of the description that count without having been added. */
+export const askedNow = (desk: Pick<Desk, 'game' | 'book'>): Contest[] => (itself(desk) ? asItRuns(desk).treasury.contests.filter((c) => c.id.startsWith('said-') && !desk.book.economy.treasury.contests.includes(c)) : [])
 
 const DeskContext = createContext<Desk | null>(null)
 export const DeskProvider = DeskContext.Provider

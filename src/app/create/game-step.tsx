@@ -77,7 +77,7 @@ export function GameStep({ form, own, problems, refusedPacks, config, plan, star
             <>
               {start ? <ChosenBase start={start} starters={starters} plan={plan} missing={missing} onStart={(id) => onChange({ start: id })} /> : <Base typed={typed} plan={plan} sure={!!plan.plan?.ours || (!!talk.talk && !talk.stale)} />}
               {problems.brief && <p role="alert" className="mt-3 max-w-[62ch] text-pretty text-[15px] font-medium text-down">{problems.brief}</p>}
-              <Talk key={led} onRule={onRule} view={talk} config={config} typed={typed} held={held} money={{ buyback: written, economy: form.economy, symbol: form.symbol || 'coins', onEconomy: (economy) => onChange({ economy }) }} />
+              <Talk key={led} onRule={onRule} view={talk} config={config} typed={typed} held={held} money={{ buyback: written, asked: plan.plan?.asked, economy: form.economy, symbol: form.symbol || 'coins', onEconomy: (economy) => onChange({ economy }) }} />
             </>
           )}
       </div>
@@ -93,7 +93,7 @@ export function GameStep({ form, own, problems, refusedPacks, config, plan, star
       {buyback && (
         <div className="mt-9">
           <BuybackOffer said={buyback} title="Your description says something about buybacks. It counts once you add it." terms={terms}
-            onTake={() => onChange({ economy: withBuyback(form.economy, buyback, false, !!form.events.length) })} />
+            onTake={() => onChange({ economy: withBuyback(form.economy, buyback, false, !!form.events.length, plan.plan?.asked) })} />
         </div>
       )}
 

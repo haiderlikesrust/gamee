@@ -191,7 +191,7 @@ async function prepare(input: unknown, wallet: string, firstBuy: bigint): Promis
   const settings = checkSettings(draft.settings, plan.dials, plan.without, undefined, plan)
   const events = checkLaunchEvents(draft.events ?? [], plan.dials, plan.without)
   // What nobody has decided about the money runs by itself. The page has shown the same.
-  const economy = runsByItself(draft.economy, events.length > 0, plan.buyback)
+  const economy = runsByItself(draft.economy, events.length > 0, plan.buyback, plan.asked)
 
   // Once more, because the planner can take a while.
   mayLaunch()
