@@ -187,7 +187,7 @@ export const CAN: Record<CanId, Entry> = {
   making: {
     can: false,
     what: 'players building levels and sharing them, mods, uploads',
-    says: 'What a player builds stays in their own run. Levels cannot be shared, uploaded or modded.',
+    says: 'What a player builds is for them alone. Levels cannot be shared, uploaded or modded.',
     words: ['(?:level|map|track|world) (?:editor|maker|creator)', '(?:shar(?:e|es|ing)|upload(?:s|ing)?|publish(?:es|ing)?) (?:\\w+ ){0,3}(?:levels?|maps?|tracks?|creations?|worlds?|builds|skins?)', '(?:user|player|community) ?(?:made|generated|created) \\w+', 'modding', 'mod support', 'custom mods?'],
   },
   internet: {

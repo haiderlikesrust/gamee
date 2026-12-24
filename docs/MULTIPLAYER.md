@@ -1,5 +1,7 @@
 # Playing together: the plan
 
+**This is the plan as it was written, and it is built.** Where the code went further, the code counts: creators shape their own matches, and the shooter takes up to 24 people and the racer 8 (`rooms` in each `manifest.json`).
+
 The creator decides for each game whether people can play it together. **Runs alone and matches with others both earn.** Types, limits and parsers stand in the contract, `src/lib/rooms.ts`. Everybody builds against it. Who builds what now, and where the code has moved on since, is in [TOGETHER.md](TOGETHER.md).
 
 The test for the whole plan is one sentence of a creator: **"make me a multiplayer cod like pvp game and last one to survive wins fee pot"**.

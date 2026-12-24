@@ -1,6 +1,6 @@
 # Template library
 
-24 bases. The server picks one from the prompt (see `planFor`). A template can only be picked once `games/templates/<id>/` holds main.js, a valid manifest.json with its own id, TEMPLATE.md and every file they import. Write TEMPLATE.md last, or build the folder elsewhere and move it in when it is finished. Every one is a complete, fun, original game on its own, and an easy starting point for the AI builder.
+Nine bases today: fps, slasher, racer, runner, towers, cards, puzzle, dash and blocks. The other names on this page are plans that rest. The server picks one from the prompt (see `planFor`). A template can only be picked once `games/templates/<id>/` holds main.js, a valid manifest.json with its own id, TEMPLATE.md and every file they import. Write TEMPLATE.md last, or build the folder elsewhere and move it in when it is finished. Every one is a complete, fun, original game on its own, and an easy starting point for the AI builder.
 
 What every template must have: `manifest.json`, `main.js` plus small modules, `TEMPLATE.md` (files, params, effect keys, extension points, which of `games/docs/*.md` the AI needs, the most useful one first, as `Guides: models, props`, and which parts of `games/ENGINE.md` the code is written with, as `Engine: players, physics`), a bot that plays it, all tuning in `manifest.params`, 8 to 14 `dials` and 6 to 14 `moments` (below), all four permanent effect keys used (damage, speed, health, skin, each translated to something that makes sense in that genre), the `gold` unlock, and mouse and keyboard, gamepad and touch.
 
@@ -22,9 +22,9 @@ What every template must have: `manifest.json`, `main.js` plus small modules, `T
 
 | Look | What it means | Bases |
 |---|---|---|
-| `real` | Photo-like materials, real human proportions, cinematic light, worn and dirty surfaces, muted colours | fps, slasher, racer, survivors, royale, skies, tanks, fighter, dungeon, horror, tactics, striker, city |
+| `real` | Photo-like materials, real human proportions, cinematic light, worn and dirty surfaces, muted colours | fps. Planned: survivors, royale, skies, tanks, fighter, dungeon, horror, tactics, striker, city |
 | `blocky` | One metre blocks, 16 by 16 pixel textures without smoothing, box people and animals, square sun and clouds | blocks |
-| `soft` | Rounded clay forms and bright theme colours | runner, dash, towers, farm, tycoon, golf, puzzle, party, rhythm, cards |
+| `soft` | Rounded clay forms and bright theme colours | slasher, racer, runner, dash, towers, puzzle, cards. Planned: farm, tycoon, golf, party, rhythm |
 
 The look of a base is the `look` in its `manifest.json`, and it names the engine the game runs on. That is not a judgement about its art: `towers` and `cards` run on the soft engine and still look like a painted valley and an old inn, because they bring their own materials, light and post-processing. What counts for players is how a game looks. What counts for the code is which engine has the calls it makes.
 
@@ -77,7 +77,7 @@ Original designs in all three: no real weapon or car brands, no uniforms, maps, 
 
 **towers.** Winding valley path with a fork. Six towers with two upgrade branches each, 25 waves, flying and armoured and splitting enemies, two active powers, early-call bonus, a boss every eighth wave. Clear range and damage numbers. Fast forward button. Rain, snow and night show in the valley, also when a rule changes them in a run.
 
-**blocks.** The blocky one: pixel textures, box people, square clouds. A finite voxel world, 160 by 160, with caves, ores, forest, desert and snow. Dig, carry, craft at a bench and a furnace, build, eat, fight what comes at night. Goal: light four beacons, each in another land and for better things, then beat the beast they wake. On the seventh night it comes by itself. What is built stays for the visit. A second button, "Build in peace", gives every block, no creatures and no points.
+**blocks.** The blocky one: pixel textures, box people, square clouds. A finite voxel world, 160 by 160, with caves, ores, forest, desert and snow. Dig, carry, craft at a bench and a furnace, build, eat, fight what comes at night. Goal: light four beacons, each in another land and for better things, then beat the beast they wake. On the seventh night it comes by itself. The island is new in every run. A second button, "Build in peace", keeps its world for the next visit ([SAVES.md](SAVES.md)), gives every block, no creatures and no points.
 
 **farm.** A small valley. Till, plant, water, harvest six crops, feed animals, fish with a timing game, sell at the stand, buy seeds and upgrades. Four seasons of three short days, orders from villagers with little stories, final score by coins and happiness. Calm, no fail state except time.
 

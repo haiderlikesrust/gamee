@@ -2,7 +2,9 @@
 
 The plan is [MULTIPLAYER.md](MULTIPLAYER.md), and it is final. Running the program is [ROOMS.md](ROOMS.md). This page is for the three who build it at the same time: **money**, **engine** and **pages**. It says which file belongs to whom, what is there already, and where the plan no longer fits the code.
 
-Until it was tried between real computers, leave `ROOMS_URL` empty on every site that people use. With it empty nothing on the site changes: no page has a word about playing together, and the server takes nothing that needs others (`tests/together-off.test.ts`).
+**All three parts are built and run on the live site.** This page stays as a record of who built what. "Where the plan no longer fits the code" was the list of work at that time.
+
+Without `ROOMS_URL` there are no matches. With it empty nothing on the site changes: no page has a word about playing together, and the server takes nothing that needs others (`tests/together-off.test.ts`).
 
 ## What is there already (step 0)
 

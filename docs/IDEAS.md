@@ -13,7 +13,7 @@ How to read it:
 1. **Most games will be poor.** The AI budget is about 1.08% of trading volume (3% fee, minus Meteora's fifth, half of the rest, minus the 10% reserve). The full $100 build needs about **$9,260 of volume** [calc]. Buys alone, all the way to bonding, bring only about **$69** [calc]. On pump.fun, only about 0.26% of coins were bonding in June 2026 [1]. So the free first version and cheap running count for more than the last milestones.
 2. **After $100 nobody plans new work.** The scheduler stops at the last milestone. After that, fees only pay for fixes and for what the creator asks.
 3. **The creator earns nothing from fees, and neither does the owner.** One half goes to the AI, one half to the treasury. A creator can only earn by selling their own coins. That is a push in the wrong direction.
-4. **Nothing in a game lasts.** Games cannot store anything, by design. Close the tab and your progress, best score and sound settings are gone.
+4. **Nothing in a game lasted** when this was written. Since then saved progress ([SAVES.md](SAVES.md)), matches between players and checked runs ([FAIR-PLAY.md](FAIR-PLAY.md)) were built.
 
 ---
 
