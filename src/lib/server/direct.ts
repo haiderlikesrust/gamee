@@ -4,6 +4,7 @@ import type { PlanRow, PlanView } from '../plan-view'
 import { MILESTONES, type Builder, type MilestoneId, type TemplateId } from '../types'
 import { madeHere } from './ai/ask/can'
 import { buildOf, createJob, factsOf, isBusy, isOpenLook, LIMITS, MAX_ATTEMPTS, milestoneName, planOf, spentOn, stepsOf, takenDown } from './ai/jobs'
+import { inLine } from './ai/in-line'
 import { openRequest } from './ai/lock'
 import { templateManifest } from './ai/plan'
 import { storedBrief } from './brief'
@@ -210,7 +211,7 @@ export function planView(row: GameRow): Omit<PlanView, 'repairs' | 'tryout' | 't
   const facts = factsOf(row), { steps, busy, done } = standing(row, facts), job = activeJob(row.id), money = budget(row.id)
   return {
     build: buildOf(row) ?? {}, steps, busy: [...busy], done: [...done], rows: planRows(row, facts), next: nextUp(row, Date.now(), facts),
-    now: job ? { job: job.id, id: cardOf(job), name: nameOfJob(job), queued: job.status === 'queued', spent: job.spent_usd, most: job.budget_usd } : null,
+    now: job ? { job: job.id, id: cardOf(job), name: nameOfJob(job), queued: job.status === 'queued', line: inLine(job), spent: job.spent_usd, most: job.budget_usd } : null,
     money: { earned: money.earned, available: Math.max(0, money.available) }, usual: usual(row.id), builder: row.builder as Builder, live: row.version_n ?? 1,
   }
 }

@@ -13,6 +13,9 @@ import { readManifest } from './policy'
 import { Pulse, stepBack, systemOf } from './pulse'
 import { CONNECTIONS, gameCsp, SANDBOX } from './shell'
 import { browserReason, browsersAtOnce, noteBrowser } from './browser-state'
+import type { About } from './parcel'
+import { createPlaces, PlaceGone, type Spot } from './places'
+import { lend, lookAtTesters, TesterAway, testers, type LentSays, type Tester } from './testers'
 import { WATCH } from './watch'
 
 // Opens a build in a real browser, with the same page, policy and sandbox as
@@ -22,7 +25,9 @@ import { WATCH } from './watch'
 /** The machine cannot run playtests at all. Says nothing about the game. */
 export class PlaytestUnavailable extends Error { override name = 'PlaytestUnavailable' }
 /** A test began and could not be finished, because this machine was too slow or its browser went away. Says nothing about the game either. */
-export class TooSlowHere extends PlaytestUnavailable {}
+export class TooSlowHere extends PlaytestUnavailable { /** The place in the line where it was played. */ where?: string }
+/** The first version of a new coin needed the browser. Whoever hears this does the same again later. */
+export class GaveWay extends PlaytestUnavailable {}
 
 // ---- Browser ----------------------------------------------------------------
 
@@ -48,11 +53,15 @@ let software: boolean | undefined
 /** The processes a browser has right now, so that nothing stays behind when it cannot be closed. Not those that have ended: somebody else may have their numbers by now. */
 const processes = new WeakMap<Browser, Set<number>>()
 
+/**
+ * The page is untrusted, so the browser's own sandbox stays on.
+ * Playwright would otherwise exit the whole worker on Ctrl+C, before jobs are put back.
+ */
+const options = (channel: string | undefined, more: string[]) => ({ channel, headless: true, chromiumSandbox: true, args: [...ARGS, ...(software || process.env.DRAW_IN_SOFTWARE === '1' ? SOFTWARE_ARGS : []), ...more], env: childEnv(), timeout: 60_000, handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false })
+
 /** Starts one browser and puts it behind the worker. */
 async function start(channel: string | undefined, more: string[]): Promise<Browser> {
-  // The page is untrusted, so the browser's own sandbox stays on.
-  // Playwright would otherwise exit the whole worker on Ctrl+C, before jobs are put back.
-  const launch = () => chromium.launch({ channel, headless: true, chromiumSandbox: true, args: [...ARGS, ...(software || process.env.DRAW_IN_SOFTWARE === '1' ? SOFTWARE_ARGS : []), ...more], env: childEnv(), timeout: 60_000, handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false })
+  const launch = () => chromium.launch(options(channel, more))
   let browser = await launch()
   const meet = async () => {
     const system = await systemOf(browser)
@@ -117,10 +126,10 @@ export async function drawsInSoftware(): Promise<boolean> {
 /** For deploy/check-browser.ts. */
 export { openBrowser }
 
-/** Throws PlaytestUnavailable when builds could never be tested here. Cheap to call often. */
+/** Throws PlaytestUnavailable when builds could never be tested. Cheap to call often. */
 export async function requirePlaytest() {
   requireEngine()
-  if (preferred) return
+  if (preferred || testers().length) return
   const { browser } = await openBrowser()
   await shut(browser)
 }
@@ -135,18 +144,35 @@ function requireEngine(look: GameLook = 'soft', folder?: string) {
 /** Where a game finds the engine with the test player. The policy of the page only knows /engine/. */
 export const TESTER_FILES: PageFiles = { engine: 'engine/test', main: 'test.js' }
 
-// Browsers are heavy. Two at a time matches the two builds the worker runs. A small server is better off with one.
-let taken = 0
-const waiting: (() => void)[] = []
-async function takeSlot() {
-  if (taken < browsersAtOnce()) taken++
-  else await new Promise<void>((r) => waiting.push(r))
+// Browsers are heavy. Two at a time matches the builds that a small worker runs. A server without a graphics card is better off with one.
+const here: Spot = { name: 'here', get most() { return browsersAtOnce() || (testers().length ? 0 : 1) }, taken: 0 }
+/** Test programs first, because this process also pays the prizes. With BROWSERS_AT_ONCE=0 it only tests while none of them answers. */
+export const places = createPlaces<Spot | Tester>(() => [...testers(), here])
+
+/** How many tests can run at the same time right now. */
+export const browsersNow = () => testers().reduce((n, t) => n + t.most, 0) + here.most
+/** For the worker: finds the test programs, and tells whoever waits that there is one more. */
+export async function watchTesters() { await lookAtTesters(); places.next() }
+
+/** What a test program does for the worker, see tester/server.ts: opens a build in a browser that somebody else drives. */
+export async function openForOthers(dir: string, { game, sharp, args }: About): Promise<Omit<LentSays, 'id'> & { port: number; path: string; close: () => Promise<void> }> {
+  const m = readManifest(dir)
+  if ('error' in m) throw new Error(m.error)
+  requireEngine(m.manifest.look)
+  // Finds out which browser there is as well.
+  await drawsInSoftware()
+  const { server, origin } = await serve(game, dir, m.manifest)
+  try {
+    const browser = await chromium.launchServer({ ...options(preferred?.channel, [...args, ...sharpness(sharp)]), host: '127.0.0.1', port: 0, wsPath: `/${randomBytes(24).toString('base64url')}` })
+    const at = new URL(browser.wsEndpoint())
+    return {
+      name: preferred?.name ?? 'Chromium', origin, software: software === true, port: Number(at.port), path: at.pathname,
+      close: async () => { server.closeAllConnections(); server.close(); await browser.kill().catch(() => {}) },
+    }
+  } catch (e) { server.closeAllConnections(); server.close(); throw e }
 }
-function freeSlot() {
-  const next = waiting.shift()
-  if (next) next()
-  else taken--
-}
+// Chrome 159 lays a sandboxed frame out for a smaller screen when the sharpness is only simulated: a cover would show a third less.
+const sharpness = (sharp: number) => (sharp === 1 ? [] : [`--force-device-scale-factor=${sharp}`])
 
 // ---- Local server -------------------------------------------------------------
 
@@ -241,6 +267,8 @@ export interface Stage {
   watch: (page: Page) => Promise<Pulse>
   manifest: Manifest
   browser: string
+  /** The place in the line where it runs. Numbers from two places cannot be compared. */
+  where: string
   /** Requests that were stopped. */
   blocked: Set<string>
 }
@@ -252,8 +280,24 @@ export interface StageMore {
   own?: boolean
   /** More words for the browser when it starts. */
   args?: string[]
+  /** Only in this place, see Stage.where. */
+  at?: string
   /** MB that the browser may hold. Above that it is closed. */
   most?: { mb: number; tooMuch: () => void; seen?: (mb: number) => void }
+}
+
+interface Opened { browser: Browser; name: string; origin: string; software: boolean; held?: (pids: readonly number[]) => Promise<number | null>; /** Its processes run on this machine. */ mine: boolean; close: () => Promise<void> }
+async function openHere(gameId: string, dir: string, manifest: Manifest, sharp: number, more: StageMore): Promise<Opened> {
+  const { server, origin } = await serve(gameId, dir, manifest, more.engine)
+  const away = () => { server.closeAllConnections(); server.close() }
+  try {
+    const { browser, name } = await openBrowser([...more.args ?? [], ...sharpness(sharp)])
+    return { browser, name, origin, software: software === true, mine: true, close: async () => { await shut(browser); away() } }
+  } catch (e) { away(); throw e }
+}
+async function openThere(t: Tester, gameId: string, dir: string, sharp: number, more: StageMore, signal?: AbortSignal): Promise<Opened> {
+  const { close, ...lent } = await lend(t, dir, { game: gameId, sharp, args: more.args ?? [] }, signal)
+  return { ...lent, mine: false, close: async () => { await Promise.race([lent.browser.close().catch(() => {}), sleep(5000)]); await close() } }
 }
 
 /** Opens the build in dir and closes everything again, whatever happens. */
@@ -261,58 +305,68 @@ export async function onStage<T>(gameId: string, dir: string, view: Pick<Browser
   const m = readManifest(dir)
   if ('error' in m) throw new Error(m.error)
   requireEngine(m.manifest.look, more.engine)
-  if (!more.own) await takeSlot()
-  let server: Server | undefined
-  let browser: Browser | undefined
+  const sharp = view.deviceScaleFactor ?? 1
+  // Another engine than the one of the site is only here.
+  for (;;) {
+    const place = more.own ? null : await places.take({ at: more.at, own: more.engine !== undefined, signal }).catch((e: unknown) => { throw e instanceof PlaceGone ? Object.assign(new TooSlowHere(e.message), { where: more.at }) : e })
+    try { return await visitAt(place?.spot ?? here, place?.gave, gameId, dir, m.manifest, view, sharp, signal, visit, more) } catch (e) {
+      // It has not begun there, so it begins somewhere else.
+      if (!(e instanceof TesterAway)) throw e
+      if (more.at) throw Object.assign(new TooSlowHere(`A test program went away. ${e.message}`), { where: more.at })
+    } finally { place?.free() }
+  }
+}
+
+async function visitAt<T>(spot: Spot | Tester, gave: AbortSignal | undefined, gameId: string, dir: string, manifest: Manifest, view: Pick<BrowserContextOptions, 'viewport' | 'deviceScaleFactor'>, sharp: number, signal: AbortSignal | undefined, visit: (s: Stage) => Promise<T>, more: StageMore): Promise<T> {
+  let opened: Opened | undefined
   let full: (() => number) | undefined
   let system: CDPSession | undefined
   let gone = false
   const pulses: Pulse[] = []
-  const stop = () => void browser?.close().catch(() => {})
+  const stop = () => void opened?.browser.close().catch(() => {})
   try {
     if (signal?.aborted) throw new Error('Stopped')
-    const local = await serve(gameId, dir, m.manifest, more.engine)
-    server = local.server
-    // Chrome 159 lays a sandboxed frame out for a smaller screen when the sharpness is only simulated: a cover would show a third less.
-    const sharp = view.deviceScaleFactor ?? 1
-    const opened = await openBrowser([...more.args ?? [], ...(sharp === 1 ? [] : [`--force-device-scale-factor=${sharp}`])])
-    const mine = browser = opened.browser
+    const { browser: mine, origin, held, ...open } = opened = 'url' in spot ? await openThere(spot, gameId, dir, sharp, more, signal) : await openHere(gameId, dir, manifest, sharp, more)
     mine.on('disconnected', () => { gone = true })
     signal?.addEventListener('abort', stop, { once: true })
-    if (more.most) { const { mb, tooMuch } = more.most; full = watchAppetite(browser, mb, () => { tooMuch(); stop() }) }
-    const context = await browser.newContext({ ...view, serviceWorkers: 'block', permissions: [], acceptDownloads: false })
+    gave?.addEventListener('abort', stop, { once: true })
+    if (more.most) { const { mb, tooMuch } = more.most; full = watchAppetite(mine, mb, () => { tooMuch(); stop() }, held) }
+    const context = await mine.newContext({ ...view, serviceWorkers: 'block', permissions: [], acceptDownloads: false })
     // On Windows a mouse lock in a hidden browser grabs the real mouse of the person at the computer.
     await context.addInitScript("Element.prototype.requestPointerLock = () => { document.dispatchEvent(new Event('pointerlockerror')); return Promise.reject(new DOMException('Off in tests', 'NotSupportedError')) }")
     const blocked = new Set<string>()
     await context.route('**/*', (route) => {
       const url = route.request().url()
-      if (url.startsWith(`${local.origin}/`) || url.startsWith('data:') || url.startsWith('blob:')) return route.continue()
+      if (url.startsWith(`${origin}/`) || url.startsWith('data:') || url.startsWith('blob:')) return route.continue()
       blocked.add(url.slice(0, 120))
       return route.abort('blockedbyclient')
     })
     await context.routeWebSocket(/.*/, (ws) => { blocked.add(ws.url().slice(0, 120)); return ws.close() })
-    return await visit({
-      context, blocked, url: (how) => `${local.origin}/${how ? VISITS[how] : ''}`, manifest: m.manifest, browser: opened.name, software: software === true, gone: () => gone,
+    const seen = await visit({
+      context, blocked, url: (how) => `${origin}/${how ? VISITS[how] : ''}`, manifest, browser: open.name, software: open.software, where: spot.name, gone: () => gone,
       watch: async (page) => {
         if (!pulses.length) await context.addInitScript(WATCH)
         // The page before this one is closed.
         for (const p of pulses) p.stop()
-        const p = new Pulse((system ??= await systemOf(mine)), page, (pids) => noteProcesses(mine, pids))
+        const p = new Pulse((system ??= await systemOf(mine)), page, open.mine ? (pids) => noteProcesses(mine, pids) : undefined)
         pulses.push(p)
         return p
       },
     })
+    // Its browser was closed under it, so whatever it says about the game is wrong.
+    if (gave?.aborted) throw new Error('Gave way')
+    return seen
   } catch (e) {
+    if (gave?.aborted && !signal?.aborted) throw new GaveWay('The first version of a new coin needed the browser.')
     // A page that crashes leaves the browser standing. When all of it is gone, somebody else has ended it, mostly for want of memory.
-    if (gone && !signal?.aborted) throw new TooSlowHere('The browser went away in the middle of a test. This machine may be short of memory.')
+    if (gone && !signal?.aborted && !(e instanceof TooSlowHere)) throw Object.assign(new TooSlowHere('The browser went away in the middle of a test. This machine may be short of memory.'), { where: spot.name })
+    if (e instanceof TooSlowHere) e.where ??= spot.name
     throw e
   } finally {
     signal?.removeEventListener('abort', stop)
+    gave?.removeEventListener('abort', stop)
     if (full) more.most?.seen?.(full())
     for (const p of pulses) p.stop()
-    await shut(browser)
-    server?.closeAllConnections()
-    server?.close()
-    if (!more.own) freeSlot()
+    await opened?.close()
   }
 }

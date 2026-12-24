@@ -4,8 +4,12 @@ import { ChainError } from '@/lib/server/chain/intents'
 import { env, isAdmin } from '@/lib/server/env'
 import { checkOrigin, clientIp, fail, HttpError, json, logError, parse, readJson } from '@/lib/server/http'
 import { limit } from '@/lib/server/rate'
+import { share } from '@/lib/share'
 
-/** Requests allowed per window, counted per address, per wallet, or for the whole site. */
+/**
+ * Requests allowed per window, counted per address, per wallet, or for the whole site. Behind one address there can be a whole
+ * school or half a phone company, so that limit is meant for programs. What one person may do is counted by wallet.
+ */
 export interface Limit { per: 'ip' | 'wallet' | 'site'; max: number; every: number }
 
 interface Options<W, B, Q> {
@@ -15,6 +19,8 @@ interface Options<W, B, Q> {
   auth?: W
   body?: z.ZodType<B>
   query?: z.ZodType<Q>
+  /** For so many seconds the answer is the same for everybody who is not signed in, so one is made for all of them. See lib/share.ts. */
+  same?: number
 }
 
 interface Context<W, B, Q> {
@@ -53,7 +59,8 @@ export function route<W extends 'wallet' | 'admin' | undefined = undefined, B = 
       // Last, so malformed requests cannot use up an allowance everybody shares.
       spend('site', 'all')
       const out = await fn({ req, params: await params, wallet, body, query } as Context<W, B, Q>)
-      return out instanceof Response ? out : json(out)
+      if (out instanceof Response) return out
+      return json(out, options.same && !wallet ? { headers: share(options.same) } : {})
     } catch (e) {
       if (e instanceof HttpError) return json({ error: e.message, code: e.code }, { status: e.status, headers: e.headers })
       // The chain layer writes its own sentences for people.

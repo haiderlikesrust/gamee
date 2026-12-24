@@ -14,8 +14,8 @@ import { DAY, HOUR, MINUTE, SECOND } from './rate'
 const GB = 1024 ** 3
 /** Tests make these smaller. */
 export const SAVE_LIMITS = {
-  /** Writes in a minute, for one wallet and for one address. */ wallet: 6, address: 120,
-  /** New saves in a day for one address. */ fresh: 200,
+  /** Writes in a minute, for one wallet and for one address. */ wallet: 6, address: 1200,
+  /** New saves in a day for one address. */ fresh: 1000,
   /** No new ones above this size of the file, or with less free on the disk. Those that are there go on. */ most: 20 * GB, free: 5 * GB,
   /** Untouched for this long, a save is deleted. */ days: 365,
 }

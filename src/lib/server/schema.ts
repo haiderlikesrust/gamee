@@ -657,6 +657,10 @@ export function migrate(d: DatabaseSync) {
     CREATE INDEX IF NOT EXISTS purchases_new ON purchases(created_at) WHERE noticed = 0;
     -- What rules paid last, for the list of everybody who earned something.
     CREATE INDEX IF NOT EXISTS rounds_rules ON rounds(game_id, settled_at) WHERE kind = 'rules' AND settled_at IS NOT NULL;
+    -- How many people played on the whole site today, what one run has used up, and the launch of a coin.
+    CREATE INDEX IF NOT EXISTS sessions_day ON sessions(started_at) WHERE runs > 0;
+    CREATE INDEX IF NOT EXISTS item_uses_run ON item_uses(run_id);
+    CREATE INDEX IF NOT EXISTS intents_game ON intents(game_id, kind) WHERE game_id IS NOT NULL;
   `)
   // Tapes, checks and prizes that wait for somebody to look.
   d.exec(FAIR_TABLES)

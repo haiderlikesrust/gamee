@@ -302,7 +302,7 @@ describe('one answer for everybody', () => {
     for (const id of ['game1', row('game1').creator, row('game1').treasury]) expect(text).not.toContain(`"${id}"`)
     // A demo allows ten times as much as the real site.
     let last = 200
-    for (let i = 0; i < 1210 && last === 200; i++) last = (await ask('')).status
+    for (let i = 0; i < 12_010 && last === 200; i++) last = (await ask('')).status
     expect(last).toBe(429)
-  })
+  }, 120_000)
 })

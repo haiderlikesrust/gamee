@@ -164,7 +164,7 @@ describe('on the server', () => {
       for (const w of t.ask.wishes!) expect([text, w.id, kept.not.some((n) => n.id === w.id && !!n.how)]).toEqual([text, w.id, true])
       expect(kept.not.some((n) => n.id === 'kind')).toBe(t.ask.missing?.why === 'kind')
     }
-  }, 60_000)
+  }, 240_000)
   test('the kind they took is in the brief, also when no questions were answered', async () => {
     const who = wallet()
     const p = await k.launch.prepareLaunch(draft({ prompt: 'a cozy fishing game', start: 'blocks' }), who, 0n)

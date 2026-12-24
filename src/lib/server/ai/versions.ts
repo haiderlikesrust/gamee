@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { nanoid } from 'nanoid'
 import { meetOf } from '../../match'
 import { waysOf } from '../../rooms'
 import type { Snapshot } from '../../director'
 import { manifestSchema, TEMPLATE_IDS, TEMPLATES, type Builder, type Manifest } from '../../types'
-import { addEvent, all, get, run, tx, type GameRow } from '../db'
+import { addEvent, all, get, kvGet, kvSet, run, tx, type GameRow } from '../db'
 import { dataPath } from '../env'
 import { logError } from '../http'
 import { economyOf, settingsOf } from '../lookup'
@@ -57,8 +57,8 @@ export function copySource(from: string, to: string) {
   for (const f of listFiles(from)) {
     const ext = path.posix.extname(f.path).toLowerCase()
     if (!['.js', '.json', ...ASSET_EXT].includes(ext)) continue
-    mkdirSync(path.dirname(path.join(to, f.path)), { recursive: true })
-    cpSync(path.join(from, f.path), path.join(to, f.path))
+    if (f.path.includes('/')) mkdirSync(path.dirname(path.join(to, f.path)), { recursive: true })
+    copyFileSync(path.join(from, f.path), path.join(to, f.path))
   }
 }
 
@@ -154,9 +154,12 @@ export async function publish(p: PublishInput): Promise<number> {
       if (!r.report.ok) throw new Error(`The playtest failed: ${r.report.reasons.join(' ')}`)
       tested = { hash, ...r }
     }
-    // Whether it can be played together decides only that. Alone it goes live in any case.
-    if (tested && tested.report.rooms === undefined) tested.report.rooms = await testTogether(p.gameId, out)
-    const rooms = p.trustedTemplate ? (built.manifest.rooms.length ? 'works' : null) : roomsTested(tested?.report.rooms)
+    // Whether it can be played together decides only that. Alone it goes live in any case. It takes minutes, so where nobody plays
+    // together it is tested after that, by testRoomsNext(). And when other new coins wait for their first version it comes after
+    // those too: until then people go on playing together as in the version before, unless this one has other ways to do it.
+    const open = tested !== undefined && tested.report.rooms === undefined && playsTogether(p.gameId), after = open && firstsWait(p.gameId) && sameWays(p.gameId, built.manifest)
+    if (open && !after) tested!.report.rooms = await testTogether(p.gameId, out)
+    const rooms = p.trustedTemplate ? (built.manifest.rooms.length ? 'works' : null) : after ? 'works' : roomsTested(tested?.report.rooms)
     if (tested?.screenshot) writeFileSync(path.join(out, 'screenshot.jpg'), tested.screenshot)
     moveDir(path.join(staging, 'src'), path.join(out, 'src'))
 
@@ -171,6 +174,10 @@ export async function publish(p: PublishInput): Promise<number> {
         run('INSERT INTO versions(game_id, n, job_id, status, notes, playtest, rooms, created_at, maker, cost) VALUES(?,?,?,?,?,?,?,?,?,?)',
           p.gameId, n, p.jobId, 'live', p.notes.slice(0, 1000), tested ? JSON.stringify(tested.report) : p.again ? JSON.stringify({ again: p.again }) : null, rooms, Date.now(), p.maker ?? null, p.cost?.() ?? null)
         run('UPDATE games SET version_n = ? WHERE id = ?', n, p.gameId)
+        if (after) {
+          testAgain([`${p.gameId}/${n}`])
+          addEvent(p.gameId, 'info', 'progress', 'Many new games wait for their test right now. So matches in this version are tested a little later, and until then they go on as before.', p.jobId)
+        }
         p.onLive?.(n)
       })
     } catch (e) {
@@ -183,6 +190,25 @@ export async function publish(p: PublishInput): Promise<number> {
     removeDir(staging)
   }
 }
+
+/** Whether its creator lets people play it together. */
+export function playsTogether(gameId: string): boolean {
+  const row = get<GameRow>('SELECT * FROM games WHERE id = ?', gameId), way = row && settingsOf(row).together?.way
+  return way !== undefined && way !== 'alone'
+}
+
+/** Whether the AI has the first version of another new coin in its hands, or will have. */
+const firstsWait = (gameId: string) => get(`SELECT 1 FROM jobs WHERE milestone = 'playable' AND status IN ('queued','running') AND game_id <> ? LIMIT 1`, gameId) !== undefined
+/** Whether the live version was tested, works, and says the same about matches. */
+function sameWays(gameId: string, next: Manifest): boolean {
+  const live = get<{ n: number; rooms: string | null }>(`SELECT v.n, v.rooms FROM versions v JOIN games g ON g.id = v.game_id AND g.version_n = v.n WHERE g.id = ?`, gameId)
+  if (live?.rooms !== 'works') return false
+  const m = readManifest(versionDir(gameId, live.n)), said = (x: Manifest) => JSON.stringify([x.rooms, x.match])
+  return 'manifest' in m && said(m.manifest) === said(next)
+}
+/** Versions whose matches go on until testRoomsNext() has tested them, each as game/version. */
+export const AGAIN = 'rooms.again'
+export const testAgain = (keys: string[]) => kvSet(AGAIN, [...new Set([...(kvGet<string[]>(AGAIN) ?? []), ...keys])])
 
 /** Version 1: the template with this game's name and colours. No AI, and quick enough for a web request. */
 export async function publishTemplate(row: GameRow): Promise<number> {

@@ -8,7 +8,7 @@ import { route } from '../../handler'
 export const POST = route({
   name: 'launch-confirm',
   auth: 'wallet',
-  limits: [{ per: 'ip', max: 60, every: MINUTE }, { per: 'wallet', max: 30, every: MINUTE }],
+  limits: [{ per: 'ip', max: 600, every: MINUTE }, { per: 'wallet', max: 30, every: MINUTE }],
   body: z.object({ gameId: z.string().max(64), /** Left out when the wallet never said whether it signed. Then the chain is asked. */ signature: z.string().min(1).max(3000).optional() }),
 }, ({ wallet, body }) => {
   const row = gameById(body.gameId)

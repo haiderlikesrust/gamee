@@ -11,7 +11,7 @@ import { route } from '../../../../handler'
 const input = z.object({ pack: packIdSchema.optional() })
 
 /** Starts an order, or returns the one this wallet still has open, from whatever game. */
-export const POST = route({ name: 'spot', auth: 'wallet', limits: [{ per: 'ip', max: 60, every: MINUTE }, { per: 'wallet', max: 20, every: MINUTE }] },
+export const POST = route({ name: 'spot', auth: 'wallet', limits: [{ per: 'ip', max: 600, every: MINUTE }, { per: 'wallet', max: 20, every: MINUTE }] },
   async ({ req, params, wallet }) => {
     const text = new TextDecoder().decode(await readBody(req, 1024))
     let body: unknown = {}

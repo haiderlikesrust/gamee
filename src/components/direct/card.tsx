@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { errorText } from '@/lib/client'
 import { serverNow } from '@/lib/clock'
 import { CARE, DIRECT, type Action, type Care } from '@/lib/director'
+import { startsLine } from '@/lib/in-line'
 import type { PlanRow, PlanView } from '@/lib/plan-view'
 import type { Builder } from '@/lib/types'
 import { useNow } from '../game/bits'
@@ -17,7 +18,7 @@ const Dots = ({ grip }: { grip?: boolean }) => <svg viewBox="0 0 20 20" classNam
 const round = 'grid size-11 shrink-0 place-items-center rounded-full text-ink-3 transition hover:bg-sunken hover:text-ink aria-expanded:bg-sunken aria-expanded:text-ink dark:hover:bg-line/60 dark:aria-expanded:bg-line/60'
 
 function Mark({ row, next }: { row: PlanRow; next: boolean }) {
-  if (row.state === 'now') return <Spinner className="size-7! shrink-0" />
+  if (row.state === 'now') return <Spinner className="block size-7! shrink-0" />
   if (row.state === 'stuck') return <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full bg-down-soft font-display text-sm font-semibold text-down">!</span>
   return <span aria-hidden className={cx('block size-7 shrink-0 rounded-full ring-2 ring-inset', row.state === 'look' ? 'bg-ink ring-ink' : next ? 'ring-ink' : 'ring-line', row.state === 'out' && 'scale-60')} />
 }
@@ -33,7 +34,7 @@ export function CardRow({ row, view, plan, base, onGrab, dragged, above }: {
   const dots = useRef<HTMLButtonElement>(null), was = useRef(form)
   // A form that closes gives the focus back to the row it belongs to.
   useEffect(() => { if (was.current && !form) dots.current?.focus(); was.current = form }, [form])
-  const next = view.next?.id === row.id, waits = next && !view.next!.go && view.next!.why === 'money' ? view.next as { missing: number } : null
+  const next = view.next?.id === row.id, waits = next && row.state !== 'now' && !view.next!.go && view.next!.why === 'money' ? view.next as { missing: number } : null
   const moves = canMove(view, row), step = view.steps.find((s) => s.id === row.id), starter = !!step?.starter
   const does = async (...a: Action[]) => { if (await plan.run(...a)) setForm(null) }
   const hop = (by: 1 | -1) => { const a = moveBy(view, row.id, by); if (a) void plan.run(a) }
@@ -147,7 +148,7 @@ export function RepairRow({ view, busy, onRepair }: { view: PlanView; busy: bool
       {runs ? <Spinner className="size-7! shrink-0 max-sm:hidden" /> : <span aria-hidden className="size-7 shrink-0 rounded-full ring-2 ring-inset ring-ink max-sm:hidden" />}
       <div className="min-w-0 flex-1 basis-52">
         <h3 className="text-lg sm:text-xl">{runs ? 'A repair' : repairs.waiting === 1 ? 'A small bug' : `${repairs.waiting} small bugs`}</h3>
-        <p className="num mt-0.5 text-[15px] text-ink-2">{runs ? (now.queued ? 'The AI starts with it in a moment.' : `The AI works on it now. ${money(now.spent)} of ${money(now.most)} spent.`) : repairs.why === 'ask' ? `You wanted to be asked first. The repair costs at most ${money(repairs.most)}.` : 'The repair waits for the hours or the sum a day you chose.'}</p>
+        <p className="num mt-0.5 text-[15px] text-ink-2">{runs ? (now.queued ? `It ${startsLine(now.line)}.` : `The AI works on it now. ${money(now.spent)} of ${money(now.most)} spent.`) : repairs.why === 'ask' ? `You wanted to be asked first. The repair costs at most ${money(repairs.most)}.` : 'The repair waits for the hours or the sum a day you chose.'}</p>
       </div>
       {!runs && <Button busy={busy} disabled={!!now} onClick={onRepair}>Repair now</Button>}
     </div>

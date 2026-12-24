@@ -194,6 +194,48 @@ test('the regular check fills in what was never tested, and all of it when the p
   expect([rooms(a), rooms(b)]).toEqual([['works'], ['works']])
 })
 
+test('a new version waits for the test of matches only where people play together, and there it is tested first afterwards too', async () => {
+  const [alone, together] = [await newGame(null), await newGame({ way: 'versus', as: 'race' })], tested: number[] = []
+  for (const id of [alone, together]) {
+    pt.tested = 0
+    router.replies = [router.tools([faster]), router.tools([done])]
+    expect((await milestone(id, 'playable')).status).toBe('passed')
+    tested.push(pt.tested)
+  }
+  expect(tested).toEqual([0, 1])
+  const live = (id: string) => D.get<{ n: number; rooms: string | null }>(`SELECT n, rooms FROM versions WHERE game_id = ? AND status = 'live'`, id)
+  expect([live(alone), live(together)]).toEqual([{ n: 2, rooms: null }, { n: 2, rooms: 'works' }])
+  // Whoever turns it on later finds a game that has not been tested yet, and that one is the next.
+  const later = await newGame({ way: 'versus', as: 'race' })
+  D.run('UPDATE versions SET rooms = NULL WHERE game_id = ?', later)
+  await S.testRoomsNext()
+  expect([live(alone)!.rooms, live(later)!.rooms]).toEqual([null, 'works'])
+  await S.testRoomsNext()
+  expect(live(alone)!.rooms).toBe('works')
+})
+
+test('while other new coins wait, a first version goes live before its matches are tested, and they go on until then', async () => {
+  const wish: Together = { way: 'versus', as: 'race' }, live = (id: string) => D.get<{ n: number; rooms: string | null }>(`SELECT n, rooms FROM versions WHERE game_id = ? AND status = 'live'`, id)
+  const wins = async (id: string) => { pt.tested = 0; router.replies = [router.tools([faster]), router.tools([done])]; expect((await milestone(id, 'playable')).status).toBe('passed'); return pt.tested }
+  const a = await newGame(wish), waits = await newGame(null)
+  D.run('INSERT INTO jobs(id, game_id, kind, milestone, status, budget_usd, created_at) VALUES(?,?,?,?,?,?,?)', `first-${waits}`, waits, 'milestone', 'playable', 'queued', 1, 1)
+  expect([await wins(a), live(a)]).toEqual([0, { n: 2, rooms: 'works' }])
+  expect(D.kvGet('rooms.again')).toContain(`${a}/2`)
+  expect(D.get(`SELECT 1 FROM events WHERE game_id = ? AND message LIKE '%tested a little later%'`, a)).toBeDefined()
+  // What did not work before does not begin to work because nobody looks.
+  const b = await newGame(wish)
+  D.run(`UPDATE versions SET rooms = 'broken' WHERE game_id = ?`, b)
+  expect([await wins(b), live(b)]).toEqual([1, { n: 2, rooms: 'works' }])
+  // The test comes later, and it counts.
+  pt.rooms = [['A screen did not say its score.']]
+  await S.testRoomsNext()
+  expect([live(a)!.rooms, D.kvGet('rooms.again')]).toEqual(['broken', []])
+  // Nobody waits any more, so the next one is tested before it goes live.
+  D.run(`DELETE FROM jobs WHERE id = ?`, `first-${waits}`)
+  const c = await newGame(wish)
+  expect([await wins(c), live(c)]).toEqual([1, { n: 2, rooms: 'works' }])
+})
+
 test('after a change of the program every game is tested again, once, and one that no longer works loses its matches', async () => {
   const a = await newGame(null), b = await newGame(null)
   await S.testRoomsNext(); await S.testRoomsNext()

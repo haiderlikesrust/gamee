@@ -69,7 +69,7 @@ export interface PlaytestReport {
   /** What the game kept with ctx.save in this test. The next version is tried with it, because players come back with theirs. */
   save?: string
 }
-export interface PlaytestResult { report: PlaytestReport; screenshot: Buffer | null }
+export interface PlaytestResult { report: PlaytestReport; screenshot: Buffer | null; /** Where it was played, see Stage.where. Not in the report, because that one is for everybody. */ where?: string }
 export interface PlaytestOptions {
   economy?: Economy
   symbol?: string
@@ -81,6 +81,8 @@ export interface PlaytestOptions {
   /** A build that passed is also played twice, about 30 seconds more. For everything that goes live, not for the regular check. */
   twice?: boolean
   signal?: AbortSignal
+  /** Only in this place, to compare it with what was seen there. */
+  at?: string
   /** Called when it was its turn and the browser is open. Only a few games are tested at a time. */
   begun?: () => void
 }
@@ -149,11 +151,11 @@ export async function playtest(gameId: string, dir: string, opts: PlaytestOption
   const all = () => onStage(gameId, dir, { viewport: VIEW }, opts.signal, (stage) => {
     game = { ...settingsFor(gameId, stage.manifest, readFileSync(path.join(dir, 'main.js'), 'utf8'), opts), signs }
     return playOn(stage, gameId, game, opts)
-  })
+  }, { at: opts.at })
   let { crashed, lost, ...result } = await all()
   // A page also crashes when other programs leave it no memory. Twice in a row is the game.
   if (crashed || lost) ({ crashed, lost, ...result } = await all())
-  if (lost && result.report.software) throw new TooSlowHere('The part of the browser that draws ended twice on this machine. It may be short of memory.')
+  if (lost && result.report.software) throw Object.assign(new TooSlowHere('The part of the browser that draws ended twice on this machine. It may be short of memory.'), { where: result.where })
   if (lost) Object.assign(result.report, { ok: false, reasons: [...result.report.reasons, 'The graphics card gave up twice. Look for an endless loop in a shader, or for pictures and models that take too much memory.'] })
   // The browser above is closed by now. Two of them at once would wait for each other.
   if (opts.twice && result.report.ok && game) result.report.again = await comesOutSame(gameId, dir, game, opts.signal)
@@ -180,7 +182,7 @@ async function playOn(stage: Stage, gameId: string, game: Played, opts: Playtest
     }
   }
   report.durationMs = Date.now() - started
-  return { report, screenshot: t.shot, crashed, lost }
+  return { report, screenshot: t.shot, where: stage.where, crashed, lost }
 }
 
 /** One player who opens the game and plays for so many seconds. */

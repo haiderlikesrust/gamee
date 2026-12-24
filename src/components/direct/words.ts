@@ -1,5 +1,6 @@
 import { act, CARE, fullPlan, hear, isOwn, LOCKS, MEASURES, mostOf, priceOf, NEW_CARD, REFUSED, saidRules, type Action, type Build, type Care, type Lock, type Next } from '@/lib/director'
 import { usd } from '@/lib/client'
+import { startsLine } from '@/lib/in-line'
 import type { PlanRow, PlanView } from '@/lib/plan-view'
 import type { Builder } from '@/lib/types'
 
@@ -111,7 +112,7 @@ const spent = (r: PlanRow) => (r.spent > 0 ? ` ${money(r.spent)} went into it so
 export function rowLine(r: PlanRow, v: Pick<PlanView, 'now' | 'next' | 'build'>, now: number): string {
   const most = `At most ${money(r.most)}.`
   switch (r.state) {
-    case 'now': return v.now!.queued ? `The AI starts with it in a moment. At most ${money(v.now!.most)}.` : `The AI works on it now. ${money(v.now!.spent)} of ${money(v.now!.most)} spent.`
+    case 'now': return v.now!.queued ? `It ${startsLine(v.now!.line)}. At most ${money(v.now!.most)}.` : `The AI works on it now. ${money(v.now!.spent)} of ${money(v.now!.most)} spent.`
     case 'look': return 'It is ready and waits for you.'
     case 'out': return 'Left out.'
     case 'stuck': return `${r.why ?? 'It did not work out.'}${spent(r)}`

@@ -1,6 +1,6 @@
-# The worker: it pays prizes, claims fees, builds games and opens them in a browser. One of it may run, and it does not
-# have to swap without a gap: a second one waits until the first is gone. For a "Compose" service in Dokploy, see
-# docs/SERVER.md. It stands here and not in deploy/, so that its paths mean the same everywhere.
+# The worker: it pays prizes, claims fees and builds games. One of it may run, and it does not have to swap without a gap: a
+# second one waits until the first is gone. Next to it stand its test programs, which open the games in a browser. For a
+# "Compose" service in Dokploy, see docs/SERVER.md. It stands here and not in deploy/, so that its paths mean the same everywhere.
 
 services:
   worker:
@@ -10,11 +10,15 @@ services:
     # Dokploy writes the settings from its Environment tab into this file. It has to be there: without it nothing starts.
     env_file: .env
     environment:
-      BROWSERS_AT_ONCE: "1"
+      # The test programs below have the browsers. The worker only opens one of its own while none of them answers.
+      BROWSERS_AT_ONCE: "0"
+      TESTERS: ${TESTERS:-http://tester:3500}
+      TESTERS_KEY_FILE: /testers-key/key
     volumes:
       - data:/data
       - keys:/keys
       - backups:/backups
+      - testers:/testers-key
     restart: unless-stopped
     # It puts running builds back into the queue and finishes a payment that is on its way. After 25 seconds it leaves anyway.
     stop_grace_period: 40s
@@ -36,12 +40,57 @@ services:
     mem_limit: 3g
     memswap_limit: 3g
     cpus: 2
+    # When every core is taken, the site gets twice as much as the worker, and eight times as much as a test program.
+    cpu_shares: 512
     pids_limit: 1000
     logging:
       driver: json-file
       options:
         max-size: 10m
         max-file: "5"
+
+  # Tests one game at a time, and TESTERS_HERE says how many of them run. No settings, no data and no keys: what it opens is
+  # code that a model wrote for a stranger. compose.testers.yml has the same one for a second server.
+  tester:
+    build:
+      context: .
+      target: worker
+    command: ["node", "--import", "tsx", "tester/index.ts"]
+    environment:
+      TESTER_PORT: 0.0.0.0:3500
+      # Only when there are test programs on another server too. Otherwise the worker makes a key and puts it into the file.
+      TESTERS_KEY: ${TESTERS_KEY:-}
+      TESTERS_KEY_FILE: /testers-key/key
+    volumes:
+      - testers:/testers-key:ro
+    deploy:
+      replicas: ${TESTERS_HERE:-2}
+    restart: unless-stopped
+    # A test that is cut off is done again somewhere else.
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "node", "deploy/tester-health.mjs"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      retries: 3
+    security_opt:
+      - seccomp=./deploy/chrome-seccomp.json
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=1g,mode=1777
+    mem_limit: 2g
+    memswap_limit: 2g
+    cpus: 2
+    cpu_shares: 128
+    pids_limit: 1000
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
 
 volumes:
   # The web server is set up first and makes these two. "external" also means that they never go away with the worker.
@@ -53,3 +102,6 @@ volumes:
     external: true
   backups:
     name: ploot-backups
+  # Only the key of the test programs.
+  testers:
+    name: ploot-testers

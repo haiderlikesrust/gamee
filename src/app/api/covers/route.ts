@@ -8,7 +8,7 @@ import { route } from '../handler'
 const query = z.object({ of: z.string().max(3000).transform((s) => [...new Set(s.split(','))].slice(0, 60)) })
 
 /** Only the pictures of a few coins, so that a page can look often while a cover is being painted. */
-export const GET = route({ name: 'cover-news', limits: [{ per: 'ip', max: 240, every: MINUTE }], query }, ({ query }) => {
+export const GET = route({ name: 'cover-news', same: 2, limits: [{ per: 'ip', max: 1_200, every: MINUTE }], query }, ({ query }) => {
   const covers: Record<string, Pick<GameCard, 'cover' | 'coverComing'>> = {}
   for (const mint of query.of) {
     const row = gameByAddress(mint)

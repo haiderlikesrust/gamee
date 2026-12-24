@@ -1,13 +1,15 @@
-import { browserTrouble } from '@/lib/server/ai/browser-state'
+import { browserTrouble, TESTERS_SAID, type TesterNote } from '@/lib/server/ai/browser-state'
+import { inLine } from '@/lib/server/ai/in-line'
 import { UNTESTED, type Untested } from '@/lib/server/ai/jobs'
+import { about } from '@/lib/in-line'
 import { backupPlaces, backupState, GB, LOW_SPACE, type BackupState, type Place } from '@/lib/server/backup-state'
 import { clockOff } from '@/lib/server/clock'
 import type { MeantNote } from '@/lib/server/ai/lock'
-import { all } from '@/lib/server/db'
+import { all, kvGet, type JobRow } from '@/lib/server/db'
 import { env } from '@/lib/server/env'
 import { keeperState, LOW_KEEPER } from '@/lib/server/keeper'
 import { sameSeed } from '@/lib/server/launch'
-import { HOUR } from '@/lib/server/rate'
+import { HOUR, MINUTE } from '@/lib/server/rate'
 import { booksView } from '@/lib/server/reconcile'
 import type { Alert, SafetyView } from './safety'
 
@@ -44,6 +46,15 @@ const meantLately = () => all<{ name: string; value: string }>(`SELECT g.name, k
 const untestedBuilds = () => all<{ name: string; value: string }>(`SELECT g.name, k.value FROM kv k JOIN jobs j ON k.key = ? || j.id JOIN games g ON g.id = j.game_id WHERE j.status IN ('queued','running')`, UNTESTED)
   .map((r) => ({ name: r.name, since: Number((JSON.parse(r.value) as Partial<Untested>).since) })).filter((b) => b.since < Date.now() - HOUR).sort((a, b) => a.since - b.since)
 
+/** Test programs that do not work for longer than an update takes, and new coins that wait long for their first AI version. Exported for the test. */
+export function rushAlerts(now = Date.now()): Alert[] {
+  const out: Alert[] = [], known = kvGet<TesterNote[]>(TESTERS_SAID) ?? [], away = known.filter((t) => t.why && now - t.at > 10 * MINUTE)
+  if (away.length) out.push({ bad: away.length === known.length, title: away.length === 1 ? 'One test program does not work' : `${away.length} test programs do not work`, text: `${away.length === known.length ? 'The worker tests every game by itself, one after the other.' : 'The others go on, so new versions only take longer.'} ${away.slice(0, 3).map((t) => `${new URL(t.url).host}: ${t.why}`).join(' ')} See "A rush" in docs/SERVER.md.` })
+  const waiting = all<JobRow>(`SELECT * FROM jobs WHERE status = 'queued' AND milestone = 'playable' ORDER BY created_at, rowid`), last = waiting.length > 1 ? inLine(waiting.at(-1)!) : null
+  if (last && (last.starts === null ? waiting.length >= 10 : last.starts > 0.5 * HOUR / 1000)) out.push({ bad: false, title: `${waiting.length} new coins wait for the first version that the AI makes`, text: `Everybody can play them already, as the game they began with.${last.starts === null ? '' : ` Going by the last ones, the AI starts with the newest in ${about(last.starts)}.`} More test programs make this faster, see "A rush" in docs/SERVER.md.` })
+  return out
+}
+
 /** Only runs for admins. The page re-renders on a timer, so this stays current. */
 export function safetyView(): SafetyView {
   const [books, to] = [booksView(), backupPlaces()]
@@ -68,6 +79,7 @@ export function safetyView(): SafetyView {
   const names = (list: string[]) => list.slice(0, 5).join(', ') + (list.length > 5 ? ` and ${list.length - 5} more` : '')
   const browser = browserTrouble()
   if (browser) alerts.push({ bad: true, title: 'The worker cannot open a browser', text: `The site runs and coins can launch, but no game can be tested, so nothing is built or changed since ${day(browser.at)}. It is tried again every few minutes. On a server see "The browser" in docs/SERVER.md. ${browser.why}` })
+  alerts.push(...rushAlerts())
   const slow = untestedBuilds()
   if (slow.length) alerts.push({ bad: true, title: slow.length === 1 ? 'One build waits because this server is too busy to test it' : `${slow.length} builds wait because this server is too busy to test them`, text: `${names(slow.map((b) => b.name))}. The oldest one waits since ${day(slow[0]!.since)}. Each is tried again by itself, at most an hour later. Nobody pays for that, but the money for the build stays set aside. When this stays here, the server needs more processor time or memory, see "The browser" in docs/SERVER.md.` })
   // The demo chain asks for no keys, and older demo data has wallets that no seed makes.

@@ -1,5 +1,5 @@
-# One file for both programs. The last stage is the web server. The worker is made with "--target worker", because only
-# it needs a browser. How to run both on a server: docs/SERVER.md.
+# One file for all programs. The last stage is the web server. The worker and the test programs are made with "--target worker",
+# because only they need a browser. How to run them on a server: docs/SERVER.md.
 
 # With the second number, so that web and worker get the same Node, and a new one only when somebody changes this line.
 FROM node:26.13-trixie-slim AS base
@@ -22,9 +22,11 @@ FROM packages AS engine
 COPY . .
 RUN npm run engine
 
-# Two processor cores at most, so that other sites on the same server do not notice.
+# Two processor cores at most, so that other sites on the same server do not notice. The second line packs scripts and engines
+# as small as they get. That takes a minute, far too long while somebody waits for them.
 FROM engine AS site
 RUN --mount=type=cache,target=/app/.next/cache,sharing=locked taskset -c 0,1 npx next build
+RUN taskset -c 0,1 node --import tsx web/pack.ts
 
 # ---- Running -----------------------------------------------------------------
 
@@ -32,13 +34,13 @@ RUN --mount=type=cache,target=/app/.next/cache,sharing=locked taskset -c 0,1 npx
 # Whoever mounts an empty volume at one of the three folders gets it with the rights that are set here.
 FROM base AS run
 RUN apt-get update && apt-get install -y --no-install-recommends tini && rm -rf /var/lib/apt/lists/* \
- && install -d -o node -g node -m 700 /data /backups /keys /rooms-key
+ && install -d -o node -g node -m 700 /data /backups /keys /rooms-key /testers-key
 ENV NODE_ENV=production DATA_DIR=/data BACKUP_DIR=/backups KEEPER_KEYPAIR_PATH=/keys/keeper.json
 COPY --from=packages-run /app/node_modules ./node_modules
 ENTRYPOINT ["tini", "--"]
 
-# The worker, and every "npm run" command of the owner. The browser comes before our own files, so that it is only
-# fetched again when a package changes.
+# The worker, every "npm run" command of the owner, and the test programs, which only get another command. The browser comes
+# before our own files, so that it is only fetched again when a package changes.
 FROM run AS worker
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
 RUN node node_modules/playwright-core/cli.js install --with-deps --only-shell chromium && rm -rf /var/lib/apt/lists/*
@@ -51,6 +53,7 @@ COPY src ./src
 COPY rooms ./rooms
 COPY scripts ./scripts
 COPY worker ./worker
+COPY tester ./tester
 COPY deploy ./deploy
 USER node
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 CMD ["node", "deploy/worker-health.mjs"]
@@ -58,7 +61,6 @@ CMD ["node", "--import", "tsx", "worker/index.ts"]
 
 # The matches of players with each other. It knows no wallet and gets no data, only the key for its own door.
 FROM run AS rooms
-
 ENV ROOMS_KEY_FILE=/rooms-key/key ROOMS_PORT=0.0.0.0:3400
 COPY package.json tsconfig.json ./
 COPY rooms ./rooms
@@ -69,9 +71,11 @@ EXPOSE 3400
 HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --retries=3 CMD ["node", "deploy/rooms-health.mjs"]
 CMD ["node", "--import", "tsx", "rooms/index.ts"]
 
-# The proxy keeps connections for 90 seconds. Ours stay a little longer, so that it never writes into one that has just closed.
+# The front of the site and the programs behind it, see web/index.ts.
 FROM run AS web
 COPY package.json next.config.ts tsconfig.json ./
+COPY web ./web
+COPY src/lib/address.ts src/lib/share.ts src/lib/clock.ts ./src/lib/
 COPY --from=engine /app/public ./public
 COPY games ./games
 COPY deploy ./deploy
@@ -79,4 +83,4 @@ COPY --from=site --chown=node:node /app/.next ./.next
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=5s --timeout=5s --start-period=90s --retries=6 CMD ["node", "deploy/healthcheck.mjs"]
-CMD ["node", "node_modules/next/dist/bin/next", "start", "-H", "0.0.0.0", "-p", "3000", "--keepAliveTimeout", "95000"]
+CMD ["node", "--import", "tsx", "web/index.ts"]

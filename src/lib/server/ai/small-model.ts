@@ -5,7 +5,6 @@ import { chat, type Message } from './openrouter'
 // Short questions to a small model that somebody is waiting for. No coin has earned
 // this money yet, so the platform pays, with one ceiling per day for all of them.
 
-const DAILY_USD = 5
 const PER_ANSWER_USD = 0.03
 interface DayTotal { count: number; usd: number }
 let asking = 0
@@ -30,7 +29,7 @@ export const object = (properties: Record<string, unknown>) => ({ type: 'object'
 export async function askSmall<T>(q: Question<T>): Promise<T | null> {
   const key = `ai.plans.${new Date().toISOString().slice(0, 10)}`
   // Answers being made right now count in full, or a burst of them could pass the ceiling together.
-  if ((kvGet<DayTotal>(key)?.usd ?? 0) + (asking + 1) * PER_ANSWER_USD > DAILY_USD) {
+  if ((kvGet<DayTotal>(key)?.usd ?? 0) + (asking + 1) * PER_ANSWER_USD > env().PLANS_USD_PER_DAY) {
     console.warn(`[${q.name}] the daily limit for small questions is used up, going by the words`)
     return null
   }

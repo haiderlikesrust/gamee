@@ -7,7 +7,7 @@ const MAX_FILE = 4 * 1024 * 1024
 /** Shown up to 128 px large and used for home screen icons of 512 px. */
 const LOGO = { width: 512, height: 512, minSide: 128 }
 
-export const POST = route({ name: 'upload', auth: 'wallet', limits: [{ per: 'ip', max: 30, every: HOUR }, { per: 'wallet', max: 20, every: HOUR }] }, async ({ req }) => {
+export const POST = route({ name: 'upload', auth: 'wallet', limits: [{ per: 'ip', max: 120, every: HOUR }, { per: 'wallet', max: 20, every: HOUR }] }, async ({ req }) => {
   const type = req.headers.get('content-type') ?? ''
   if (!type.startsWith('multipart/form-data')) fail(415, 'bad_upload', 'Send the picture as a form upload.')
   const bytes = await readBody(req, MAX_FILE + 64 * 1024)

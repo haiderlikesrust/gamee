@@ -33,12 +33,12 @@ export async function heldBy(pids: readonly number[]): Promise<number | null> {
 }
 
 /** Looks every second until stopped. tooMuch is called once, above that many MB. Returns how to stop, which says the most that was seen. */
-export function watchAppetite(browser: Browser, most: number, tooMuch: () => void): () => number {
+export function watchAppetite(browser: Browser, most: number, tooMuch: () => void, ask: (pids: readonly number[]) => Promise<number | null> = heldBy): () => number {
   let on = true, top = 0
   void (async () => {
     const cdp = await browser.newBrowserCDPSession()
     while (on) {
-      const { processInfo } = await cdp.send('SystemInfo.getProcessInfo'), held = await heldBy(processInfo.map((p) => p.id))
+      const { processInfo } = await cdp.send('SystemInfo.getProcessInfo'), held = await ask(processInfo.map((p) => p.id))
       if (held !== null) top = Math.max(top, held)
       if (on && top > most) { on = false; tooMuch() }
       await new Promise((r) => setTimeout(r, 1000))

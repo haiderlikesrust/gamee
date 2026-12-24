@@ -22,4 +22,4 @@ const query = z.object({
   only: list(z.string().refine(looksLikeAddress, 'This is not the address of a coin.'), MOST),
 })
 
-export const GET = route({ name: 'games', limits: [{ per: 'ip', max: 120, every: MINUTE }], query }, ({ query: { only, ...q } }) => (only ? lookAgain(only, q) : findGames(q)))
+export const GET = route({ name: 'games', same: 2, limits: [{ per: 'ip', max: 1_200, every: MINUTE }], query }, ({ query: { only, ...q } }) => (only ? lookAgain(only, q) : findGames(q)))

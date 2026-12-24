@@ -12,7 +12,7 @@ const query = z.object({ step: z.enum(STEPS).default('1m'), before: z.coerce.num
 /** When this process last asked the chain about a coin that has never been looked at. */
 const asked = new Map<string, number>()
 
-export const GET = route({ name: 'candles', limits: [{ per: 'ip', max: 240, every: MINUTE }], query }, async ({ params, query: q }) => {
+export const GET = route({ name: 'candles', same: 2, limits: [{ per: 'ip', max: 2_400, every: MINUTE }], query }, async ({ params, query: q }) => {
   let row = liveGame(params.slug!)
   // Once per coin: where it started and where it bonds is written on the chain. Everything else is read from here.
   if (needsLook(row.id)) {

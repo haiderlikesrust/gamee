@@ -1,4 +1,5 @@
 import type { Build, Care, DiaryLine, Next, Step } from './director'
+import type { InLine } from './in-line'
 import type { Builder, Item, Moment, PlaySettings, Rule, Settings, Tier } from './types'
 
 // What the studio gets about the plan and the diary. Only the creator gets it: the texts of waiting cards are private.
@@ -32,7 +33,7 @@ export interface PlanView {
   rows: PlanRow[]
   next: Next | null
   /** id null: a repair. */
-  now: { job: string; id: string | null; name: string; queued: boolean; spent: number; most: number } | null
+  now: { job: string; id: string | null; name: string; queued: boolean; /** Its place, and how long such work takes. */ line?: InLine; spent: number; most: number } | null
   money: { earned: number; available: number }
   /** What such changes usually cost. Null: too few to say anything. */ usual: Record<Care, { from: number; to: number } | null>
   /** Bugs that wait because the creator chose so. */ repairs: { waiting: number; why: 'ask' | 'later' | null; /** What the repair can cost. */ most: number }

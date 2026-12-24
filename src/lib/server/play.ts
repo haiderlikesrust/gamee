@@ -7,6 +7,7 @@ import { MAX_SCORE, widestScore, type Played, type Seal } from '../bridge'
 import { NOBODY_LINE, somebodyPlayed } from '../fair'
 import type { FairAnswer, SealAnswer, StartFair } from '../fair-wire'
 import { ENGINE_FILES, type GameLook, type Manifest, type PlayerState, type PlaySettings, type PlaySession, type RoundNews, type RuleHit } from '../types'
+import { engineHash } from './ai/base-state'
 import { CONNECTIONS, gameCsp } from './ai/shell'
 import { renew, renewedAt, versionDir, versionFile } from './ai/versions'
 import { all, get, kvGet, kvSet, run, tx, type GameRow, type RoundRow } from './db'
@@ -85,7 +86,8 @@ export interface PageFiles { engine?: string; main?: string }
  */
 export function gameHtml(origin: string, title: string, background: string, nonce: string, look: GameLook = 'soft', has = true, made?: number, home?: string, { engine = 'engine', main = 'main.js' }: PageFiles = {}): string {
   const file = ENGINE_FILES[look]
-  const imports = JSON.stringify({ imports: { '@ploot/engine': `${origin}/${engine}/v1/${file}` } }).replace(/</g, '\\u003c')
+  // Its name says what is in it, so a browser keeps it for a year and still gets the next one at once.
+  const imports = JSON.stringify({ imports: { '@ploot/engine': `${origin}/${engine}/v1/${file}?v=${engineHash(look).slice(0, 12)}` } }).replace(/</g, '\\u003c')
   // game-host.tsx knows these two by their words.
   const [report, note] = has
     ? ['The game engine did not load.', 'The game could not be loaded. Check your connection and reload the page.']

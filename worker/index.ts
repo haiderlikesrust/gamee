@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { hostname } from 'node:os'
 import { env } from '../src/lib/server/env'
 import { all, booksHeld, get, kvGet, run, tx, type GameRow } from '../src/lib/server/db'
+import { noteAtOnce } from '../src/lib/server/ai/in-line'
 import { claimJob, jobById, renewLease, requeueExpired } from '../src/lib/server/ai/jobs'
 import { runJob } from '../src/lib/server/ai/builder'
 import { coverSweep } from '../src/lib/server/ai/cover'
@@ -12,8 +13,9 @@ import { aiPaused, siteRoom } from '../src/lib/server/ai/openrouter'
 import { renewVersions } from '../src/lib/server/ai/versions'
 import { bringBack } from '../src/lib/server/ai/go-back'
 import { tendTryouts } from '../src/lib/server/ai/tryouts'
-import { autofixSweep, rollbackCheck, scheduleBuilds } from '../src/lib/server/ai/scheduler'
-import { requirePlaytest } from '../src/lib/server/ai/stage'
+import { autofixSweep, rollbackCheck, scheduleBuilds, testRoomsNext } from '../src/lib/server/ai/scheduler'
+import { errand } from '../src/lib/server/ai/places'
+import { browsersNow, GaveWay, requirePlaytest, watchTesters } from '../src/lib/server/ai/stage'
 import { backupRound } from '../src/lib/server/backups'
 import { claimGameFees, syncGame } from '../src/lib/server/chain/sync'
 import { compareClock } from '../src/lib/server/clock'
@@ -44,7 +46,8 @@ const SECOND = 1000
 const MINUTE = 60 * SECOND
 const LEASE_KEY = 'worker.lease'
 const LEASE_FOR = 20 * SECOND
-const BUILDS = 2
+/** A build mostly waits for the AI model, and only its tests need a browser. So there are more of them than browsers. */
+const buildsAtOnce = () => env().BUILDS_AT_ONCE ?? Math.min(12, 2 + 2 * browsersNow())
 /** A picture is only waiting for somebody else's machine, so several at once cost this one nothing. */
 const PAINTERS = 4
 
@@ -93,6 +96,8 @@ async function loop(name: string, every: number, fn: () => unknown) {
       lastError = ''
       repeats = 0
     } catch (e) {
+      // It made room for the first version of a new coin and is done later. That is as it should be.
+      if (e instanceof GaveWay) { await pause(every); continue }
       const line = oneLine(e)
       // The same failure every few seconds would bury everything else.
       if (line !== lastError || ++repeats % 60 === 0) log(`[${name}] ${line}`)
@@ -132,15 +137,20 @@ async function rounds() {
   }, dueGames().filter((g) => (troubled.get(g.id) ?? 0) <= Date.now()))
 }
 
-const running = new Map<string, Promise<void>>()
+const running = new Map<string, Promise<void>>(), firsts = new Set<string>()
 
 function startBuilds() {
   requeueExpired()
-  while (running.size < BUILDS && !stopping.signal.aborted) {
+  const most = buildsAtOnce(), others = most - (most > 2 ? Math.floor(most / 3) : 0)
+  noteAtOnce({ all: most, others })
+  while (running.size < most && !stopping.signal.aborted) {
     if (stopped('building') || booksHeld()) return
     if (env().AI_MODE === 'openrouter' && aiPaused()) return
-    const job = claimJob()
+    // A new coin finds a free place, also when many older games are being built.
+    const job = claimJob(undefined, running.size - firsts.size >= others)
     if (!job) return
+    const first = job.milestone === 'playable'
+    if (first) firsts.add(job.id)
     const slug = get<{ slug: string }>('SELECT slug FROM games WHERE id = ?', job.game_id)?.slug
     log(`[build] ${slug}: started ${job.milestone ?? job.kind}`)
     const lost = new AbortController()
@@ -149,11 +159,12 @@ function startBuilds() {
       // A database that is busy or a full disk is no reason to stop everything. The lease lasts for three more tries.
       try { if (!renewLease(job.id) && jobById(job.id)?.status !== 'passed') lost.abort() } catch (e) { log(`[build] ${slug}: ${oneLine(e)}`) }
     }, 20 * SECOND)
-    const work = runJob(job.id, AbortSignal.any([stopping.signal, lost.signal]))
+    const work = errand(first ? 'first' : 'build', () => runJob(job.id, AbortSignal.any([stopping.signal, lost.signal])))
       .catch((e: unknown) => log(`[build] ${slug}: ${oneLine(e)}`))
       .finally(() => {
         clearInterval(heartbeat)
         running.delete(job.id)
+        firsts.delete(job.id)
         const end = get<{ status: string; spent_usd: number }>('SELECT status, spent_usd FROM jobs WHERE id = ?', job.id)
         log(`[build] ${slug}: ${end?.status} ${job.milestone ?? job.kind}, spent $${((end?.spent_usd ?? 0) / 1e6).toFixed(2)}`)
       })
@@ -200,14 +211,17 @@ async function main() {
     loop('schedule', 5 * SECOND, scheduleBuilds),
     loop('build', 2 * SECOND, startBuilds),
     // Versions that wait for their creator, and older ones that come back. Usually nothing waits, and then it is one short query.
-    loop('looks', 5 * SECOND, async () => { const done = await tendTryouts(stopping.signal); if (done) log(`[looks] ${done}`) }),
-    loop('back', 5 * SECOND, async () => { const done = await bringBack(stopping.signal); if (done) log(`[back] ${done}`) }),
-    loop('autofix', MINUTE, () => autofixSweep(stopping.signal)),
+    loop('looks', 5 * SECOND, async () => { const done = await errand('now', () => tendTryouts(stopping.signal)); if (done) log(`[looks] ${done}`) }),
+    loop('back', 5 * SECOND, async () => { const done = await errand('now', () => bringBack(stopping.signal)); if (done) log(`[back] ${done}`) }),
+    loop('autofix', MINUTE, () => errand('calm', () => autofixSweep(stopping.signal), true)),
+    loop('together', 20 * SECOND, () => errand('check', () => testRoomsNext(stopping.signal), true)),
     // The admin page says so within a minute when no browser opens here, and stops saying it when one does again.
     loop('browser', 5 * MINUTE, requirePlaytest),
-    loop('rollback', MINUTE, () => rollbackCheck(stopping.signal)),
+    // Programs that lend their browsers. Without TESTERS there are none.
+    loop('testers', 10 * SECOND, watchTesters),
+    loop('rollback', MINUTE, () => errand('now', () => rollbackCheck(stopping.signal))),
     // Every game gets a picture of its own title view. With real AI that is what its cover is painted from.
-    loop('views', 3 * SECOND, () => coverSweep(stopping.signal)),
+    loop('views', 3 * SECOND, () => errand('calm', () => coverSweep(stopping.signal), true)),
     ...Array.from({ length: PAINTERS }, () => loop('covers', 2 * SECOND, painter)),
     loop('orders', MINUTE, orderMissing),
     // A round can last ten minutes, and its winners are waiting. One short query says which games have something to do.
@@ -222,7 +236,7 @@ async function main() {
     loop('old tapes', 10 * MINUTE, () => tidyTapes()),
     // Versions from before had the test player in the file for players. The site does the same when somebody opens one first.
     loop('renewed', 24 * 60 * MINUTE, async () => { const done = await renewVersions(stopping.signal); if (done) log(`[renewed] ${done}`) }),
-    loop('versions', 20 * SECOND, async () => { const done = await testVersions(stopping.signal); if (done) log(`[versions] ${done}`) }),
+    loop('versions', 20 * SECOND, async () => { const done = await errand('check', () => testVersions(stopping.signal), true); if (done) log(`[versions] ${done}`) }),
     loop('holders', 5 * MINUTE, () => watchHolders(stopping.signal)),
     // Before the rounds, because after a restore nothing is paid until this has gone over every game.
     loop('books', MINUTE, async () => { const done = await comparePass(stopping.signal); if (done) log(`[books] ${done}`) }),
@@ -235,8 +249,8 @@ async function main() {
     loop('the chat switch', 10 * SECOND, () => tellChat()),
     loop('launches', MINUTE, () => sweepLaunches()),
     loop('keeper', 5 * MINUTE, watchKeeper),
-    // Every finished game is opened once per version of its files, so that no coin starts from one that does not run.
-    loop('bases', 20 * SECOND, async () => { const done = await checkBases(stopping.signal); if (done) log(`[bases] ${done}`) }),
+    // Every finished game is opened once per version of its files, so that no coin starts from one that does not run. Until then nobody can start from it.
+    loop('bases', 20 * SECOND, async () => { const done = await errand('now', () => checkBases(stopping.signal)); if (done) log(`[bases] ${done}`) }),
     loop('backups', MINUTE, async () => { const done = await backupRound(); if (done) log(`[backups] ${done}`) }),
     // The numbers of the stats page, for everybody at once.
     loop('stats', MINUTE, prepareStats),

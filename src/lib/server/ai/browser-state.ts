@@ -12,6 +12,10 @@ export interface BrowserTrouble { why: string; /** Since when. */ at: number }
 const KEY = 'browser.trouble'
 export const browserTrouble = () => kvGet<BrowserTrouble>(KEY) ?? null
 
+/** What the worker knows about its test programs, see testers.ts. why: null while it works. at: since when that is so. most: tests at the same time. */
+export interface TesterNote { url: string; why: string | null; at: number; most: number }
+export const TESTERS_SAID = 'testers'
+
 /** why: null when it opened. Writes only when something is new, and never stands in the way of whoever needs the browser. */
 export function noteBrowser(why: string | null) {
   try {

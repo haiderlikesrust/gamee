@@ -5,13 +5,12 @@ Three services come from this repository and one `Dockerfile`:
 | | What it is in Dokploy | What it does | During an update |
 |---|---|---|---|
 | **web** | an **Application** | shows the pages | the new one starts beside the old one and takes over when it is ready. Nobody notices |
-| **worker** | a **Compose** service | pays prizes, claims fees, builds games, tests them in a browser | away for about a minute. Everything waits and goes on by itself |
-
+| **worker** | a **Compose** service | pays prizes, claims fees, builds games. Beside it two **test programs** open the games in a browser | away for about a minute. Everything waits and goes on by itself |
 | **rooms** | a **Compose** service | matches of players with each other. Without it every game is for one player | begins no new match and waits until the last one is over, six minutes at most. Until the new one is there everybody plays alone |
 
 Web and worker use the volume `ploot-data`, and rooms reads one small file of the web, so all of them have to run on the same server. Set up the web first: it makes the volumes.
 
-**Memory.** Web and worker may take 1.5 and 3 GB, rooms half a GB, for up to two minutes of an update there are two web servers, and building the web takes about 2 GB more, which nothing limits. So 7 GB have to be free for Ploot: a server of its own needs 8 GB. With less, give the worker a lower `mem_limit` in `compose.worker.yml` and the server some swap space.
+**Memory.** The web may take 1.5 GB, the worker 3, each test program 2 and rooms half a GB. Those are limits and not what they use: in the busiest test the web used 0.8 GB, the worker 0.8, each test program 0.7 and rooms 0.2, so about 3.2 GB together. For up to two minutes of an update there are two web servers, and building the web takes about 2 GB more, which nothing limits. So 7 GB have to be free for Ploot: a server of its own needs 8 GB. With less, set `TESTERS_HERE=1` for the worker and give the server some swap space.
 
 ## 1. The web
 
@@ -88,13 +87,13 @@ Create a **Compose** service of the type *Docker Compose*, in the same project.
 **Environment**: paste exactly the same text as for the web. Leave **Create Environment File** on here: it is the only way the settings reach the worker.
 Leave *Isolated Deployment* and *Randomize* off. Add no domain and attach no network: nobody has to reach the worker, and it stays out of the network that the panel and the other sites share.
 
-Press **Deploy**. The log then says `Worker started. Chain: demo, AI: demo.`
+Press **Deploy**. The log then says `Worker started. Chain: demo, AI: demo.` In the log of `tester` stands `Games can be tested on port 3500, one at a time`.
 
 ### The browser
 
-The worker opens games that a model has written. They run in a browser with its own sandbox, and Docker does not allow that sandbox by itself. `deploy/chrome-seccomp.json` is Docker's own list of what a container may ask the kernel for (from the Moby project, Apache License 2.0), plus three lines at its end: new user, process and network spaces, and `chroot` inside them. In return the worker has no capabilities at all, is not root and can never become it.
+The test programs open games that a model has written. They stand beside the worker and are no part of it: they get no settings, no data and no key of the site, only the key of their own door, which the worker writes into the volume `ploot-testers`. `TESTERS_HERE` says how many there are. The worker opens a browser of its own only while none of them answers, and for a few checks that need its own files. They run in a browser with its own sandbox, and Docker does not allow that sandbox by itself. `deploy/chrome-seccomp.json` is Docker's own list of what a container may ask the kernel for (from the Moby project, Apache License 2.0), plus three lines at its end: new user, process and network spaces, and `chroot` inside them. In return the worker has no capabilities at all, is not root and can never become it.
 
-See whether it works, in a terminal of the worker. The panel opens it in another folder, so the first part is needed:
+See whether it works, in a terminal of the worker or of a tester. The panel opens it in another folder, so the first part is needed:
 
 ```
 cd /app && npx tsx deploy/check-browser.ts
@@ -170,6 +169,16 @@ Before real money, make the secret on your own computer: `node -e "console.log(r
 | `BACKUP_MIRROR` | a second place for the copies, see part 5 |
 | `COLLECTOR_CRYPT_...`, `JUPITER_...`, `COUNTRY_HEADER` | card packs, see [PLUGINS.md](PLUGINS.md) |
 
+**Only when many come at once.** What each one does, and when to turn it, is in part 8.
+
+| Setting | Where | Without it |
+|---|---|---|
+| `WEB_READERS` | web | 1 |
+| `TESTERS_HERE` | worker | 2 |
+| `TESTERS`, `TESTERS_KEY` | worker | only the test programs on this server |
+| `BUILDS_AT_ONCE` | worker | 2, and 2 more for each game that can be tested at the same time |
+| `PLANS_USD_PER_DAY` | web | 5. What the plans and questions before a launch may cost in one day, for all visitors together |
+
 Everything else has a good value already. Do not set `DATA_DIR`, `BACKUP_DIR`, `KEEPER_KEYPAIR_PATH` and `BROWSERS_AT_ONCE`: the containers know their folders.
 
 **The seed.** You make it yourself, on your own computer, with the same command as above. Write it on paper, twice, in two buildings, before it goes into the panel. Nobody can make it again, and without it all that money is gone. The panel keeps it readable: whoever gets into the panel, or onto the server, has every treasury. So before real money give the panel a long password, sign-in with a second factor and an https address of its own, and close its port 3000 to the world. The panel can also copy itself to another place (**Web Server**, **Backups**), and the file with the seed is in that copy: see part 5. Never paste the seed into the terminal, a chat or a ticket. The demo needs no seed.
@@ -190,6 +199,8 @@ The second command plays every starting game that has changed, on a pretend desk
 It takes about ten minutes for all nine games, less when only a few have changed. Always do it last: any later change to the engine makes the whole list old.
 
 **Push to the branch, then press Deploy on the web, on the worker when the web is healthy, and on rooms last.** Rooms only has to follow when something under `rooms/` or `src/lib/rooms.ts` has changed. Or let a push do it: every service has a *Webhook URL* under **Deployments**. Add both in GitHub under Settings, Webhooks, with the content type `application/json`, and switch **Autodeploy** on. Those addresses are secret: whoever knows one can start a build.
+
+The test programs are built and started again together with the worker, so both always have the same files. A test that was running is done again.
 
 What happens, and why nobody notices:
 
@@ -218,7 +229,7 @@ After point 5 do not leave it like that: the picture of the new version is what 
 
 If somebody ever sets `idleConnTimeout` in Traefik's settings, it must stay at 90 seconds or less.
 
-Keep the number of replicas at 1. Two web servers side by side are meant for the seconds of an update, not for good.
+Keep the number of replicas at 1, for every service. Two web servers side by side are meant for the seconds of an update, not for good: the one program that changes things may only be there once. When the web needs more, it starts more programs by itself, see `WEB_READERS` in part 8.
 
 **Never press "Clean unused volumes" in the panel.** While a service is stopped, its volumes count as unused, and that button deletes them with every game in them. The other clean-up buttons and the daily clean-up are fine.
 Never delete the worker together with its volumes: `ploot-backups` would go.
@@ -286,10 +297,87 @@ If somebody got into the server or the panel itself, do this on a new server.
 
 - **No Cloudflare proxy in front** (its cloud stays grey). Limits per visitor count the last address in `x-forwarded-for`. Behind such a proxy that would be the proxy itself, and all visitors would share one limit.
 - **Rights.** Both programs run as user 1000. New volumes get the right owner by themselves. If a log says "permission denied" for `/data`, the volume was made by something else. Then once, on the server: `docker run --rm -v ploot-data:/data node:26.13-trixie-slim chown -R 1000:1000 /data`
-- **No graphics card.** The processor draws, on two cores and with one browser at a time. The limits stand in `compose.worker.yml`. The engine notices it and draws a plain look: shapes, colours, daylight and haze, but no shadows, reflections, photos on surfaces or film effects. A test then takes a quarter to half a minute on one free core, and longer when other sites are busy.
+- **No graphics card.** The processor draws, on two cores for each test program, one game at a time in each. The limits stand in `compose.worker.yml`. The engine notices it and draws a plain look: shapes, colours, daylight and haze, but no shadows, reflections, photos on surfaces or film effects. A test then takes a quarter to half a minute on one free core, and longer when other sites are busy.
   - Pictures of a version and covers that were made there look plainer than the game. Players with a graphics card always get the full look.
   - The full shaders are built once at the end of every test, but nobody sees them drawn. How the light and the shadows look, and how fast the game is on a graphics card, can only be seen on such a computer.
-  - A server that is too busy to finish a test within eight minutes says nothing about the game. The log then says `too slow to finish a playtest`, the build waits with its files, and nothing is charged. If that line comes often, give the worker more `cpus`.
+  - A server that is too busy to finish a test within eight minutes says nothing about the game. The log then says `too slow to finish a playtest`, the build waits with its files, and nothing is charged. If that line comes often, take one test program away (`TESTERS_HERE`), or put them on a server of their own.
   - The test of a match opens two or three screens at once. Without a graphics card they play without painting, and everything may take six times as long. When they cannot keep up even so, the result is "not known", never "broken", and the test is repeated an hour later.
   - To see on your own computer what the server sees: `DRAW_IN_SOFTWARE=1` in front of the command that starts the worker.
 - **Google Fonts** are loaded while building. If Google does not answer, the build fails and the old version goes on.
+
+## 8. A rush
+
+What happens when a thousand people come at once, or a hundred creators, and what to do before that.
+
+### What holds
+
+Measured on 25 December 2026 with `npm run rush`, on a Windows computer and not on this server, with a production build. The people came from the same computer, so nothing of this includes the way through the internet. Other programs used that computer at the same time, between half and nearly all of it. That is why some lines have a good and a bad number. "Before" is the site as one program and one test browser.
+
+| | Before | Now, on four threads | Now, on two threads |
+|---|---|---|---|
+| 1,000 people come within 30 seconds and look around | half of all answers within 6.8 s, 59 failed | seven tries: half within 3 ms, 99 of 100 within 0.02 s in the best and 3.1 s in the worst. Six times none failed, once 172 of 55,887 | half within 2 ms, 99 of 100 within 2.6 s, none failed |
+| 2,000 people within 30 seconds | not tried | half within 3 ms, 99 of 100 within 1.3 s, none failed | half within 9 ms, 99 of 100 within 3.8 s, 390 of 111,762 failed |
+| 100 creators launch within a minute | not tried | all 100 games could be played at once, half within 0.5 s, the slowest after 2.8 s | all 100, half within 1.1 s, the slowest after 5.2 s |
+| 100 creators press Launch in the same moment | 74 within 30 s | all 100, half within 26 s, the last after 41 s | all 100, half within 35 s, the last after a minute |
+| 500 people in matches of eight | not tried | nobody refused, there and back in 40 ms for half and 165 ms for 99 of 100 | not tried |
+| New coins that get their first AI version, without a graphics card | 14 an hour | 68 an hour with two test programs. 16 at once: half within 7 minutes, the last after 14 | not tried |
+| An update of the web while 300 people are there | not tried | 18,729 answers, none lost. 2,040 launches and purchases in that time, each counted once | not tried |
+
+The CPU Limit of the web is two cores (see part 1), so the last column is nearer to this server.
+
+**When the site gets almost no processor it does turn people away.** 2,000 people were tried again while other programs filled the computer. On four threads one try lost nobody but was slow, and in the other 13,659 of 29,439 questions failed. On two threads about one in twelve failed. They were refused before the site saw them: Windows lets only about 200 connections wait at the door. Linux is told to let 4,096 wait, but that was not tried.
+
+Four minutes with 2,000 people who looked, 400 who played alone and 100 launches, on four threads: all 100 launched, half within 1 s and the slowest after 37 s. Of 180,757 answers none failed, half came within 15 ms and 99 of 100 within 3.7 s. The slow ones came in the first 40 seconds, while everybody arrived.
+
+**What it means:**
+
+- A new game can be played in the moment of its launch, always. Its first version is the starting game with the name and the colours of the coin, and it needs no browser and no AI.
+- Looking costs almost nothing. Scripts, engines and pictures lie ready in memory, and a page that looks the same to everybody is made once in two seconds, however many ask for it.
+- What takes time is the first version that the AI makes, because every version is played in a browser before players get it. Without a graphics card that keeps a test program busy for about a minute and a half. The first version of a new coin comes before all other tests. Its creator sees how many are before him, and a time that comes from the last twenty builds. With fewer than three there is no time, only the place. In a try with 16 coins the place was right 176 times out of 176. The time was up to two and a half minutes off, so it says "about".
+
+**When it is really full** nobody gets an error page. Questions wait their turn. A page that would take too long says that many people are here and opens by itself some seconds later, and whoever has a game open plays on. Builds, covers, the hourly checks and tests of matches wait. Payments and prizes never wait for any of that: they have their own turn in the worker, and nothing about them is skipped.
+
+One visitor cannot take it all: an address gets at most a third of a line, and lets others go first while it has a place. Nothing larger than 1 MB is taken, or 4 MB for a picture.
+
+### The knobs
+
+| When | Turn | Costs |
+|---|---|---|
+| the pages are slow, and `docker stats` shows the web at its limit | `WEB_READERS=2`, and the CPU Limit of the web to `3000000000` (3 cores) | 0.3 GB and one core |
+| the admin page says that many new coins wait for the AI | `TESTERS_HERE=3` | 0.7 GB, 2 GB at most, and up to two cores |
+| the same, and the server has no core left | test programs on a second server, see below | a server |
+| builds wait although the test programs have nothing to do | `BUILDS_AT_ONCE=12` | more is spent on the AI at the same time, never more in total |
+| the plans before a launch become worse in the afternoon | `PLANS_USD_PER_DAY=20` | up to that sum a day. When it is used up, words alone decide, and nobody is stopped |
+| other sites on this server suffer | `TESTERS_HERE=1` | new versions wait twice as long |
+
+Write it into the **Environment** of the service and press **Deploy**. For the web that is an update nobody notices. The worker is away for a minute.
+
+The site comes first by itself: when every core is taken, the web gets twice as much as the worker and eight times as much as a test program.
+
+**Never a second web or a second worker.** The programs that only show pages may be several, but the one that changes things is one.
+
+### Test programs on a second server
+
+Needed when more than about 60 new coins an hour come for longer than an hour, or when this server has no free cores. Below that the two test programs here keep up. The cores of a rented server can be slower than the ones this was measured on, so trust the admin page more than this number: it speaks up when new coins wait too long. A test program needs two cores and 2 GB. It gets no wallet, no data and no secret of the site, only the games it has to open, so it can be any rented server.
+
+1. Make a key on your own computer: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
+2. On the second server, in its own Dokploy: a **Compose** service from the same repository and branch, Compose Path `./compose.testers.yml`. **Environment**: `TESTERS_KEY=` with that key, and `TESTER_PLACES=` with the number of games at once, one for every two cores. Leave **Create Environment File** on.
+3. **Domains**: a name of its own, like `tests.ploot.games`, Container Port `3500`, HTTPS on. Without https the key could be read on the way.
+4. On the worker add `TESTERS_KEY=` with the same key, and `TESTERS=http://tester:3500,https://tests.ploot.games`. The first address is the test programs beside the worker. Press **Deploy**.
+5. The log of the worker and the admin page are silent when all is well. When a test program does not work, the admin page says which one and why within ten minutes.
+
+After every update of the worker, deploy the second server too. Until it has the same files it is not used, and the admin page says so. When it goes away in the middle of a test, that test is done again somewhere else.
+
+### Try it yourself
+
+`npm run rush` makes a rush against a copy of the site on your own computer. It refuses any address that is not this computer, and any site with real money.
+
+```
+npm run build && npm run pack
+npm run front            (in a second window, with DATA_DIR=./rush-data)
+npm run rush -- launches --people 100 --within 600
+npm run rush -- visitors --people 2000
+npm run rush -- all
+```
+
+`scripts/rush.ts` says at its beginning what else it can do.

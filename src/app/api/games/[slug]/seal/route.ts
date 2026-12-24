@@ -15,4 +15,4 @@ const body = z.object({
  * {luck}. A piece of a run, sealed while it is played: see fair-wire.ts. Three a minute for everybody who plays, and many can
  * share one address, so this has a limit of its own and never takes one away from the end of a run.
  */
-export const POST = route({ name: 'seal', limits: [{ per: 'ip', max: 600, every: MINUTE }], body }, ({ params, body: { sessionId, ...b } }) => sealRun(liveGame(params.slug!), sessionId, b))
+export const POST = route({ name: 'seal', limits: [{ per: 'ip', max: 6_000, every: MINUTE }], body }, ({ params, body: { sessionId, ...b } }) => sealRun(liveGame(params.slug!), sessionId, b))

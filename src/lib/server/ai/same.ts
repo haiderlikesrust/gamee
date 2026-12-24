@@ -2,6 +2,7 @@ import { BRIDGE_VERSION, type GameRule, type GameSetup } from '../../bridge'
 import type { Economy, GamePlayer, SpotInfo } from '../../types'
 import { filmVisit, NoTape } from '../fair/film'
 import { playAgain } from './again'
+import { GaveWay } from './stage'
 
 // Does a run of this build come out the same when our side plays it again? Winners are checked that way before they are
 // paid (docs/FAIR-PLAY.md), so every new version is tried once: somebody presses keys for a few seconds, and then the
@@ -43,7 +44,8 @@ export async function comesOutSame(gameId: string, dir: string, g: SameGame, sig
     const runs = a.runs + b.runs, other = a.other + b.other
     return other > 1 ? { same: false, runs, other, why: b.why ?? a.why } : { same: true, runs, other }
   } catch (e) {
-    if (signal?.aborted) throw e
+    // It made room for a new coin, and is done again later as if it had never begun.
+    if (signal?.aborted || e instanceof GaveWay) throw e
     // This machine could not do it. That says nothing about the game.
     return { same: null, runs: 0, other: 0, why: (e as Error).message.split('\n')[0]!.slice(0, 200) }
   }

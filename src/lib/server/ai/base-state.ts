@@ -27,7 +27,8 @@ function filesIn(dir: string, at = ''): string[] {
 }
 
 const engines = new Map<string, { at: number; hash: string }>()
-function engineHash(look: GameLook): string {
+/** Changes with what is in the engine of this look. */
+export function engineHash(look: GameLook): string {
   const file = path.resolve(process.cwd(), 'public/engine/v1', ENGINE_FILES[look])
   const at = statSync(file, { throwIfNoEntry: false })?.mtimeMs
   if (at === undefined) return 'none'

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import sharp from 'sharp'
@@ -22,6 +23,7 @@ import { testTogether } from './roomtest'
 import { signsGone } from './signs-part'
 import { describeSame, NOT_SAME } from './same'
 import { PlaytestUnavailable, requirePlaytest, sleep, TooSlowHere } from './stage'
+import { speedOf } from './speeds'
 import { checkManifest, fileTool, publicText, texturePath, ToolError, TOOLS, type Workspace } from './tools'
 import { costOf, gateOf, keep, noteSame, wentLive } from './tryouts'
 import { build, copySource, hashSource, jobDir, publish, removeDir, snapshot, tryDir, versionDir, type Tested } from './versions'
@@ -133,17 +135,21 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
     const bugs = jobBugs(job).flatMap((id) => all<BugInfo>('SELECT id, source, message, detail, count, version_n FROM bugs WHERE id = ? AND game_id = ?', id, game.id))
     if (bugs.length) run(`UPDATE bugs SET status = 'fixing' WHERE game_id = ? AND status = 'open' AND id IN (${bugs.map(() => '?').join(',')})`, game.id, ...bugs.map((b) => b.id))
 
-    // How fast the version it began from runs on this machine. Without a graphics card nothing else tells whether a build is slow.
-    let before: Promise<PlaytestReport | null> | undefined
+    // How fast the version it began from runs on the same machine. Without a graphics card nothing else tells whether a build is slow.
     /** Played before the model was asked anything, see below. */
     let known: { hash: string; outcome: TestOutcome } | undefined
-    const old = () => (before ??= playtest(game.id, versionDir(game.id, from), { signal, seconds: 10 }).then((r) => r.report, (e) => { if (signal.aborted) throw e; before = undefined; return null }))
+    const old = async (at: string | undefined, sure: boolean) => {
+      const dir = versionDir(game.id, from), code = createHash('sha256').update(readFileSync(path.join(dir, 'main.js'))).digest('base64url')
+      const speed = await speedOf(`${start.manifest.look} ${code} ${at ?? ''}`, job.id, sure, () => playtest(game.id, dir, { signal, at, seconds: 10 }).then((r) => r.report))
+      if (signal.aborted) throw new StoppedError('Stopped')
+      return speed
+    }
     /** Whether this machine can say something about the version it began from, and quickly. Then it could about the build too. */
-    const judged = async () => {
+    const judged = async (at?: string) => {
       const late = new AbortController()
       let t: NodeJS.Timeout | undefined
       const begun = () => { clearTimeout(t); t = setTimeout(() => late.abort(), SURE_MS) }
-      try { await playtest(game.id, versionDir(game.id, from), { signal: AbortSignal.any([signal, late.signal]), seconds: 10, begun }); return true } catch (e) { if (signal.aborted) throw e; return false } finally { clearTimeout(t) }
+      try { await playtest(game.id, versionDir(game.id, from), { signal: AbortSignal.any([signal, late.signal]), at, seconds: 10, begun }); return true } catch (e) { if (signal.aborted) throw e; return false } finally { clearTimeout(t) }
     }
     const playing = patience(signal, (text) => addEvent(game.id, 'info', 'progress', text, job.id), judged)
     const context: BuildContext = {
@@ -165,12 +171,15 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
         if (!result) return { ok: false, text: TOO_HEAVY }
         const { report } = result
         if (slowHere(report)) {
-          const first = await old(), was = first?.fps?.average ?? null, now = report.fps!.average
-          // Another program may have been busy during one of the two. The work for one picture tells whose fault it is, and also
-          // speaks where both are as slow as the engine can say.
-          const times = first?.cost && report.cost ? report.cost / first.cost : null
-          const why = was !== null && now < was / 2 && (times === null || times > 1.7) ? `The game runs at ${now.toFixed(1)} frames per second here, and the version it began from at ${was.toFixed(1)}. Make it lighter.`
-            : times !== null && times > HEAVIER ? `One picture takes ${Math.round(times)} times as much work as in the version it began from. Make it lighter.` : null
+          const slower = async (sure: boolean) => {
+            const first = await old(result.where, sure), was = first?.fps?.average ?? null, now = report.fps!.average
+            // Another program may have been busy during one of the two. The work for one picture tells whose fault it is, and also
+            // speaks where both are as slow as the engine can say.
+            const times = first?.cost && report.cost ? report.cost / first.cost : null
+            return was !== null && now < was / 2 && (times === null || times > 1.7) ? `The game runs at ${now.toFixed(1)} frames per second here, and the version it began from at ${was.toFixed(1)}. Make it lighter.`
+              : times !== null && times > HEAVIER ? `One picture takes ${Math.round(times)} times as much work as in the version it began from. Make it lighter.` : null
+          }
+          const why = (await slower(false)) && (await slower(true))
           if (why) Object.assign(report, { ok: false, reasons: [...report.reasons, why] })
         }
         return { ok: result.report.ok, text: mapStack(describeReport(result.report), out), tested: { hash, ...result } }
@@ -257,21 +266,22 @@ const TOO_HEAVY = 'FAILED. This build could not be played to an end in two tries
  * the game nothing. Null when it is the build and not the machine: judged is true when the version before it can be played
  * here without trouble, and the build still could not.
  */
-function patience(signal: AbortSignal, say: (text: string) => void, judged: () => Promise<boolean>) {
+function patience(signal: AbortSignal, say: (text: string) => void, judged: (at?: string) => Promise<boolean>) {
   const told = new Set<string>()
   const once = (text: string) => { if (!told.has(text)) say(text); told.add(text) }
   return async <T>(play: (begun: () => void) => Promise<T>): Promise<T | null> => {
-    for (let left = 2, sure = false; ; left--) {
+    for (let left = 2, sure = false, where: string | undefined; ; left--) {
       let t = setTimeout(() => once('The new build waits for its test. Another game is being tested right now.'), 45_000)
       const begun = () => { clearTimeout(t); t = setTimeout(() => once('The new build is being played on a slow machine. This can take a few minutes.'), 45_000) }
       try { return await play(begun) } catch (e) {
         if (!(e instanceof TooSlowHere) || signal.aborted) throw e
         if (sure) return null
         if (!left) throw e
+        where = e.where
         once('The server is busy right now, so testing the new build takes longer.')
       } finally { clearTimeout(t) }
       // The machine, or the build? The version that players have now is known to run.
-      sure = await judged()
+      sure = await judged(where)
       if (!sure) await sleep(30_000)
       if (signal.aborted) throw new StoppedError('Stopped')
     }

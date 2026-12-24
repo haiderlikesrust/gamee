@@ -297,7 +297,7 @@ describe('milestones', () => {
     expect(state()).toBe('queued')
     run(`INSERT INTO jobs(id, game_id, kind, milestone, status, budget_usd, created_at) VALUES('now', ?, 'milestone', 'playable', 'running', 1, 3)`, game.id)
     expect(state()).toBe('building')
-    expect(games.gameDetail(game).activeJob).toEqual({ id: 'now', kind: 'milestone', milestone: 'playable', status: 'running' })
+    expect(games.gameDetail(game).activeJob).toMatchObject({ id: 'now', kind: 'milestone', milestone: 'playable', status: 'running' })
     run(`DELETE FROM jobs WHERE id = 'now'`)
     fail(3)
     expect(state()).toBe('failed')
@@ -800,7 +800,7 @@ describe('game files', () => {
       await page.route('**/*', async (route) => {
         const url = route.request().url()
         if (url === `${origin}/`) return route.fulfill({ contentType: 'text/html', body: `<button>Before</button><iframe sandbox="allow-scripts" src="${dir}index.html"></iframe><button>After</button>` })
-        if (/\/engine(-\w+)?\.js$/.test(url)) return route.fulfill({ contentType: 'text/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: engine })
+        if (/\/engine(-\w+)?\.js(\?v=\w+)?$/.test(url)) return route.fulfill({ contentType: 'text/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: engine })
         if (!url.startsWith(dir)) return route.fulfill({ status: 404 })
         const r = await play.servePlay(origin, game.id, '1', [new URL(url).pathname.slice(new URL(dir).pathname.length)])
         await route.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: Buffer.from(await r.arrayBuffer()) })
@@ -891,6 +891,13 @@ describe('routes', () => {
       vi.unstubAllGlobals()
       warn.mockRestore()
     }
+  })
+
+  test('only the program that takes runs says that the site is there', async () => {
+    const alive = () => get<{ value: string }>(`SELECT value FROM kv WHERE key = 'fair.alive'`)
+    const start = (behind: Record<string, string>) => withEnv({ NEXT_RUNTIME: 'nodejs', FAIR_PLAY: 'on', ...behind }, async () => { run(`DELETE FROM kv WHERE key = 'fair.alive'`); await (await import('../src/instrumentation')).register(); return alive() !== undefined })
+    // A reader is there while the main program starts again. If it said so, whoever plays right then would lose his prize for it.
+    expect([await start({ WEB_BEHIND: 'reader' }), await start({ WEB_BEHIND: 'main' }), await start({})]).toEqual([false, true, true])
   })
 
   test('each wallet has a limit', async () => {

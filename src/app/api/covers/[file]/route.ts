@@ -7,7 +7,7 @@ import { route } from '../../handler'
 
 // The picture a coin starts with. It is drawn here, so it is there in the first second and also when no worker runs.
 // A rewrite in next.config.ts sends /covers/<name> here.
-export const GET = route({ name: 'covers', limits: [{ per: 'ip', max: 600, every: MINUTE }] }, async ({ params }) => {
+export const GET = route({ name: 'covers', limits: [{ per: 'ip', max: 6_000, every: MINUTE }] }, async ({ params }) => {
   const id = /^([\w-]{1,64})-\d+\.\d+\.webp$/.exec(params.file!)?.[1]
   const row = id && gameById(id)
   if (!row || row.off_at !== null) fail(404, 'not_found', 'That picture does not exist.')

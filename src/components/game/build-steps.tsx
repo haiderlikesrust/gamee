@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react'
 import { cx, Meter, Spinner } from '@/components/ui'
 import { usd } from '@/lib/client'
+import { startsLine, takesLine } from '@/lib/in-line'
 import type { BuildEvent, GameDetail, MilestoneId, MilestoneView } from '@/lib/types'
 import { TimeLeft } from './bits'
 import { CheckIcon } from './icons'
@@ -116,11 +117,12 @@ export function doing(game: GameDetail): ReactNode {
     const running = job.status === 'running'
     if (job.kind === 'autofix') {
       const n = game.bugs.filter((b) => b.status === 'fixing').length
-      return running ? <>The AI is fixing <Strong>{n > 1 ? `${n} bugs` : 'a bug'}</Strong>.</> : <><Strong>A bug fix</Strong> is next and starts in a moment.</>
+      return running ? <>The AI is fixing <Strong>{n > 1 ? `${n} bugs` : 'a bug'}</Strong>.</> : <><Strong>A bug fix</Strong> {startsLine(job.line)}.</>
     }
-    if (job.kind === 'request') return running ? <>The AI is making <Strong>a change the creator asked for</Strong>.</> : <><Strong>A change the creator asked for</Strong> is next and starts in a moment.</>
+    if (job.kind === 'request') return running ? <>The AI is making <Strong>a change the creator asked for</Strong>.{takesLine(job.line)}</> : <><Strong>A change the creator asked for</Strong> {startsLine(job.line)}.</>
     const name = steps.find((m) => m.id === job.milestone)?.name ?? 'The next milestone'
-    return running ? <>The AI is working on <Strong>{name.toLowerCase()}</Strong>.</> : <><Strong>{name}</Strong> is paid for and starts in a moment.</>
+    const meanwhile = job.milestone === 'playable' && job.line?.ahead ? ' The game can be played all the time.' : ''
+    return running ? <>The AI is working on <Strong>{name.toLowerCase()}</Strong>.{takesLine(job.line)}</> : <><Strong>{name}</Strong> is paid for and {startsLine(job.line)}.{meanwhile}</>
   }
   const next = upNext(steps)
   if (game.tryout) return <>The creator looks at <Strong>a new version</Strong> first. Without an answer players get it in <TimeLeft ts={game.tryout.live} />.</>

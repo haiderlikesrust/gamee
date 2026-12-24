@@ -4,7 +4,7 @@ import path from 'node:path'
 import { sameTwice } from '../ai/playtest'
 import { NOT_SAME, notSameDetail, type SameTest } from '../ai/same'
 import { fileBug } from '../ai/scheduler'
-import { PlaytestUnavailable } from '../ai/stage'
+import { GaveWay, PlaytestUnavailable } from '../ai/stage'
 import { renewedAt, versionDir } from '../ai/versions'
 import { get, run } from '../db'
 import { logError } from '../http'
@@ -54,7 +54,7 @@ export async function testVersions(signal?: AbortSignal, test: (gameId: string, 
     const known = get<{ same: number; why: string | null }>('SELECT same, why FROM fair_versions WHERE code = ? AND same IS NOT NULL ORDER BY at DESC LIMIT 1', code)
     result = fromPlaytest(v) ?? (known ? { same: known.same === 1, why: known.why ?? '' } : await test(v.id, versionDir(v.id, v.n), signal))
   } catch (e) {
-    if (signal?.aborted) return null
+    if (signal?.aborted || e instanceof GaveWay) return null
     // Without a browser nothing can be said about a game. Later there may be one.
     if (!(e instanceof PlaytestUnavailable)) logError(`own test of ${v.slug}`, e)
     result = { same: null, why: (e as Error).message.split('\n')[0]! }

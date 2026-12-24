@@ -10,8 +10,36 @@ export const DAY = 24 * HOUR
 
 let nextSweep = 0
 
-/** Fixed window counter, shared by every process that uses the database. Returns how long to wait, or 0. Keys can hold an address, so only their hash is stored. */
+/** Counters of a minute or less. MOST: with more than this, those that began first are forgotten. */
+interface Count { count: number; reset: number }
+const counts = ((globalThis as unknown as { __plootCounts?: Map<string, Count> }).__plootCounts ??= new Map()), MOST = 200_000
+let nextTidy = 0
+/**
+ * Every question of every open page counts here. Written to the disk, that was the largest part of what a full site had to
+ * do. A minute is over soon, so nothing is lost with a restart, and two processes that each count for themselves are fine.
+ */
+function hitHere(key: string, max: number, windowMs: number, now: number): number {
+  if (now >= nextTidy || nextTidy > now + 2 * MINUTE) {
+    nextTidy = now + MINUTE
+    for (const [k, c] of counts) if (c.reset <= now || c.reset > now + 2 * MINUTE) counts.delete(k)
+  }
+  let c = counts.get(key)
+  if (!c || c.reset <= now || c.reset > now + windowMs + MINUTE) {
+    counts.delete(key)
+    if (counts.size >= MOST) counts.delete(counts.keys().next().value!)
+    counts.set(key, c = { count: 0, reset: now + windowMs })
+  }
+  c.count++
+  return c.count > max ? c.reset - now : 0
+}
+
+/**
+ * Fixed window counter. Returns how long to wait, or 0. Up to a minute it is kept in memory. Longer ones hold back what costs
+ * money or fills the disk, so they are in the database, for every process and after a restart. Keys can hold an address, so
+ * only their hash is stored.
+ */
 export function hit(key: string, max: number, windowMs: number, now = Date.now()): number {
+  if (windowMs <= MINUTE) return hitHere(key, max, windowMs, now)
   if (now >= nextSweep) {
     nextSweep = now + 10 * MINUTE
     run('DELETE FROM rate_limits WHERE reset_at <= ?', now)

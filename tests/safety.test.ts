@@ -5,7 +5,7 @@ import { HOUR, kit, SOL, wallet } from './kit'
 // What the admin page says about copies and books, and when it says nothing.
 
 const k = await kit('safety')
-const { backupAlerts, safetyView } = await import('../src/app/admin/safety-server')
+const { backupAlerts, rushAlerts, safetyView } = await import('../src/app/admin/safety-server')
 const { BACKUP_STATE } = await import('../src/lib/server/backup-state')
 const { demoSend } = await import('../src/lib/server/chain/demo')
 const { comparePass } = await import('../src/lib/server/reconcile')
@@ -79,4 +79,31 @@ test('with a folder for copies the warnings are there too', () => {
   env().BACKUP_DIR = path.join(k.DATA, 'copies')
   k.run('INSERT INTO kv(key, value, updated_at) VALUES(?,?,?)', BACKUP_STATE, JSON.stringify({ ...good, money: { name: 'x', at: Date.now() - 30 * HOUR } }), 1)
   expect(safetyView().alerts.map((a) => a.title)).toContain('The newest backup is 30 hours old')
+})
+
+test('a test program that stays away is named, and it is only bad when no other one works', async () => {
+  const { TESTERS_SAID } = await import('../src/lib/server/ai/browser-state'), { kvSet } = await import('../src/lib/server/db'), now = Date.now()
+  const here = { url: 'http://172.18.0.4:3500', why: null, at: now - HOUR, most: 1 }, gone = { ...here, url: 'http://172.18.0.5:3500', why: 'It does not answer (ECONNREFUSED).' }
+  const said = (...t: object[]) => { kvSet(TESTERS_SAID, t); return rushAlerts(now) }
+  expect(said(here, here)).toEqual([])
+  // An update takes them away for a moment.
+  expect(said(here, { ...gone, at: now - 60_000 })).toEqual([])
+  expect(said(here, gone)).toEqual([{ bad: false, title: 'One test program does not work', text: expect.stringMatching(/^The others go on.* 172\.18\.0\.5:3500: It does not answer/) }])
+  expect(said(gone)).toMatchObject([{ bad: true, text: expect.stringMatching(/^The worker tests every game by itself/) }])
+  expect(said()).toEqual([])
+})
+
+test('a long line of new coins is said before anybody has to ask', async () => {
+  const { run, kvSet } = await import('../src/lib/server/db'), { forgetUsual } = await import('../src/lib/server/ai/in-line'), now = Date.now()
+  // One game has at most one build that waits.
+  const games: string[] = []
+  for (let n = 0; n < 30; n++) games.push((await k.game({})).id)
+  const job = (n: number, status: string, took: number) => run('INSERT INTO jobs(id, game_id, kind, milestone, status, budget_usd, created_at, started_at, finished_at) VALUES(?,?,?,?,?,?,?,?,?)', `rush-${status}-${n}`, games[n]!, 'milestone', 'playable', status, 1, now + n, took ? now - took : null, took ? now : null)
+  for (let n = 0; n < 3; n++) job(n, 'passed', 10 * 60_000)
+  kvSet('worker.lease', { until: now + HOUR }); kvSet('builds.at-once', { all: 4, others: 2 })
+  for (let n = 0; n < 8; n++) job(n, 'queued', 0)
+  forgetUsual()
+  expect(rushAlerts()).toEqual([])
+  for (let n = 8; n < 30; n++) job(n, 'queued', 0)
+  expect(rushAlerts()).toEqual([{ bad: false, title: '30 new coins wait for the first version that the AI makes', text: expect.stringMatching(/^Everybody can play them already.* starts with the newest in about 1\.5 hours\./) }])
 })

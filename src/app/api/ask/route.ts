@@ -12,8 +12,8 @@ import { route } from '../handler'
 export const POST = route({
   name: 'ask',
   limits: [
-    { per: 'ip', max: 30, every: MINUTE },
-    { per: 'ip', max: 600, every: DAY },
+    { per: 'ip', max: 300, every: MINUTE },
+    { per: 'ip', max: 3000, every: DAY },
     { per: 'wallet', max: 20, every: MINUTE },
   ],
   // quick: only by the words. For a launch that must not wait.

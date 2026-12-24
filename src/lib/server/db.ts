@@ -1,6 +1,6 @@
 import { closeSync, existsSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync } from 'node:fs'
 import path from 'node:path'
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
+import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlite'
 import type { Care } from '../director'
 import type { OverWhy, RoomKind } from '../rooms'
 import type { Builder, OrderStatus, PluginId, PluginMode, PotId } from '../types'
@@ -67,9 +67,24 @@ function dropForeignWal(file: string) {
   }
 }
 
-export const all = <T = Row>(sql: string, ...args: SQLInputValue[]) => db().prepare(sql).all(...args) as T[]
-export const get = <T = Row>(sql: string, ...args: SQLInputValue[]) => db().prepare(sql).get(...args) as T | undefined
-export const run = (sql: string, ...args: SQLInputValue[]) => db().prepare(sql).run(...args)
+/** SQLite takes longer to read a question than to answer it, and a page asks forty. So the last few hundred are kept ready. */
+const KEPT = 600
+const asked = new WeakMap<DatabaseSync, Map<string, StatementSync>>()
+function ready(sql: string): StatementSync {
+  const d = db()
+  let kept = asked.get(d)
+  if (!kept) asked.set(d, kept = new Map())
+  const known = kept.get(sql)
+  if (known) return known
+  const s = d.prepare(sql)
+  // Some are written with one mark for each value, so there is no end of them. The oldest goes.
+  if (kept.size >= KEPT) kept.delete(kept.keys().next().value!)
+  kept.set(sql, s)
+  return s
+}
+export const all = <T = Row>(sql: string, ...args: SQLInputValue[]) => ready(sql).all(...args) as T[]
+export const get = <T = Row>(sql: string, ...args: SQLInputValue[]) => ready(sql).get(...args) as T | undefined
+export const run = (sql: string, ...args: SQLInputValue[]) => ready(sql).run(...args)
 
 let depth = 0
 /** Runs fn inside BEGIN IMMEDIATE. fn must be synchronous. Nested calls join the outer transaction. */

@@ -5,11 +5,12 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { build } from 'esbuild'
 import { afterAll, describe, expect, test } from 'vitest'
 import { engineRoot, testerRoot } from '../scripts/build-engine'
 import { TESTER_ENGINE } from '../src/lib/types'
 
-// The files for a server: Dockerfile, compose.worker.yml and deploy/. No Docker is needed for this.
+// The files for a server: Dockerfile, compose.*.yml and deploy/. No Docker is needed for this.
 
 const TMP = mkdtempSync(path.join(tmpdir(), 'ploot-deploy-'))
 afterAll(() => rmSync(TMP, { recursive: true, force: true }))
@@ -32,6 +33,26 @@ describe('Dockerfile', () => {
     }
     expect(wanted).toContain('src')
     expect([...wanted].filter((d) => !has.some((h) => h.split('/')[0] === d))).toEqual([])
+  })
+
+  /** Where a stage has its files from: every folder and file after COPY that is ours. */
+  const copied = (stage: string) => [...stages[stage]!.matchAll(/^COPY (?!--from=packages)(?:--\S+ )*(.+) (\.\/\S*)$/gm)].flatMap(([, from, to]) => {
+    const all = from!.split(' '), whole = to === `./${all[0]!.replace(/^\/app\//, '')}`
+    for (const f of all) if (!whole) expect(path.posix.join('.', to!, path.posix.basename(f))).toBe(path.posix.normalize(f))
+    return all.map((f) => f.replace(/^\/app\//, ''))
+  })
+  test.each([['web', 'web/index.ts'], ['web', 'next.config.ts'], ['rooms', 'rooms/index.ts'], ['worker', 'worker/index.ts'], ['worker', 'tester/index.ts']])('every file is in the image %s that %s needs to run', async (stage, start) => {
+    const out = await build({ entryPoints: [start], bundle: true, write: false, metafile: true, platform: 'node', format: 'esm', packages: 'external', logLevel: 'silent', outdir: 'none' })
+    const needs = Object.keys(out.metafile.inputs), has = copied(stage)
+    expect(needs).toContain(start)
+    expect(needs.filter((f) => !has.some((h) => f === h || f.startsWith(`${h}/`)))).toEqual([])
+  })
+
+  test('the site is packed after it is built, starts as front, and gets no server code besides what is built', () => {
+    const site = stages.site!
+    expect(site.indexOf('next build')).toBeLessThan(site.indexOf('web/pack.ts'))
+    expect(stages.web).toContain('CMD ["node", "--import", "tsx", "web/index.ts"]')
+    expect(copied('web').filter((f) => f.startsWith('src'))).toEqual(['src/lib/address.ts', 'src/lib/share.ts', 'src/lib/clock.ts'])
   })
 
   test('the worker gets both engines that "npm run engine" makes, and the one with the test player goes nowhere else', () => {
@@ -91,6 +112,49 @@ describe('the rights of the worker', () => {
   })
 })
 
+describe('the test programs', () => {
+  const [here, there] = [read('compose.worker.yml'), read('compose.testers.yml')], of = (text: string) => text.slice(text.indexOf('\n  tester:\n')).split(/\nvolumes:/)[0]!, worker = here.slice(0, here.indexOf('\n  tester:\n'))
+
+  test('they open code of strangers, so they get no settings, no data and no key of the site', () => {
+    for (const t of [of(here), of(there)]) {
+      expect(t).not.toMatch(/env_file|ploot-|data:|keys:\/|backups:|privileged|unconfined|cap_add|no-sandbox|^ +ports:/m)
+      expect([...t.matchAll(/^ {6}([A-Z_]+):/gm)].map((m) => m[1]).filter((n) => !/^TESTERS?_/.test(n!))).toEqual([])
+      for (const l of ['target: worker', 'command: ["node", "--import", "tsx", "tester/index.ts"]', 'seccomp=./deploy/chrome-seccomp.json', 'no-new-privileges:true', 'restart: unless-stopped', 'deploy/tester-health.mjs']) expect(t).toContain(l)
+      expect(t).toMatch(/cap_drop:\n {6}- ALL/)
+      expect(existsSync('deploy/tester-health.mjs')).toBe(true)
+    }
+    expect(of(here)).toContain('- testers:/testers-key:ro')
+    expect(/memswap_limit: (\S+)/.exec(of(here))?.[1]).toBe(/mem_limit: (\S+)/.exec(of(here))?.[1])
+  })
+
+  test('the worker finds them by their name, writes their key where they read it, and only opens a browser of its own without them', () => {
+    const port = /TESTER_PORT: \S+:(\d+)/.exec(of(here))![1]
+    expect(worker).toContain(`TESTERS: \${TESTERS:-http://tester:${port}}`)
+    expect(worker).toContain('BROWSERS_AT_ONCE: "0"')
+    for (const t of [worker, of(here)]) expect(t).toContain('TESTERS_KEY_FILE: /testers-key/key')
+    expect(worker).toContain('- testers:/testers-key\n')
+    // The volume gets its rights from the image, and nobody there is root.
+    expect(read('Dockerfile')).toMatch(/install -d -o node -g node -m 700 .*\/testers-key/)
+  })
+
+  test('the site comes first when every core is taken', () => {
+    const share = (t: string) => Number(/cpu_shares: (\d+)/.exec(t)![1])
+    expect(share(of(here))).toBeLessThan(share(worker))
+    expect(share(worker)).toBeLessThan(1024)
+  })
+
+  test('the health check says no when no browser opens', async () => {
+    const state = { status: 200 }, h = createServer((_, res) => res.writeHead(state.status).end('{"ok":true}'))
+    await new Promise<void>((r) => h.listen(0, '127.0.0.1', r))
+    const at = `0.0.0.0:${(h.address() as AddressInfo).port}`, check = () => run('deploy/tester-health.mjs', [], { TESTER_PORT: at })
+    try {
+      expect((await check()).code).toBe(0)
+      state.status = 503; expect((await check()).code).toBe(1)
+    } finally { h.closeAllConnections(); h.close() }
+    expect((await check()).code).toBe(1)
+  })
+})
+
 describe('the program for matches', () => {
   const compose = read('compose.rooms.yml'), image = read('Dockerfile')
 
@@ -134,6 +198,18 @@ describe('docs/SERVER.md', () => {
     const last = read('Dockerfile').split(' AS web').at(-1)!
     expect(last).toContain(`HEALTHCHECK --interval=${j.Interval / 1e9}s --timeout=${j.Timeout / 1e9}s --start-period=${j.StartPeriod / 1e9}s --retries=${j.Retries} CMD ${JSON.stringify(j.Test.slice(1)).replaceAll(',', ', ')}`)
     expect(existsSync(j.Test[2]!)).toBe(true)
+  })
+
+  test('every knob of "A rush" is one that something reads, and what it says without it is so', () => {
+    const rush = doc.slice(doc.indexOf('## 8. A rush')), known = [...['compose.worker.yml', 'compose.testers.yml', 'web/index.ts', 'tester/index.ts', 'src/lib/server/env.ts'].map(read)].join('\n')
+    const names = [...new Set([...rush.matchAll(/`([A-Z][A-Z_]{4,})=/g)].map((m) => m[1]!))]
+    expect(names).toEqual(expect.arrayContaining(['WEB_READERS', 'TESTERS_HERE', 'BUILDS_AT_ONCE', 'PLANS_USD_PER_DAY', 'TESTERS_KEY', 'TESTER_PLACES', 'TESTERS']))
+    for (const n of names) expect(known, n).toMatch(new RegExp(`\\b${n}\\b`))
+    expect(read('web/index.ts')).toContain('process.env.WEB_READERS ?? 1')
+    expect(read('compose.worker.yml')).toContain('${TESTERS_HERE:-2}')
+    expect(read('src/lib/server/env.ts')).toContain('PLANS_USD_PER_DAY: num(5,')
+    expect(doc).toMatch(/\| `WEB_READERS` \| web \| 1 \|\n\| `TESTERS_HERE` \| worker \| 2 \|/)
+    expect(rush).not.toContain('@@')
   })
 
   test('everybody uses the same Node', () => {

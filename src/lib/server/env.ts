@@ -78,6 +78,8 @@ const schema = z.object({
   HIGGSFIELD_KEY_ID: str(),
   HIGGSFIELD_KEY_SECRET: str(),
   DEMO_AI_LIMIT_USD: num(5, 0, 1000),
+  /** What short questions to a small model may cost in one day, for all visitors together: the plan of a new game, a rule in somebody's own words. After that the words alone decide. */
+  PLANS_USD_PER_DAY: num(5, 0, 1000),
   MODEL_CLAUDE: z.preprocess(blankAsUndefined, z.string().default('anthropic/claude-opus-5.6')),
   MODEL_CHATGPT: z.preprocess(blankAsUndefined, z.string().default('openai/gpt-6.2-sol')),
   MODEL_PLANNER: z.preprocess(blankAsUndefined, z.string().default('anthropic/claude-haiku-5.5')),
@@ -98,7 +100,14 @@ const schema = z.object({
   OPS_HAIRCUT_BPS: num(1000, 0, 9000),
   AUTOFIX_INTERVAL_MINUTES: num(60, 1, 10080),
   /** Browsers that the worker has open at the same time to test games. Without a graphics card each one takes all the processor it gets. */
-  BROWSERS_AT_ONCE: int(2, 1, 8),
+  BROWSERS_AT_ONCE: int(2, 0, 8),
+  /** Games that are built at the same time. Empty: two, and two more for each place where one can be tested, because a build mostly waits for the AI. */
+  BUILDS_AT_ONCE: z.preprocess(blankAsUndefined, z.coerce.number().int().min(1).max(40).optional()),
+  /** Test programs, with commas between them, like http://tester:3500. Each lends its browsers to the worker, also from another server. See tester/index.ts. */
+  TESTERS: z.preprocess(blankAsUndefined, z.string().refine((v) => v.split(',').every((x) => /^https?:$/.test(URL.parse(x.trim())?.protocol ?? '')), 'must be addresses like http://tester:3500, with commas between them').optional()),
+  /** The key of the test programs, the same on both sides. On one server a file will do, which the worker writes. */
+  TESTERS_KEY: z.preprocess(blankAsUndefined, z.string().trim().regex(/^[\w-]{32,200}$/, 'must be 32 letters and digits or more').optional()),
+  TESTERS_KEY_FILE: str(),
   DATA_DIR: z.preprocess(blankAsUndefined, z.string().default('./data')),
   // Where the worker puts its copies of DATA_DIR, and a second place on another disk. See backups.ts.
   BACKUP_DIR: str(),

@@ -4,7 +4,7 @@ import { fail, logError } from '@/lib/server/http'
 import { MINUTE } from '@/lib/server/rate'
 import { route } from '../../../handler'
 
-export const GET = route({ name: 'player', limits: [{ per: 'ip', max: 120, every: MINUTE }] }, async ({ params, wallet }) => {
+export const GET = route({ name: 'player', same: 5, limits: [{ per: 'ip', max: 1_200, every: MINUTE }] }, async ({ params, wallet }) => {
   const row = tradedGame(params.slug!, null)
   if (!wallet) return { player: await playerState(row, null), quoteBalance: '0', coinBalance: '0' }
   const [player, coin, quote] = await Promise.all([

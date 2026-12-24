@@ -13,7 +13,7 @@ import { route } from '../../handler'
 /** Reads an answer or a line of the brief in the creator's own words: whether it can be done, and what it means for step 3. Free, no model. `look`: how a finished game is drawn, when the base says something else by now. */
 export const POST = route({
   name: 'ask-check',
-  limits: [{ per: 'ip', max: 60, every: MINUTE }],
+  limits: [{ per: 'ip', max: 600, every: MINUTE }],
   body: z.object({ own: z.string().trim().min(1).max(BRIEF_LIMITS.game), topic: z.enum(TOPICS), template: z.enum(TEMPLATE_IDS), look: z.enum(LOOKS).optional() }),
 }, ({ body }) => {
   const base = templatesOnDisk().includes(body.template) ? madeHere(templateManifest(body.template)) : null

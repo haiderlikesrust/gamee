@@ -4,6 +4,7 @@ import path from 'node:path'
 import * as esbuild from 'esbuild'
 import { manifestSchema, type Manifest } from '../../types'
 import { withoutSecrets } from '../env'
+import { sameCode } from './same-code'
 import { withoutTester } from './tester'
 import { plainCode, unwired } from './wiring'
 
@@ -180,9 +181,13 @@ export async function scanSource(dir: string): Promise<Violation[]> {
   if ('error' in m) out.push({ file: 'manifest.json', message: m.error })
   if (out.length) return out
   const code = files.filter((f) => f.path.endsWith('.js')).map((f) => ({ path: f.path, text: readFileSync(path.join(dir, f.path), 'utf8') }))
-  for (const f of code) out.push(...(await scanCode(f.text, f.path)))
+  const { found, all } = await sameCode('scan', code.flatMap((f) => [f.path, f.text]), async () => {
+    const found = (await Promise.all(code.map((f) => scanCode(f.text, f.path)))).flat()
+    // Code that cannot be read at all is one of the things that were found.
+    return { found, all: found.length ? '' : (await Promise.all(code.map((f) => plainCode(f.text)))).join('\n') }
+  })
+  out.push(...found)
   if (out.length || 'error' in m) return out
-  const all = (await Promise.all(code.map((f) => plainCode(f.text)))).join('\n')
   return unwired(m.manifest, all).map((message) => ({ file: 'manifest.json', message }))
 }
 
@@ -200,6 +205,13 @@ export function writeBundle(dir: string, b: Bundle): void {
 
 /** Bundles main.js. The engine stays external, everything else must be the game's own file. */
 export async function bundle(dir: string): Promise<Bundle | { errors: Violation[] }> {
+  const files = listFiles(dir).filter((f) => SOURCE_EXT.includes(path.posix.extname(f.path).toLowerCase())).map((f) => ({ path: f.path, text: readFileSync(path.join(dir, f.path), 'utf8') }))
+  // The name and the colours of a coin stand in the manifest, and hardly any game imports that file. The engine hands it over.
+  const reads = files.some((f) => f.path.endsWith('.js') && f.text.includes('.json'))
+  return sameCode('bundle', files.filter((f) => reads || f.path !== 'manifest.json').flatMap((f) => [f.path, f.text]), () => bundleNow(dir))
+}
+
+async function bundleNow(dir: string): Promise<Bundle | { errors: Violation[] }> {
   const root = path.resolve(dir)
   const errors: Violation[] = []
   const confine: esbuild.Plugin = {

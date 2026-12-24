@@ -1,5 +1,5 @@
-import { isIPv6 } from 'node:net'
 import type { z } from 'zod'
+import { addressIn } from '../address'
 import { TIME_HEADER } from '../clock'
 import { env } from './env'
 
@@ -114,13 +114,4 @@ export function checkOrigin(req: Request) {
  * the client typed. Without a proxy in front the whole header can be forged, so
  * anything that costs money also has a site-wide limit.
  */
-export function clientIp(req: Request): string {
-  const ip = (req.headers.get('x-forwarded-for') ?? '').split(',').at(-1)?.trim().replace(/^::ffff:/i, '') ?? ''
-  if (!isIPv6(ip)) return ip.slice(0, 45) || 'unknown'
-  // One home connection owns a whole /64, so count it as one address.
-  const [head = '', tail] = ip.split('::')
-  const left = head ? head.split(':') : []
-  const right = tail ? tail.split(':') : []
-  const full = tail === undefined ? left : [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right]
-  return `${full.slice(0, 4).join(':')}::/64`
-}
+export const clientIp = (req: Request): string => addressIn(req.headers.get('x-forwarded-for') ?? '')

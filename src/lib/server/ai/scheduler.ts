@@ -15,12 +15,13 @@ import { nextUp, returnCard, spentToday, startNext } from '../direct'
 import { buildOf, createJob, FIX_BUDGET, isBusy as busy, MIN_JOB_USD, openRepair, seenByBot, takenDown } from './jobs'
 import { doubtBase } from './base-state'
 import { aiPaused } from './openrouter'
+import { errand } from './places'
 import { playtest, type PlaytestReport } from './playtest'
 import { readManifest } from './policy'
 import { roomsTested, testTogether } from './roomtest'
 import { TooSlowHere } from './stage'
 import { templateDir } from './templates'
-import { rollback, versionDir } from './versions'
+import { AGAIN, playsTogether, rollback, versionDir } from './versions'
 
 // Decides what the builder works on next. Creates jobs, never runs them.
 
@@ -148,7 +149,8 @@ const later = new Map<string, number>(), AGAIN_AFTER = 3_600_000
 const TEST_NOW = 2
 /**
  * Tests playing together where that has not been done: versions from before this site had a rooms program, and all of them
- * after the program has changed. One in each round, because it takes minutes. What it finds is no bug, so it orders no repair.
+ * after the program has changed. And versions that went live before it, because
+ * nobody plays them together, see publish(). One in each round, because it takes minutes. What it finds is no bug, so it orders no repair.
  * What worked with the old program goes on until its new test says no, or every update would leave all games without matches for hours.
  */
 export async function testRoomsNext(signal?: AbortSignal): Promise<void> {
@@ -157,14 +159,20 @@ export async function testRoomsNext(signal?: AbortSignal): Promise<void> {
   const program = createHash('sha256').update(parts.map((f) => readFileSync(f, 'utf8')).join('\0')).digest('hex')
   if (kvGet<string>('rooms.program') !== program) tx(() => {
     run(`UPDATE versions SET rooms = NULL WHERE rooms = 'broken'`)
-    kvSet('rooms.again', liveGames().map((g) => `${g.id}/${g.version_n}`)); kvSet('rooms.program', program)
+    kvSet(AGAIN, liveGames().map((g) => `${g.id}/${g.version_n}`)); kvSet('rooms.program', program)
   })
   // The test itself has learned something. What it has found to work is not in doubt.
   if (kvGet<number>('rooms.test') !== TEST_NOW) tx(() => { run(`UPDATE versions SET rooms = NULL WHERE rooms = 'broken'`); kvSet('rooms.test', TEST_NOW) })
-  const again = new Set(kvGet<string[]>('rooms.again') ?? []), settled = (key: string) => { if (again.delete(key)) kvSet('rooms.again', [...again]) }
-  for (const g of liveGames()) {
+  // Read again each time, because a version can go live while another one is tested.
+  const listed = () => kvGet<string[]>(AGAIN) ?? [], again = new Set(listed()), settled = (key: string) => { const all = listed(); if (all.includes(key)) kvSet(AGAIN, all.filter((k) => k !== key)) }
+  const games = liveGames(), now = new Set(games.map((g) => `${g.id}/${g.version_n}`))
+  // Another version has taken its place since then.
+  if (listed().some((k) => !now.has(k))) kvSet(AGAIN, listed().filter((k) => now.has(k)))
+  const open = games.filter((g) => { const key = `${g.id}/${g.version_n}`; return !alone.has(key) && (later.get(key) ?? 0) <= Date.now() && (again.has(key) || !get<{ rooms: string | null }>('SELECT rooms FROM versions WHERE game_id = ? AND n = ?', g.id, g.version_n)?.rooms) })
+  // Where people want to play together, somebody may be waiting for it.
+  for (const g of open.map((g) => ({ g, wanted: playsTogether(g.id) })).sort((a, b) => Number(b.wanted) - Number(a.wanted)).map((x) => x.g)) {
     const n = g.version_n!, key = `${g.id}/${n}`
-    if (alone.has(key) || (later.get(key) ?? 0) > Date.now() || busy(g.id) || (!again.has(key) && get<{ rooms: string | null }>('SELECT rooms FROM versions WHERE game_id = ? AND n = ?', g.id, n)?.rooms)) continue
+    if (busy(g.id)) continue
     const m = readManifest(versionDir(g.id, n))
     if ('error' in m || !m.manifest.rooms.length) { alone.add(key); settled(key); continue }
     // Not again before the next start of this program, or one broken folder would keep the others waiting.
@@ -189,8 +197,6 @@ export async function testRoomsNext(signal?: AbortSignal): Promise<void> {
  * played since come first, and then the one that waits longest.
  */
 export async function autofixSweep(signal?: AbortSignal): Promise<void> {
-  await testRoomsNext(signal).catch((e: Error) => { if (e.name === 'PlaytestUnavailable') throw e; if (!signal?.aborted) console.error(`[scheduler] test of playing together: ${e.message}`) })
-  if (signal?.aborted) return
   const due = Date.now() - env().AUTOFIX_INTERVAL_MINUTES * 60_000
   const turn = liveGames().map((g) => ({ g, last: g.last_autofix_at ?? g.launched_at ?? g.created_at })).filter((x) => x.last <= due)
     .map((x) => ({ ...x, played: get('SELECT 1 FROM sessions WHERE game_id = ? AND started_at > ? LIMIT 1', x.g.id, x.last) !== undefined }))

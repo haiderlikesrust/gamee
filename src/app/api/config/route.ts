@@ -10,7 +10,7 @@ import { route } from '../handler'
 
 export const dynamic = 'force-dynamic'
 
-export const GET = route({ name: 'config', limits: [{ per: 'ip', max: 120, every: MINUTE }] }, async (): Promise<PublicConfig> => {
+export const GET = route({ name: 'config', same: 5, limits: [{ per: 'ip', max: 1_200, every: MINUTE }] }, async (): Promise<PublicConfig> => {
   const e = env()
   return {
     brand: BRAND,

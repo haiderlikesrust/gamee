@@ -102,14 +102,21 @@ export function createJob(j: { gameId: string; kind: JobKind; milestone?: Milest
   return r.changes === 1 ? id : null
 }
 
-/** Takes one job. Fixes for broken games go first, then what creators asked for. */
-export function claimJob(jobId?: string): JobRow | undefined {
+/** The first version that the AI makes of a new coin. Until then its game is one of our starting games in the colours of the coin. */
+const FIRST = "(kind = 'milestone' AND milestone = 'playable')"
+/** In which order jobs are taken. Those with the same number go by their age. */
+export const TURN = `CASE WHEN ${FIRST} THEN 0 WHEN kind = 'autofix' THEN 1 WHEN kind = 'request' THEN 2 ELSE 3 END`
+/**
+ * Takes one job. The first version of a new coin goes before everything, then fixes for broken games, then what creators asked for.
+ * firsts: nothing but the first of these.
+ */
+export function claimJob(jobId?: string, firsts = false): JobRow | undefined {
   return tx(() => {
     const now = Date.now()
     const next = jobId
       ? get<{ id: string }>(`SELECT id FROM jobs WHERE id = ? AND status = 'queued'`, jobId)
-      : get<{ id: string }>(`SELECT id FROM jobs WHERE status = 'queued' AND COALESCE(lease_until, 0) <= ?
-          ORDER BY CASE kind WHEN 'autofix' THEN 0 WHEN 'request' THEN 1 ELSE 2 END, created_at LIMIT 1`, now)
+      : get<{ id: string }>(`SELECT id FROM jobs WHERE status = 'queued' AND COALESCE(lease_until, 0) <= ? ${firsts ? `AND ${FIRST}` : ''}
+          ORDER BY ${TURN}, created_at, rowid LIMIT 1`, now)
     if (!next) return undefined
     run(`UPDATE jobs SET status = 'running', attempt = attempt + 1, started_at = COALESCE(started_at, ?), lease_until = ? WHERE id = ?`, now, now + LEASE_MS, next.id)
     return jobById(next.id)

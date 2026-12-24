@@ -26,8 +26,8 @@ const names = (max: number) => z.array(z.object({ id: z.string().max(80), name: 
 export const POST = route({
   name: 'rules',
   limits: [
-    { per: 'ip', max: 60, every: MINUTE },
-    { per: 'ip', max: 1000, every: DAY },
+    { per: 'ip', max: 600, every: MINUTE },
+    { per: 'ip', max: 3000, every: DAY },
     { per: 'wallet', max: 40, every: MINUTE },
   ],
   body: z.object({

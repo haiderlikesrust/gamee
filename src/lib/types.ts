@@ -5,6 +5,7 @@ import { contestProblem, eventNeeds, KEPT_A_DAY, lasting, LIMIT_WINDOW, limitWin
 import { manifestMatchSchema, matchSettingsSchema } from './match-parts'
 import { countsSchema, manifestRoomsSchema, matchPrizeSchema, togetherSchema, wonSchema, type CardTogether, type ConfigTogether, type DetailTogether, type PlanTogether } from './rooms'
 import type { PrizeBack } from './fair-wire'
+import type { InLine } from './in-line'
 import type { Saved } from './saves'
 import { SIGN_LINE } from './signs'
 
@@ -888,7 +889,7 @@ export interface GameDetail extends GameCard, DetailTogether {
   builder: Builder
   higgsfield: boolean
   /** What the AI is working on or about to start. */
-  activeJob: { id: string; kind: JobKind; milestone: MilestoneId | null; status: 'queued' | 'running' } | null
+  activeJob: { id: string; kind: JobKind; milestone: MilestoneId | null; status: 'queued' | 'running'; line?: InLine } | null
   links: Draft['links']
   economy: Economy
   controls: Manifest['controls']

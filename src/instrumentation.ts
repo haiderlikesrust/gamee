@@ -15,17 +15,20 @@ export async function register() {
       // Without it everybody can still play alone.
       try { keepKey(env().ROOMS_KEY_FILE!, programKey()) } catch (e) { console.error('[rooms] could not write ROOMS_KEY_FILE, so the rooms program may not start', e) }
     }
-    // Whoever plays while a new version of the site starts loses nothing by it, see fair/proofs.ts.
+    // Whoever plays while a new version of the site starts loses nothing by it, see fair/proofs.ts. Runs are only taken by the main
+    // program, so a reader beside it must not say that somebody is there.
     const { BEAT, stillHere } = await import('@/lib/server/fair/proofs'), { fairOn } = await import('@/lib/server/fair/seeds')
-    if (fairOn()) { const beat = () => { try { stillHere() } catch (e) { console.error('[fair] could not write down that the site is there', e) } }; beat(); setInterval(beat, BEAT).unref() }
+    if (fairOn() && process.env.WEB_BEHIND !== 'reader') { const beat = () => { try { stillHere() } catch (e) { console.error('[fair] could not write down that the site is there', e) } }; beat(); setInterval(beat, BEAT).unref() }
     // With thousands of coins the first list takes seconds to work out, and nobody should have to wait for it.
     ;(await import('@/lib/server/explore')).warmUp()
     if (process.env.NODE_ENV === 'production') {
       const { keepFiles } = await import('@/lib/server/old-files')
       const { logError } = await import('@/lib/server/http')
       // Without them the site still runs. Only pages that were open during an update have to be loaded again.
-      await keepFiles(process.env.NEXT_DIST_DIR || '.next').catch((e: unknown) => logError('old files', e))
-      ;(await import('@/lib/server/ready')).closeGently()
+      // The main program does it for the readers beside it.
+      if (process.env.WEB_BEHIND !== 'reader') await keepFiles(process.env.NEXT_DIST_DIR || '.next').catch((e: unknown) => logError('old files', e))
+      // Behind the front (web/) nobody but the front asks, and that one stops asking first.
+      ;(await import('@/lib/server/ready')).closeGently(process.env.WEB_BEHIND ? { serving: 200, proxyKeeps: 5000 } : {})
     }
   }
 }

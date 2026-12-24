@@ -75,7 +75,7 @@ WantedBy=multi-user.target
 - Put a proxy with https in front, such as Caddy or Cloudflare. It must set `x-forwarded-for` itself, because request limits per visitor depend on the last address in it.
 - A machine with a graphics card makes the game tests faster and more reliable.
 - Wallets listed in `ADMIN_WALLETS` can open `/admin`: money in and out, OpenRouter credit, switches for card packs. The pinned coin can only be seen there, never changed.
-- On a Linux server with Dokploy it runs in two containers, and updates have no gap: [docs/SERVER.md](docs/SERVER.md).
+- On a Linux server with Dokploy it runs in a few containers, and updates have no gap: [docs/SERVER.md](docs/SERVER.md). What it holds when many come at once is in part 8 there, and `npm run rush` tries it on your own computer.
 
 ## When something goes wrong
 

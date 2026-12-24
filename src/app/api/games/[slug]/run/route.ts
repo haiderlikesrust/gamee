@@ -23,7 +23,7 @@ const body = z.discriminatedUnion('action', [
  * plain, rules and played are what the game says about its run, see "runEnd" in bridge.ts. visit, nth, seed, tape and
  * lost: see fair-wire.ts. nr: how many of this item, or how often this rule, it is in this run, for a page that asks again.
  */
-export const POST = route({ name: 'run', limits: [{ per: 'ip', max: 120, every: MINUTE }], body }, ({ params, wallet, body: b }) => {
+export const POST = route({ name: 'run', limits: [{ per: 'ip', max: 2_400, every: MINUTE }], body }, ({ params, wallet, body: b }) => {
   const row = liveGame(params.slug!)
   if (b.action === 'start') return startRun(row, b.sessionId, wallet, b)
   if (b.action === 'seed') return seedFor(row, b.sessionId, wallet, b)

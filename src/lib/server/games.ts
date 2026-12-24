@@ -8,6 +8,7 @@ import { fullPlan, isOwn, mostOf, publicBuild, type Build } from '../director'
 import type { MatchFormat } from '../match'
 import { buybackAlone, buybackLeft, describeBuyback, describePrize, describeRule } from '../rules'
 import { coverComing } from './ai/cover-orders'
+import { inLine } from './ai/in-line'
 import { buildOf, isBuilt, MAX_ATTEMPTS, MOVED, stepPrice, stepsOf, takenDown } from './ai/jobs'
 import { versionFile } from './ai/versions'
 import { waitingRules } from './ai/wiring'
@@ -296,7 +297,7 @@ export function gameDetail(row: GameRow, asker?: Asker): GameDetail {
     prompt: row.prompt,
     builder: row.builder as GameDetail['builder'],
     higgsfield: row.higgsfield === 1,
-    activeJob: active ? job as GameDetail['activeJob'] : null,
+    activeJob: active ? { ...job as NonNullable<GameDetail['activeJob']>, line: inLine(active) } : null,
     links: JSON.parse(row.links) as GameDetail['links'],
     // Which wallets a creator picked is between the creator and them.
     economy: { ...economy, groups: economy.groups.map((g) => (g.who.kind === 'wallets' ? { ...g, who: { ...g.who, wallets: [] } } : g)) },

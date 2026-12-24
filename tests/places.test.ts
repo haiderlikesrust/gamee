@@ -1,94 +1,104 @@
-import { describe, expect, test } from 'vitest'
-import { tableOf, titleOf, type Was, type What } from '../games/engine/table'
-import { KNOWN, type MatchFormat } from '../src/lib/match'
-import { allEven, cameIn, orderWord, sharedPlace } from '../src/lib/places'
-import { resultOf } from '../src/components/together/room-words'
-import type { GameDetail } from '../src/lib/types'
+import { expect, test } from 'vitest'
+import { createPlaces, errand, PlaceGone, STEP_MS, type Held, type Rank, type Spot } from '../src/lib/server/ai/places'
 
-// How a match ended, in words: a shared place reads as one, and what counted stands next to it.
+// The line for the browsers that test games.
 
-const was = (n: number, got: number | null, more: Partial<Was> = {}): Was => ({ n, side: n, name: `P${n}`, color: '#fff', me: n === 0, bot: false, place: more.bot ? null : 1, got, ...more })
-const bot = (n: number, got: number | null, side = n) => was(n, got, { bot: true, side, name: `C${n} computer` })
-const alone = (what: What, all: Was[]) => { const t = tableOf(what, all, false, String), places = all.map((w) => w.place); return { rows: t.rows.map((r) => `${r.place ?? '-'} ${r.name} ${r.got}`), title: titleOf(what, all, cameIn(places, 0, null), t.above), above: t.above } }
+const world = (most = 1) => {
+  const here: Spot & { most: number } = { name: 'here', most, taken: 0 }, there: (Spot & { most: number })[] = []
+  const clock = { now: 0 }, line = createPlaces<Spot>(() => [...there, here], () => clock.now), log: string[] = []
+  /** Asks for a place and writes down who gets one. */
+  const ask = (name: string, rank: Rank, gives = false, wants: Parameters<typeof line.take>[0] = {}) => {
+    const it = { held: undefined as Held | undefined, gone: '', free: () => it.held!.free() }
+    void errand(rank, () => line.take(wants), gives).then((h) => { it.held = h; log.push(name) }, (e: Error) => { it.gone = e.name })
+    return it
+  }
+  return { here, there, clock, line, log, ask }
+}
+const tick = () => new Promise((r) => setTimeout(r, 0))
 
-describe('a place in words', () => {
-  test('to himself, shared with one, with some, with all', () => {
-    expect(sharedPlace(cameIn([1, 2, 3], 0, null)!)).toBeNull()
-    expect(sharedPlace(cameIn([1, 1], 0, null)!)).toBe('You share first place with the other player')
-    expect(sharedPlace(cameIn([2, 1, 2], 0, null)!)).toBe('You share second place with another player')
-    expect(sharedPlace(cameIn([1, 1, 1], 2, null)!)).toBe('You share first place with 2 others')
-    expect([allEven(cameIn([1, 1, 1], 0, null)!), allEven(cameIn([1, 1, 3], 0, null)!), allEven(cameIn([1], 0, null)!)]).toEqual([true, false, false])
-  })
-  test('empty seats and somebody without a place', () => {
-    expect(cameIn([1, 0, null, 2], 0, null)).toEqual({ place: 1, shares: 0, of: 2, sided: false })
-    expect(cameIn([0, 1], 0, null)).toBeNull()
-  })
-  test('sides: the friends of a side do not share its place with each other', () => {
-    const side = (n: number) => [0, 0, 1, 1, 2, 2][n]
-    expect(cameIn([1, 1, 2, 2, 3, 3], 1, side)).toEqual({ place: 1, shares: 0, of: 3, sided: true })
-    expect(sharedPlace(cameIn([1, 1, 1, 1, 3, 3], 0, side)!)).toBe('Your side shares first place with another side')
-    expect(sharedPlace(cameIn([1, 1, 1, 1], 0, side)!)).toBe('Your side shares first place with the other side')
-    // Whose side nobody knows any more is never told that he shares his place with his own friend.
-    expect(sharedPlace(cameIn([1, 1], 0, () => undefined)!)).toBeNull()
-  })
-  test('up to the last place of a full match', () => { expect([1, 12, 13, 20, 21, 22, 23, 24].map(orderWord)).toEqual(['first', 'twelfth', '13th', '20th', '21st', '22nd', '23rd', '24th']) })
+test('a first version comes before everything that waits, and whoever has the same rank in the order they came', async () => {
+  const w = world(), busy = w.ask('busy', 'build')
+  const all = [w.ask('calm', 'calm'), w.ask('check', 'check'), w.ask('build 1', 'build'), w.ask('build 2', 'build'), w.ask('now', 'now'), w.ask('first 1', 'first'), w.ask('first 2', 'first')]
+  await tick()
+  expect(w.line.waiting()).toEqual({ first: 2, now: 1, build: 2, check: 1, calm: 1 })
+  busy.free()
+  for (const who of [6, 5].map((i) => all[i]!).reverse().concat([4, 2, 3, 1, 0].map((i) => all[i]!))) { await tick(); who.free() }
+  await tick()
+  expect(w.log).toEqual(['busy', 'first 1', 'first 2', 'now', 'build 1', 'build 2', 'check', 'calm'])
+  expect(w.line.busy()).toBe(0)
 })
 
-describe('the card in the game', () => {
-  test('nobody beat anybody: nobody has won, and it says so', () => {
-    const all = [was(0, 0), was(1, 0), was(2, 0)]
-    expect(alone('beaten', all)).toEqual({ rows: ['1 P0 0 beaten', '1 P1 0 beaten', '1 P2 0 beaten'], title: 'Nobody beat anybody, so nobody won', above: 0 })
-    expect(alone('points', all).title).toBe('Nobody has a point, so nobody won')
-    expect(alone('finish', all.map((w) => ({ ...w, got: null }))).title).toBe('Nobody came in, so nobody won')
-  })
-  test('the same for all, but not nothing: a draw', () => { expect(alone('beaten', [was(0, 4), was(1, 4)]).title).toBe('A draw. You share first place with the other player') })
-  test('computers stand there only when they had more than the best of the people, and take no place', () => {
-    const all = [was(0, 5), was(1, 3, { place: 2 }), bot(2, 9), bot(3, 4), bot(4, 5)]
-    expect(alone('beaten', all)).toEqual({ rows: ['- C2 computer 9 beaten', '1 P0 5 beaten', '2 P1 3 beaten'], title: 'You won', above: 1 })
-    expect(alone('beaten', [was(0, 0), was(1, 0), bot(2, 2)]).title).toBe('None of you beat anybody, so nobody won')
-  })
-  test('no more than three computers over the people, and the number of the others is known', () => {
-    const t = alone('beaten', [was(0, 1), ...[1, 2, 3, 4, 5].map((n) => bot(n, 5 + n))])
-    expect(t.rows).toHaveLength(4); expect(t.above).toBe(5); expect(t.rows[0]).toBe('- C5 computer 10 beaten')
-    // Alone against them, with less than five of them: that is no win.
-    expect(t.title).toBe('Place 6')
-  })
-  test('seconds: the first one in, and the last one standing', () => {
-    expect(alone('finish', [was(0, 83.46, { place: 2 }), was(1, 80, { place: 1 }), was(2, null, { place: 3 }), bot(3, 79.96), bot(4, null)]).rows).toEqual(['- C3 computer 1:20.0', '1 P1 1:20.0', '2 P0 1:23.5', '3 P2 Did not come in'])
-    expect(alone('last', [was(0, 71.9, { place: 2 }), was(1, null), bot(2, 0)]).rows).toEqual(['1 P1 Not beaten', '2 P0 Out at 1:11'])
-    // All people are out, and a computer still stands.
-    expect(alone('last', [was(0, 71, { place: 2 }), bot(1, null)])).toMatchObject({ rows: ['- C1 computer Not beaten', '2 P0 Out at 1:11'], title: 'Place 2' })
-  })
-  test('sides: one row each, with everybody of it and what he has', () => {
-    const all = [was(0, 5, { side: 0 }), was(1, 2, { side: 0 }), bot(2, 4, 0), was(3, 1, { side: 1, place: 2 }), bot(4, 6, 1), bot(5, 9, 2), bot(6, 9, 2)]
-    const t = tableOf('beaten', all, true, (s) => ['Red', 'Blue', 'Green'][s]!)
-    expect(t.rows.map((r) => [r.place, r.name, r.got, r.who, r.me])).toEqual([
-      [null, 'Green', '18 beaten', '2 computers 18', false], [1, 'Your side', '11 beaten', 'You 5, P1 2, 1 computer 4', true], [2, 'Blue', '7 beaten', 'P3 1, 1 computer 6', false],
-    ])
-  })
-  test('rounds: what the sides have won, and only the names under them', () => {
-    const all = [was(0, 20, { side: 0, place: 2 }), was(1, null, { side: 1 }), was(2, 9, { side: 1 })]
-    expect(tableOf('rounds', all, true, () => 'Blue', (s) => [1, 2][s]!).rows.map((r) => [r.place, r.name, r.got, r.who])).toEqual([[1, 'Blue', '2 rounds', 'P1, P2'], [2, 'P0', '1 round', '']])
-  })
+test('whoever has waited long moves up, but never before a first version', async () => {
+  const w = world(), busy = w.ask('busy', 'build')
+  const calm = w.ask('calm', 'calm')
+  w.clock.now = 4 * STEP_MS
+  const now = w.ask('now', 'now'), first = w.ask('first', 'first')
+  for (const who of [busy, first, calm, now]) { await tick(); who.free() }
+  expect(w.log).toEqual(['busy', 'first', 'calm', 'now'])
 })
 
-describe('the page over it', () => {
-  const format = { ...KNOWN['free-for-all'], id: 'x', name: 'X' } as MatchFormat, duo = { ...format, sides: { as: 'equal', of: 2 } } as MatchFormat
-  const told = (places: number[], f: MatchFormat | null, sides?: Record<number, number>, side = 1) => resultOf({
-    match: { n: 1, id: 'a', names: {}, worth: null, over: 'done', midway: false, places, got: null, ...(sides && { sides }) },
-    room: { seat: 0, people: [], way: 'versus', as: 'fight', most: 8, side, bots: false, phase: 'result', left: null, host: 0, era: 1, match: 1, ...(f && { format: f.id }) },
-    frame: { key: 1, facts: { formats: f ? [f] : [] }, start: {} } as never,
-  }, { symbol: 'COD' } as GameDetail)!.title
-  test('a shared place reads as shared', () => {
-    expect(told([1, 1, 1], format)).toBe('A draw. You share first place with 2 others.')
-    expect(told([1, 1, 3], format)).toBe('You share first place with another player.')
-    expect(told([2, 1, 3], format)).toBe('You came in second of 3.')
-  })
-  test('sides are known after the match, also in the older way with sides', () => {
-    const sides = { 0: 0, 1: 0, 2: 1, 3: 1 }
-    expect(told([1, 1, 2, 2], duo, sides)).toBe('Your side was first.')
-    expect(told([1, 1, 1, 1], duo, sides)).toBe('A draw. Your side shares first place with the other side.')
-    expect(told([2, 2, 1, 1], null, sides, 2)).toBe('Your side came in second.')
-  })
-  test('against computers only a place says nothing', () => { expect(told([1], format)).toBe('The match is over.') })
+test('work that can wait gives its browser away for a first version, once for each of them', async () => {
+  const w = world(2), a = w.ask('check a', 'check', true), b = w.ask('check b', 'check', true)
+  await tick()
+  w.ask('build', 'build')
+  await tick()
+  expect([a, b].map((x) => x.held!.gave.aborted)).toEqual([false, false])
+  const first = w.ask('first', 'first')
+  await tick()
+  expect([a, b].filter((x) => x.held!.gave.aborted)).toHaveLength(1)
+  w.line.next()
+  expect([a, b].filter((x) => x.held!.gave.aborted)).toHaveLength(1);
+  [a, b].find((x) => x.held!.gave.aborted)!.free()
+  await tick()
+  expect(first.held).toBeTruthy()
+  expect(w.log).toEqual(['check a', 'check b', 'first'])
+})
+
+test('a build never gives its browser away', async () => {
+  const w = world(), build = w.ask('build', 'build')
+  await tick()
+  w.ask('first', 'first')
+  await tick()
+  expect(build.held!.gave.aborted).toBe(false)
+})
+
+test('a test program that comes up is used at once, and one that is wanted by name and goes away is said to be gone', async () => {
+  const w = world(), away = { name: 'http://t:1', away: true, most: 2, taken: 0 }
+  w.ask('one', 'build'); w.ask('two', 'build')
+  await tick()
+  expect(w.log).toEqual(['one'])
+  w.there.push(away)
+  w.line.next()
+  await tick()
+  expect(w.log).toEqual(['one', 'two'])
+  expect(away.taken).toBe(1)
+  w.ask('again there', 'build', false, { at: 'http://t:1' })
+  await tick()
+  expect(away.taken).toBe(2)
+  const third = w.ask('and again', 'build', false, { at: 'http://t:1' })
+  w.there.length = 0
+  w.line.next()
+  await tick()
+  expect(third.gone).toBe(PlaceGone.name)
+})
+
+test('what needs files of this process waits for its own browser, also when that one is there for nothing else', async () => {
+  const w = world(0)
+  w.there.push({ name: 'http://t:1', away: true, most: 1, taken: 0 })
+  const own = w.ask('own', 'calm', false, { own: true }), other = w.ask('other', 'build')
+  await tick()
+  expect(own.held!.spot.name).toBe('here')
+  expect(other.held!.spot.name).toBe('http://t:1')
+})
+
+test('whoever stops waiting leaves the line', async () => {
+  const w = world(), busy = w.ask('busy', 'build'), stop = new AbortController(), gone = w.ask('gone', 'first', false, { signal: stop.signal })
+  await tick()
+  stop.abort()
+  await tick()
+  expect(gone.gone).toBe('Error')
+  expect(w.line.waiting().first).toBe(0)
+  busy.free()
+  busy.free()
+  expect(w.here.taken).toBe(0)
 })

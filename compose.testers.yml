@@ -1,0 +1,39 @@
+# More test programs on another server, for when the games that wait for a test become too many. Each opens games in a browser
+# for the worker of the site, and nothing else. For a "Compose" service in Dokploy on that server, see "A rush" in docs/SERVER.md.
+# compose.worker.yml has the same one for the server of the site.
+
+services:
+  tester:
+    build:
+      context: .
+      target: worker
+    command: ["node", "--import", "tsx", "tester/index.ts"]
+    environment:
+      TESTER_PORT: 0.0.0.0:3500
+      # The same 32 letters and digits or more as at the worker. Never another setting of the site.
+      TESTERS_KEY: ${TESTERS_KEY:?The key of the test programs is missing}
+      # How many games are tested at the same time. Two processor cores and 2 GB for each.
+      TESTER_PLACES: ${TESTER_PLACES:-2}
+    restart: unless-stopped
+    # A test that is cut off is done again somewhere else.
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "node", "deploy/tester-health.mjs"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      retries: 3
+    # Games are written by a model, so the browser that plays them keeps its own sandbox, see compose.worker.yml.
+    security_opt:
+      - seccomp=./deploy/chrome-seccomp.json
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=2g,mode=1777
+    pids_limit: 4000
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

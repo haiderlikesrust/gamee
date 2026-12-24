@@ -11,7 +11,7 @@ import { signsWithLogo } from '../signs'
 import { imageFile, saveImage } from '../uploads'
 import { isOrdered, mayPaint, shotKey, type Shot } from './cover-orders'
 import { seeded } from './flavor'
-import { onStage, PlaytestUnavailable, sleep } from './stage'
+import { GaveWay, onStage, PlaytestUnavailable, sleep } from './stage'
 import { readyMsOf } from './playtest'
 import { versionDir } from './versions'
 
@@ -148,7 +148,7 @@ export async function paintCover(gameId: string, signal?: AbortSignal): Promise<
     // The painted one will be different, and the next coin waits for this browser.
     if (!alike || !ordered) image = await saveImage(png, SIZE)
   } catch (e) {
-    if (e instanceof PlaytestUnavailable) noStageUntil = Date.now() + 10 * MINUTE
+    if (e instanceof PlaytestUnavailable && !(e instanceof GaveWay)) noStageUntil = Date.now() + 10 * MINUTE
     if (signal?.aborted || e instanceof PlaytestUnavailable) throw e
     console.error(`[cover] ${g.slug}: ${(e as Error).message.split('\n')[0]}`)
   }
