@@ -170,6 +170,22 @@ describe('a finished game is tried before many coins start from it', () => {
     await checkBases()
     expect(baseState('fps')).toMatchObject({ state: 'opened', why: expect.stringContaining('frames per second') })
   })
+  test('without a graphics card a failure says nothing about the game: it stays on offer and is not tried again and again', async () => {
+    const frozen = () => ({ report: { ok: false, software: true, reasons: ['The game froze and stopped answering. Look for an endless loop.'] }, screenshot: null })
+    played.next = [frozen, good, good]
+    expect(await checkBases()).toMatch(/^fps builds\. Nobody has seen it run here\. This machine has no graphics card/)
+    expect(baseState('fps')).toMatchObject({ state: 'built', why: expect.stringContaining('froze') })
+    await checkBases(); await checkBases()
+    expect(templatesOnDisk()).toEqual(['fps', 'racer', 'runner'])
+    expect(await missingKind(PROMPT)).toBeNull()
+    expect(baseAlerts(basesView())).toEqual([{ bad: false, title: 'Nobody has opened one starting game', text: expect.stringContaining('no graphics card') }])
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 5 * 60 * 60_000 })
+    try { expect(await checkBases()).toBeNull() } finally { vi.useRealTimers() }
+    // Its files change: a new chance.
+    writeFileSync(path.join(folder('fps'), 'rules.js'), 'export const speed = 4\n')
+    played.next = [good]
+    try { expect(await checkBases()).toMatch(/^fps was built and opened/) } finally { writeFileSync(path.join(folder('fps'), 'rules.js'), 'export const speed = 3\n') }
+  })
   test('a launch that does not build has the game looked at again', async () => {
     played.next = [good]
     await checkBases()

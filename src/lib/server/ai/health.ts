@@ -17,7 +17,10 @@ const SECONDS = 10
 /** After a failure, and where no browser could be started. */
 const AGAIN_MS = 60 * 60_000
 
-const isDue = (s: BaseState | null, hash: string) => !s || s.hash !== hash || (s.state !== 'opened' && Date.now() - s.at > AGAIN_MS)
+/** Drawn without a graphics card, a good game can look frozen. A failure there says something about the machine and nothing about the game. */
+const CANNOT_TELL = 'This machine has no graphics card, so nobody can tell here whether it runs.'
+/** Trying again on the same machine would end the same way and keep the browser busy for hours. */
+const isDue = (s: BaseState | null, hash: string) => !s || s.hash !== hash || (s.state !== 'opened' && !s.why?.startsWith(CANNOT_TELL) && Date.now() - s.at > AGAIN_MS)
 
 /** Builds and plays one base in a folder of its own that is gone afterwards. */
 export async function tryBase(id: TemplateId, signal?: AbortSignal): Promise<Omit<BaseState, 'at' | 'hash'>> {
@@ -30,6 +33,7 @@ export async function tryBase(id: TemplateId, signal?: AbortSignal): Promise<Omi
     try {
       const play = () => playtest(`base-${id}`, out, { seconds: SECONDS, signal })
       let { report } = await play()
+      if (!report.ok && report.software) return { state: 'built', why: `${CANNOT_TELL} ${report.reasons.join(' ')}`.slice(0, 300) }
       // A machine that was busy for a moment must not take a game off the list.
       if (!report.ok) report = (await play()).report
       if (report.ok) return { state: 'opened' }
@@ -62,7 +66,7 @@ export async function checkBases(signal?: AbortSignal): Promise<string | null> {
     // The files may have changed while they were played.
     if (baseHash(templateDir(id), m.manifest.look, true) !== hash) return null
     noteBase(id, { hash, ...now })
-    return now.state === 'opened' ? `${id} was built and opened, and runs` : now.state === 'built' ? `${id} builds. Nobody has opened it, because no browser could be started` : `${id} does not run and is not offered. ${now.why}`
+    return now.state === 'opened' ? `${id} was built and opened, and runs` : now.state === 'built' ? `${id} builds. Nobody has seen it run here. ${now.why}` : `${id} does not run and is not offered. ${now.why}`
   }
   return null
 }

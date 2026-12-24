@@ -23,6 +23,6 @@ export function baseAlerts(bases: BaseLine[]): Alert[] {
   const names = (list: BaseLine[]) => list.map((b) => b.name).join(', ')
   return [
     ...(bad.length ? [{ bad: true, title: `${bad.length === 1 ? 'One starting game does' : `${bad.length} starting games do`} not run`, text: `${names(bad)}. No coin can start from ${bad.length === 1 ? 'it' : 'them'} until the files are repaired. ${bad[0]!.why ?? ''} It is tried again every hour, and at once when a file changes.` }] : []),
-    ...(unseen.length ? [{ bad: false, title: `Nobody has opened ${unseen.length === 1 ? 'one starting game' : `${unseen.length} starting games`}`, text: `${names(unseen)}. No browser could be started on this machine, so only the build was checked. Coins can start from ${unseen.length === 1 ? 'it' : 'them'} all the same.` }] : []),
+    ...(unseen.length ? [{ bad: false, title: `Nobody has opened ${unseen.length === 1 ? 'one starting game' : `${unseen.length} starting games`}`, text: `${names(unseen)}. Only the build was checked. ${unseen[0]!.why ?? ''} Coins can start from ${unseen.length === 1 ? 'it' : 'them'} all the same.` }] : []),
   ]
 }

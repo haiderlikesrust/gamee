@@ -10,6 +10,7 @@ const openToGames = [
 const config: NextConfig = {
   // Lets several dev servers run side by side (each needs its own build folder).
   distDir: process.env.NEXT_DIST_DIR || '.next',
+  poweredByHeader: false,
   serverExternalPackages: ['playwright-core', 'esbuild', 'sharp', '@meteora-ag/dynamic-bonding-curve-sdk', '@meteora-ag/cp-amm-sdk'],
   outputFileTracingExcludes: { '*': ['data/**'] },
   // Pictures arrive while the site is running. Next only serves files that were in public/ when it started.
@@ -35,6 +36,8 @@ const config: NextConfig = {
           { key: 'Content-Security-Policy', value: "frame-src 'self'; frame-ancestors 'self'; object-src 'none'; base-uri 'self'" },
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          // After the first visit a browser never asks over plain http again. It ignores this line on http, so localhost stays as it is.
+          { key: 'Strict-Transport-Security', value: 'max-age=15552000' },
         ],
       },
     ]
