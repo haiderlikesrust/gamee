@@ -152,6 +152,8 @@ To end the matches at once, press Ctrl+C a second time, or type `systemctl kill 
 
 An older program next to a newer site harms nobody, but it knows nothing of matches that a creator has shaped: it leaves out what it cannot read, and people play the older way of the same game (no sides, no rounds, up to 8). So never leave it like that for longer than an update takes.
 
+When `rooms/` has changed, the worker tests every game with matches again, one after the other. A game keeps its matches until its new test says no.
+
 Do step 1 also before you restart the whole server. A button "Restart" on the page of the seller can cut everything at once.
 
 If somebody else may have seen the key: type `ROOMS_KEY_NUMBER=2` into `.env.local` of the site, do step 6 again, and restart both. The next time it is 3.

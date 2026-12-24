@@ -214,7 +214,7 @@ function togetherPart(c: BuildContext, settings: Settings): string[] {
   if (settings.match) { for (const f of formatsOf(settings, plays, 'works').waits) lines.push(`Nobody can play “${f.name}” any more, because match in manifest.json does not list this: ${plays.match ? untrusted('way to play', lacksFor(f, plays.match).join(', ')) : 'anything'}. Make it work and list it again.`) }
   else if (waits.length) lines.push(`It cannot do this yet, so people play alone until you have built it: ${waits.map((w) => `${said(w)} (${JSON.stringify({ way: w.way, ...(w.as && { as: w.as }) })} in rooms)`).join(', and ')}.`)
   if (broken) {
-    const why = v.playtest ? (JSON.parse(v.playtest) as { rooms?: { ok: boolean; reasons: string[] }[] }).rooms?.flatMap((r) => (r.ok ? [] : r.reasons)) ?? [] : []
+    const why = v.playtest ? (JSON.parse(v.playtest) as { rooms?: { ok: boolean; reasons: string[]; unsure?: true }[] }).rooms?.flatMap((r) => (r.ok || r.unsure ? [] : r.reasons)) ?? [] : []
     lines.push(`Our test with two players failed for the version people play now, so playing together rests. Repair it in this job.${why.length ? `\n${[...new Set(why)].map((x) => `- ${x}`).join('\n')}` : ''}`)
   }
   if (waits.length || broken) lines.push(`finish plays the game with two people as well.\n\n${readDoc(path.resolve('games/docs/together.md'), 'The guide for playing together')}`)

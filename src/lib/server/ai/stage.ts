@@ -40,7 +40,7 @@ const ARGS = [
 const CANDIDATES: { name: string; channel?: string }[] = [{ name: 'Chrome', channel: 'chrome' }, { name: 'Edge', channel: 'msedge' }, { name: 'Chromium' }]
 let preferred: (typeof CANDIDATES)[number] | undefined
 
-/** Without a graphics card a page may still be told that it has one, and then every small canvas goes the long way through it. This says so. */
+/** Without a graphics card a page may still be told that it has one, and then every small canvas goes the long way through it. This says so. DRAW_IN_SOFTWARE=1 does it on every machine, to see what a server sees. */
 const SOFTWARE_ARGS = ['--disable-gpu']
 const SOFTWARE = /swiftshader|llvmpipe|softpipe|basic render/i
 /** Whether the processor draws on this machine. Asked once, because the answer costs a start of the browser when it is yes. */
@@ -52,7 +52,7 @@ const processes = new WeakMap<Browser, Set<number>>()
 async function start(channel: string | undefined, more: string[]): Promise<Browser> {
   // The page is untrusted, so the browser's own sandbox stays on.
   // Playwright would otherwise exit the whole worker on Ctrl+C, before jobs are put back.
-  const launch = () => chromium.launch({ channel, headless: true, chromiumSandbox: true, args: [...ARGS, ...(software ? SOFTWARE_ARGS : []), ...more], env: childEnv(), timeout: 60_000, handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false })
+  const launch = () => chromium.launch({ channel, headless: true, chromiumSandbox: true, args: [...ARGS, ...(software || process.env.DRAW_IN_SOFTWARE === '1' ? SOFTWARE_ARGS : []), ...more], env: childEnv(), timeout: 60_000, handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false })
   let browser = await launch()
   const meet = async () => {
     const system = await systemOf(browser)

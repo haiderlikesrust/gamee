@@ -523,7 +523,7 @@ const STAND: Record<string, string> = {
 
 /** What our test of playing together found, for the builder. */
 export const describeRooms = (tests: readonly RoomTest[]) =>
-  tests.map((t) => `playing together, ${t.way === 'team' ? 'as a team' : `against each other (${t.as})`}${t.like ? `. ${t.like}` : ''}: ${t.ok ? 'works' : `does not work\n${t.reasons.map((x) => `- ${x}`).join('\n')}`}`).join('\n')
+  tests.map((t) => `playing together, ${t.way === 'team' ? 'as a team' : `against each other (${t.as})`}${t.like ? `. ${t.like}` : ''}: ${t.ok ? 'works' : t.unsure ? 'could not be tested, because this machine is too slow right now. That says nothing about the game, and it is tested again later' : `does not work\n${t.reasons.map((x) => `- ${x}`).join('\n')}`}`).join('\n')
 
 /** The report as text for the builder. */
 export function describeReport(r: PlaytestReport): string {

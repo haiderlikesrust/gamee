@@ -142,28 +142,42 @@ export function scheduleFix(g: GameRow, asked = false): string | null {
 
 /** Versions without a way to play together, or that could not be tested. Published files never change. */
 const alone = new Set<string>()
+/** This machine was too slow to say. One such test keeps the only browser busy for minutes, so the next try has to wait. */
+const later = new Map<string, number>(), AGAIN_AFTER = 3_600_000
+/** Goes up when the test itself gets better: then what it has called broken is tried once more. 2: it no longer takes a slow server for a broken game. */
+const TEST_NOW = 2
 /**
  * Tests playing together where that has not been done: versions from before this site had a rooms program, and all of them
  * after the program has changed. One in each round, because it takes minutes. What it finds is no bug, so it orders no repair.
+ * What worked with the old program goes on until its new test says no, or every update would leave all games without matches for hours.
  */
 export async function testRoomsNext(signal?: AbortSignal): Promise<void> {
   if (!env().ROOMS_URL) return
   const parts = ['room.ts', 'deal.ts'].map((f) => path.resolve('rooms', f)).filter((f) => existsSync(f))
   const program = createHash('sha256').update(parts.map((f) => readFileSync(f, 'utf8')).join('\0')).digest('hex')
-  if (kvGet<string>('rooms.program') !== program) tx(() => { run('UPDATE versions SET rooms = NULL WHERE rooms IS NOT NULL'); kvSet('rooms.program', program) })
+  if (kvGet<string>('rooms.program') !== program) tx(() => {
+    run(`UPDATE versions SET rooms = NULL WHERE rooms = 'broken'`)
+    kvSet('rooms.again', liveGames().map((g) => `${g.id}/${g.version_n}`)); kvSet('rooms.program', program)
+  })
+  // The test itself has learned something. What it has found to work is not in doubt.
+  if (kvGet<number>('rooms.test') !== TEST_NOW) tx(() => { run(`UPDATE versions SET rooms = NULL WHERE rooms = 'broken'`); kvSet('rooms.test', TEST_NOW) })
+  const again = new Set(kvGet<string[]>('rooms.again') ?? []), settled = (key: string) => { if (again.delete(key)) kvSet('rooms.again', [...again]) }
   for (const g of liveGames()) {
     const n = g.version_n!, key = `${g.id}/${n}`
-    if (alone.has(key) || busy(g.id) || get<{ rooms: string | null }>('SELECT rooms FROM versions WHERE game_id = ? AND n = ?', g.id, n)?.rooms) continue
+    if (alone.has(key) || (later.get(key) ?? 0) > Date.now() || busy(g.id) || (!again.has(key) && get<{ rooms: string | null }>('SELECT rooms FROM versions WHERE game_id = ? AND n = ?', g.id, n)?.rooms)) continue
     const m = readManifest(versionDir(g.id, n))
-    if ('error' in m || !m.manifest.rooms.length) { alone.add(key); continue }
+    if ('error' in m || !m.manifest.rooms.length) { alone.add(key); settled(key); continue }
     // Not again before the next start of this program, or one broken folder would keep the others waiting.
     alone.add(key)
     const tests = await testTogether(g.id, versionDir(g.id, n), signal).catch((e: Error) => { if (signal?.aborted || e.name === 'PlaytestUnavailable') alone.delete(key); throw e })
     alone.delete(key)
     if (signal?.aborted) return
+    const found = roomsTested(tests)
+    if (!found) { later.set(key, Date.now() + AGAIN_AFTER); return }
     tx(() => {
       const old = get<{ playtest: string | null }>('SELECT playtest FROM versions WHERE game_id = ? AND n = ?', g.id, n)?.playtest
-      run('UPDATE versions SET rooms = ?, playtest = ? WHERE game_id = ? AND n = ?', roomsTested(tests), old ? JSON.stringify({ ...(JSON.parse(old) as PlaytestReport), rooms: tests }) : null, g.id, n)
+      settled(key)
+      run('UPDATE versions SET rooms = ?, playtest = ? WHERE game_id = ? AND n = ?', found, old ? JSON.stringify({ ...(JSON.parse(old) as PlaytestReport), rooms: tests }) : null, g.id, n)
     })
     return
   }

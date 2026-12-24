@@ -9,7 +9,7 @@ import { ECONOMY, FakeRouter, MANIFEST, sandbox } from './builder-helpers'
 // says itself what the test found. tests/roomtest.test.ts uses real pages.
 
 const root = sandbox({ DEMO_AI_LIMIT_USD: '1000', ROOMS_URL: 'http://localhost:3400' })
-const pt = vi.hoisted(() => ({ rooms: [] as (string[] | Error)[], tested: 0, played: 0 }))
+const pt = vi.hoisted(() => ({ rooms: [] as (string[] | Error)[], tested: 0, played: 0, unsure: false }))
 vi.mock('../src/lib/server/ai/stage', async (original) => ({ ...(await original<typeof import('../src/lib/server/ai/stage')>()), requirePlaytest: async () => {} }))
 vi.mock('../src/lib/server/ai/playtest', async (original) => ({
   ...(await original<typeof import('../src/lib/server/ai/playtest')>()),
@@ -23,6 +23,7 @@ vi.mock('../src/lib/server/ai/roomtest', async (original) => ({
     pt.tested++
     const found = pt.rooms.shift() ?? []
     if (found instanceof Error) throw found
+    if (pt.unsure) return rooms.map((r) => ({ way: r.way, as: r.as ?? 'race', ok: false, reasons: ['It did not start.'], unsure: true as const }))
     return rooms.map((r) => ({ way: r.way, as: r.as ?? 'race', ok: !found.length, reasons: found }))
   },
 }))
@@ -176,7 +177,7 @@ test('a build that drops what people play is refused, and one that nobody uses m
 
 test('the regular check fills in what was never tested, and all of it when the program has changed', async () => {
   const a = await newGame(null), b = await newGame(null), alone = await newGame(null, [])
-  D.run(`DELETE FROM kv WHERE key = 'rooms.program'`)
+  D.run('UPDATE versions SET rooms = NULL')
   await S.testRoomsNext()
   expect([rooms(a), rooms(b), rooms(alone)]).toEqual([['works'], [null], [null]])
   pt.rooms = [['A screen did not say its score.']]
@@ -186,10 +187,49 @@ test('the regular check fills in what was never tested, and all of it when the p
   writeFileSync(path.join(root, 'rooms/room.ts'), 'two')
   pt.rooms = [new Error('disk is full')]
   await expect(S.testRoomsNext()).rejects.toThrow('disk is full')
-  expect([rooms(a), rooms(b)]).toEqual([[null], [null]])
+  // What worked goes on until a test says no. What did not may work now.
+  expect([rooms(a), rooms(b)]).toEqual([['works'], [null]])
   // The folder that could not be tested does not keep the next one waiting.
   await S.testRoomsNext()
-  expect([rooms(a), rooms(b)]).toEqual([[null], ['works']])
+  expect([rooms(a), rooms(b)]).toEqual([['works'], ['works']])
+})
+
+test('after a change of the program every game is tested again, once, and one that no longer works loses its matches', async () => {
+  const a = await newGame(null), b = await newGame(null)
+  await S.testRoomsNext(); await S.testRoomsNext()
+  writeFileSync(path.join(root, 'rooms/room.ts'), 'three')
+  pt.tested = 0; pt.rooms = [['A screen did not say its score.']]
+  for (let i = 0; i < 4; i++) await S.testRoomsNext()
+  expect([rooms(a), rooms(b), pt.tested]).toEqual([['broken'], ['works'], 2])
+})
+
+test('a machine that is too slow to say takes no matches away, and the next try waits an hour', async () => {
+  const a = await newGame(null), b = await newGame(null)
+  await S.testRoomsNext(); await S.testRoomsNext()
+  writeFileSync(path.join(root, 'rooms/room.ts'), 'four')
+  D.run('UPDATE versions SET rooms = NULL WHERE game_id = ?', b)
+  pt.tested = 0; pt.unsure = true
+  try {
+    for (let i = 0; i < 4; i++) await S.testRoomsNext()
+    expect([rooms(a), rooms(b), pt.tested]).toEqual([['works'], [null], 2])
+    pt.unsure = false
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_700_000)
+    for (let i = 0; i < 4; i++) await S.testRoomsNext()
+    expect([rooms(a), rooms(b), pt.tested]).toEqual([['works'], ['works'], 4])
+  } finally { pt.unsure = false; vi.restoreAllMocks() }
+})
+
+test('what an older test has called broken is tried once more when the test has got better', async () => {
+  const a = await newGame(null)
+  D.run('UPDATE versions SET rooms = NULL WHERE game_id = ?', a)
+  pt.rooms = [['With two players the match did not start on both screens.']]
+  await S.testRoomsNext()
+  expect(rooms(a)).toEqual(['broken'])
+  await S.testRoomsNext()
+  expect(rooms(a)).toEqual(['broken'])
+  D.run(`DELETE FROM kv WHERE key = 'rooms.test'`)
+  await S.testRoomsNext()
+  expect(rooms(a)).toEqual(['works'])
 })
 
 test('a match the creator has shaped: the task says what it is and where it comes from, and a build that can no longer play it is not accepted', async () => {

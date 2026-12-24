@@ -290,4 +290,6 @@ If somebody got into the server or the panel itself, do this on a new server.
   - Pictures of a version and covers that were made there look plainer than the game. Players with a graphics card always get the full look.
   - The full shaders are built once at the end of every test, but nobody sees them drawn. How the light and the shadows look, and how fast the game is on a graphics card, can only be seen on such a computer.
   - A server that is too busy to finish a test within eight minutes says nothing about the game. The log then says `too slow to finish a playtest`, the build waits with its files, and nothing is charged. If that line comes often, give the worker more `cpus`.
+  - The test of a match opens two or three screens at once. Without a graphics card they play without painting, and everything may take six times as long. When they cannot keep up even so, the result is "not known", never "broken", and the test is repeated an hour later.
+  - To see on your own computer what the server sees: `DRAW_IN_SOFTWARE=1` in front of the command that starts the worker.
 - **Google Fonts** are loaded while building. If Google does not answer, the build fails and the old version goes on.

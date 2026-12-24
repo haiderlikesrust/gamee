@@ -496,7 +496,7 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
           }
           if (!ws.editOnly && job.kind !== 'autofix' && !roomsTold) {
             await c.testRooms(lastPass!)
-            const broken = lastPass!.report.rooms?.filter((r) => !r.ok) ?? []
+            const broken = lastPass!.report.rooms?.filter((r) => !r.ok && !r.unsure) ?? []
             if (broken.length) {
               roomsTold = true
               throw new ToolError(`Not accepted yet. ${describeRooms(broken)}\nRepair it. If it cannot be done with what is left of the budget, call finish again: then people play this version alone until a later build has repaired it.`)

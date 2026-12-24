@@ -112,6 +112,8 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
   const saves = new Saves(again ? again.save ?? null : given.save, (text) => { if (!again) coin.send({ t: 'save', text }) }, (e) => report(e, 'update'))
 
   // ---- Systems --------------------------------------------------------------
+  /** Several screens play one match on a server without a graphics card, and nobody looks at them. Painting would leave no time for the match, and that the game can be painted has been tested before. */
+  const unpainted = !TESTER ? null! : () => botOn && plain.on && !room.solo
   let state: State = 'title'
   let started = 0, finalScore = 0, acc = 0, frozen = 0, slowLeft = 0, slowTo = 1, endLeft = 0, best = 0, failures = 0, lost = false, idleT = 0, autoT = 0, wantStart = false, eager = 0, waited = false
   let timers: { at: number; every: number; fn: () => void }[] = []
@@ -268,7 +270,7 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
     nav(o) { return world.kit.still(() => (ctx.navGrid = new Nav(physics, o))) }, waves: (o) => new Waves(ctx, o), smooth: (o) => smoother.add(o),
     texture(path, o) { if (!/^(assets|\/game-assets)\//.test(path)) throw new Error(`texture("${path}"): use a file in assets/, for example "assets/wall.webp"`); return loadTexture(path, o) },
     // The first call comes before anything is built, and before the lamps that every shader has to know.
-    loading(text, share) { hud.loading(text, share); if (!ready && steps++) renderer.begin(scene, camera); return drawn() },
+    loading(text, share) { hud.loading(text, share); if (TESTER && unpainted()) return drawn(); if (!ready && steps++) renderer.begin(scene, camera); return drawn() },
     moment, save: saves.open, onRule(id, fn) { if (typeof fn !== 'function') throw new Error(`ctx.onRule("${id}", fn) needs a function`); words.set(id, fn) },
     onHeal(fn) { mend = fn },
     offerPack: (id) => active && offers.offer(id), onPack(fn) { cards.push(fn) },
@@ -478,7 +480,7 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
   const shape = () => { const a = renderer.width / renderer.height; if (!camera.view?.enabled && camera.aspect !== a) { camera.aspect = a; camera.updateProjectionMatrix() } }
   const lookNow = new THREE.Vector2()
   let last = performance.now(), frames = 0, windowT = 0, worst = 0, ready = false
-  let shown = 0, drew = -Infinity
+  let shown = 0
   const loop = (t: number) => {
     tape.aside(() => requestAnimationFrame(loop))
     // A test needs no smooth picture, and on a server without a graphics card others need the processor too. A tape has its own time.
@@ -544,9 +546,7 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
       audio.frame(dt, camera)
       const px = camera.position.x, py = camera.position.y, pz = camera.position.z, q = shakeQ.copy(camera.quaternion)
       fx.applyShake(camera, time.real)
-      // Several screens play one match on a server without a graphics card, and nobody looks at them. Painted without a pause they would leave no time for the match.
-      const unseen = TESTER && botOn && plain.on && room.playing && now - drew < 2000
-      if (again || unseen) scene.updateMatrixWorld(); else { drew = now; renderer.render(scene, camera, shared.time.value) }
+      if (again || (TESTER && unpainted())) scene.updateMatrixWorld(); else renderer.render(scene, camera, shared.time.value)
       camera.position.set(px, py, pz); camera.quaternion.copy(q)
     })
     if (again) return
@@ -583,7 +583,7 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
   // It is not disposed: shaders go with the last material that uses them.
   const extra = scene.getObjectByProperty('isSkinnedMesh', true) ? null : creature({ kind: 'blob' })
   if (extra) { extra.object.scale.setScalar(1e-4); extra.mesh.frustumCulled = false; scene.add(extra.object) }
-  guard('setup', () => renderer.compile(scene, camera))
+  if (!(TESTER && unpainted())) guard('setup', () => renderer.compile(scene, camera))
   ready = true; last = performance.now()
   if (again) { renderer.setQuality(again.quality); renderer.scale = again.scale; last = tape.replay(); extra?.object.removeFromParent(); hud.loaded(); coin.send({ t: 'ready', v: 1 }); void replay(); return }
   requestAnimationFrame((t) => {

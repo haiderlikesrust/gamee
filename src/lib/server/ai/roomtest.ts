@@ -27,6 +27,10 @@ const STEP = 4
 const SEEN = 0.3
 /** Without a graphics card and with a busy processor a screen can be seconds behind. */
 const BEHIND = 10_000
+/** So many times as long may everything take that depends on the machine, when it has no graphics card. A small server needs a minute for what takes four seconds here. */
+const PATIENCE = 6
+/** A page that takes so long to answer has no time for the match. What went wrong then says nothing about the game. */
+const BREATHLESS = 2500
 
 /** What one had moved at the first moment, against what the others have seen of him by the later one. */
 export const caughtUp = (first: RoomProof[], later: RoomProof[], seats: number[]): RoomProof[] =>
@@ -80,7 +84,12 @@ export interface Seen {
   ended: boolean
   results: ({ says: number[] | null } | null)[]
   errors: string[]
+  /** No graphics card, and the pages could not keep up. */
+  slow?: boolean
 }
+
+/** The reasons are about this machine: nothing went wrong that a game does by itself. */
+export const unsureOf = (reasons: string[], s: Pick<Seen, 'slow' | 'errors'>) => reasons.length > 0 && s.slow === true && !s.errors.length
 
 /** What the builder has to know about it. Nothing: this way works. */
 export function judge(r: Pick<ManifestRoom, 'way' | 'as'>, s: Seen, shape?: 'rounds' | 'sides'): string[] {
@@ -118,7 +127,7 @@ export async function testRooms(gameId: string, dir: string, rooms: readonly Tri
       if (o.signal?.aborted) throw new Error('Stopped')
       const table = new Table(gameId, stage, r, o)
       let timer: NodeJS.Timeout | undefined
-      const frozen = new Promise<void>((done) => { timer = setTimeout(() => { table.seen.errors.push('The game froze and stopped answering. Look for an endless loop.'); done() }, MOST + 90_000) })
+      const frozen = new Promise<void>((done) => { timer = setTimeout(() => { table.seen.errors.push('The game froze and stopped answering. Look for an endless loop.'); done() }, MOST + 90_000 * (stage.software ? PATIENCE : 1)) })
       const work = table.run()
       work.catch(() => {})
       try { await Promise.race([work, frozen]) } catch (e) {
@@ -127,7 +136,7 @@ export async function testRooms(gameId: string, dir: string, rooms: readonly Tri
       } finally { clearTimeout(timer); await table.close() }
       o.sees?.(r, table.seen)
       const reasons = judge(r, table.seen, r.shape?.of)
-      out.push({ way: r.way, as: r.way === 'versus' ? r.as ?? 'race' : null, ...(r.shape && { like: linesOf(r.shape.format).slice(0, 2).join(' ') }), ok: reasons.length === 0, reasons })
+      out.push({ way: r.way, as: r.way === 'versus' ? r.as ?? 'race' : null, ...(r.shape && { like: linesOf(r.shape.format).slice(0, 2).join(' ') }), ok: reasons.length === 0, reasons, ...(unsureOf(reasons, table.seen) && { unsure: true as const }) })
     }
     return out
   })
@@ -147,7 +156,7 @@ export async function testTogether(gameId: string, dir: string, signal?: AbortSi
 }
 
 /** For versions.rooms. One way that does not work is enough: the site cannot tell people which of two buttons to leave alone. */
-export const roomsTested = (tests: readonly RoomTest[] | null | undefined): RoomsTested => (tests?.length ? (tests.every((t) => t.ok) ? 'works' : 'broken') : null)
+export const roomsTested = (tests: readonly RoomTest[] | null | undefined): RoomsTested => (!tests?.length || (tests.some((t) => t.unsure) && tests.every((t) => t.ok || t.unsure)) ? null : tests.every((t) => t.ok) ? 'works' : 'broken')
 
 const word = () => randomBytes(18).toString('base64url')
 const to64 = (b: Uint8Array) => Buffer.from(b.buffer, b.byteOffset, b.byteLength).toString('base64')
@@ -169,8 +178,11 @@ class Table {
   private facts: Facts
   private open = true
   private loops: Promise<void>[] = []
+  /** How many times as long this machine may take. */
+  private times: number
 
   constructor(private gameId: string, private stage: Stage, private way: Tried, private o: RoomTestOptions) {
+    this.times = stage.software ? PATIENCE : 1
     const as = way.as ?? 'race', view = waysOf((way.way === 'versus' ? { way: way.way, as } : { way: way.way }) as Together, [way], 'works').ways[0]!
     this.facts = { version: 1, settings: { dials: o.settings?.dials ?? {}, look: o.settings?.look ?? {}, minutes: 1 } as unknown as Facts['settings'], ways: [{ way: view.way, as: view.as, most: view.most, side: view.side, bots: view.bots }] }
     const { shape } = way
@@ -184,9 +196,9 @@ class Table {
     const clock = setInterval(() => this.room?.tick(performance.now()), TIMES.gather)
     this.loops.push(new Promise((r) => { this.stop = () => { clearInterval(clock); r() } }))
     const all = await Promise.all(Array.from({ length: people }, (_, i) => this.sit(new Chair(word(), i * 5))))
-    if (!await until(() => all.every((c) => c.ready), 40_000)) return
+    if (!await until(() => all.every((c) => c.ready), 40_000 * this.times)) { if (this.stage.software) seen.slow = true; return }
     this.start(all[0]!)
-    if (!await until(() => all.every((c) => c.gos.some((g) => g.at < performance.now() - 1000)), 15_000)) return
+    if (!await until(() => all.every((c) => c.gos.some((g) => g.at < performance.now() - 1000)), 15_000 * this.times)) return
     seen.first = await this.prove(all, 1)
     seen.started = seen.first.length === people
     if (!seen.started) return
@@ -197,7 +209,7 @@ class Table {
 
     let there = all, back: Chair | null = null
     const going = () => all.every((c) => !c.overs.length)
-    for (const end = performance.now() + BEHIND; (noWordYet(seen.played, seen.seats) || behind(seen.played, seen.seats)) && going() && performance.now() < end; await sleep(500)) {
+    for (const end = performance.now() + BEHIND * this.times; (noWordYet(seen.played, seen.seats) || behind(seen.played, seen.seats)) && going() && performance.now() < end; await sleep(500)) {
       const later = await this.prove(all, 1)
       seen.played = noWordYet(seen.played, seen.seats) ? (later.length < seen.played.length ? seen.played : later) : caughtUp(seen.played, later, seen.seats)
     }
@@ -220,7 +232,7 @@ class Table {
         seen.without = { before, after, led: there.some((c) => c.seat === next) }
         host.ready = false; host.gos = []; back = host
         await this.sit(host)
-        if (await until(() => host.ready && (as === 'last' || host.gos.length > 0), 30_000) && going()) {
+        if (await until(() => host.ready && (as === 'last' || host.gos.length > 0), 30_000 * this.times) && going()) {
           if (as === 'last') await this.watch(host, there[0]!)
           else {
             // A thing can die or be picked up between two answers, so one equal moment is enough.
@@ -247,7 +259,7 @@ class Table {
     await sleep(TIMES.results + 500)
     for (const c of there) { c.run = word(); this.room!.renew(c.seat, this.ticket(c), performance.now()) }
     this.start(there[0]!)
-    if (!await until(() => there.every((c) => c.gos.some((g) => g.match === 2 && g.at < performance.now() - 1000)), TIMES.result + 15_000)) return
+    if (!await until(() => there.every((c) => c.gos.some((g) => g.match === 2 && g.at < performance.now() - 1000)), TIMES.result + 15_000 * this.times)) return
     await sleep(4000)
     const second = await this.prove(there, 2)
     if (second.length === there.length) seen.second = second
@@ -301,10 +313,13 @@ class Table {
       const mail = c.mail
       c.mail = []
       let said: { net?: string; text?: string }[]
+      const asked = performance.now()
       try { said = await page.evaluate((m) => (window as unknown as { swap(m: unknown[]): { net?: string; text?: string }[] }).swap(m), mail) } catch (e) {
         if (this.open && c.page === page && !page.isClosed()) this.error((e as Error).message)
         return
       }
+      // While it loads a page may take its time.
+      if (this.stage.software && c.gos.length && performance.now() - asked > BREATHLESS) this.seen.slow = true
       for (const m of said) if (m.net !== undefined) this.room!.binary(c.seat, new Uint8Array(Buffer.from(m.net, 'base64')), performance.now()); else this.told(c, m.text!)
       await sleep(said.length || mail.length ? 10 : 25)
     }
@@ -344,7 +359,7 @@ class Table {
   /** Asks all of them at the same moment. Whoever gives no answer for this match is left out. */
   private async prove(of: Chair[], match: number): Promise<RoomProof[]> {
     for (const c of of) { c.proofs = []; c.mail.push({ t: 'prove' }) }
-    await until(() => of.every((c) => c.proofs.length > 0), 5000)
+    await until(() => of.every((c) => c.proofs.length > 0), 5000 * this.times)
     return of.flatMap((c) => c.proofs.at(-1) ?? []).filter((p) => p.match === match)
   }
   async close() {

@@ -1324,7 +1324,7 @@ export interface RoomProof {
   refused: number
 }
 /** Added to the playtest's report, one per way and kind. One that fails is a reason for the next build and makes playing together rest. It is never filed as a bug, so it orders no paid repair. */
-export interface RoomTest { way: RoomWay; as: RoomKind | null; /** What a shaped match was like, for the few that are tried besides the ways. */ like?: string; ok: boolean; reasons: string[] }
+export interface RoomTest { way: RoomWay; as: RoomKind | null; /** What a shaped match was like, for the few that are tried besides the ways. */ like?: string; ok: boolean; reasons: string[]; /** It did not work, and this machine was too slow to say whose fault that is. */ unsure?: true }
 /** The sentences for the model, so that builder, playtest and bench say the same. */
 export const ROOM_TEST_SAYS = {
   start: 'With two players the match did not start on both screens.',

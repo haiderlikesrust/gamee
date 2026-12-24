@@ -5,7 +5,7 @@ import { afterAll, describe, expect, test } from 'vitest'
 import { ROOM_TEST_SAYS as SAYS, type RoomProof } from '../src/lib/rooms'
 import { blankEconomy } from '../src/lib/rules'
 import { bundle, readManifest, writeBundle } from '../src/lib/server/ai/policy'
-import { caughtUp, judge, noWordYet, roomsTested, shapesOf, testRooms, type Seen } from '../src/lib/server/ai/roomtest'
+import { caughtUp, judge, noWordYet, roomsTested, shapesOf, testRooms, unsureOf, type Seen } from '../src/lib/server/ai/roomtest'
 import { YARD } from './room-games'
 
 // The room test of a build. First what it makes of what it has seen, then real pages with the real engine: every template
@@ -65,6 +65,16 @@ describe('what the test makes of what it has seen', () => {
     expect(noWordYet([], [0, 1])).toBe(true); expect(noWordYet([proof()], [0, 1])).toBe(true)
     // Somebody has gone somewhere, or one has heard the other at a table where nobody moves.
     expect(noWordYet([proof(), fresh], [0, 1])).toBe(false); expect(noWordYet([still, still], [0, 1])).toBe(false)
+  })
+  test('on a server that could not keep up, a match that failed says nothing about the game, but an error in it still does', () => {
+    const late = { ...good, started: false, slow: true }
+    expect(unsureOf(judge(race, late), late)).toBe(true)
+    expect(unsureOf(judge(race, good), { ...good, slow: true })).toBe(false)
+    const broken = { ...late, errors: ['x is not defined'] }
+    expect(unsureOf(judge(race, broken), broken)).toBe(false)
+    expect(unsureOf(judge(race, { ...late, slow: false }), { ...late, slow: false })).toBe(false)
+    const t = (o: object) => ({ ...race, ok: false, reasons: ['x'], ...o })
+    expect([roomsTested([t({ unsure: true })]), roomsTested([t({ ok: true, reasons: [] }), t({ unsure: true })]), roomsTested([t({}), t({ unsure: true })]), roomsTested([t({ ok: true, reasons: [] })])]).toEqual([null, null, 'broken', 'works'])
   })
   test('an error in the game counts, and is said once', () => {
     expect(judge(race, { ...good, errors: ['x is not defined', 'x is not defined'] })).toEqual(['Error while playing together: x is not defined'])
