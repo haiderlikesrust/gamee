@@ -31,6 +31,7 @@ export function isTaken(p: SaidPart, { economy: e, settings: s }: Book): boolean
     case 'format': return !!ownWays(s)?.formats.some((f) => sameFormat(f as MatchFormat, p.format))
     case 'prize': return e.treasury.matchPrize !== undefined
     case 'fees': return e.treasury.fees[p.to] === 100 && !undecided(e.treasury)
+    case 'quiet': return s.chat === false
     case 'big': return false
   }
 }
@@ -43,6 +44,7 @@ export function withPart<B extends Book>(p: SaidPart, book: B): B {
     case 'format': return { ...book, settings: withFormat(book.settings, p.format) }
     case 'prize': return set({ matchPrize: { share: p.share, minHold: treasury.matchPrize?.minHold ?? LEAST_HOLD } })
     case 'fees': return set({ fees: { prizes: 0, events: 0, build: 0, burn: 0, [p.to]: 100 }, ...(p.to === 'events' && { own: true }) })
+    case 'quiet': return { ...book, settings: { ...book.settings, chat: false } }
     case 'big': return book
   }
 }
@@ -60,11 +62,11 @@ export function asSaid<B extends Book>(said: TogetherSaid | null | undefined, bo
   if (!said || !unanswered(book.settings)) return book
   const ways = said.parts.filter((p) => p.take === 'together' || (p.take === 'format' && (near || !p.near)))
   if (!ways.length) return book
-  const t = book.economy.treasury, money = said.parts.filter((p) => (p.take === 'prize' ? !t.matchPrize : p.take === 'fees' && undecided(t)))
-  return [...ways, ...money].reduce((b, p) => withPart(p, b), book)
+  const t = book.economy.treasury, more = said.parts.filter((p) => (p.take === 'quiet' ? true : p.take === 'prize' ? !t.matchPrize : p.take === 'fees' && undecided(t)))
+  return [...ways, ...more].reduce((b, p) => withPart(p, b), book)
 }
 
-const FIELDS: ((b: Book) => unknown)[] = [(b) => b.settings.together, (b) => b.settings.match, (b) => b.economy.treasury.matchPrize, (b) => b.economy.treasury.fees]
+const FIELDS: ((b: Book) => unknown)[] = [(b) => b.settings.together, (b) => b.settings.match, (b) => b.settings.chat, (b) => b.economy.treasury.matchPrize, (b) => b.economy.treasury.fees]
 const looksLike = (a: Book, b: Book) => FIELDS.every((of) => JSON.stringify(of(a)) === JSON.stringify(of(b)))
 /**
  * What is kept of a change on a page that shows asSaid(). own: what the creator had decided. next: the page after the
@@ -72,7 +74,8 @@ const looksLike = (a: Book, b: Book) => FIELDS.every((of) => JSON.stringify(of(a
  */
 export function keepOpen<B extends Book>(said: TogetherSaid | null | undefined, own: B, next: B): B {
   if (!unanswered(own.settings)) return next
-  const { together: _way, match: _own, ...settings } = next.settings, { matchPrize: _prize, ...rest } = next.economy.treasury, { matchPrize } = own.economy.treasury
-  const open = (fees: Economy['treasury']['fees']): B => ({ ...next, settings: settings as Settings, economy: { ...next.economy, treasury: { ...rest, fees, ...(matchPrize && { matchPrize }) } } })
-  return [open(own.economy.treasury.fees), open(next.economy.treasury.fees)].find((b) => looksLike(asSaid(said, b), next)) ?? next
+  const { together: _way, match: _own, chat: _chat, ...settings } = next.settings, { matchPrize: _prize, ...rest } = next.economy.treasury, { matchPrize } = own.economy.treasury
+  const open = (fees: Economy['treasury']['fees'], chat: Settings['chat']): B => ({ ...next, settings: { ...settings, ...(chat === false && { chat }) } as Settings, economy: { ...next.economy, treasury: { ...rest, fees, ...(matchPrize && { matchPrize }) } } })
+  const both = [own, next]
+  return both.flatMap((f) => both.map((c) => open(f.economy.treasury.fees, c.settings.chat))).find((b) => looksLike(asSaid(said, b), next)) ?? next
 }

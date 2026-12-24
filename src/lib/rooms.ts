@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import type { GameRule, GameSetup, Played } from './bridge'
 import { factsMore, FIT, FORMAT_ID, matchMore, OLD_SAYS, placesSchema, receiptMore, runsMore, saysShape, seatMore, ticketMore, type GoMore, type ManifestMatch, type MatchFormat } from './match-parts'
+import { CHAT_KEYS, talkDown, talkUp, type ChatKey, type Kept } from './chat-wire'
+import type { OpenLobby } from './lobby'
 import type { GamePlayer, Item, PlaySession, PlaySettings, Tier } from './types'
 
 // Playing together: every type, limit and parser that more than one part needs.
@@ -95,6 +97,8 @@ export type SaidPart = { said: string } & (
   | { take: 'prize'; share: number }
   /** New games send their fees into the event savings. For prizes of matches they have to go into the prize pot, for an event they stay there. */
   | { take: 'fees'; to: 'prizes' | 'events' }
+  /** "No chat": people cannot write to each other. */
+  | { take: 'quiet' }
   /** "Every friday at 8pm": an event that counts matches and "players beaten". Opens the form for events. */
   | { take: 'big'; share: number }
 )
@@ -261,6 +265,8 @@ export interface RoomInfo {
   match: number
   /** The format that is played or comes next, see match.ts. Missing in a game without formats. */
   format?: string
+  /** Only in a public lobby that somebody has opened, until its first match: it waits for people, and these seats have pressed Start. */
+  starts?: number[]
 }
 
 /**
@@ -427,6 +433,8 @@ export const TIMES = {
   empty: 60_000,
   /** Quick join waits for a match that starts within this, before it takes a running one. */
   soon: 15_000,
+  /** A public lobby that somebody has opened begins so long after the second person has come, or at once when it is full or all have pressed Start. */
+  opened: 15_000,
   /** After this without "welcome" the page sends "alone", and a normal run starts. The frame is still the one for one player. */
   giveUp: 3000,
   /** A run alone that began within this and has not ended counts as somebody who is here. Closed tabs leave such runs open, so it is short. */
@@ -466,7 +474,7 @@ export function readCode(text: unknown): string | null {
 }
 /** The code stands after #, which browsers never send to a server. So it is in no log and in no link preview. */
 export const roomPath = (slug: string, code: string) => `/play/${slug}#room=${code}`
-/** The game page's "With friends" opens the waiting sheet with this. */
+/** "Private lobby" on the page of a game opens one with this. */
 export const friendsPath = (slug: string) => `/play/${slug}#friends`
 export function readRoomHash(hash: string): { code: string } | 'friends' | null {
   if (hash === '#friends') return 'friends'
@@ -512,6 +520,10 @@ export interface Ticket {
   /** The id of a format he picked, null: whatever comes. And with whom he came: everybody with the same one is on one side. */
   wants?: string | null
   party?: string | null
+  /** He has pressed "Open a lobby" or "Join" on the list. He goes where Play would take him with this wish. Only when nobody of it has a place, a new lobby is made, and it waits for people. */
+  opens?: boolean
+  /** People can write to each other: the creator and the owner of the site have it on. A site from before never says it, and then there is no chat. */
+  chat?: boolean
 }
 
 const factsShape = () => z.object({
@@ -659,11 +671,11 @@ export const factsKey = (f: Facts): string => JSON.stringify(f, (_, v: unknown) 
 // ---- Our site's answers -----------------------------------------------------------------
 
 /**
- * POST /api/games/[slug]/rooms. want any: whoever is here. friends without a code: a new room. A code always wins. sessionId: the room session from before.
+ * POST /api/games/[slug]/rooms. want any: whoever is here. open: the same from the list of public lobbies, and with nobody here he is the first one. friends without a code: a new room. A code always wins. sessionId: the room session from before.
  * format: the one he picked. party: the code of the room of friends he comes from, so all of them get to one side.
  */
 export const roomEntryBody = /* @__PURE__ */ (() => z.object({
-  want: z.enum(['any', 'friends']),
+  want: z.enum(['any', 'open', 'friends']),
   way: z.enum(ROOM_WAYS).optional(),
   format: z.string().regex(FORMAT_ID).optional(),
   code: z.string().max(40).optional(),
@@ -706,7 +718,7 @@ export const WORTH_SAYS = { all: 'This match counts.', points: 'Points count. Th
 export const BEFORE_WHY = {
   guest: 'Sign in and your next match counts.',
   rests: 'Matches bring no coins right now. Runs alone do.',
-  link: 'Friends came by a link, so a win over each other earns nothing.',
+  link: 'This is a private lobby, so nothing in it counts.',
   goal: 'This match has a goal of its own, and we cannot check yet who wins it. So it has no prize.',
   own: 'This is your own game, so you cannot win its prizes.',
   coins: 'To win prizes you need {n}. You keep them.',
@@ -762,8 +774,8 @@ export const ROOM_ERRORS = {
 
 /** Only our site asks this, with the header Authorization: Bearer <mac('stats'), mac('look:' + code) or mac('matches')>. "look" is a POST with {game, code}. GET /rooms/health answers anybody, with 200, or with 503 while the program is stopping. */
 /** games: everybody who is in a room, by game. open: only those a stranger could still meet, for "here" on the page of a game. */
-export interface RoomStats { people: number; games: Record<string, number>; open: Record<string, number> }
-export const PROGRAM_PATHS = { socket: '/rooms', health: '/rooms/health', stats: '/rooms/stats', look: '/rooms/look', matches: '/rooms/matches' } as const
+export interface RoomStats { people: number; games: Record<string, number>; open: Record<string, number>; /** For the list of public lobbies, by game. A program from before has none. */ lobbies?: Record<string, OpenLobby[]> }
+export const PROGRAM_PATHS = { socket: '/rooms', health: '/rooms/health', stats: '/rooms/stats', look: '/rooms/look', matches: '/rooms/matches', /** One report from the chat, see chat-wire.ts. */ report: '/rooms/report' } as const
 
 // ---- Page and program: text ---------------------------------------------------------------
 
@@ -800,6 +812,7 @@ export const toProgramSchema = /* @__PURE__ */ (() => z.discriminatedUnion('t', 
   z.object({ t: z.literal('result'), match: z.number().int().positive(), score: z.number().int().min(0).max(1e9), says: saysShape().nullable(), played: playedShape().optional() }),
   dealShape().extend({ t: z.literal('deal') }),
   z.object({ t: z.literal('leave') }),
+  ...talkUp(),
 ]))()
 export type ToProgram = z.infer<typeof toProgramSchema>
 
@@ -829,6 +842,8 @@ export const fromProgramSchema = /* @__PURE__ */ (() => z.discriminatedUnion('t'
   z.object({ t: z.literal('over'), match: z.number().int(), why: z.enum(OVER_WHY) }),
   /** For the page, never for the game: ask the site about this match now, when the countdown starts and when the receipt is ready. After "end" before the next ticket. */
   z.object({ t: z.literal('ask'), what: z.enum(['start', 'end']), match: z.string().regex(MATCH_ID) }),
+  /** The chat. For the page, never for the game. */
+  ...talkDown(),
 ]))()
 export type FromProgram = z.infer<typeof fromProgramSchema>
 
@@ -852,7 +867,7 @@ export const CLOSED = {
   4002: { name: 'broken', again: false, text: 'The game sent something that nobody could read.' },
   4003: { name: 'ticket', again: true, text: 'Your place could not be confirmed.' },
   4004: { name: 'full', again: false, text: 'This room is full.' },
-  4005: { name: 'open', again: false, text: 'This is an open match, so nobody comes in by a link. Press Play, or open a room of your own with "With friends".' },
+  4005: { name: 'open', again: false, text: 'This is an open match, so nobody comes in by a link. Press Play, or open a private lobby for your friends.' },
   4006: { name: 'gone', again: false, text: 'You were away, so your place is free again.' },
   4008: { name: 'flood', again: false, text: 'The game sent far too much.' },
   4009: { name: 'slow', again: true, text: 'Your connection could not keep up.' },
@@ -1002,8 +1017,8 @@ export interface TogetherMenu {
   here: number
   /** Where Play leads. together: only when somebody is here, and only when that earns or alone does not earn either. */
   play: 'alone' | 'together'
-  /** Lines under Play, "Alone" (or "With others" when Play is alone) and "With friends". null: no line. */
-  lines: { play: string | null; other: string | null; friends: string | null }
+  /** Lines under Play, "Alone" (or "With others" when Play is alone), "Private lobby" and "Public lobbies". null: no line. */
+  lines: { play: string | null; other: string | null; friends: string | null; lobbies?: string | null }
   /** One line below all buttons that is about this player: "Free to play. Sign in to earn MOSS." */
   own: string | null
 }
@@ -1026,12 +1041,16 @@ export type RoomToGame =
   | { t: 'over'; match: number; why: OverWhy; places: number[] | null }
   /** Only the room test sends it. */
   | { t: 'prove' }
+  /** can: people can write to each other here, so Enter opens the chat of the page. on: the page has the keyboard for it now. The game hears nothing else about the chat. */
+  | { t: 'talk'; can: boolean; on: boolean }
   // "pause" and "resume" go to a room as well. There they only mean that a sheet of the page lies over the game: the body stands, the match goes on.
 
 /** Added to GameToHost. */
 export type RoomFromGame =
+  /** From a room: the key for the chat, and whether it was pressed just now. The page opens its chat over the game then. */
+  | { t: 'chat'; open: boolean; key: ChatKey }
   /** Only from a frame for one player. The page takes it only while no run goes on, the frame has the focus and navigator.userActivation.isActive. */
-  | { t: 'together'; want: 'any' | 'friends'; way: RoomWay | null; format?: string }
+  | { t: 'together'; want: 'any' | 'friends' | /** The page shows the public lobbies. */ 'list'; way: RoomWay | null; format?: string }
   // From here on only from a frame for a room.
   /** One message of writeUp(), as its own ArrayBuffer. */
   | { t: 'net'; b: ArrayBuffer }
@@ -1049,7 +1068,7 @@ export type RoomFromGame =
  * All a frame for a room may say. The page drops everything else from it: no purchase, no item used up, no pack, no end of a
  * run. "rule" is in it: the page reports a moment like in a run alone, and it waits for the receipt.
  */
-export const ROOM_FRAME_SAYS: ReadonlySet<string> = /* @__PURE__ */ new Set(['hello', 'ready', 'error', 'perf', 'muted', 'net', 'start', 'leave', 'slow', 'done', 'over', 'score', 'result', 'rule', 'deal', 'proof'])
+export const ROOM_FRAME_SAYS: ReadonlySet<string> = /* @__PURE__ */ new Set(['hello', 'ready', 'error', 'perf', 'muted', 'net', 'start', 'leave', 'slow', 'done', 'over', 'score', 'result', 'rule', 'deal', 'proof', 'chat'])
 
 const whole = (v: unknown, least: number, most: number): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= least && v <= most ? v : null)
 const wayOf = (v: unknown): RoomWay | null => (v === 'team' || v === 'versus' ? v : null)
@@ -1080,7 +1099,7 @@ function dealOf(m: Record<string, unknown>): Deal | null {
 export function parseRoomMessage(m: Record<string, unknown>): RoomFromGame | null {
   switch (m.t) {
     case 'together':
-      return m.want === 'any' || m.want === 'friends' ? { t: 'together', want: m.want, way: wayOf(m.way), ...(typeof m.format === 'string' && FORMAT_ID.test(m.format) && { format: m.format }) } : null
+      return m.want === 'any' || m.want === 'friends' || m.want === 'list' ? { t: 'together', want: m.want, way: wayOf(m.way), ...(typeof m.format === 'string' && FORMAT_ID.test(m.format) && { format: m.format }) } : null
     case 'net': {
       // Only an ArrayBuffer is as large as it says. A Uint8Array of 10 bytes can carry a hidden megabyte through postMessage.
       if (!(m.b instanceof ArrayBuffer) || m.b.byteLength > LIMITS.frame) return null
@@ -1092,6 +1111,8 @@ export function parseRoomMessage(m: Record<string, unknown>): RoomFromGame | nul
     case 'leave':
     case 'done':
       return { t: m.t }
+    case 'chat':
+      return { t: 'chat', open: m.open === true, key: CHAT_KEYS.find((k) => k === m.key) ?? 'Enter' }
     case 'slow':
       return { t: 'slow', slow: m.slow === true }
     case 'over': {
@@ -1202,6 +1223,10 @@ export interface RoomOptions {
   expect?: (party: string) => number
   /** Friends in this room go to strangers now, so many of them, as the party with this code. */
   seek?: (party: string, people: number) => void
+  /** The owner of the site has switched the chat off. */
+  quiet?: () => boolean
+  /** Puts away what somebody has reported, until our site has fetched it. */
+  keep?: (r: Kept) => string | null
 }
 export type CreateRoom = (o: RoomOptions) => RoomCore
 

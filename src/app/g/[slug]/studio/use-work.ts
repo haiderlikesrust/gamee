@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { drop, finalEconomy, knownDials, load, pack, reviveEconomy, reviveSettings, save as keep } from '@/components/rules/draft'
 import { revivePlugins, usablePlugins } from '@/components/rules/plugins'
 import { problemsOf, refusedField, type Problems } from '@/components/rules/problems'
+import { PLAIN_SIGNS } from '@/components/rules/signs'
 import type { Suggested } from '@/components/rules/suggest'
 import { useWallet, WalletCancelled } from '@/components/wallet'
 import { api, ApiFailure, errorText, useApi } from '@/lib/client'
@@ -16,6 +17,9 @@ const ABOUT_PACKS = ['no_plugin', 'no_pack', 'brand', 'wording']
 
 /** Nobody can play it together, or nobody knows yet. */
 const NO_ROOMS: StudioTogether = { rooms: [], tested: null, said: null }
+
+/** The settings as they are compared and sent. Signs that nobody has touched are the same as signs that were put back. */
+const settled = (s: Settings, game: GameDetail): Settings => ({ ...knownDials(s, game.dials), signs: s.signs ?? PLAIN_SIGNS })
 
 const draftKey = (mint: string) => `ploot:studio:${mint}`
 
@@ -46,8 +50,8 @@ export function useWork(game: GameDetail, config: PublicConfig | undefined, onSa
   }, [first, saved, mint, game.settings, game.plugins])
 
   // What would be sent. A row that was only looked at does not count as a change.
-  const ready = useMemo<Work | null>(() => work && { economy: finalEconomy(work.economy), settings: knownDials(work.settings, game.dials), plugins: usablePlugins(work.plugins, config) }, [work, game.dials, config])
-  const base = useMemo<Work | null>(() => saved && { economy: finalEconomy(saved.economy), settings: knownDials(saved.settings, game.dials), plugins: usablePlugins(saved.plugins, config) }, [saved, game.dials, config])
+  const ready = useMemo<Work | null>(() => work && { economy: finalEconomy(work.economy), settings: settled(work.settings, game), plugins: usablePlugins(work.plugins, config) }, [work, game, config])
+  const base = useMemo<Work | null>(() => saved && { economy: finalEconomy(saved.economy), settings: settled(saved.settings, game), plugins: usablePlugins(saved.plugins, config) }, [saved, game, config])
   const differs = (k: keyof Work) => !!ready && !!base && pack(ready[k]) !== pack(base[k])
   const dirty = differs('economy') || differs('settings') || differs('plugins')
 

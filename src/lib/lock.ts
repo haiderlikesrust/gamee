@@ -1,4 +1,5 @@
 import type { Brief } from './brief'
+import { signLine } from './signs'
 import type { Draft, TemplateId } from './types'
 
 // No coin without a game that can be built. Before a launch, the creator has settled every wish this site cannot fulfil,
@@ -24,9 +25,9 @@ export function aboutOf({ name = '', description = '', settings, economy, events
   const words = (x: object) => ('text' in x && typeof x.text === 'string' ? [x.text] : [])
   const then = (economy?.rules ?? []).flatMap((r) => r.then), items = economy?.items ?? []
   const names = [...(economy?.treasury.contests ?? []), ...events, ...items, ...then.filter((t) => t.do === 'badge')].map((x) => x.name).filter(Boolean)
-  const lines = [settings?.news, ...events.map((e) => e.line), ...items.map((i) => i.description), ...then.map((t) => (t.do === 'say' ? t.text : ''))].filter((x) => !!x) as string[]
+  const lines = [settings?.news, signLine(settings), ...events.map((e) => e.line), ...items.map((i) => i.description), ...then.map((t) => (t.do === 'say' ? t.text : ''))].filter((x) => !!x) as string[]
   return {
-    name, description, wishes: Object.values(settings?.wishes ?? {}),
+    name, description, wishes: [...Object.values(settings?.wishes ?? {}), settings?.signs?.wish ?? ''].filter(Boolean),
     rules: (economy?.rules ?? []).flatMap((r) => [...(r.when.on === 'words' ? words(r.when) : []), ...r.then.flatMap((t) => (t.do === 'words' ? words(t) : []))]),
     ...(names.length > 0 && { names }), ...(lines.length > 0 && { lines }),
     ...(economy?.treasury.matchPrize && ['versus', 'both'].includes(settings?.together?.way ?? '') && { matches: true }),

@@ -4,6 +4,7 @@ import { Page } from '@/components/shell'
 import { sessionWallet } from '@/lib/server/auth'
 import { coverTrouble } from '@/lib/server/ai/cover-orders'
 import { siteSpendUsd } from '@/lib/server/ai/openrouter'
+import { reportsView } from '@/lib/server/chat-reports'
 import { all, kvGet } from '@/lib/server/db'
 import { env, isAdmin } from '@/lib/server/env'
 import { offGames } from '@/lib/server/off'
@@ -47,7 +48,7 @@ export default async function AdminPage() {
   const [safety, bases] = admin ? [safetyView(), basesView()] : [null!, []]
   return (
     <Page className="pt-4">
-      <Dashboard server={admin ? { jobs: recentJobs(), plugins: pluginView(), platform: platformState(), off: offGames(), stops: { switches: stopStates().map((s) => ({ ...s, ...STOP_INFO[s.id] })), never: NEVER_STOPS }, safety: { ...safety, alerts: [...safety.alerts, ...baseAlerts(bases)] }, bases, ...outside() } : null} />
+      <Dashboard server={admin ? { jobs: recentJobs(), plugins: pluginView(), platform: platformState(), off: offGames(), talk: reportsView(), stops: { switches: stopStates().map((s) => ({ ...s, ...STOP_INFO[s.id] })), never: NEVER_STOPS }, safety: { ...safety, alerts: [...safety.alerts, ...baseAlerts(bases)] }, bases, ...outside() } : null} />
     </Page>
   )
 }

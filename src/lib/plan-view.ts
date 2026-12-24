@@ -1,5 +1,5 @@
 import type { Build, Care, DiaryLine, Next, Step } from './director'
-import type { Builder, Item, Moment, PlaySettings, Rule, Tier } from './types'
+import type { Builder, Item, Moment, PlaySettings, Rule, Settings, Tier } from './types'
 
 // What the studio gets about the plan and the diary. Only the creator gets it: the texts of waiting cards are private.
 
@@ -46,6 +46,7 @@ export interface PlanView {
 export interface LookView {
   /** Null: it is not live yet. */ n: number | null; src: string; behind: string; picture: string | null
   items: Item[]; tiers: Tier[]; moments: Moment[]; rules: Rule[]; setup: PlaySettings
+  /** What stands on the signs in the game, see signs.ts. */ coin: { name: string; symbol: string; logo: string; settings: Pick<Settings, 'signs'> }
 }
 /** What an older version is next to another one, and whether it can come back. */
 export interface CompareView { n: number; with: number | null; changed: string[]; refused: string | null; saved: number }

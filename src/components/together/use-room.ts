@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '@/lib/client'
-import { readCode, readRoomHash, TIMES, type MatchGot, type MatchWorth, type RoomAnswer, type RoomEntryBody } from '@/lib/rooms'
+import { readLobbyHash } from '@/lib/lobby'
+import { readCode, readRoomHash, TIMES, type MatchGot, type MatchWorth, type RoomAnswer, type RoomEntryBody, type RoomWay } from '@/lib/rooms'
 import { createLink, type Link, type LinkView, type Socket, type World } from './link'
 
 // The browser around link.ts: requests, the WebSocket, the clock, what a tab remembers, and whether it can be seen.
@@ -19,10 +20,15 @@ function remember(mint: string, code: string | null) {
   try { if (code) sessionStorage.setItem(keyOf(mint), JSON.stringify({ code, at: Date.now() })); else sessionStorage.removeItem(keyOf(mint)) } catch { /* storage is blocked, so loading the page again leads into another match */ }
 }
 
-/** Behind the # of /play: a room of friends, a new one for friends, or whoever is here. The last one is only for links of our own pages. */
-export type Goal = { code: string } | 'friends' | 'others' | null
+/** Behind the # of /play: a room of friends, a new one for friends, whoever is here, or a public lobby of one way to play. The last two are only for links of our own pages. */
+export type Goal = { code: string } | { lobby: string } | 'friends' | 'others' | null
 export const OTHERS_HASH = '#others'
-export const readGoal = (hash: string): Goal => (hash === OTHERS_HASH ? 'others' : readRoomHash(hash))
+export function readGoal(hash: string): Goal {
+  const lobby = readLobbyHash(hash)
+  return hash === OTHERS_HASH ? 'others' : lobby ? { lobby } : readRoomHash(hash)
+}
+/** What a press on one way of the list asks for. */
+export const intoLobby = (w: { way: RoomWay; format?: string }): RoomEntryBody => ({ want: 'open', way: w.way, ...(w.format && { format: w.format }) })
 /** The code of a room of friends stands in the address, so that a reload and a copied address both lead back. */
 export const setHash = (hash: string) => history.replaceState(history.state, '', `${location.pathname}${location.search}${hash}`)
 
@@ -47,6 +53,7 @@ export function useRoom({ mint, who, told }: { mint: string; who: string | null;
       enter: (body) => api<RoomAnswer>(at, { body }),
       worth: (match, sessionId) => api<MatchWorth>(`${at}/start`, { body: { match, sessionId } }),
       got: (match, sessionId) => api<MatchGot>(`${at}/over`, { body: { match, sessionId } }),
+      report: (id, sessionId) => api(`${at}/report`, { body: { id, sessionId } }),
       socket: (url) => new WebSocket(url) as unknown as Socket,
       now: () => performance.now(),
       after(ms, run) { const t = setTimeout(run, ms); return () => clearTimeout(t) },

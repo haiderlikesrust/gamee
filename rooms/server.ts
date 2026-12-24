@@ -5,6 +5,7 @@ import type { Duplex } from 'node:stream'
 import { performance } from 'node:perf_hooks'
 import { WebSocketServer, type WebSocket } from './ws'
 import { z } from 'zod'
+import { CHAT_OFF } from '../src/lib/chat-wire'
 import { CLOSED, LIMITS, matchesBody, meter, PROGRAM_PATHS, readToProgram, roomMatchSchema, TIMES, type CloseCode } from '../src/lib/rooms'
 import { macOf, NONCE, PROOF, proofOf } from './key'
 import { createLobby, type Guest } from './lobby'
@@ -106,7 +107,16 @@ export async function startProgram({ key, origins, port, host = '127.0.0.1', log
   async function answer(req: IncomingMessage, res: ServerResponse) {
     const path = req.url?.split('?', 1)[0], route = `${req.method} ${path}`
     if (path === PROGRAM_PATHS.health) return reply(res, resting ? 503 : 200, resting ? 'restarting' : 'ok')
-    if (route === `GET ${PROGRAM_PATHS.stats}`) return asks(req, 'stats') ? tell(req, res, lobby.stats()) : reply(res, 401, 'no')
+    if (route === `GET ${PROGRAM_PATHS.stats}`) {
+      if (!asks(req, 'stats')) return reply(res, 401, 'no')
+      // Our site asks every few seconds and says with it whether the owner has switched the chat off. So it holds in every room at once, and also after this program has started again.
+      lobby.chatOff(req.url!.split('?')[1] === CHAT_OFF)
+      return tell(req, res, lobby.stats(now()))
+    }
+    if (route === `POST ${PROGRAM_PATHS.report}`) {
+      const ask = z.object({ id: z.string().max(40) }).safeParse(await body(req))
+      return ask.success && asks(req, `report:${ask.data.id}`) ? tell(req, res, lobby.report(ask.data.id, now())) : reply(res, 401, 'no')
+    }
     if (route === `POST ${PROGRAM_PATHS.matches}`) {
       if (!asks(req, 'matches')) return reply(res, 401, 'no')
       const ask = matchesBody.safeParse(await body(req))

@@ -12,7 +12,7 @@ import type { GameDetail } from '@/lib/types'
 import { FREE_LINE } from './lines'
 import type { Link, LinkView } from './link'
 import { PeopleList } from './people'
-import { formatIn, freePlaces, friendsCount, needsOneMore, placedIn, startWords, whyNotTogether } from './room-words'
+import { formatIn, freePlaces, needsOneMore, PRIVATE_COUNTS, placedIn, startWords, whyNotTogether } from './room-words'
 
 /** Only call it in the browser. */
 export const roomLink = (mint: string, code: string) => location.origin + roomPath(mint, code)
@@ -65,9 +65,9 @@ export function RoomSheet({ open, onClose, game, link, view }: { open: boolean; 
   const ways = view.frame?.facts.ways ?? [], formats = view.frame?.facts.formats ?? [], format = formatIn(view), apart = whyNotTogether(format, room.people.length), loading = room.people.some((p) => p.state === 'loading')
   const places = phase === 'result' && match?.over ? match.places : null, came = (seat: number) => placedIn(view, format, seat), own = places ? came(room.seat) : null
   return (
-    <Sheet calm open={open} onClose={onClose} title={view.open ? 'Who is here' : 'Play with friends'}>
+    <Sheet calm open={open} onClose={onClose} title={view.open ? 'Public lobby' : 'Private lobby'}>
       <div className="space-y-5">
-        {!view.open && <div className="space-y-3"><p className="text-ink-2">Send this link to your friends. Whoever opens it plays with you.</p><InviteLink mint={game.mint} name={game.name} code={code} /></div>}
+        {!view.open && <div className="space-y-3"><p className="text-ink-2">Send this link to your friends. Whoever opens it plays with you. {PRIVATE_COUNTS}</p><InviteLink mint={game.mint} name={game.name} code={code} /></div>}
         {!view.open && formats.length > 1 && waits && (
           <Choice label="How you play" hideLabel value={format?.id ?? ''} onChange={(id) => { const f = formats.find((x) => x.id === id); if (f) link.way(oldWay(f).way, f.id) }} options={formats.map((f) => ({ id: f.id, name: f.name }))} />
         )}
@@ -87,16 +87,16 @@ export function RoomSheet({ open, onClose, game, link, view }: { open: boolean; 
                 {pressed ? <><Spinner />{loading ? 'Waiting until everybody has loaded' : 'Starting'}</> : startWords(room, format)}
               </Button>
             ) : <p className="rounded-[20px] bg-sunken px-4 py-3.5 text-center text-[15px] dark:bg-bg">The match goes on.</p>}
-            <p className="px-3 text-[15px] text-ink-2">Anybody here can press Start. {friendsCount(room.way, room.as)}</p>
+            <p className="px-3 text-[15px] text-ink-2">Anybody here can press Start.</p>
             {waits && format && oldWay(format).way === 'versus' && (apart ? <p className="px-3 text-[15px] text-ink-2">{apart}</p> : (
               <div>
                 <Button size="lg" className="w-full" disabled={pressed} onClick={link.seek}>{room.people.length > 1 ? 'Play against others together' : 'Play against others'}</Button>
-                <p className="mt-2 px-3 text-[15px] text-ink-2">{room.people.length > 1 ? 'Everybody here comes along, and you stay on one side.' : 'You go into an open match.'} There a win counts.</p>
+                <p className="mt-2 px-3 text-[15px] text-ink-2">{room.people.length > 1 ? 'Everybody here comes along, and you stay on one side.' : 'You go into a public lobby.'} There it counts.</p>
               </div>
             ))}
           </div>
         )}
-        {view.open && <p className="px-3 text-[15px] text-ink-2">Anybody can come in here. For a room of your own, leave this match and press With friends.</p>}
+        {view.open && <p className="px-3 text-[15px] text-ink-2">Anybody can come in here. For a lobby of your own, leave this one and press Private lobby. Nothing counts in there.</p>}
         <p className="border-t border-line px-3 pt-4 text-[13px] text-ink-3">{FREE_LINE}</p>
       </div>
     </Sheet>

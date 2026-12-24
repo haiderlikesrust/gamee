@@ -3,6 +3,8 @@ import {
   CODE_LENGTH, CODE_LETTERS, LIMITS, openTicket, TIMES,
   type CloseCode, type Mac, type RoomLine, type RoomLook, type RoomMatch, type RoomStats, type Ticket, type ToProgram,
 } from '../src/lib/rooms'
+import type { Kept, Report } from '../src/lib/chat-wire'
+import { toTell, type OpenLobby } from '../src/lib/lobby'
 import { tableFor } from '../src/lib/match'
 import { createRoom, type Room } from './room'
 
@@ -39,6 +41,9 @@ const WARM = 60_000
 /** Friends who go to strangers together need a fresh ticket each, and then all of them are here within this. */
 const PARTY = 30_000
 
+/** Our site fetches a report within a second. Until then it is here, and so many at most. Above that the oldest goes, which was fetched long ago: else a few people could use up the places and nobody could report them. */
+const REPORT = { keep: 600_000, most: 300 } as const
+
 const newCode = () => Array.from(randomBytes(CODE_LENGTH), (b) => CODE_LETTERS[b & 31]!).join('')
 const secure = () => randomInt(2 ** 32) / 2 ** 32
 
@@ -56,13 +61,17 @@ export function createLobby({ mac, today, random = secure, crowded = () => false
   /** How many people come with a party. Its name is the code of the room they were in. */
   const parties = new Map<string, { n: number; until: number }>()
   let latest = 0
+  /** The owner has switched the chat off. And what people have reported from it. */
+  let quiet = false
+  const reports = new Map<string, Kept & { game: string }>()
 
   /** The code of another game opens a room of its own. Nobody comes from one game into the room of another. */
   const keyOf = (game: string, code: string) => `${code} ${game}`
   function make(first: Ticket, code: string, now: number): Entry {
     const id = () => { const m = randomBytes(18).toString('base64url'); matches.set(m, e); return m }
     const expect = (party: string) => parties.get(keyOf(first.game, party))?.n ?? 1, seek = (party: string, n: number) => { parties.set(keyOf(first.game, party), { n, until: latest + PARTY }) }
-    const e: Entry = { key: keyOf(first.game, code), room: createRoom({ code, met: first.met, first, now, random, id, played, expect, seek }), due: now + random() * TIMES.gather }
+    const keep = (r: Kept) => { if (reports.size >= REPORT.most) reports.delete(reports.keys().next().value!); const no = randomBytes(18).toString('base64url'); reports.set(no, { ...r, game: first.game }); return no }
+    const e: Entry = { key: keyOf(first.game, code), room: createRoom({ code, met: first.met, first, now, random, id, played, expect, seek, quiet: () => quiet, keep }), due: now + random() * TIMES.gather }
     rooms.set(e.key, e)
     return e
   }
@@ -98,7 +107,7 @@ export function createLobby({ mac, today, random = secure, crowded = () => false
     if (friends) return friends
     // Whoever is here. Also when an open room is gone since the last visit, for example after a restart: all of them meet again like this.
     const fit = openOnes(t.game).flatMap((e) => within(e, () => { const s = e.room.suits(t, now); return s ? [{ e, ...s, runs: e.room.look(now).phase === 'match' }] : [] }, []))
-    if (t.facts.formats) return tableFor(fit.map((f) => ({ ...f, format: f.format ?? '', most: f.most ?? 0, takes: true })), t.wants ?? null)?.e ?? make(t, newCode(), now)
+    if (t.facts.formats) return tableFor(fit.map((f) => ({ ...f, format: f.format ?? '', most: f.most ?? 0, takes: true })), t.wants ?? null, t.opens)?.e ?? make(t, newCode(), now)
     const best = (list: typeof fit) => list.toSorted((a, b) => b.people - a.people || a.inMs - b.inMs)[0]?.e
     // One that starts soon, else a match that lets people in, else one to watch until the next match, else a new one.
     return best(fit.filter((r) => !r.runs && r.inMs <= TIMES.soon)) ?? best(fit.filter((r) => r.runs && r.inMs < Infinity)) ?? best(fit.filter((r) => r.inMs === Infinity)) ?? make(t, newCode(), now)
@@ -165,6 +174,7 @@ export function createLobby({ mac, today, random = secure, crowded = () => false
       tidied = now
       for (const [t, until] of used) if (until <= now) used.delete(t)
       for (const [p, { until }] of parties) if (until <= now) parties.delete(p)
+      for (const [id, r] of reports) if (now - r.at > REPORT.keep) reports.delete(id)
       for (const [run, since] of played) if (now - since > 2 * TIMES.receipt) played.delete(run)
       for (const [id, e] of matches) if (!within(e, () => e.room.one(id, now), null)) { matches.delete(id); told.delete(id) }
     },
@@ -181,11 +191,21 @@ export function createLobby({ mac, today, random = secure, crowded = () => false
       const e = rooms.get(keyOf(game, code)), nobody: RoomLook = { names: [], people: 0, most: 0, way: null, phase: 'waiting', left: null }
       return e ? within(e, () => e.room.look(now), nobody) : nobody
     },
-    /** open: only those whom a stranger could meet. */
-    stats(): RoomStats & { open: Record<string, number> } {
-      const games: Record<string, number> = Object.create(null), open: Record<string, number> = Object.create(null)
+    /** From the next moment on nobody writes in any room, or people can again where the creator lets them. */
+    chatOff(is: boolean) { quiet = is },
+    /** What somebody has reported. It stays a while, because an answer can get lost on the way. */
+    report(id: string, now: number): Report | null {
+      const r = reports.get(id)
+      if (!r) return null
+      const { at, lines, ...rest } = r, ago = (t: number) => Math.max(0, Math.round(now - t))
+      return { id, ...rest, ago: ago(at), lines: lines.map(({ at: t, ...l }) => ({ ...l, ago: ago(t) })) }
+    },
+    /** open: only those whom a stranger could meet. lobbies: what the list on the page of a game shows, without anything that tells one from the other. */
+    stats(now: number): RoomStats & { open: Record<string, number> } {
+      const games: Record<string, number> = Object.create(null), open: Record<string, number> = Object.create(null), all: Record<string, OpenLobby[]> = Object.create(null)
       for (const g of guests) { games[g.game] = (games[g.game] ?? 0) + 1; if (g.open) open[g.game] = (open[g.game] ?? 0) + 1 }
-      return { people: guests.size, games, open }
+      for (const e of rooms.values()) { const l = within(e, () => e.room.shown(now), null); if (l) (all[e.room.game] ??= []).push(l) }
+      return { people: guests.size, games, open, lobbies: Object.fromEntries(Object.entries(all).map(([game, l]) => [game, toTell(l)])) }
     },
 
     // ---- Stopping -------------------------------------------------------------------------------

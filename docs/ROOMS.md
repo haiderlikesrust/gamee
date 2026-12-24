@@ -7,6 +7,7 @@ Without it nothing on the site breaks: leave `ROOMS_URL` empty, and every game i
 - It puts people into rooms, passes on what they do 20 times a second, runs the clock and counts who is out.
 - It has **no database, no wallet and no AI**, and it knows no wallet address and no balance. The site asks it who has played, and decides alone what that is worth.
 - It keeps everything in memory and writes nothing to disk. A result is kept for one hour, or until the program stops.
+- It passes on the **chat** of a lobby and refuses what may not be said there: links, wallet addresses, anything about secret words, too many lines. It remembers the last 40 lines of a room while that room is open. When somebody reports a line, it keeps the last 20 lines he saw for ten minutes, and the site fetches them. No line is ever in its log.
 
 ## Try it on your own computer
 
@@ -150,7 +151,7 @@ To end the matches at once, press Ctrl+C a second time, or type `systemctl kill 
 3. `systemctl start rooms`.
 4. Update the site right after it. Both have to speak the same language. In between, players play alone.
 
-An older program next to a newer site harms nobody, but it knows nothing of matches that a creator has shaped: it leaves out what it cannot read, and people play the older way of the same game (no sides, no rounds, up to 8). So never leave it like that for longer than an update takes.
+An older program next to a newer site harms nobody, but it knows nothing of matches that a creator has shaped: it leaves out what it cannot read, and people play the older way of the same game (no sides, no rounds, up to 8). So never leave it like that for longer than an update takes. The chat needs both to be new as well: with one of them older, there is simply no chat.
 
 When `rooms/` has changed, the worker tests every game with matches again, one after the other. A game keeps its matches until its new test says no.
 
@@ -180,6 +181,10 @@ If somebody else may have seen the key: type `ROOMS_KEY_NUMBER=2` into `.env.loc
 After a change in `.env.rooms` type `systemctl restart rooms`. It waits for the matches that run, like a stop.
 
 - `/rooms/health` answers `ok`, or `restarting` while it stops. Let any monitoring service ask it once a minute.
+
+## The chat
+
+Lines that people have reported stand on the admin page under "Reported lines", for 14 days. To stop the chat on the whole site, use the switch "Chat" there, or type `npm run stop -- chat`. The matches go on. Lobbies that are open hear of it within seconds, and nobody can write until `npm run go -- chat`. More in [MULTIPLAYER.md](MULTIPLAYER.md), 3b.
 
 ## When it is down
 

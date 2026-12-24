@@ -544,6 +544,7 @@ export function diffSettings(before: Settings, after: Settings, dials: DialView[
     if (gone.length) out.push(`${gone.join(', ')} cannot be played any more.`)
     if (!after.match) out.push(after.together && after.together.way !== 'alone' ? `From the next match: ${lower(is)}` : 'The game is for one player again.')
   } else if (was !== is) out.push(after.together && after.together.way !== 'alone' ? `From the next match: ${lower(is)}` : 'The game is for one player again.')
+  if (before.chat !== after.chat && after.together && after.together.way !== 'alone') out.push(after.chat === false ? 'People in a lobby cannot write to each other any more.' : 'People in a lobby can write to each other now.')
   for (const d of dials) {
     const [a, b] = [before.dials[d.key] ?? d.start, after.dials[d.key] ?? d.start]
     if (a !== b) out.push(`${d.label} is now ${num(b)}, ${b === d.start ? 'as the game had it at first' : `it was ${num(a)}`}.`)
@@ -551,8 +552,12 @@ export function diffSettings(before: Settings, after: Settings, dials: DialView[
   if (before.look.time !== after.look.time) out.push(after.look.time ? `It is always ${CLOCK[after.look.time]} in the game now.` : 'The time of day is up to the game again.')
   if (before.look.weather !== after.look.weather) out.push(after.look.weather ? `The weather is always ${after.look.weather === 'embers' ? 'flying embers' : after.look.weather} now.` : 'The weather is up to the game again.')
   if (before.minutes !== after.minutes) out.push(after.minutes ? `A run ends after ${after.minutes} minutes now.` : 'A run has no time limit any more.')
+  const [had, has] = [before, after].map((s) => ({ on: s.signs?.on !== false, line: s.signs?.line ?? '' })) as [{ on: boolean; line: string }, { on: boolean; line: string }]
+  if (had.on !== has.on) out.push(has.on ? 'The coin is on posters, flags and boards in the game.' : 'The coin is not on posters, flags and boards in the game any more.')
+  else if (has.on && had.line !== has.line) out.push(has.line ? `The signs in the game say “${has.line}” now.` : 'The line on the signs in the game is gone.')
   if (before.news !== after.news) out.push(after.news ? `News from the creator: ${after.news}` : 'The creator took the news down.')
   for (const m of MILESTONES) if ((before.wishes[m.id] ?? '') !== (after.wishes[m.id] ?? '')) out.push(after.wishes[m.id] ? `The AI has a new wish from the creator for the step “${m.name}”.` : `The wish for the step “${m.name}” is gone.`)
+  if ((before.signs?.wish ?? '') !== (after.signs?.wish ?? '')) out.push(after.signs?.wish ? 'The AI has a new wish from the creator for the signs with the coin.' : 'The wish for the signs with the coin is gone.')
   if (before.never !== after.never) out.push(after.never ? 'The creator changed the list of things the AI must never build.' : 'The list of things the AI must never build is empty now.')
   return out
 }

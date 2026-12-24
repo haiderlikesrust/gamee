@@ -115,7 +115,7 @@ function card(row: GameRow, milestones: MilestoneView[], earned: number, togethe
     budgetProgress: Math.min(earned / row.target_usd, 1),
     milestone: { id: current.id as MilestoneId, name: current.name, state: current.state === 'done' ? 'done' : ['building', 'queued', 'look'].includes(current.state) ? 'building' : 'locked' },
     versionN: row.version_n,
-    players24h: get<{ n: number }>('SELECT COUNT(DISTINCT COALESCE(wallet, visitor, id)) n FROM sessions WHERE game_id = ? AND started_at > ? AND runs > 0', row.id, now - DAY)?.n ?? 0,
+    players24h: get<{ n: number }>('SELECT COUNT(DISTINCT COALESCE(wallet, visitor, id)) n FROM sessions WHERE game_id = ? AND started_at > ? AND runs > 0 AND room <> 2', row.id, now - DAY)?.n ?? 0,
     prize: largestPrize(row, now),
     rulePay: bestRule(row, now),
     createdAt: row.launched_at ?? row.created_at,

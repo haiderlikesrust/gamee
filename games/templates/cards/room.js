@@ -1,6 +1,7 @@
 import { sculpt, THREE } from '@ploot/engine'
 import { ROWS } from './layout.js'
 import { makeLight } from './light.js'
+import { hangPosters } from './posters.js'
 
 // The inn: a heavy table in lamplight and a room that is mostly dark behind it. The light and the
 // window's time of day are in light.js. One unit is the width of a card, about eight centimetres.
@@ -101,5 +102,6 @@ export function makeRoom(ctx) {
   room.add(burntLines())
   room.add(slab(70, 0.4, 50, boards(ctx, { tint: '#4a3324', rough: [0.6, 0.95] }), [0, -9.6, -4], { tile: 13, along: 'z' }))
   const wall = backWall(ctx); room.add(wall.group)
+  hangPosters(ctx)
   return makeLight(ctx, wall.uniforms)
 }

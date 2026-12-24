@@ -11,6 +11,7 @@ import { useWallet } from '@/components/wallet'
 import { serverNow } from '@/lib/clock'
 import { WORTH_SAYS } from '@/lib/rooms'
 import type { GameDetail } from '@/lib/types'
+import { ChatButton, ChatOver } from './chat'
 import { FREE_LINE } from './lines'
 import { CoverCard } from './link-card'
 import type { Link, LinkView } from './link'
@@ -18,6 +19,7 @@ import { Faces } from './people'
 import { RoomFrame, type RoomFrameHandle } from './room-frame'
 import { RoomSheet } from './room-sheet'
 import { barWords, outOf, prizeLine, resultOf, worthLines } from './room-words'
+import { useChat } from './use-chat'
 
 // The whole window while somebody plays with others: the frame of the game, a bar above it before and after a match, and the
 // lines about coins. Those lie over the frame and are drawn here, because a game in a room must never hear of a sum.
@@ -52,6 +54,8 @@ export function RoomWindow({ game, account, link, view, onAlone, onAgain, onChan
   const watching = room?.people.find((p) => p.seat === room.seat)?.state === 'watching'
 
   const onNote = useCallback((text: string, tone: 'plain' | 'bad' = 'plain') => setNote({ id: Date.now(), text, tone }), [])
+  const focusGame = useCallback(() => frame.current?.focus(), [])
+  const chat = useChat({ link, view, playing, covered: sheet, focusGame, onNote })
   useEffect(() => { if (news) onNote(news.text) }, [news, onNote])
   useEffect(() => {
     if (!note) return
@@ -73,6 +77,7 @@ export function RoomWindow({ game, account, link, view, onAlone, onAgain, onChan
     const t = setTimeout(() => setSettled(true), DOCK_MS)
     return () => clearTimeout(t)
   }, [phase])
+  const here = room !== null
   const docked = !room || phase === 'waiting' || settled || held || (watching && phase !== 'countdown')
 
   // What it was worth stands in the bar, and a reason can be two lines long. So the bar is as high as what is in it.
@@ -84,7 +89,7 @@ export function RoomWindow({ game, account, link, view, onAlone, onAgain, onChan
     const watch = new ResizeObserver(measure)
     watch.observe(el)
     return () => watch.disconnect()
-  }, [side, docked, step])
+  }, [side, docked, step, here])
 
   const worthId = match?.worth ? `${match.id}` : null
   const [fresh, setFresh] = useState<string | null>(null)
@@ -113,7 +118,7 @@ export function RoomWindow({ game, account, link, view, onAlone, onAgain, onChan
   if (!link || step === 'asking' || !room) {
     return (
       <CoverCard game={game}>
-        <p role="status" className="flex items-center gap-3 text-lg font-semibold"><Spinner className="shrink-0" />{open || code ? 'Going into the room' : 'Opening a room for you and your friends'}</p>
+        <p role="status" className="flex items-center gap-3 text-lg font-semibold"><Spinner className="shrink-0" />{open || code ? 'Going into the lobby' : 'Opening a private lobby'}</p>
         <Button size="lg" className="mt-5 w-full" onClick={onAlone}>Play alone</Button>
       </CoverCard>
     )
@@ -140,7 +145,7 @@ export function RoomWindow({ game, account, link, view, onAlone, onAgain, onChan
           {docked && (
             <nav ref={bar} aria-label="Room" className={cx('absolute left-0 top-0 z-10 bg-bg text-ink', side ? 'flex h-full w-(--bar) flex-col items-center gap-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[env(safe-area-inset-left)] pt-[max(0.5rem,env(safe-area-inset-top))]' : 'w-full pt-[env(safe-area-inset-top)]')}>
               <div className={side ? 'contents' : 'flex min-h-16 items-center gap-1.5 pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))]'}>
-                <button type="button" onClick={onAlone} aria-label="Leave the room" className={cx('flex h-10 min-w-10 shrink-0 items-center justify-center gap-1.5 rounded-full font-semibold hover:bg-sunken dark:hover:bg-line/60', !side && 'pl-2 pr-4')}>
+                <button type="button" onClick={onAlone} aria-label="Leave the lobby" className={cx('flex h-10 min-w-10 shrink-0 items-center justify-center gap-1.5 rounded-full font-semibold hover:bg-sunken dark:hover:bg-line/60', !side && 'pl-2 pr-4')}>
                   <BackIcon className="size-5 shrink-0 text-ink-2" /><span className={side ? 'sr-only' : undefined}>Leave</span>
                 </button>
                 {!side && <p role="status" className="num min-w-0 flex-1 truncate text-center text-[15px] text-ink-2 max-sm:hidden">{status}</p>}
@@ -149,6 +154,7 @@ export function RoomWindow({ game, account, link, view, onAlone, onAgain, onChan
                 {!open && !playing && !side && <Button tone="ink" size="sm" className="h-10! rounded-full!" onClick={() => setSheet(true)}>{result ? 'Next match' : 'Invite and start'}</Button>}
                 {held && !side && <Button tone="ink" size="sm" className="h-10! rounded-full!" onClick={() => setHeld(false)}>Back to the match</Button>}
                 {people}
+                <ChatButton chat={chat} />
                 <IconButton label={muted ? 'Turn sound on' : 'Turn sound off'} onClick={() => setMuted(!muted)}>{muted ? <MutedIcon /> : <SoundIcon />}</IconButton>
                 {full.can && <IconButton label={full.on ? 'Leave fullscreen' : 'Fullscreen'} onClick={full.toggle} className={side ? undefined : 'max-sm:hidden'}>{full.on ? <ShrinkIcon /> : <ExpandIcon />}</IconButton>}
               </div>
@@ -162,6 +168,8 @@ export function RoomWindow({ game, account, link, view, onAlone, onAgain, onChan
               <span className="h-1 w-12 rounded-full bg-white/70 shadow-[0_0_0_1px_rgb(0_0_0/0.25)] transition group-hover:bg-white" />
             </button>
           )}
+
+          <ChatOver chat={chat} playing={playing} docked={docked} side={side} hint={!!room && room.people.length > 1 && (phase === 'waiting' || phase === 'countdown' || (worthId !== null && fresh === worthId))} />
 
           {/* Everything about coins lies over the game, and a press goes through it. */}
           <Over side={side && docked} below={docked && !side} under={showWorth}>

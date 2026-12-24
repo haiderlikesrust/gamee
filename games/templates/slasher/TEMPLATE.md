@@ -1,8 +1,8 @@
 # Mythic action (slasher)
 
-Third person axe fighter in a snowy ruin. Three round courts in a line, a gate between them that opens when the court is clear, a leaping beast at the end of the second, a huge stone golem in the third. After the golem a stone ring opens and leads into the next, harder winter. Beating the last winter wins the run. Losing all health ends it.
+Third person axe fighter in a snowy ruin. Three round courts in a line, each gate opens when the court is clear, a leaping beast at the end of the second, a huge stone golem in the third. Then a stone ring opens into the next, harder winter. Beating the last winter wins the run. Losing all health ends it.
 
-Good for: action adventures, vikings, myths, knights, samurai, barbarians, monster hunters, boss fights, dungeons, anything with a melee weapon and a third person camera. Works without changes, so keep it running after every edit.
+Good for: action adventures, vikings, myths, knights, samurai, monster hunters, boss fights, dungeons, anything with a melee weapon in third person. Works without changes, so keep it running after every edit.
 
 Guides: models, props
 Engine: world-pieces, sculpt, bodies, players, third-person, physics, enemies
@@ -20,6 +20,7 @@ Engine: world-pieces, sculpt, bodies, players, third-person, physics, enemies
 | `quest.js` | `planCourt(ctx, court, winter)`, `createQuest`: packs, gates, winters | change encounters and the goal |
 | `level.js` | `COURTS`, `GATES`, `SPAWN`, `buildLevel(ctx)`, `createWorks(ctx)` (moving gates, fires, ring) | change the place |
 | `title.js` | `titleCast(ctx)`, `VIEW` | change the title picture |
+| `posters.js` | the coin on flags (`ctx.signs`) | move or add signs |
 
 ## Theme
 
@@ -61,7 +62,7 @@ Points are in `POINTS` in `main.js` and are multiplied by the chain and by the w
 
 ## Dials and moments
 
-The creator turns the dials in `manifest.json` without a build, and makes rules that wait for its moments. Keep their keys, keep each one read or called in the code, and add new ones for what you add. `playerSpeed`, `axePower`, `enemyHealth`, `enemyDamage` and `enemySpeed` are 1 and multiply the numbers of the hero or of every enemy, so a new enemy has to use `tough()`, `hard()` and `quick` from `foes.js` too.
+The creator turns the dials in `manifest.json` without a build, and makes rules that wait for its moments. `playerSpeed`, `axePower`, `enemyHealth`, `enemyDamage` and `enemySpeed` are 1 and multiply the numbers of the hero or of every enemy, so a new enemy has to use `tough()`, `hard()` and `quick` from `foes.js` too.
 
 - `main.js`: a death: `enemy-beaten`, `axe-kill`, `beast-beaten`, `golem-beaten`; `onParry`: `parry`; `onCloseCall`: `close-call`; `onHit`: `chain-twenty`; `onRage`: `rage`; `onCrystal`: `crystal-broken`; `onCourt`: `court-cleared`; `onWinter`: `winter`; `onWin`: `won`
 - `player.js`: the axe returns: `axe-caught`

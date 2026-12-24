@@ -12,6 +12,7 @@ function Icon({ children, className = 'size-5' }: { children: ReactNode; classNa
 type P = { className?: string }
 
 export const SoundIcon = (p: P) => <Icon {...p}><path d="M3.5 8v4h2.8l3.7 3V5L6.3 8zM13 7.5a3.5 3.5 0 0 1 0 5M15.3 5.2a6.8 6.8 0 0 1 0 9.6" /></Icon>
+export const ChatIcon = (p: P) => <Icon {...p}><path d="M5.5 4h9a2 2 0 0 1 2 2v5.5a2 2 0 0 1-2 2H10L6.5 16.5v-3h-1a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM7 7.7h6M7 10.2h3.5" /></Icon>
 export const MutedIcon = (p: P) => <Icon {...p}><path d="M3.5 8v4h2.8l3.7 3V5L6.3 8zM13.2 8l4 4m0-4-4 4" /></Icon>
 export const ExpandIcon = (p: P) => <Icon {...p}><path d="M7.5 3.5h-4v4M12.5 3.5h4v4M7.5 16.5h-4v-4M12.5 16.5h4v-4" /></Icon>
 export const ShrinkIcon = (p: P) => <Icon {...p}><path d="M3.5 7.5h4v-4M16.5 7.5h-4v-4M3.5 12.5h4v4M16.5 12.5h-4v4" /></Icon>

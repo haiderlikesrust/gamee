@@ -3,6 +3,9 @@
     ["ghost hunting with friends",null,null],
     ["party game for eight friends",null,8],
     ["a 1v1 fighting game on a rooftop","versus",2],
+    ["a shooter in a ruined town, 2 against 2, most kills in 3 minutes wins","versus",4],
+    ["three against three on a frozen lake","versus",null],
+    ["4 versus 4 in an old mill","versus",8],
     ["solitaire with friends",null,null],
     ["battle of friends in silly mini games","versus",null],
     ["silly party game for friends",null,null],
@@ -113,6 +116,7 @@
     "un juego de tiros online"
   ],
   "no": [
+    "a hero, 1 against 20 orcs on a bridge", "it is one against ten soldiers in the snow",
     "a farm where you make friends with the villagers",
     "no multiplayer",
     "single player only",

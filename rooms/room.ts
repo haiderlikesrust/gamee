@@ -5,6 +5,8 @@ import {
 } from '../src/lib/rooms'
 import type { Played } from '../src/lib/bridge'
 import { animalsFor, colorOf, computersFor, minutesOf, nextFormat, oldWay, partyFits, queuesOf, rolesFor, roundsOver, roundWinner, sidesFor, type GoMore, type MatchFormat } from '../src/lib/match'
+import type { OpenLobby } from '../src/lib/lobby'
+import { createTalk, type Here, type Talker } from './chat'
 import { shuffled } from './deal'
 
 // One room: who sits where, when a match starts and ends, who is host, what goes to whom and in which order.
@@ -105,6 +107,7 @@ interface Sat {
   readonly animal: number
   /** Matches in which he did not get the format he wants, and the last match in which he was on the smaller side. */
   waited: number; small: number
+  readonly talker: Talker
   ticket: Ticket
   line: RoomLine | null
   /** When his game last said something. A new connection counts as a word. */
@@ -125,6 +128,8 @@ interface Sat {
   sees: boolean; knows: boolean
   /** The era of the host that was asked for his parcel, and the part that comes next. */
   asked: number; part: number
+  /** Has pressed Start in a public lobby that waits for people. */
+  go: boolean
   /** The side he will be on when he has all of a match that runs. */
   plan: number | null
   state: Bytes | null; keeps: number
@@ -150,6 +155,8 @@ export interface Room extends RoomCore {
   sits(p: string): boolean
   /** Somebody who came with this party is here. */
   party(party: string): boolean
+  /** For the list of public lobbies. null: not one of them, or nobody is in it. */
+  shown(now: number): OpenLobby | null
   /** One of matches(), without looking at the others. */
   one(id: string, now: number): RoomMatch | null
   /** Closes every connection. */
@@ -164,7 +171,7 @@ const flow = (perSecond: number) => meter(perSecond)
 const flood = (perSecond: number, seconds: number = STALL) => meter(perSecond * 1.25, perSecond * seconds)
 
 /** played: runs that have been in a match, with the time. The program gives the same list to all its rooms, so one run is in one match. */
-export function createRoom({ code, met, first, now: born, random, id, expect = () => 1, seek, played = new Map() }: RoomOptions & { played?: Map<string, number> }): Room {
+export function createRoom({ code, met, first, now: born, random, id, expect = () => 1, seek, quiet = () => false, keep = () => null, played = new Map() }: RoomOptions & { played?: Map<string, number> }): Room {
   const game = first.game
   const seats: (Sat | null)[] = Array(ROOM_MOST).fill(null)
   /** Whoever sat here before and is gone. He hears that, and not that a link does not work. */
@@ -177,7 +184,12 @@ export function createRoom({ code, met, first, now: born, random, id, expect = (
   /** Somebody has pressed Start. Since when enough people are here for a match. Since when nobody is connected. */
   let pressed = false, enough: number | null = null, empty: number | null = born
   let resting = false, shown = '', changed = false
+  /** Somebody has opened this lobby and waits for people, until its first match begins. second: since when more than one is here. */
+  let opened = met === 'open' && first.opens === true, second: number | null = null
   const roomBytes = flow(LIMITS.rate.room)
+  /** What the newest ticket says about the chat. */
+  let chat = first.chat === true
+  const talk = createTalk((r) => keep({ ...r, open: met === 'open' }))
 
   /** Friends may choose any format. Strangers of this game meet in few lines, see queuesOf, and one room is one line. */
   function line(want: string | null | undefined): readonly MatchFormat[] {
@@ -223,7 +235,7 @@ export function createRoom({ code, met, first, now: born, random, id, expect = (
   }
   function left(now: number): number | null {
     // Nobody is ready although the time is up: it waits for people, and a clock that stands at 0 says nothing.
-    const m = match, until = phase === 'waiting' ? (enough !== null && (met === 'open' || pressed) && now < enough + TIMES.load ? enough + TIMES.load : null)
+    const m = match, until = phase === 'waiting' ? opened && second !== null && now < second + TIMES.opened ? second + TIMES.opened : (enough !== null && (met === 'open' || pressed) && now < enough + TIMES.load ? enough + TIMES.load : null)
       : phase === 'result' ? (met === 'open' && m?.over ? m.over.at + TIMES.result : null)
         : phase === 'countdown' ? m!.start + m!.from : m!.timed ? m!.start + m!.ends : null
     return until === null ? null : Math.max(0, Math.round(until - now))
@@ -241,7 +253,24 @@ export function createRoom({ code, met, first, now: born, random, id, expect = (
     shown = look; changed = false
     const { as, most, side, bots } = match && !match.over ? match : spec()
     const f = running()?.f ?? pick, people = all().map((s) => ({ seat: s.n, name: nameOf(s), looks: s.ticket.looks, state: stateOf(s, now), ...(f && running() && s.row && { side: s.row.side }) }))
-    for (const s of all()) say(s, { t: 'room', room: { seat: s.n, people, way, as, most, side, bots, phase, left: left(now), host, era: era || 1, match: count, ...(f && { format: f.id }) } satisfies RoomInfo })
+    for (const s of all()) say(s, { t: 'room', room: { seat: s.n, people, way, as, most, side, bots, phase, left: left(now), host, era: era || 1, match: count, ...(f && { format: f.id }), ...(opened && { starts: all().filter((x) => x.go).map((x) => x.n) }) } satisfies RoomInfo })
+  }
+
+  // ---- Chat -------------------------------------------------------------------------------
+
+  /** The side he plays on, where a side has more than one place. Whoever is out still belongs to it, and whoever only watches has none. */
+  function sided(s: Sat): number | null {
+    const m = running()
+    return m && s.row && (m.f ? m.f.sides.as === 'uneven' || (m.f.sides.as === 'equal' && m.f.sides.of > 1) : m.side > 1) ? s.row.side : null
+  }
+  const speaks = (s: Sat): Here => ({ talker: s.talker, seat: s.n, name: nameOf(s), run: s.ticket.id, side: sided(s), say: (m) => say(s, m) })
+  /** Every page hears whether it can offer the chat, and when that changes. */
+  function talks() {
+    const on = chat && !quiet()
+    for (const s of all()) {
+      const sides = on && sided(s) !== null, now = `${on}${sides}`
+      if (s.line && s.talker.told !== now) { s.talker.told = now; say(s, { t: 'talk', on, sides }) }
+    }
   }
 
   // ---- Packets ---------------------------------------------------------------------------
@@ -418,14 +447,23 @@ export function createRoom({ code, met, first, now: born, random, id, expect = (
     const there = here.slice(0, spec().most)
     // The clock of the site went back, so what it says now looks older than what this room has. All agree, so it is true.
     if (enough !== null && now >= enough + TIMES.load && there.length && !there.some(fits)) take(there.toSorted((a, b) => b.ticket.made - a.ticket.made)[0]!.ticket.facts)
+    // Whoever comes after everybody else has left is the second one again.
+    if (there.length < 2) second = null
     if (resting || there.length < least()) { enough = null; pressed = false; return }
     if (coming(now)) { enough = null; return }
     if (phase === 'result' && !pressed && met === 'open') { enough ??= match!.over!.at; return }
     if (met === 'link' && !pressed) { enough = null; return }
+    if (opened && gathers(there, now)) { enough = null; return }
     enough ??= now
     // A page that has got no new ticket is waited for like one that still loads. A game that was switched off comes to rest like this.
     const set = there.filter((s) => s.ready && fresh(s) && fits(s))
     if (set.length >= least() && (set.length === there.length || now >= enough + TIMES.load) && pace(now)) begin(set.toSorted((a, b) => a.n - b.n), now)
+  }
+
+  /** Whoever has opened a lobby wants others in it, so it does not run off with the first two. Nobody waits long for that, and all together can begin at once. */
+  function gathers(there: Sat[], now: number): boolean {
+    second = there.length < 2 ? null : second ?? now
+    return there.length < spec().most && !there.every((s) => s.go) && (second === null || now < second + TIMES.opened)
   }
 
   function begin(set: Sat[], now: number) {
@@ -445,7 +483,7 @@ export function createRoom({ code, met, first, now: born, random, id, expect = (
       ends: w.as === 'last' ? lastLength(minutes) + TIMES.lastEnd : minutes > 0 ? (minutes + 1) * 60_000 : TIMES.match, timed: w.as === 'last' || minutes > 0,
       over: null, receipt: null, last: 0, queue: [], log: [], logBytes: 0, keep: null, keeps: 0, keepAt: -Infinity, keepNew: false, piles: null, dealt: 0, called: false, hurried: false,
     }
-    match = m; matches.set(m.id, m); phase = 'countdown'; pressed = false; enough = null; parties.clear()
+    match = m; matches.set(m.id, m); phase = 'countdown'; pressed = opened = false; enough = null; parties.clear()
     if (f?.sides.as === 'uneven') { const least = Math.min(...f.sides.sizes.map((n) => n || Infinity)), at = f.sides.sizes.indexOf(least); set.forEach((s, i) => { if (sides[i] === at) s.small = m.n }) }
     for (const s of set) s.waited = !f || !s.ticket.wants || s.ticket.wants === f.id ? 0 : s.waited + 1
     for (const s of all()) { s.row = s.state = s.deal = s.plan = null; s.sees = s.knows = false; s.asked = s.part = s.keeps = 0 }
@@ -708,6 +746,7 @@ export function createRoom({ code, met, first, now: born, random, id, expect = (
     if (!s || ticket.game !== game || ticket.p !== s.p || ticket.met !== met) return false
     // He stays with his friends until he leaves the room.
     s.ticket = s.ticket.party && !ticket.party ? { ...ticket, party: s.ticket.party } : ticket; s.heard = now; changed = true
+    if (ticket.made >= made) chat = ticket.chat === true
     if (ticket.made > made) {
       made = ticket.made
       newer = keyOf(ticket.facts) === keyOf(facts) ? null : ticket.facts
@@ -731,13 +770,14 @@ export function createRoom({ code, met, first, now: born, random, id, expect = (
         const n = seatFor(ticket), party = ticket.party ?? null
         if (n < 0 || all().length + coming(now, party) >= room()) return { no: 4004 }
         if (party !== null && met === 'open' && !parties.has(party) && !running()) parties.set(party, now + PARTY)
-        s = seats[n] = { n, p: ticket.p, since: now, ticket, animal: animalsFor(ticket.animal, all().map((x) => x.animal)), waited: 0, small: -1, line, heard: now, spoke: now, quiet: null, gone: null, hid: null, slow: false, led: false, ready: false, open: false, row: null, sees: false, knows: false, asked: 0, part: 0, plan: null, state: null, keeps: 0, deal: null, ...meters() }
+        s = seats[n] = { n, p: ticket.p, since: now, talker: talk.talker(ticket.p), ticket, animal: animalsFor(ticket.animal, all().map((x) => x.animal)), waited: 0, small: -1, line, heard: now, spoke: now, quiet: null, gone: null, hid: null, slow: false, led: false, ready: false, open: false, row: null, sees: false, knows: false, asked: 0, part: 0, go: false, plan: null, state: null, keeps: 0, deal: null, ...meters() }
       }
       const m = running(), was = load
       // Whoever still waited for his parcel has heard events and can do nothing with them.
       const known = s.sees && s.knows && (s.asked === 0 || (back?.seen ?? 0) > 0)
       // What he says now, he may have wanted to say since his connection was gone.
       if (s.gone !== null) s.quiet = { from: Math.min(s.gone, s.quiet && now - s.quiet.to <= WOKE ? s.quiet.from : Infinity), to: now }
+      s.talker.told = ''
       s.line = line; s.heard = now; s.spoke = Math.max(s.spoke, s.gone ?? 0); s.slow = false; empty = null
       Object.assign(s, meters())
       here(s, now)
@@ -772,7 +812,7 @@ export function createRoom({ code, met, first, now: born, random, id, expect = (
       word(s, now)
       if (!s.far.texts(now)) return cut(s, 4008, now)
       if (t.t === 'ready') { if (t.load === load) { s.ready = true; changed = true } }
-      else if (t.t === 'start') pressed ||= met === 'link' && !m
+      else if (t.t === 'start') { pressed ||= met === 'link' && !m; if (opened) { s.go = true; changed = true } }
       else if (t.t === 'way') {
         const f = t.format === undefined ? null : (facts.formats ?? []).find((f) => f.id === t.format && oldWay(f).way === t.way)
         if (met === 'link' && !m && f !== undefined && (t.way !== way || (f && f.id !== pick?.id)) && facts.ways.some((w) => w.way === t.way) && s.far.ways(now)) { way = t.way; choose(f?.id); if (match && !match.receipt) turned = true; else reload() }
@@ -780,6 +820,8 @@ export function createRoom({ code, met, first, now: born, random, id, expect = (
       else if (t.t === 'seek') { const here = all().filter((x) => x.line); if (met === 'link' && !m && seek && pick && s.far.ways(now)) { seek(code, here.length); for (const x of here) say(x, { t: 'seek', format: pick.join.includes('party') ? pick.id : null }) } }
       else if (t.t === 'fit') { s.slow = t.slow; if (t.hidden) s.hid ??= now; else if (s.hid !== null) here(s, now) }
       else if (t.t === 'leave') { s.line = null; free(s, now) }
+      else if (t.t === 'chat') talk.speak(speaks(s), t.to, t.text, chat && !quiet(), all().filter((x) => x.line).map(speaks), now)
+      else if (t.t === 'report') talk.report(speaks(s), t.n, now)
       else if (t.t === 'result') {
         if (!r || !match?.over || match.receipt || t.match !== match.n) return
         r.score = many(match) ? Math.max(r.score, t.score) : t.score; r.says = t.says; r.said = true; did(r, t.played)
@@ -816,10 +858,20 @@ export function createRoom({ code, met, first, now: born, random, id, expect = (
       m = running()
       if (!m) { elect(now); wait(now) }
       tell(now)
+      talks()
     },
     look(now) {
       const people = all().filter((s) => s.line)
       return { names: people.map(nameOf), people: people.length, most: room(), way, phase, left: left(now) }
+    },
+    shown(now) {
+      const m = running(), people = all().length
+      if (met !== 'open' || resting || !all().some((s) => s.line)) return null
+      const full = people + coming(now) >= room() || (m !== null && m.as === 'turns' && !(m.bots && m.rows.length === 1))
+      // Against computers only: that match makes room for whoever comes.
+      const late = !m || m.easy ? 'now' : m.as === 'turns' ? 'now' : lateInto(m.way, m.as) === 'next' || m.f?.late === 'next' ? 'next' : m.rows.filter((r) => r.out === null).length < m.most ? 'now' : 'next'
+      const ms = phase === 'match' ? null : left(now)
+      return { way, ...(pick && { format: pick.id }), people, most: room(), phase: phase === 'match' ? 'runs' : ms === null ? 'waits' : 'starts', ms, place: full ? 'full' : late }
     },
     matches: (now) => [...matches.values()].flatMap((m) => known(m, now) ?? []),
     one: (id, now) => known(matches.get(id), now),

@@ -38,6 +38,7 @@ position:fixed;inset:0;overflow:hidden;color:var(--ink);font:500 16px/1.45 Figtr
 .cg-pill{display:inline-flex;align-items:center;gap:9px;height:44px;padding:0 17px 0 9px;border-radius:22px;background:var(--chip);font-weight:650;font-size:15px;white-space:nowrap}
 .cg-pill small{color:var(--ink2);font-weight:550;font-size:14px}
 .cg-coin{width:27px;height:27px;border-radius:50%;background:#ffcf4a;display:grid;place-items:center;flex:none}.cg-coin:after{content:"";width:5px;height:14px;border-radius:3px;background:#2e2200}
+.coined .cg-coin{background:#f7f5ef var(--coin) center/cover}.coined .cg-coin:after{background:none}
 .cg-tag{display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:14px;background:var(--sunk);color:var(--ink2);font-size:13px;font-weight:650;justify-self:start;white-space:nowrap}
 .cg-keys{display:grid;gap:9px 20px;grid-template-columns:auto 1fr;align-items:center;font-size:15px;color:var(--ink2)}
 .cg-keys span{display:flex;gap:5px;flex-wrap:wrap}

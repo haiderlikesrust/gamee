@@ -10,6 +10,7 @@ import { templatesOnDisk } from '../src/lib/server/ai/templates'
 import { copySource, hashSource, templateDir } from '../src/lib/server/ai/versions'
 import { childEnv } from '../src/lib/server/env'
 import { clipFiles } from '../src/lib/server/starters'
+import { NO_COIN } from '../src/lib/signs'
 import { TEMPLATES, type TemplateId, type Tier } from '../src/lib/types'
 
 // Records a few seconds of real play of every base game, for the places that show one: silent, without menus, and
@@ -91,7 +92,7 @@ async function record(kind: TemplateId, dir: string, of: string, skip: number): 
     for (let ready = false, end = Date.now() + 40_000; !ready; await sleep(60)) {
       if (Date.now() > end) throw new Error('The game did not start.')
       for (const m of await heard()) {
-        if (m?.t === 'hello') await post({ t: 'setup', dials: {}, look: {}, minutes: 0 })
+        if (m?.t === 'hello') await post({ t: 'setup', dials: {}, look: {}, minutes: 0, signs: NO_COIN })
         if (m?.t === 'ready') ready = true
       }
     }

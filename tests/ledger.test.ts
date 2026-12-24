@@ -108,6 +108,7 @@ test('milestone shares cover exactly the whole target', () => {
 test('a database from an earlier version gets the new column and keeps the wallets that reported a bug', () => {
   expect(get(`SELECT id, wallet, visitor FROM sessions WHERE id = 's1'`)).toEqual({ id: 's1', wallet: 'walletA', visitor: null })
   expect(all('SELECT * FROM bug_reports ORDER BY reporter')).toEqual([{ bug_id: 'bug1', reporter: 'walletA', ts: 7 }, { bug_id: 'bug1', reporter: 'walletB', ts: 7 }])
-  expect(all('SELECT key FROM kv')).toEqual([{ key: 'worker.lease' }])
+  // private.since: from when on nothing counts in a private lobby. A match that ran during the update keeps what it was promised.
+  expect(all('SELECT key FROM kv ORDER BY key')).toEqual([{ key: 'private.since' }, { key: 'worker.lease' }])
   expect(get(`SELECT 1 one FROM sqlite_schema WHERE type = 'index' AND name = 'sessions_visitor'`)).toEqual({ one: 1 })
 })

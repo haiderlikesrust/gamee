@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { BRIDGE_VERSION, parseGameMessage, type HostToGame } from '@/lib/bridge'
 import { ownSeed } from '@/lib/fair-wire'
+import { NO_COIN, signsOf } from '@/lib/signs'
 import { buy, earned, firstPurse, gameRules, playerOf, PRACTICE, use, type Purse, type TryGame } from '@/lib/try'
 import { NO_ENGINE, useMuted } from '../game/game-host'
+import { useSigns } from '../game/sign-wire'
 
 // The page side of src/lib/bridge.ts for a game without a coin. Everything a real game page asks the server for is
 // answered here, so nothing is sent, signed or saved. The game is still only believed as far as game-host.tsx would.
@@ -14,8 +16,8 @@ export interface Result { score: number; earned: number }
 
 const SLOW_MS = 20_000
 
-/** What it needs of a game. The studio plays versions of a real coin with it, where nothing counts. */
-export type TryIn = Pick<TryGame, 'items' | 'tiers' | 'rules' | 'setup'>
+/** What it needs of a game. The studio plays versions of a real coin with it, where nothing counts. Without a coin the signs say "Your coin". */
+export type TryIn = Pick<TryGame, 'items' | 'tiers' | 'rules' | 'setup'> & { coin?: Parameters<typeof signsOf>[0] & { logo: string } }
 
 export function useTry(game: TryIn, frame: RefObject<HTMLIFrameElement | null>, { paused, onCoins, onBoard }: { paused: boolean; /** The game asks for more coins. */ onCoins: () => void; /** The game asks for the leaderboard. */ onBoard: () => void }) {
   const [muted, setMuted] = useMuted()
@@ -30,6 +32,8 @@ export function useTry(game: TryIn, frame: RefObject<HTMLIFrameElement | null>, 
 
   // The frame has an opaque origin, so there is no origin to name. frame-src 'self' keeps anything else out of it.
   const post = useCallback((m: HostToGame) => frame.current?.contentWindow?.postMessage(m, '*'), [frame])
+
+  const signs = useSigns(game.coin ? signsOf(game.coin) : NO_COIN, game.coin?.logo ?? null, post)
 
   /** Changes the purse and tells the game at once. */
   const change = useCallback((next: Purse) => {
@@ -59,7 +63,7 @@ export function useTry(game: TryIn, frame: RefObject<HTMLIFrameElement | null>, 
       const focused = document.activeElement === frame.current
       switch (m.t) {
         case 'hello':
-          post({ t: 'setup', ...(game.setup ?? { dials: {}, look: {}, minutes: 0 }) })
+          post({ t: 'setup', ...(game.setup ?? { dials: {}, look: {}, minutes: 0 }), signs: signs() })
           break
         case 'ready':
           told.current = s.muted
@@ -113,7 +117,7 @@ export function useTry(game: TryIn, frame: RefObject<HTMLIFrameElement | null>, 
     }
     window.addEventListener('message', listen)
     return () => window.removeEventListener('message', listen)
-  }, [frame, game, post, change, setMuted])
+  }, [frame, game, post, change, setMuted, signs])
 
   useEffect(() => {
     if (phase !== 'ready' || told.current === muted) return

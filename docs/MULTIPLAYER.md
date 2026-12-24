@@ -1,6 +1,6 @@
 # Playing together: the plan
 
-**This is the plan as it was written, and it is built.** Where the code went further, the code counts: creators shape their own matches, and the shooter takes up to 24 people and the racer 8 (`rooms` in each `manifest.json`).
+**This is the plan as it was written, and it is built.** Where the code went further, the code counts: creators shape their own matches, the shooter takes up to 24 people and the racer 8 (`rooms` in each `manifest.json`), and people meet in public and private lobbies with a text chat (3a and 3b).
 
 The creator decides for each game whether people can play it together. **Runs alone and matches with others both earn.** Types, limits and parsers stand in the contract, `src/lib/rooms.ts`. Everybody builds against it. Who builds what now, and where the code has moved on since, is in [TOGETHER.md](TOGETHER.md).
 
@@ -76,13 +76,13 @@ The words of 2 and 3 are a prototype. **7, 9 and 10 ran on a copy of the real mo
 | Result | The program waits up to 6 s for what the screens say, also for a phone whose connection has just broken. A new version is loaded only afterwards. Strangers: next match after 12 s. If only one is left, nothing starts by itself, and the large button is "Play alone" |
 | Away | Hidden or no connection: a computer plays after 5 s, the seat is free after 60 s. In a duel the one who stayed has then won |
 
-- **The link is the room:** `/play/<slug>#room=K7Q2M9XWTB`. An old link is no error. Only rooms among friends have one. The code of an open room brings back whoever sat there and nobody else, or friends could meet in it and win over each other.
+- **The link is the room:** `/play/<slug>#room=K7Q2M9XWTB`. An old link is no error. Only private lobbies have one. The code of an open room brings back whoever sat there and nobody else, or friends could meet in it and win over each other.
 - **Who is here:** people in open rooms, and others whose run alone began in the last 10 minutes and still goes on. If there is nobody, there is no room and no second download.
-- **Quick join** takes a room that starts soon, else a running match that lets people in, else a running "last one standing" to watch until the next match, else a new one. Rooms by link never get strangers.
+- **Quick join** takes a room that starts soon, else a running match that lets people in, else a running "last one standing" to watch until the next match, else a new one. Private lobbies never get strangers.
 - **Coming late.** Team and fight: at once. Race: a computer's seat. Last one standing: he watches. Turns: a duel against a computer starts again. Nothing was set aside for whoever comes late, so he reads at once that the prize begins with the next match. The host sends what lives and the **story** of the match, which the new screen runs through the same functions **[ran]**. If that is above 128 KB, he comes in with the next match.
 - **Facts** (version, dials, light, length, ways) stay fixed during a match. After it every page fetches a fresh ticket.
 - **Whoever signs in between two matches** keeps his seat and his name, and plays the next match as who he is now. The same after a new version of the game. A wallet has one seat, and the newer window gets it (`personOf` in `lib/server/rooms.ts`).
-- **Names** are the colour of the seat and an animal, "Red Fox".
+- **Names** are the colour of the seat and an animal, "Red Fox". Nobody types one.
 
 ### Last one standing
 
@@ -95,6 +95,34 @@ The words of 2 and 3 are a prototype. **7, 9 and 10 ran on a copy of the real mo
 - **The last team:** contract, receipt and judge already know sides of 2 to 4. The engine learns it later.
 - 100,000 random matches with people who leave, vanish or never say "out" all ended, the longest after 316 s. In 2.5% the first place was shared **[ran, `last-check/judge-check.mjs`]**.
 - **Eight at most.** With 16 the program works as much per person as with 8 (0.45 of a core for 1,000 people), and each gets 11 KB/s instead of 5.5 **[ran]**. It would also need 16 colours and start places, a weak laptop that can draw 15 people (not measured), and 16 people at the same time.
+
+### 3a. Lobbies
+
+A lobby is a room. The word is for people, the code says room.
+
+| | Public lobby | Private lobby |
+|---|---|---|
+| Who comes in | anybody, put together by us | whoever has the link |
+| What counts | everything in section 6 | **nothing**: no points, moments, rules, badges, days, contests, buybacks by rule or prizes, whoever holds what |
+| How one opens it | Play, or "Open a lobby" in the list | "Private lobby", or "Open one" below the list |
+| Its link | `/play/<slug>#lobby=<way>` leads into the best lobby of that way | `/play/<slug>#room=<code>` leads into this one |
+
+- **Nobody picks one exact public lobby.** The list shows what is open for each way to play, how many people are in it and when it begins. The button puts a person into the best one, with the same code as Play. Eight wallets of one person could otherwise fill a lobby of their own and win over each other, and that is the cheapest trick there is against prizes.
+- **"Open a lobby"** makes a new one only when none of that way has a place left. Whoever opens it waits in it alone, and it stands in the list at once.
+- The list is the same for everybody (`GET /rooms/lobbies`, `src/lib/lobby.ts`), a cache may keep it for two seconds, and it has no code of any room in it. So a rush of people asks the rooms program no more often than one person does.
+- **Private is decided when the run is opened**, by our site, and stands in `sessions.room`. `pointsCount()` in `src/lib/matches.ts` says it for the pages and the books, and walls in the database refuse everything else. A match that had begun before this came keeps what it was told.
+
+### 3b. The chat
+
+People in a lobby can write to each other, while they wait and during a match, to all or to their own side. **The page draws it over the game, and the game never sees a word of it.** So no AI-built code can read it, change it or speak in it.
+
+- **Playing goes on.** Enter opens it, Enter sends, Escape closes. While somebody writes, no key and no mouse reaches the game, and afterwards the game has both back (`games/engine/talk.ts`). A game that plays with Enter gives the chat T, and one that needs both gives it Y. On a phone there is a button. Three lines are ready for a press: "Good game", "Follow me", "Wait for me".
+- **The rooms program is the wall** (`rooms/chat.ts`, the rules are in `src/lib/chat.ts`). The page looks at a line first, so that nobody waits for the answer, but only the program counts. A line has 140 characters, one every two seconds and four at once, and not the same twice in 20 seconds. No links, site names, phone numbers or accounts elsewhere, no wallet addresses, nothing about secret words, and nothing that looks like them: eight different words in a row out of the public list that every wallet uses (`src/lib/chat-words.ts`), also over several lines. An address is caught in pieces too, up to four lines long. Whoever wants to can still get around it, for example by saying a name aloud in other words, so there is the mute and the report. Slurs are masked. Who speaks is known from the connection, never from the message.
+- **Everybody can mute** one person or the whole chat, and report a line.
+- **Nothing is stored.** The program remembers the last 40 lines of a room while it is open. Only when somebody reports a line, the last 20 lines that he has seen go to our site: one file in `<DATA_DIR>/chat`, thrown away after 14 days, in no backup, and readable on the admin page alone. A line that somebody has not seen himself cannot be reported, and the same line from the same person is one report, however often he presses.
+- **Two switches.** The creator turns it off for the game (`settings.chat`, "no chat" in the description does the same). The owner turns it off everywhere: the stop `chat`, and running rooms hear of it within seconds.
+
+A list of words can never know everything. That is why there are names nobody chose, a report, and a switch.
 
 ## 4. The program and the wire
 
@@ -135,9 +163,9 @@ One bit gets out: in a match of two, "The win is for fun" can mean that the othe
 | | Own score, moments, coin rules, badges, days | A win over somebody |
 |---|---|---|
 | Alone | yes | no |
-| As a team, with anybody | yes | no. Beating computers is a moment of the game |
+| As a team, put together by us | yes | no. Beating computers is a moment of the game |
 | Against each other, put together by us | yes | **yes** |
-| Against each other, by link | in a race yes, in fights, last one standing and cards no | no |
+| In a private lobby, whatever is played | **no** | no |
 
 - **A win counts** when both hold the coin (10,000 at least, a creator can only ask for more), sit at different connections and were in it together for **30 seconds**, as for coins alone.
 - **Nobody is a witness for his own win.** Last one standing: the beaten say so. Otherwise more than half of the others must have seen it.
@@ -231,8 +259,8 @@ One question in step 2 of the create page, and a chapter in the studio: **Can pe
  Nobody else is here:                    Somebody is here:
  [            Play            ]          [            Play            ]
      Up to 500 COD for a boss              The winner gets up to 12,400 COD
- [        With friends        ]          [    Alone    ][ With friends ]
-            For fun                       Up to 500 COD     For fun
+ [Public lobbies][Private lobby]         [Alone][Public lobbies][Private lobby]
+                    For fun                                        For fun
  [    Shop    ][  Controls   ]           [    Shop    ][  Controls   ]
    Free to play. Sign in to earn COD.      Free to play. Sign in to earn COD.
 ```
@@ -243,13 +271,13 @@ One question in step 2 of the create page, and a chapter in the studio: **Can pe
 - **The result:** names, your place, then what you got: "You won. 9,800 COD are on their way to your wallet." If something did not count, exactly one reason. **All 26 stand in the contract** as finished sentences (`BEFORE_WHY`, `AFTER_WHY`), also those that were missing: everybody here has counted today, two prizes won, the price went up, coins sold, the program restarted. Nobody is accused.
 - **Always there:** "Prizes come from the treasury of the game. Nobody pays to play, and nobody loses coins." Never: bet, stake, jackpot.
 - **Without a wallet** he plays everything: "Sign in and your next match counts." That keeps his seat.
-- **With friends** opens a sheet: the link, who is here, Start. **A link** opens a card: "Join", "Play alone", "Free. You need no wallet."
+- **Private lobby** opens a sheet: the link, who is here, Start, and that nothing in it counts. **A link** opens a card: "Join", "Play alone", "Free. You need no wallet." **Public lobbies** opens the list (3a).
 - The game page: "Play alone or with others. Both can earn COD." A card says "6 playing together" from two people on.
 
 ## 9. The AI builder
 
 - **If the kind can do it, version 1 can do it**, and no AI money is spent.
-- Hard rules in every build: "Never open a connection. Never draw a waiting room, a link, a list of names or a sum of coins. Never decide who has won: `last` is the work of the engine."
+- Hard rules in every build: "Never open a connection. Never draw a waiting room, a link, a chat, a list of names or a sum of coins. Never decide who has won: `last` is the work of the engine."
 - `togetherPart()` in `prompts.ts` is empty when nobody asked, says "keep it" when a way works, and else what to build, with `games/docs/together.md`. Never in "First playable", which has about $1 (`builder.ts:94, 183`) **[code]**. In the next step, for about $1 to $2 **[assumed]**.
 - `unwired()` and `droppedBy()` (`wiring.ts:49, 121`) refuse a way without code, code without a way, and a build that drops a way the creator uses. For a moment that means a place ("podium") the receipt decides in a match.
 - **The room test** runs at `finish` and at `publish`, and when `rooms/room.ts` changes: two pages with the code of `rooms/room.ts` between them. Both start alike, see each other move, the host leaves and comes back late, both say score and places, a second match starts. For "last": whoever is beaten stays out, and the match ends by itself. If it fails, only playing together rests.
@@ -297,7 +325,7 @@ Everybody adds test files of his own. Until `rooms/room.ts` stands, `play-check/
 
 ## 12. Left out on purpose
 
-Entry fees, stakes, bets, and prizes that somebody loses. Prizes paid for bringing friends. The whole pot for one winner. Chat, typed names, votes and a boss of the room, so nothing has to be moderated. Rooms only for holders. A contest for "matches won": "players beaten" says more in a room of eight. Saved progress in rooms. WebRTC, because it shows addresses. Matches that survive a restart. Heats and a final, for now.
+Entry fees, stakes, bets, and prizes that somebody loses. Prizes paid for bringing friends. The whole pot for one winner. Typed names, voices, pictures, votes and a boss of the room: the text chat is what one owner can still look after (3b). Rooms only for holders. A contest for "matches won": "players beaten" says more in a room of eight. Saved progress in rooms. WebRTC, because it shows addresses. Matches that survive a restart. Heats and a final, for now.
 
 ## 13. Open
 
@@ -306,4 +334,4 @@ Entry fees, stakes, bets, and prizes that somebody loses. Prizes paid for bringi
 - **Only assumed:** the second download below 5 s on a phone, a weak laptop with seven others in a fight, how long real matches last, the prize worked out within 5 s on the real chain (else "The check took too long, so this match has no prize"), a payment within a minute or two, how often a price rises by more than a fifth during a match.
 - **Not run:** the real program, real browsers, the real chain. The money part ran on the copy of `hours` as it is today, and that is still being changed.
 - **Firefox and Safari** are untested with Connection-Allowlist (`docs/PLUGINS.md:115`).
-- Most new games will have one person online. The link to friends and the big match at a fixed time are what fills a room.
+- Most new games will have one person online. The list of public lobbies, a link to friends and the big match at a fixed time are what fills a room.

@@ -25,7 +25,7 @@ export interface PageOptions {
   /** The site knows of nobody else. */
   nobody?: () => boolean
   /** The real site answers instead of the pretend one. */
-  ours?: Pick<World, 'enter' | 'worth' | 'got'>
+  ours?: Pick<World, 'enter' | 'worth' | 'got' | 'report'>
 }
 export type Page = ReturnType<typeof createPage>
 const PLAIN: MatchWorth = { counts: 'all', prize: 0, why: null }
@@ -35,7 +35,7 @@ export function createPage(b: Bench, o: PageOptions = {}) {
   const it = {
     me, facts: o.facts ?? factsOf(kind), out: null as Out | null, kept: undefined as string | null | undefined, told: [] as { got: MatchGot; current: boolean }[],
     /** What the site was asked, and what the frame heard. */
-    entries: [] as RoomEntryBody[], asks: [] as { what: 'worth' | 'got'; match: string; sessionId: string }[], frame: [] as RoomToGame[], runs: [] as string[],
+    entries: [] as RoomEntryBody[], asks: [] as { what: 'worth' | 'got'; match: string; sessionId: string }[], reports: [] as string[], frame: [] as RoomToGame[], runs: [] as string[],
     /** How each match stood on this screen in the end. */
     overs: [] as { match: number; digest: string; places: number[] | null }[], frames: 0, sent: 0, screens: 0,
     game: null as PretendGame | null, room: null as RoomInfo | null, match: 0,
@@ -64,6 +64,7 @@ export function createPage(b: Bench, o: PageOptions = {}) {
       asked.set(match, (asked.get(match) ?? 0) + 1)
       return o.got?.(match, asked.get(match)!) ?? { waits: false, place: 1, won: false, prize: 0, lines: [], why: null }
     },
+    async report(id, sessionId) { it.reports.push(id); return o.ours?.report(id, sessionId) },
     socket() {
       let open = false
       // Like a browser: a word before the line stands is an error that nobody catches.

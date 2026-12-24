@@ -8,12 +8,14 @@ import { api, ApiFailure, errorText } from '@/lib/client'
 import type { SealAnswer } from '@/lib/fair-wire'
 import { BRIDGE_VERSION, gamePlayer, parseGameMessage, type GameRule, type GameToHost, type HostToGame } from '@/lib/bridge'
 import type { RoomToGame, RoomWay, TogetherMenu } from '@/lib/rooms'
+import { signsOf } from '@/lib/signs'
 import type { GameDetail, Item, PlayerState, PlaySession, PlaySettings } from '@/lib/types'
 import { useBrowser } from './bits'
 import type { RunResult } from './earn'
 import { Keeper, WITHOUT, type KeeperWires } from './keeper'
 import { PurchaseSheet } from './purchase-sheet'
 import { rulesFor, useRuns } from './run-host'
+import { useSigns } from './sign-wire'
 import { shelf } from './tapes'
 import { useSpots } from './spot-host'
 import { SpotSheet } from './spot-sheet'
@@ -109,7 +111,7 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
   /** The buttons next to Play, for a game people can play together. Null: only Play. */
   menu?: TogetherMenu | null
   /** Somebody pressed one of them. */
-  onTogether?: (want: 'any' | 'friends', way: RoomWay | null, format?: string) => void
+  onTogether?: (want: 'any' | 'friends' | 'list', way: RoomWay | null, format?: string) => void
   onOpen: (what: 'trade' | 'leaderboard') => void
   /** Coins, items or scores changed. */
   onChanged: () => void
@@ -142,6 +144,8 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
     // 'self' keeps anything else from ever loading in it.
     frame.current?.contentWindow?.postMessage(m, '*')
   }, [])
+
+  const signs = useSigns(signsOf(game), game.logo, post)
 
   const say = useCallback((text: string, tone: Notice['tone'] = 'plain') => setNotice({ id: Date.now(), text, tone }), [])
 
@@ -390,7 +394,7 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
         case 'hello':
           if (!s.session) break
           built.current = JSON.stringify(s.session.settings)
-          post({ t: 'setup', ...s.session.settings, ...keeper.setup() })
+          post({ t: 'setup', ...s.session.settings, ...keeper.setup(), signs: signs() })
           break
         case 'ready':
           sentTo.current = null
@@ -478,7 +482,7 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
     }
     window.addEventListener('message', listen)
     return () => window.removeEventListener('message', listen)
-  }, [post, visit, keeper, without, startRun, endRun, use, rule, reportCrash, fps, askPack])
+  }, [post, visit, keeper, without, startRun, endRun, use, rule, reportCrash, fps, askPack, signs])
 
   const closePurchase = (bought: boolean, reason?: string) => {
     if (!buying) return

@@ -76,7 +76,7 @@ export interface Pulse { games: number; players: number; building: number; prize
 export async function pulse(): Promise<Pulse> {
   return {
     games: get<{ n: number }>(`SELECT COUNT(*) n FROM games WHERE status = 'live' AND off_at IS NULL`)!.n,
-    players: get<{ n: number }>('SELECT COUNT(DISTINCT COALESCE(wallet, visitor, id)) n FROM sessions WHERE started_at > ? AND runs > 0', Date.now() - DAY)!.n,
+    players: get<{ n: number }>('SELECT COUNT(DISTINCT COALESCE(wallet, visitor, id)) n FROM sessions WHERE started_at > ? AND runs > 0 AND room <> 2', Date.now() - DAY)!.n,
     building: get<{ n: number }>(`SELECT COUNT(*) n FROM jobs WHERE status = 'running'`)!.n,
     // The worker adds this up once a minute. Over every prize there ever was it would keep the site busy for a second.
     prizesUsd: (await siteStats('all')).earned.total,

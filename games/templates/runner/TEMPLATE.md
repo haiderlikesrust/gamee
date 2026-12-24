@@ -23,6 +23,7 @@ Engine: world-pieces, sculpt, bodies, players, third-person, physics, enemies
 | `scenery.js` | cloud sea, far islands, `SKIES`, the first camp | change the world around the course |
 | `stock.js` | draws many copies of a model cheaply | nothing |
 | `bot.js` | plays the game in automatic tests | teach it a new kind of platform |
+| `posters.js` | the coin on boards and flags (`ctx.signs`) | move or add signs |
 
 ## Theme
 

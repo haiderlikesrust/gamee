@@ -3,6 +3,7 @@ import { createLobby } from '../rooms/lobby'
 import { macOf, NONCE, PROOF, proofOf } from '../rooms/key'
 import type { Bench } from '../rooms/kit/bench'
 import { chance, fakeTime } from '../rooms/kit/time'
+import { CHAT_OFF } from '../src/lib/chat-wire'
 import type { Together } from '../src/lib/rooms'
 import type { Settings } from '../src/lib/types'
 import { ROOMS_URL, somebodyAlone, together } from './match-real'
@@ -24,8 +25,9 @@ export async function whole(k: Kit, M: Matches) {
 
   vi.stubGlobal('fetch', async (url: string, init: { headers: Record<string, string>; body?: string }) => {
     if (down || !url.startsWith(ROOMS_URL)) throw new Error('offline')
-    const path = url.slice(ROOMS_URL.length), body = init.body ? JSON.parse(init.body) as { ids?: string[]; code?: string; game?: string } : {}
-    const text = JSON.stringify(path === '/rooms/matches' ? { matches: b.lobby.matches(body.ids!, time.now()) } : path === '/rooms/stats' ? b.lobby.stats() : b.lobby.look(body.game!, body.code!, time.now()))
+    const path = url.slice(ROOMS_URL.length).split('?')[0]!, body = init.body ? JSON.parse(init.body) as { ids?: string[]; code?: string; game?: string; id?: string } : {}
+    if (path === '/rooms/stats') b.lobby.chatOff(url.endsWith(`?${CHAT_OFF}`))
+    const text = path === '/rooms/report' ? JSON.stringify(b.lobby.report(body.id!, time.now())) : JSON.stringify(path === '/rooms/matches' ? { matches: b.lobby.matches(body.ids!, time.now()) } : path === '/rooms/stats' ? b.lobby.stats(time.now()) : b.lobby.look(body.game!, body.code!, time.now()))
     return new Response(text, { headers: { [PROOF]: proofOf(mac, init.headers[NONCE]!, text) } })
   })
   M.askWith()
@@ -45,7 +47,7 @@ export async function whole(k: Kit, M: Matches) {
       const it = { at: o.from ?? freshAddress(), wallet: o.w }
       const page = createPage(b, { thinks: 120, ...o, ours: {
         enter: (body) => R.enterRoom(k.row(game), body, it.wallet, it.at),
-        worth: (match, session) => R.worthFor(k.row(game), match, session), got: (match, session) => R.gotFrom(k.row(game), match, session),
+        worth: (match, session) => R.worthFor(k.row(game), match, session), got: (match, session) => R.gotFrom(k.row(game), match, session), report: (id, session) => R.reportFrom(k.row(game), id, session),
       } })
       return Object.assign(page, { from: it.at, /** Another network, or somebody signs in: from the next question on. */ now(as: Partial<typeof it>) { Object.assign(it, as) } })
     },

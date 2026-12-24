@@ -6,6 +6,7 @@ import { PacksLine } from '@/components/plugins-panel'
 import { Switch } from '@/components/rules/fields'
 import { borrowedNames } from '@/components/rules/plugins'
 import type { Problems } from '@/components/rules/problems'
+import { PLAIN_SIGNS, ShowCoin } from '@/components/rules/signs'
 import { BuybackOffer, BuybackSet, openBuyback, withBuyback } from '@/components/rules/buyback-said'
 import { TogetherQuestion } from '@/components/together/question'
 import { alsoRead } from '@/components/together/words'
@@ -112,6 +113,10 @@ export function GameStep({ form, own, problems, refusedPacks, config, plan, star
         </div>
         <p className="mt-2.5 text-[15px] text-ink-3">{config?.aiMode === 'demo' ? 'In demo mode a scripted builder stands in for both, so this choice changes nothing yet.' : 'Both get the same instructions, tools and budget.'}</p>
       </fieldset>
+
+      <div className="mt-7">
+        <ShowCoin on={form.settings.signs?.on !== false} symbol={form.symbol ? `$${form.symbol}` : 'your ticker'} onChange={(on) => onChange({ settings: { ...form.settings, signs: { ...PLAIN_SIGNS, ...form.settings.signs, on } } })}>What they say, and where you want them, is in the next step under Feel.</ShowCoin>
+      </div>
 
       <Higgsfield on={form.higgsfield} config={config} onChange={(higgsfield) => onChange({ higgsfield })} />
     </Section>

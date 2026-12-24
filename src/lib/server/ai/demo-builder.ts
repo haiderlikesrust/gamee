@@ -66,7 +66,7 @@ export async function demoBuild(c: BuildContext): Promise<BuildResult> {
   const wired = job.kind === 'autofix' ? null : wireWords(c.game, ws.root, c.from, before)
   const save = (m: Manifest) => writeFileSync(path.join(ws.root, 'manifest.json'), manifestText(job.kind === 'autofix' ? m : keepLocked(c.orders.locks, c.orders.before.manifest, m)))
   save({ ...before, theme, params, ...(wired && { moments: wired.moments, packs: wired.packs }) })
-  c.say('info', `Demo builder: ${wired ? 'putting the rules in words into the game' : steps[1]}.`)
+  c.say('info', `Demo builder: ${wired ? 'putting what was said in words into the game' : steps[1]}.`)
   await c.wait(1500)
 
   let test = await c.test()

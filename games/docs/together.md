@@ -117,5 +117,5 @@ Cards: `room.deal([deck, deck], { cards: 3, least: 1, of: ['1', '2'] })` shuffle
 1. Something changes in `update` for everybody although only one screen saw the reason. Send it.
 2. Points in `room.on` without `if (from.me)`: then all get them.
 3. A player holds a flag or sits in a car and leaves. Free it in `room.on('left', (_, seat) => ...)`.
-4. A list of names, a countdown, a waiting room, a "you won against" text: the page and the engine have them.
+4. A list of names, a countdown, a waiting room, a chat, a "you won against" text: the page and the engine have them. In a match Enter opens the chat of the page, so give your own actions other keys. A game that binds Enter keeps it, and the chat takes T.
 5. `Math.random`, `Date.now`, or `ctx.rng` in an effect only one player sees. For looks take `Math.random`, for the world `ctx.rng`.

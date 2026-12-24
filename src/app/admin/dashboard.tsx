@@ -19,6 +19,7 @@ import { SafetySection, type SafetyView } from './safety'
 import type { OffGame } from '@/lib/server/off'
 import { OffSection } from './off'
 import { StopSection, type StopView } from './stops'
+import { TalkSection, type TalkView } from './talk'
 import { Cell, Table } from './table'
 
 export interface JobLine { id: string; mint: string; game: string; what: string; status: 'queued' | 'running' | 'failed'; error: string | null; budgetUsd: number; spentUsd: number; at: number }
@@ -31,7 +32,7 @@ export interface Outside {
   /** Only while coins are play money and the AI is real. */
   demoLimit: { usedUsd: number; limitUsd: number } | null
 }
-type FromServer = Outside & { jobs: JobLine[]; plugins: PluginView; platform: PlatformState; off: OffGame[]; stops: StopView; safety: SafetyView; bases: BaseLine[] }
+type FromServer = Outside & { jobs: JobLine[]; plugins: PluginView; platform: PlatformState; off: OffGame[]; talk: TalkView; stops: StopView; safety: SafetyView; bases: BaseLine[] }
 
 /** Below this a couple of full builds would drain the account. */
 const LOW_CREDIT_USD = 20
@@ -94,7 +95,7 @@ function Waiting() {
   )
 }
 
-function warnings(d: AdminOverview, { higgsfield, covers, demoLimit, plugins, platform, stops, safety }: FromServer): { bad: boolean; title: string; text: string }[] {
+function warnings(d: AdminOverview, { higgsfield, covers, demoLimit, plugins, platform, stops, safety, talk }: FromServer): { bad: boolean; title: string; text: string }[] {
   const out = [...safety.alerts]
   if (!d.worker.alive) out.push({ bad: true, title: 'The worker is not running', text: 'Prices, fee claims, builds, fixes and payouts are all paused. Start it with: npm run worker' })
   const stopped = stops.switches.filter((s) => s.since !== null)
@@ -108,6 +109,7 @@ function warnings(d: AdminOverview, { higgsfield, covers, demoLimit, plugins, pl
   if (demoLimit && !d.openrouter.paused && demoLimit.usedUsd >= demoLimit.limitUsd * 0.8) out.push({ bad: true, title: `${usd(demoLimit.usedUsd)} of the ${usd(demoLimit.limitUsd)} demo limit is used`, text: 'Coins are play money here but the AI is real. Building stops at the limit. DEMO_AI_LIMIT_USD sets it.' })
   const owed = plugins.attention.filter((o) => o.status === 'refund_due' && o.mode !== 'demo').length
   if (owed) out.push({ bad: true, title: `${owed} ${owed === 1 ? 'player' : 'players'} paid for a pack that never opened`, text: 'The orders are listed below, with the memo Collector Crypt needs to find the money.' })
+  if (talk.reports.length) out.push({ bad: false, title: `${talk.reports.length + talk.more} ${talk.reports.length + talk.more === 1 ? 'line' : 'lines'} from the chat ${talk.reports.length + talk.more === 1 ? 'was' : 'were'} reported`, text: 'The list is below, under “Reported lines”. Throw one away when you have read it.' })
   if (platform.is === 'broken') out.push({ bad: true, title: 'PLATFORM_MINT does not work, so no coin is pinned', text: platform.why })
   if (platform.is === 'works' && !platform.ours) out.push({ bad: true, title: `Is ${platform.name} really your coin?`, text: `It is pinned everywhere as the coin of this site, but the wallet that launched it, ${shortAddress(platform.launchedBy)}, is not in ADMIN_WALLETS.` })
   if (!d.modes.payouts) out.push({ bad: false, title: 'Payouts are switched off', text: `Contests, events, coin rules and buybacks wait until PAYOUTS_ENABLED is true.${d.totals.pendingRewards ? ` ${d.totals.pendingRewards} ${d.totals.pendingRewards === 1 ? 'payment is' : 'payments are'} waiting.` : ''}` })
@@ -182,6 +184,7 @@ function Overview({ data: d, server, stale }: { data: AdminOverview; server: Fro
 
       <StopSection view={server.stops} />
       <OffSection games={server.off} />
+      <TalkSection view={server.talk} />
 
       <SafetySection view={server.safety} />
       <BasesSection bases={server.bases} />

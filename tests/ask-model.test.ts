@@ -81,6 +81,7 @@ describe('with a model', () => {
     ['a question about something the page asks itself', { questions: [q('place', 'What is the ticker of your coin?', [['ABC', 'It is ABC now.'], ['DEF', 'It is DEF now.']])] }, /decided elsewhere/],
     ['a promise nobody can keep', { questions: [q('place', 'Where do they meet?', [['An online lobby', 'Players from all over meet in an online lobby.'], ['A bar', 'It starts in a bar.']])] }, /promises \\"/],
     ['coins', { questions: [q('must', 'What happens after a win?', [['A prize', 'The winner earns 500 coins.'], ['A new map', 'A new map opens.']])] }, /about coins or money/],
+    ['coins by their ticker', { questions: [q('must', 'What happens after a kill?', [['A prize', 'Every kill gives $GOB.'], ['A new map', 'A new map opens.']])] }, /about coins or money/],
     ['a name of somebody else', { questions: [q('must', 'What should it look like?', [['Like Fortnite', 'It looks like Fortnite.'], ['Like a film', 'It looks like a film.']])] }, /fortnite/i],
     ['two questions in one', { questions: [q('place', 'Where is it? And when?', [['A city', 'It is in a city.'], ['A wood', 'It is in a wood.']])] }, /exactly one question/],
     ['our own buttons as answers', { questions: [q('place', 'Where is it?', [['A city', 'It is in a city.'], ['You decide', 'The AI decides it.']])] }, /2 to 4 different answers/],
@@ -95,6 +96,12 @@ describe('with a model', () => {
     expect(a.by).toBe('model')
     expect(router.chats).toHaveLength(2)
     expect(text(router.chats[1]!, 'user')).toMatch(why)
+  })
+
+  test('a ticker that only hangs somewhere is no money', async () => {
+    router.replies = [say({ ...GOOD, questions: [q('must', 'What stands on the billboards?', [['The coin', 'The ticker $GOB is on the billboards.'], ['A poster', 'Old film posters are on the billboards.']])] })]
+    await askFor(OWNER, start, model)
+    expect(router.chats).toHaveLength(1)
   })
 
   test('the second time the bad part is left out, and the rest is used', async () => {

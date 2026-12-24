@@ -1,4 +1,5 @@
 import { clamp, TAU, THREE } from '@ploot/engine'
+import { campBoards } from './posters.js'
 
 // What the platforms do. Each function builds one piece and returns it:
 //   { kind, x, y, z, r }  middle of the top and how far it reaches
@@ -158,9 +159,10 @@ export function createPieces(ctx, stock, theme) {
   }
 
   // ---- Camps ------------------------------------------------------------------
+  const board = campBoards(ctx)
   /** Raises the flag of a camp when it is reached. */
   function camp(owner, x, y, z, turn) {
-    add(owner, 'pole', x, y, z, turn, 1)
+    add(owner, 'pole', x, y, z, turn, 1); board(x - Math.cos(turn) * 1.6, y, z + Math.sin(turn) * 1.6, turn + Math.PI)
     const flag = add(owner, 'flag', x, y + 0.9, z, turn, 1), at = new THREE.Vector3(x, y, z)
     let up = 0
     solid(owner, { kind: 'cylinder', at: [x, y, z], radius: 0.3, height: 3, layer: 'prop' })

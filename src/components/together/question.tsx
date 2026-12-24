@@ -4,6 +4,7 @@ import { Button } from '@/components/ui'
 import type { Plays } from '@/lib/match'
 import type { TogetherSaid } from '@/lib/rooms'
 import type { Book } from '@/lib/together'
+import { ChatChoice } from './chat-choice'
 import { TOGETHER_QUESTION, TogetherChoice } from './choice'
 import { FromWords } from './said'
 import type { Meets } from './words'
@@ -30,6 +31,7 @@ export function TogetherQuestion({ said, plays, book, own, error, onTake, onPlan
       <h3 id="together-title" className="mb-2.5 font-sans! text-sm! font-semibold! tracking-normal!">{TOGETHER_QUESTION}</h3>
       <FromWords className="mb-3" said={said} rooms={rooms} book={book} onTake={onTake} onPlan={onPlan} />
       <TogetherChoice plays={plays} value={book.settings} onChange={set} error={error} />
+      {(chosen ? chosen.way !== 'alone' : !!book.settings.match) && <div className="mt-5"><ChatChoice value={book.settings} onChange={({ chat }) => onTake({ ...book, settings: { ...book.settings, chat } })} /></div>}
       {chosen?.way === 'alone' && others && <p className="mt-2.5 text-[15px] text-ink-2">Your description speaks of others. The game stays for one player.</p>}
     </section>
   )

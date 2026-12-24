@@ -1,15 +1,17 @@
 import { createHmac, randomBytes } from 'node:crypto'
-import { askLook, socketUrl } from '../../../rooms/ask'
+import { askLook, askReport, socketUrl } from '../../../rooms/ask'
+import { putReport } from './chat-reports'
 import { ANIMALS, CODE_LENGTH, CODE_LETTERS, looksOf, readCode, ROOM_ERRORS, sealTicket, TIMES, type MatchGot, type MatchWorth, type RoomAnswer, type RoomEntryBody, type RoomLook, type TogetherView } from '../rooms'
 import { get, type GameRow } from './db'
 import { roomsAt } from './env'
 import { sessionSecret } from './secret'
 import { factsFor, hereOf, lookAround, togetherOf } from './here'
 import { fail, logError } from './http'
-import { economyOf, gameById } from './lookup'
+import { economyOf, gameById, settingsOf } from './lookup'
 import { enterMatch, matchGot, overMatch, playedIn, runIn, startMatch, worthOfMatch } from './matches'
 import { visitorOf } from './play'
 import { HOUR, SECOND } from './rate'
+import { stopped } from './stops'
 
 // The door to playing together: tickets, codes and what a page asks before, during and after a match. A ticket says what
 // is the same on every screen and which run it is, and nothing about the person: no wallet, no balance, no tier.
@@ -58,7 +60,7 @@ function personOf(row: GameRow, wallet: string | null, visitor: string | null, s
   return Buffer.from(p, 'base64url')
 }
 
-/** A run and a ticket for the next match. Nobody else is here: then nothing is made, and he plays alone. */
+/** A run and a ticket for the next match. Nobody else is here: then nothing is made, and he plays alone, unless he opens a public lobby. */
 export async function enterRoom(was: GameRow, { want, way, format, code: said, party: from, sessionId }: RoomEntryBody, wallet: string | null, address: string): Promise<RoomAnswer> {
   const at = where()
   await lookAround(SECOND)
@@ -81,7 +83,7 @@ export async function enterRoom(was: GameRow, { want, way, format, code: said, p
     ticket: sealTicket({
       v: 1, id: runId, until: Date.now() + TIMES.ticket, game: row.id, met: link ? 'link' : 'open', room: link ? code ?? newFriendsCode(row.id) : code,
       way: picked.way,
-      facts: { version: session.version, settings: session.settings, ways: old, ...(formats && { formats }) }, made, ...(formats && { wants, party: together }),
+      facts: { version: session.version, settings: session.settings, ways: old, ...(formats && { formats }) }, made, ...(formats && { wants, party: together }), ...(want === 'open' && code === null && { opens: true }), chat: settingsOf(row).chat !== false && !stopped('chat'),
       p: p.toString('base64url'), a: visitor, animal: p[0]! % ANIMALS.length, looks: looksOf(session.player, economyOf(row).items),
     }, at.mac),
   }
@@ -106,7 +108,15 @@ export async function worthFor(row: GameRow, match: string, sessionId: string): 
   inside(row, sessionId)
   // Without a price or an answer the match goes on without a prize, and he hears that.
   await startMatch(row, match).catch((e: unknown) => logError(`start of match ${match}`, e))
-  return worthOfMatch(match, runIn(match, sessionId))
+  return worthOfMatch(match, runIn(match, sessionId), sessionId)
+}
+/** Somebody has reported a line of the chat. His page only has the number of the report, and what was said comes from the program. */
+export async function reportFrom(row: GameRow, id: string, sessionId: string): Promise<{ ok: true }> {
+  inside(row, sessionId)
+  const r = await askReport(where(), id)
+  if (!r || r.game !== row.id) fail(404, 'no_report', 'This line could not be reported. Try it once more.')
+  putReport(r, get<{ wallet: string | null }>('SELECT s.wallet FROM runs r JOIN sessions s ON s.id = r.session_id WHERE r.id = ? AND r.game_id = ?', r.run, row.id)?.wallet ?? null)
+  return { ok: true }
 }
 /** Afterwards: what it has brought him. waits: ask again a little later, or let the worker do it. */
 export async function gotFrom(row: GameRow, match: string, sessionId: string): Promise<MatchGot> {

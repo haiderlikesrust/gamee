@@ -29,6 +29,7 @@ Engine: sculpt, bodies
 | `room.js`, `light.js` | the inn with its window, the lamp, the fire and the four times of day | change the place |
 | `layout.js` | where everything lies on wide and tall screens, the two camera places, a free place for a card stand | change the table plan |
 | `sounds.js`, `main.js` | own sounds and music moods, the start, the table behind the title | |
+| `posters.js` | the coin on boards and flags (`ctx.signs`) | move or add signs |
 
 ## Theme
 

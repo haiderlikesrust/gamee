@@ -18,8 +18,8 @@ Where something stands in `<` and `>`, type your own instead, without the two si
 
 ## 1. Stop everything
 
-1. Type `npm run stop -- all`. No treasury pays, nobody can launch, the AI stops building, no card packs, and matches with others bring nothing. It works at once, also when the site is broken.
-2. To stop only payouts: `npm run stop -- payouts`. The admin page has the same switches. The pages then tell players that payouts are paused, and name no time for a payment. What you stop with a command goes on only with a command. What was stopped on the admin page can go on there, and your wallet has to sign for it. Somebody wins matches with others in a way that cannot be right? `npm run stop -- matches` stops only what they bring. People can still play together, and runs alone go on as always.
+1. Type `npm run stop -- all`. No treasury pays, nobody can launch, the AI stops building, no card packs, no chat, and matches with others bring nothing. It works at once, also when the site is broken.
+2. To stop only payouts: `npm run stop -- payouts`. The admin page has the same switches. The pages then tell players that payouts are paused, and name no time for a payment. What you stop with a command goes on only with a command. What was stopped on the admin page can go on there, and your wallet has to sign for it. Somebody wins matches with others in a way that cannot be right? `npm run stop -- matches` stops only what they bring. People can still play together, and runs alone go on as always. The chat in lobbies gets out of hand? `npm run stop -- chat` stops it on the whole site within seconds, and the matches go on. What people have reported stands on the admin page under "Reported lines" for 14 days.
 3. To take the whole site down as well, press Ctrl+C in the window where it runs.
 
 Trading cannot be stopped. It happens on Meteora, not here. Fees wait there and are not lost.

@@ -102,6 +102,9 @@ export class Hud extends Pieces {
   loading(text: string, share?: number) { const [p, i] = [this.el.load!.querySelector('p')!, this.el.load!.querySelector('i')!]; p.textContent = text; i.hidden = share === undefined; if (share !== undefined) i.style.setProperty('--k', String(clamp(share))) }
   loaded() { this.el.load!.classList.add('off'); setTimeout(() => this.el.load!.remove(), 700) }
 
+  /** The logo of the coin, in place of the drawn coin in the menus. It is a background and moves nothing, because the menus of a run that is played again are laid out without it. */
+  face(picture: string | null) { this.root.classList.toggle('coined', !!picture); if (picture) this.root.style.setProperty('--coin', `url("${picture}")`); else this.root.style.removeProperty('--coin') }
+
   // ---- Screens --------------------------------------------------------------
 
   show(s: Screen) {

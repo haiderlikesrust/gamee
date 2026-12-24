@@ -333,7 +333,7 @@ class Table {
     if (!m) return
     const { way, as, most, side } = this.facts.ways[0]!, { economy, symbol } = this.o, now = performance.now()
     const say = (x: Parameters<Room['text']>[1]) => this.room!.text(c.seat, x, now)
-    if (m.t === 'hello') c.mail.push({ t: 'setup', ...this.facts.settings, room: { way, as, most, side, seat: c.seat, ...(this.way.shape && { format: this.way.shape.format }) } } as HostToGame)
+    if (m.t === 'hello') c.mail.push({ t: 'setup', ...this.facts.settings, signs: { name: 'Test coin', ticker: symbol, line: '' }, room: { way, as, most, side, seat: c.seat, ...(this.way.shape && { format: this.way.shape.format }) } } as HostToGame)
     else if (m.t === 'ready') {
       c.ready = true
       const nobody = { balance: 0, tier: economy.tiers[0]!, inventory: {} }

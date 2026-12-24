@@ -226,7 +226,7 @@ export function visitorOf(address: string): string {
 
 /**
  * `address` is where the request came from. Without it a signed-out visitor counts as nobody when they report a bug.
- * room: 0 for runs alone, 1 for matches with whoever is here, 2 for matches with friends who came by a link. It never changes.
+ * room: 0 for runs alone, 1 for matches in a public lobby, 2 for a private one, where nothing counts. It never changes.
  */
 export async function startSession(row: GameRow, wallet: string | null, address: string | null = null, room: 0 | 1 | 2 = 0): Promise<PlaySession> {
   const version = row.version_n
@@ -356,7 +356,7 @@ export async function startRun(row: GameRow, sessionId: string, signedIn: string
     run('UPDATE sessions SET runs = runs + 1, last_seen = ?, boost = ?, fair = ? WHERE id = ?', now, held, fair, sessionId)
     if (room) {
       // What somebody holds is written down for a match too, because a prize can be limited by it. Nothing of a match is played again.
-      if (wallet && who.sure) noteHeld(row.id, wallet, BigInt(Math.floor(who.balance)) * COIN_UNIT, now)
+      if (wallet && who.sure && session.room === 1) noteHeld(row.id, wallet, BigInt(Math.floor(who.balance)) * COIN_UNIT, now)
       return { runId: id, reload }
     }
     if (said.carried) run('UPDATE runs SET reason = ? WHERE id = ?', CARRIED, id)
@@ -396,6 +396,8 @@ export async function ruleInRun(row: GameRow, sessionId: string, runId: string, 
   const who = await standing(row, session.wallet)
   return tx(() => {
     const r = openRun(sessionId, runId)
+    // Nothing in a private lobby counts, so nothing is written down either. A match from before that was so goes on as it was told.
+    if (session.room === 2 && !get('SELECT 1 FROM seats x JOIN matches m ON m.id = x.match_id WHERE x.run_id = ? AND m.began_at < ?', runId, kvGet<number>('private.since') ?? 0)) return { hits: [] }
     if (!r.wallet) fail(401, 'signed_out', 'Sign in before the run starts to keep what rules give you.')
     if (nr && get<{ n: number }>('SELECT COUNT(*) n FROM rule_hits WHERE ref = ? AND rule_id = ?', runId, ruleId)!.n >= nr) return { hits: [] }
     // Our engine does not even report it.

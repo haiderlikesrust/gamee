@@ -326,7 +326,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   last_seen INTEGER NOT NULL,
   runs INTEGER NOT NULL DEFAULT 0,
   crashed INTEGER NOT NULL DEFAULT 0,
-  -- 0: alone. In a match with others: 1 the rooms program put them together, 2 they came by a link.
+  -- 0: alone. In a match with others: 1 a public lobby, the rooms program put them together, 2 a private lobby, where nothing counts.
   room INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE INDEX IF NOT EXISTS sessions_game ON sessions(game_id, started_at);
@@ -671,6 +671,9 @@ export function migrate(d: DatabaseSync) {
   d.exec('CREATE INDEX IF NOT EXISTS sessions_visitor ON sessions(visitor, wallet) WHERE wallet IS NOT NULL')
   // What was already spent on a card of the plan.
   d.exec('CREATE INDEX IF NOT EXISTS jobs_card ON jobs(game_id, card) WHERE card IS NOT NULL')
+  // Nothing in a private lobby counts. What had begun by now keeps what its people were told, and a minute more: the release before this one still tells it to some while it stops.
+  const told = () => d.prepare(`SELECT 1 FROM kv WHERE key = 'private.since'`).get() !== undefined
+  step(() => !told(), () => d.exec(`INSERT INTO kv(key, value, updated_at) SELECT 'private.since', CASE WHEN EXISTS (SELECT 1 FROM matches) THEN ${Date.now() + 60_000} ELSE 0 END, ${Date.now()}`))
   // Last: they need the new columns, and copying the rounds would take away the ones that stand on them.
   d.exec(ROOM_WALLS)
 }
@@ -705,6 +708,14 @@ CREATE TRIGGER IF NOT EXISTS room_run_open BEFORE INSERT ON runs WHEN NEW.accept
 CREATE TRIGGER IF NOT EXISTS room_run_counts BEFORE UPDATE OF accepted ON runs
   WHEN NEW.accepted <> 0 AND OLD.accepted = 0 AND (SELECT room FROM sessions WHERE id = NEW.session_id) <> 0 AND NOT EXISTS (SELECT 1 FROM seats x JOIN matches m ON m.id = x.match_id WHERE x.run_id = NEW.id AND x.ms IS NOT NULL AND m.receipt IS NOT NULL)
   BEGIN SELECT RAISE(ABORT, 'a match counts by its receipt'); END;
+-- Nothing in a private lobby counts: no run, so no points, no contest, no day, no prize, and nothing a rule gives. Only a match that ran while this wall was built ends as it was told.
+CREATE TRIGGER IF NOT EXISTS private_counts BEFORE UPDATE OF accepted ON runs
+  WHEN NEW.accepted <> 0 AND OLD.accepted = 0 AND (SELECT room FROM sessions WHERE id = NEW.session_id) = 2
+    AND NOT EXISTS (SELECT 1 FROM seats x JOIN matches m ON m.id = x.match_id WHERE x.run_id = NEW.id AND (m.way = 'team' OR m.kind = 'race') AND m.began_at < (SELECT CAST(value AS INTEGER) FROM kv WHERE key = 'private.since'))
+  BEGIN SELECT RAISE(ABORT, 'nothing in a private lobby counts'); END;
+CREATE TRIGGER IF NOT EXISTS private_hits BEFORE UPDATE OF status ON rule_hits
+  WHEN NEW.status = 'counted' AND EXISTS (SELECT 1 FROM runs r JOIN sessions s ON s.id = r.session_id WHERE r.id = CASE WHEN NEW.ref LIKE 'won:%' THEN substr(NEW.ref, 5) ELSE NEW.ref END AND s.room = 2 AND r.accepted = 0)
+  BEGIN SELECT RAISE(ABORT, 'nothing in a private lobby counts'); END;
 CREATE TRIGGER IF NOT EXISTS seat_fits BEFORE INSERT ON seats
   WHEN NOT EXISTS (SELECT 1 FROM runs r JOIN sessions s ON s.id = r.session_id JOIN matches m ON m.id = NEW.match_id
                    WHERE r.id = NEW.run_id AND s.room = CASE m.met WHEN 'open' THEN 1 ELSE 2 END AND r.accepted = 0 AND r.game_id = m.game_id AND s.version_n = m.version_n)

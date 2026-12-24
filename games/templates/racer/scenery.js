@@ -1,5 +1,6 @@
 import { clamp, mix, noise, Rng, shade, smooth, TAU, THREE, toColor } from '@ploot/engine'
 import { windmill, lighthouse, observatory, house, balloon, boat, seaArch, sunRing, gantry, stand } from './landmarks.js'
+import { hangPosters } from './posters.js'
 
 // Puts the landmarks, plants and moving bits around the course. Every corner has
 // something of its own, so a player always knows where they are.
@@ -21,6 +22,8 @@ export function buildScenery(ctx, track, land, c) {
     const o = far(loose((s) => boat(s, pal, sail, x), { x, y: 0, z }, turn, k)), seed = x * 0.3
     moving.push((t) => { o.position.y = Math.sin(t * 0.9 + seed) * 0.16 - 0.05; o.rotation.z = Math.sin(t * 0.7 + seed) * 0.05; o.rotation.x = Math.sin(t * 0.8 + seed * 2) * 0.03 })
   }
+
+  hangPosters(ctx, track, land)
 
   // 3 to 5: the lighthouse.
   {

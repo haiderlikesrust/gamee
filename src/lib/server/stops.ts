@@ -8,7 +8,7 @@ import './env'
 // broken, and somebody who cannot run a command can still make or delete the file. The site and the worker look at it
 // right before each action. This module must not import db.ts, directly or through something else.
 
-export const STOPS = ['payouts', 'launches', 'building', 'packs', 'matches'] as const
+export const STOPS = ['payouts', 'launches', 'building', 'packs', 'matches', 'chat'] as const
 export type StopId = (typeof STOPS)[number]
 
 /** For the commands, the admin page and docs/EMERGENCY.md. */
@@ -37,6 +37,11 @@ export const STOP_INFO: Record<StopId, { name: string; stops: string; goesOn: st
     name: 'Matches',
     stops: 'Matches with others bring nothing: no points, no wins, no coins. What was set aside for one that runs goes back into its pot.',
     goesOn: 'People can still play together for fun. Runs alone count as always, and prizes that are won already are paid.',
+  },
+  chat: {
+    name: 'Chat',
+    stops: 'Nobody can write to others any more, in any game. It takes a few seconds.',
+    goesOn: 'Lobbies and matches go on. Lines that were reported stay on the admin page.',
   },
 }
 

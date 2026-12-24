@@ -5,9 +5,10 @@ import Image from 'next/image'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { togetherMenu } from '@/components/together/lines'
 import { LinkCard } from '@/components/together/link-card'
+import { LobbyPanel } from '@/components/together/lobbies'
 import { lateNews } from '@/components/together/room-words'
 import { RoomWindow } from '@/components/together/room-window'
-import { OTHERS_HASH, readGoal, roomBefore, setHash, useRoom } from '@/components/together/use-room'
+import { intoLobby, OTHERS_HASH, readGoal, roomBefore, setHash, useRoom } from '@/components/together/use-room'
 import { Button, cx, Sheet } from '@/components/ui'
 import { useWallet } from '@/components/wallet'
 import { coins, compact, gamePath, useConfig, usd } from '@/lib/client'
@@ -18,7 +19,7 @@ import { emptyHands, notYet, restLine } from './contest-lines'
 import { CENT, cents, countsWhen, earnTitle, nextRun, pays, standingIn, waysOf, winningIn, type NextRun, type RunResult, type Standing } from './earn'
 import { EarnSheet } from './earn-sheet'
 import { GameHost, useCanFullscreen, useFullscreen, useMuted, type GameHostHandle, type Strip } from './game-host'
-import { AgainIcon, BackIcon, BagIcon, ExpandIcon, MutedIcon, ShrinkIcon, SoundIcon, TrophyIcon } from './icons'
+import { AgainIcon, BackIcon, BagIcon, ExpandIcon, MutedIcon, PeopleIcon, ShrinkIcon, SoundIcon, TrophyIcon } from './icons'
 import { AddToHomeScreen, InstallButton, isApp } from './install'
 import { leading } from './overview-section'
 import { ShopSection } from './shop'
@@ -27,7 +28,7 @@ import { TradePanel } from './trade-panel'
 import { useGame } from './use-game'
 
 
-type Panel = 'trade' | 'shop' | 'prizes' | 'over' | null
+type Panel = 'trade' | 'shop' | 'prizes' | 'over' | 'lobbies' | null
 
 /** The end of a run plays out before the score screen. Moving the picture sooner would show. */
 const DOCK_MS = 1700
@@ -131,6 +132,12 @@ export function PlayerWindow({ initial, behind, payouts: known, rooms = false }:
     if (goal === null) return setPlace((p) => (p === 'first' ? 'alone' : p))
     if (goal === 'friends') { setPlace('room'); return enter({ want: 'friends' }) }
     if (goal === 'others') { setHash(''); setPlace('alone'); return enter({ want: 'any' }) }
+    if ('lobby' in goal) {
+      // A link from yesterday can name a way that the creator has taken out. Then it is whatever is played now.
+      const w = live.current.game.together?.ways.find((x) => (x.format ?? x.way) === goal.lobby)
+      setHash(''); setPlace('room')
+      return enter(w ? intoLobby(w) : { want: 'open' })
+    }
     invited.current = goal.code
     setPlace('card')
   }, [enter])
@@ -177,8 +184,9 @@ export function PlayerWindow({ initial, behind, payouts: known, rooms = false }:
   const looking = step === 'asking' && place === 'alone'
   const inRoom = place === 'room' && view !== null
   const join = () => { fullOnce(); setPlace('room'); enter({ want: 'friends', code: invited.current! }) }
-  const together = (want: 'any' | 'friends', way: RoomWay | null, format?: string) => {
+  const together = (want: 'any' | 'friends' | 'list', way: RoomWay | null, format?: string) => {
     if (looking) return
+    if (want === 'list') return setPanel('lobbies')
     fullOnce()
     if (want === 'friends') setPlace('room')
     enter({ want, ...(way && { way }), ...(format && { format }) })
@@ -277,6 +285,8 @@ export function PlayerWindow({ initial, behind, payouts: known, rooms = false }:
           <span className={cx('max-w-full truncate', side && '[@media(max-height:300px)]:sr-only')}>{balance > 0 ? compact(balance) : 'Get'}<span className={cx(side && 'sr-only')}> {game.symbol}</span></span>
           {balance > 0 && <span className="sr-only">, buy or sell</span>}
         </button>
+        {/* The menu of the game has it too, and there it is never hidden. */}
+        {rooms && !!game.together?.ways.length && !game.together.rests && <IconButton label="Public lobbies" onClick={() => setPanel('lobbies')} className={side ? '[@media(max-height:460px)]:hidden' : 'max-sm:hidden'}><PeopleIcon /></IconButton>}
         {game.shop.length > 0 && <IconButton label="Shop" onClick={() => setPanel('shop')} className={cx(side && '[@media(max-height:380px)]:hidden')}><BagIcon /></IconButton>}
         {side && prize ? (
           <button type="button" onClick={() => setPanel('prizes')} aria-label="What you can earn here, and the best runs" className="num flex w-13 shrink-0 flex-col items-center gap-0.5 rounded-2xl px-1 py-1.5 text-xs font-semibold hover:bg-sunken dark:hover:bg-line/60">
@@ -320,6 +330,9 @@ export function PlayerWindow({ initial, behind, payouts: known, rooms = false }:
       <Sheet open={panel === 'shop'} onClose={close} title="Shop">
         {/* The host asks before anything is paid, the same way as for a purchase inside the game. */}
         <ShopSection narrow game={game} player={account?.player ?? null} onBuy={(item) => { close(); host.current?.buy(item) }} />
+      </Sheet>
+      <Sheet open={panel === 'lobbies'} onClose={close} title="Play with others">
+        <LobbyPanel game={game} onLobby={(w) => { close(); fullOnce(); setPlace('room'); enter(intoLobby(w)) }} onPrivate={() => { close(); together('friends', null) }} />
       </Sheet>
       <StartOver open={panel === 'over'} onClose={close} name={game.name} wallet={session} go={async () => { await host.current?.startOver() }} />
       <Sheet wide open={panel === 'prizes'} onClose={close} title={earnTitle(game)}>

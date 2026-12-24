@@ -4,12 +4,14 @@ import Image from 'next/image'
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
 import { CoverMessage, NO_ENGINE, UNREACHED, useCrashes, useMuted, type Dock } from '@/components/game/game-host'
 import { describeHit } from '@/components/game/run-host'
+import { useSigns } from '@/components/game/sign-wire'
 import type { PlayerAccount } from '@/components/game/use-player'
 import { cx, Spinner } from '@/components/ui'
 import { BRIDGE_VERSION, gameRule, parseGameMessage, type GameRule, type HostToGame } from '@/lib/bridge'
 import { api, errorText } from '@/lib/client'
 import { payHours } from '@/lib/limits'
 import { meter, ROOM_FRAME_SAYS, roomItems, roomPlayer, roomRules, type RoomFromGame, type RoomToGame, type RoomWay } from '@/lib/rooms'
+import { signsOf } from '@/lib/signs'
 import type { GameDetail, RuleHit } from '@/lib/types'
 import type { Link, LinkView } from './link'
 
@@ -21,13 +23,16 @@ const WAITING_MS = 8000, SLOW_MS = 25_000
 /** More rules than this never come true in an honest match. The server counts at most five a day of each. */
 const RULES = 40
 
-/** The rules every screen of a room has: the same list for all, whoever holds what. */
-export function rulesInRoom(game: Pick<GameDetail, 'economy' | 'waitingRules' | 'closedRules'>, way: RoomWay): GameRule[] {
+/** The rules every screen of a room has: the same list for all, whoever holds what. In a private lobby a rule can still change the game, and nobody hears of it, because it gives nothing. */
+export function rulesInRoom(game: Pick<GameDetail, 'economy' | 'waitingRules' | 'closedRules'>, way: RoomWay, open = true): GameRule[] {
   const off = new Set([...game.waitingRules, ...(game.closedRules ?? [])])
+  if (!open) return rulesInRoom(game, way).flatMap((r) => (r.then.length ? [{ ...r, report: false }] : []))
   return roomRules(game.economy.rules.filter((r) => r.on && !r.who.tier && !r.who.group && !off.has(r.id) && r.when.on !== 'won' && (!r.counts || r.counts.includes(way))).map((r) => gameRule(r)))
 }
 
 export interface RoomFrameHandle { focus: () => void }
+
+const writing = () => !!document.activeElement?.matches('input, textarea')
 
 export function RoomFrame({ game, account, link, view, paused, docked, onNote, onEarned, ref, children }: {
   game: GameDetail; account: PlayerAccount | null; link: Link; view: LinkView
@@ -46,10 +51,11 @@ export function RoomFrame({ game, account, link, view, paused, docked, onNote, o
   const is = phase.of === key ? phase.is : 'loading'
 
   const player = account && account.player.wallet === (session?.player.wallet ?? null) ? account.player : session?.player ?? null
-  const live = useRef({ game, player, frame, muted, key, session })
-  useEffect(() => { live.current = { game, player, frame, muted, key, session } })
+  const live = useRef({ game, player, frame, muted, key, session, open: view.open })
+  useEffect(() => { live.current = { game, player, frame, muted, key, session, open: view.open } })
 
   const post = useCallback((m: HostToGame) => el.current?.contentWindow?.postMessage(m, '*'), [])
+  const signs = useSigns(signsOf(game), game.logo, post)
   const toldMuted = useRef<boolean | null>(null), told = useRef('')
   /** Everything a game in a room ever hears about its own player. */
   const tell = useCallback((what: 'init' | 'player') => {
@@ -58,7 +64,7 @@ export function RoomFrame({ game, account, link, view, paused, docked, onNote, o
     const { items } = g.economy, { way } = f.start, mine = roomPlayer(p, items, way)
     told.current = JSON.stringify(mine)
     // practice says who has no wallet, so it is the same for everybody.
-    if (what === 'init') { toldMuted.current = m; post({ t: 'init', v: BRIDGE_VERSION, symbol: g.symbol, player: mine, items: roomItems(items, way), tiers: [], muted: m, practice: false, spots: [], rules: rulesInRoom(g, way) }) }
+    if (what === 'init') { toldMuted.current = m; post({ t: 'init', v: BRIDGE_VERSION, symbol: g.symbol, player: mine, items: roomItems(items, way), tiers: [], muted: m, practice: false, spots: [], rules: rulesInRoom(g, way, live.current.open) }) }
     if (what === 'player' || m) post({ t: 'player', player: mine })
   }, [post])
 
@@ -86,7 +92,7 @@ export function RoomFrame({ game, account, link, view, paused, docked, onNote, o
     if (is !== 'ready' || paused === wasPaused.current) return
     wasPaused.current = paused
     post({ t: paused ? 'pause' : 'resume' })
-    if (!paused) el.current?.focus({ preventScroll: true })
+    if (!paused && !writing()) el.current?.focus({ preventScroll: true })
   }, [is, paused, post])
 
   // ---- Rules --------------------------------------------------------------------------------
@@ -95,7 +101,7 @@ export function RoomFrame({ game, account, link, view, paused, docked, onNote, o
   const rule = useCallback((ruleId: string) => {
     const { game: g, player: p } = live.current, at = link.run(), match = link.view.match?.n ?? 0, r = rules.current
     if (r.match !== match) rules.current = { match, n: 0 }
-    if (!p?.wallet || !at || rules.current.n >= RULES || !g.economy.rules.some((x) => x.id === ruleId)) return
+    if (!live.current.open || !p?.wallet || !at || rules.current.n >= RULES || !g.economy.rules.some((x) => x.id === ruleId)) return
     rules.current.n++
     api<{ hits: RuleHit[] }>(`/api/games/${mint}/run`, { body: { ...at, action: 'rule', ruleId } }).then(({ hits }) => {
       for (const h of hits) { const text = describeHit(h, g.symbol, g.rulePot?.coins, g.payoutsPaused, payHours(g.economy.treasury.rulePay)); if (text) onNote(text) }
@@ -117,7 +123,7 @@ export function RoomFrame({ game, account, link, view, paused, docked, onNote, o
       const m = parseGameMessage(e.data), s = live.current
       if (!m || !s.key) return
       switch (m.t) {
-        case 'hello': if (s.frame) post({ t: 'setup', ...s.frame.facts.settings, room: s.frame.start }); break
+        case 'hello': if (s.frame) post({ t: 'setup', ...s.frame.facts.settings, room: s.frame.start, signs: signs() }); break
         case 'ready':
           wasPaused.current = false
           setPhase({ of: s.key, is: 'ready' })
@@ -141,10 +147,11 @@ export function RoomFrame({ game, account, link, view, paused, docked, onNote, o
     }
     window.addEventListener('message', listen)
     return () => window.removeEventListener('message', listen)
-  }, [link, post, tell, rule, report, fps, setMuted])
+  }, [link, post, tell, rule, report, fps, setMuted, signs])
 
   useImperativeHandle(ref, () => ({ focus: () => el.current?.focus({ preventScroll: true }) }), [])
-  useEffect(() => { if (is === 'ready') el.current?.focus({ preventScroll: true }) }, [is])
+  // Somebody who writes to the others while it loads keeps the keyboard.
+  useEffect(() => { if (is === 'ready' && !writing()) el.current?.focus({ preventScroll: true }) }, [is])
 
   const again = () => { link.unready(); setTried((n) => n + 1) }
   return (

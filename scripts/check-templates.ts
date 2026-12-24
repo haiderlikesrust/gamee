@@ -12,6 +12,7 @@ import { CONNECTIONS, gameCsp, SANDBOX } from '../src/lib/server/ai/shell'
 import { TESTER_FILES } from '../src/lib/server/ai/stage'
 import { childEnv } from '../src/lib/server/env'
 import { gameHtml } from '../src/lib/server/play'
+import { standIn } from '../src/lib/server/signs'
 import { ruleSchema, type GameLook, type GamePlayer, type Item, type Manifest, type Tier } from '../src/lib/types'
 import { buildEngine, enginePath, engineRoot, testerPath, testerRoot } from './build-engine'
 
@@ -136,7 +137,7 @@ class Host {
       this.seen.push(m)
       if (m.t === 'error') this.fail(`${m.phase} error: ${m.message}\n${m.stack.split('\n').slice(0, 6).join('\n')}`)
       if (m.t === 'perf') this.perf.push(m)
-      if (m.t === 'hello') await this.send({ t: 'setup', ...this.setup })
+      if (m.t === 'hello') await this.send({ t: 'setup', ...this.setup, signs: await standIn() })
       if (m.t === 'ready') await this.send({ t: 'init', v: 1, symbol: 'TEST', player: this.player, items: ITEMS, tiers: TIERS, muted: true, practice: false, spots: SPOTS, rules: RULES })
       if (m.t === 'play') await this.send({ t: 'seed', seed: this.seed++ })
       if (m.t === 'rule') await this.send({ t: 'given', ruleId: m.ruleId, text: 'You got the badge Five seconds' })

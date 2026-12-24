@@ -50,8 +50,10 @@ export interface Judged { beats: { winner: number; loser: number }[]; won: numbe
 const day = (from: string) => from.split('.', 1)[0]
 /** Whether two people can beat each other at all. */
 export const elsewhere = (a: Pick<Known, 'wallet' | 'from'>, b: Pick<Known, 'wallet' | 'from'>) => a.wallet !== b.wallet && a.from !== null && b.from !== null && day(a.from) === day(b.from) && a.from !== b.from
-/** Whether own points count. By link they do where nobody can hand them to somebody else. */
-export const pointsCount = (r: Pick<Receipt, 'way' | 'as' | 'met'>) => r.met !== 'link' || r.way === 'team' || r.as === 'race'
+/** Whether a match counts for anything at all: points, rules, contests, badges, days. In a private lobby nothing does, whatever is played there. */
+export const pointsCount = (r: Pick<Receipt, 'met'>) => r.met !== 'link'
+/** How it was until there were private lobbies: a team and a race by link brought points. Only for matches that had begun by then, see privateSince() in server/matches.ts. */
+export const countedOnce = (r: Pick<Receipt, 'way' | 'as'>) => r.way === 'team' || r.as === 'race'
 /** "won" with first: 1, 2 or 3. Never more than half of those who can win, so nobody is paid for taking part. */
 export const inFirst = (j: Judged, i: number, first: number) => j.won.includes(i) || (j.places[i] !== null && j.places[i]! <= Math.min(first, Math.floor(j.of / 2)) && j.beats.some((b) => b.winner === i))
 

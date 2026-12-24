@@ -87,7 +87,7 @@ export function LogoField({ logo, name, error, onChange }: { logo: string; /** W
       <CoinFace logo={logo} className="size-24 sm:size-32" onMissing={() => onChange('')} />
       <div>
         <Button ref={change} onClick={() => file.current?.click()} data-problem={error ? '' : undefined} aria-describedby="logo-note" className={cx(error && 'outline-2 outline-down')}>{logo ? 'Change logo' : 'Upload a logo'}</Button>
-        <p id="logo-note" className={cx('mt-2 text-[13px]', error ? 'text-down' : 'text-ink-3')}>{error ?? (logo ? 'How your coin looks in wallets.' : 'Every coin needs one. PNG, JPG or WebP.')}</p>
+        <p id="logo-note" className={cx('mt-2 text-[13px]', error ? 'text-down' : 'text-ink-3')}>{error ?? (logo ? 'How your coin looks in wallets, and on posters in the game.' : 'Every coin needs one. PNG, JPG or WebP.')}</p>
         {!logo && letterOf(name) && <TextButton aria-busy={drawing || undefined} onClick={() => void takeLetter()}>{drawing ? 'Making your logo' : <>No picture? Use the letter {letterOf(name)}</>}</TextButton>}
       </div>
       <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" tabIndex={-1} aria-label="Logo file" onChange={(e) => void pick(e.target.files?.[0])} />

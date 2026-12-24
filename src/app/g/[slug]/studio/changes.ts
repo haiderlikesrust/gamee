@@ -42,7 +42,7 @@ const NEXT_PAYMENT = /^(From the next payment, at .*? UTC): /
 const NEWS = /^(?:News from the creator|The creator took the news)/
 
 /** What diffSettings says about playing together. */
-const PLAYING = /^(?:From the next match: |New way to play |“.*” cannot be played |The game is for one player again)/
+const PLAYING = /^(?:From the next match: |People in a lobby can|New way to play |“.*” cannot be played |The game is for one player again)/
 
 export function changesOf(before: Work, after: Work, known: Known): Changes[] {
   const made = { rooms: known.rooms ?? [], match: known.match }, meets = (w: Work) => meetOf(w.settings, made, 'works').ways.length > 0

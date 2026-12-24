@@ -1,4 +1,5 @@
 import { ROOM_FRAME_SAYS } from '../../src/lib/rooms'
+import { readSigns, type Signs } from '../../src/lib/signs'
 import type { FirstSetup, GameRule, GameToHost, HostToGame, OpenedCard } from '../../src/lib/bridge'
 import type { GamePlayer, Item, SpotInfo, Tier } from '../../src/lib/types'
 import { clamp } from './math'
@@ -91,6 +92,9 @@ export class Coin {
   onMessage: ((m: HostToGame) => void) | null = null
   onRules: ((rules: GameRule[]) => void) | null = null
   onPackOpened: ((card: OpenedCard) => void) | null = null
+  /** The logo can come later than the setup, also while the game is still being built. It is only seen, so it goes past the tape. */
+  private late: Signs | null | undefined; private sign: ((signs: Signs | null) => void) | null = null
+  onSigns(fn: (signs: Signs | null) => void) { this.sign = fn; if (this.late !== undefined) fn(this.late) }
   /** Tells whoever asked for the setup that it is here, or that nobody will answer. */
   private answered: ((s: unknown) => void) | null = null
 
@@ -98,7 +102,7 @@ export class Coin {
   room = false
 
   constructor() {
-    if (this.hosted) addEventListener('message', (e) => { if (e.source !== window.parent) return; const m = e.data as { t?: unknown; tape?: unknown } | null; if (m?.t === 'again') return this.taped?.(m.tape); if (m?.t === 'againSize') return this.sized?.(); if (tape.mode === 'play') return; if (m?.t !== 'setup') tape.host(e.data); this.receive(e.data) })
+    if (this.hosted) addEventListener('message', (e) => { if (e.source !== window.parent) return; const m = e.data as { t?: unknown; tape?: unknown } | null; if (m?.t === 'again') return this.taped?.(m.tape); if (m?.t === 'againSize') return this.sized?.(); if (tape.mode === 'play') return; if (m?.t === 'signs') { const s = readSigns((m as { signs?: unknown }).signs); if (s !== undefined) { this.late = s; this.sign?.(s) } return } if (m?.t !== 'setup') tape.host(e.data); this.receive(e.data) })
   }
 
   /** What the creator has set. Without a page, or without an answer in time, the game's own values stay. */

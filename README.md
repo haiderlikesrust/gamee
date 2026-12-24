@@ -83,7 +83,7 @@ WantedBy=multi-user.target
 
 | | |
 |---|---|
-| `npm run stop -- all`, `npm run go -- all` | stops payouts, launches, building and card packs, and starts them again |
+| `npm run stop -- all`, `npm run go -- all` | stops payouts, launches, building, card packs, what matches bring and the chat, and starts them again |
 | `npm run keys` | shows any treasury and its key, and what it still owes |
 | `npm run recover` | finds every coin again with only the seed and the chain |
 | `npm run move-treasuries` | takes every treasury to a new seed when somebody has seen the old one |

@@ -44,7 +44,7 @@ Skipping settles nothing. The other questions can still be skipped. Next to the 
 
 | | Entries | Why |
 |---|---|---|
-| Another game | `together`, `price`, `people`, `chat`, `saves`, `making`, `internet`, `platform`, `device`, `adult` | Without it, it is not the game that was asked for |
+| Another game | `together`, `price`, `people`, `chat` (voices, friends lists, clans), `write` (a text chat, there already where people play together), `saves`, `making`, `internet`, `platform`, `device`, `adult` | Without it, it is not the game that was asked for |
 | A promise about money | `pot`, `entry`, `luck`, `first`, `self`, `holders`, `othermoney`, `invites` | People would buy or play for something that never comes |
 | A note, stops nobody | `brands` (same game, own names; a console the game shall run on is no brand but the wish `platform`, see `consoles.ts`), `look` (same game, drawn in the way of its base), `paying` (possible, as a rule or a contest in the next step) | The AI replaces it, and the page says so |
 

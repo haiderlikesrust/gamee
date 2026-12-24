@@ -5,10 +5,12 @@ import sharp from 'sharp'
 import { BRIDGE_VERSION, gameRule, parseGameMessage, spotInfo, widestScore, type GameRule, type HostToGame } from '../../bridge'
 import { blankEconomy } from '../../rules'
 import type { RoomTest } from '../../rooms'
+import type { Signs } from '../../signs'
 import type { Economy, GameLook, GamePlayer, Manifest, PlaySettings, SpotInfo } from '../../types'
 import { get, type GameRow } from '../db'
 import { economyOf, settingsOf } from '../lookup'
 import { spotsWith } from '../plugins/settings'
+import { signsWithLogo, standIn } from '../signs'
 import { readManifest } from './policy'
 import type { Pulse } from './pulse'
 import { comesOutSame, describeSame, type SameTest } from './same'
@@ -121,12 +123,14 @@ function settingsFor(gameId: string, manifest: Manifest, code: string, o: Playte
   const { dials, look, minutes } = o.settings ?? (row ? settingsOf(row) : { dials: {}, look: {}, minutes: 0 })
   const lacks = lackingFor(economy.rules, manifest.moments, hooksOf(code))
   return {
-    economy, look: manifest.look, symbol: o.symbol ?? row?.symbol ?? 'TEST', scoring: manifest.scoring, setup: { dials, look, minutes }, save: null as string | null,
+    economy, look: manifest.look, symbol: o.symbol ?? row?.symbol ?? 'TEST', scoring: manifest.scoring, setup: { dials, look, minutes }, save: null as string | null, signs: null as Signs | null,
     spots: (o.spots ?? (row ? spotsWith(gameId, manifest) : [])).map(spotInfo),
     rules: economy.rules.filter((r) => r.on && !lacks.has(r.id)).map((r) => gameRule(r)), waiting: economy.rules.filter((r) => r.on && lacks.has(r.id)).map((r) => r.id),
   }
 }
 type Played = ReturnType<typeof settingsFor>
+/** What stands on the signs in the test: the coin itself, as for players, or an emblem of ours for a game without a coin. */
+const signsFor = (gameId: string) => { const row = get<GameRow>('SELECT * FROM games WHERE id = ?', gameId); return row ? signsWithLogo({ ...row, settings: settingsOf(row) }) : standIn() }
 
 /** Only whether a run comes out the same twice, for a version that is live without an answer to that. */
 export async function sameTwice(gameId: string, dir: string, seconds?: number, signal?: AbortSignal): Promise<SameTest> {
@@ -141,8 +145,9 @@ export async function sameTwice(gameId: string, dir: string, seconds?: number, s
  */
 export async function playtest(gameId: string, dir: string, opts: PlaytestOptions = {}): Promise<PlaytestResult> {
   let game: Played | undefined
+  const signs = await signsFor(gameId)
   const all = () => onStage(gameId, dir, { viewport: VIEW }, opts.signal, (stage) => {
-    game = settingsFor(gameId, stage.manifest, readFileSync(path.join(dir, 'main.js'), 'utf8'), opts)
+    game = { ...settingsFor(gameId, stage.manifest, readFileSync(path.join(dir, 'main.js'), 'utf8'), opts), signs }
     return playOn(stage, gameId, game, opts)
   })
   let { crashed, lost, ...result } = await all()
@@ -414,7 +419,7 @@ class Tester {
     for (const data of JSON.parse(raw) as unknown[]) {
       const m = parseGameMessage(data)
       if (!m) continue
-      if (m.t === 'hello') await this.post(page, { t: 'setup', ...this.game.setup, save: this.game.save })
+      if (m.t === 'hello') await this.post(page, { t: 'setup', ...this.game.setup, save: this.game.save, signs: this.game.signs })
       else if (m.t === 'save') this.saved = m.text
       else if (m.t === 'ready') this.readyMs ??= Date.now() - start
       else if (m.t === 'runStart') this.runStarted = true

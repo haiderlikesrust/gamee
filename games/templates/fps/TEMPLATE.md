@@ -22,6 +22,7 @@ Engine: players, first-person, physics, enemies
 | `title.js` | soldiers and camera behind the menu | change the first picture |
 | `versus.js` | matches of people against each other: `STARTS`, `LOOT`, `RULES`, points | change what a match is |
 | `main.js` | connects the parts, what happens on every event | add effects to events |
+| `posters.js` | the coin on boards and flags (`ctx.signs`) | move or add signs |
 
 `operation` of the engine plays `MISSIONS`, `trooper` is the test player.
 

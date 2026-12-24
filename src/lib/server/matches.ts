@@ -2,7 +2,7 @@ import { askMatches } from '../../../rooms/ask'
 import { widestScore } from '../bridge'
 import { forPoints, partOf, rivals } from '../match'
 import { leftOf24h, MATCH_PRIZE, NOTHING, type Sum } from '../limits'
-import { elsewhere, inFirst, inMs, judge, MATCH, partsOf, hereMs, idle, leftIt, playedMs, pointsCount, type Judged, type Known } from '../matches'
+import { countedOnce, elsewhere, inFirst, inMs, judge, MATCH, partsOf, hereMs, idle, leftIt, playedMs, pointsCount, type Judged, type Known } from '../matches'
 import { AFTER_WHY, ASK_MOST, BEFORE_WHY, LEAST_HOLD, sideOf, TIMES, type AfterWhy, type BeforeWhy, type MatchGot, type MatchWorth, type Receipt, type RoomMatch } from '../rooms'
 import { listed } from '../rules'
 import type { PlaySession, RuleHit } from '../types'
@@ -47,6 +47,12 @@ const BACKSTOP = 2 * HOUR
 const FORGOTTEN = 3 * HOUR
 /** So long a receipt is kept, to answer questions. */
 const KEPT = 30 * DAY
+/**
+ * Since when nothing in a private lobby counts, set once by the migration. What people were told before the start of a match
+ * holds, so one that had begun by then ends by the rule it began with. The wall private_counts in schema.ts says the same.
+ */
+export const privateSince = () => kvGet<number>('private.since') ?? 0
+const countsAt = (m: Pick<RoomMatch, 'way' | 'as' | 'met'>, began: number) => pointsCount(m) || (began < privateSince() && countedOnce(m))
 
 // ---- In ----------------------------------------------------------------------------------
 
@@ -130,7 +136,7 @@ export function startMatch(row: GameRow, id: string): Promise<void> {
     const m = (await ask([id]))?.[0]
     if (!m || m.game !== row.id || m.phase === 'over') return
     const began = asked + (m.phase === 'countdown' ? m.ms : -m.ms)
-    const set = prizeSet(row), against = m.way === 'versus' && m.met === 'open', contested = against && !forPoints(m.format)
+    const set = prizeSet(row), points = countsAt(m, began), against = m.way === 'versus' && m.met === 'open', contested = against && !forPoints(m.format)
     const rows = m.runs.map((r) => seatOf(row, m, r))
     const wallets = [...new Set(rows.flatMap((x) => (x?.wallet ? [x.wallet] : [])))]
     const money = Boolean(contested && set && payoutsOn() && !resting())
@@ -154,11 +160,12 @@ export function startMatch(row: GameRow, id: string): Promise<void> {
       }
       const why = (i: number): BeforeWhy | null => {
         const k = known[i]
-        // Signing in would change nothing where a match among friends is for fun.
-        if (!k) return pointsCount(m) ? 'guest' : 'link'
+        // Signing in would change nothing in a private lobby.
+        if (!points) return 'link'
+        if (!k) return 'guest'
         if (resting()) return 'rests'
         if (against && !contested) return 'goal'
-        if (!contested) return m.way === 'versus' ? 'link' : null
+        if (!contested) return null
         if (k.barred) return 'own'
         if (!held) return 'late'
         if (!k.holds) return 'coins'
@@ -184,8 +191,8 @@ export function startMatch(row: GameRow, id: string): Promise<void> {
       rows.forEach((x, i) => {
         if (!x) return
         const prize = m.format ? whole((prizes.get(i)?.promise ?? 0n) * first(i) / 1_000_000n) : whole((prizes.get(i)?.promise ?? 0n) / BigInt(m.side))
-        const points = known[i] && !resting() && pointsCount(m), win = points && contested && known[i]!.holds && !known[i]!.barred && others(i).all > 0
-        told[x.id] = { before: { counts: win || (points && m.way === 'team') ? 'all' : points ? 'points' : 'none', prize, why: whys[i] ?? (playing.includes(i) && prize === 0 ? nothing(i) : null), ...(whys[i] === 'coins' && { need: whole(need) }) } }
+        const own = known[i] && !resting() && points, win = own && contested && known[i]!.holds && !known[i]!.barred && others(i).all > 0
+        told[x.id] = { before: { counts: win || (own && m.way === 'team') ? 'all' : own ? 'points' : 'none', prize, why: whys[i] ?? (playing.includes(i) && prize === 0 ? nothing(i) : null), ...(whys[i] === 'coins' && { need: whole(need) }) } }
       })
       run(`INSERT INTO matches(id, game_id, version_n, way, kind, met, began_at, worth, created_at, format) VALUES(?,?,?,?,?,?,?,?,?,?)`, id, row.id, m.version, m.way, m.as, m.met, began, JSON.stringify(told), now, m.format ? JSON.stringify(m.format) : null)
       rows.forEach((x, i) => { if (x) run('INSERT INTO seats(run_id, match_id, holds, side, party) VALUES(?,?,?,?,?)', x.id, id, held && known[i] ? (known[i]!.holds ? 1 : 0) : null, m.format ? side(i) : null, friends?.[i] ?? null) })
@@ -226,8 +233,10 @@ async function costOf(row: GameRow, coins: bigint, most: bigint): Promise<bigint
 }
 
 /** What the page shows a player in the countdown. Nothing was written: the check took too long, or he is a guest in a match we know nothing of yet. */
-export function worthOfMatch(id: string, runId: string | null): MatchWorth {
-  return (runId ? toldOf(id)[runId]?.before : undefined) ?? { counts: resting() ? 'none' : 'points', prize: 0, why: resting() ? 'rests' : 'late' }
+export function worthOfMatch(id: string, runId: string | null, sessionId?: string): MatchWorth {
+  const told = runId ? toldOf(id)[runId]?.before : undefined
+  if (!told && sessionId && get<{ room: number }>('SELECT room FROM sessions WHERE id = ?', sessionId)?.room === 2) return { counts: 'none', prize: 0, why: 'link' }
+  return told ?? { counts: resting() ? 'none' : 'points', prize: 0, why: resting() ? 'rests' : 'late' }
 }
 
 // ---- Afterwards ----------------------------------------------------------------------------------
@@ -317,12 +326,12 @@ function parked(row: GameRow, r: Receipt, rows: (SeatRow | null)[], ended: numbe
 /** wins: what each winner was promised, and whether he still holds the coins he needs. coin, quote: what of it is there, and what the rest costs now. */
 interface Settled { id: string; r: Receipt; went: Set<number>; ended: number; /** Maybe not for the first time, see putBackAt(). */ again: boolean; rows: (SeatRow | null)[]; known: (Known | null)[]; j: Judged; rests: boolean; who: Map<string, Standing>; wins: Map<number, { coin: bigint; has: boolean }>; coin: bigint; quote: bigint }
 function settle(row: GameRow, { id, r, went, ended, again, rows, known, j, rests, who, wins, coin, quote }: Settled) {
-  const now = Date.now(), was = get<{ ended_at: number | null }>('SELECT ended_at FROM matches WHERE id = ?', id)
+  const now = Date.now(), was = get<{ ended_at: number | null; began_at: number }>('SELECT ended_at, began_at FROM matches WHERE id = ?', id)
   // The site and the worker are two programs.
   if (was && was.ended_at !== null) return
   // Like endRun: what is known within ten seconds still counts for the round in which the match ended.
   // After a restore only for that one: it was paid, or it is still open.
-  const at = Math.min(again ? ended : Math.max(ended, now - COUNTED_AFTER + SECOND), now), began = ended - r.length, day = utcDay(at)
+  const at = Math.min(again ? ended : Math.max(ended, now - COUNTED_AFTER + SECOND), now), began = ended - r.length, day = utcDay(at), fair = countsAt(r, was?.began_at ?? began)
   if (!was) run(`INSERT INTO matches(id, game_id, version_n, way, kind, met, began_at, created_at, format) VALUES(?,?,?,?,?,?,?,?,?)`, id, row.id, r.version, r.way, r.as, r.met, began, now, r.format ? JSON.stringify(r.format) : null)
   run('UPDATE matches SET ended_at = ?, why = ?, receipt = ? WHERE id = ?', ended, r.why, JSON.stringify(r), id)
 
@@ -331,10 +340,12 @@ function settle(row: GameRow, { id, r, went, ended, again, rows, known, j, rests
     const s = r.seats[i]!
     // The site has opened this run after he says he came in: then the time is not true.
     if (!x || r.why === 'restart' || (x.ended_at !== null && x.reason !== REPLACED) || x.started_at > began + s.in + 5 * SECOND) return 'broke'
-    if (x.wallet === null) return pointsCount(r) ? 'guest' : 'link'
+    // The one reason for everybody in there, also for whoever did nothing or left at once.
+    if (!fair) return 'link'
+    if (x.wallet === null) return 'guest'
     if (rests) return 'rests'
     const ms = inMs(r, s), most = widestScore(publishedManifest(row.id, x.version_n).scoring, JSON.parse(x.rules) as RunRule[], (Math.min(ms, x.minutes ? x.minutes * MINUTE : Infinity) + NETWORK_SLACK) / 1000)
-    return went.has(i) && s.done === null ? 'other' : hereMs(r, s) < MIN_RUN ? 'brief' : idle(s) ? 'idle' : s.score > most ? 'high' : !pointsCount(r) ? 'link' : null
+    return went.has(i) && s.done === null ? 'other' : hereMs(r, s) < MIN_RUN ? 'brief' : idle(s) ? 'idle' : s.score > most ? 'high' : null
   })
   rows.forEach((x, i) => {
     if (!x) return
@@ -414,14 +425,15 @@ function settle(row: GameRow, { id, r, went, ended, again, rows, known, j, rests
     ended, String(quote), String(coin), now, JSON.stringify(plan), prizeRound(id))
 }
 /** What stands in his run. */
-const reasonOf = (w: AfterWhy | 'guest' | 'rests' | 'link') => (w === 'guest' ? 'Sign in to get on the leaderboard.' : w === 'link' ? 'Friends came by a link, so this match is for fun.' : w === 'rests' ? BEFORE_WHY.rests : AFTER_WHY[w])
+const reasonOf = (w: AfterWhy | 'guest' | 'rests' | 'link') => (w === 'guest' ? 'Sign in to get on the leaderboard.' : w === 'link' ? BEFORE_WHY.link : w === 'rests' ? BEFORE_WHY.rests : AFTER_WHY[w])
 
 /** On his own screen he came in first, or he was never beaten. */
 const firstHere = (r: Receipt, i: number, j?: Judged) => { const s = r.seats[i]!; if (r.format && j?.places[i]) return j.places[i] === 1; return r.way === 'versus' && (r.as === 'last' ? s.done === null : s.says?.[s.seat] === 1) }
 /** Why somebody whose points count has not won. Null: somebody else was better, or it is something from before the match. */
 function lostWhy(r: Receipt, j: Judged, i: number, can: boolean): MatchGot['why'] {
   const s = r.seats[i]!
-  if (r.way === 'versus' && r.met === 'link') return 'link'
+  // It counts by the rule from before, see privateSince().
+  if (r.met === 'link') return null
   if (r.way === 'versus' && forPoints(r.format)) return 'goal'
   if (r.format ? leftIt(r, s) : s.out !== null && s.done === null) return 'gone'
   if (j.doubted.includes(i)) return 'differ'

@@ -47,7 +47,10 @@ const TEAM = [
   '(?:jugar|jugamos|sobrevivir|construir) (?:\\w+ ){0,3}juntos', '(?:jouer|survivre|construire) (?:\\w+ ){0,3}ensemble', '(?:jogar|sobreviver|construir) (?:\\w+ ){0,3}juntos', 'en equipo con amigos',
   `(?:teams?|squads?) of (?:${N} )?${PLAYERS}`,
 ]
+/** "2 against 2", "three versus three". Only with the same number on both sides: "2 against 20" is mostly a hero and his enemies. */
+const EVEN_SIDES = [['1', 'one'], ['2', 'two'], ['3', 'three'], ['4', 'four'], ['5', 'five'], ['6', 'six'], ['8', 'eight'], ['10', 'ten'], ['12', 'twelve']].map(([n, word]) => `(?:${n}|${word}) (?:against|versus) (?:${n}|${word})`)
 const VERSUS = [
+  ...EVEN_SIDES,
   '\\d ?(?:v|vs|gegen|contra|contre|on) ?\\d', 'one (?:vs?|versus|on) one', 'uno contra uno', 'un contre un', 'eins gegen eins', 'um contra um',
   'pvpv?e?', 'player (?:vs?|versus|against) player', 'jugador contra jugador', 'joueur contre joueur', 'spieler gegen spieler', 'jogador contra jogador',
   `(?:against|vs|versus|contra|contre|gegen|challenge|challenging|race|racing|beat|beating|fight|fighting|battle|battling|duel|outrun|retar a|desafiar|defier) (?:${FRIENDS}|(?:another|other|real|online|random|otro|otra|un autre|otros|andere|echte|autres|vrais|outros) ${PLAYERS}|real ${PLAYERS}|others(?: online)?|strangers)(?! (?:monsters?|robots?|bots?|animals?))`,
@@ -124,7 +127,7 @@ function alsoHeard(prompt: string): Wish | null {
 }
 
 function howMany(part: string): number | null {
-  const sides = /(?<= )(\d) ?(?:v|vs|on|gegen|contra|contre) ?(\d)(?= )/.exec(part)
+  const sides = /(?<= )(\d) ?(?:v|vs|on|against|versus|gegen|contra|contre) ?(\d)(?= )/.exec(part)
   const one = / (?:one (?:vs?|versus|on) one|uno contra uno|un contre un|eins gegen eins|um contra um) /.test(part)
   // "squads of 2 players" says how big a side is, not how many play.
   const people = new RegExp(`(?<! (?:teams?|squads?|groups?) of )(?<= )(${N}) (?:\\w+ )?(?:${PLAYERS}|friends|amigos|amis|freunden?)(?= )`).exec(part)
@@ -184,6 +187,8 @@ const BIG = any(
   'tournaments?', 'torneos?', 'tournois?', 'turniere?n?', 'torneios?', 'campeonatos?', 'championships?', 'grand finals?', 'heats', 'brackets?',
   '(?:every|each|once an?|cada|jeden|jede|chaque|todo|toda) (?:day|night|evening|friday|saturday|sunday|week|dia|noche|semana|viernes|abend|freitag|woche|soir|vendredi|semaine|noite|sexta) (?:at|um|a las|a) \\d{1,2}(?: \\d\\d)?(?: ?[ap]m| uhr| h)?',
 )
+/** The creator wants no chat between the people in a match. "No voice chat" is something else: there never is one. */
+const NO_CHAT = any('(?:no|without|disable|turn off|switch off|sin|sans|ohne|kein(?:en)?|sem|pas de) (?:the |a |any |el |den |o )?(?:text |live |in ?game |global )?chat(?:s|ting)?', 'chat (?:is |should be |must be |stays )?(?:off|disabled|deactivated|aus)')
 const NEGATIVE = /(?: no| not| non| never| without| dont| don t| sin| nunca| ohne| kein\w*| nicht| nie| sans| pas de| pas| jamais| sem| nao| nem) (?:\w+ ){0,2}$/
 const CROWD = /(?<= )(\d{2,3}) (?:\w+ )?(?:players?|people|persons?|jugadores|personas|joueurs|personnes|spielern?|leute|personen|jogadores|pessoas)(?= )/
 
@@ -221,6 +226,8 @@ export function saidTogether(prompt: string, rooms: readonly ManifestRoom[], mat
     if (shaped) { parts.push(...shaped.parts); not.push(...shaped.not) }
     else if (ok.length < ways.length || ok.length === 0) not.push({ said: last && !ok.includes('versus') ? last.said : said, why: 'kind' })
     if (ok.length && !shaped?.parts.length) parts.push({ take: 'together', said, together: { way: ok.length === 2 ? 'both' : ok[0]!, ...(as && ok.includes('versus') ? { as } : {}), ...most } })
+    const quiet = pieces.find(({ p }) => NO_CHAT.test(p))
+    if (quiet && parts.length) parts.push({ take: 'quiet', said: quiet.said })
     if (crowd) not.push({ said: crowd.said, why: 'crowd', n: largest })
     const big = first(BIG)
     if (pays && rivals) {

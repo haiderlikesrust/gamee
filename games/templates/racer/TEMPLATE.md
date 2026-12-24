@@ -24,6 +24,7 @@ Engine: world-pieces, sculpt, players, vehicle
 | `feel.js` | engine and wind sound, sparks, dust, wind lines | change effects |
 | `ghost.js` | records and replays the best lap of the session | |
 | `title.js` | the starting grid on the title screen and its camera | change the title picture |
+| `posters.js` | the coin on boards and flags (`ctx.signs`) | move or add signs |
 
 ## Theme
 

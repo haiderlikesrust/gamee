@@ -6,6 +6,7 @@ import { useDesk } from './context'
 import { AddButton, Example, Examples, Part } from './entry'
 import { Dials, LookPicker, lookText } from './feel-parts'
 import { Choice, countOf, TextField } from './fields'
+import { CoinSigns } from './signs'
 
 export function Feel() {
   const { book: { settings: s }, set, game, problem } = useDesk()
@@ -32,6 +33,8 @@ export function Feel() {
       <Part title="How long a run lasts" text="With a limit, everybody has the same time for a high score.">
         <Choice label="How long a run lasts" hideLabel value={s.minutes} onChange={(minutes) => set({ minutes })} options={RUN_MINUTES.map((m) => ({ id: m, name: m ? `${m} min` : 'No limit' }))} className="max-w-2xl" />
       </Part>
+
+      <CoinSigns />
 
       <Part title="News" text="One line from you, next to the game. For example what changed, or when the next event is.">
         <News />

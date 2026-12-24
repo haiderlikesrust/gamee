@@ -75,7 +75,7 @@ export function togetherQuestion({ rivals }: Pick<About, 'rivals'>, quote: strin
 function onThePage(prompt: string, { rooms = [], match }: Made): { shaped: Shaped[]; /** Without a shape of its own, but the last one wins. */ last: boolean; ids: Set<Found['id']>; prize: boolean; /** The words it is said with. */ words: string[] } {
   const said = rooms.length ? saidTogether(prompt, rooms, match) : null
   const words = said?.parts.filter((p) => p.take === 'prize' || p.take === 'big').map((p) => p.said) ?? [], prize = words.length > 0, not = (why: string) => said?.not.some((n) => n.why === why)
-  return { shaped: said?.parts.filter((p) => p.take === 'format') ?? [], last: !!said?.parts.some((p) => p.take === 'together' && p.together.as === 'last'), prize, words, ids: new Set<Found['id']>([...(rooms.length ? ['together' as const] : []), ...(prize ? ['pot' as const] : []), ...(not('stake') ? ['entry' as const] : []), ...(not('sol') ? ['othermoney' as const] : [])]) }
+  return { shaped: said?.parts.filter((p) => p.take === 'format') ?? [], last: !!said?.parts.some((p) => p.take === 'together' && p.together.as === 'last'), prize, words, ids: new Set<Found['id']>([...(rooms.length ? ['together' as const, 'write' as const] : []), ...(prize ? ['pot' as const] : []), ...(not('stake') ? ['entry' as const] : []), ...(not('sol') ? ['othermoney' as const] : [])]) }
 }
 
 /** Two wishes that cannot both be true. A model finds more of them than these two. */

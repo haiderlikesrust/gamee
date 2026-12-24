@@ -8,6 +8,7 @@ import { items, recipes } from './make.js'
 import manifest from './manifest.json'
 import { createNights } from './nights.js'
 import { createPoints, POINTS } from './points.js'
+import { hangPosters } from './posters.js'
 import { createQuest } from './quest.js'
 import { titleCast, VIEW } from './title.js'
 
@@ -26,6 +27,7 @@ export default defineGame({
     land = createLand(ctx)
     beacons = createBeacons(ctx, land)
     cast = titleCast(ctx, land)
+    hangPosters(ctx, land)
     calmButton = titleButton(ctx, { label: 'Build in peace', casual: true })
     ctx.audio.music('calm', 0.3)
   },

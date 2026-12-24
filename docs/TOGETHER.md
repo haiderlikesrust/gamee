@@ -6,6 +6,8 @@ The plan is [MULTIPLAYER.md](MULTIPLAYER.md), and it is final. Running the progr
 
 Without `ROOMS_URL` there are no matches. With it empty nothing on the site changes: no page has a word about playing together, and the server takes nothing that needs others (`tests/together-off.test.ts`).
 
+Later came public and private lobbies and a text chat. Who does what in them is in MULTIPLAYER.md, 3a and 3b.
+
 ## What is there already (step 0)
 
 | Where | What |

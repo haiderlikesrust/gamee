@@ -6,7 +6,7 @@ import { Button, Spinner } from '@/components/ui'
 import { api, errorText } from '@/lib/client'
 import type { RoomLook } from '@/lib/rooms'
 import type { GameDetail } from '@/lib/types'
-import { lookWords } from './room-words'
+import { lookWords, PRIVATE_COUNTS } from './room-words'
 
 /** The picture of the game with one card on it: at the bottom on a phone, in the middle of a larger window. */
 export function CoverCard({ game, children }: { game: GameDetail; children: ReactNode }) {
@@ -47,6 +47,7 @@ export function LinkCard({ game, code, onJoin, onAlone }: { game: GameDetail; co
         <Button tone={problem?.final ? 'ink' : 'quiet'} size="lg" className="w-full" onClick={onAlone}>Play alone</Button>
       </div>
       <p className="mt-5 text-[15px] font-semibold">Free. You need no wallet.</p>
+      <p className="mt-1 text-[15px] text-ink-2">{PRIVATE_COUNTS}</p>
       <p className="mt-1 text-[13px] leading-snug text-ink-2">If anybody ever asks you for the secret words of a wallet, do not type them. This game never does.</p>
     </CoverCard>
   )

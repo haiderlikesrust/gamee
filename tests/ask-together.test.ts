@@ -1,11 +1,14 @@
 import { expect, test } from 'vitest'
 import type { Ask, Brief } from '../src/lib/brief'
 import { ROOM_MOST, type ManifestRoom } from '../src/lib/rooms'
-import type { Moment } from '../src/lib/types'
+import { asSaid, keepOpen, type Book } from '../src/lib/together'
+import { blankEconomy } from '../src/lib/rules'
+import { settingsSchema, type Moment } from '../src/lib/types'
 
 process.env.AI_MODE ??= 'demo'
 const { askFromWords } = await import('../src/lib/server/ai/ask')
-const { canHere, CAN_IDS, cannotSay, missing } = await import('../src/lib/server/ai/ask/can')
+const { CAN, canHere, CAN_IDS, cannotSay, missing } = await import('../src/lib/server/ai/ask/can')
+const { saidTogether } = await import('../src/lib/server/ai/plan-together')
 const { settleBrief } = await import('../src/lib/server/brief')
 
 // The questions before a launch, in a game that several people can play and in one that they cannot. The manifest decides.
@@ -21,7 +24,7 @@ const topics = (a: Ask) => a.questions.filter((q) => !q.after).map((q) => q.topi
 test('the list says no, and the manifest of a game says yes', () => {
   expect(missing()).toEqual(CAN_IDS)
   expect(missing({ rooms: [] })).toEqual(CAN_IDS)
-  expect(missing({ rooms: ROOMS })).toEqual(CAN_IDS.filter((id) => id !== 'together'))
+  expect(missing({ rooms: ROOMS })).toEqual(CAN_IDS.filter((id) => id !== 'together' && id !== 'write'))
   expect(canHere('chat', { rooms: ROOMS })).toBe(false)
 })
 
@@ -50,6 +53,26 @@ test('what the page does not say itself is still said', () => {
   const said = 'multiplayer shooter, entry fee 100 coins, the winner takes the pot'
   expect(told(ask(said, ROOMS))).toEqual([])
   expect(told(ask(said, []))).toEqual(expect.arrayContaining(['entry']))
+})
+
+test('writing to each other is there already in a game for several people, and a voice never is', () => {
+  for (const say of ['a shooter against other players with text chat', 'a pvp shooter where players can chat with each other', 'multiplayer shooter with team chat', 'multiplayer shooter with a chat system']) {
+    expect(told(ask(say, ROOMS)), say).toEqual([]); expect(told(ask(say, [])), say).toContain('write')
+  }
+  for (const say of ['a shooter against other players with voice chat', 'multiplayer shooter with proximity chat', 'multiplayer shooter with clans and friends list']) expect(told(ask(say, ROOMS)), say).toEqual(['chat'])
+  expect(told(ask('a shooter where the soldiers talk to each other over the radio', []))).toEqual([])
+  expect(CAN.write.says).toMatch(/for one player/); expect(CAN.chat.says).toMatch(/In a lobby they can write/)
+})
+test('"no chat" switches it off with the rest of the description, and the creator can switch it on again', () => {
+  const book: Book = { economy: blankEconomy(), settings: settingsSchema.parse({}) }
+  const quiet = (say: string) => !!saidTogether(say, ROOMS)?.parts.some((p) => p.take === 'quiet')
+  for (const say of ['a pvp shooter, no chat', 'multiplayer shooter without text chat', 'multiplayer shooter. Chat should be off.', 'ein mehrspieler shooter ohne chat', 'shooter multijugador sin chat']) expect(quiet(say), say).toBe(true)
+  for (const say of ['a pvp shooter', 'a pvp shooter with chat', 'a pvp shooter, no voice chat', 'a shooter for one player, no chat']) expect(quiet(say), say).toBe(false)
+  const said = saidTogether('a pvp shooter, no chat', ROOMS), shown = asSaid(said, book); expect(shown.settings).toMatchObject({ together: { way: 'versus' }, chat: false })
+  // Something else is changed: this still follows the description. The switch is pressed: it is their own from now on.
+  expect(keepOpen(said, book, { ...shown, settings: { ...shown.settings, minutes: 5 } }).settings).toEqual({ ...book.settings, minutes: 5 })
+  const on = keepOpen(said, book, { ...shown, settings: { ...shown.settings, chat: undefined } }); expect(on.settings.together).toMatchObject({ way: 'versus' }); expect(asSaid(said, on).settings.chat).toBeUndefined()
+  const plain = saidTogether('a pvp shooter', ROOMS), off = keepOpen(plain, book, { ...asSaid(plain, book), settings: { ...asSaid(plain, book).settings, chat: false } }); expect(asSaid(plain, off).settings.chat).toBe(false)
 })
 
 test('a line in the brief', () => {

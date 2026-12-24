@@ -25,6 +25,7 @@ import { weapon } from './weapons'
 import { WEAPONS } from './weapons-kit'
 import { Boosts, Rulebook, Score, withSetup, type Happening } from './rules'
 import { Saves } from './save'
+import { SignShop, signCalls } from './signs'
 import { Sky } from './sky'
 import { Spots } from './spots'
 import { goBlind } from './blind'
@@ -34,6 +35,7 @@ import { KEEPS_UP_SOFT, pack, unpack } from '../../src/lib/tape-form'
 import { lookIn, type GameRule, type GameThen, type OpenedCard } from '../../src/lib/bridge'
 import type { Without } from '../../src/lib/types'
 import type { Bot, Ctx, Game, Run, Time } from './types'
+import { Talk } from './talk'
 import { World } from './world'
 
 
@@ -263,7 +265,7 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
     // Filled in by BoardKit below.
     ...(null as never as BoardCtx),
     scene, camera, renderer, input, audio, fx, hud, coin, rng: new Rng(1), time, params: manifest.params, theme: manifest.theme, manifest, bot, world, sky, physics, run, player: null, vehicles: [], navGrid: null,
-    mobs: null as never, pickups: null as never, room: null as never, topDown: null as never, flyer: null as never, armor: null as never, duel: null as never, drive: null as never, add: null as never, crowd: null as never, spot: null as never,
+    mobs: null as never, pickups: null as never, room: null as never, topDown: null as never, flyer: null as never, armor: null as never, duel: null as never, drive: null as never, add: null as never, crowd: null as never, spot: null as never, signs: null as never,
     firstPerson: (o) => use(new FirstPerson(ctx, o)), thirdPerson: (o) => use(new ThirdPerson(ctx, o)), runner: (o) => use(new Runner(ctx, o)),
     vehicle(o) { const v = new Vehicle(ctx, o); if (v.driven) use(v); ctx.vehicles.push(v); return v },
     viewModel(kind, colors) { hands?.object.removeFromParent(); hands?.dispose(); hands = viewModel(kind, colors); camera.add(hands.object); room.holds(kind, hands); return hands },
@@ -296,6 +298,9 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
   const cast = new Cast(ctx)
   Object.assign(ctx, movers(ctx), { add: cast.add, crowd: cast.crowd })
   const spots = new Spots(ctx), offers = new Offers(ctx, hud.root); ctx.spot = spots.add
+  // Without a page around the game its own title stands on the signs.
+  const signs = new SignShop(ctx, given.signs ?? (coin.hosted ? null : { name: manifest.title.slice(0, 32), ticker: coin.symbol, line: '' }), !!again); ctx.signs = signCalls(signs)
+  hud.face(signs.face); coin.onSigns((s) => { signs.set(s); hud.face(signs.face) })
   offers.calm = () => { let calm = true; if (active && game.calm) guard('update', () => { calm = !!game.calm!(ctx) }); return calm }
 
   const guard = (phase: Phase, fn: () => void): boolean => { try { fn(); return true } catch (e) { report(e, phase); return false } }
@@ -411,7 +416,9 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
   }
 
   input.onGesture = () => audio.unlock()
-  input.onPause = () => { if (state === 'playing') pause(); else if (hud.back()) return; else if (state === 'paused') resume() }
+  const catchMouse = () => { if (state === 'playing' && room.playing && !room.ui!.open && ctx.player?.capture && !botOn) input.lock() }
+  const talk = room.together ? new Talk(input, (m) => coin.send(m), () => { focusOn(renderer.canvas); catchMouse() }) : null
+  input.onPause = () => { if (talk?.busy) return; if (state === 'playing') pause(); else if (hud.back()) return; else if (state === 'paused') resume() }
   hud.pauseTap = () => pause()
   hud.onSettings = (s) => { audio.volume = s.volume; audio.musicVolume = s.music; audio.applyVolume(); input.sensitivity = 0.0023 * Math.max(0.1, s.look); input.invertY = s.invert; fx.shakeScale = s.shake ? 1 : 0 }
   document.addEventListener('visibilitychange', () => { if (document.hidden) { if (!botOn && room.solo) pause(); saves.flush(); audio.suspend(true) } else if (state !== 'paused') audio.suspend(false); last = performance.now() })
@@ -422,6 +429,7 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
     // Nobody to play with after all: a run alone, now.
     else if (m.t === 'alone') { hud.toast(m.why === 'nobody' ? 'Nobody else is here right now. You play alone.' : 'Playing together is not possible right now. You play alone.', { seconds: 5 }); hud.goesOn = false; start() }
     else if (m.t === 'room' || m.t === 'go' || m.t === 'net' || m.t === 'need' || m.t === 'dealt' || m.t === 'over' || m.t === 'prove') { if (!room.hold(m, ready)) room.hear(m) }
+    else if (m.t === 'talk') talk?.hear(m)
     else if (m.t === 'mute') { audio.mute(!!m.muted); hud.refresh() }
     else if (m.t === 'given') hud.toast(String(m.text ?? '').slice(0, 120), { tone: 'good', seconds: 4 })
     else if (m.t === 'bought') rules.bought(String(m.itemId))
@@ -539,7 +547,7 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
       else if (simulate) { ctx.player?.frame(dt, alpha); room.camera(dt) }
       kit.frame(dt, simulate ? alpha : 1, simulate); frameCrowds(simulate ? alpha : 1)
       fx.frame(simulate ? dt * time.scale : 0, alpha)
-      world.build(); sky.frame(camera)
+      world.build(); sky.frame(camera); signs.frame()
       camera.updateMatrixWorld()
       offers.frame(dt)
       hud.frame(dt, camera, ctx.player ? ctx.player.position : null, physics, state === 'playing' && !botOn && !input.hasLock)

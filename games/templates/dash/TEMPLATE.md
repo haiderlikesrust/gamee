@@ -31,6 +31,7 @@ Engine: sculpt, players, physics
 | `title.js` | the title picture, the machine that sells for the coin, `stand()` | change the title |
 | `wet.js`, `paint.js`, `stock.js` | mirror floor, photographs on every model, many copies in one draw | nothing |
 | `bot.js` | plays the game in automatic tests | teach it a new move |
+| `posters.js` | the coin on boards, on the first roof and on the gantries (`ctx.signs`) | move or add signs |
 
 ## Theme
 

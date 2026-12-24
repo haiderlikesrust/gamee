@@ -19,6 +19,7 @@ import { askTests, lostTests, openTests, ordersOf, overLocks, putBack, saidOf, t
 import { mapStack, readManifest } from './policy'
 import { MAX_IDLE, READ_ROOM, systemPrompt, taskPrompt } from './prompts'
 import { testTogether } from './roomtest'
+import { signsGone } from './signs-part'
 import { describeSame, NOT_SAME } from './same'
 import { PlaytestUnavailable, requirePlaytest, sleep, TooSlowHere } from './stage'
 import { checkManifest, fileTool, publicText, texturePath, ToolError, TOOLS, type Workspace } from './tools'
@@ -489,6 +490,8 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
               throw new ToolError(`Not accepted yet.${open ? ` This is what the creator wants, and it is not so yet: ${open}` : ''}${ask.length ? ` The checklist has to say of these tests of the creator that they hold, and which file makes it so: ${ask.join(', ')}.` : ''} If it cannot be done with what is left of the budget, call finish again${ask.length ? ' with ok false and one plain sentence why' : ''}.`)
             }
           }
+          const bare = signsGone(c, ws.root)
+          if (bare) throw new ToolError(`Not accepted. ${bare}`)
           const waiting = lastPass!.report.waiting
           if (waiting.length && job.kind !== 'autofix' && !reminded) {
             reminded = true

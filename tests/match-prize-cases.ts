@@ -172,11 +172,11 @@ export async function prizeCases(name: string, makeStage: (k: Kit, M: Matches) =
       const m = await begin(g.id, [g.seats(0)[0]!, { ...g.seats(1)[0]!, link: true }]); expect(m.worth(0)).toMatchObject({ prize: 0, why: 'nobody' })
       await m.end([null, 40]); await worker(g.id); expect(rewards(g.id)).toHaveLength(0); expect(all('SELECT * FROM beats WHERE game_id = ?', g.id)).toHaveLength(0)
     })
-    test('a friend without a wallet is not sent to sign in where that brings nothing. In a race points count, so there it is right', async () => {
+    test('in a private lobby a friend without a wallet is not sent to sign in, because that would bring nothing', async () => {
       const g = await world(3)
-      for (const [as, why] of [['last', 'link'], ['race', 'guest']] as const) {
-        const f = await begin(g.id, [{ w: null }, ...g.seats(0)], { met: 'link', as }); expect(f.worth(0)).toMatchObject({ counts: 'none', prize: 0, why })
-        await f.end([null, 40]); await worker(g.id); expect(f.got(0)).toMatchObject({ prize: 0, why })
+      for (const as of ['last', 'race'] as const) {
+        const f = await begin(g.id, [{ w: null }, ...g.seats(0)], { met: 'link', as }); expect(f.worth(0)).toMatchObject({ counts: 'none', prize: 0, why: 'link' })
+        await f.end([null, 40]); await worker(g.id); expect(f.got(0)).toMatchObject({ prize: 0, why: 'link' })
       }
     })
     test('a guest who never falls takes nobody\'s prize, and a broken report or another game brings nothing', async () => {

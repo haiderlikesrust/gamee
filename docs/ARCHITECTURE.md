@@ -98,6 +98,8 @@ Everybody in a match has a run of his own, and its prize is a round of the kind 
 - **A broken connection ends nothing.** Whoever comes back needs a new ticket, and with it a new run is opened. It ends only runs alone, never the one that sits in the match, also when his address or his session has changed (`startRun`, `runIn`). Whoever really begins something else, alone or in another match, was not there from then on (`parked`).
 - **At most one winner** outside of "last". Two who say of each other that he was better have not beaten each other, and the first place goes to somebody who is above everybody else who could have won. When nobody else's screen has said anything, or they contradict each other, there is no win, no place and one sentence why (`silent`, `differ`, `even`, `apart`).
 - **Sides.** A match in a format of its creator (`match.ts`) has a side for everybody, drawn by the program and told to the site in the countdown. `matches.format`, `seats.side` and `seats.party` keep it, and nothing about it changes afterwards. The whole prize is what one winner alone would get, from the number of rivals and never from the size of a side. `partOf()` divides it among the places, and each part among the people of a side. The parts never add up to more than the prize, and what nobody gets stays in the pot. A side that has only beaten computers gets nothing.
+- **A private lobby counts for nothing** (`pointsCount()` in `matches.ts`): no points, moments, rules, days, contests or prizes, and the walls of the database say the same. A public lobby is chosen by its way to play and never by itself, so nobody can meet the wallets he wants to win over (`src/lib/lobby.ts`).
+- **The chat** of a lobby goes from page to rooms program to page. The game never sees it, the database neither. `src/lib/chat.ts` has the rules for a line, `rooms/chat.ts` keeps them, `src/lib/server/chat-reports.ts` holds reported lines as files for 14 days. MULTIPLAYER.md has the whole of it.
 - **Friends who came together** are one party. Only a code of a room of friends makes one, the site signs it, the program puts it on one side, and nobody of a party has ever beaten another one of it. The walls `side_known`, `party_stays`, `beat_rivals` and `prize_rivals` say the same in the database. Friends whom new settings tore over two sides are not written down as friends, and whoever sat on both sides neither beats his old side nor is beaten by it. `format_ends` keeps the release before from ending a match with a format, because it would write down winners without a place.
 - **A goal in the creator's own words has no prize yet** (`goal.is === 'own'`, which only a game that an AI has built can have). It would need ten matches of our room test in which every screen said the same about who won (`worthOf()` in `match.ts`), and no such count is stored: `versions.rooms` only says `works` or `broken`. So `forPoints()` answers yes for each of them, in `startMatch` (nothing is promised, nothing set aside), in `judge()` (nobody has beaten anybody, so no "players beaten" and no rule for a win either), in `winNow` and on the pages. The players read why (`BEFORE_WHY.goal`). Points count as always.
 - **What a prize uses up for the day:** a win, or being beaten. Whoever shares a win has used up both. A ticket from before midnight has the old value for its connection, and what that one has used up stays used up.
@@ -181,6 +183,15 @@ Generated code is hostile until proven otherwise.
 - **Shown is what would be paid.** `payable()` in `lib/server/earn.ts` takes the trading fee off the SOL part, and SOL below the dust limit counts as nothing. Not in it is how far the purchase itself moves the price: measured on the demo data that was 0.3% at most, and its average price is never more than 4.5% above the price before it (what is left over stays in the pot). Contests and rules share the prize pot, so a page never adds their sums up: what is paid first leaves less for the rest. What is on its way to a player (`comingFor()`) is never more than the day can pay.
 - Pack spots: the engine draws them (`games/engine/spots.ts`, the title menu, the shop) and asks with `{t: 'spot'}`. The page checks for a real key press or click, then opens our own sheet. A game cannot ask by itself, because the function is private to the engine, and it hears nothing back, so it cannot reward a pack.
 
+### The coin inside its own game
+
+Posters, boards, flags and running light with the logo, the ticker and the name. `ctx.signs` in `games/engine/signs.ts` paints them, a game only says where they hang.
+
+- **They are looks and decide nothing.** Shapes never depend on what stands on them, nobody bumps into them, they take no chance from the run, and nothing of them goes on a tape. A replay is told nothing about them (`signs` left out), builds the same shapes and paints nothing. `scripts/again-check.ts` plays with signs and plays again without, so a difference would show.
+- **The way of the logo.** A game has no network. `/uploads/<hash>-sign.webp` is the same logo at 256 pixels and at most 40 KB. See-through parts get a paper or a dark ground, whichever the logo shows on, and one with nothing on it counts as none. `src/lib/server/signs.ts` makes it when it is asked for the first time and keeps it in `data/cache/signs`, which needs no copy. `useSigns()` in `src/components/game/sign-wire.ts` fetches it once for a page and hands it over with the answer to "hello", or as `{t:'signs'}` when it comes later. The game never waits for it. Without it the ticker stands there.
+- **Everybody who opens a game hands them over**: `game-host.tsx`, `room-frame.tsx`, `use-try.ts` (a base game without a coin says "Your coin"), the playtest, the cover and the check of base games. The last three take `signsWithLogo(row)` or `standIn()`.
+- `null` means that the creator wants none: the shapes stay and are hidden. A frame that a site of ours has not filled at all shows the name from the manifest.
+
 ## Files on disk
 
 ```
@@ -192,6 +203,7 @@ data/bases/<id>/         a starting game while the worker tries it. Removed afte
 data/games/<id>/src/     working copy the builder edits
 data/games/<id>/v<n>/    published version: manifest.json, main.js (bundled), assets/, src/ (snapshot)
 data/games/<id>/try-<id>/ a finished version that waits for its creator. The same files, and no version yet
+data/cache/signs/        the small logos for posters in games. Made again when they are gone
 data/tapes/              tapes of runs that a payment depends on. Gone 7 days after it, sooner when there is no room, and `FAIR_TAPES_MB` at most
 data/engines/<hash>/v1/  engines that open tapes were played with, also after an update of the site
 public/game-assets/      shared textures usable by every game
@@ -349,8 +361,10 @@ The home page never looks empty, and never shows anything that is not there. `sr
 | GET `/api/earned` | | `Earned`: what this wallet has been paid in every game, and what is on its way |
 | POST `/api/games/[slug]/session` public | | `PlaySession`: `{sessionId, version, player, settings}` |
 | POST `/api/games/[slug]/run` public | `{sessionId, action:'start'}` or `{…, action:'use', runId, itemId}` or `{…, action:'rule', runId, ruleId}` or `{…, action:'end', runId, score, plain?, rules?}` | `{runId, reload}` / `{player}` / `{hits: RuleHit[]}` / `{accepted, reason?, rank?, hits?, news?}`. `news`: a round that ended while this run went on, and the one it counted for instead. `reload`: an event started or ended, or the creator changed the game, so open it again to play with the settings of now. This run does not count |
-| POST `/api/games/[slug]/rooms` public | `{want: 'any'\|'friends', way?, format?, party?, code?, sessionId?}` | `{url, ticket, session}`, or `{nobody: true}` and nothing was made. 409 `room_off`, `room_rests`, 503 `room_down`, 400 `room_code` |
+| POST `/api/games/[slug]/rooms` public | `{want: 'any'\|'open'\|'friends', way?, format?, party?, code?, sessionId?}` | `{url, ticket, session}`, or `{nobody: true}` and nothing was made. `open`: into a public lobby, also when nobody else is here. 409 `room_off`, `room_rests`, 503 `room_down`, 400 `room_code` |
 | POST `/api/games/[slug]/rooms/look` public | `{code}` | `RoomLook`, only for codes of friends |
+| GET `/api/games/[slug]/rooms/lobbies` public | | `LobbyList`: the public lobbies of each way, without a code of any. The same for everybody, a cache may keep it for 2 seconds |
+| POST `/api/games/[slug]/rooms/report` public | `{id, sessionId}` | `{ok}`. The site fetches the lines from the rooms program itself, the page never sends any |
 | POST `/api/games/[slug]/rooms/start` public | `{match, sessionId}` | `MatchWorth`, in the countdown |
 | POST `/api/games/[slug]/rooms/over` public | `{match, sessionId}` | `MatchGot`. Ask again while `waits` is true or `why` is `waits` |
 | the same, for fair play | start also takes `visit, nth, seed`, end takes `played` and `lost` (time the page could not reach us or the phone slept). use and rule take `nr`, their number in this run. All three can be sent again when an answer got lost, and nothing counts twice. `{sessionId, action:'seed', visit, nth}` asks for the seed of a run when somebody presses Play | `seed`. `tape`: which tapes of this visit we want, or null. See `fair-wire.ts` |
@@ -380,6 +394,7 @@ The home page never looks empty, and never shows anything that is not there. `sr
 | GET, POST `/api/games/[slug]/versions/[n]` creator | `?with=<n>` | `CompareView`. POST goes back to it: `PlanView` |
 | GET `/api/play/look/[ticket]/[...path]` public | | files of a version that waits, for the hour of its ticket |
 | POST `/api/admin/stops` admin | `{what: ['payouts', ...], on}` | `{stops: [{id, since}], held}`, held says why nothing is paid |
+| POST `/api/admin/chat` admin | `{id}` | throws one report from a chat away before its 14 days are over |
 | GET, POST `/api/admin/fair` admin | `{do: 'pay' \| 'no', id}`, `{do: 'paySame', game}` or `{do: 'payGame' \| 'noGame', game, version}` | `FairView`: runs to look at with what the pot can pay of each now, games at fault, rounds that wait for the machine, tapes on the disk, and why nothing is played again right now. After a payment `done: {paid, left}`. 409 `pot_empty`, `payouts_stopped`, `decided` |
 | GET `/api/admin/overview` admin | | totals, OpenRouter credit, per-game earned and spent, worker heartbeat |
 | GET `/api/metadata/[mint]` public | | token metadata JSON |

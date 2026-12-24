@@ -3,7 +3,9 @@ import {
   type CloseCode, type Facts, type MatchGot, type MatchWorth, type OverWhy, type RoomAnswer, type RoomEntryBody, type RoomFromGame, type RoomInfo, type RoomStart, type RoomToGame, type ToProgram,
 } from '@/lib/rooms'
 import { oldWay } from '@/lib/match'
+import type { TalkTo } from '@/lib/chat-wire'
 import type { PlaySession } from '@/lib/types'
+import { hear, isTalk, mute, NO_TALK, NOT_REPORTED, REPORTED, says, type TalkView } from './talk'
 
 // The page's end of a room: it gets a place from our site, connects to the program that passes messages on, and hands them
 // to the frame of the game and back. No React, no browser and no clock of its own in here, so tests play whole matches with it.
@@ -29,6 +31,8 @@ export interface World {
   worth(match: string, sessionId: string): Promise<MatchWorth>
   /** POST /api/games/<coin>/rooms/over */
   got(match: string, sessionId: string): Promise<MatchGot>
+  /** POST /api/games/<coin>/rooms/report */
+  report(id: string, sessionId: string): Promise<unknown>
   socket(url: string): Socket
   /** Milliseconds of a clock that only goes forward. */
   now(): number
@@ -77,9 +81,10 @@ export interface LinkView {
   frame: { key: number; facts: Facts; start: RoomStart } | null
   session: PlaySession | null
   match: MatchView | null
+  talk: TalkView
 }
 
-const EMPTY: LinkView = { step: 'asking', out: null, code: null, open: false, room: null, until: null, frame: null, session: null, match: null }
+const EMPTY: LinkView = { step: 'asking', out: null, code: null, open: false, room: null, until: null, frame: null, session: null, match: null, talk: NO_TALK }
 /** After a lost connection: 0.5, 1, 2, 4 and 8 seconds. */
 const TRIES = 5
 /** Silent for so long while the phone had no connection. Many a browser never notices that such a connection is gone. */
@@ -145,6 +150,8 @@ export function createLink(world: World, changed: () => void) {
   /** The frame: what it was made for, whether it stands, and how to talk to it. */
   let post: (m: RoomToGame) => void = () => {}
   let made = '', stands = false, load = 0, renewedFor = -1, seat = 0
+  /** Which room the lines of the chat are from, and who has the keyboard. */
+  let chatOf = '', keys = { can: false, on: false }
   /** The frame has heard of the match that is on. */
   let knows = false
   let hidden = false, slow = false
@@ -288,11 +295,14 @@ export function createLink(world: World, changed: () => void) {
   function text(raw: string) {
     const m = readFromProgram(raw)
     if (!m) return
+    if (isTalk(m)) return m.t === 'reported' ? void handIn(m.id) : set({ talk: hear(view.talk, m, seat, world.now()) })
     switch (m.t) {
       case 'welcome':
         welcomed = true; tries = 0; seat = m.seat; stopWaiting()
         world.keep(m.open ? m.code : null)
-        set({ step: 'in', code: m.code, open: m.open })
+        // Another room, and other people in it. Whoever is only back finds the lines he had. The two numbers that go up go on, or the first answer in here looks like one that was read already.
+        set({ step: 'in', code: m.code, open: m.open, ...(chatOf !== m.code && { talk: { ...NO_TALK, says: view.talk.says, asked: view.talk.asked } }) })
+        chatOf = m.code
         break
       case 'load': {
         const spec = m.facts.ways.find((w) => w.way === m.way) ?? m.facts.ways[0]!
@@ -340,6 +350,12 @@ export function createLink(world: World, changed: () => void) {
       case 'seek': if (view.code && !view.open) { const party = view.code; say({ t: 'leave' }); drop(); begun({ want: 'any', party, ...(m.format && { format: m.format }) }) } break
       case 'ask': if (m.what === 'start') void worth(m.match); else void result(m.match); break
     }
+  }
+
+  /** The program has put the lines away. Our site fetches them under this number, and nobody else can. */
+  async function handIn(id: string | null) {
+    const sessionId = view.session?.sessionId, ok = id && sessionId ? await world.report(id, sessionId).then(() => true, () => false) : false
+    set({ talk: says(view.talk, ok ? REPORTED : NOT_REPORTED, !ok) })
   }
 
   const named = (had: Record<number, string>) => ({ ...had, ...Object.fromEntries((view.room?.people ?? []).map((p) => [p.seat, p.name])) })
@@ -428,6 +444,7 @@ export function createLink(world: World, changed: () => void) {
     }
     if (m.t === 'slow') { slow = m.slow; return say({ t: 'fit', hidden, slow }) }
     if (m.t === 'leave') return leave()
+    if (m.t === 'chat') return keys.can && !keys.on ? set({ talk: { ...view.talk, key: m.key, asked: view.talk.asked + (m.open ? 1 : 0) } }) : undefined
     if (m.t === 'together' || m.t === 'proof' || !meters.text(world.now())) return
     if (m.t === 'done' || m.t === 'over' || m.t === 'deal') { keepSaid(m); if (!through) return }
     if (m.t === 'result' && m.says && view.match?.n === m.match && !view.match.places) setMatch({ places: m.says.map((p) => p || null) })
@@ -436,7 +453,7 @@ export function createLink(world: World, changed: () => void) {
 
   function begun(body: RoomEntryBody) {
     wish = body; tries = 0; over = false; welcomed = false; stopWaiting()
-    view = { ...EMPTY, session: view.session, frame: view.frame, code: body.code ?? null, open: body.want === 'any' }
+    view = { ...EMPTY, session: view.session, frame: view.frame, code: body.code ?? null, open: body.want !== 'friends', talk: { ...view.talk, on: false } }
     changed()
     const mine = turn + 1
     if (quick()) stopWaiting = world.after(TIMES.giveUp, () => { if (mine === turn && !welcomed) stop({ is: 'alone', why: 'down' }) })
@@ -456,6 +473,7 @@ export function createLink(world: World, changed: () => void) {
     ready(to: (m: RoomToGame) => void) {
       post = to; stands = true
       if (view.room) post({ t: 'room', room: view.room })
+      post({ t: 'talk', ...keys })
       say({ t: 'ready', load })
     },
     /** The frame is gone. */
@@ -464,6 +482,17 @@ export function createLink(world: World, changed: () => void) {
     way: (way: RoomStart['way'], format?: string) => say({ t: 'way', way, ...(format && { format }) }),
     /** Friends look for others to play against. Everybody in the room goes along. */
     seek: () => say({ t: 'seek' }),
+    /** A line for the chat. Where it goes and whether it may go is up to the program. */
+    chat(to: TalkTo, text: string): boolean {
+      if (view.step !== 'in' || !socket || !welcomed || !meters.text(world.now())) return false
+      say({ t: 'chat', to, text })
+      return true
+    },
+    report: (n: number) => say({ t: 'report', n }),
+    /** Only on this page, and only while both are in this room. */
+    mute: (who: number, is: boolean) => set({ talk: mute(view.talk, who, is) }),
+    /** can: Enter in the game opens the chat. on: the page has the keyboard now, so the game leaves it alone. */
+    keys(can: boolean, on: boolean) { if (can === keys.can && on === keys.on) return; keys = { can, on }; if (stands) post({ t: 'talk', ...keys }) },
     hide(is: boolean) { if (is === hidden) return; hidden = is; say({ t: 'fit', hidden, slow }) },
     /** The phone has a connection again: nobody waits for the next try, and a connection that has been silent since then is a dead one. */
     awake() {

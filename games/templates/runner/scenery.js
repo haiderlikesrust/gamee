@@ -1,5 +1,6 @@
 import { clamp, clayMaterial, damp, lerp, mix, Rng, Sculpt, shade, smooth, TAU, THREE } from '@ploot/engine'
 import { colors } from './looks.js'
+import { hangPosters } from './posters.js'
 
 // The sky around the course: a sea of clouds that rises and turns into the
 // storm, drifting clouds and islands far to the side, and the time of day.
@@ -117,5 +118,6 @@ export function homeCamp(ctx) {
     for (let i = 0; i < 3; i++) s.capsule(0.07, 0.75, { at: [0, 0.14, 0], rot: [Math.PI / 2 - 0.25, i * 2.1, 0], color: C.bark })
     s.loft([{ at: [0, 0.1, 0], w: 0.17 }, { at: [0.02, 0.34, 0], w: 0.13 }, { at: [0, 0.66, 0.02], w: 0.015 }], { color: '#ffb347', glow: 3.2, seg: 8 })
   }, [], { at: [-1.95, 0, 3.1] })
+  hangPosters(ctx)
   world.crate({ at: [-5.1, 0, 2.4], turn: 0.4, size: 0.8 }); world.crate({ at: [-4.3, 0, 1.9], turn: 1.1, size: 0.6 }); world.barrel({ at: [-5.4, 0, 1.4], scale: 0.7, glow: false })
 }

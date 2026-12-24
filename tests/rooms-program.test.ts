@@ -179,7 +179,7 @@ describe('What the site asks', () => {
     // On a busy computer the third one can come a moment late. Then the match runs already, and he is in the next one or came in midway.
     const began = expect.stringMatching(/^(countdown|match)$/), [now] = await askMatches(at(), [id]) ?? []
     expect(now).toMatchObject({ phase: began, met: 'open', receipt: null }); expect(now!.runs.length).toBeGreaterThan(1)
-    expect(await askStats(at())).toEqual({ people: 3, games: { pretend: 3 }, open: { pretend: 3 } })
+    expect(await askStats(at())).toEqual({ people: 3, games: { pretend: 3 }, open: { pretend: 3 }, lobbies: { pretend: [expect.objectContaining({ way: 'versus', people: 3, most: 8 })] } })
     expect(await askLook(at(), 'pretend', ps[0]!.code!)).toMatchObject({ people: 3, most: 8, way: 'versus', phase: began })
     await until(() => ps.every((p) => p.asks.length > 1), 25_000)
     const all = await Promise.all(Array.from({ length: 8 }, () => askMatches(at(), [id, 'nobody-knows-this-match'])))

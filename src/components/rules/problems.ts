@@ -1,5 +1,6 @@
 import { mostShare } from '@/lib/limits'
 import { LEAST_HOLD } from '@/lib/rooms'
+import { signLine, signLineProblem } from '@/lib/signs'
 import { launchEventProblems, type PlannedCup } from './lengths'
 import { COIN_SUPPLY, economySchema, EFFECTS, settingsSchema, type DialView, type Economy, type EffectKey, type Settings } from '@/lib/types'
 
@@ -13,7 +14,7 @@ export interface Book { economy: Economy; settings: Settings; /** Planned togeth
 
 const CHAPTER: Record<string, Chapter> = {
   fees: 'money', spent: 'money', contests: 'money', events: 'money', matchPrize: 'money', buybacks: 'money', together: 'together', rulePay: 'rules', rules: 'rules', tiers: 'players', groups: 'players', items: 'shop',
-  dials: 'feel', news: 'feel', wishes: 'notes', never: 'notes', packs: 'packs',
+  dials: 'feel', news: 'feel', signs: 'feel', wishes: 'notes', never: 'notes', packs: 'packs',
 }
 export const chapterOf = (key: string): Chapter => CHAPTER[key.split('.')[0]!] ?? 'rules'
 /** The row a problem is in, for example the id of an item. */
@@ -31,7 +32,7 @@ const SAYS: Record<string, string> = {
   scoreMultiplier: 'Between 0% and 200% more score.', extraLives: from(0, 5), discount: from(0, 90), winners: from(1, 50), sitOut: from(0, 7),
   coins: 'Enter a whole number of coins, 1 or more.', days: from(2, 60), 'groups.days': from(2, 30), first: from(10, 10_000), times: 'That is outside the range.', 'groups.times': from(1, 20), game: 'Pick a game.', wallets: 'Paste at least one Solana wallet address, up to 50.',
   step: 'Say how long a round is.', 'rules.step': 'Say how long that is.', 'rules.first': 'From 10 minutes to 30 days after the launch.', points: 'Enter a whole number, 1 or more.', seconds: 'Enter a number of seconds inside the range.', nth: from(1, 100), lives: from(1, 3), percent: from(10, 100), text: 'Write it in a few words.',
-  news: 'Keep it under 140 characters.', never: 'Keep it under 300 characters.', wishes: 'Keep it under 400 characters.',
+  news: 'Keep it under 140 characters.', never: 'Keep it under 300 characters.', wishes: 'Keep it under 400 characters.', signs: 'Make it a little shorter.',
 }
 
 type Path = readonly PropertyKey[]
@@ -85,6 +86,8 @@ export function problemsOf({ economy: typed, settings, events }: Book, dials: Di
     const [part, second] = issue.path
     add(second === undefined ? String(part) : `${String(part)}.${String(second)}`, SAYS[String(part)] ?? issue.message)
   }
+  const sign = signLineProblem(signLine(settings))
+  if (sign) add('signs.line', sign)
   for (const d of dials) {
     const v = settings.dials[d.key]
     if (v !== undefined && !(v >= d.min && v <= d.max)) add(`dials.${d.key}`, from(d.min, d.max))
@@ -101,7 +104,7 @@ export function fieldWith(words: string[], { economy: e, settings, events = [] }
   const says = (text: string) => words.some((w) => text.toLowerCase().includes(w.toLowerCase()))
   const rule = e.rules.find((r) => r.then.some((t) => (t.do === 'say' && says(t.text)) || (t.do === 'badge' && says(t.name))))
   const event = events.find((x) => says(x.name) || says(x.line)), item = e.items.find((i) => says(i.name) || says(i.description)), contest = e.treasury.contests.find((c) => says(c.name))
-  return says(settings.news) ? 'news' : contest ? `contests.${contest.id}.name` : event ? `events.${event.id}.${says(event.name) ? 'name' : 'line'}`
+  return says(settings.news) ? 'news' : says(signLine(settings)) ? 'signs.line' : contest ? `contests.${contest.id}.name` : event ? `events.${event.id}.${says(event.name) ? 'name' : 'line'}`
     : item ? `items.${item.id}.${says(item.name) ? 'name' : 'description'}` : rule ? `rules.${rule.id}.then` : null
 }
 
@@ -111,6 +114,7 @@ export function fieldWith(words: string[], { economy: e, settings, events = [] }
  */
 export function refusedField(message: string, { economy: e, events = [] }: Book): string | null {
   if (/^The news does not work/.test(message)) return 'news'
+  if (/^The line on your signs does not work/.test(message)) return 'signs.line'
   // Events of the launch are refused with their name in front.
   const event = events.find((x) => message.startsWith(`“${x.name.trim()}”: `))
   if (event) return `events.${event.id}.${/ last /.test(message) ? 'lasts' : 'after'}`

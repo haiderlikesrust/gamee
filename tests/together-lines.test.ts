@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { countsWhen, nextRun, waysOf } from '../src/components/game/earn'
-import { brings, canEarn, longLine, pageLine, playIs, short, shortLine, togetherMenu, whatFor, type Can } from '../src/components/together/lines'
-import { barWords, freePlaces, friendsCount, lateNews, lookWords, needsOneMore, outOf, prizeLine, resultOf, startWords, worthLines } from '../src/components/together/room-words'
+import { brings, canEarn, longLine, pageLine, playIs, PRIVATE_LINE, short, shortLine, togetherMenu, whatFor, type Can } from '../src/components/together/lines'
+import { barWords, freePlaces, lateNews, lookWords, needsOneMore, outOf, PRIVATE_COUNTS, prizeLine, resultOf, startWords, worthLines } from '../src/components/together/room-words'
 import { rulesInRoom } from '../src/components/together/room-frame'
 import { AFTER_WHY, BEFORE_WHY, ROOM_WAYS, waysOf as playedOf, type ManifestRoom, type MatchGot, type MatchWorth, type RoomInfo } from '../src/lib/rooms'
 import { blankEconomy, describeContest } from '../src/lib/rules'
@@ -43,7 +43,7 @@ describe('the menu', () => {
 
   test('the picture of the plan: nobody is here', () => {
     const m = lines(game(), null)
-    expect(m).toMatchObject({ here: 0, play: 'alone', lines: { play: 'Up to 500 COD for a boss', other: null, friends: 'For fun' }, own: 'Free to play. Sign in to earn COD.' })
+    expect(m).toMatchObject({ here: 0, play: 'alone', lines: { play: 'Up to 500 COD for a boss', other: null, friends: PRIVATE_LINE }, own: 'Free to play. Sign in to earn COD.' })
   })
   test('friends who came by a link can earn nothing against each other', () => {
     expect(canEarn(game(), player(), { way: 'versus', as: 'last', met: 'link' })).toEqual({ match: 0, coins: 0, what: null, contest: null })
@@ -51,7 +51,7 @@ describe('the menu', () => {
   })
   test('the picture of the plan: somebody is here', () => {
     const m = lines(game({ here: 3 }))
-    expect(m).toMatchObject({ here: 3, play: 'together', lines: { play: 'The winner gets up to 12,400 COD', other: 'Up to 500 COD', friends: 'For fun' }, own: null })
+    expect(m).toMatchObject({ here: 3, play: 'together', lines: { play: 'The winner gets up to 12,400 COD', other: 'Up to 500 COD', friends: PRIVATE_LINE }, own: null })
   })
 
   test('a way with a goal of its own never shows the prize of the one next to it', () => {
@@ -80,7 +80,7 @@ describe('the menu', () => {
   })
 
   test('what somebody cannot get is not promised to him', () => {
-    expect(lines(game({ here: 2 }), player({ wallet: 'maker' }))).toMatchObject({ lines: { play: 'For fun', other: 'For fun', friends: 'For fun' }, own: 'This is your own game, so it cannot pay you.' })
+    expect(lines(game({ here: 2 }), player({ wallet: 'maker' }))).toMatchObject({ lines: { play: 'For fun', other: 'For fun', friends: PRIVATE_LINE }, own: 'This is your own game, so it cannot pay you.' })
     // Had it today already.
     expect(lines(game(), player({ rules: { boss: 0 } })).lines.play).toBe('For fun')
     // Five rules a day have paid him, whichever they were.
@@ -101,19 +101,18 @@ describe('the menu', () => {
     const m = lines(game({ way: 'both', rooms: [TEAM, LAST], here: 2 }))
     expect(m.ways).toEqual([{ way: 'team', as: null, most: 4, line: 'Up to 500 COD for a boss' }, { way: 'versus', as: 'last', most: 8, line: 'The winner gets up to 12,400 COD' }])
     expect(m.lines.play).toBe('The winner gets up to 12,400 COD')
-    // A team counts among friends too.
-    expect(m.lines.friends).toBe('Up to 500 COD')
+    expect(m.lines.friends).toBe(PRIVATE_LINE)
   })
-  test('with a race the own time counts even among friends, a win does not', () => {
+  test('nothing in a private lobby counts, also not a team or the own time in a race', () => {
     const g = game({ rooms: [RACE], rules: [rule('fast', { on: 'score', points: 12_000 }, 300), rule('win', { on: 'won', first: 1 }, 900)] }), p = player({ rules: { fast: 1, win: 1 } })
-    expect(canEarn(g, p, { way: 'versus', as: 'race', met: 'link' })).toEqual({ match: 0, coins: 300, what: 'for 12,000 points', contest: null })
+    for (const w of [{ way: 'versus', as: 'race' }, { way: 'versus', as: 'last' }, { way: 'team', as: null }] as const) expect(canEarn(g, p, { ...w, met: 'link' })).toEqual({ match: 0, coins: 0, what: null, contest: null })
     expect(canEarn(g, p, { way: 'versus', as: 'race', met: 'open' })).toMatchObject({ match: 12_400, coins: 900, what: 'for a win' })
     expect(canEarn(g, p, { way: 'alone' })).toMatchObject({ match: 0, coins: 300 })
   })
 
   test('a contest is named when it is all there is', () => {
     const g = game({ rules: [], win: null, contests: [contest({ counts: ['versus'] })], here: 1 })
-    expect(lines(g).lines).toEqual({ play: 'Counts for Best of the day', other: 'For fun', friends: 'For fun' })
+    expect(lines(g).lines).toEqual({ play: 'Counts for Best of the day', other: 'For fun', friends: PRIVATE_LINE, lobbies: 'See what is open' })
     expect(shortLine(canEarn(g, null, { way: 'versus', as: 'last', met: 'open' }), 'COD')).toBe('Contest is on')
     // "Players beaten" is for matches against others, whatever its list says.
     const beaten = game({ rules: [], win: null, contests: [contest({ measure: 'beaten' })] })
@@ -258,9 +257,8 @@ describe('who is here', () => {
     expect(lookWords({ ...look, names: [...look.names], phase: 'match' }, 'fight')).toContain('You come in at once.')
     expect(lookWords({ ...look, names: [...look.names], people: 8 }, 'last')).toContain('The room is full right now.')
   })
-  test('friends hear before they start what counts', () => {
-    for (const w of ROOM_WAYS) expect(friendsCount(w, w === 'team' ? null : 'last')).toMatch(w === 'team' ? /counts like a run alone/ : /for fun/)
-    expect(friendsCount('versus', 'race')).toContain('Your points count')
+  test('friends hear before and after a match that nothing in a private lobby counts', () => {
+    for (const s of [PRIVATE_LINE, PRIVATE_COUNTS, BEFORE_WHY.link]) expect(s).toMatch(/nothing in it counts/i)
   })
   test('the bar always has something to say', () => {
     for (const phase of ['waiting', 'countdown', 'match', 'result'] as const) for (const open of [true, false]) for (const n of [1, 2, 4]) expect(barWords({ step: 'in', open, room: room({ phase, people: people(n) }) })).toMatch(/^[A-Z0-9].{8,}$/)

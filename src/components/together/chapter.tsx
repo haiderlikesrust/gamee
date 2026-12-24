@@ -10,6 +10,7 @@ import { cx } from '@/components/ui'
 import { meetOf, type Plays } from '@/lib/match'
 import type { RoomsTested } from '@/lib/rooms'
 import type { GameDetail } from '@/lib/types'
+import { ChatChoice } from './chat-choice'
 import { TOGETHER_QUESTION, TogetherChoice } from './choice'
 import { FromWords } from './said'
 import type { Meets } from './words'
@@ -54,6 +55,7 @@ export function TogetherChapter() {
             {state.is === 'works' ? <TickIcon className="mt-0.5 size-5 shrink-0" /> : state.is === 'waits' ? <WaitIcon className="mt-0.5 size-5 shrink-0" /> : null}<span>{state.text}</span>
           </p>
         )}
+        {ways.length > 0 && <div className="mt-6"><ChatChoice value={book.settings} onChange={set} /></div>}
       </Part>
       {ways.length > 0 && (
         <Part title={`What a match can earn`} text={lines.length ? 'All of this counts in matches with others too, from the next round on. A round that is running keeps the rules it started with. Tap one to change where it counts.' : 'Nothing pays for matches yet, so they are for fun. People can still play them.'}>

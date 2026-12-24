@@ -164,6 +164,8 @@ export class Input {
   released(action: string) { return this.state(action).released }
   /** The first of these keys that no action uses, not counting the actions in but. */
   freeKey(keys: readonly string[], but: readonly string[] = []) { return keys.find((k) => (this.byKey.get(k) ?? []).every((a) => but.includes(a))) ?? keys.at(-1)! }
+  /** An action can only be pressed with this key. */
+  needs(code: string) { return (this.byKey.get(code) ?? []).some((a) => this.bindings.get(a)!.keys!.length === 1) }
   /** Like pressed, but nothing else hears that press: every action on the same key or button is cleared for this update. */
   take(action: string) {
     if (!this.pressed(action)) return false

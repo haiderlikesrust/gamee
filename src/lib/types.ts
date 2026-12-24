@@ -6,6 +6,7 @@ import { manifestMatchSchema, matchSettingsSchema } from './match-parts'
 import { countsSchema, manifestRoomsSchema, matchPrizeSchema, togetherSchema, wonSchema, type CardTogether, type ConfigTogether, type DetailTogether, type PlanTogether } from './rooms'
 import type { PrizeBack } from './fair-wire'
 import type { Saved } from './saves'
+import { SIGN_LINE } from './signs'
 
 // Shared by the browser, the API, the worker and the AI builder.
 // USD is always an integer number of micros (1 USD = 1_000_000).
@@ -430,6 +431,16 @@ const lookSchema = z.object({ time: z.enum(TIMES).optional(), weather: z.enum(WE
 /** Only what differs from the game's own values. An unknown key is ignored, because a new version can drop a dial. */
 const dialValues = z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9]{0,39}$/), z.number().finite()).refine((d) => Object.keys(d).length <= 32, 'Too many dials')
 
+/** The coin on posters, flags and lit bands in its own game, see signs.ts. */
+export const signsSchema = z.object({
+  on: z.boolean().default(true),
+  /** A few words on the signs, next to the ticker. signLineProblem() says what cannot stand there. */
+  line: z.string().trim().max(SIGN_LINE).default(''),
+  /** Where the creator wants them, in their own words. The AI reads it at every build. */
+  wish: z.string().trim().max(300).default(''),
+})
+export type SignSettings = z.infer<typeof signsSchema>
+
 export const settingsSchema = z.object({
   dials: dialValues.default({}),
   look: lookSchema.default({}),
@@ -447,6 +458,10 @@ export const settingsSchema = z.object({
   build: buildSchema.optional(),
   /** The formats the creator has shaped, see match.ts. With them `together` says only whether people meet at all. Left out: it is played as `together` says. */
   match: matchSettingsSchema.optional(),
+  /** Left out: nobody was asked, so the coin is shown. */
+  signs: signsSchema.optional(),
+  /** false: people in a lobby cannot write to each other. Left out: they can. */
+  chat: z.literal(false).optional(),
 })
 export type Settings = z.infer<typeof settingsSchema>
 

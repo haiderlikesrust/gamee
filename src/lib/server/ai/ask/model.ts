@@ -5,6 +5,7 @@ import { TEMPLATES } from '../../../types'
 import { strictFranchisesIn } from '../flavor'
 import { checkClaims, claimsFormat, claimsPrompt, claimsShape, type Claims } from '../read/claims'
 import { noPayment } from '../read/earn'
+import { HANGS } from './ticker'
 import { formatsSaid, matchesFormat, matchesFrom, matchesPrompt, matchesShape, onlyNew } from '../read-format'
 import { askSmall, object } from '../small-model'
 import { textProblem } from '../../wording'
@@ -40,11 +41,13 @@ type Written = Pick<Ask, 'understood' | 'game' | 'must' | 'never' | 'notes' | 'q
 
 /** Decided elsewhere on the page, or not at all. */
 const ELSEWHERE = /\b(?:tickers?|symbol|coin name|name (?:of|for) (?:the|your) (?:coin|game|token)|(?:game|coin) be called|prices?|cost|treasury|market ?cap|wallets?|template|base game|starting (?:game|point)|engine|budget|trading|fees?)\b/i
-/** Picking up coins is part of many games. Earning, winning or paying them is not for a model to write about. */
-const MONEY = /\b(?:tokens?|sol|usd|payouts?|prize pot|jackpot|airdrops?)\b|\$|\d+ ?(?:coins?|dollars?|%|percent)\b|\b(?:earn|win|pay|cost|sell|buy|reward|prize)\w*\b[^.]{0,30}\bcoins?\b|\bcoins? (?:prize|reward|payout)/i
+/** Picking up coins is part of many games, and the ticker can stand on a billboard. Earning, winning or paying them is not for a model to write about. */
+const MONEY = /\b(?:tokens?|sol|usd|payouts?|prize pot|jackpot|airdrops?)\b|\$(?! ?[a-z])|\d+ ?(?:\$|(?:coins?|dollars?|%|percent)\b)|\b(?:earn|win|pay|cost|sell|buy|reward|prize)\w*\b[^.]{0,30}(?:\bcoins?\b|\$)|\bcoins? (?:prize|reward|payout)/i
 /** "The boss drops 2000 coins, only the first time": the site counts that, and nothing has to be saved in the game. A model takes it for saved games. */
 const COUNTED = /\b(?:first time|once|one time|\d+ ?(?:x|times?)|(?:a|per|each|every) (?:hour|day|week|player|person|user|wallet))\b/i
-const isCounted = (wish: string) => MONEY.test(wish) && COUNTED.test(wish)
+/** A dollar sign is money too, unless it belongs to a ticker that hangs somewhere. */
+const aboutMoney = (s: string) => MONEY.test(s) || (s.includes('$') && !HANGS.test(s))
+const isCounted = (wish: string) => aboutMoney(wish) && COUNTED.test(wish)
 /** That a game keeps something until the next visit can be done, and models still remember it otherwise. An account, or a world that goes on alone, cannot. */
 const KEPT = /\b(?:sav(?:e|es|ed|ing)|progress|unlock\w*|keeps?|kept|remember\w*|still there|tomorrow|yesterday|next (?:day|time|visit)|comes? back|left off|persist\w*|guard\w+|gespeichert\w*|speicher\w*|sauvegard\w*|salv\w+)\b/i
 const ALONE = /accounts?\b|\b(?:log(?:s|ged)? ?(?:in|out)|login|sign(?:s|ed)? ?(?:in|up)|profiles?|passwords?|e-?mail|konto|cuenta|compte|conta|offline|asleep|sleep\w*|away|nobody|no one|while|idle|ranked|rankings?|contests?|leaderboards?|counts?)\b/i
@@ -55,9 +58,9 @@ const OURS = /^(?:you decide|surprise me|other|others|something else|none of (?:
 
 /** Why a text of the model is not shown, or null. */
 function wrong(s: string, made: Made): string | null {
-  if (MONEY.test(s)) return `"${s}" is about coins or money. That is asked elsewhere.`
+  if (aboutMoney(s)) return `"${s}" is about coins or money. That is asked elsewhere.`
   const no = cannotIn(s, false, made.look).find((f) => f.id !== 'brands')
-  if (no) return `"${s}" promises "${no.quote}". ${canHere(no.id, made) ? ON_THE_PAGE : CAN[no.id].says}`
+  if (no) return `"${s}" promises "${no.quote}". ${canHere(no.id, made) ? (no.id === 'write' ? 'The page has a chat of its own. Leave that out.' : ON_THE_PAGE) : CAN[no.id].says}`
   const problem = textProblem(s)
   return problem ? `"${s}" does not work. ${problem}` : null
 }
@@ -201,7 +204,7 @@ Send:
 - understood: one or two short sentences to the creator that say what the game is, as it can be built. Only what they said, nothing invented. No praise.
 - game: the same for the builder, two to four sentences. Complete, in plain words. Start with "A" or "An" and the kind of game.
   Both describe the game that will be built and nothing else. What cannot be done is left out of both without a word about it, because the page explains it: no "cannot", no "the request", no "multiplayer" when that is in the list below. "A multiplayer war shooter, the last one alive wins the pot" becomes "A first-person war shooter. The last one standing wins."
-- wishes: one entry for every numbered wish. "game" when the text in game covers it. "must" when it is a thing that can be checked in the finished game, with a line that says it, like "The hero can climb walls." "never" when they do not want it, with a line that only names it, like "Blood." "asked" when one of your questions is about it. "coins" when it says who earns, wins or gets coins, or wants a contest or an event at set times, which the page asks about itself. How often somebody can get coins ("only the first time", "once a day") belongs to that and can be done. "cannot" when it is in the list below, with its id. id is empty otherwise, and line is empty for game, asked, coins and cannot.
+- wishes: one entry for every numbered wish. "game" when the text in game covers it. "must" when it is a thing that can be checked in the finished game, with a line that says it, like "The coin's logo is on flags." "never" when they do not want it, with a line that only names it, like "Blood." "asked" when one of your questions is about it. "coins" when it says who earns, wins or gets coins, or wants a contest or an event at set times, which the page asks about itself. How often somebody can get coins ("only the first time", "once a day") belongs to that and can be done. "cannot" when it is in the list below, with its id. id is empty otherwise, and line is empty for game, asked, coins and cannot.
 - questions: at most ${room}, and none when nothing important is open. A wish that cannot be done does not make the rest of the game clear: ask about the game that can be built. ${open.length ? `The open topics, the most important first:\n${open.map((t) => `  - ${t}: ${ABOUT[t]}`).join('\n')}` : 'No topic is open, so send an empty list.'}
 ${claimsPrompt(d.moments)}${d.made.match ? `\n${matchesPrompt}` : ''}
 

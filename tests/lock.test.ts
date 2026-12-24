@@ -43,7 +43,7 @@ const TEXTS = [
 describe('which wishes have to be settled', () => {
   test('every entry of can.ts says whether it stops a launch, and why', () => {
     const by = (stops: string | null) => CAN_IDS.filter((id) => LOCKS[id].stops === stops).toSorted()
-    expect(by('game')).toEqual(['adult', 'chat', 'device', 'format', 'internet', 'making', 'people', 'platform', 'price', 'saves', 'together'])
+    expect(by('game')).toEqual(['adult', 'chat', 'device', 'format', 'internet', 'making', 'people', 'platform', 'price', 'saves', 'together', 'write'])
     expect(by('money')).toEqual(['entry', 'first', 'holders', 'invites', 'luck', 'othermoney', 'pot', 'self'])
     expect(by(null)).toEqual(['brands', 'look', 'paying'])
     for (const id of CAN_IDS) expect(LOCKS[id].why.length, id).toBeGreaterThan(20)
@@ -81,7 +81,7 @@ describe('which wishes have to be settled', () => {
   test('new words are a new question, and an answer goes when the wish is gone', async () => {
     const t = settle(await read('A shooter with voice chat'), () => ({ meant: true }))
     const more = moveOn(t, 'y', await read('A shooter with voice chat and a chat room for all players'))
-    expect(openQuestions(more).filter(isLock).map((q) => q.cannot)).toContain('chat')
+    expect(openQuestions(more).filter(isLock).map((q) => q.cannot)).toContain('write')
     expect(moveOn(t, 'y', await read('A shooter in an old mall')).given).toEqual([])
   })
 })
@@ -202,7 +202,7 @@ describe('on the server', () => {
       const old = { ...BRIEF, must: [{ id: 'm1', text: 'There is a chat room for all players.', step: 'core' as const }] }
       k.run('INSERT INTO briefs(game_id, brief, updated_at) VALUES(?,?,?)', g.id, JSON.stringify(old), 1)
       const view = B.updateBrief(k.row(g.id), g.creator, { ...old, never: ['Blood.'] })
-      expect([view.must, view.brief.never, view.not.map((n) => n.id)]).toEqual([[], ['Blood.'], ['chat']])
+      expect([view.must, view.brief.never, view.not.map((n) => n.id)]).toEqual([[], ['Blood.'], ['write']])
     })
   })
 })

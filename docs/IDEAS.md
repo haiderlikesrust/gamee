@@ -164,7 +164,7 @@ How to read it:
 
 **2. Rooms with friends.** Send a link, and up to 8 friends are in the same game.
 *Why:* CrazyGames says multiplayer games keep players twice as long [9]. *Fits:* our page holds the connection and passes on small messages, so the game still has no network. Rooms should not run on the SQLite server. A hosted service like Cloudflare Durable Objects bills by use [10].
-*Effort:* large. *Cost:* must be measured in a test. *Risk:* cheating, lag, rude players. No chat, no coins between players, and start with one racing template.
+*Effort:* large. *Cost:* must be measured in a test. *Risk:* cheating, lag, rude players. No coins between players, and start with one racing template.
 
 **3. Guest characters.** A hero or item from one game visits another game, if both creators agree.
 *Why:* two small communities meet. No single game can offer this alone. *Fits:* the shared model kit makes it possible, the item needs one common description.
@@ -212,7 +212,7 @@ How to read it:
 - **Lock coins and earn more coins.** A promise of return. Holder tiers already reward holding.
 - **Telegram mini app.** Telegram allows only the TON chain there [13]. A plain link to the game page is fine.
 - **Discord activity with the coin inside.** I could not read their current crypto rules. Post news to Discord instead.
-- **Open chat and live streams.** Somebody must moderate day and night. Use fixed emotes.
+- **An open chat on the site, and live streams.** Somebody must moderate day and night. The chat of a lobby is something else: a few people for a few minutes, and nothing is kept.
 - **AI characters that talk live.** Every player would cost AI money with no upper limit. Let the AI write many lines once, during a build.
 - **One store app per game.** Reviews, keys and updates for each game. One app for all is enough.
 

@@ -1,5 +1,6 @@
 import { PERSON, THREE, TAU, Rng, defineLook, humanoid, noise } from '@ploot/engine'
 import { GATE, WAGON, height } from './map.js'
+import { hangPosters } from './posters.js'
 
 // Everything people have built: the wall with its gate, the town behind it, the bridge,
 // the barrow the army comes out of, and the merchant's wagon.
@@ -110,7 +111,7 @@ export function makeScenery(ctx) {
   world.piece('wall', (s) => { wall(s, -14.5, GATE.z - 3.2); wall(s, GATE.z + 3.2, 15.5) }, [{ size: [2, TOP, 30], at: [0, TOP / 2, 0.8] }], { at: [WALL_X, foot, 0] })
   world.piece('gatehouse', gatehouse, [], { at: [WALL_X, foot, GATE.z] })
   world.piece('town', (s) => { for (const h of TOWN) house(s, ...h) }, [], { at: [0, 0, 0] })
-  bridge(ctx); barrow(ctx)
+  bridge(ctx); barrow(ctx); hangPosters(ctx, WALL_X, foot)
   const shop = wagon(ctx)
   // Watch posts of old timber on the slopes.
   world.piece('watch posts', (s) => {

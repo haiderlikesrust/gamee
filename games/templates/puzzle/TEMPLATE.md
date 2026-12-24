@@ -29,6 +29,7 @@ There is no sky over this table, no time of day, no weather and no health. The m
 | `tray.js`, `bench.js`, `colors.js` | the tray with ice and plates, the room, materials from the theme | change the place |
 | `layout.js` | camera, place of the card and of a stand for card packs, for every screen shape | nothing, unless the tray gets another size |
 | `sounds.js`, `title.js`, `bot.js` | own sounds, title picture, test player | |
+| `posters.js` | the coin on boards and flags (`ctx.signs`) | move or add signs |
 
 ## Theme
 

@@ -3,6 +3,7 @@ import { LAMP } from './colors.js'
 import { EDGE, LANE, laneX } from './lanes.js'
 import { POWERS } from './gear.js'
 import { PAINTS } from './looks-yard.js'
+import { createPosters } from './posters.js'
 
 // Turns the plain course into models. Pieces are shown when the runner comes near
 // and freed behind him, so a section may be as long as you like.
@@ -18,7 +19,7 @@ const WIDE = { roof: EDGE * 2 + 0.3, yard: 27, hall: 13.6 }
 
 export function createPlace(ctx, stock, floor, city, lights) {
   /** piece or tile: everything that was made for it. */
-  const made = new Map(), waiting = [], open = [], rolling = []
+  const made = new Map(), waiting = [], open = [], rolling = [], posters = createPosters(ctx)
   let tiles = [], sides = null
 
   const bag = () => ({ copies: [], lamps: [], floors: [], houses: [] })
@@ -79,7 +80,7 @@ export function createPlace(ctx, stock, floor, city, lights) {
       if (n === 0) b.copies.push(stock.take('lip', 0, 0, set.z0 + 0.25, Math.PI))
       if (z + 6 >= set.z1) { b.copies.push(stock.take('lip', 0, 0, set.z1 - 0.25)); if (set.z1 - z < 5.8) return }
       b.copies.push(stock.take('tracks', 0, 0, mid)); for (const k of [-1, 1]) b.copies.push(stock.take('railing', k * EDGE, 0, z + 2, k > 0 ? 0 : Math.PI))
-      if (n % 9 === 4) { b.copies.push(stock.take('gantry', 0, 0, mid)); for (const x of [-4.4, 0, 4.4]) b.copies.push(stock.take('halo', x, 8.68, mid - 1.25, 0, LAMP).size(2.6)); b.copies.push(stock.take('cone', 0, 8.68, mid - 1.25, 0, LAMP).size(1.5, 1.5, 1.5)); b.lamps.push(lights.lamp(0, 7.6, mid - 1.6, LAMP, 88)); return }
+      if (n % 9 === 4) { b.copies.push(stock.take('gantry', 0, 0, mid)); posters.gantry(b, mid); for (const x of [-4.4, 0, 4.4]) b.copies.push(stock.take('halo', x, 8.68, mid - 1.25, 0, LAMP).size(2.6)); b.copies.push(stock.take('cone', 0, 8.68, mid - 1.25, 0, LAMP).size(1.5, 1.5, 1.5)); b.lamps.push(lights.lamp(0, 7.6, mid - 1.6, LAMP, 88)); return }
       if (n % 9 === 0 || n % 9 === 7) { const k = n % 2 ? 1 : -1; b.copies.push(stock.take('floodlight', k * 5.15, 0, mid, k > 0 ? 0 : Math.PI)); street(b, k * 3.85, mid) }
       if (n % 9 === 2) b.copies.push(stock.take('signal', rng.sign() * 4.7, 0, mid))
       for (const k of [-1, 1]) { const high = rng.weighted({ 0: 2.4, 1: 3, 2: 3, 3: 1.4 }); for (let i = 0; i < high; i++) b.copies.push(stock.take('stacked', k * (8.1 + (i ? 0.06 * (i % 2) : 0)), i * 2.72, mid, i % 2 ? Math.PI : 0, rng.pick(PAINTS))) }
@@ -106,7 +107,7 @@ export function createPlace(ctx, stock, floor, city, lights) {
         const on = (name, dx, dz, turn = 0) => h.parts.push(stock.take(name, x + dx, y, mid + dz, turn))
         if (rng.chance(0.3)) on('watertank', -k * rng.range(1, 4), rng.range(-4, 4)); if (rng.chance(0.14)) on('chimney', k * rng.range(0, 3), rng.range(-4, 4))
         if (y < 3) for (let i = rng.int(1, 3); i > 0; i--) on(rng.pick(['mushroom', 'skylight', 'mast']), -k * rng.range(1, wide / 2 - 1), rng.range(-long / 2 + 2, long / 2 - 2))
-        h.z1 = mid + long / 2; sides.list.push(h)
+        posters.house(h, k, x - k * wide / 2, y, mid); h.z1 = mid + long / 2; sides.list.push(h)
       }
       sides.at[k] += long + rng.range(1.5, 7)
     }
@@ -118,7 +119,7 @@ export function createPlace(ctx, stock, floor, city, lights) {
     begin(seed) {
       waiting.length = open.length = rolling.length = 0; for (const b of made.values()) free(b); made.clear(); for (const t of tiles) free(t.bag); tiles = []
       if (sides) for (const h of sides.list) city.drop(h)
-      sides = { rng: new Rng(seed), at: { '-1': -56, 1: -48 }, list: [] }
+      posters.begin(); sides = { rng: new Rng(seed), at: { '-1': -56, 1: -48 }, list: [] }
     },
     step(z) {
       for (let i = 0; i < waiting.length; i++) { const w = waiting[i]; if ((w.piece.z0 ?? w.piece.z) > z + VIEW) continue; waiting.splice(i--, 1); if (w.piece.gone) continue; const b = bag(); made.set(w.piece, b); show[w.kind](w.piece, b) }

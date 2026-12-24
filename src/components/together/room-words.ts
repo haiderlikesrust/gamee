@@ -101,11 +101,8 @@ export function startWords(room: Pick<RoomInfo, 'people' | 'bots' | 'as' | 'side
   if (needsOneMore(room, f)) { const n = f ? leastOf(f) - room.people.length : 1; return n > 1 ? `${n} more people are needed` : 'One more person is needed' }
   return room.people.length === 1 ? (room.bots ? 'Start with computer players' : 'Start alone') : 'Start'
 }
-/** What a match among friends counts for. The same rule as pointsCount() on the server. */
-export function friendsCount(way: RoomWay, as: RoomKind | null): string {
-  if (way === 'team') return 'As a team it counts like a run alone.'
-  return as === 'race' || as === null ? 'Your points count. A win over friends who came by a link earns nothing.' : 'This is for fun. Against friends who came by a link nothing can be earned.'
-}
+/** Said in a private lobby before the start, and on the card behind its link. The same rule as pointsCount() on the server. */
+export const PRIVATE_COUNTS = 'This is a private lobby, so nothing in it counts: no points, no coins, no progress.'
 
 /** The card behind a link: who is there, and what happens to somebody who comes in now. */
 export function lookWords(look: RoomLook, as: RoomKind | null): string {
@@ -126,7 +123,8 @@ export function barWords(view: Pick<LinkView, 'step' | 'open' | 'room'>): string
   if (!room) return 'Going in'
   const others = room.people.length - 1, me = room.people.find((p) => p.seat === room.seat)
   switch (room.phase) {
-    case 'waiting': return others === 0 ? (open ? 'Waiting for somebody to play with' : 'Send the link to your friends') : open ? 'It starts when everybody has loaded' : upper(`${others === 1 ? 'one friend is' : `${others} friends are`} here`)
+    // starts: a lobby that somebody has opened, before its first match. It waits a little for more people.
+    case 'waiting': return others === 0 ? (open ? (room.starts ? 'Your lobby is on the list. Waiting for others' : 'Waiting for somebody to play with') : 'Send the link to your friends') : open ? (room.starts && room.left !== null ? 'It starts in a moment, or at once when everybody has pressed Start' : 'It starts when everybody has loaded') : upper(`${others === 1 ? 'one friend is' : `${others} friends are`} here`)
     case 'countdown': return me && me.state !== 'watching' ? 'Get ready' : 'You come in with the next match'
     case 'match': return me?.state === 'watching' ? 'You come in with the next match' : me?.state === 'out' ? 'You are out. You can watch the others' : 'The match goes on while you are here'
     case 'result': return open ? (others ? 'The next match starts by itself' : 'Nobody else is here right now') : 'Anybody can start the next match'

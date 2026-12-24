@@ -3,6 +3,7 @@ import type { Truth } from '../../fair'
 import { unpack } from '../../tape-form'
 import { tell, type Told } from '../../tape-tell'
 import { onStage, sleep } from '../ai/stage'
+import { standIn } from '../signs'
 
 // Plays a game with keys and mouse like somebody who has never seen it, and keeps the tape. No bot, because a tape only
 // has what a person does. For the check of every new version (ai/same.ts) and for scripts. No wallet, no database, no network.
@@ -63,13 +64,15 @@ export async function filmVisit(gameId: string, dir: string, { seconds, runs: wa
   let size: readonly [number, number] = SIZES[n % SIZES.length]!
   const setup: GameSetup = { dials: {}, look: {}, minutes: seconds / 60, ...more }
   const truth: Truth = { runs: [], items: [], tiers: [tier], rules: [], had: [tier], groups: [], badges: [], balance: 0, owned: {}, packs: 0 }
+  // The player sees signs with a logo, and our side plays the run again without. So what comes out never hangs on them.
+  const signs = await standIn()
   const pieces = await onStage(gameId, dir, { viewport: { width: size[0], height: size[1] } }, signal, async ({ context, url, software }) => {
     if (software) size = SMALL[n % SMALL.length]!
     const [width, height] = size, runs = wanted ?? (software ? 1 : 2)
     const page = await context.newPage(), box = new TapeBox(), got: Uint8Array[] = []
     // The page of the playtest hands messages over as text, which loses the bytes of a tape.
     // It also answers for how long a run lasts at once, like our page does. A game that waits too long starts without knowing it, and then the tape does not fit.
-    await page.addInitScript(`if (window === top) { window.tapes = []; const setup = ${JSON.stringify({ t: 'setup', ...setup })}; addEventListener('message', (e) => { const m = e.data; if (m && m.t === 'hello') e.source.postMessage(setup, '*'); if (m && m.t === 'tape') window.tapes.push({ i: m.i, of: m.of, data: btoa(String.fromCharCode(...new Uint8Array(m.data))) }) }) }`)
+    await page.addInitScript(`if (window === top) { window.tapes = []; const setup = ${JSON.stringify({ t: 'setup', ...setup, signs })}; addEventListener('message', (e) => { const m = e.data; if (m && m.t === 'hello') e.source.postMessage(setup, '*'); if (m && m.t === 'tape') window.tapes.push({ i: m.i, of: m.of, data: btoa(String.fromCharCode(...new Uint8Array(m.data))) }) }) }`)
     await page.setViewportSize({ width, height })
     await page.goto(url())
     const send = (m: HostToGame) => page.evaluate((x) => (window as unknown as { send: (m: unknown) => void }).send(x), m)

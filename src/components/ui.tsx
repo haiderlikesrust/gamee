@@ -24,7 +24,7 @@ const SIZES: Record<Size, string> = {
   md: 'h-11 px-5 text-[15px] rounded-control gap-2',
   lg: 'h-14 px-7 text-lg rounded-[20px] gap-2.5',
 }
-const buttonClass = (tone: Tone, size: Size, className?: string) =>
+export const buttonClass = (tone: Tone, size: Size, className?: string) =>
   cx('inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap font-semibold transition duration-200 ease-soft active:scale-[0.98] disabled:pointer-events-none disabled:opacity-45', TONES[tone], SIZES[size], className)
 
 export function Button({ tone = 'quiet', size = 'md', busy, className, children, disabled, type = 'button', ...rest }: ComponentProps<'button'> & { tone?: Tone; size?: Size; busy?: boolean }) {

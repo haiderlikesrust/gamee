@@ -16,8 +16,8 @@ export const brings = (c: Can) => c.match >= 1 || c.coins >= 1 || c.contest !== 
 
 /** The way somebody plays. as and met say what a win is worth: see "What counts" in docs/MULTIPLAYER.md. */
 export type Play = { way: 'alone' } | { way: RoomWay; as: RoomKind | null; met: Met; /** RoomWayView.points */ points?: true }
-/** Friends who came by a link can hand each other everything but the own time in a race. The same rule as pointsCount() on the server. */
-const pointsCount = (p: Play) => p.way !== 'versus' || p.met === 'open' || p.as === 'race'
+/** Nothing in a private lobby counts. The same rule as pointsCount() on the server. */
+const pointsCount = (p: Play) => p.way === 'alone' || p.met === 'open'
 
 type LineGame = Parameters<typeof waysOf>[0] & Pick<GameDetail, 'creator'>
 type LinePlayer = Pick<PlayerState, 'wallet' | 'balance' | 'rules' | 'coming' | 'coinRules'> | null
@@ -96,10 +96,9 @@ export function togetherMenu(game: LineGame & Pick<GameDetail, 'together' | 'her
     // Whoever presses Play is one of them.
     return c.match < 1 ? c : { ...c, ...(own !== undefined && { match: own }), ...(from > here + 1 && { from }) }
   }
-  const open = together.ways.map((w) => with_(w, 'open')), friends = together.ways.map((w) => with_(w, 'link'))
+  const open = together.ways.map((w) => with_(w, 'open'))
   const best = (all: Can[]) => all.toSorted((a, b) => b.match - a.match).find((c) => c.match >= 1) ?? all.toSorted((a, b) => b.coins - a.coins).find(brings) ?? NOTHING
   const others = best(open), play = playIs(here, alone, others)
-  const line = here > 0 ? shortLine : longLine
   return {
     ways: together.ways.map((w, i) => ({ way: w.way, as: w.as, most: w.most, ...(w.format && { format: w.format, name: w.name }), line: together.ways.length > 1 ? longLine(open[i]!, symbol) : null })),
     here, play,
@@ -107,11 +106,14 @@ export function togetherMenu(game: LineGame & Pick<GameDetail, 'together' | 'her
       play: longLine(play === 'alone' ? alone : others, symbol),
       // Alone, or "With others" when Play is alone. With nobody here there is no such button.
       other: here > 0 ? shortLine(play === 'alone' ? others : alone, symbol) : null,
-      friends: line(best(friends), symbol),
+      friends: PRIVATE_LINE, lobbies: 'See what is open',
     },
-    own: ownLine(game, player, [alone, ...open, ...friends].some(brings) || player?.wallet === game.creator),
+    own: ownLine(game, player, [alone, ...open].some(brings) || player?.wallet === game.creator),
   }
 }
+
+/** Under every way into a private lobby, before anybody goes in. */
+export const PRIVATE_LINE = 'With friends. Nothing in it counts.'
 
 /** Always there where somebody could think that he plays for his own coins. */
 export const FREE_LINE = 'Prizes come from the treasury of the game. Nobody pays to play, and nobody loses coins.'

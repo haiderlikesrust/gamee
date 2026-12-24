@@ -24,6 +24,8 @@ import { watchHolders } from '../src/lib/server/fair/hold'
 import { testVersions } from '../src/lib/server/fair/own-test'
 
 import { tidyTapes } from '../src/lib/server/fair/tapes'
+import { tidyReports } from '../src/lib/server/chat-reports'
+import { tellChat } from '../src/lib/server/here'
 import { noteSeed, sweepLaunches } from '../src/lib/server/launch'
 import { sweepOrders } from '../src/lib/server/plugins'
 import { comparePass } from '../src/lib/server/reconcile'
@@ -228,6 +230,9 @@ async function main() {
     loop('old rounds', 60 * MINUTE, () => forgetRounds()),
     loop('old matches', 30 * MINUTE, () => tidyMatches()),
     loop('old saves', 10 * MINUTE, () => tidySaves()),
+    loop('old reports', 60 * MINUTE, () => { tidyReports() }),
+    // The rooms program hears whether the owner has stopped the chat, also when nobody opens a page and when the stop came from the command.
+    loop('the chat switch', 10 * SECOND, () => tellChat()),
     loop('launches', MINUTE, () => sweepLaunches()),
     loop('keeper', 5 * MINUTE, watchKeeper),
     // Every finished game is opened once per version of its files, so that no coin starts from one that does not run.

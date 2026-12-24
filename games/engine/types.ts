@@ -20,6 +20,7 @@ import type { FirstPerson, FirstPersonOptions, Player, Runner, RunnerOptions, Th
 import type { Renderer } from './render'
 import type { Room } from './room'
 import type { Sky } from './sky'
+import type { SignCalls } from './signs'
 import type { Stand, StandOptions } from './spots'
 import type { World } from './world'
 
@@ -138,6 +139,8 @@ export interface Ctx extends BoardCtx, CastCtx, Movers {
   onPack(fn: (card: OpenedCard) => void): void
   /** Places the stand of a pack spot. The task names the id. It shows only while the creator has the spot switched on. */
   spot(id: string, o: StandOptions): Stand
+  /** Posters, billboards, flags and lit bands with the coin of this game on them: signs.board({ at: [0, 0, -30] }). Only looks. */
+  signs: SignCalls
   /** All vehicles in the world, the player's included. */
   vehicles: Vehicle[]
   /** First person weapon in the player's hands. Replaces the previous one. */

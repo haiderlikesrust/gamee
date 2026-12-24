@@ -191,7 +191,7 @@ export const placesSchema = /* @__PURE__ */ (() => z.array(z.number().int().min(
 /** facts.formats. facts.ways stays next to it, so an old program still opens a room. */
 export const factsMore = () => ({ formats: z.array(formatSchema).min(1).max(FIT.formats).optional() })
 /** In the ticket. wants: the format he picked, null: whatever comes. party: signed by the site, so nobody can say that he came with somebody. */
-export const ticketMore = () => ({ wants: z.string().regex(ID).nullable().optional(), party: z.string().regex(/^[A-Za-z0-9_-]{8,32}$/).nullable().optional() })
+export const ticketMore = () => ({ /** He opens a public lobby, see `opens` in rooms.ts. */ opens: z.boolean().optional(), chat: z.boolean().optional(), wants: z.string().regex(ID).nullable().optional(), party: z.string().regex(/^[A-Za-z0-9_-]{8,32}$/).nullable().optional() })
 /**
  * In "go". sides and roles: for each of `seats`. bots: the computers, everyone with a seat and a side. round: from 0. won: the side that has
  * won each round so far. Everything is drawn by the program, and every screen gets the same.

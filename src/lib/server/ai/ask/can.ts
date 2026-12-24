@@ -5,6 +5,7 @@ import type { ManifestRoom } from '../../../rooms'
 import type { GameLook, Moment, Without } from '../../../types'
 import { roomsAt } from '../../env'
 import { strictFranchisesIn } from '../flavor'
+import { withoutTicker } from './ticker'
 import { negatedIn } from '../genres'
 import { buybackInPrompt } from '../read/buyback'
 import { canPay } from '../read/times'
@@ -15,7 +16,7 @@ import { ABROAD, FINE, MORE } from './more-words'
 // read it, so nothing is promised in one place and refused in another. When something becomes possible, set `can` to
 // true here: its sentence is gone, the question that waited for it is asked, and a wish that was put aside can be added.
 
-export type CanId = 'together' | 'format' | 'pot' | 'paying' | 'entry' | 'luck' | 'first' | 'self' | 'holders' | 'price' | 'othermoney' | 'invites' | 'look' | 'brands' | 'people' | 'chat' | 'saves' | 'making' | 'internet' | 'platform' | 'device' | 'adult'
+export type CanId = 'together' | 'format' | 'pot' | 'paying' | 'entry' | 'luck' | 'first' | 'self' | 'holders' | 'price' | 'othermoney' | 'invites' | 'look' | 'brands' | 'people' | 'chat' | 'write' | 'saves' | 'making' | 'internet' | 'platform' | 'device' | 'adult'
 
 interface Entry {
   can: boolean
@@ -169,9 +170,16 @@ export const CAN: Record<CanId, Entry> = {
   },
   chat: {
     can: false,
-    what: 'players talking to each other, friends lists, clans, guilds',
-    says: 'Players cannot talk to each other in a game, and there are no friends lists, clans or guilds.',
-    words: ['(?:voice|text|live|global|proximity|in ?game|team|public) ?chats?', 'chat ?rooms?', 'chat (?:with|between) (?:\\w+ )?(?:players|people|friends|others)', 'talk (?:to|with) (?:each other|friends|(?:other|real) (?:players|people))', 'friends? ?lists?', '(?:join|create|make|form|start|found|build) (?:\\w+ ){0,2}(?:clans?|guilds?)', '(?:clans?|guilds?) (?:wars?|system|chat)'],
+    what: 'voice chat, friends lists, clans',
+    says: 'Players cannot hear each other, and there are no friends lists, clans or guilds. In a lobby they can write to each other.',
+    words: ['(?:(?:voice|proximity) ?chats?|voice comms?|(?:talk|speak)(?:ing)? (?:(?:to|with) (?:\\w+ ){1,2})?(?:by|with|over|through) (?:voice|a mic|mics?|microphones?))', 'friends? ?lists?', '(?:join|create|make|form|start|found|build) (?:\\w+ ){0,2}(?:clans?|guilds?)', '(?:clans?|guilds?) (?:wars?|system|chat)'],
+  },
+  // Like "together": possible in a game that people can play with each other, because there the page has a chat of its own.
+  write: {
+    can: false,
+    what: 'a chat of players',
+    says: 'Players write to each other in the lobby of a match, and this game is for one player.',
+    words: ['(?:text|live|global|in ?game|team|public|world) ?chats?', 'chat ?rooms?', '(?<!(?:voice|proximity) ?)chat (?:with|between) (?:\\w+ )?(?:players|people|friends|others)', 'talk (?:to|with) (?:each other|friends|(?:other|real) (?:players|people))'],
   },
   // A game can keep things for a player, see ctx.save. Only what that does not cover stands here.
   saves: {
@@ -219,7 +227,9 @@ export const CAN: Record<CanId, Entry> = {
 }
 export const CAN_IDS = Object.keys(CAN) as CanId[]
 /** The one answer to "can this game do it?". Nearly everything depends on the site. Whether people can play together depends on the game as well, and then its manifest says so. The lock of a launch asks here and has no list of its own. */
-export const canHere = (id: CanId, made?: Pick<Made, 'rooms'>) => CAN[id].can || (id === 'together' && !!made?.rooms?.length)
+export const canHere = (id: CanId, made?: Pick<Made, 'rooms'>) => CAN[id].can || (withOthers(id) && !!made?.rooms?.length)
+/** Possible in every game that people can play with each other. The page does all of it: who meets whom, and the chat. */
+export const withOthers = (id: string) => id === 'together' || id === 'write'
 export const missing = (made?: Pick<Made, 'rooms'>) => CAN_IDS.filter((id) => !canHere(id, made))
 
 // ---- What the finished game is like ---------------------------------------------------
@@ -334,7 +344,7 @@ function findIn(original: string, line: boolean, look?: GameLook): Found[] {
   const isFine = (f: { id: CanId; at: number; end: number }) => !!fine.get(f.id)?.some(([at, end]) => at <= f.at && f.end <= end)
   if (look && !CAN.look.can) for (const m of low.matchAll(FIND_LOOK[look])) found.push({ id: 'look', at: m.index, end: m.index + m[0].length })
   // The card packs of our partner may carry the name.
-  const names = withoutConsoles(text), owned = strictFranchisesIn(names.replace(/pok[eé]mon(?= (?:card|booster|pack))/gi, (m) => '·'.repeat(m.length))).filter((name) => name !== 'cod' || !A_FISH.test(text)).flatMap((name) => placesOf(names, name).map((m) => ({ id: 'brands' as const, at: m.index, end: m.index + m[0].length })))
+  const names = withoutTicker(withoutConsoles(text)), owned = strictFranchisesIn(names.replace(/pok[eé]mon(?= (?:card|booster|pack))/gi, (m) => '·'.repeat(m.length))).filter((name) => name !== 'cod' || !A_FISH.test(text)).flatMap((name) => placesOf(names, name).map((m) => ({ id: 'brands' as const, at: m.index, end: m.index + m[0].length })))
   // A blank at the start and one between words only, as the reader of "no" and "without" expects it.
   const spaced = ` ${lines.replace(/[.,;:!?\n]/g, ',')}`
   const isNegated = negatedIn(spaced, [...found, ...owned].map((f) => ({ at: f.at + 1, end: f.end + 1 })))

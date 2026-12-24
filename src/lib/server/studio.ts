@@ -38,10 +38,10 @@ function tryoutView(row: GameRow, checks: Check[], held: ReadonlySet<string>): T
 export function lookAt(row: GameRow, what: 'new' | number): LookView {
   const t = what === 'new' ? openTryout(row.id) : undefined, n = what === 'new' ? null : what
   if (n === null ? !t : !get(`SELECT 1 FROM versions WHERE game_id = ? AND n = ? AND status != 'rejected'`, row.id, n)) fail(404, 'gone', n === null ? 'No version waits for you right now.' : 'There is no such version.')
-  const m = readManifest(t ? tryDir(row.id, t.id) : versionDir(row.id, n!)), e = economyOf(row), { dials, look, minutes } = settingsOf(row)
+  const m = readManifest(t ? tryDir(row.id, t.id) : versionDir(row.id, n!)), e = economyOf(row), { dials, look, minutes, signs } = settingsOf(row)
   if ('error' in m) return fail(410, 'gone', 'The files of this version are not here any more.')
   const frame = t ? `/api/play/look/${ticketFor(t, row.creator)}` : `/api/play/${row.id}/${n}`
-  return { n, src: `${frame}/index.html`, behind: m.manifest.theme.fog, picture: existsSync(path.join(t ? tryDir(row.id, t.id) : versionDir(row.id, n!), 'screenshot.jpg')) ? `${frame}/screenshot.jpg` : null, items: e.items, tiers: e.tiers, moments: m.manifest.moments, rules: e.rules.filter((r) => r.on), setup: { dials, look, minutes } }
+  return { n, src: `${frame}/index.html`, behind: m.manifest.theme.fog, picture: existsSync(path.join(t ? tryDir(row.id, t.id) : versionDir(row.id, n!), 'screenshot.jpg')) ? `${frame}/screenshot.jpg` : null, items: e.items, tiers: e.tiers, moments: m.manifest.moments, rules: e.rules.filter((r) => r.on), setup: { dials, look, minutes }, coin: { name: row.name, symbol: row.symbol, logo: row.logo, settings: { signs } } }
 }
 /** What is different, in plain sentences. A folder that is gone or damaged says nothing. */
 export function compare(a: string, b: string): string[] {

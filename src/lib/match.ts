@@ -409,12 +409,13 @@ export function nextFormat(formats: readonly MatchFormat[], people: readonly Wis
 export interface Table { people: number; /** What it plays next or now. */ format: string; /** Milliseconds until its next match, Infinity: he would only watch. */ inMs: number; most: number; /** People of the largest party, and whether this party fits. */ takes: boolean }
 /**
  * The room for somebody who presses Play, or null: a new one. The fullest one that starts soon. His own format decides only
- * between rooms that both have company: two others there (GOOD), or everybody of his wish in one.
+ * between rooms that both have company: two others there (GOOD), or everybody of his wish in one. picked: he has pressed this way on
+ * the list of public lobbies, so one person who waits in it is enough.
  */
-export function tableFor<T extends Table>(tables: readonly T[], wants: string | null): T | null {
+export function tableFor<T extends Table>(tables: readonly T[], wants: string | null, picked = false): T | null {
   const fit = tables.filter((t) => t.takes && t.people < t.most && t.inMs < Infinity), his = fit.filter((t) => t.format === wants)
   const best = (l: T[]) => l.toSorted((a, b) => Number(b.inMs <= TIMES.soon) - Number(a.inMs <= TIMES.soon) || b.people - a.people || a.inMs - b.inMs)[0] ?? null
-  return best(his.filter((t) => t.people >= GOOD)) ?? best(fit) ?? tables.filter((t) => t.takes && t.people < t.most).toSorted((a, b) => b.people - a.people)[0] ?? null
+  return best(his.filter((t) => t.people >= (picked ? 1 : GOOD))) ?? best(fit) ?? tables.filter((t) => t.takes && t.people < t.most).toSorted((a, b) => b.people - a.people)[0] ?? null
 }
 const GOOD = 2
 

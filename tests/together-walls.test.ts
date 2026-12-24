@@ -135,12 +135,50 @@ describe('who has beaten whom', () => {
     expect(() => o.beat('ra', 'A', 'B')).toThrow(/nobody was beaten/)
   })
   test.each([
-    ['friends who came by a link', 2, { met: 'link' }, 'last'], ['a team', 1, { way: 'team', kind: null }, 'done'], ['a match that we have cut off ourselves', 1, {}, 'restart'],
+    ['a team', 1, { way: 'team', kind: null }, 'done'], ['a match that we have cut off ourselves', 1, {}, 'restart'],
   ])('not among %s', (_, room, more, why) => {
     const o = people()
     o.session('se', { room }); o.run('re', 'se', 'E'); o.session('sf', { room }); o.run('rf', 'sf', 'F')
     o.match('m4', more as Row); o.seat('re', 'm4'); o.seat('rf', 'm4'); o.over('m4', why); o.sat('re', 'rf'); o.counts('re'); o.counts('rf')
     expect(() => o.beat('re', 'E', 'F')).toThrow(/nobody was beaten/)
+  })
+})
+
+describe('a private lobby', () => {
+  /** L alone in a private match of this sort that is over with a receipt. */
+  const over = (more: Row = {}, o = people()) => { o.match('ml', { met: 'link', ...more }); o.seat('rl', 'ml'); o.seat('rc', 'ml'); o.over('ml', 'done'); o.sat('rl', 'rc'); return o }
+  const WAYS: Row[] = [{}, { kind: 'race' }, { kind: 'fight' }, { kind: 'turns' }, { way: 'team', kind: null }]
+  const hit = (o: ReturnType<typeof open>, ref: string, more: Row = {}) => o.add('rule_hits', { game_id: 'g', rule_id: 'r', wallet: 'L', ref, status: 'waiting', gives: '[]', text: 'x', day: 1, created_at: 1, ...more })
+
+  test('no run in it ever counts, whatever is played there, so nobody is beaten there either', () => {
+    for (const w of WAYS) {
+      const o = over(w)
+      expect(() => o.counts('rl')).toThrow(/private lobby/)
+      expect(() => o.beat('rl', 'L', 'C')).toThrow(/nobody was beaten/)
+      expect(o.all('SELECT COUNT(*) n FROM runs WHERE accepted = 1')).toEqual([{ n: 0 }])
+    }
+  })
+  test('no rule gives anything for it, and one from a public match does', () => {
+    const o = over(), give = (ref: string) => o.sql(`UPDATE rule_hits SET status = 'counted' WHERE ref = ?`, ref)
+    hit(o, 'rl'); hit(o, 'won:rl')
+    for (const ref of ['rl', 'won:rl']) expect(() => give(ref)).toThrow(/private lobby/)
+    // Taking away always works.
+    o.sql(`UPDATE rule_hits SET status = 'void' WHERE ref = 'rl'`)
+    hit(o, 'ra', { wallet: 'A' }); hit(o, 'r-solo', { wallet: 'A' }); hit(o, 'streak:5'); hit(o, 'buy:x'); for (const ref of ['ra', 'r-solo', 'streak:5', 'buy:x']) give(ref)
+  })
+  test('what ran while the update came ends as it was told, and nothing that began later', () => {
+    for (const [w, counted] of [[{ kind: 'race' }, true], [{ way: 'team', kind: null }, true], [{}, false], [{ kind: 'fight' }, false], [{ kind: 'race', began_at: 50 }, false]] as [Row, boolean][]) {
+      const o = people(); o.sql(`UPDATE kv SET value = '50' WHERE key = 'private.since'`); over(w, o)
+      if (counted) { o.counts('rl'); hit(o, 'rl'); o.sql(`UPDATE rule_hits SET status = 'counted' WHERE ref = 'rl'`) } else expect(() => o.counts('rl')).toThrow(/private lobby/)
+    }
+  })
+  test('the moment of the update is written down once: now for a site with matches, never for one without', () => {
+    const file = path.join(dir, 'since.db'), since = (o: ReturnType<typeof open>) => Number(o.all(`SELECT value FROM kv WHERE key = 'private.since'`)[0]!.value)
+    const o = open(file); expect(since(o)).toBe(0)
+    o.game('g'); o.match('m1'); o.sql(`DELETE FROM kv WHERE key = 'private.since'`); o.d.close()
+    const now = Date.now(), a = open(file), at = since(a); a.d.close()
+    expect(at - now).toBeGreaterThanOrEqual(60_000); expect(at - now).toBeLessThan(90_000)
+    const b = open(file); expect(since(b)).toBe(at); b.d.close()
   })
 })
 
@@ -228,7 +266,7 @@ function same(o: ReturnType<typeof open>, was: ReturnType<typeof before>) {
   expect(o.all(`SELECT name, sql FROM sqlite_schema WHERE type = 'index' AND sql IS NOT NULL ORDER BY name`)).toEqual(expect.arrayContaining(was.kept))
   expect(o.all('PRAGMA foreign_key_check')).toEqual([])
   expect(o.all('PRAGMA integrity_check')).toEqual([{ integrity_check: 'ok' }])
-  expect(o.all(`SELECT COUNT(*) n FROM sqlite_schema WHERE type = 'trigger'`)).toEqual([{ n: 19 }])
+  expect(o.all(`SELECT COUNT(*) n FROM sqlite_schema WHERE type = 'trigger'`)).toEqual([{ n: 21 }])
   o.round(`m-${Math.random()}`, 'match')
   expect(() => o.round('x', 'gift')).toThrow(/CHECK/)
   expect(() => o.sql(`UPDATE sessions SET room = 1 WHERE id = 'old'`)).toThrow(/what it is/)

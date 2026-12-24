@@ -144,6 +144,14 @@ Empty at first. New per item: a price in dollars that follows the coin (the serv
 
 `manifest.without` lists what a rule can change in most games and what means nothing in this one: `time`, `weather`, `life`, `heal`, `damage`, `speed`. A gem tray under a lamp has no weather and no health. The rulebook greys these out with a sentence, the reader of rules says it, the server refuses a new rule with one and drops them from the look of the game and of an event, and the engine does nothing with them. A rule that was there before stays, and the page says that it does nothing. A build may not put something on the list that a saved rule uses.
 
+### The coin in its own game
+
+`settings.signs` is `{ on, line, wish }`. Left out means on, with nothing to add. The switch "Show my coin in the game" is in the step "Your game" of the create page and in the chapter Feel, in the studio as well.
+
+- `on: false` hides every sign the next time somebody opens the game, without a build. The AI is told to add none.
+- `line` is up to 40 letters and stands on the signs in the place of the coin's name. `signLineProblem()` in `src/lib/signs.ts` refuses words that sell (buy, price, 100x, earn, free money), and `wording.ts` what it refuses everywhere. The page and the server ask the same function.
+- `wish` says where the creator wants them, and goes to the AI with every build. A build that ignores it, or that loses the signs the game had, is not accepted (`signsGone()` in `signs-part.ts`).
+
 ## 6. Card packs come from words
 
 - The creator writes what packs do, in the game's prompt or in one box: "after every gym leader you rip a pack". No spots, titles or places to fill in.

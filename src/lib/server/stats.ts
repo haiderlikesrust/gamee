@@ -144,10 +144,12 @@ async function readLedger(t: Tally) {
 
 async function readRuns(t: Tally, now: number) {
   for (;;) {
-    const rows = all<{ id: number; at: number; game: string; who: string }>(
-      `SELECT r.rowid id, r.started_at at, r.game_id game, COALESCE(s.wallet, s.visitor, s.id) who FROM runs r JOIN sessions s ON s.id = r.session_id
+    const rows = all<{ id: number; at: number; game: string; who: string; room: number }>(
+      `SELECT r.rowid id, r.started_at at, r.game_id game, COALESCE(s.wallet, s.visitor, s.id) who, s.room FROM runs r JOIN sessions s ON s.id = r.session_id
        WHERE r.rowid > ? ORDER BY r.rowid LIMIT ${AT_ONCE}`, t.run)
     for (const r of rows) {
+      // Nothing in a private lobby counts, also not here.
+      if (r.room === 2) continue
       const hour = hourOf(r.at)
       plus(t.runs, hour, 1)
       plus(inside(t.gameRuns, r.game, () => new Map<number, number>()), hour, 1)

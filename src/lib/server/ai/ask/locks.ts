@@ -38,6 +38,10 @@ export const LOCKS: { [K in CanId]: Lock & { stops: K extends MoneyId ? 'money' 
     stops: 'game', why: 'Whoever wants to play as a certain person gets a game about somebody else.', ask: 'Who should take the part?',
     ways: [['Somebody invented', 'Somebody invented takes the part, with a name and a look of their own.'], ['An animal', 'An animal takes the part.']],
   },
+  write: {
+    stops: 'game', why: 'People who meet and write to each other are the point of such a game.',
+    ways: [['Characters in the game talk', 'Characters run by the computer talk to the player.']],
+  },
   chat: {
     stops: 'game', why: 'People who meet and talk are the point of such a game.',
     ways: [['Characters in the game talk', 'Characters run by the computer talk to the player.']],

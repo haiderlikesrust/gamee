@@ -41,18 +41,21 @@ describe('the menu of a game that can be played together', () => {
   test('which buttons stand there, and what each one asks for', () => {
     expect(words(null)).toEqual(['Play: play'])
     expect(words(offer({ ways: [] }))).toEqual(['Play: play'])
-    expect(words(offer())).toEqual(['Play: play', 'With friends: with friends'])
-    expect(words(offer({ here: 3 }))).toEqual(['Play: play', 'With others: with any', 'With friends: with friends'])
-    expect(words(offer({ here: 3, play: 'together' }))).toEqual(['Play: with any', 'Alone: play', 'With friends: with friends'])
+    expect(words(offer())).toEqual(['Play: play', 'Private lobby: with friends'])
+    expect(words(offer({ here: 3 }))).toEqual(['Play: play', 'With others: with any', 'Private lobby: with friends'])
+    expect(words(offer({ here: 3, play: 'together' }))).toEqual(['Play: with any', 'Alone: play', 'Private lobby: with friends'])
     expect(words(offer({ ways: [TEAM, RACE] })).slice(1, 3)).toEqual([`${WAY_NAMES.team}: with any team`, `${WAY_NAMES.versus}: with any versus`])
+    // The page says that there is a list of public lobbies.
+    expect(words(offer({ here: 3, play: 'together', lines: { ...lines, lobbies: 'See what is open' } }))).toEqual(['Play: with any', 'Alone: play', 'Public lobbies: with list', 'Private lobby: with friends'])
+    expect(wantOf('list')).toEqual({ want: 'list', way: null })
     expect([wantOf('any'), wantOf('any team'), wantOf('friends'), wantOf('any nonsense'), wantOf(undefined)]).toEqual([
       { want: 'any', way: null }, { want: 'any', way: 'team' }, { want: 'friends', way: null }, { want: 'any', way: null }, { want: 'any', way: null }])
   })
   test('after a run: "Play again" as before, and the way to the others when somebody waits for him', () => {
     const after = (m: TogetherMenu | null) => [...playButtons(m, true).matchAll(/data-a="(\w+)"(?: data-id="([^"]*)")?>([^<]*)/g)].map((b) => `${b[3]}: ${b[1]}${b[2] ? ` ${b[2]}` : ''}`)
     for (const m of [null, offer(), offer({ ways: [], here: 3 })]) expect(playButtons(m, true)).toBe('<button type="button" class="go" data-a="play">Play again</button>')
-    expect(after(offer({ here: 1, play: 'together' }))).toEqual(['Play: with any', 'Alone: play', 'With friends: with friends'])
-    expect(after(offer({ here: 1 }))).toEqual(['Play: play', 'With others: with any', 'With friends: with friends'])
+    expect(after(offer({ here: 1, play: 'together' }))).toEqual(['Play: with any', 'Alone: play', 'Private lobby: with friends'])
+    expect(after(offer({ here: 1 }))).toEqual(['Play: play', 'With others: with any', 'Private lobby: with friends'])
   })
   test('lines of the page are text, never markup', () => {
     const html = playButtons(offer({ here: 2, lines: { play: '<img src=x onerror=1>', other: '"&', friends: null } }))

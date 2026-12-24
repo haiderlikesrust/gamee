@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { ASK_MOST, PROGRAM_PATHS, readMatches, ROOM_MOST, ROOM_WAYS, type Mac, type RoomLook, type RoomMatch, type RoomStats } from '../src/lib/rooms'
+import { CHAT_OFF, reportSchema, type Report } from '../src/lib/chat-wire'
+import { openLobbies } from '../src/lib/lobby'
 import { NONCE, PROOF, proofOf } from './key'
 
 // The questions of our site to the program, from server to server. For src/lib/server/rooms.ts and for the tests.
@@ -38,7 +40,7 @@ function parsed<T>(schema: z.ZodType<T>, text: string | null): T | null {
 }
 const whole = z.number().int().min(0)
 const lookShape: z.ZodType<RoomLook> = z.object({ names: z.array(z.string().max(40)).max(ROOM_MOST), people: whole, most: whole, way: z.enum(ROOM_WAYS).nullable(), phase: z.enum(['waiting', 'countdown', 'match', 'result']), left: z.number().nullable() })
-const statsShape = z.object({ people: whole, games: z.record(z.string(), whole), open: z.record(z.string(), whole) })
+const statsShape = z.object({ people: whole, games: z.record(z.string(), whole), open: z.record(z.string(), whole), lobbies: openLobbies.optional().catch(undefined) })
 
 /** At most ASK_MOST at once. In the list null means: the program does not know this match, so it brings nothing. */
 export async function askMatches(at: Where, ids: readonly string[]): Promise<(RoomMatch | null)[] | null> {
@@ -48,4 +50,6 @@ export async function askMatches(at: Where, ids: readonly string[]): Promise<(Ro
 }
 export const askLook = async (at: Where, game: string, code: string) => parsed(lookShape, await ask(at, PROGRAM_PATHS.look, `look:${code}`, { game, code }))
 /** games: everybody in rooms, for cards. open: those whom a stranger could meet, for `here`. */
-export const askStats = async (at: Where): Promise<(RoomStats & { open: Record<string, number> }) | null> => parsed(statsShape, await ask(at, PROGRAM_PATHS.stats, 'stats'))
+export const askStats = async (at: Where, chatOff = false): Promise<(RoomStats & { open: Record<string, number> }) | null> => parsed(statsShape, await ask(at, `${PROGRAM_PATHS.stats}${chatOff ? `?${CHAT_OFF}` : ''}`, 'stats'))
+/** One report from the chat. The number comes from a page, and what is in it only from the program. */
+export const askReport = async (at: Where, id: string): Promise<Report | null> => { const r = parsed(reportSchema, await ask(at, PROGRAM_PATHS.report, `report:${id}`, { id })); return r?.id === id ? r : null }

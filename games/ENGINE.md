@@ -158,7 +158,7 @@ Every callback gets the same `ctx`:
 | `physics` | rays, floors, colliders (10) |
 | `mobs`, `nav()`, `waves()`, `pickups` | enemies and items (11) |
 | `fx`, `audio`, `hud` | feedback (12, 13, 14) |
-| `coin`, `spot()`, `offerPack()`, `onPack()` | coin, shop, tiers, card packs (15) |
+| `coin`, `signs`, `spot()`, `offerPack()`, `onPack()` | coin, shop, tiers, posters, card packs (15) |
 | `moment()`, `onRule()`, `onHeal()` | what the creator's rules start from (16) |
 | `run`, `time`, `rng`, `params`, `theme`, `num(name)` | state (17) |
 | `save({ start, keep })` | what a player keeps until next time (17) |
@@ -581,6 +581,34 @@ if (ctx.run.seconds > 60) ctx.offerPack()
 ```
 
 `ctx.onPack` hears the `name` and `rarity` of a card the player has opened. It may change how things look and what is said. It never gives points, health, strength or items, and never makes a run longer. Points and moments called from inside it do nothing. Write no price, chance or brand anywhere. Players who may not buy packs never see any of this, so a game must be complete without it.
+
+<!-- end -->
+<!-- part signs: posters and flags with the coin on them -->
+**The coin on posters and flags.** `ctx.signs` hangs the logo, the ticker and the name of this coin into the world. The page says what stands on them, the engine paints them in the look of the game, and you only say where. Call it in `setup`:
+
+```js
+ctx.signs.board({ at: [12, 0, 30], turn: Math.PI, width: 8 }) // a billboard on legs, looking at who comes from -Z
+ctx.signs.poster({ at: [3, 1.2, -9.9], width: 1.4 })          // paper on a wall that looks along +Z
+```
+
+| Call | What it is |
+|---|---|
+| `poster({ width: 1.2, design: 1, lit })` | paper on a wall, one and a half times as high as wide. `design: 2` is a second one for a row of them. `lit` makes it a light box |
+| `board({ width: 6, posts: 2.6, lit, show })` | a billboard, half as high as wide, on legs of this length. `posts: 0` hangs it on a wall. `show: 'ticker'` is a long low board over a gate or a goal |
+| `flag({ height: 6 })` | a pole with cloth that moves in the wind |
+| `band({ path, closed, height: 0.9, speed: 1.4, posts, lit })` | running light along points like `[[0, 0, 0], [20, 0, 0]]`, as around a pitch or on the edge of a roof. Instead of `path`: `width` for a straight one, `radius` for a ring that looks inwards, with `out: true` outwards. A closed path looks inwards too, an open one to the right of the way along it. Height is that of the letters |
+| `mark({ size: 0.6, show: 'logo', flat, normal, color })` | printed or painted on something: a crate, a door, a floor (`flat: true`), the hood of a car. `show` is `'logo'`, `'ticker'` or `'name'` |
+| `picture('logo')` | a texture for something of your own, like a screen or a shield. Also `'ticker'` and `'name'` |
+
+All take `at` (the middle of the underside, for a mark the middle), `turn` in radians (0 looks along +Z) and `on`, an object it hangs on and moves with. They return `{ object, remove() }`. Nobody bumps into a sign, so put a collider of your own where a leg stands in the way.
+
+- Hang a sign 2 to 5 cm in front of the wall, never inside it. Its lower edge is at 1.2 to 1.6 m for a poster and above head height for a board.
+- Size: it is read when it fills a fifth of the picture. A poster 1.2 m wide works up to 8 m away, a board 8 m wide up to 50 m.
+- Turn the front to where players come from. From high above, lay marks on the floor or lean a board back with `object.rotation.x = -0.5`.
+- Three to eight in a whole level are plenty, one of them in view from the start. Repeat a wall of posters or a band where a real place would: the entrance, the stands, the bus stop.
+- They cost one or two draw calls each. For something that is made again and again, make a few in `setup` and move `object`.
+- Signs are looks only. No points, no aim, no hint for the run may come from them, and the game cannot read what stands on them. A creator can switch them off, so nothing may depend on them.
+- Never write a price, "buy" or a promise next to them, and never draw the logo yourself.
 
 <!-- end -->
 ## 16. Moments and rules

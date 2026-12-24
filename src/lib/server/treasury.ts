@@ -229,7 +229,8 @@ function countOf(row: GameRow, t: Trigger): number {
     case 'volume': return row.volume_usd / solUsdOf(row)
     case 'cap': return row.market_cap_usd
     case 'runs': return n('SELECT COUNT(*) n FROM runs WHERE game_id = ? AND accepted = 1')
-    case 'matches': return n(`SELECT COUNT(*) n FROM matches WHERE game_id = ? AND ended_at IS NOT NULL AND why <> 'lost'`)
+    // Nothing in a private lobby counts, so two friends cannot set off a buyback in there.
+    case 'matches': return n(`SELECT COUNT(*) n FROM matches WHERE game_id = ? AND met = 'open' AND ended_at IS NOT NULL AND why <> 'lost'`)
     case 'players': return n('SELECT COUNT(DISTINCT wallet) n FROM runs WHERE game_id = ? AND accepted = 1')
     case 'spent': return n(`SELECT SUM(CAST(coin AS REAL)) / ${10 ** COIN_DECIMALS} n FROM purchases WHERE game_id = ?`)
     case 'rule': return n(`SELECT COUNT(*) n FROM rule_hits WHERE game_id = ? AND rule_id = ? AND status IN ('counted','closed')`, t.id.slice('rule:'.length))
@@ -250,12 +251,12 @@ export function buybacksNext(row: GameRow, economy = economyOf(row)): BuybackNex
     return { ...t, done: Math.min(done, 1) * t.every, due: done >= 1, enough: worthTrade(row, has, t.share) }
   })
 }
-/** Lets new ones begin and forgets those that are gone. A time that a wrong clock has left in the future begins again too. */
+/** Lets new ones begin and forgets those that are gone. A time that a wrong clock has left in the future begins again too, and so does a count of matches from when private lobbies were still in it. */
 function markBuybacks(row: GameRow): void {
   const old = marksOf(row.id)
   const now: Marks = Object.fromEntries(triggersOf(row).map((t) => {
     const mark = old[t.id]
-    return [t.id, mark?.on === t.on && !(t.on === 'minutes' && mark.from > countOf(row, t)) ? mark : { on: t.on, from: countOf(row, t) }]
+    return [t.id, mark?.on === t.on && !((t.on === 'minutes' || t.on === 'matches') && mark.from > countOf(row, t)) ? mark : { on: t.on, from: countOf(row, t) }]
   }))
   if (JSON.stringify(old) !== JSON.stringify(now)) kvSet(marksKey(row.id), now)
 }

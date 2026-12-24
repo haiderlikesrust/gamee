@@ -4,6 +4,7 @@ import { MoneyFlow } from '@/components/money-flow'
 import { RuleBuilder } from '@/components/rule-sentence'
 import { Page } from '@/components/shell'
 import { ButtonLink } from '@/components/ui'
+import { REPORT_DAYS } from '@/lib/chat-wire'
 import { ROUND_LENGTH } from '@/lib/limits'
 import { COIN_RULES_A_DAY, POT_RULE } from '@/lib/rules'
 import { env, roomsAt } from '@/lib/server/env'
@@ -83,10 +84,11 @@ export default function HowPage() {
         <dl className="grid gap-x-12 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
           <Choice title="Contests">Up to four, from every {ROUND_LENGTH.min / 60_000} minutes to every {ROUND_LENGTH.max / 604_800_000} weeks: how much is paid, to how many players, and what counts. A round that has started finishes by the rules it started with. {POT_RULE}</Choice>
           <Choice title="Events">Ten minutes to two weeks long. The more one pays, the longer ahead it is announced and the longer it lasts. The prize is set aside at the start, and the game can be different while it runs: always night, thick fog, twice as fast.</Choice>
-          {together && <Choice title="Playing together">Alone, as a team, or against each other, for every game that can do it. The creator says how many, and whether the winner of a match gets a prize. Everybody can always play alone.</Choice>}
+          {together && <Choice title="Playing together">Alone, as a team, or against each other, for every game that can do it. The creator says how many, whether the winner of a match gets a prize, and whether people can write to each other. Everybody can join a public lobby or open one. A private lobby is for friends, by link, and nothing in it counts. Playing alone is always possible.</Choice>}
           <Choice title="Holding the coin">Tiers with more score, extra lives, lower prices or items for free. Nothing is locked. The tier goes when the coins do.</Choice>
           <Choice title="Other kinds of players">Perks for those who come back often, the first ones who played, past winners, or holders of another coin from here.</Choice>
           <Choice title="The shop">What it sells, for how many coins, how many there are and until when. What somebody bought cannot be taken away or made weaker.</Choice>
+          <Choice title="The coin in the game">Its logo and ticker hang in the game on posters, flags and boards. The creator can add a short line, say where they want them, or switch it off.</Choice>
           <Choice title="How it feels">The numbers the game runs on, its light and weather, and how long a run lasts. That works at once, without the AI.</Choice>
           {packs !== 'off' && <Choice title="Card packs">Write “rip a pack after every boss” and the AI works it in. {packs === 'demo' ? 'On this demo site that is play money and invented cards.' : 'The cards are real and graded, and Collector Crypt sells them.'} Packs cost USDC, never the coin, and can never give an advantage in the game.</Choice>}
           <Choice title="What the AI builds">A wish for every step, changes you ask for later, and a list of things it must never add.</Choice>
@@ -111,6 +113,7 @@ export default function HowPage() {
           <Choice title="A build can fail">The AI sometimes breaks things or runs out of budget. A failed version is not published, but the money it used is gone.</Choice>
           <Choice title="Scores can be cheated">Games run in the player’s browser. Ploot refuses impossible scores, but not every trick, which is why payouts have limits.</Choice>
           {together && <Choice title="A match can be cheated too">In a match the browsers tell each other what happened. When they do not agree on a winner, nobody gets the prize. People who have agreed on it beforehand can still trick it, so a prize is small and every day has a limit.</Choice>}
+          {together && <Choice title="Strangers can write to you">Links, wallet addresses and anything about secret words are held back in a chat, but no filter catches everything. You can mute one person or everybody. Only reported lines are kept, for {REPORT_DAYS} days. Nobody from Ploot ever asks for your secret words.</Choice>}
           {together && <Choice title="Others see what you do in a match">A game cannot reach the internet. When you play with others, it can pass on what happens in the game to the people in your room, and to nobody else. It never gets your wallet address.</Choice>}
           <Choice title="Rules can change">The creator can change prices, tiers and rules after you bought the coin. Running rounds and things you own are safe, and every change is listed.</Choice>
           <Choice title="A game can stop growing">No trades means no fees, and no fees means no new builds, fixes or prizes. The last working version stays online.</Choice>

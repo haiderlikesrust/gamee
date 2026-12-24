@@ -16,7 +16,7 @@ export const CHAPTERS: ChapterText[] = [
   { id: 'players', name: 'Players', can: 'Give something to people who hold your coin, and to other kinds of players, like those who come back every week.' },
   { id: 'together', name: 'Playing together', can: 'Let people play your game with each other. Everybody can still play alone, and both can earn your coin.' },
   { id: 'shop', name: 'Shop', can: 'Sell things for your coin. What players spend goes to the treasury, and nobody may need an item to finish a run.' },
-  { id: 'feel', name: 'Feel', can: 'Turn the numbers the game runs on, and set its light, its weather and how long a run lasts.' },
+  { id: 'feel', name: 'Feel', can: 'Turn the numbers the game runs on, set its light, its weather and how long a run lasts, and say where your coin hangs in it.' },
   { id: 'notes', name: 'Notes for the AI', can: 'Tell the AI what you want from each step of the build, and what it must never add.' },
   { id: 'packs', name: 'Card packs', can: 'Let players open packs of real collectible cards in your game. You say in words where they fit, the AI does the rest.' },
 ]
@@ -71,6 +71,7 @@ export function chapterLine(id: Chapter, { economy: e, settings: s, events = [] 
       const parts = [
         lookLine(lookIn(s.look, g.without)), ...(s.minutes ? [`A run ends after ${s.minutes} minutes.`] : []),
         ...(turned.length ? [turned.length < 3 ? `${listed(turned.map((d) => `${d.label} at ${num(s.dials[d.key]!)}`))}.` : `${turned.length} sliders moved.`] : []),
+        ...(s.signs?.on === false ? ['No signs with your coin.'] : s.signs?.line.trim() ? [`The signs say “${s.signs.line.trim()}”.`] : s.signs?.wish.trim() ? ['A wish for the signs with your coin.'] : []),
         ...(s.news.trim() ? [`News: ${s.news.trim()}`] : []),
       ].filter(Boolean)
       return parts.length ? parts.join(' ') : null

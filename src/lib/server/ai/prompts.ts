@@ -14,6 +14,7 @@ import { orderPart } from './order-part'
 import type { BugInfo, BuildContext } from './builder'
 import { engineParts, pagesFor, readDoc, templateGuide } from './guides'
 import { listFiles, mapStack, readManifest, SOURCE_EXT } from './policy'
+import { signsPart } from './signs-part'
 import { versionDir } from './versions'
 import { lackingFor, publishedHooks } from './wiring'
 import { withoutBuybacks } from './read/buyback'
@@ -117,6 +118,7 @@ export function taskPrompt(c: BuildContext, small = false) {
   if (wish) parts.push(`# What the creator wants from this step\n${untrusted('creator wish', wish)}`)
   if (settings.never) parts.push(`# What the creator never wants in this game\nLeave these out, also when the idea or a milestone suggests them.\n${untrusted('creator never', settings.never)}`)
   parts.push(...rulesPart(c, economy), ...contestsPart(economy), ...dialsPart(c, settings))
+  parts.push(...signsPart(c, small))
   if (job.kind !== 'autofix') parts.push(...packsPart(c, small))
   parts.push(...togetherPart(c, settings))
   if (c.resumed) parts.push(`# Note\nThis job was interrupted earlier. The files already contain part of the work. Run a playtest first to see where it stands.${c.left?.length ? ` These files were changed in the live version since then, so your earlier changes to them are not in and have to be made again: ${c.left.join(', ')}.` : ''}`)
@@ -199,7 +201,7 @@ function togetherPart(c: BuildContext, settings: Settings): string[] {
   if (!wish || wish.way === 'alone') return []
   if (c.ws.editOnly) {
     const { ways } = meetOf(settings, c.ws.original, 'works')
-    return ways.length ? [`# Playing together\nPeople can play this game together already, and our page does all of it. Leave that code and rooms in manifest.json as they are. Never draw a waiting room, a link or a list of names.${alonePart(c, settings, ways)}`] : []
+    return ways.length ? [`# Playing together\nPeople can play this game together already, and our page does all of it. Leave that code and rooms in manifest.json as they are. Never draw a waiting room, a link, a chat or a list of names.${alonePart(c, settings, ways)}`] : []
   }
   const m = readManifest(c.ws.root), plays = 'manifest' in m ? m.manifest : c.ws.original
   const v = get<{ rooms: 'works' | 'broken' | null; playtest: string | null }>('SELECT rooms, playtest FROM versions WHERE game_id = ? AND n = ?', c.game.id, c.from)
@@ -207,7 +209,7 @@ function togetherPart(c: BuildContext, settings: Settings): string[] {
   const { ways, waits } = meetOf(settings, plays, 'works'), broken = v?.rooms === 'broken'
   const said = (w: { way: 'team' | 'versus'; as: keyof typeof HOW | null; name?: string; lines?: string[] }) => w.name ? `“${w.name}”${w.lines ? ` (${w.lines.join(' ')})` : ''}` : `${WAY_NAMES[w.way].toLowerCase()}${w.as ? `, ${HOW[w.as]}` : ''}`
   // A way the creator has shaped has a name and maybe a goal in their own words.
-  const all = [...ways, ...waits].map(said).join(', and '), lines = ['# Playing together', `The creator lets people play this game together: ${settings.match ? untrusted('ways to play', all) : all}${wish.most ? `. At most ${wish.most} people` : ''}. The page finds the people, and the engine carries them from screen to screen. Never draw a waiting room, a link, a list of names or a sum of coins, and never decide who has won: the last one standing is the work of the engine.`]
+  const all = [...ways, ...waits].map(said).join(', and '), lines = ['# Playing together', `The creator lets people play this game together: ${settings.match ? untrusted('ways to play', all) : all}${wish.most ? `. At most ${wish.most} people` : ''}. The page finds the people, and the engine carries them from screen to screen. People can also write to each other, in a chat that the page draws over the game. Never draw a waiting room, a link, a chat, a list of names or a sum of coins, and never decide who has won: the last one standing is the work of the engine.`]
   if (ways.length) lines.push(`This game can do it already: ${ways.map((w) => (w.name ? `“${w.name}”` : said(w))).join(', and ')}. Keep it. What you add has to be the same on every screen: new enemies and things in startRun, in ctx.waves, in room.on or in a room.shared function, chance only from ctx.rng, and what a player does to the others through room.send.${c.job.kind === 'autofix' ? '' : alonePart(c, settings, ways)}`)
   if (c.job.kind === 'autofix') return ways.length ? [lines.join('\n')] : []
   if (settings.match && ways.length) lines.push('The creator has shaped these matches from the parts in match of manifest.json. Sides, rounds, lives, the ring, roles and who has won are the work of the engine: read them from ctx.room (format, round, seat.side, seat.role), never count them yourself, and take nothing out of match. Every round is a new startRun.')

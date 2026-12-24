@@ -23,6 +23,7 @@ Engine: players, first-person, third-person, enemies
 | `calm.js` | the unranked building mode and its blocks | change the builder |
 | `title.js` | `VIEW`, `titleCast`: the picture behind the menu | change the title |
 | `bot.js`, `walk.js` | plays the game for automatic tests | keep |
+| `posters.js` | the coin on boards and flags (`ctx.signs`) | move or add signs |
 
 ## Theme
 

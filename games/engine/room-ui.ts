@@ -81,14 +81,15 @@ export class RoomUi {
     if (this.mode === 'menu') return
     const list = el('ul', 'cg-folk')
     for (const p of info.people) list.append(this.person(p.name, (p.side === undefined ? SEAT_COLORS[p.seat % SEAT_COLORS.length]! : SIDE_COLORS[p.side % SIDE_COLORS.length]!).hex, p.seat === info.seat, info.phase === 'match' && (p.state === 'playing' || p.state === 'out') ? 'Playing' : STATE[p.state] ?? ''))
-    const waits = info.phase === 'waiting' && info.left === null, alone = info.people.length < 2, here = info.people.filter((p) => p.state === 'here').length
+    // starts: a public lobby that somebody has opened. It waits for others, and whoever has pressed Start has nothing more to press.
+    const { starts } = info, said = starts?.includes(info.seat) ?? false, waits = info.phase === 'waiting' && (info.left === null || starts !== undefined), alone = info.people.length < 2, here = info.people.filter((p) => p.state === 'here').length
     const row = el('div', 'cg-row')
-    if (waits && !(alone && (info.as === 'last' || (info.as === 'turns' && !info.bots)))) row.append(this.button(alone ? 'Start alone' : 'Start', 'go', () => this.act.start()))
+    if (waits && !said && !(alone && (info.as === 'last' || (info.as === 'turns' && !info.bots)))) row.append(this.button(alone ? 'Start alone' : 'Start', 'go', () => this.act.start()))
     row.append(this.button('Leave', '', () => this.act.leave()))
     const head = info.phase === 'match' ? 'A match is running' : info.phase === 'countdown' ? 'Get ready' : 'Who is here'
-    const text = el('p', '', info.phase === 'match' ? 'You are in the next one.' : waits ? (alone ? 'Waiting for others to come.' : here < info.people.length ? 'Somebody is still loading.' : 'Everybody is ready.') : '')
-    text.dataset.wait = waits || info.phase === 'match' ? '' : '1'
-    this.put('wait', `w${info.phase}${waits}${info.people.map((p) => p.seat + p.name + p.state).join()}`, el('h2', '', head), text, list, row)
+    const text = el('p', '', info.phase === 'match' ? 'You are in the next one.' : waits ? (alone ? 'Waiting for others to come.' : here < info.people.length ? 'Somebody is still loading.' : said ? 'You are ready. It starts in a moment.' : 'Everybody is ready.') : '')
+    text.dataset.wait = info.left === null || info.phase === 'match' ? '' : '1'
+    this.put('wait', `w${info.phase}${waits}${said}${info.left === null}${info.people.map((p) => p.seat + p.name + p.state).join()}`, el('h2', '', head), text, list, row)
   }
   go(info: RoomInfo | null) { this.fell.textContent = ''; this.hide(); this.info = info }
   /** The match is on. In the countdown everybody reads whom he plays with. */
@@ -157,7 +158,7 @@ export class RoomUi {
     if (now - this.at < 200) return
     this.at = now
     const left = this.info?.left === null || !this.info ? null : Math.max(0, Math.ceil((this.when - now) / 1000)), e = this.card.querySelector<HTMLElement>('[data-wait="1"]')
-    if (e && this.info) e.textContent = left === null ? '' : this.info.phase === 'countdown' ? `It begins in ${left}` : `It begins in ${left}, or when everybody is ready`
+    if (e && this.info) e.textContent = left === null ? '' : this.info.phase === 'countdown' ? `It begins in ${left}` : `It begins in ${left}, or when everybody ${this.info.starts ? 'has pressed Start' : 'is ready'}`
     if (this.mode === 'result') this.next()
   }
   private next() {
@@ -207,8 +208,8 @@ export function playButtons(m: TogetherMenu | null, again = false): string {
   const go = m.play === 'together', two = m.ways.length > 1
   const one = (a: string, id: string, text: string, line: string | null) => `<div class="cg-with"><button type="button" data-a="${a}" data-id="${id}">${esc(text)}</button>${under(line)}</div>`
   const others = two ? m.ways.map((w) => one('with', `any ${w.way}${w.format ? ` ${w.format}` : ''}`, w.name ?? WAY_NAMES[w.way], w.line)).join('') : go ? '' : m.here > 0 ? one('with', 'any', 'With others', m.lines.other) : ''
-  return `<style>.cg-with{flex:1 1 0;display:grid;gap:5px;text-align:center}.cg-with small{color:var(--ink2);font-size:14px}.cg-row.many{flex-wrap:wrap}.cg-row.many .cg-with{flex:1 1 30%;align-content:start}@media(max-width:640px){.cg-title .cg-card:has(.cg-with){max-height:calc(100% - 72px)}}</style><div class="cg-with"><button type="button" class="go" data-a="${go ? 'with' : 'play'}" data-id="${go ? 'any' : ''}">Play</button>${under(m.lines.play)}</div><div class="cg-row${m.ways.length > 2 ? ' many' : ''}">${go ? one('play', '', 'Alone', m.lines.other) : ''}${others}${one('with', 'friends', 'With friends', m.lines.friends)}</div>`
+  return `<style>.cg-with{flex:1 1 0;display:grid;align-content:start;gap:5px;text-align:center}.cg-with small{color:var(--ink2);font-size:14px}.cg-row.many{flex-wrap:wrap}.cg-row.many .cg-with{flex:1 1 30%}@media(max-width:640px){.cg-title .cg-card:has(.cg-with){max-height:calc(100% - 72px)}}</style><div class="cg-with"><button type="button" class="go" data-a="${go ? 'with' : 'play'}" data-id="${go ? 'any' : ''}">Play</button>${under(m.lines.play)}</div><div class="cg-row${m.ways.length > 2 || go ? ' many' : ''}">${go ? one('play', '', 'Alone', m.lines.other) : ''}${others}${m.lines.lobbies === undefined ? '' : one('with', 'list', 'Public lobbies', m.lines.lobbies)}${one('with', 'friends', 'Private lobby', m.lines.friends)}</div>`
 }
 export const ownLine = (m: TogetherMenu | null) => (m?.own ? `<p style="font-size:15px">${esc(m.own)}</p>` : '')
 /** What a button of playButtons() asks for. */
-export function wantOf(id: string | undefined): { want: 'any' | 'friends'; way: RoomWay | null; format?: string } { const [want, way, format] = (id ?? '').split(' '); return { want: want === 'friends' ? 'friends' : 'any', way: way === 'team' || way === 'versus' ? way : null, ...(format && { format }) } }
+export function wantOf(id: string | undefined): { want: 'any' | 'friends' | 'list'; way: RoomWay | null; format?: string } { const [want, way, format] = (id ?? '').split(' '); return { want: want === 'friends' || want === 'list' ? want : 'any', way: way === 'team' || way === 'versus' ? way : null, ...(format && { format }) } }

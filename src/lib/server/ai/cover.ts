@@ -7,6 +7,7 @@ import { all, get, kvGet, kvSet, run, type GameRow } from '../db'
 import { dataPath, env } from '../env'
 import { settingsOf } from '../lookup'
 import { MINUTE } from '../rate'
+import { signsWithLogo } from '../signs'
 import { imageFile, saveImage } from '../uploads'
 import { isOrdered, mayPaint, shotKey, type Shot } from './cover-orders'
 import { seeded } from './flavor'
@@ -77,7 +78,7 @@ function pictureIn(g: GameRow, n: number, playFor: number, full: boolean, signal
   return onStage(g.id, versionDir(g.id, n), { viewport: SIZE, deviceScaleFactor: 1.5 }, signal, async ({ context, url, manifest, software }) => {
     // All of the realistic look takes minutes and gigabytes there.
     if (full && software && (manifest.look === 'real' || playFor)) throw new NotInTime()
-    const { dials, look, minutes } = settingsOf(g)
+    const { dials, look, minutes } = settingsOf(g), signs = await signsWithLogo({ ...g, settings: settingsOf(g) })
     const page = await context.newPage()
     const post = (m: HostToGame) => page.evaluate((x) => (window as unknown as { send(m: unknown): void }).send(x), m as unknown)
     await page.goto(url(playFor > 0 ? 'bot' : full ? 'full' : undefined), { waitUntil: 'commit' })
@@ -85,7 +86,7 @@ function pictureIn(g: GameRow, n: number, playFor: number, full: boolean, signal
       if (Date.now() > end) throw new (full && software ? NotInTime : Error)('The game did not start.')
       for (const raw of JSON.parse(await page.evaluate(() => (window as unknown as { take(): string }).take())) as unknown[]) {
         const m = parseGameMessage(raw)
-        if (m?.t === 'hello') await post({ t: 'setup', dials, look, minutes })
+        if (m?.t === 'hello') await post({ t: 'setup', dials, look, minutes, signs })
         if (m?.t === 'ready') ready = true
       }
     }

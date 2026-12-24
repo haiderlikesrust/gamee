@@ -1,5 +1,6 @@
 import { parseRoomMessage, type RoomFromGame, type RoomSetup, type RoomToGame } from './rooms'
 import { saveProblem } from './saves'
+import type { Signs } from './signs'
 import { SMALL } from './tape-form'
 import type { Economy, GamePlayer, Item, Manifest, PlayerState, Rule, Spot, SpotInfo, Then, Tier, When, Without } from './types'
 
@@ -63,12 +64,17 @@ export const SEALS = ['time', 'pause', 'resume', 'end'] as const
 /** The SHA-256 of a piece of the tape of a run. n counts from 1. t: milliseconds since the seed was there. steps: updates of the game so far. */
 export interface Seal { n: number; t: number; steps: number; sum: string; why: (typeof SEALS)[number] }
 
-/** save: what this player has saved, see saves.ts. Null when there is nothing yet. Without it nothing is kept at all, as in a match. */
-export type FirstSetup = RoomSetup & { save?: string | null }
+/**
+ * save: what this player has saved, see saves.ts. Null when there is nothing yet. Without it nothing is kept at all, as in a match.
+ * signs: what stands on the posters and flags of the game, see signs.ts. Only looks, so it goes into no tape and no replay.
+ */
+export type FirstSetup = RoomSetup & { save?: string | null; signs?: Signs | null }
 
 export type HostToGame =
   /** The answer to "hello". */
   | ({ t: 'setup' } & FirstSetup)
+  /** The picture of the logo has arrived after the setup. */
+  | { t: 'signs'; signs: Signs | null }
   | RoomToGame
   | {
       t: 'init'

@@ -1,4 +1,5 @@
 import { sculpt, THREE } from '@ploot/engine'
+import { hangPosters } from './posters.js'
 import { BRASS, DRAWER, EBONY, LAMPLIGHT, LEATHER, STEEL, WALL, WINDOW } from './colors.js'
 
 // The jeweller's bench at night: green leather, a brass lamp, a cabinet of small drawers in the dark
@@ -122,5 +123,6 @@ export function makeBench(ctx, gems, power) {
   add(cabinet(ctx).mesh(), false)
   const lamp = add(lampModel().mesh(), false)
   add(tools(gems).mesh())
+  hangPosters(ctx)
   return { light, lamp }
 }

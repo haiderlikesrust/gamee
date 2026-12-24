@@ -167,6 +167,12 @@ describe('somebody who wants what cannot be had', () => {
     // The second mention of a name is found as well.
     expect(sayAgain('A pokemon game. The pokemon is in a codebase')).toBe('Somebody is in a codebase.')
   })
+  test('voice chat is not there, and is never taken for the chat to write in, which is', () => {
+    const said = (prompt: string) => notesOf(moveOn(null, prompt, ask(prompt))).map((n) => n.id).filter((id) => id === 'chat' || id === 'write')
+    for (const s of ['A shooter with voice chat', 'A shooter with voice chat with friends', 'A shooter with proximity voice chat between players', 'A shooter with voice comms', 'A shooter where friends talk to each other by voice']) expect(said(s), s).toEqual(['chat'])
+    for (const s of ['A shooter with a text chat', 'A shooter with chat with friends']) expect(said(s), s).not.toContain('chat')
+    for (const s of ['A shooter. A voice talks to the player over the radio', 'A shooter without voice chat']) expect(said(s), s).toEqual([])
+  })
   test('single lines and answers: names, gambling, and coins the game would pay', () => {
     expect(cannotSay('Pikachu deals the cards')).toMatchObject({ id: 'brands', quote: 'Pikachu' })
     expect(cannotSay('The winner gets 1000 coins')).toMatchObject({ id: 'paying' })

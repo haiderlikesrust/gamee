@@ -32,6 +32,7 @@ Engine: world-pieces, sculpt, bodies
 | `rings.js`, `spots.js` | circle that shows a reach, how good a place is | nothing |
 | `title.js` | the fight behind the title, and the last second and a half of a run | choose other posts for the picture |
 | `bot.js` | plays the game in automatic tests | teach it a new post |
+| `posters.js` | the coin on boards and flags (`ctx.signs`) | move or add signs |
 
 ## Theme
 

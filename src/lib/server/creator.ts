@@ -8,6 +8,7 @@ import { describeContest, describeRule, diffEconomy, diffSettings, NOT_IN_GAME, 
 import { CUP_LIMITS, cupSchema, economySchema, settingsSchema, type CupInput, type DialView, type Economy, type Group, type LaunchCup, type Rule, type Settings, type TemplateId, type Without } from '../types'
 import { milestoneName, openRepair } from './ai/jobs'
 import { aboutOf } from '../lock'
+import { signLine, signLineProblem } from '../signs'
 import { madeHere } from './ai/ask/can'
 import { checkAdded, checkPromises, noteMeant, openRequest } from './ai/lock'
 import { effectProblems, templateManifest } from './ai/plan'
@@ -185,14 +186,15 @@ export function checkSettings(sent: Settings, dials: DialView[], without: readon
     const [gone] = waysOf(together, rooms, 'works').waits
     if (gone) fail(400, 'not_together', rooms.length ? `This game cannot be played ${gone.way === 'team' ? 'as a team' : 'like that against each other'} yet.` : 'This game is for one player. People cannot play it together yet.')
   }
-  checkWords([['The news', settings.news]])
+  checkWords([['The news', settings.news], ['The line on your signs', signLine(settings)]])
+  checkWords([['The line on your signs', signLine(settings)]], signLineProblem)
   // What the game starts with anyway is not stored, so a later version can improve it.
   const own = Object.entries(checkDials(settings.dials, dials)).filter(([key, v]) => v !== dials.find((d) => d.key === key)!.start)
   return { ...settings, dials: Object.fromEntries(own), look: lookIn(settings.look, without) }
 }
 
-/** Whoever says how people meet, and nothing of formats, does not want the ones from before. */
-const withoutOld = ({ match, ...rest }: Settings, input: object | null): Partial<Settings> => (input && 'together' in input ? rest : { ...rest, ...(match && { match }) })
+/** Whoever says how people meet, and nothing of formats, does not want the ones from before. The same for the chat, which is on when nothing is said. */
+const withoutOld = ({ match, chat, ...rest }: Settings, input: object | null): Partial<Settings> => (input && 'together' in input ? rest : { ...rest, ...(match && { match }), ...(chat === false && { chat }) })
 /** Changes what is sent and leaves the rest as it is. meant: as above. */
 export function updateSettings(row: GameRow, wallet: string, input: unknown, meant = false): Settings {
   mustOwn(row, wallet)

@@ -2,31 +2,38 @@
 
 import { SectionHead } from '@/components/game/bits'
 import { CheckIcon, PeopleIcon, SparkIcon } from '@/components/game/icons'
-import { cx } from '@/components/ui'
-import { playPath } from '@/lib/client'
+import { buttonClass, cx } from '@/components/ui'
 import { friendsPath, KIND_NAMES, ROOM_ERRORS, WAY_NAMES } from '@/lib/rooms'
+import { LOBBY_LINE } from '@/lib/lobby'
 import { describeMatchPrize } from '@/lib/rules'
 import type { GameDetail } from '@/lib/types'
-import { pageLine } from './lines'
-import { OTHERS_HASH } from './use-room'
+import { pageLine, PRIVATE_LINE } from './lines'
+import { LobbyWays } from './lobbies'
 
 // What the page of a game says about playing together. Without the rooms program game.together is null, and nothing of this is there.
 
 /** "up to 8 together", for the line under the name. Null when nobody can. */
 export const upTo = (game: Pick<GameDetail, 'playWith'>) => (game.playWith && game.playWith > 1 ? `up to ${game.playWith} together` : null)
 
-/** Under the picture of the game: that others can join, who is there, and the way to friends. A match has the whole window, so it is always on /play. */
+/** Under the picture of the game: the public lobbies that are open, and the way to friends. A match has the whole window, so it is always on /play. */
 export function PlayTogether({ game }: { game: GameDetail }) {
   const line = pageLine(game)
   if (!line || game.versionN === null) return null
   return (
-    <section aria-label="Play with others" className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-[24px] bg-surface py-4 pl-5 pr-4">
-      <PeopleIcon className="size-6 shrink-0 text-ink-2" />
-      <div className="min-w-0 flex-1 basis-56">
-        <p className="font-semibold leading-snug">{line}</p>
-        {game.inRooms >= 2 && <p className="num mt-0.5 text-[15px] text-ink-2">{game.inRooms} people are playing together right now. <a href={playPath(game.mint) + OTHERS_HASH} className="font-semibold text-ink underline decoration-line decoration-2 underline-offset-4 hover:decoration-ink">Join them</a></p>}
+    <section aria-label="Play with others" className="mt-3 rounded-[24px] bg-surface py-4 pl-5 pr-4">
+      <div className="flex items-start gap-4">
+        <PeopleIcon className="size-6 shrink-0 text-ink-2" />
+        <p className="min-w-0 font-semibold leading-snug">{line}{game.inRooms >= 2 && <span className="num font-normal text-ink-2"> {game.inRooms} people are playing together right now.</span>}</p>
       </div>
-      <a href={friendsPath(game.mint)} className="inline-flex h-11 shrink-0 items-center justify-center rounded-2xl bg-sunken px-5 font-semibold transition hover:bg-line active:scale-[0.98] max-sm:w-full dark:bg-line/60 dark:hover:bg-line">With friends</a>
+      <LobbyWays game={game} every={10_000} className="mt-2" />
+      <div className="flex items-center gap-x-5 gap-y-3 border-t border-line pt-3.5 max-sm:flex-wrap">
+        <div className="min-w-0 flex-1 basis-60">
+          <p className="font-semibold leading-snug">Private lobby</p>
+          <p className="mt-0.5 text-[15px] text-ink-2">{PRIVATE_LINE}</p>
+        </div>
+        <a href={friendsPath(game.mint)} className={buttonClass('quiet', 'md', 'w-36 max-sm:w-full')}>Open one</a>
+      </div>
+      <p className="mt-3.5 text-pretty text-[13px] leading-snug text-ink-3">{LOBBY_LINE}</p>
     </section>
   )
 }

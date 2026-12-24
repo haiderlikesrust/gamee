@@ -76,7 +76,7 @@ describe('whoever is here', () => {
     expect(slow.out).toEqual({ is: 'alone', why: 'down' })
     // Nobody waits for him: what he said last reaches the program after his "enter".
     await pass(b, 12_000)
-    expect(b.lobby.stats().people).toBe(0)
+    expect(b.lobby.stats(b.time.now()).people).toBe(0)
   })
 
   it('a rest that comes while he is in it stops him after the match, in words of the site', async () => {
@@ -115,6 +115,14 @@ describe('friends', () => {
     expect(ada.overs[0]!.digest).toBe(bob.overs[0]!.digest)
     // The ticket for the next one is for this room again.
     expect(ada.entries.at(-1)).toMatchObject({ want: 'friends', code })
+  })
+
+  it('in the next room the first answer about a line is a new one, and the chat does not open by itself', async () => {
+    const b = createBench(), facts = factsOf('race'), room = async (p: Page) => { p.link.enter({ want: 'friends' }); await pass(b, 3000) }, ada = createPage(b, { facts })
+    await room(ada); ada.link.keys(true, false); ada.link.fromFrame({ t: 'chat', open: true, key: 'Enter' }); ada.link.chat('side', 'hello'); await pass(b, 500)
+    const { code, talk } = ada.link.view; expect(talk).toMatchObject({ asked: 1, says: { n: 1, bad: true } })
+    ada.link.leave(); await pass(b, 500); await room(ada); expect(ada.link.view.code).not.toBe(code); expect(ada.link.view.talk).toMatchObject({ asked: 1, lines: [], muted: [] })
+    ada.link.chat('side', 'hello'); await pass(b, 500); expect(ada.link.view.talk.says).toMatchObject({ n: 2, bad: true })
   })
 
   it('a full room says so, and offers to try again', async () => {

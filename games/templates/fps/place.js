@@ -1,4 +1,5 @@
 import { air, burning, car, driftDust, quarter, smoke, townLamps, way } from '@ploot/engine'
+import { hangPosters } from './posters.js'
 
 // Where it all happens. Everything is plain data: [x, z] in metres, turn is the
 // way a front looks (0 = +Z, Math.PI = -Z, Math.PI / 2 = +X). The player starts in
@@ -87,6 +88,7 @@ export function buildPlace(ctx) {
   place.truck.object.position.set(EXIT.at[0], 0, EXIT.at[1]); place.truck.object.rotation.y = EXIT.turn
   ctx.scene.add(place.truck.object)
   ctx.physics.add({ kind: 'box', at: [EXIT.at[0], 0, EXIT.at[1]], size: [1.9, 1.7, 5], turn: EXIT.turn, tag: 'metal' })
+  hangPosters(ctx)
   driftDust(ctx, { amount: 0.8 })
   air(ctx, { battle: 0.7 })
   // Looks at every step a man could take. That is a tenth of a second of work, so it belongs here and not on the click on Play.

@@ -46,6 +46,7 @@ export function partText(p: SaidPart, rooms: readonly ManifestRoom[]): string {
     case 'format': return `${p.near ? 'The closest your game can do. ' : ''}${p.format.name}: ${linesOf(p.format).join(' ')}`
     case 'prize': return `Whoever wins a match gets up to ${p.share}% of the prize pot.`
     case 'fees': return p.to === 'prizes' ? 'All trading fees of your game go into the prize pot.' : 'All trading fees of your game are saved for events.'
+    case 'quiet': return 'People cannot write to each other.'
     case 'big': return `A big match at a set time is an event. It can pay up to ${p.share}% of what is saved for events.`
   }
 }

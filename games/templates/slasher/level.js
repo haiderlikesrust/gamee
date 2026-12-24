@@ -1,3 +1,4 @@
+import { hangPosters } from './posters.js'
 import { clamp, fbm, Rng, shade, smooth, TAU, THREE } from '@ploot/engine'
 
 // The ruin: three round courts in a line along +Z, joined by two gates, with a
@@ -47,6 +48,7 @@ export function buildLevel(ctx) {
   for (const [x, y, z, turn, tilt, k] of [[-21, -0.6, 13, 2.3, 0.16, 2.9], [23.5, -1.4, 33, -1.9, -0.2, 3.6], [-31, -1, 82, 1.5, 0.12, 4.6]]) world.piece('watcher', (s) => watcher(s, stone, tilt), [{ size: [2, 3, 2] }], { at: [x, height(x, z) + y, z], turn, scale: k })
 
   greatRing(world, stone, cold, rng)
+  hangPosters(ctx)
 
   // Cliffs behind the walls, so the ruin sits in a valley.
   const rock = shade(stone, -0.12), cliffs = [[[-30, -24], [-22, -31], 12, 1], [[20, -31], [31, -22], 15, 2], [[-37, 5], [-35, 30], 17, 3], [[36, 2], [38, 22], 20, 4], [[-42, 46], [-40, 66], 24, 5], [[41, 52], [43, 72], 21, 6], [[-47, 96], [-34, 122], 27, 8], [[47, 90], [36, 121], 30, 9]]

@@ -46,7 +46,9 @@ describe('Order and time', () => {
       if (trips.length > 20) expect(trips[trips.length >> 1]).toBeLessThan(ping * 1.2 + 55)
     }
     const r = b.receipt(ps[0]!.asks[0]!.match)
-    expect(r.seats.map((s) => s.score)).toEqual(ps.toSorted((x, y) => x.seat - y.seat).map((p) => p.game!.score()))
+    const now = ps.toSorted((x, y) => x.seat - y.seat).map((p) => p.game!.score())
+    // Time is the score of the last one standing here, and this pretended game counts on for a moment after its last word.
+    if (kind === 'last') r.seats.forEach((s, i) => expect(Math.abs(s.score - now[i]!)).toBeLessThanOrEqual(3)); else expect(r.seats.map((s) => s.score)).toEqual(now)
     expect(r.seats.every((s) => s.in === 0 && s.away === 0 && (s.says !== null || kind === 'team'))).toBe(true)
   })
 
