@@ -1,0 +1,2 @@
+# The same line ends everywhere: containers and tests read some files line by line.
+* text=auto eol=lf
