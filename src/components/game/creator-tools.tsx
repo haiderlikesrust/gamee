@@ -14,7 +14,7 @@ export function CreatorTools({ game }: { game: GameDetail }) {
     <section aria-label="Your studio" className="mb-6 mt-5 flex flex-wrap items-center gap-x-10 gap-y-5 rounded-card bg-surface p-5 sm:px-7 sm:py-6">
       <div className="min-w-0 flex-1 basis-64">
         <h2 className="text-2xl">This is your game</h2>
-        <p className="mt-1 text-[15px] text-ink-2">{waits ? `${waits === 1 ? 'One rule waits' : `${waits} rules wait`} for the AI. ` : ''}Money, rules, events and the AI are in your studio. Only you see this.</p>
+        <p className="mt-1 text-[15px] text-ink-2">{game.tryout ? 'A new version is ready and waits for you. ' : ''}{waits ? `${waits === 1 ? 'One rule waits' : `${waits} rules wait`} for the AI. ` : ''}What gets built, money, rules and events are in your studio. Only you see this.</p>
       </div>
       <dl className="num flex flex-wrap gap-x-8 gap-y-3">
         <Fact name="In the pots">{usd(POT_IDS.reduce((n, p) => n + game.treasury.pots[p].usd, 0))}</Fact>

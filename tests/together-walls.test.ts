@@ -228,7 +228,7 @@ function same(o: ReturnType<typeof open>, was: ReturnType<typeof before>) {
   expect(o.all(`SELECT name, sql FROM sqlite_schema WHERE type = 'index' AND sql IS NOT NULL ORDER BY name`)).toEqual(expect.arrayContaining(was.kept))
   expect(o.all('PRAGMA foreign_key_check')).toEqual([])
   expect(o.all('PRAGMA integrity_check')).toEqual([{ integrity_check: 'ok' }])
-  expect(o.all(`SELECT COUNT(*) n FROM sqlite_schema WHERE type = 'trigger'`)).toEqual([{ n: 12 }])
+  expect(o.all(`SELECT COUNT(*) n FROM sqlite_schema WHERE type = 'trigger'`)).toEqual([{ n: 19 }])
   o.round(`m-${Math.random()}`, 'match')
   expect(() => o.round('x', 'gift')).toThrow(/CHECK/)
   expect(() => o.sql(`UPDATE sessions SET room = 1 WHERE id = 'old'`)).toThrow(/what it is/)
@@ -269,5 +269,29 @@ describe('a database from before', () => {
     const o = open(file)
     same(o, was)
     o.d.close()
+  })
+})
+
+describe('formats of a creator', () => {
+  const NEW: [string, string][] = [['matches', 'format'], ['seats', 'side'], ['seats', 'party'], ['prize_seats', 'side'], ['prize_seats', 'party'], ['prize_seats', 'place']]
+  test('a database from before opens, its matches stay as they were, and the release before goes on writing next to the new one', () => {
+    const o = played()
+    // As it was before: without the walls and the columns of today.
+    for (const t of ['side_known', 'party_stays', 'side_stays', 'format_stays', 'format_ends', 'beat_rivals', 'prize_rivals']) o.d.exec(`DROP TRIGGER ${t}`)
+    for (const [table, column] of NEW) o.d.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`)
+    o.beat('ra', 'A', 'B')
+    const before = o.all('SELECT * FROM matches'), seats = o.all('SELECT * FROM seats')
+    o.d.exec(SCHEMA); migrate(o.d); migrate(o.d)
+    expect(o.all('SELECT * FROM matches')).toEqual(before.map((m) => ({ ...m, format: null })))
+    expect(o.all('SELECT * FROM seats')).toEqual(seats.map((s) => ({ ...s, side: null, party: null })))
+    // It knows nothing of the new columns, and all it does still works: a match, its seats, the end, a win and a prize.
+    o.session('sx', { room: 1 }); o.session('sy', { room: 1 }); o.run('rx', 'sx', 'X'); o.run('ry', 'sy', 'Y')
+    o.match('m2'); o.seat('rx', 'm2'); o.seat('ry', 'm2'); o.over('m2'); o.sat('rx', 'ry'); o.counts('rx'); o.counts('ry'); o.beat('rx', 'X', 'Y')
+    o.round('m-m2', 'match', 'running')
+    for (const w of ['X', 'Y']) o.add('prize_seats', { match_id: 'm2', game_id: 'g', wallet: w, came: `1.${w}`, day: 1 })
+    o.sql(`UPDATE prize_seats SET won = CASE wallet WHEN 'X' THEN 1 ELSE 0 END WHERE match_id = 'm2'`)
+    o.sql(`UPDATE rounds SET status = 'paying' WHERE id = 'm-m2'`)
+    o.add('rewards', { id: 'w', game_id: 'g', round: 'm-m2', wallet: 'X', rank: 1, coin: '1', created_at: 1 })
+    expect(() => o.add('rewards', { id: 'l', game_id: 'g', round: 'm-m2', wallet: 'Y', rank: 1, coin: '1', created_at: 1 })).toThrow(/did not win/)
   })
 })

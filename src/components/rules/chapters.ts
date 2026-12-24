@@ -1,8 +1,9 @@
 import { lookIn } from '@/lib/bridge'
 import type { Read } from '@/lib/brief'
+import type { ManifestMatch } from '@/lib/match'
 import type { ManifestRoom } from '@/lib/rooms'
 import { togetherLine } from '../together/words'
-import { describeRule, listed, type Terms } from '@/lib/rules'
+import { buybackWhen, describeRule, listed, type Terms } from '@/lib/rules'
 import { MILESTONES, POT_IDS, POTS, ruleSchema, type DialView, type Economy, type GamePlan, type Plugins, type Rule } from '@/lib/types'
 import type { Book, Chapter } from './problems'
 
@@ -34,16 +35,17 @@ const lookLine = (look: Book['settings']['look']) =>
   (look.time || look.weather ? `Always ${[look.time && CLOCK[look.time], look.weather && SKY[look.weather]].filter(Boolean).join(' with ')}.` : '')
 
 /** text: what is set. Null when nothing is, so the page can say that in its own quiet way. */
-export function chapterLine(id: Chapter, { economy: e, settings: s, events = [] }: Book, g: Terms, dials: DialView[], plugins?: Plugins, rooms: readonly ManifestRoom[] = []): string | null {
+export function chapterLine(id: Chapter, { economy: e, settings: s, events = [] }: Book, g: Terms, dials: DialView[], plugins?: Plugins, rooms: readonly ManifestRoom[] = [], match?: ManifestMatch): string | null {
   switch (id) {
     case 'money': {
       const { fees } = e.treasury
       const saves = fees.events === 100
       const contests = e.treasury.contests
       const prize = e.treasury.matchPrize
-      if (saves && !contests.length && !events.length && !prize && e.treasury.shop.events === 100) return null
+      const bought = e.treasury.buybacks ?? []
+      if (saves && !contests.length && !events.length && !prize && !bought.length && e.treasury.shop.events === 100) return null
       const parts = POT_IDS.filter((p) => fees[p]).toSorted((a, b) => fees[b] - fees[a]).map((p) => `${fees[p]}% ${POTS[p].name.toLowerCase()}`)
-      return [`Of the trading fees ${listed(parts)}.`, ...(contests.length ? [`${many(contests.length, 'contest')}: ${names(contests, 'one without a name')}.`] : []), ...(prize ? [`The winner of a match gets up to ${num(prize.share)}% of the prize pot.`] : []), ...(events.length ? [`${many(events.length, 'event')} after the launch: ${names(events, 'one without a name')}.`] : [])].join(' ')
+      return [`Of the trading fees ${listed(parts)}.`, ...(contests.length ? [`${many(contests.length, 'contest')}: ${names(contests, 'one without a name')}.`] : []), ...(prize ? [`The winner of a match gets up to ${num(prize.share)}% of the prize pot.`] : []), ...(bought.length ? [`Buybacks ${listed(bought.map((b) => buybackWhen(b, g.symbol).replace(/\bNaN\b/g, '...')))}.`] : []), ...(events.length ? [`${many(events.length, 'event')} after the launch: ${names(events, 'one without a name')}.`] : [])].join(' ')
     }
     case 'rules': {
       if (!e.rules.length) return null
@@ -58,7 +60,7 @@ export function chapterLine(id: Chapter, { economy: e, settings: s, events = [] 
         ...(e.groups.length ? [`${many(e.groups.length, 'group')}: ${names(e.groups, 'one without a name')}.`] : []),
       ].join(' ')
     }
-    case 'together': return togetherLine(s.together, rooms)
+    case 'together': return togetherLine(s, { rooms, match })
     case 'shop': {
       if (!e.items.length) return null
       const [cheap] = e.items.filter((i) => !i.usd).map((i) => i.price).toSorted((a, b) => a - b)

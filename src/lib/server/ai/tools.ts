@@ -71,6 +71,8 @@ export interface Workspace {
   lockScoring: boolean
   /** The first build turns a working template into this game. Writing its files again would eat the whole starter budget. */
   editOnly: boolean
+  /** Says what is locked by the creator and would be different, see order-part.ts. A repair has none. */
+  guard?: (now: { manifest?: Manifest; file?: string }) => string | null
   /** Characters a first build may still read. A real one read 100,000 at once, and then there was no money left to change anything. */
   readRoom?: number
 }
@@ -106,6 +108,8 @@ export function checkManifest(ws: Workspace, content: string): string {
   if (ws.lockScoring && (m.scoring.maxPerSecond > ws.original.scoring.maxPerSecond || m.scoring.maxPerRun > ws.original.scoring.maxPerRun)) {
     throw new ToolError(`manifest.json was not saved. A bug fix may not raise the scoring limits (maxPerSecond ${ws.original.scoring.maxPerSecond}, maxPerRun ${ws.original.scoring.maxPerRun}).`)
   }
+  const locked = ws.guard?.({ manifest: m })
+  if (locked) throw new ToolError(`manifest.json was not saved. ${locked}`)
   const wrong = manifestWords(m, ws.original)
   if (wrong) throw new ToolError(`manifest.json was not saved. ${wrong}`)
   for (const p of m.packs) { const wrong = placeProblem(p); if (wrong) throw new ToolError(`manifest.json was not saved. packs, "${p.id}": ${wrong}`) }
@@ -121,6 +125,8 @@ function checkLimits(ws: Workspace, rel: string, bytes: number) {
 
 async function save(ws: Workspace, file: { rel: string; full: string }, content: string): Promise<string> {
   if (!isSource(file.rel)) throw new ToolError(`Only ${SOURCE_EXT.join(' and ')} files can be written.`)
+  const locked = ws.guard?.({ file: file.rel })
+  if (locked) throw new ToolError(`Not saved. ${locked}`)
   const text = file.rel === 'manifest.json' ? checkManifest(ws, content) : content
   checkLimits(ws, file.rel, Buffer.byteLength(text))
   if (file.rel.endsWith('.json')) { try { JSON.parse(text) } catch (e) { throw new ToolError(`Not saved. ${file.rel} is not valid JSON: ${(e as Error).message}`) } }
@@ -174,6 +180,8 @@ export async function fileTool(ws: Workspace, name: string, args: Record<string,
       const f = safePath(ws.root, args.path)
       if (f.rel === 'main.js' || f.rel === 'manifest.json') throw new ToolError(`${f.rel} is required.`)
       if (!existsSync(f.full)) throw new ToolError(`${f.rel} does not exist.`)
+      const locked = ws.guard?.({ file: f.rel })
+      if (locked) throw new ToolError(`Not deleted. ${locked}`)
       rmSync(f.full)
       return `Deleted ${f.rel}.`
     }

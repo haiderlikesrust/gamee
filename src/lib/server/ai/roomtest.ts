@@ -5,6 +5,7 @@ import { BRIDGE_VERSION, gameRule, parseGameMessage, type HostToGame } from '../
 import { get, type GameRow } from '../db'
 import { env } from '../env'
 import { economyOf, settingsOf } from '../lookup'
+import { factsWays, linesOf, missing, settle, type ManifestMatch, type MatchDraft, type MatchFormat, type MatchSettings } from '../../match'
 import { blankEconomy } from '../../rules'
 import { ROOM_TEST_SAYS as SAYS, roomItems, roomPlayer, roomRules, TIMES, waysOf, type Facts, type FromProgram, type ManifestRoom, type RoomInfo, type RoomLine, type RoomProof, type RoomsTested, type RoomTest, type Ticket, type Together } from '../../rooms'
 import type { Economy, PlaySettings } from '../../types'
@@ -30,12 +31,38 @@ const BEHIND = 10_000
 /** What one had moved at the first moment, against what the others have seen of him by the later one. */
 export const caughtUp = (first: RoomProof[], later: RoomProof[], seats: number[]): RoomProof[] =>
   (later.length < first.length ? first : first.map((p, i) => ({ ...p, moved: p.moved.map((m, seat) => (seat === seats[i] ? m : Math.max(m, later[i]!.moved[seat] ?? 0))) })))
+/** Nothing to judge by yet: a page has not answered, or nobody has gone anywhere and nobody has heard anything. A new round counts from zero, so one look right after it began would call a healthy game broken. */
+export const noWordYet = (played: RoomProof[], seats: number[]) => played.length < seats.length || (played.every((p) => p.heard === 0) && seats.every((seat, i) => (played[i]!.moved[seat] ?? 0) < STEP))
 const behind = (played: RoomProof[], seats: number[]) => seats.some((seat, i) => played[i] && played[i].moved[seat]! >= STEP && played.some((p, k) => k !== i && p.moved[seat]! < played[i]!.moved[seat]! * SEEN))
+
+/** One table of the test: a way of the manifest, or a match as creators shape them. */
+type Tried = ManifestRoom & { shape?: { of: 'rounds' | 'sides'; format: MatchFormat; has: ManifestMatch } }
+/**
+ * What a game promises in `match` and the ways of the manifest do not show: that a round can begin again on every screen, and
+ * that sides and coming back work to the end. Two small tables prove it. The sizes, names and times of a format are the work of
+ * the program and the engine and have tests of their own, and here every table costs a minute.
+ */
+export function shapesOf(rooms: readonly ManifestRoom[], has: ManifestMatch | undefined): Tried[] {
+  if (!has || !rooms.length) return []
+  const can = (x: ManifestMatch['has'][number]) => has.has.includes(x), there = (g: string) => has.goals.some((x) => x.is === g)
+  const two: MatchDraft['sides'] = has.side >= 2 && has.most >= 4 ? { as: 'equal', of: 2, count: 2 } : { as: 'each' }, people = { least: 2, most: two.as === 'each' ? 2 : 4 }
+  const most: MatchDraft['goal'] | null = there('most') ? { is: 'most', of: 'points' } : there('first') ? { is: 'first', of: 'points', to: 1_000_000 } : there('finish') ? { is: 'finish', counts: can('all') ? 'all' : 'first' } : null
+  const small = (of: 'rounds' | 'sides', d: MatchDraft): Tried[] => {
+    const { format } = settle({ id: of, name: of === 'rounds' ? 'Rounds' : 'Sides', sides: two, people, fill: can('bots') ? 4 : 0, time: { minutes: 1, up: 'best' }, ...d }, has.most), old = format.goal.is === 'last' ? 'last' : format.goal.is === 'finish' ? 'race' : 'fight'
+    return missing(format, has).length ? [] : [{ way: 'versus', as: old, most: people.most, line: linesOf(format)[0]!, bots: can('bots'), shape: { of, format, has } }]
+  }
+  return [
+    ...(there('last') && can('rounds') ? small('rounds', { goal: { is: 'last' }, rounds: { of: 3, win: 'best', swap: false }, ring: can('ring') ? 'fast' : null, beaten: { then: 'out', help: can('help') && two.as !== 'each' } }) : []),
+    ...(most && two.as !== 'each' ? small('sides', { goal: most }) : []),
+  ]
+}
 
 export interface RoomTestOptions { settings?: Pick<PlaySettings, 'dials' | 'look'>; economy: Economy; symbol: string; signal?: AbortSignal; /** For tests: what was seen of each way. */ sees?: (r: ManifestRoom, s: Seen) => void }
 
 /** What happened with one way, for judge(). Null and missing: it did not come so far. */
 export interface Seen {
+  /** Only where rounds are tried: the next one began on every screen. */
+  round?: boolean
   /** Every page loaded, and the match began on all of them. */
   started: boolean
   /** One proof of each page right after the start of the first match, and some seconds into the second one. */
@@ -56,7 +83,7 @@ export interface Seen {
 }
 
 /** What the builder has to know about it. Nothing: this way works. */
-export function judge(r: Pick<ManifestRoom, 'way' | 'as'>, s: Seen): string[] {
+export function judge(r: Pick<ManifestRoom, 'way' | 'as'>, s: Seen, shape?: 'rounds' | 'sides'): string[] {
   const out: string[] = [], alike = (p: RoomProof[]) => new Set(p.map((x) => x.begun)).size <= 1
   const errors = [...new Set(s.errors)].slice(0, 3).map((e) => `Error while playing together: ${e}`)
   if (!s.started) return [SAYS.start, ...errors]
@@ -74,15 +101,16 @@ export function judge(r: Pick<ManifestRoom, 'way' | 'as'>, s: Seen): string[] {
   }
   if (s.late === false) out.push(SAYS.late)
   if (s.beaten !== null && s.beaten > STEP) out.push(SAYS.last)
-  if (!s.ended || s.results.some((x) => !x || (r.way === 'versus' && !x.says?.some((n) => n > 0)))) out.push(SAYS.result)
+  if (shape === 'rounds') { if (!s.round) out.push(SAYS.round) }
+  else if (!s.ended || s.results.some((x) => !x || (r.way === 'versus' && !x.says?.some((n) => n > 0)))) out.push(SAYS.result)
   // The second one has to live like the first, not only begin.
-  else if (!s.second || (life(s.played) > 1 && life(s.second) === 0)) out.push(SAYS.again)
+  else if (!shape && (!s.second || (life(s.played) > 1 && life(s.second) === 0))) out.push(SAYS.again)
   if ([...s.first, ...s.played, ...s.without?.after ?? [], ...s.second ?? []].some((p) => p.refused > 0)) out.push(SAYS.refused)
   return [...out, ...errors]
 }
 
 /** Tests every way in the manifest of the build in dir. Nothing for a game that is for one player. */
-export async function testRooms(gameId: string, dir: string, rooms: readonly ManifestRoom[], o: RoomTestOptions): Promise<RoomTest[]> {
+export async function testRooms(gameId: string, dir: string, rooms: readonly Tried[], o: RoomTestOptions): Promise<RoomTest[]> {
   if (!rooms.length) return []
   return onStage(gameId, dir, { viewport: VIEW }, o.signal, async (stage) => {
     const out: RoomTest[] = []
@@ -98,8 +126,8 @@ export async function testRooms(gameId: string, dir: string, rooms: readonly Man
         table.seen.errors.push((e as Error).message.split('\n')[0]!.slice(0, 200))
       } finally { clearTimeout(timer); await table.close() }
       o.sees?.(r, table.seen)
-      const reasons = judge(r, table.seen)
-      out.push({ way: r.way, as: r.way === 'versus' ? r.as ?? 'race' : null, ok: reasons.length === 0, reasons })
+      const reasons = judge(r, table.seen, r.shape?.of)
+      out.push({ way: r.way, as: r.way === 'versus' ? r.as ?? 'race' : null, ...(r.shape && { like: linesOf(r.shape.format).slice(0, 2).join(' ') }), ok: reasons.length === 0, reasons })
     }
     return out
   })
@@ -115,7 +143,7 @@ export async function testTogether(gameId: string, dir: string, signal?: AbortSi
   if (!m.manifest.rooms.length) return []
   if (!env().ROOMS_URL) return null
   const row = get<GameRow>('SELECT * FROM games WHERE id = ?', gameId)
-  return testRooms(gameId, dir, m.manifest.rooms, { economy: row ? economyOf(row) : blankEconomy(), symbol: row?.symbol ?? 'TEST', ...(row && { settings: settingsOf(row) }), signal })
+  return testRooms(gameId, dir, [...m.manifest.rooms, ...shapesOf(m.manifest.rooms, m.manifest.match)], { economy: row ? economyOf(row) : blankEconomy(), symbol: row?.symbol ?? 'TEST', ...(row && { settings: settingsOf(row) }), signal })
 }
 
 /** For versions.rooms. One way that does not work is enough: the site cannot tell people which of two buttons to leave alone. */
@@ -127,7 +155,7 @@ const to64 = (b: Uint8Array) => Buffer.from(b.buffer, b.byteOffset, b.byteLength
 /** One person: a page with the game, and his place in the room. */
 class Chair {
   seat = -1; ready = false; info: RoomInfo | null = null; run = word()
-  proofs: RoomProof[] = []; gos: { match: number; at: number }[] = []; overs: number[] = []; results: { match: number; says: number[] | null }[] = []; done = false
+  proofs: RoomProof[] = []; gos: { match: number; round: number; at: number }[] = []; overs: number[] = []; results: { match: number; says: number[] | null }[] = []; done = false
   page: Page | null = null
   /** Waits for the next look into the page. */
   mail: (HostToGame | { t: 'net'; b64: string })[] = []
@@ -142,15 +170,17 @@ class Table {
   private open = true
   private loops: Promise<void>[] = []
 
-  constructor(private gameId: string, private stage: Stage, private way: ManifestRoom, private o: RoomTestOptions) {
+  constructor(private gameId: string, private stage: Stage, private way: Tried, private o: RoomTestOptions) {
     const as = way.as ?? 'race', view = waysOf((way.way === 'versus' ? { way: way.way, as } : { way: way.way }) as Together, [way], 'works').ways[0]!
     this.facts = { version: 1, settings: { dials: o.settings?.dials ?? {}, look: o.settings?.look ?? {}, minutes: 1 } as unknown as Facts['settings'], ways: [{ way: view.way, as: view.as, most: view.most, side: view.side, bots: view.bots }] }
+    const { shape } = way
+    if (shape) this.facts = { ...this.facts, ...factsWays({ match: { formats: [shape.format] } as MatchSettings }, { rooms: [way], match: shape.has }, 'works') }
   }
 
   async run() {
-    const { seen, way } = this, as = way.way === 'versus' ? way.as ?? 'race' : null
+    const { seen, way } = this, { shape } = way, as = way.way === 'versus' ? way.as ?? 'race' : null
     // With two, a match for the last one is over as soon as one is beaten. Then nobody could see whether he stays out.
-    const people = Math.min(way.most, as === 'last' ? ((way.side ?? 1) > 1 ? 4 : 3) : 2)
+    const people = shape ? 2 : Math.min(way.most, as === 'last' ? ((way.side ?? 1) > 1 ? 4 : 3) : 2)
     const clock = setInterval(() => this.room?.tick(performance.now()), TIMES.gather)
     this.loops.push(new Promise((r) => { this.stop = () => { clearInterval(clock); r() } }))
     const all = await Promise.all(Array.from({ length: people }, (_, i) => this.sit(new Chair(word(), i * 5))))
@@ -161,14 +191,23 @@ class Table {
     seen.started = seen.first.length === people
     if (!seen.started) return
     seen.seats = all.map((c) => c.seat)
-    if (as === 'last') void this.firstOut(all)
+    if (as === 'last' && !shape) void this.firstOut(all)
     await sleep(PLAY)
     seen.played = await this.prove(all, 1)
 
     let there = all, back: Chair | null = null
     const going = () => all.every((c) => !c.overs.length)
-    for (const end = performance.now() + BEHIND; behind(seen.played, seen.seats) && going() && performance.now() < end; await sleep(500)) seen.played = caughtUp(seen.played, await this.prove(all, 1), seen.seats)
-    if (as !== 'turns' && going()) {
+    for (const end = performance.now() + BEHIND; (noWordYet(seen.played, seen.seats) || behind(seen.played, seen.seats)) && going() && performance.now() < end; await sleep(500)) {
+      const later = await this.prove(all, 1)
+      seen.played = noWordYet(seen.played, seen.seats) ? (later.length < seen.played.length ? seen.played : later) : caughtUp(seen.played, later, seen.seats)
+    }
+    if (shape?.of === 'rounds') {
+      // The rest of the match is more of the same, and how a match ends is seen in the ways above.
+      seen.round = await until(() => all.every((c) => c.gos.some((g) => g.round === 1 && g.at < performance.now() - 1500)) || !going(), MOST) && going()
+      if (seen.round) seen.second = await this.prove(all, 1)
+      return
+    }
+    if (as !== 'turns' && !shape && going()) {
       const host = all.find((c) => c.seat === c.info?.host) ?? all[0]!
       there = all.filter((c) => c !== host)
       await this.drop(host)
@@ -204,6 +243,7 @@ class Table {
     const said = there.filter((c) => as !== 'last' || c.gos.length > 0).map((c) => ({ c, x: c.results.find((r) => r.match === 1) ?? null }))
     // Whoever came back so late that his page was still loading at the end has not seen it, and says so. That is no fault of the game.
     seen.results = said.filter(({ c, x }) => !(c === back && x && x.says === null && said.length > 1)).map(({ x }) => x)
+    if (shape) return
     await sleep(TIMES.results + 500)
     for (const c of there) { c.run = word(); this.room!.renew(c.seat, this.ticket(c), performance.now()) }
     this.start(there[0]!)
@@ -228,7 +268,7 @@ class Table {
   }
 
   private ticket(c: Chair): Ticket {
-    return { v: 1, id: c.run, until: Date.now() + TIMES.ticket, game: this.gameId, room: null, met: 'link', way: this.way.way, facts: this.facts, made: Date.now(), p: c.p, a: null, animal: c.animal, looks: [] }
+    return { v: 1, id: c.run, until: Date.now() + TIMES.ticket, game: this.gameId, room: null, met: 'link', way: this.way.way, facts: this.facts, made: Date.now(), p: c.p, a: null, animal: c.animal, looks: [], ...(this.way.shape && { wants: this.way.shape.format.id }) }
   }
   private start(c: Chair) { this.room!.text(c.seat, { t: 'start' }, performance.now()) }
 
@@ -278,7 +318,7 @@ class Table {
     if (!m) return
     const { way, as, most, side } = this.facts.ways[0]!, { economy, symbol } = this.o, now = performance.now()
     const say = (x: Parameters<Room['text']>[1]) => this.room!.text(c.seat, x, now)
-    if (m.t === 'hello') c.mail.push({ t: 'setup', ...this.facts.settings, room: { way, as, most, side, seat: c.seat } } as HostToGame)
+    if (m.t === 'hello') c.mail.push({ t: 'setup', ...this.facts.settings, room: { way, as, most, side, seat: c.seat, ...(this.way.shape && { format: this.way.shape.format }) } } as HostToGame)
     else if (m.t === 'ready') {
       c.ready = true
       const nobody = { balance: 0, tier: economy.tiers[0]!, inventory: {} }
@@ -297,7 +337,7 @@ class Table {
   private hear(c: Chair, m: FromProgram) {
     if (m.t === 'load') this.load = m.load
     else if (m.t === 'room') { c.info = m.room; if (c.ready) c.mail.push(m) }
-    else if (m.t === 'go') { c.gos.push({ match: m.match, at: performance.now() + m.in }); c.mail.push(m) }
+    else if (m.t === 'go') { c.gos.push({ match: m.match, round: m.more?.round ?? 0, at: performance.now() + m.in }); c.mail.push(m) }
     else if (m.t === 'need' || m.t === 'dealt') c.mail.push(m)
     else if (m.t === 'over') { c.overs.push(m.match); c.mail.push({ t: 'over', match: m.match, why: m.why, places: null }) }
   }

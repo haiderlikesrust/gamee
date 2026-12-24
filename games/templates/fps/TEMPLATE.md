@@ -67,6 +67,8 @@ All three ways of `rooms` are built: `last` (one is left, a ring closes), `fight
 - `GROUND`: centre and size of the largest ring, it covers all of `STARTS`.
 - Points in `room.on('beaten', ...)`, a computer is worth half. Never decide there who has won.
 
+**Shaped by the creator.** `match` in the manifest says what people can put together: up to 24 in sides of up to 8, last side standing or most beaten or points, rounds, lives, the ring, one against all, roles. The engine deals sides and roles, counts, and ends the match. Here only the guns come from it: `room.format.kit`. A friend is whoever has your `seat.side`, ask that before you mark or name somebody.
+
 A match of one kind only: take the other ways out of `rooms`, and set `aloneMatch` so that somebody alone plays the same game. Say it in `title`, `tagline` and the menu.
 
 In a team, friends wear `urban`, so `side` of a mission is `desert` or `night`. New enemies come through `createEnemies`, then every screen has them.

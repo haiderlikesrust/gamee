@@ -44,8 +44,9 @@ export default defineGame({
     const grid = [...room.fill(count + 1)], start = count >= 5 ? 5 : count
     if (room.together) ctx.rng.shuffle(grid); else grid.splice(start, 0, grid.shift())
     karts = grid.map((seat, i) => {
-      const racer = CAST[seat.n], slot = gridSlot(i), at = track.point(slot.s, slot.side), { me } = seat, skin = SKINS[Math.round(seat.look('skin'))]
-      const look = skin ? { main: skin[0], trim: skin[1], coat: skin[2] } : room.together ? { main: seat.color } : {}
+      const racer = CAST[seat.n % CAST.length], slot = gridSlot(i), at = track.point(slot.s, slot.side), { me } = seat, skin = SKINS[Math.round(seat.look('skin'))]
+      // Where sides race each other, everybody has to see at once who is with him, so a skin keeps its trim and gets the colour of the side.
+      const look = skin ? { main: sided(ctx) ? seat.color : skin[0], trim: skin[1], coat: skin[2] } : room.together ? { main: seat.color } : {}
       const k = new Kart(ctx, { track, racer, player: me, at: [at.x, at.y, at.z], yaw: track.heading(slot.s), model: buildKart(racer, ctx.theme, look, me && coin.unlocked('gold'), me) })
       k.seat = seat; k.total = slot.s; k.lastS = track.wrap(slot.s); k.laps = 0; k.finished = 0; k.enabled = false
       return room.bind(k, seat, Kart.TRAVELS)
@@ -62,7 +63,7 @@ export default defineGame({
     player.onWall = (into, st) => { feel.wall(into, st); if (into > 7) g.clean = false }
     for (const k of karts) k.onFall = () => fell(ctx, k)
     // Whoever drives a kart says when it is over the line, so the times are right on every screen.
-    room.on('home', (time, seat) => { const k = karts.find((q) => q.seat === seat); if (!k || k.finished) return; k.finished = time; if (k === player) finish(ctx) })
+    room.on('home', (time, seat) => { const k = karts.find((q) => q.seat === seat); if (!k || k.finished) return; k.finished = time; if (seat.bot) seat.came = time; if (k === player) finish(ctx) })
     // Phones have no room for a map and a column of numbers: the bar at the top says it all there.
     if (!ctx.input.touch) hud.minimap(95)
     ctx.audio.intensity(0.35)
@@ -154,17 +155,19 @@ function finish(ctx) {
   if (ctx.room.together) { ctx.time.after(0.6, () => { places(ctx); const n = g.order.indexOf(player); g.place = n + 1; reward(ctx); g.over = true; ctx.run.end({ title: won(ctx), time: player.finished }) }); return }
   reward(ctx)
 }
+/** Sides race against each other. Then the room says which one has won, and the places of the drivers are only theirs. */
+const sided = (ctx) => ['equal', 'uneven'].includes(ctx.room.format?.sides.as)
 /** The other people in the race. Against them it is won or lost, computers do not count then. */
 const people = (ctx) => ctx.room.together && karts.some((k) => k !== player && !k.seat.bot)
 function won(ctx) {
-  const n = people(ctx) ? g.order.filter((k) => !k.seat.bot).indexOf(player) + 1 : g.place
-  return karts.length < 2 ? 'Race finished' : n === 1 ? 'You won the race' : `You finished ${ORDINAL[n - 1]}`
+  if (sided(ctx) || people(ctx)) return undefined
+  return karts.length < 2 ? 'Race finished' : g.place === 1 ? 'You won the race' : `You finished ${ORDINAL[g.place - 1]}`
 }
 function reward(ctx) {
   if (karts.length > 1) pay(ctx, POINTS.place[g.place - 1], `${ORDINAL[g.place - 1]} place`)
   ctx.moment('race-finished', g.place)
   if (karts.length > 1 && g.place <= 3) ctx.moment('podium', g.place)
-  if (karts.length > 1 && g.place === 1) ctx.moment('race-won')
+  if (karts.length > 1 && g.place === 1 && !(sided(ctx) && ctx.room.format.goal.counts === 'all')) ctx.moment('race-won')
   const spare = Math.max(0, ctx.num('parTime') * g.laps - player.finished); if (spare > 0) pay(ctx, Math.round(Math.min(60, spare) * POINTS.second), 'Under par')
   ctx.hud.banner(`${ORDINAL[g.place - 1]} place`, clock(player.finished), 2.4); ctx.audio.play(g.place <= 3 ? 'win' : 'wave')
   if (g.place <= 3) for (let i = 0; i < 6; i++) ctx.time.after(i * 0.22, () => { track.point(player.on.s + 7 + i * 3, (i % 2 ? 1 : -1) * 5, P).y += 3.5; ctx.fx.burst({ at: P, count: 26, color: [ctx.theme.primary, ctx.theme.accent, '#ffd36b'][i % 3], color2: '#ffffff', speed: 9, dir: { x: 0, y: 1, z: 0 }, spread: 0.8, size: 0.13, shape: 'dot', life: 1.3, gravity: 7, drag: 1.6 }) })

@@ -4,7 +4,7 @@ import type { Physics } from '../engine/physics'
 import type { Player } from '../engine/players'
 import type { Mob } from '../engine/mobs'
 import type { Remote } from '../engine/mate'
-import type { PeopleLook } from '../engine/room'
+import type { PeopleLook, SeatX } from '../engine/room'
 import type { Ctx } from '../engine/types'
 import { grenade } from './grenade'
 import { gun, GUN_KINDS, type GunKind } from './guns'
@@ -29,6 +29,13 @@ const MEN: readonly SoldierOptions[] = [
 ]
 /** Friends all wear the same, so that nobody takes them for the men they fight: those wear another side than urban. */
 export const manOf = (n: number, team = false): SoldierOptions => ({ ...MEN[n % MEN.length], ...(team ? { side: 'urban' } : null), seed: 11 + n * 7 })
+/** In a match of sides: the own side always wears the same, and nobody else wears that. */
+const manIn = (ctx: Ctx, s: SeatX): SoldierOptions => {
+  const { room } = ctx, as = room.format?.sides.as
+  if (as !== 'equal' && as !== 'uneven') return manOf(s.n, room.way === 'team')
+  const side = s.side === room.me.side ? 'urban' : s.side % 2 ? 'desert' : 'night', men = MEN.filter((m) => m.side === side)
+  return { ...(s.role && men.find((m) => m.role === 'heavy') || men[s.n % men.length]!), seed: 11 + s.n * 7 }
+}
 /** Call in setup of a game that is played with others or against computers, so nobody causes a hitch when he comes round a corner. */
 export function prepareCompany(ctx: Ctx, count = 8, guns: readonly GunKind[] = ['rifle', 'pistol']) { prepareSoldiers(ctx, Array.from({ length: Math.min(8, count) }, (_, i) => manOf(i, ctx.room.way === 'team')), (i) => gun(guns[i % guns.length]!)) }
 
@@ -61,7 +68,7 @@ export function fires(ctx: Ctx, p: Remote, kind: string, to?: THREE.Vector3) {
 export function company(ctx: Ctx): PeopleLook {
   const haze = new Haze(ctx)
   return {
-    body: (s) => soldier(manOf(s.n, ctx.room.way === 'team')),
+    body: (s) => soldier(manIn(ctx, s)),
     dress(p) {
       const b = p.body
       if (!(b instanceof RealBody)) return

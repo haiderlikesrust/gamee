@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button, cx } from '@/components/ui'
 import { usd } from '@/lib/client'
 import { PAY_HOURS, paidAtOnce, payHours, type PayHours } from '@/lib/limits'
@@ -8,16 +8,17 @@ import { COIN_RULES_A_DAY, COIN_RUN_SECONDS, describeRule } from '@/lib/rules'
 import type { Rule, Then, Treasury, When } from '@/lib/types'
 import { aboutSaid, notTaken } from './chapters'
 import { dryPrizes } from './earn-ways'
-import { useDesk, waysNow, worth } from './context'
+import { asItRuns, useDesk, waysNow, worth } from './context'
 import { Example, Examples, Part } from './entry'
 import { Choice, NumberField, Slider, TextButton } from './fields'
+import { drop, load, ruleKey } from './draft'
 import { newRuleId } from './ids'
 import { paidWhen } from './lengths'
 import { RuleLine } from './rule-line'
 import { ruleStatus, withLimit } from './rule-parts'
 import { ThenPicker, WhenPicker } from './rule-pickers'
 import { RuleRow } from './rule-row'
-import { halfToPrizes } from './split'
+import { halfToPrizes } from '@/lib/split'
 
 export const MOST_RULES = 20
 /** With more rules than this, only the one that is open has its parts. */
@@ -26,6 +27,15 @@ const MANY = 4
 export function Rules() {
   const desk = useDesk(), { book: { economy: e }, change, game, terms, goTo, row, openRow, plugins } = desk
   const [text, setText] = useState('')
+  // Written into the box of the page "Build", which has found out that it is a rule.
+  const mint = game.live?.mint
+  useEffect(() => {
+    const said = mint && load(ruleKey(mint))
+    if (typeof said !== 'string') return
+    drop(ruleKey(mint!)); setText(said.slice(0, 300))
+    // The numbers and the first question stand above it.
+    setTimeout(() => document.getElementById('chapter-rules')?.scrollIntoView({ block: 'start' }), 250)
+  }, [mint])
   const [fresh, setFresh] = useState<string | null>(null)
   const full = e.rules.length >= MOST_RULES
   const set = (rules: Rule[]) => change({ rules })
@@ -112,12 +122,12 @@ function FromParts({ onAdd }: { onAdd: (r: Rule) => void }) {
 
 /** The honest limit of everything rules can pay. */
 function RulePay() {
-  const { book: { economy: e }, change, game, problem, checked } = useDesk()
+  const desk = useDesk(), { book: { economy: e }, change, game, problem, checked } = desk
   const t = e.treasury
   const set = (next: Partial<Treasury['rulePay']>) => change({ treasury: { ...t, rulePay: { ...t.rulePay, ...next } } })
   const pot = game.live?.treasury.pots.prizes.usd ?? 0
   const holds = pot >= 1 ? pot : 100
-  const dry = dryPrizes(e, game.live, 'these rules have nothing to pay with')
+  const dry = dryPrizes(asItRuns(desk), game.live, 'these rules have nothing to pay with')
   const hours = payHours(t.rulePay)
   return (
     <Part title="What your rules may pay" text="Coins come from the prize pot, so there is a limit for all rules together. If players earn more than that, everybody gets the same part.">

@@ -159,11 +159,14 @@ async function putVersion(from: string, to: string, earlier: string | null, t: T
 
 const names = async (dir: string) => readdir(dir).catch((e: unknown) => { if (code(e) === 'ENOENT') return [] as string[]; throw e })
 
+/** Folders of a game that are finished: its versions, and those that wait for its creator or were sent back. See tryDir() in versions.ts. */
+const FINISHED = /^(?:v\d+|try-[\w-]{21})$/
+
 /** Everything that is finished in from. skip: leave out what the earlier copy has. */
 async function putFiles(from: string, to: string, earlier: string | null, skip: boolean, room: number): Promise<Tally> {
   const t: Tally = { count: 0, bytes: 0, room }
   for (const game of await names(path.join(from, 'games'))) {
-    for (const v of (await names(path.join(from, 'games', game)).catch(() => [] as string[])).filter((n) => /^v\d+$/.test(n))) {
+    for (const v of (await names(path.join(from, 'games', game)).catch(() => [] as string[])).filter((n) => FINISHED.test(n))) {
       const inside = path.join('games', game, v)
       const before = earlier && await isDir(path.join(earlier, inside)) ? path.join(earlier, inside) : null
       // Every build writes this file, so it tells one version from another with the same number.
@@ -594,6 +597,24 @@ export async function restoreCopy(o: { copy: Copy; others?: string[]; /** Somebo
   }
 }
 
+/**
+ * Versions that wait for their creator, and work that was sent back. Nothing else is built while one waits, so one whose files are
+ * lost is given up and its card is built again, like everything that was in a lost version.
+ */
+async function fetchTryouts(d: DatabaseSync, from: string[], to: string, t: Tally) {
+  if (!d.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tryouts'`).get()) return
+  for (const x of d.prepare(`SELECT id, game_id, job_id, status FROM tryouts WHERE status = 'open' OR (status = 'back' AND version_n IS NULL)`).all() as { id: string; game_id: string; job_id: string; status: string }[]) {
+    const name = `try-${x.id}`, inside = path.join('games', x.game_id, name)
+    const at = /^[\w-]{1,64}$/.test(x.game_id) && FINISHED.test(name) ? from.find((f) => existsSync(path.join(f, inside, 'manifest.json'))) : undefined
+    if ((at && await putVersion(path.join(at, inside), path.join(to, inside), null, t)) || x.status !== 'open') continue
+    const now = Date.now()
+    d.prepare(`UPDATE tryouts SET status = 'gone', closed_at = ? WHERE id = ?`).run(now, x.id)
+    // The diary would say that the creator threw it away.
+    d.prepare(`UPDATE jobs SET status = 'cancelled', error = 'Lost with the old server' WHERE id = ?`).run(x.job_id)
+    d.prepare(`INSERT INTO events(game_id, level, type, message, ts) VALUES(?,'warn','restored',?,?)`).run(x.game_id, 'A version that waited for its creator was lost with the old server. It is built again.', now)
+  }
+}
+
 /** Gathers the files that this database knows: from the copy, the daily one it stands on, what is there now, and then any other copy. */
 async function fetchFiles(d: DatabaseSync, c: Copy, others: string[], data: string, to: string, result: Restored, room: number) {
   const places = [...new Set([path.dirname(c.dir), ...others.map((p) => path.resolve(p))])]
@@ -607,6 +628,7 @@ async function fetchFiles(d: DatabaseSync, c: Copy, others: string[], data: stri
     const at = from.find((f) => existsSync(path.join(f, inside, 'manifest.json')))
     if (at && await putVersion(path.join(at, inside), path.join(to, inside), null, t)) have.add(`${game}/${n}`)
   }
+  await fetchTryouts(d, from, to, t)
   // Games that launched after this copy was made. npm run recover finds their coins on the chain, and takes the files from here.
   const known = new Set((d.prepare('SELECT id FROM games').all() as { id: string }[]).map((g) => g.id))
   for (const f of from) for (const game of (await names(path.join(f, 'games'))).filter((n) => /^[\w-]{1,64}$/.test(n) && !known.has(n))) {

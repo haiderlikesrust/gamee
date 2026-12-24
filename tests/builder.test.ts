@@ -293,7 +293,7 @@ test('prompt injection in a bug report cannot change the economy or the scoring 
   await runJob(id)
 
   const prompt = JSON.stringify(router.chats[0]!.body.messages[1])
-  expect(prompt.match(/<\/untrusted>/g)).toHaveLength(2) // the report and the creator's idea, each closed once by us
+  expect(prompt.match(/<\/untrusted>/g)).toHaveLength(3) // the report, the creator's idea and the shop, each closed once by us
   const answers = router.chats[1]!.body.messages.filter((m) => m.role === 'tool').map((m) => String(m.content))
   expect(answers[0]).toContain('may not raise the scoring limits')
   expect(answers[1]).toContain('may not raise the scoring limits')
@@ -453,7 +453,7 @@ test('a milestone that was taken down is repaired from its own files, with the c
       expect(task).toContain('Version 2 was the result')
       expect(task).toContain('wheel is undefined')
       expect(task).toContain('speed = 99')
-      expect(task.match(/<\/untrusted>/g)).toHaveLength(2)
+      expect(task.match(/<\/untrusted>/g)).toHaveLength(3)
       return router.tools([['finish', { notes: 'All good.' }]])
     },
     router.tools([['edit_file', { path: 'rules.js', old: 'speed = 99', new: 'speed = 9' }], ['finish', { notes: 'Fast, and it no longer stops.' }]]),

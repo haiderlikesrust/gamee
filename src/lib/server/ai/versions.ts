@@ -2,8 +2,10 @@ import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { nanoid } from 'nanoid'
+import { meetOf } from '../../match'
 import { waysOf } from '../../rooms'
-import { manifestSchema, TEMPLATE_IDS, TEMPLATES, type Manifest } from '../../types'
+import type { Snapshot } from '../../director'
+import { manifestSchema, TEMPLATE_IDS, TEMPLATES, type Builder, type Manifest } from '../../types'
 import { addEvent, all, get, run, tx, type GameRow } from '../db'
 import { dataPath } from '../env'
 import { logError } from '../http'
@@ -31,10 +33,11 @@ const gameDir = (gameId: string, ...parts: string[]) => {
 export const sourceDir = (gameId: string) => gameDir(gameId, 'src')
 export const versionDir = (gameId: string, n: number) => gameDir(gameId, `v${n}`)
 export const jobDir = (gameId: string, jobId: string) => gameDir(gameId, `job-${jobId}`)
+export const tryDir = (gameId: string, id: string) => gameDir(gameId, `try-${id}`)
 export { templateDir }
 
 /** Windows keeps a folder busy for a moment after a scan or a read, so try again. */
-function moveDir(from: string, to: string) {
+export function moveDir(from: string, to: string) {
   for (let i = 0; ; i++) {
     try { return renameSync(from, to) } catch (e) {
       if (i >= 8 || !['EPERM', 'EBUSY', 'EACCES'].includes((e as NodeJS.ErrnoException).code ?? '')) throw e
@@ -86,6 +89,13 @@ export function hashSource(dir: string) {
   return h.digest('hex')
 }
 
+/** A folder as locks see it, and as two versions are compared. */
+export function snapshot(dir: string): Snapshot & Pick<Manifest, 'dials'> {
+  const m = readManifest(dir)
+  if ('error' in m) throw new Error(m.error)
+  return { manifest: m.manifest, dials: m.manifest.dials, files: Object.fromEntries(listFiles(dir).map((f) => [f.path, createHash('sha256').update(readFileSync(path.join(dir, f.path))).digest('base64url').slice(0, 22)])) }
+}
+
 /** Scans and bundles src into out, in the layout a published version has. A build must keep what its creator's rules and settings use. */
 export async function build(src: string, out: string, gameId: string): Promise<{ manifest: Manifest } | { problems: string }> {
   const violations = await scanSource(src)
@@ -118,6 +128,11 @@ export interface PublishInput {
   trustedTemplate?: boolean
   /** What is known about that template from the check of the starting games. */
   again?: SameTest
+  /** Only on top of this version. When another one is live by then, nothing happens and this throws. */
+  base?: number
+  /** Who made it, and what it cost with everything that was sent back before. */
+  maker?: Builder | 'creator' | null
+  cost?: () => number
   /** Runs in the same transaction that makes the version live. */
   onLive?: (n: number) => void
 }
@@ -151,9 +166,10 @@ export async function publish(p: PublishInput): Promise<number> {
     moveDir(out, versionDir(p.gameId, n))
     try {
       tx(() => {
+        if (p.base !== undefined && get<{ n: number }>('SELECT version_n n FROM games WHERE id = ?', p.gameId)?.n !== p.base) throw new Error('Another version is live now')
         run(`UPDATE versions SET status = 'archived' WHERE game_id = ? AND status = 'live'`, p.gameId)
-        run('INSERT INTO versions(game_id, n, job_id, status, notes, playtest, rooms, created_at) VALUES(?,?,?,?,?,?,?,?)',
-          p.gameId, n, p.jobId, 'live', p.notes.slice(0, 1000), tested ? JSON.stringify(tested.report) : p.again ? JSON.stringify({ again: p.again }) : null, rooms, Date.now())
+        run('INSERT INTO versions(game_id, n, job_id, status, notes, playtest, rooms, created_at, maker, cost) VALUES(?,?,?,?,?,?,?,?,?,?)',
+          p.gameId, n, p.jobId, 'live', p.notes.slice(0, 1000), tested ? JSON.stringify(tested.report) : p.again ? JSON.stringify({ again: p.again }) : null, rooms, Date.now(), p.maker ?? null, p.cost?.() ?? null)
         run('UPDATE games SET version_n = ? WHERE id = ?', n, p.gameId)
         p.onLive?.(n)
       })
@@ -199,11 +215,12 @@ export async function publishTemplate(row: GameRow): Promise<number> {
  * computers. Only when matches are all the creator wants, and no rule pays for something that happens in the other game alone.
  * "A battle royale" says the same about the game for one player.
  */
-function matchAlone(row: GameRow, { params, rooms }: Manifest): { param: number; line: string } | null {
-  const { together } = settingsOf(row), said = kindSaid(row.prompt), royale = said.clear && said.template === 'royale' && together?.way !== 'team'
-  const way = together?.way === 'versus' ? waysOf(together, rooms, 'works').ways[0] : royale ? waysOf({ way: 'versus', as: 'last' }, rooms, 'works').ways[0] : undefined
+function matchAlone(row: GameRow, { params, rooms, match }: Manifest): { param: number; line: string } | null {
+  const settings = settingsOf(row), { together } = settings, first = meetOf(settings, { rooms, match }, 'works').ways[0], said = kindSaid(row.prompt), royale = said.clear && said.template === 'royale' && together?.way !== 'team'
+  const way = together?.way === 'versus' ? first && waysOf({ way: 'versus', as: first.as ?? 'race' }, rooms, 'works').ways[0] : royale ? waysOf({ way: 'versus', as: 'last' }, rooms, 'works').ways[0] : undefined
   if (params.aloneMatch !== 0 || !way?.bots || (way.as !== 'last' && way.as !== 'fight') || economyOf(row).rules.some((r) => r.when.on === 'moment')) return null
-  return { param: way.as === 'last' ? 1 : 2, line: way.line }
+  // A match he has shaped is said as he has shaped it.
+  return { param: way.as === 'last' ? 1 : 2, line: settings.match && first && first.line.length <= 120 ? first.line : way.line }
 }
 
 function tagline(row: GameRow, fallback: string) {

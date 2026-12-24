@@ -1,9 +1,10 @@
 import {
-  factsKey, fitsRole, HOST_FIT, lastLength, lastOf, lastOver, lateInto, LIMITS, meter, personName, readUp, ROOM_MOST, sideOf, TIMES, TO_ALL, TO_HOST, writeDown,
+  ANIMALS, factsKey, fitsRole, HOST_FIT, lastLength, lastOf, lastOver, lateInto, LIMITS, meter, personName, readUp, ROOM_MOST, sideOf, TIMES, TO_ALL, TO_HOST, writeDown,
   type CloseCode, type Deal, type DownItem, type Facts, type FromProgram, type Met, type OverWhy, type PersonState, type Receipt, type RoomCore, type RoomInfo, type RoomLine,
   type RoomMatch, type RoomOptions, type RoomPhase, type RoomWay, type Ticket, type ToProgram, type Up,
 } from '../src/lib/rooms'
 import type { Played } from '../src/lib/bridge'
+import { animalsFor, colorOf, computersFor, minutesOf, nextFormat, oldWay, partyFits, queuesOf, rolesFor, roundsOver, roundWinner, sidesFor, type GoMore, type MatchFormat } from '../src/lib/match'
 import { shuffled } from './deal'
 
 // One room: who sits where, when a match starts and ends, who is host, what goes to whom and in which order.
@@ -42,6 +43,10 @@ const NOTICED = TIMES.ping + TIMES.silent + 2000
 const QUICK = 30
 /** Rows of one receipt, see receiptSchema. */
 const ROWS = ROOM_MOST * 3
+/** Between two rounds: long enough to read who has won, and to come back after a short break. */
+const PAUSE = 6000
+/** Friends who come together have this long until the last one of them is here. Nobody waits longer for them. */
+const PARTY = 12_000
 
 /** One person in one match. All times on the clock of the match. */
 interface Row {
@@ -55,6 +60,8 @@ interface Row {
   vote: boolean; said: boolean
   /** Where he plays from, for votes. It is not in the receipt. */
   readonly from: string | null
+  /** Only with a format. */
+  readonly party: string | null; readonly role: number | null
 }
 function did(r: Row, now: Played | undefined) {
   if (!now) return
@@ -65,11 +72,19 @@ function did(r: Row, now: Played | undefined) {
 }
 interface Sent { n: number; at: number; from: number; as: number | null; to: number; card: number | null; body: Bytes }
 interface Match extends Spec {
-  readonly n: number; readonly id: string; readonly facts: Facts; readonly seed: number
+  readonly n: number; readonly id: string; readonly facts: Facts; seed: number
+  /** The creator's format, null: one of the old ways. */
+  readonly f: MatchFormat | null
   /** Who is in it from the start. */
   readonly runs: string[]; readonly seats: number[]; readonly rows: Row[]
+  /** Of the runs. bots: with a seat and a side each. at: the side of every seat that has ever played. */
+  readonly sides: number[]; readonly bots_: NonNullable<GoMore['bots']>; readonly at: Map<number, number>
+  /** People of one side only: against computers, so nothing is at stake and it makes room for whoever comes. */
+  readonly easy: boolean
+  /** The round that runs, from 0, when it began, and the number of the last event before it. won: the side of every round that is over. */
+  round: number; from: number; base: number; readonly won: (number | null)[]; readonly rounds: NonNullable<Receipt['rounds']>
   start: number
-  /** On the clock of the match: when it ends in any case, and whether the page shows that. */
+  /** On the clock of the match: when it ends in any case, and whether the page shows that. With rounds: this one. */
   ends: number; timed: boolean
   over: { at: number; length: number; why: OverWhy } | null
   receipt: Receipt | null
@@ -86,6 +101,10 @@ interface Match extends Spec {
 /** A seat with somebody in it. */
 interface Sat {
   readonly n: number; readonly p: string; readonly since: number
+  /** Nobody else in the room has it. Only with formats, where a colour belongs to a side. */
+  readonly animal: number
+  /** Matches in which he did not get the format he wants, and the last match in which he was on the smaller side. */
+  waited: number; small: number
   ticket: Ticket
   line: RoomLine | null
   /** When his game last said something. A new connection counts as a word. */
@@ -106,6 +125,8 @@ interface Sat {
   sees: boolean; knows: boolean
   /** The era of the host that was asked for his parcel, and the part that comes next. */
   asked: number; part: number
+  /** The side he will be on when he has all of a match that runs. */
+  plan: number | null
   state: Bytes | null; keeps: number
   deal: string | null
   /** far: above it the connection is closed. A game stays well below. on: bytes that go on to the others. Above it states wait. */
@@ -127,6 +148,8 @@ export interface Room extends RoomCore {
   /** This person has a seat here. sits: and is not beaten yet. */
   has(p: string): boolean
   sits(p: string): boolean
+  /** Somebody who came with this party is here. */
+  party(party: string): boolean
   /** One of matches(), without looking at the others. */
   one(id: string, now: number): RoomMatch | null
   /** Closes every connection. */
@@ -141,7 +164,7 @@ const flow = (perSecond: number) => meter(perSecond)
 const flood = (perSecond: number, seconds: number = STALL) => meter(perSecond * 1.25, perSecond * seconds)
 
 /** played: runs that have been in a match, with the time. The program gives the same list to all its rooms, so one run is in one match. */
-export function createRoom({ code, met, first, now: born, random, id, played = new Map() }: RoomOptions & { played?: Map<string, number> }): Room {
+export function createRoom({ code, met, first, now: born, random, id, expect = () => 1, seek, played = new Map() }: RoomOptions & { played?: Map<string, number> }): Room {
   const game = first.game
   const seats: (Sat | null)[] = Array(ROOM_MOST).fill(null)
   /** Whoever sat here before and is gone. He hears that, and not that a link does not work. */
@@ -156,10 +179,30 @@ export function createRoom({ code, met, first, now: born, random, id, played = n
   let resting = false, shown = '', changed = false
   const roomBytes = flow(LIMITS.rate.room)
 
-  const spec = (): Spec => facts.ways.find((w) => w.way === way) ?? facts.ways[0]!
+  /** Friends may choose any format. Strangers of this game meet in few lines, see queuesOf, and one room is one line. */
+  function line(want: string | null | undefined): readonly MatchFormat[] {
+    const some = (facts.formats ?? []).filter((f) => oldWay(f).way === way), mine = some.filter((f) => f.join.some((j) => (j === 'link') === (met === 'link'))), can = mine.length ? mine : some
+    if (met === 'link') return can
+    const lines = queuesOf(can)
+    return lines.find((l) => l.some((f) => f.id === want)) ?? lines[0] ?? []
+  }
+  /** What is played now or comes next, null in a game without formats. After which match it was chosen. */
+  let pick: MatchFormat | null = null, chosen = 0
+  const choose = (want: string | null | undefined) => { const l = line(want); pick = l.find((f) => f.id === want) ?? l[0] ?? null }
+  choose(first.wants)
+  /** Strangers who came together, as long as some of them are still on their way. */
+  const parties = new Map<string, number>()
+  const missing = (party: string, now: number) => (now < (parties.get(party) ?? 0) ? Math.max(0, expect(party) - all().filter((s) => s.ticket.party === party).length) : 0)
+  const coming = (now: number, but: string | null = null) => [...parties.keys()].reduce((n, p) => n + (p === but ? 0 : missing(p, now)), 0)
+
+  const spec = (): Spec => (pick ? oldWay(pick) : facts.ways.find((w) => w.way === way) ?? facts.ways[0]!)
+  /** Seats of this room: the format with the most people that can be next. */
+  const room = () => (pick ? Math.max(...line(pick.id).map((f) => f.people.most)) : spec().most)
   const all = () => seats.filter((s): s is Sat => s !== null)
   const running = () => (match && !match.over ? match : null)
   const clock = (m: Match, now: number) => Math.min(m.over?.length ?? m.ends, Math.max(0, Math.round(now - m.start)))
+  /** The clock of the pages: every round begins at 0. */
+  const turn = (m: Match, now: number) => Math.max(0, clock(m, now) - m.from)
   /** Since when he is hidden or without a connection. */
   const awayFrom = (s: Sat) => (s.gone === null || s.hid === null ? s.gone ?? s.hid : Math.min(s.gone, s.hid))
   const isAway = (s: Sat, now: number) => { const from = awayFrom(s); return from !== null && now - from >= TIMES.away }
@@ -182,8 +225,14 @@ export function createRoom({ code, met, first, now: born, random, id, played = n
     // Nobody is ready although the time is up: it waits for people, and a clock that stands at 0 says nothing.
     const m = match, until = phase === 'waiting' ? (enough !== null && (met === 'open' || pressed) && now < enough + TIMES.load ? enough + TIMES.load : null)
       : phase === 'result' ? (met === 'open' && m?.over ? m.over.at + TIMES.result : null)
-        : phase === 'countdown' ? m!.start : m!.timed ? m!.start + m!.ends : null
+        : phase === 'countdown' ? m!.start + m!.from : m!.timed ? m!.start + m!.ends : null
     return until === null ? null : Math.max(0, Math.round(until - now))
+  }
+  /** With formats the colour belongs to the side, so nobody has one before the sides are drawn. */
+  function nameOf(s: Sat) {
+    if (!pick) return personName(s.n, s.ticket.animal)
+    const f = running()?.f ?? pick, side = running() ? s.row?.side : undefined
+    return side === undefined && (f.sides.as === 'equal' || f.sides.as === 'uneven') ? ANIMALS[s.animal]! : `${colorOf(f, s.n, side ?? 0).name} ${ANIMALS[s.animal]}`
   }
   /** Tells everybody how the room looks, when that has changed. */
   function tell(now: number) {
@@ -191,8 +240,8 @@ export function createRoom({ code, met, first, now: born, random, id, played = n
     if (look === shown && !changed) return
     shown = look; changed = false
     const { as, most, side, bots } = match && !match.over ? match : spec()
-    const people = all().map((s) => ({ seat: s.n, name: personName(s.n, s.ticket.animal), looks: s.ticket.looks, state: stateOf(s, now) }))
-    for (const s of all()) say(s, { t: 'room', room: { seat: s.n, people, way, as, most, side, bots, phase, left: left(now), host, era: era || 1, match: count } satisfies RoomInfo })
+    const f = running()?.f ?? pick, people = all().map((s) => ({ seat: s.n, name: nameOf(s), looks: s.ticket.looks, state: stateOf(s, now), ...(f && running() && s.row && { side: s.row.side }) }))
+    for (const s of all()) say(s, { t: 'room', room: { seat: s.n, people, way, as, most, side, bots, phase, left: left(now), host, era: era || 1, match: count, ...(f && { format: f.id }) } satisfies RoomInfo })
   }
 
   // ---- Packets ---------------------------------------------------------------------------
@@ -217,7 +266,7 @@ export function createRoom({ code, met, first, now: born, random, id, played = n
       if (e.to === TO_HOST) e.to = host ?? e.from
       m.log.push(e); m.logBytes += e.body.length
     }
-    const keep = clock(m, now) - (m.as === 'last' || m.as === 'turns' ? KEPT[m.as] : 0)
+    const keep = turn(m, now) - (m.as === 'last' || m.as === 'turns' ? KEPT[m.as] : 0)
     let old = 0
     for (let n = m.log.length; n > 0 && (m.logBytes > LIMITS.log || n > MOST_LOG) && (m.log[old]!.at < keep || m.logBytes + n * EVENT > KEPT.most); n--) m.logBytes -= m.log[old++]!.body.length
     if (old) m.log.splice(0, old)
@@ -232,7 +281,7 @@ export function createRoom({ code, met, first, now: born, random, id, played = n
         for (const x of states) if (x.from !== s.n) items.push({ k: 'state', ...x })
         if (m.keep && s.keeps !== m.keeps && s.n !== host) { items.push({ k: 'keep', body: m.keep }); s.keeps = m.keeps }
       }
-      if (items.length) pack(s, clock(m, now), items)
+      if (items.length) pack(s, turn(m, now), items)
     }
   }
 
@@ -250,7 +299,7 @@ export function createRoom({ code, met, first, now: born, random, id, played = n
   }
   /** Nobody plays for him in a "last", and all his breaks count together. Too many: he was out when the last one began. */
   function spent(m: Match, s: Sat, now: number) {
-    if (m.as !== 'last' || !plays(s.row) || s.gone === null || s.row.broken + now - Math.max(s.gone, m.start) <= TIMES.lastAway) return false
+    if (m.as !== 'last' || !plays(s.row) || s.gone === null || s.row.broken + now - Math.max(s.gone, m.start + m.from) <= TIMES.lastAway) return false
     mark(s, 'done', s.gone)
     return true
   }
@@ -310,7 +359,7 @@ export function createRoom({ code, met, first, now: born, random, id, played = n
     const order = (a: Sat, b: Sat) => Number(good(b)) - Number(good(a)) || (good(a) ? a.since - b.since : Number(a.slow) - Number(b.slow) || a.line!.ping() - b.line!.ping()) || a.n - b.n
     const old = can.find((s) => s.n === host), heard = (s: Sat) => now - s.heard <= TIMES.hostSilent
     // Before the start, and in a quiet game, nobody says anything for a while. Then the host is as good as the others.
-    const silent = m && old && now - m.start > TIMES.hostSilent && !heard(old) ? can.filter(heard) : []
+    const silent = m && old && now - m.start - m.from > TIMES.hostSilent && !heard(old) ? can.filter(heard) : []
     const best = (silent.length ? silent : can).toSorted(order)[0]
     if (old && !silent.length) {
       if (good(old) || !best || !good(best)) { better = null; return }
@@ -326,16 +375,35 @@ export function createRoom({ code, met, first, now: born, random, id, played = n
   /** So many people a match needs. Strangers do not start again alone: against computers only nobody can win anything. */
   function least() {
     const { as, side, bots } = spec()
+    // Computers stand in every empty place, so one person can begin. He is not left alone with them twice.
+    if (pick) return pick.fill > 0 ? (met === 'open' && count > 0 ? 2 : 1) : Math.max(pick.people.least, way === 'versus' ? 2 : 1)
     return as === 'last' ? side + 1 : (as === 'turns' && !bots) || (met === 'open' && count > 0) ? 2 : 1
   }
   function take(next: Facts) {
     facts = next; newer = null
     if (!facts.ways.some((w) => w.way === way)) way = facts.ways[0]!.way
+    choose(pick?.id)
     reload()
   }
   function reload() {
     load++; changed = true; turned = false
-    for (const s of all()) { s.ready = s.open = false; say(s, { t: 'load', load, facts, way }) }
+    for (const s of all()) { s.ready = s.open = false; say(s, loading()) }
+  }
+  const loading = (): FromProgram => ({ t: 'load', load, facts, way, ...(pick && { format: pick.id }) })
+  /**
+   * What strangers play next: once after each match, so everybody's wish has its turn, and when these people cannot play what was
+   * chosen. True: another one, so the game loads again.
+   */
+  function vote(there: Sat[]): boolean {
+    if (!pick || met === 'link' || !there.length) return false
+    const sizes = new Map<string, number>(); for (const s of there) if (s.ticket.party) sizes.set(s.ticket.party, (sizes.get(s.ticket.party) ?? 0) + 1)
+    const good = there.length <= pick.people.most && [...sizes.values()].every((n) => partyFits(pick!, n))
+    if (good && chosen === count) return false
+    chosen = count
+    const next = nextFormat(line(pick.id), there.map((s) => ({ party: s.ticket.party ?? null, wants: s.ticket.wants ?? null, waited: s.waited })))
+    if (!next || next.id === pick.id) return false
+    pick = next
+    return true
   }
 
   /** Between two matches: whether the next one can start. */
@@ -345,10 +413,13 @@ export function createRoom({ code, met, first, now: born, random, id, played = n
     if (newer) take(newer)
     if (turned) { turned = false; reload() }
     if (phase === 'result' && met === 'open' && now >= match!.over!.at + TIMES.result) phase = 'waiting'
-    const there = all().filter((s) => s.line && !isAway(s, now)).toSorted((a, b) => a.since - b.since).slice(0, spec().most)
+    const here = all().filter((s) => s.line && !isAway(s, now)).toSorted((a, b) => a.since - b.since)
+    if (phase === 'waiting' && !coming(now) && vote(here)) { enough = null; reload() }
+    const there = here.slice(0, spec().most)
     // The clock of the site went back, so what it says now looks older than what this room has. All agree, so it is true.
     if (enough !== null && now >= enough + TIMES.load && there.length && !there.some(fits)) take(there.toSorted((a, b) => b.ticket.made - a.ticket.made)[0]!.ticket.facts)
     if (resting || there.length < least()) { enough = null; pressed = false; return }
+    if (coming(now)) { enough = null; return }
     if (phase === 'result' && !pressed && met === 'open') { enough ??= match!.over!.at; return }
     if (met === 'link' && !pressed) { enough = null; return }
     enough ??= now
@@ -358,37 +429,91 @@ export function createRoom({ code, met, first, now: born, random, id, played = n
   }
 
   function begin(set: Sat[], now: number) {
-    const w = spec(), minutes = facts.settings.minutes, alone = set.length === 1
+    const w = spec(), f = pick, minutes = minutesOf(f, facts.settings.minutes), alone = set.length === 1
+    // Whoever has waited longest is on the smaller side, or whoever has won, or somebody by chance. By lot among equals.
+    const given = f?.roles[0]?.given ?? 'turns', best = match?.f && given === 'best' ? winners(match) : []
+    const order = !f || given === 'chance' ? [] : set.map((s) => ({ s, luck: random() })).toSorted((a, b) => Number(best.includes(b.s.n)) - Number(best.includes(a.s.n)) || (given === 'turns' ? a.s.small - b.s.small : 0) || a.luck - b.luck).map((x) => x.s.n)
+    const sides = f ? sidesFor(f, set.map((s) => ({ seat: s.n, party: s.ticket.party ?? null })), random, order) : [], seats = set.map((s) => s.n)
+    const free = Array.from({ length: ROOM_MOST }, (_, n) => n).filter((n) => !seats.includes(n)), more = f ? computersFor(f, sides) : []
+    const roles = f ? rolesFor(f, [...sides.map((side, i) => ({ seat: seats[i]!, side, bot: false })), ...more.map((side, i) => ({ seat: free[i]!, side, bot: true }))], random, order) : []
+    const bots_ = more.map((side, i) => { const role = roles[sides.length + i] ?? null; return { seat: free[i]!, side, ...(role !== null && { role }) } })
     const start = now + (alone ? TIMES.countdownAlone : met === 'open' && way === 'versus' ? TIMES.countdownPrize : TIMES.countdown)
     const m: Match = {
-      ...w, n: ++count, id: id(), facts, seed: Math.floor(random() * 0x1_0000_0000), runs: set.map((s) => s.ticket.id), seats: set.map((s) => s.n), rows: [], start,
+      ...w, n: ++count, id: id(), facts, f, seed: Math.floor(random() * 0x1_0000_0000), runs: set.map((s) => s.ticket.id), seats, rows: [], start,
+      sides, bots_, at: new Map([...sides.map((side, i) => [seats[i]!, side] as const), ...bots_.map((b) => [b.seat, b.side] as const)]), easy: f !== null && way === 'versus' && new Set(sides).size < 2,
+      round: 0, from: 0, base: 0, won: [], rounds: [],
       ends: w.as === 'last' ? lastLength(minutes) + TIMES.lastEnd : minutes > 0 ? (minutes + 1) * 60_000 : TIMES.match, timed: w.as === 'last' || minutes > 0,
       over: null, receipt: null, last: 0, queue: [], log: [], logBytes: 0, keep: null, keeps: 0, keepAt: -Infinity, keepNew: false, piles: null, dealt: 0, called: false, hurried: false,
     }
-    match = m; matches.set(m.id, m); phase = 'countdown'; pressed = false; enough = null
-    for (const s of all()) { s.row = s.state = s.deal = null; s.sees = s.knows = false; s.asked = s.part = s.keeps = 0 }
-    set.forEach((s, i) => { s.row = rowOf(s, m, 0, i, now); s.sees = s.knows = s.open = true })
+    match = m; matches.set(m.id, m); phase = 'countdown'; pressed = false; enough = null; parties.clear()
+    if (f?.sides.as === 'uneven') { const least = Math.min(...f.sides.sizes.map((n) => n || Infinity)), at = f.sides.sizes.indexOf(least); set.forEach((s, i) => { if (sides[i] === at) s.small = m.n }) }
+    for (const s of set) s.waited = !f || !s.ticket.wants || s.ticket.wants === f.id ? 0 : s.waited + 1
+    for (const s of all()) { s.row = s.state = s.deal = s.plan = null; s.sees = s.knows = false; s.asked = s.part = s.keeps = 0 }
+    set.forEach((s, i) => { s.row = rowOf(s, m, 0, f ? sides[i]! : m.as === 'last' ? sideOf(i, m.side) : s.n, roles[i] ?? null, now); s.sees = s.knows = s.open = true })
     elect(now)
     tell(now)
     for (const s of set) { say(s, go(m, now)); say(s, { t: 'ask', what: 'start', match: m.id }) }
   }
-  const rowOf = (s: Sat, m: Match, at: number, i: number, now: number): Row => {
-    const r: Row = { run: s.ticket.id, seat: s.n, side: m.as === 'last' ? sideOf(i, m.side) : s.n, in: at, out: null, done: null, away: 0, score: 0, says: null, broken: 0, vote: false, said: false, from: s.ticket.a }
+  const rowOf = (s: Sat, m: Match, at: number, side: number, role: number | null, now: number): Row => {
+    const r: Row = { run: s.ticket.id, seat: s.n, side, party: s.ticket.party ?? null, role, in: at, out: null, done: null, away: 0, score: 0, says: null, broken: 0, vote: false, said: false, from: s.ticket.a }
     m.rows.push(r); played.set(r.run, now)
     return r
   }
   /** Again for somebody who comes back: the first time it was lost with his connection, or his question to our site was. */
   const askStart = (m: Match, s: Sat) => { if (s.row) say(s, { t: 'ask', what: 'start', match: m.id }) }
-  const go = (m: Match, now: number): FromProgram => ({ t: 'go', match: m.n, seed: m.seed, in: Math.round(m.start - now), seats: m.seats })
+  const go = (m: Match, now: number, you: number | null = null): FromProgram => ({
+    t: 'go', match: m.n, seed: m.seed, in: Math.round(m.start + m.from - now), seats: m.seats,
+    ...(m.f && { more: { format: m.f.id, sides: m.sides, roles: m.rows.slice(0, m.seats.length).map((r) => r.role), bots: m.bots_, round: m.round, won: m.won, ...(you !== null && { you }) } }),
+  })
+  /** Seats of those who have won it, as far as the program can know that. */
+  function winners(m: Match): number[] {
+    const first = m.won.length > 1 ? roundsOver(m.f!.rounds, m.won).first : m.as === 'last' ? lastOf(m.rows.map((r) => ({ side: r.side, out: r.done ?? r.out }))).places.flatMap((p, i) => (p === 1 ? [m.rows[i]!.side] : []))[0] : null
+    return m.rows.filter((r) => r.side === first).map((r) => r.seat)
+  }
+  /** Points add up over the rounds, and a page that was loaded again counts from nothing. */
+  const many = (m: Match | null) => (m?.f?.rounds.of ?? 1) > 1
+  /** Between two rounds. Whoever comes back now misses nothing. */
+  const pausing = (m: Match) => phase === 'countdown' && m.round > 0
+  const sidesIn = (m: Match) => new Set(m.rows.filter((r) => r.out === null).map((r) => r.side)).size
+
+  /** One round is over. The next one begins, unless somebody has won more than half of them or nobody is left to play against. */
+  function again(m: Match, why: OverWhy, now: number): boolean {
+    if (!m.f || m.f.rounds.of < 2 || phase !== 'match' || !(['last', 'time', 'host', 'done'] as OverWhy[]).includes(why)) return false
+    const to = clock(m, now), outs = m.rows.map((r) => (r.done === null && r.out === null ? null : Math.max(m.from, r.done ?? r.out!)))
+    m.rounds.push({ from: m.from, to, time: why === 'time', outs })
+    // Against computers only: he stands, or they have won it.
+    const first = m.easy ? (outs.includes(null) ? m.rows[0]!.side : -1) : roundWinner(m.rows.map((r, i) => ({ side: r.side, out: outs[i]!, left: r.out !== null, says: null, from: null })), { by: 'fallen', timeUp: why === 'time', up: m.f.time.up })
+    m.won.push(first === -1 ? null : first)
+    const over = roundsOver(m.f.rounds, m.easy ? m.won.map((w) => w ?? -1) : m.won).over
+    if (over || resting || sidesIn(m) < (m.easy ? 1 : 2) || now - m.start + PAUSE > TIMES.match) return false
+    m.round++; m.from = to + PAUSE; m.base = m.last; m.seed = Math.floor(random() * 0x1_0000_0000)
+    m.ends = m.from + lastLength(minutesOf(m.f, m.facts.settings.minutes)) + TIMES.lastEnd
+    m.queue = []; m.log = []; m.logBytes = 0; m.keep = null; m.keepNew = false; m.called = m.hurried = false; phase = 'countdown'; changed = true
+    for (const s of all()) {
+      const r = s.row
+      s.state = null; s.sees = s.knows = false; s.asked = s.part = s.keeps = 0
+      if (!r || r.out !== null) continue
+      r.done = null; r.vote = false; r.broken = 0
+      if (s.line && s.ready) s.sees = s.knows = s.open = true
+    }
+    elect(now)
+    tell(now)
+    for (const s of all()) if (s.sees) say(s, go(m, now))
+    return true
+  }
 
   /** Whether the match is over. */
   function judge(m: Match, now: number): OverWhy | null {
     const at = clock(m, now), { rows } = m, there = rows.filter((r) => r.out === null)
+    // Somebody comes who can play. A match against computers makes room for one with him.
+    const comes = () => all().some((s) => !s.row && s.line && s.ready && fresh(s) && fits(s) && !isAway(s, now))
+    if (pausing(m)) return sidesIn(m) < (m.easy ? 1 : 2) ? 'last' : null
     if (phase === 'countdown') {
       if (there.length >= Math.min(m.rows.length, least())) return null
       m.start = now
       return 'gone'
     }
+    if (m.as === 'last' && m.easy) return !there.length ? 'gone' : comes() ? 'joined' : there.every((r) => r.done !== null) ? 'last' : !all().some((s) => s.knows && s.row) ? 'gone' : agree(there.filter((r) => r.done === null)) ? 'host' : at >= m.ends ? 'time' : null
     if (m.as === 'last') {
       const outs = rows.map((r) => ({ side: r.side, out: r.done ?? r.out }))
       return lastOver(outs, at) && stands(m, lastOf(outs).since! + TIMES.tie, now) ? 'last' : at >= m.ends ? 'time' : null
@@ -402,7 +527,7 @@ export function createRoom({ code, met, first, now: born, random, id, played = n
     // Somebody who is away counts too, or the other one of two could end it in the second in which he is ahead. After a minute he is out.
     if (m.way === 'team' ? m.called : agree(there)) return 'host'
     // Against a computer nothing is at stake. A person who comes is the better rival.
-    if (m.as === 'turns' && rows.length === 1 && all().some((s) => !s.row && s.line && s.ready && fresh(s) && fits(s) && !isAway(s, now))) return 'joined'
+    if (m.as === 'turns' && rows.length === 1 && comes()) return 'joined'
     return at >= m.ends ? 'time' : null
   }
   /**
@@ -434,11 +559,11 @@ export function createRoom({ code, met, first, now: born, random, id, played = n
 
   /** Whoever is ready and not in the picture yet gets the match: from what the program still has, or from the host. */
   function admit(m: Match, now: number) {
-    const at = clock(m, now), complete = (m.log[0]?.n ?? m.last + 1) === 1
+    const at = turn(m, now), complete = (m.log[0]?.n ?? m.last - m.queue.length + 1) === m.base + 1
     for (const s of all()) {
       if (s.knows || !s.line || !s.ready) continue
       // He was in it all the time, and only the start or his page got lost. Moves are all a game with turns consists of.
-      if (plays(s.row) && complete && (s.open || m.as === 'turns')) {
+      if (plays(s.row) && complete && (s.open || m.as === 'turns' || pausing(m))) {
         s.sees = s.knows = true; s.keeps = 0
         say(s, go(m, now)); askStart(m, s); hand(m, s, 0)
         // A parcel without parts: none will come, because here is everything from the first event on.
@@ -447,16 +572,45 @@ export function createRoom({ code, met, first, now: born, random, id, played = n
       }
       if (plays(s.row) && (m.as === 'last' || m.as === 'turns')) mark(s, 'done', now)
       if (phase !== 'match' || host === null || s.asked === era) continue
-      if (!s.sees) { s.sees = true; s.keeps = 0; say(s, go(m, now)); askStart(m, s) }
+      if (!s.sees) {
+        s.sees = true; s.keeps = 0
+        // Which side he comes to is said before his game begins, and until then the place is taken.
+        s.plan = m.f && !s.row && fresh(s) && lets(m, s) ? sideAt(m, s.n, s.ticket.party ?? null) : null
+        if (s.plan !== null) m.at.set(s.n, s.plan)
+        say(s, go(m, now, s.plan ?? s.row?.side)); askStart(m, s)
+      }
       s.asked = era; s.part = 0
       say(seats[host]!, { t: 'need', seat: s.n })
     }
   }
   /** Whether a new person can play in the match that runs. */
   function lets(m: Match, s: { ticket: Ticket }) {
-    const into = lateInto(m.way, m.as), there = m.rows.filter((r) => r.out === null)
+    const into = m.f?.late ?? lateInto(m.way, m.as), there = m.rows.filter((r) => r.out === null)
     return !resting && m.rows.length < ROWS && there.length < m.most && keyOf(s.ticket.facts) === keyOf(m.facts)
       && (into === 'now' || (into === 'seat' && m.bots && m.rows.every((r) => r.done === null)))
+  }
+  /**
+   * The side of somebody who comes into a match that runs, on this seat. A computer that stands there makes room for him, so he is on
+   * its side. null: his friends are in it, and there is no place beside them.
+   */
+  function sideAt(m: Match, seat: number, party: string | null): number | null {
+    if (!m.f) return seat
+    const { sides } = m.f, playing = m.rows.filter((r) => r.out === null), friend = party === null ? undefined : playing.find((r) => r.party === party)?.side
+    const stands = m.bots ? m.at.get(seat) : undefined
+    if (stands !== undefined) return friend === undefined || friend === stands ? stands : null
+    if (sides.as === 'together') return 0
+    const on = new Map<number, number>(); for (const [n, side] of m.at) if (m.bots || playing.some((r) => r.seat === n) || (seats[n]?.plan ?? null) !== null) on.set(side, (on.get(side) ?? 0) + 1)
+    const most = (s: number) => (sides.as === 'equal' ? sides.of : sides.as === 'uneven' ? sides.sizes[s] || Infinity : 1), room = (s: number) => (on.get(s) ?? 0) < most(s)
+    if (friend !== undefined) return room(friend) ? friend : null
+    const could = Array.from({ length: sides.as === 'uneven' ? sides.sizes.length : sides.as === 'equal' ? sides.count ?? Math.floor(m.most / sides.of) : ROOM_MOST }, (_, i) => i).filter(room)
+    return could.toSorted((a, b) => (sides.as === 'uneven' ? Number(most(a) !== Infinity) - Number(most(b) !== Infinity) : 0) || (on.get(b) ? 1 : 0) - (on.get(a) ? 1 : 0) || (on.get(a) ?? 0) - (on.get(b) ?? 0))[0] ?? null
+  }
+  /** The seat for somebody new: beside his friends, else where a computer makes room on the side with the fewest people. */
+  function seatFor(ticket: Ticket): number {
+    const m = running(), free = seats.flatMap((s, n) => (s ? [] : [n]))
+    if (!m?.f || m.f.late !== 'now') return free[0] ?? -1
+    const people = (side: number | null) => m.rows.filter((r) => r.out === null && r.side === side).length
+    return free.map((n) => ({ n, side: sideAt(m, n, ticket.party ?? null), bot: m.at.has(n) })).toSorted((a, b) => Number(b.side !== null) - Number(a.side !== null) || Number(b.bot) - Number(a.bot) || people(a.side) - people(b.side) || a.n - b.n)[0]?.n ?? -1
   }
 
   /**
@@ -472,7 +626,7 @@ export function createRoom({ code, met, first, now: born, random, id, played = n
       const { length, why } = m.over
       // A duel that one of them ended by being done: the other screen had not finished, so it is no witness of who has won. Else he would say it in the second in which he is ahead.
       const early = m.as === 'turns' && m.hurried && why === 'time'
-      m.receipt = { ...about(m), length, why, seats: m.rows.map(({ broken: _, from: _from, vote, said: _said, before: _before, ...r }) => ({ ...r, away: Math.min(r.away, length), says: early && r.done === null && !vote ? null : r.says })) }
+      m.receipt = { ...about(m), length, why, ...(m.rounds.length && { rounds: m.rounds.map((x) => ({ ...x, outs: m.rows.map((_, i) => x.outs[i] ?? null) })) }), seats: m.rows.map(({ broken: _, from: _from, vote, said: _said, before: _before, party, role, ...r }) => ({ ...r, away: Math.min(r.away, length), says: early && r.done === null && !vote ? null : r.says, ...(m.f && { party: partyNo(m, party), role }) })) }
       for (const s of all()) say(s, { t: 'ask', what: 'end', match: m.id })
     }
     const oldest = matches.values().next().value
@@ -482,11 +636,13 @@ export function createRoom({ code, met, first, now: born, random, id, played = n
     if (!m || (m.over && now - m.over.at > TIMES.receipt)) return null
     const ms = (n: number) => Math.max(0, Math.round(n))
     return {
-      ...about(m), runs: m.runs, receipt: m.receipt,
+      ...about(m), runs: m.runs, receipt: m.receipt, ...(m.f && { sides: m.sides, parties: m.rows.slice(0, m.runs.length).map((r) => partyNo(m, r.party)) }),
       ...(m.receipt ? { phase: 'over', ms: ms(now - m.over!.at) } : now < m.start ? { phase: 'countdown', ms: ms(m.start - now) } : { phase: 'match', ms: ms(now - m.start) }),
     }
   }
-  const about = (m: Match) => ({ id: m.id, game, version: m.facts.version, way: m.way, as: m.as, side: m.side, met })
+  const about = (m: Match) => ({ id: m.id, game, version: m.facts.version, way: m.way, as: m.as, side: m.side, met, ...(m.f && { format: m.f }) })
+  /** Who came with whom, as a number that means nothing outside of this match. */
+  const partyNo = (m: Match, party: string | null) => (party === null ? null : [...new Set(m.rows.flatMap((r) => r.party ?? []))].indexOf(party) % ROOM_MOST)
 
   // ---- Cards ----------------------------------------------------------------------------------------------
 
@@ -512,6 +668,8 @@ export function createRoom({ code, met, first, now: born, random, id, played = n
 
   /** Nobody can write who he is: the seat comes from the connection. */
   function hear(s: Sat, m: Match, up: Up, now: number) {
+    // The last words of a round come when the next one counts down.
+    if (clock(m, now) < m.from) return
     // Somebody who was host sends what only a host may until he hears that he is none any more, and with a bad connection that takes long. It is dropped. From anybody else it is no mistake.
     if (!fitsRole(up, s.n === host)) { if (!s.led || !fitsRole(up, true)) cut(s, 4002, now); return }
     const asHost = s.n === host && 'era' in up && up.era === era
@@ -530,15 +688,17 @@ export function createRoom({ code, met, first, now: born, random, id, played = n
     s.on[role(s)](now, up.body.length); roomBytes(now, up.body.length)
     const card = up.open === null ? null : m.piles?.[pileOf(m, up.as ?? s.n)]?.[up.open] ?? null
     // A card of somebody else's pile is shown to all or to nobody. Else the host could look through the pile of a rival who is away for a moment.
-    m.queue.push({ n: ++m.last, at: clock(m, now), from: s.n, as: up.as, to: card !== null && up.as !== null ? TO_ALL : up.to, card, body: up.body })
+    m.queue.push({ n: ++m.last, at: turn(m, now), from: s.n, as: up.as, to: card !== null && up.as !== null ? TO_ALL : up.to, card, body: up.body })
   }
   function parcel(m: Match, up: Extract<Up, { k: 'parcel' }>, now: number) {
     const s = seats[up.to]
     if (!s?.line || !s.sees || s.knows || s.asked !== era || up.part !== s.part) return
-    pack(s, clock(m, now), [{ k: 'parcel', part: up.part, parts: up.parts, body: up.body }])
+    pack(s, turn(m, now), [{ k: 'parcel', part: up.part, parts: up.parts, body: up.body }])
     if (++s.part < up.parts) return
     s.knows = true
-    if (!s.row && fresh(s) && lets(m, s)) s.row = rowOf(s, m, clock(m, now), 0, now)
+    const side = m.f ? s.plan : s.n
+    s.plan = null
+    if (side !== null && !s.row && fresh(s) && lets(m, s)) s.row = rowOf(s, m, clock(m, now), side, m.bots_.find((b) => b.seat === s.n)?.role ?? null, now)
     changed = true
   }
 
@@ -546,7 +706,8 @@ export function createRoom({ code, met, first, now: born, random, id, played = n
   function renew(s: Sat | null | undefined, ticket: Ticket, now: number): boolean {
     // The site opens a run for one sort of room, and in the other sort it is worth nothing.
     if (!s || ticket.game !== game || ticket.p !== s.p || ticket.met !== met) return false
-    s.ticket = ticket; s.heard = now; changed = true
+    // He stays with his friends until he leaves the room.
+    s.ticket = s.ticket.party && !ticket.party ? { ...ticket, party: s.ticket.party } : ticket; s.heard = now; changed = true
     if (ticket.made > made) {
       made = ticket.made
       newer = keyOf(ticket.facts) === keyOf(facts) ? null : ticket.facts
@@ -567,9 +728,10 @@ export function createRoom({ code, met, first, now: born, random, id, played = n
       } else {
         // The code of an open room only brings back whoever sat there. Else friends could meet in it and win over each other.
         if (met === 'open' && ticket.room !== null) return { no: before.has(ticket.p) ? 4006 : 4005 }
-        const n = seats.indexOf(null)
-        if (n < 0 || all().length >= spec().most) return { no: 4004 }
-        s = seats[n] = { n, p: ticket.p, since: now, ticket, line, heard: now, spoke: now, quiet: null, gone: null, hid: null, slow: false, led: false, ready: false, open: false, row: null, sees: false, knows: false, asked: 0, part: 0, state: null, keeps: 0, deal: null, ...meters() }
+        const n = seatFor(ticket), party = ticket.party ?? null
+        if (n < 0 || all().length + coming(now, party) >= room()) return { no: 4004 }
+        if (party !== null && met === 'open' && !parties.has(party) && !running()) parties.set(party, now + PARTY)
+        s = seats[n] = { n, p: ticket.p, since: now, ticket, animal: animalsFor(ticket.animal, all().map((x) => x.animal)), waited: 0, small: -1, line, heard: now, spoke: now, quiet: null, gone: null, hid: null, slow: false, led: false, ready: false, open: false, row: null, sees: false, knows: false, asked: 0, part: 0, plan: null, state: null, keeps: 0, deal: null, ...meters() }
       }
       const m = running(), was = load
       // Whoever still waited for his parcel has heard events and can do nothing with them.
@@ -583,19 +745,20 @@ export function createRoom({ code, met, first, now: born, random, id, played = n
       // Newer facts in his ticket make everybody load, him too.
       renew(s, ticket, now)
       const stands = back !== undefined && s.ready
-      if (!stands && load === was) { s.ready = false; line.text({ t: 'load', load, facts, way }) }
+      if (!stands && load === was) { s.ready = false; line.text(loading()) }
       s.open = stands; s.sees = s.knows = false; s.asked = 0
-      if (m && stands && known && back.match === m.n && back.seen + 1 >= (m.log[0]?.n ?? m.last - m.queue.length + 1)) {
+      // In another round now. His game gets the new start.
+      if (m && stands && known && back.match === m.n && back.seen >= m.base && back.seen + 1 >= (m.log[0]?.n ?? m.last - m.queue.length + 1)) {
         // His game knows all but the last seconds.
         s.sees = s.knows = true; s.keeps = 0
         askStart(m, s); hand(m, s, back.seen)
-        pack(s, clock(m, now), m.log.filter((e) => e.n > back.seen && forHim(s, e)).map(item))
-      } else if (m && !stands && plays(s.row) && m.as === 'last') {
+        pack(s, turn(m, now), m.log.filter((e) => e.n > back.seen && forHim(s, e)).map(item))
+      } else if (m && !stands && plays(s.row) && m.as === 'last' && !pausing(m)) {
         // A page that was loaded again would come back unhurt.
         mark(s, 'done', now)
       }
       if (stands && !m && match?.over && back.match === match.n) {
-        if (known && !match.receipt && match.log.length && back.seen + 1 >= match.log[0]!.n) pack(s, match.over.length, match.log.filter((e) => e.n > back.seen && forHim(s, e)).map(item))
+        if (known && !match.receipt && match.log.length && back.seen + 1 >= match.log[0]!.n) pack(s, match.over.length - match.from, match.log.filter((e) => e.n > back.seen && forHim(s, e)).map(item))
         line.text({ t: 'over', match: match.n, why: match.over.why })
         // Without it he would never hear what it has brought him. While there is no receipt yet, he is asked with all others.
         if (match.receipt) line.text({ t: 'ask', what: 'end', match: match.id })
@@ -610,14 +773,18 @@ export function createRoom({ code, met, first, now: born, random, id, played = n
       if (!s.far.texts(now)) return cut(s, 4008, now)
       if (t.t === 'ready') { if (t.load === load) { s.ready = true; changed = true } }
       else if (t.t === 'start') pressed ||= met === 'link' && !m
-      else if (t.t === 'way') { if (met === 'link' && !m && t.way !== way && facts.ways.some((w) => w.way === t.way) && s.far.ways(now)) { way = t.way; if (match && !match.receipt) turned = true; else reload() } }
+      else if (t.t === 'way') {
+        const f = t.format === undefined ? null : (facts.formats ?? []).find((f) => f.id === t.format && oldWay(f).way === t.way)
+        if (met === 'link' && !m && f !== undefined && (t.way !== way || (f && f.id !== pick?.id)) && facts.ways.some((w) => w.way === t.way) && s.far.ways(now)) { way = t.way; choose(f?.id); if (match && !match.receipt) turned = true; else reload() }
+      }
+      else if (t.t === 'seek') { const here = all().filter((x) => x.line); if (met === 'link' && !m && seek && pick && s.far.ways(now)) { seek(code, here.length); for (const x of here) say(x, { t: 'seek', format: pick.join.includes('party') ? pick.id : null }) } }
       else if (t.t === 'fit') { s.slow = t.slow; if (t.hidden) s.hid ??= now; else if (s.hid !== null) here(s, now) }
       else if (t.t === 'leave') { s.line = null; free(s, now) }
       else if (t.t === 'result') {
         if (!r || !match?.over || match.receipt || t.match !== match.n) return
-        r.score = t.score; r.says = t.says; r.said = true; did(r, t.played)
+        r.score = many(match) ? Math.max(r.score, t.score) : t.score; r.says = t.says; r.said = true; did(r, t.played)
       }
-      else if (t.t === 'score') { if (r && !match?.receipt) { r.score = t.score; did(r, t.played) } }
+      else if (t.t === 'score') { if (r && !match?.receipt) { r.score = many(match) ? Math.max(r.score, t.score) : t.score; did(r, t.played) } }
       else if (!m || !r) return
       else if (t.t === 'done') { if (phase === 'match' && plays(r)) { mark(s, 'done', m.as === 'last' ? fellAt(m, s, now) : now); hurry(m) } }
       else if (t.t === 'over') { if (phase === 'match') { r.vote = true; if (s.n === host && t.era === era) m.called = true } }
@@ -639,11 +806,11 @@ export function createRoom({ code, met, first, now: born, random, id, played = n
       away(now)
       let m = running()
       if (m) {
-        if (phase === 'countdown' && now >= m.start) phase = 'match'
+        if (phase === 'countdown' && now >= m.start + m.from) phase = 'match'
         deal(m)
         elect(now)
         const why = judge(m, now)
-        if (why) end(m, why, now); else admit(m, now)
+        if (!why) admit(m, now); else if (!again(m, why, now)) end(m, why, now)
       }
       finish(now)
       m = running()
@@ -652,20 +819,24 @@ export function createRoom({ code, met, first, now: born, random, id, played = n
     },
     look(now) {
       const people = all().filter((s) => s.line)
-      return { names: people.map((s) => personName(s.n, s.ticket.animal)), people: people.length, most: spec().most, way, phase, left: left(now) }
+      return { names: people.map(nameOf), people: people.length, most: room(), way, phase, left: left(now) }
     },
     matches: (now) => [...matches.values()].flatMap((m) => known(m, now) ?? []),
     one: (id, now) => known(matches.get(id), now),
     suits(ticket, now) {
-      const m = running(), people = all(), w = spec()
-      if (met !== 'open' || resting || ticket.game !== game || ticket.way !== way || people.length >= w.most || newer || keyOf(ticket.facts) !== keyOf(facts)) return null
-      if (ticket.a !== null && people.filter((s) => s.ticket.a === ticket.a).length >= LIMITS.program.perAddressInOpenRoom) return null
+      const m = running(), people = all(), party = ticket.party ?? null, come = party === null ? 1 : Math.max(1, expect(party)), could = pick ? line(pick.id) : null
+      if (met !== 'open' || resting || ticket.game !== game || ticket.way !== way || newer || keyOf(ticket.facts) !== keyOf(facts)) return null
+      if (people.length + coming(now) + come > room() || (could && ((ticket.wants && !could.some((f) => f.id === ticket.wants)) || !could.some((f) => partyFits(f, come) && people.length + coming(now) + come <= f.people.most)))) return null
+      // Friends who came together are on one side, so they cannot fill a room against a stranger.
+      if (ticket.a !== null && people.filter((s) => s.ticket.a === ticket.a && (party === null || s.ticket.party !== party)).length >= LIMITS.program.perAddressInOpenRoom) return null
+      const plays = pick ? { format: pick.id, most: room() } : {}
       const soon = way === 'versus' ? TIMES.countdownPrize : TIMES.countdown
-      if (!m) return { people: people.length, inMs: phase === 'result' ? Math.max(0, match!.over!.at + TIMES.result - now) + soon : soon }
-      if (m.as === 'turns') return m.bots && m.rows.length === 1 ? { people: people.length, inMs: soon } : null
+      if (!m) return { ...plays, people: people.length, inMs: phase === 'result' ? Math.max(0, match!.over!.at + TIMES.result - now) + soon : soon }
+      if (m.as === 'turns') return m.bots && m.rows.length === 1 ? { ...plays, people: people.length, inMs: soon } : null
+      if (m.easy && m.f!.late === 'next') return { ...plays, people: people.length, inMs: soon }
       // Nobody comes into a "last one standing" that runs. He watches and is in the next one, or the third of three people would wait alone in a room of his own.
-      if (m.as === 'last') return { people: people.length, inMs: Infinity }
-      return lets(m, { ticket }) && (phase === 'countdown' || host !== null) ? { people: people.length, inMs: Math.max(0, m.start - now) } : null
+      if (m.as === 'last' || m.f?.late === 'next') return { ...plays, people: people.length, inMs: Infinity }
+      return lets(m, { ticket }) && (phase === 'countdown' || host !== null) ? { ...plays, people: people.length, inMs: Math.max(0, m.start - now) } : null
     },
     // Where nobody has a seat there is nothing to come back to.
     forgotten: (now) => empty !== null && (now - empty >= TIMES.empty || !all().length) && (!match || match.receipt !== null),
@@ -674,6 +845,7 @@ export function createRoom({ code, met, first, now: born, random, id, played = n
     busy: () => match !== null && match.receipt === null,
     people: () => all().filter((s) => s.line).length,
     has: (p) => all().some((s) => s.p === p),
+    party: (party) => all().some((s) => s.ticket.party === party && s.line),
     sits: (p) => all().some((s) => s.p === p && (!running() || plays(s.row))),
     shut(no) { for (const s of all()) { const l = s.line; s.line = null; l?.close(no) } },
   }

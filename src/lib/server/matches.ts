@@ -1,7 +1,8 @@
 import { askMatches } from '../../../rooms/ask'
 import { widestScore } from '../bridge'
+import { forPoints, partOf, rivals } from '../match'
 import { leftOf24h, MATCH_PRIZE, NOTHING, type Sum } from '../limits'
-import { elsewhere, inFirst, inMs, judge, MATCH, hereMs, idle, playedMs, pointsCount, type Judged, type Known } from '../matches'
+import { elsewhere, inFirst, inMs, judge, MATCH, partsOf, hereMs, idle, leftIt, playedMs, pointsCount, type Judged, type Known } from '../matches'
 import { AFTER_WHY, ASK_MOST, BEFORE_WHY, LEAST_HOLD, sideOf, TIMES, type AfterWhy, type BeforeWhy, type MatchGot, type MatchWorth, type Receipt, type RoomMatch } from '../rooms'
 import { listed } from '../rules'
 import type { PlaySession, RuleHit } from '../types'
@@ -11,7 +12,7 @@ import { all, booksHeld, get, kvGet, run, tx, type GameRow, type RoundRow } from
 import { prizeOver, rulePot, type Rate } from './earn'
 import { roomsAt } from './env'
 import { fail, logError } from './http'
-import { COIN_UNIT, coinBalance, economyOf, forgetBalance, gameById, gameRef, payoutsOn, payoutsPaused, publishedManifest, utcDay } from './lookup'
+import { cannotWin, COIN_UNIT, coinBalance, economyOf, forgetBalance, gameById, gameRef, payoutsOn, payoutsPaused, publishedManifest, utcDay } from './lookup'
 import { endedMeanwhile, MIN_RUN, NETWORK_SLACK, REPLACED, sameSession, startRun, startSession } from './play'
 import { standingOf, streakOf, type Standing } from './players'
 import { DAY, HOUR, MINUTE, oneAtATime, SECOND } from './rate'
@@ -88,7 +89,7 @@ const prizeSet = (row: GameRow) => economyOf(row).treasury.matchPrize
 /** What somebody needs so that a win over him, or by him, is worth something. */
 export const holdToCount = (row: GameRow) => BigInt(Math.max(prizeSet(row)?.minHold ?? 0, LEAST_HOLD)) * COIN_UNIT
 /** The rules of a round of the kind 'match'. to: exactly so many base units for this wallet if it wins alone. need: base units that he had to hold at the start, and has to hold at the end. The creator can change that in between for the next match, not for this one. */
-interface PrizeRules { match: string; share: number; to: Record<string, string>; need?: string }
+interface PrizeRules { match: string; share: number; to: Record<string, string>; need?: string; /** Only in a format: what each place gets. to is the whole prize then, and partsOf() divides it. */ places?: number[] }
 
 /** Balances of all of them at the same moment, so one stack of coins is in one wallet only. Null when Solana does not answer. */
 async function balances(row: GameRow, wallets: string[]): Promise<Map<string, bigint> | null> {
@@ -116,7 +117,7 @@ const stillIn = (gameId: string, wallet: string, id: string) => get(`SELECT 1 FR
 
 /** Whether this value of a connection is one of this day, see visitorOf in play.ts. */
 const isOf = (from: string, day: number) => from.startsWith(`${day / DAY}.`)
-const barredIn = (row: GameRow, wallet: string) => wallet === row.creator || wallet === row.treasury
+const barredIn = (row: GameRow, wallet: string) => cannotWin(row).has(wallet)
 
 /**
  * For every match, in its countdown. Any page may say it, once or eight times. Without an answer of the program nothing is
@@ -129,7 +130,7 @@ export function startMatch(row: GameRow, id: string): Promise<void> {
     const m = (await ask([id]))?.[0]
     if (!m || m.game !== row.id || m.phase === 'over') return
     const began = asked + (m.phase === 'countdown' ? m.ms : -m.ms)
-    const set = prizeSet(row), contested = m.way === 'versus' && m.met === 'open'
+    const set = prizeSet(row), against = m.way === 'versus' && m.met === 'open', contested = against && !forPoints(m.format)
     const rows = m.runs.map((r) => seatOf(row, m, r))
     const wallets = [...new Set(rows.flatMap((x) => (x?.wallet ? [x.wallet] : [])))]
     const money = Boolean(contested && set && payoutsOn() && !resting())
@@ -143,11 +144,12 @@ export function startMatch(row: GameRow, id: string): Promise<void> {
       const known = rows.map((x): Known | null => (x?.wallet ? { wallet: x.wallet, from: x.visitor, holds: (held?.get(x.wallet) ?? 0n) >= need, barred: barredIn(row, x.wallet) } : null))
       const can = known.flatMap((k, i) => (k && k.holds && !k.barred && k.from !== null ? [i] : []))
       const used = new Map(can.map((i) => [i, counted(row.id, day, known[i]!)]))
-      const side = (i: number) => (m.as === 'last' ? sideOf(i, m.side) : i)
+      const side = (i: number) => (m.format ? m.sides?.[i] ?? i : m.as === 'last' ? sideOf(i, m.side) : i), party = (i: number) => m.parties?.[i] ?? null
+      const rival = (i: number, j: number) => rivals({ side: side(i), party: party(i) }, { side: side(j), party: party(j) })
       /** People in it whom he can beat, one for each connection, and those of them who count for a prize of his. */
       const others = (i: number) => {
         const seen = new Map<string, boolean>()
-        for (const j of can) if (side(j) !== side(i) && elsewhere(known[i]!, known[j]!)) seen.set(known[j]!.from!, (seen.get(known[j]!.from!) ?? true) && used.get(j)!.beaten < MATCH_PRIZE.beaten && beatBefore(row.id, day, known[i]!, known[j]!) < MATCH_PRIZE.pair)
+        for (const j of can) if (rival(i, j) && elsewhere(known[i]!, known[j]!)) seen.set(known[j]!.from!, (seen.get(known[j]!.from!) ?? true) && used.get(j)!.beaten < MATCH_PRIZE.beaten && beatBefore(row.id, day, known[i]!, known[j]!) < MATCH_PRIZE.pair)
         return { all: seen.size, now: [...seen.values()].filter(Boolean).length }
       }
       const why = (i: number): BeforeWhy | null => {
@@ -155,6 +157,7 @@ export function startMatch(row: GameRow, id: string): Promise<void> {
         // Signing in would change nothing where a match among friends is for fun.
         if (!k) return pointsCount(m) ? 'guest' : 'link'
         if (resting()) return 'rests'
+        if (against && !contested) return 'goal'
         if (!contested) return m.way === 'versus' ? 'link' : null
         if (k.barred) return 'own'
         if (!held) return 'late'
@@ -173,28 +176,36 @@ export function startMatch(row: GameRow, id: string): Promise<void> {
       const pot: Sum = { quote: inPot.quote - (lack?.quote ?? 0n), coin: inPot.coin - (lack?.coin ?? 0n) }
       const prizes = new Map(playing.map((i) => [i, prizeOver(row, set!.share, others(i).now, pot, took, rate!)]))
       const largest = [...prizes.values()].reduce((a, b) => (b && (!a || b.promise > a.promise) ? b : a), null)
-      /** Nothing for him although he could win: too little is in the pot, or enough was taken in the last 24 hours. */
-      const nothing = (i: number): BeforeWhy => (prizeOver(row, set!.share, others(i).now, pot, NOTHING, rate!) ? 'spent' : 'empty')
-      const told: Record<string, Told> = {}
+      /** Nothing for him although he could win: enough was taken in the last 24 hours, or the pot is too small for so few people, or for any match. */
+      const nothing = (i: number): BeforeWhy => (prizeOver(row, set!.share, others(i).now, pot, NOTHING, rate!) ? 'spent' : prizeOver(row, set!.share, (m.format?.people.most ?? 8) - 1, pot, took, rate!) ? 'few' : 'empty')
+      // A side shares it, and the part of somebody on it who cannot win stays in the pot.
+      const places = m.format ? set?.places : undefined, sides = new Set(can.map(side)).size, first = (i: number) => (m.format ? BigInt(partOf(places, 1, { sides, on: rows.filter((_, j) => side(j) === side(i)).length, tied: 1 })) : 1_000_000n / BigInt(m.side))
+      const told: Record<string, Told> = {}, friends = m.format ? namesOf(m) : undefined
       rows.forEach((x, i) => {
         if (!x) return
-        // A side shares it, and the part of somebody on it who cannot win stays in the pot.
-        const prize = whole((prizes.get(i)?.promise ?? 0n) / BigInt(m.side))
+        const prize = m.format ? whole((prizes.get(i)?.promise ?? 0n) * first(i) / 1_000_000n) : whole((prizes.get(i)?.promise ?? 0n) / BigInt(m.side))
         const points = known[i] && !resting() && pointsCount(m), win = points && contested && known[i]!.holds && !known[i]!.barred && others(i).all > 0
         told[x.id] = { before: { counts: win || (points && m.way === 'team') ? 'all' : points ? 'points' : 'none', prize, why: whys[i] ?? (playing.includes(i) && prize === 0 ? nothing(i) : null), ...(whys[i] === 'coins' && { need: whole(need) }) } }
       })
-      run(`INSERT INTO matches(id, game_id, version_n, way, kind, met, began_at, worth, created_at) VALUES(?,?,?,?,?,?,?,?,?)`, id, row.id, m.version, m.way, m.as, m.met, began, JSON.stringify(told), now)
-      rows.forEach((x, i) => { if (x) run('INSERT INTO seats(run_id, match_id, holds) VALUES(?,?,?)', x.id, id, held && known[i] ? (known[i]!.holds ? 1 : 0) : null) })
+      run(`INSERT INTO matches(id, game_id, version_n, way, kind, met, began_at, worth, created_at, format) VALUES(?,?,?,?,?,?,?,?,?,?)`, id, row.id, m.version, m.way, m.as, m.met, began, JSON.stringify(told), now, m.format ? JSON.stringify(m.format) : null)
+      rows.forEach((x, i) => { if (x) run('INSERT INTO seats(run_id, match_id, holds, side, party) VALUES(?,?,?,?,?)', x.id, id, held && known[i] ? (known[i]!.holds ? 1 : 0) : null, m.format ? side(i) : null, friends?.[i] ?? null) })
       if (!largest) return
-      const rules: PrizeRules = { match: id, share: set!.share, need: String(need), to: Object.fromEntries([...prizes].flatMap(([i, p]) => (p ? [[known[i]!.wallet, String(p.promise)]] : []))) }
+      const rules: PrizeRules = { match: id, share: set!.share, need: String(need), to: Object.fromEntries([...prizes].flatMap(([i, p]) => (p ? [[known[i]!.wallet, String(p.promise)]] : []))), ...(places && { places }) }
       // From this moment it counts towards what can leave the pot in 24 hours, so a hundred matches at the same time cannot promise more than one after the other.
       run(`INSERT INTO rounds(id, game_id, kind, rules, status, starts_at, ends_at, quote, coin, took_quote, took_coin, settled_at, capped, created_at) VALUES(?1,?2,'match',?3,'running',?4,?5,?6,?7,?6,?7,?8,1,?8)`,
         prizeRound(id), row.id, JSON.stringify(rules), began, now + BACKSTOP, String(largest.quote), String(largest.coin), now)
-      for (const i of can) run('INSERT OR IGNORE INTO prize_seats(match_id, game_id, wallet, came, day) VALUES(?,?,?,?,?)', id, row.id, known[i]!.wallet, known[i]!.from!, day)
+      for (const i of can) run('INSERT OR IGNORE INTO prize_seats(match_id, game_id, wallet, came, day, side, party) VALUES(?,?,?,?,?,?,?)', id, row.id, known[i]!.wallet, known[i]!.from!, day, m.format ? side(i) : null, friends?.[i] ?? null)
     })
   })
 }
 
+/** With whom he came, as it stands in the books: a number that means nothing outside of this match. */
+const nameOf = (party: number | null | undefined) => (party == null ? null : String(party))
+/**
+ * The same for everybody at the start. Too many friends for one side, because the creator has changed the ways to play while they were in
+ * the room: then the books do not call them friends, and judge() still does.
+ */
+const namesOf = (m: Pick<RoomMatch, 'sides' | 'parties'>) => m.parties?.map((p, i) => (p !== null && m.parties!.some((o, j) => o === p && m.sides?.[j] !== m.sides?.[i]) ? null : nameOf(p)))
 const NO_SOL: Rate = { in: 1n, out: 0n, most: 0n }
 /** How many coins SOL buys now, asked with the largest prize there can be. */
 async function rateOf(row: GameRow, share: number): Promise<Rate> {
@@ -274,8 +285,10 @@ export function overMatch(row: GameRow, id: string, answer?: RoomMatch | null): 
     const { seen, went } = parked(row, r, rows, ended), known = rows.map((x): Known | null => (x?.wallet ? { wallet: x.wallet, from: x.visitor, holds: x.holds === null ? has(x.wallet) : x.holds === 1, barred: barredIn(row, x.wallet) } : null))
     // While matches rest nobody has won anything, like in one that we cut off ourselves.
     const rests = resting(), j = judge(rests ? { ...seen, why: 'restart' } : seen, known)
-    const to = promise?.to ?? {}, parts = BigInt(Math.max(r.side, j.shares))
-    const wins = new Map(j.won.map((i) => [i, { coin: BigInt(to[known[i]!.wallet] ?? 0) / parts, has: has(known[i]!.wallet, promise?.need ? BigInt(promise.need) : need) }]))
+    const to = promise?.to ?? {}, shares = BigInt(Math.max(r.side, j.shares)), parts = r.format ? partsOf(seen, j, promise?.places) : null
+    // In a format second and third can get a part as well. Who has won gets one entry in any case, because he is told why it is nothing.
+    const paid = parts ? r.seats.flatMap((_, i) => (parts[i]! > 0 || j.won.includes(i) ? [i] : [])) : j.won, part = (i: number) => { const all = BigInt(to[known[i]!.wallet] ?? 0); return parts ? all * BigInt(parts[i]!) / 1_000_000n : all / shares }
+    const wins = new Map(paid.map((i) => [i, { coin: part(i), has: has(known[i]!.wallet, promise?.need ? BigInt(promise.need) : need) }]))
     const sum = [...wins.values()].reduce((n, p) => n + (p.has ? p.coin : 0n), 0n), coin = round ? (BigInt(round.coin) < sum ? BigInt(round.coin) : sum) : 0n
     // Without a price nothing is written either, and the worker comes back.
     const quote = round && sum > coin ? await costOf(row, sum - coin, BigInt(round.quote)) : 0n
@@ -310,7 +323,7 @@ function settle(row: GameRow, { id, r, went, ended, again, rows, known, j, rests
   // Like endRun: what is known within ten seconds still counts for the round in which the match ended.
   // After a restore only for that one: it was paid, or it is still open.
   const at = Math.min(again ? ended : Math.max(ended, now - COUNTED_AFTER + SECOND), now), began = ended - r.length, day = utcDay(at)
-  if (!was) run(`INSERT INTO matches(id, game_id, version_n, way, kind, met, began_at, created_at) VALUES(?,?,?,?,?,?,?,?)`, id, row.id, r.version, r.way, r.as, r.met, began, now)
+  if (!was) run(`INSERT INTO matches(id, game_id, version_n, way, kind, met, began_at, created_at, format) VALUES(?,?,?,?,?,?,?,?,?)`, id, row.id, r.version, r.way, r.as, r.met, began, now, r.format ? JSON.stringify(r.format) : null)
   run('UPDATE matches SET ended_at = ?, why = ?, receipt = ? WHERE id = ?', ended, r.why, JSON.stringify(r), id)
 
   // First every run ends, then the wins are written down, because a win needs a run that counts.
@@ -326,7 +339,9 @@ function settle(row: GameRow, { id, r, went, ended, again, rows, known, j, rests
   rows.forEach((x, i) => {
     if (!x) return
     const s = r.seats[i]!, bad = whys[i]
-    if (x.match_id === null) run('INSERT INTO seats(run_id, match_id, holds, ms) VALUES(?,?,?,?)', x.id, id, null, playedMs(r, s))
+    // Whoever came later than his friends can have found their side full. Then the books do not call them friends, and judge() still does.
+    const friends = nameOf(s.party), torn = friends !== null && get('SELECT 1 FROM seats WHERE match_id = ? AND party = ? AND side IS NOT ?', id, friends, s.side) !== undefined
+    if (x.match_id === null) run('INSERT INTO seats(run_id, match_id, holds, ms, side, party) VALUES(?,?,?,?,?,?)', x.id, id, null, playedMs(r, s), r.format ? s.side : null, r.format && !torn ? friends : null)
     else run('UPDATE seats SET ms = ? WHERE run_id = ?', playedMs(r, s), x.id)
     if (x.ended_at !== null && x.reason !== REPLACED) return
     run('UPDATE runs SET ended_at = ?, score = ?, plain = ?, accepted = ?, reason = ? WHERE id = ?', at, s.score, s.score, bad ? 0 : 1, bad ? reasonOf(bad) : null, x.id)
@@ -370,16 +385,16 @@ function settle(row: GameRow, { id, r, went, ended, again, rows, known, j, rests
       run(`UPDATE rule_hits SET status = 'closed' WHERE game_id = ? AND wallet = ? AND status = 'counted' AND coin <> '0' AND (ref = ? OR id > ?)`, row.id, x.wallet, x.id, newest)
       hits = hits.map((h) => ({ ...h, given: h.given.filter((g) => g.do !== 'coins') }))
     }
-    const before = told[x.id]?.before, promised = won ? mine!.coin : 0n
+    const before = told[x.id]?.before, gets = ok(i) && mine !== undefined, promised = gets ? mine.coin : 0n
     const why = ((): MatchGot['why'] => {
       if (whys[i]) return whys[i]!
-      if (!won) return lostWhy(r, j, i, known[i]!.holds && !known[i]!.barred) ?? (firstHere(r, i) ? before?.why ?? 'nobody' : null)
+      if (!won && !(gets && promised > 0n)) return lostWhy(r, j, i, known[i]!.holds && !known[i]!.barred) ?? (firstHere(r, i, j) ? before?.why ?? 'nobody' : null)
       // It was promised, and it is not there any more: given back in the meantime, or the chain has paid somebody else before the disk died.
       if (promised === 0n && before?.prize && !before.why) return get('SELECT 1 FROM prize_seats WHERE match_id = ? AND won = 1 AND wallet <> ?', id, x.wallet) ? 'taken' : 'stuck'
       if (promised === 0n) return before ? before.why : !set || !payoutsOn() ? null : s.in > 0 ? 'midway' : 'late'
       if (!mine!.has) return 'sold'
       // Everybody waited too long for the program, or the money has been given back in the meantime.
-      return prize?.status !== 'running' ? 'stuck' : j.shares > r.side ? 'tie' : null
+      return prize?.status !== 'running' ? 'stuck' : (r.format ? won && j.tie : j.shares > r.side) ? 'tie' : null
     })()
     const news = ok(i) ? endedMeanwhile(row, x.wallet!, x.started_at, at).map((n) => (n.next ? `“${n.name}” ended while you played, so this match counts for its next round.` : `“${n.name}” ended before this match did, so it does not count for it.`)) : []
     if (had) news.push('What rules gave you for this match was paid already.')
@@ -391,9 +406,9 @@ function settle(row: GameRow, { id, r, went, ended, again, rows, known, j, rests
   if (prize?.status !== 'running') return
   const winners = [...wins].filter(([i, p]) => ok(i) && p.has && p.coin > 0n)
   if (!winners.length) return releaseMatch(id)
-  for (const [i] of winners) run('UPDATE prize_seats SET won = 1 WHERE match_id = ? AND wallet = ?', id, known[i]!.wallet)
+  for (const [i] of winners) run('UPDATE prize_seats SET won = 1, place = ? WHERE match_id = ? AND wallet = ?', r.format ? j.places[i]! : null, id, known[i]!.wallet)
   run('UPDATE prize_seats SET won = 0 WHERE match_id = ? AND won IS NULL', id)
-  const plan: Plan = { since: now, to: winners.map(([i, p]) => ({ wallet: known[i]!.wallet, rank: 1, weight: String(p.coin) })) }
+  const plan: Plan = { since: now, to: winners.map(([i, p]) => ({ wallet: known[i]!.wallet, rank: r.format ? j.places[i]! : 1, weight: String(p.coin) })) }
   // Only what the promised coins cost now. The rest of what was set aside is free again.
   run(`UPDATE rounds SET status = 'paying', ends_at = ?1, quote = ?2, coin = ?3, took_quote = ?2, took_coin = ?3, settled_at = ?4, plan = ?5 WHERE id = ?6 AND status = 'running'`,
     ended, String(quote), String(coin), now, JSON.stringify(plan), prizeRound(id))
@@ -402,17 +417,19 @@ function settle(row: GameRow, { id, r, went, ended, again, rows, known, j, rests
 const reasonOf = (w: AfterWhy | 'guest' | 'rests' | 'link') => (w === 'guest' ? 'Sign in to get on the leaderboard.' : w === 'link' ? 'Friends came by a link, so this match is for fun.' : w === 'rests' ? BEFORE_WHY.rests : AFTER_WHY[w])
 
 /** On his own screen he came in first, or he was never beaten. */
-const firstHere = (r: Receipt, i: number) => { const s = r.seats[i]!; return r.way === 'versus' && (r.as === 'last' ? s.done === null : s.says?.[s.seat] === 1) }
+const firstHere = (r: Receipt, i: number, j?: Judged) => { const s = r.seats[i]!; if (r.format && j?.places[i]) return j.places[i] === 1; return r.way === 'versus' && (r.as === 'last' ? s.done === null : s.says?.[s.seat] === 1) }
 /** Why somebody whose points count has not won. Null: somebody else was better, or it is something from before the match. */
 function lostWhy(r: Receipt, j: Judged, i: number, can: boolean): MatchGot['why'] {
   const s = r.seats[i]!
   if (r.way === 'versus' && r.met === 'link') return 'link'
-  if (s.out !== null && s.done === null) return 'gone'
+  if (r.way === 'versus' && forPoints(r.format)) return 'goal'
+  if (r.format ? leftIt(r, s) : s.out !== null && s.done === null) return 'gone'
   if (j.doubted.includes(i)) return 'differ'
   // The own seat has no place among those who can win: nobody of them was in it with him for long enough.
+  if (r.format && can && (j.why === 'differ' || j.why === 'silent') && j.places[i] === null) return s.away * 2 >= r.length ? 'away' : j.why
   if (r.way === 'versus' && r.as !== 'last' && j.places[i] === null && can && j.of > 1 && r.length >= MATCH.together) return s.in > SECOND ? 'midway' : 'apart'
-  if (j.why === 'silent' && can && (!s.says || firstHere(r, i))) return s.away * 2 >= r.length ? 'away' : 'silent'
-  if (!firstHere(r, i)) return null
+  if (j.why === 'silent' && can && (!s.says || firstHere(r, i, j))) return s.away * 2 >= r.length ? 'away' : 'silent'
+  if (!firstHere(r, i, j)) return null
   return j.why === 'short' ? 'short' : s.away * 2 >= r.length ? 'away' : j.why === 'differ' ? (r.seats.some((o, n) => n !== i && o.out === null && s.says?.[o.seat] === 1) ? 'even' : 'differ') : null
 }
 
@@ -455,13 +472,13 @@ export function matchGot(id: string, runId: string | null, played = false): Matc
   const paid = wallet ? get<{ coin: string; status: string }>('SELECT coin, status FROM rewards WHERE game_id = ? AND round = ? AND wallet = ?', row.id, prizeRound(id), wallet) : undefined
   const prize = paid ? whole(BigInt(paid.coin)) : 0, status = get<{ status: string }>('SELECT status FROM rounds WHERE id = ?', prizeRound(id))?.status
   // He had won, and then the chain said that somebody else has the prize, see atItsPlace() in reconcile.ts.
-  const gone = !paid && wallet && after.won && promised > 0n && get('SELECT 1 FROM prize_seats WHERE match_id = ? AND wallet = ? AND won = 0', id, wallet) !== undefined
+  const gone = !paid && wallet && promised > 0n && get('SELECT 1 FROM prize_seats WHERE match_id = ? AND wallet = ? AND won = 0', id, wallet) !== undefined
   const why = gone ? 'taken' : paid ? (BigInt(paid.coin) < promised ? 'dear' : after.why === 'tie' ? 'tie' : null)
     // Fixed and not bought yet, or it could not be bought.
-    : after.won && promised > 0n && (after.why === null || after.why === 'tie') ? (status === 'paying' ? 'waits' : 'stuck') : after.why
+    : promised > 0n && (after.why === null || after.why === 'tie') ? (status === 'paying' ? 'waits' : 'stuck') : after.why
   const lines = [
     ...(paid ? [paid.status === 'paid' ? `${n(prize)} are in your wallet.` : `${n(prize)} are on their way to your wallet${payoutsPaused() ? ' and are sent when payouts run again' : ''}.`]
-      : why === 'waits' && after.won ? [`Your prize of ${n(whole(promised))} is on its way${payoutsPaused() ? ' and is sent when payouts run again' : ''}.`] : []),
+      : why === 'waits' && promised > 0n ? [`Your prize of ${n(whole(promised))} is on its way${payoutsPaused() ? ' and is sent when payouts run again' : ''}.`] : []),
     ...hitLines(row, after.hits), ...after.news,
   ]
   // The number that counted for this match, and not the one for the next.

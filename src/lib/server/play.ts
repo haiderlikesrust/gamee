@@ -17,7 +17,7 @@ import { giveSeed } from './fair/seeds'
 import { leaderboard } from './boards'
 import { playerState } from './games'
 import { fail, HttpError, logError, redact } from './http'
-import { COIN_UNIT, economyOf, publishedManifest, settingsOf, utcDay } from './lookup'
+import { cannotWin, COIN_UNIT, economyOf, publishedManifest, settingsOf, utcDay } from './lookup'
 import { fairBoost, inventoryOf, ownedBy, standingOf, streakOf, type Standing } from './players'
 import { DAY, limit, MINUTE, SECOND } from './rate'
 import { activeEvent, COUNTED_AFTER, openRounds, rulesOf, titleOf, type EventRules } from './rounds'
@@ -144,7 +144,7 @@ export async function resolveGameFile(gameId: string, n: number, parts: string[]
 /** dest: what the browser wants it for, from Sec-Fetch-Dest. Older ones do not say. */
 export async function servePlay(origin: string, gameId: string, version: string, parts: string[], dest?: string | null): Promise<Response> {
   const n = Number(/^v?(\d{1,6})$/.exec(version)?.[1] ?? 0)
-  const v = get<{ name: string; made: number; mint: string | null }>(`SELECT g.name, g.mint, v.created_at made FROM versions v JOIN games g ON g.id = v.game_id WHERE v.game_id = ? AND v.n = ? AND v.status != 'rejected'`, gameId, n)
+  const v = get<{ name: string; made: number; mint: string | null }>(`SELECT g.name, g.mint, v.created_at made FROM versions v JOIN games g ON g.id = v.game_id WHERE v.game_id = ? AND v.n = ? AND v.status != 'rejected' AND g.off_at IS NULL`, gameId, n)
   if (!v) throw missing()
   if (parts[0] === 'index.html' || parts[0] === 'main.js') await renew(gameId, n).catch((e: unknown) => logError(`renew ${gameId} v${n}`, e))
   if (parts.length === 1 && parts[0] === 'index.html') {
@@ -438,7 +438,7 @@ export interface RunResult extends FairAnswer { accepted: boolean; reason?: stri
 /** A run counts by the time it ended. So what was on when it began can be over by then, and the player has to know. */
 export function endedMeanwhile(row: GameRow, wallet: string, from: number, to: number): RoundNews[] {
   // This wallet never wins, so there is nothing to lose.
-  if (wallet === row.creator) return []
+  if (cannotWin(row).has(wallet)) return []
   return all<RoundRow>(`SELECT * FROM rounds WHERE game_id = ? AND kind NOT IN ('rules','match') AND starts_at <= ? AND ends_at > ? AND ends_at <= ? ORDER BY kind = 'event' DESC, ends_at DESC LIMIT 4`, row.id, from, from, to)
     .map((r) => ({ name: titleOf(r), next: r.kind === 'contest' && get(`SELECT 1 FROM rounds WHERE game_id = ? AND contest_id = ? AND starts_at <= ? AND ends_at > ?`, row.id, r.contest_id, to, to) !== undefined }))
 }

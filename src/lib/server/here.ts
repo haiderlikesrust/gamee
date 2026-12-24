@@ -1,5 +1,6 @@
 import { askStats } from '../../../rooms/ask'
-import { TIMES, waysOf, type RoomStats, type RoomsTested, type TogetherView } from '../rooms'
+import { factsWays, meetOf } from '../match'
+import { TIMES, type Facts, type RoomStats, type RoomsTested, type TogetherView } from '../rooms'
 import type { Manifest } from '../types'
 import { get, type GameRow } from './db'
 import { roomsAt } from './env'
@@ -38,13 +39,17 @@ export const inRoomsOf = (gameId: string, which: 'games' | 'open' = 'games') => 
 
 // ---- One game ------------------------------------------------------------------------------
 
+const testedOf = (row: GameRow): RoomsTested => get<{ rooms: RoomsTested }>('SELECT rooms FROM versions WHERE game_id = ? AND n = ?', row.id, row.version_n)?.rooms ?? null
+const playsOf = (row: GameRow, manifest?: Manifest | null) => (manifest === undefined ? liveManifest(row) : manifest) ?? { rooms: [] }
+/** For a ticket: what togetherOf() shows, as the program needs it. */
+export const factsFor = (row: GameRow): Pick<Facts, 'ways' | 'formats'> => factsWays(settingsOf(row), playsOf(row), testedOf(row))
+
 /** GameDetail.together. Null: this site has no program, or the creator wants it for one player. */
 export function togetherOf(row: GameRow, manifest?: Manifest | null): TogetherView | null {
   if (!roomsAt()) return null
-  const { together } = settingsOf(row)
-  if (!together || together.way === 'alone') return null
-  const { rooms } = get<{ rooms: RoomsTested }>('SELECT rooms FROM versions WHERE game_id = ? AND n = ?', row.id, row.version_n) ?? { rooms: null }
-  const view = waysOf(together, (manifest === undefined ? liveManifest(row) : manifest)?.rooms ?? [], rooms)
+  const settings = settingsOf(row)
+  if (!settings.together || settings.together.way === 'alone') return null
+  const view = meetOf(settings, playsOf(row, manifest), testedOf(row))
   void around()
   return view.ways.length && away() ? { ...view, ways: [], rests: 'away' } : view
 }

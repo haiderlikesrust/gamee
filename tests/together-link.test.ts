@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { readTicket, socketUrl } from '../src/components/together/link'
 import { ApiFailure } from '../src/lib/client'
 import { LIMITS, writeUp, type MatchGot, type MatchWorth } from '../src/lib/rooms'
-import { createBench, factsOf } from '../rooms/kit/bench'
+import { KNOWN, settle, type KnownId, type MatchDraft } from '../src/lib/match'
+import { createBench, factsOf, formatFacts } from '../rooms/kit/bench'
 import { createLobby } from '../rooms/lobby'
 import { chance } from '../rooms/kit/time'
 import { createPage, pass, type Page } from './together-kit'
@@ -143,6 +144,43 @@ describe('friends', () => {
   })
 })
 
+describe('friends against strangers', () => {
+  const own = (id: KnownId, more: MatchDraft = {}) => settle({ ...KNOWN[id], known: id, fill: 0, ...more }, 24).format
+  const duos = own('duos', { sides: { as: 'equal', of: 2, count: 2 }, people: { least: 2, most: 4 } }), duel = own('duel')
+  const go = (p: Page) => p.frame.findLast((m) => m.t === 'go') as { seats: number[]; more: { format: string; sides: number[] } } | undefined
+  const sideOf = (p: Page) => { const g = go(p)!; return g.more.sides[g.seats.indexOf(p.link.view.room!.seat)] }
+
+  it('one of them presses it, all leave their room, and they stand on one side of the way to play that was picked', async () => {
+    const b = createBench(), facts = formatFacts([duel, duos], 1), page = () => createPage(b, { kind: 'last', facts })
+    const [ada, bob, cid, dot] = [page(), page(), page(), page()]
+    ada.link.enter({ want: 'friends' }); expect(await pass(b, 5000, () => ada.link.view.room !== null)).toBe(true)
+    const code = ada.link.view.code!
+    bob.link.enter({ want: 'friends', code }); expect(await pass(b, 5000, () => ada.link.view.room!.people.length === 2)).toBe(true)
+    for (const p of [cid, dot]) p.link.enter({ want: 'any', way: 'versus', format: 'duos' })
+    expect(await pass(b, 15_000, () => go(cid)?.more.format === 'duos')).toBe(true)
+    // Two strangers are playing already. Two friends come, and the next match is all four.
+    ada.link.way('versus', 'duos'); await pass(b, 500)
+    expect(bob.link.view.room!.format).toBe('duos')
+    ada.link.seek()
+    expect(await pass(b, 4000, () => [ada, bob].every((p) => p.link.view.open && p.link.view.code === cid.link.view.code))).toBe(true)
+    expect([ada, bob].map((p) => p.entries.at(-1))).toEqual([0, 1].map(() => expect.objectContaining({ want: 'any', party: code, format: 'duos' })))
+    expect(await pass(b, 240_000, () => (go(cid)?.seats.length ?? 0) === 4)).toBe(true)
+    await pass(b, 200)
+    expect(sideOf(ada)).toBe(sideOf(bob)); expect(sideOf(cid)).toBe(sideOf(dot)); expect(sideOf(ada)).not.toBe(sideOf(cid))
+    // Every one of the four frames was given the whole way to play, and not only its name.
+    for (const p of [ada, bob, cid, dot]) expect(p.link.view.frame!.start).toMatchObject({ way: 'versus', as: 'last', format: { id: 'duos', sides: { as: 'equal', of: 2, count: 2 } } })
+  })
+  it('they stay together when the connection breaks, and a program that is gone brings nobody among strangers alone', async () => {
+    const b = createBench(), facts = formatFacts([duos], 1), page = () => createPage(b, { kind: 'last', facts }), [ada, bob] = [page(), page()]
+    ada.link.enter({ want: 'friends' }); await pass(b, 3000, () => ada.link.view.room !== null)
+    bob.link.enter({ want: 'friends', code: ada.link.view.code! }); await pass(b, 3000, () => ada.link.view.room?.people.length === 2)
+    const code = ada.link.view.code!
+    bob.link.seek(); await pass(b, 3000, () => ada.link.view.open && bob.link.view.open)
+    bob.cut(1500); await pass(b, 8000, () => bob.link.view.step === 'in' && bob.entries.length > 2)
+    expect(bob.entries.at(-1)).toMatchObject({ want: 'any', party: code }); expect(bob.link.view.code).toBe(ada.link.view.code)
+  })
+})
+
 describe('a bad connection', () => {
   it.each([800, 4000])('gone for %i ms: back in the same match, in the same frame, and nothing is missing', async (ms) => {
     const b = createBench({ seed: ms }), [ada, bob] = [createPage(b, { kind: 'fight', facts: factsOf('fight', { minutes: 1 }) }), createPage(b, { kind: 'fight', facts: factsOf('fight', { minutes: 1 }) })]
@@ -224,7 +262,7 @@ describe('what a game says', () => {
     ada.link.enter({ want: 'friends' })
     await pass(b, 2000)
     const before = ada.sent, junk = (n: number) => new Uint8Array(n).fill(7)
-    ada.net(junk(40)); ada.net(new Uint8Array([1])); ada.net(new Uint8Array([2, 9, 9, 9, 9, 1]))
+    ada.net(junk(40)); ada.net(new Uint8Array([1])); ada.net(new Uint8Array([2, 99, 99, 9, 9, 1]))
     // Of a size that only a host may send, and somebody waiting alone is one. A larger one is nobody's.
     ada.net(writeUp({ k: 'state', body: junk(LIMITS.state.host) }))
     expect(ada.sent).toBe(before + 1)

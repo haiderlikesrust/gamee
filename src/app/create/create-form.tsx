@@ -8,15 +8,17 @@ import { packsOn } from '@/components/rules/plugins'
 import { fieldWith, refusedField, type Chapter, type Problems } from '@/components/rules/problems'
 import type { Suggested } from '@/components/rules/suggest'
 import { Page } from '@/components/shell'
-import { withMatch } from '@/components/together/words'
+import { alsoRead, withMatch, withNear } from '@/components/together/words'
+import type { Plays } from '@/lib/match'
+import { asSaid, keepOpen } from '@/lib/together'
 import { Button, Card, cx } from '@/components/ui'
 import { useWallet } from '@/components/wallet'
-import { paysMatches } from '@/lib/brief'
+import { paysMatches, takesNear } from '@/lib/brief'
 import { useConfig } from '@/lib/client'
 import { aboutOf, OPEN_CODES, type Open } from '@/lib/lock'
-import { TEMPLATES, type TemplateId } from '@/lib/types'
+import { TEMPLATES, type GamePlan, type TemplateId } from '@/lib/types'
 import { CoinStep } from './coin-step'
-import { blankForm, checkCoin, checkGame, checkRules, clearSaved, finish, loadSaved, promptParts, saveDraft, STEPS, withIdea, type Form, type Step } from './form'
+import { blankForm, checkCoin, checkGame, checkRules, clearSaved, finish, loadSaved, hasRules, promptParts, saveDraft, STEPS, withIdea, type Form, type Step } from './form'
 import { GameStep } from './game-step'
 import { IdeaLine } from './idea'
 import { LaunchSheet, useLaunch } from './launch'
@@ -50,6 +52,8 @@ function OpenLine({ open: [first, ...more], onGo, className }: { open: Open[]; o
   )
 }
 
+/** Before there is a plan. */
+const NOBODY: Plays = { rooms: [] }
 const has = (problems: Problems) => Object.keys(problems).length > 0
 
 function openStep(step: Step, how: 'push' | 'replace' = 'push') {
@@ -64,7 +68,8 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
   const { isDemo } = useWallet()
   const config = useConfig()
   const c = config.data
-  const [form, setForm] = useState<Form>(() => blankForm(incoming.name, incoming.symbol, incoming.start))
+  // What the creator has decided. The page shows `form`, which has in it what the description says about playing together.
+  const [typed, setForm] = useState<Form>(() => blankForm(incoming.name, incoming.symbol, incoming.start))
   const [suggested, setSuggested] = useState<Suggested>({})
   const [packsSet, setPacksSet] = useState(false)
   const [checked, setChecked] = useState<Partial<Record<Step, true>>>({})
@@ -72,8 +77,8 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
   const [chapter, setChapter] = useState<Chapter | null>(null)
   const [target, setTarget] = useState<{ key: string } | null>(null)
   const [loaded, setLoaded] = useState(false)
-  const latest = useRef(form)
-  latest.current = form
+  const latest = useRef(typed)
+  latest.current = typed
 
   // ---- The draft in this browser ------------------------------------------
 
@@ -106,33 +111,39 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
 
   useEffect(() => {
     if (!loaded) return
-    const write = () => { if (!launched.current) saveDraft({ form, suggested, packsSet }) }
+    const write = () => { if (!launched.current) saveDraft({ form: typed, suggested, packsSet }) }
     const t = setTimeout(write, 250)
     // A tab that is closed within the quarter second keeps its last letters too.
     window.addEventListener('pagehide', write)
     return () => { clearTimeout(t); window.removeEventListener('pagehide', write) }
-  }, [form, suggested, packsSet, loaded])
+  }, [typed, suggested, packsSet, loaded])
 
+  const words = useRef<GamePlan['together']>(undefined)
   const change = useCallback((next: Partial<Form>) => {
-    setForm((f) => ({ ...f, ...next }))
+    // Only what they touched becomes theirs. The rest goes on following the description.
+    setForm((f) => (next.economy || next.settings ? keepOpen(words.current, f, { ...asSaid(words.current, f), ...next }) : { ...f, ...next }))
     setRefused((r) => (has(r) ? {} : r))
   }, [])
 
   // ---- What the server makes of this prompt -----------------------------------
 
-  const { used: prompt } = useMemo(() => promptParts(form.prompt), [form.prompt])
-  const plan = usePlan(prompt, form.start)
+  const { used: prompt } = useMemo(() => promptParts(typed.prompt), [typed.prompt])
+  const plan = usePlan(prompt, typed.start)
+  words.current = plan.plan?.together
+  const form = useMemo(() => asSaid(plan.plan?.together, typed), [plan.plan, typed])
   const about = useMemo(() => aboutOf(form), [form])
-  const talk = useTalk({ prompt, start: form.start, about, loaded, plan, ai: c?.aiMode === 'openrouter' })
+  const aboutWith = useCallback((p: GamePlan) => aboutOf(asSaid(p.together, latest.current)), [])
+  const talk = useTalk({ prompt, start: form.start, about, aboutWith, loaded, plan, ai: c?.aiMode === 'openrouter' })
   const from = starters.find((s) => s.id === form.start)
   const base = from?.name ?? (talk.view.open.some((o) => o.id === 'kind') ? null : plan.plan && TEMPLATES[plan.plan.template].name)
   /** How people can play what it starts from. Nobody knows before there is a plan. */
-  const rooms = c?.together ? plan.plan?.rooms : undefined
+  const plays = c?.together ? plan.plan ?? undefined : undefined
   const onStart = (id: TemplateId | undefined) => change({ start: id })
   const onTalk: typeof talk.view.set = (next) => {
     setRefused((r) => (r.brief ? {} : r))
     // "Whoever wins a match gets a part of it" changes the game and its money at once. The same parts stand under "Can people play it together?".
-    if (paysMatches(next) && !paysMatches(talk.view.talk)) setForm((f) => withMatch(plan.plan?.together, f))
+    if (paysMatches(next) && !paysMatches(talk.view.talk)) setForm((f) => withMatch(plan.plan?.together, asSaid(plan.plan?.together, f)))
+    if (takesNear(next) && !takesNear(talk.view.talk)) setForm((f) => withNear(alsoRead(plan.plan?.together, next?.ask.matches), f))
     talk.view.set(next)
   }
   // The prompt switches card packs on and off, until the creator does.
@@ -226,7 +237,7 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
       setChecked((x) => ({ ...x, coin: true }))
       setRefused({})
       if (has(checkCoin(form, c))) return goToProblem('coin')
-      if (next === 'rules' && has(checkGame(form, rooms))) {
+      if (next === 'rules' && has(checkGame(form, plays))) {
         setChecked((x) => ({ ...x, game: true }))
         return goToProblem('game')
       }
@@ -241,7 +252,7 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
   const inRules = useMemo(() => checkRules(form, plan.plan?.dials ?? []), [form, plan.plan])
   const problems: Record<Step, Problems> = {
     coin: { ...(checked.coin ? checkCoin(form, c) : {}), ...refusedCoin },
-    game: { ...(checked.game ? checkGame(form, rooms) : {}), ...(noPacks && { plugins: noPacks }), ...(noLine && { brief: noLine }), ...(noWay && { together: noWay }) },
+    game: { ...(checked.game ? checkGame(form, plays) : {}), ...(noPacks && { plugins: noPacks }), ...(noLine && { brief: noLine }), ...(noWay && { together: noWay }) },
     rules: { ...inRules, ...refusedRules },
   }
   const count = step === 'rules' && !checked.rules ? 0 : Object.keys(problems[step]).length
@@ -257,7 +268,7 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
     setChecked({ coin: true, game: true, rules: true })
     setRefused({})
     if (has(checkCoin(form, c))) return goToProblem('coin')
-    if (has(checkGame(form, rooms))) return goToProblem('game')
+    if (has(checkGame(form, plays))) return goToProblem('game')
     const [first] = Object.keys(inRules)
     if (first) return goToProblem('rules', first)
     if (open.length) return lead()
@@ -270,7 +281,7 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
       // An answer that does not come must not stop a launch. The server plans again anyway.
       const last = await plan.finalise().catch(() => plan.plan)
       const brief = await talk.settle()
-      return finish({ ...latest.current, brief }, c, last?.dials ?? [], last?.rooms)
+      return finish({ ...latest.current, brief }, c, last?.dials ?? [], last ?? undefined)
     })
   }
 
@@ -337,7 +348,7 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
           {step === 'coin' && incoming.prompt && form.prompt === incoming.prompt && <IdeaLine text={form.prompt} />}
           {step === 'coin' && from && <StartLine start={from} starters={starters} onStart={onStart} />}
           {step === 'coin' && <CoinStep form={form} problems={problems.coin} config={c} onChange={change} />}
-          {step === 'game' && <GameStep form={form} problems={problems.game} refusedPacks={noPacks} config={c} plan={plan} starters={starters} talk={{ ...talk.view, set: onTalk }} held={held} led={led} onRule={makeRule} onChange={change} onPlugins={setPlugins} onPlanEvent={planEvent} />}
+          {step === 'game' && <GameStep form={form} own={typed} problems={problems.game} refusedPacks={noPacks} config={c} plan={plan} starters={starters} talk={{ ...talk.view, set: onTalk }} held={held} led={led} onRule={makeRule} onChange={change} onPlugins={setPlugins} onPlanEvent={planEvent} />}
           {step === 'rules' && (
             <RulesStep making={making} onHeard={talk.heard} onStarted={() => setMaking(null)} form={form} config={c} plan={plan} offers={talk.offers} problems={problems.rules} checked={!!checked.rules} suggested={suggested} open={chapter} target={target}
               onOpen={setChapter} onChange={change} onSuggested={setSuggested} onPlugins={setPlugins} onBack={() => openStep('game')} />
@@ -347,7 +358,7 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
         <aside aria-label="Launch summary" className={cx(wide ? 'xl:sticky xl:top-6' : 'lg:sticky lg:top-6')}>
           <Card>
             {c ? (
-              <Summary form={form} base={base} rooms={rooms ?? []} config={c}>
+              <Summary form={form} written={hasRules(typed)} base={base} plays={plays ?? NOBODY} buyback={plan.plan?.buyback} config={c}>
                 {/* Phones have the same buttons fixed to the bottom of the screen. */}
                 <div className={cx('mt-5 hidden', wide ? 'xl:block' : 'lg:block')}>
                   {step === 'coin' ? <Button tone="ink" size="lg" className="w-full" onClick={() => goTo('game')}>Next: your game</Button> : start}

@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { checkManifest } from '../games/engine/manifest'
-import { ROOM_KINDS, ROOM_MOST, ROOM_WAYS } from '../src/lib/rooms'
+import { ABLE, FIT, GOALS } from '../src/lib/match-parts'
+import { ROOM_KINDS, ROOM_WAYS, WAY_MOST } from '../src/lib/rooms'
 import { LOOKS, manifestSchema } from '../src/lib/types'
 
 // The engine checks manifests by hand to stay small. It must agree with the schema of the server.
@@ -52,7 +53,7 @@ describe('manifest check of the engine', () => {
     const rooms = (...r: unknown[]) => agree({ ...good, rooms: r })
     for (const v of VALUES) { agree({ ...good, rooms: v }); for (const k of ['way', 'as', 'side', 'most', 'line', 'bots']) { rooms({ ...base, [k]: v }); rooms({ way: 'team', most: 4, line: 'Together', [k]: v }) } }
     let fits = 0
-    for (const way of [...ROOM_WAYS, 'alone']) for (const as of [undefined, ...ROOM_KINDS, 'duel']) for (const side of [undefined, 1, 2, 3, 4, 5]) for (const most of [1, 2, 3, 4, 6, ROOM_MOST, ROOM_MOST + 1, 2.5]) {
+    for (const way of [...ROOM_WAYS, 'alone']) for (const as of [undefined, ...ROOM_KINDS, 'duel']) for (const side of [undefined, 1, 2, 3, 4, 5]) for (const most of [1, 2, 3, 4, 6, WAY_MOST, WAY_MOST + 1, 2.5]) {
       const r = { way, as, side, most, line: `${way} ${as}` }
       rooms(r)
       if (manifestSchema.safeParse({ ...good, rooms: [r] }).success) fits++
@@ -64,6 +65,13 @@ describe('manifest check of the engine', () => {
     const { rooms: _, ...before } = good
     expect(checkManifest(before).rooms).toEqual([])
     expect(() => checkManifest({ ...good, rooms: [{ way: 'team', as: 'race', most: 9, line: '' }] })).toThrow(/rooms\.0\.most.*rooms\.0\.line.*only for the way "versus"/)
+  })
+  it('agrees on what a game can do in the formats of its creator', () => {
+    const base = { most: 8, side: 4, goals: [{ is: 'last' }, { is: 'own', id: 'king-of-cows' }], beaten: ['out', 'back'], has: ['help', 'ring'] }, match = (m: unknown) => agree({ ...good, match: m })
+    match(base); expect(manifestSchema.safeParse({ ...good, match: base }).success).toBe(true); expect(checkManifest((({ match: _, ...old }) => old)(good))).not.toHaveProperty('match')
+    for (const v of VALUES) { match(v); for (const k of Object.keys(base)) match({ ...base, [k]: v }); match({ ...base, goals: [{ is: 'last', id: v }] }); match({ ...base, goals: [{ is: 'own', id: v }] }); match({ ...base, goals: [v] }); match({ ...base, has: [v] }) }
+    for (const most of [2, FIT.people, FIT.people + 1]) for (const side of [1, FIT.side, FIT.side + 1]) match({ ...base, most, side })
+    match({ ...base, goals: GOALS.map((is) => ({ is })) }); match({ ...base, goals: GOALS.filter((g) => g !== 'own').map((is) => ({ is })) }); match({ ...base, goals: Array(21).fill({ is: 'last' }) }); match({ ...base, has: [...ABLE] }); match({ ...base, has: [...ABLE, 'ring'] }); match({ ...base, beaten: ['out', 'back', 'side', 'out'] }); match({ ...base, extra: 1 })
   })
   it('takes a game from before there were looks as soft', () => { const { look: _, ...old } = good; expect(checkManifest(old).look).toBe('soft'); expect(manifestSchema.parse(old).look).toBe('soft') })
   it('names everything that is wrong at once', () => { expect(() => checkManifest({ ...good, title: '', theme: { ...good.theme, sky: 'blue' } })).toThrow(/title: .*; .*|theme\.sky: .*; title: /) })

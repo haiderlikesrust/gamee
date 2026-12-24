@@ -12,7 +12,7 @@ import { claimsProved, isProved, judged, lookAt, provedYet, stillProved } from '
 import { isKnown, noteHeld } from './fair/runs'
 import { logError } from './http'
 import { pots } from './ledger'
-import { COIN_UNIT, economyOf, gameById, payoutsOn, settingsOf, utcDay } from './lookup'
+import { cannotWin, COIN_UNIT, economyOf, gameById, payoutsOn, settingsOf, utcDay } from './lookup'
 import { DAY, HOUR, MINUTE, oneAtATime, SECOND } from './rate'
 import { compareBooks } from './reconcile'
 import { roundId } from './schema'
@@ -229,7 +229,7 @@ export function restsOf(row: GameRow, wallet: string, now = Date.now()): Record<
 
 /** Can play, but not win: the creator, the treasury itself, whoever sits this round out, and whoever was paid for it later already. */
 export const barred = (row: GameRow, r: RoundRow): Set<string> =>
-  new Set([row.creator, row.treasury, ...resting(r, r.kind === 'contest' ? rulesOf<Contest>(r).sitOut : 0), ...laterPaid(r)])
+  new Set([...cannotWin(row), ...resting(r, r.kind === 'contest' ? rulesOf<Contest>(r).sitOut : 0), ...laterPaid(r)])
 
 export const boardOf = (r: RoundRow) => {
   const { measure, boosts, minScore } = rulesOf<Contest | EventRules>(r)
@@ -248,7 +248,7 @@ export interface List {
  * proved: only places with a run that came out the same on our side. That is for the payment. The pages show everybody who can
  * still have a place, and while a round goes on that is nearly everybody.
  */
-function listsOf(row: GameRow, r: RoundRow, limit: number, out = barred(row, r), proved = false): List[] {
+function listsOf(row: GameRow, r: RoundRow, limit: number, out: ReadonlySet<string> = barred(row, r), proved = false): List[] {
   const { measure, counts } = rulesOf<Contest | EventRules>(r), board = boardOf(r)
   // An event that is due and not opened yet, because the worker is a moment late.
   const where = counts ?? (r.status === 'waiting' ? countsNow(row) : ['alone'])
@@ -263,7 +263,7 @@ function listsOf(row: GameRow, r: RoundRow, limit: number, out = barred(row, r),
   }).filter((l) => l.places.length)
 }
 /** The players with runs alone that count when a prize is divided: those we know, and those whose run came out the same. Many new wallets with made-up scores would move the prize away from teams and matches otherwise. */
-function crowdOf(row: GameRow, r: RoundRow, board: Parameters<typeof standings>[1], out: Set<string>): string[] {
+function crowdOf(row: GameRow, r: RoundRow, board: Parameters<typeof standings>[1], out: ReadonlySet<string>): string[] {
   const who: string[] = []
   for (const s of standings(row, board, MAX_CHECKED)) {
     if (who.length >= ENOUGH) break
@@ -352,7 +352,7 @@ export const wonNow = (row: GameRow, r: RoundRow, prize: Sum): Sum => { const { 
 /** With this few players a round is easy to have to oneself. Whoever wins one has beaten somebody. */
 export const needsCrowd = (r: RoundRow) => isShortRound(r) || (r.kind === 'event' && r.ends_at - r.starts_at < LONG_EVENT)
 /** The creator and the treasury are nobody's competition. Those who sit out were there too. */
-const rivals = (row: GameRow, r: RoundRow, limit: number, proved = false) => listsOf(row, r, limit, new Set([row.creator, row.treasury]), proved)
+const rivals = (row: GameRow, r: RoundRow, limit: number, proved = false) => listsOf(row, r, limit, cannotWin(row), proved)
 /** Players of a round who were in a match with others, as many as a round needs at least. The rooms program has judged them. */
 export const playersOfMatches = (row: GameRow, r: RoundRow): string[] => ((rulesOf<Contest | EventRules>(r).counts ?? ['alone']).some((c) => c !== 'alone') ? walletsOf(rivals(row, r, SHORT.players + 2).filter((l) => l.on !== 'alone')) : [])
 /** When only teams can win, one of them alone has beaten nobody. */
@@ -448,7 +448,7 @@ async function claimantsOf(row: GameRow, r: RoundRow, bad: BadClaim[]): Promise<
     claims.set(h.wallet, (claims.get(h.wallet) ?? 0n) + BigInt(h.coin))
     if (h.win) wins.set(h.wallet, (wins.get(h.wallet) ?? 0n) + BigInt(h.coin))
   }
-  const queue = [...claims.keys()].filter((w) => w !== row.creator && w !== row.treasury && !had.includes(w)).map((w) => ({ w, at: Math.random() })).sort((a, b) => a.at - b.at).map((x) => x.w)
+  const queue = [...claims.keys()].filter((w) => !cannotWin(row).has(w) && !had.includes(w)).map((w) => ({ w, at: Math.random() })).sort((a, b) => a.at - b.at).map((x) => x.w)
   const to: Winner[] = []
   for (let i = 0; i < queue.length; i += AT_ONCE) {
     for (const wallet of await holding(row, queue.slice(i, i + AT_ONCE), need)) to.push({ wallet, rank: 0, weight: String(claims.get(wallet)!), ...(wins.has(wallet) ? { won: String(wins.get(wallet)) } : {}) })
@@ -792,7 +792,8 @@ export async function finishRounds(gameId: string): Promise<void> {
     }
     // Rounds that already have their winners come first, because their money is set aside.
     const over = () => all<RoundRow>(`SELECT * FROM rounds WHERE game_id = ? AND status IN ('paying','running') AND (status = 'paying' OR ends_at <= ?) ORDER BY status = 'running', ends_at, created_at, id`, gameId, Date.now() - COUNTED_AFTER)
-    const list = over(), kindOf = (r: RoundRow) => r.contest_id ?? r.kind
+    // Matches have nothing to do with each other: one that cannot be paid now holds up no other one.
+    const list = over(), kindOf = (r: RoundRow) => r.contest_id ?? (r.kind === 'match' ? r.id : r.kind)
     if (list.length === 0) return
     let trouble: unknown
     // Who sits out the next round of a contest depends on the one before it, and coins from rules move on to the next payment.

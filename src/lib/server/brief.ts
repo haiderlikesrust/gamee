@@ -4,7 +4,7 @@ import { isMeant, settledLine } from '../lock'
 import { MILESTONES, type GameLook, type TemplateId } from '../types'
 import { askFromWords } from './ai/ask'
 import { canHere, cannotIn, cannotSay, entryOf, madeHere, type CanId, type Made } from './ai/ask/can'
-import { failedTries, isBuilt, MAX_ATTEMPTS } from './ai/jobs'
+import { failedTries, isBuilt, MAX_ATTEMPTS, planOf } from './ai/jobs'
 import { openLines } from './ai/lock'
 import { templateManifest } from './ai/plan'
 import { get, kvGet, publishChanges, run, tx, type GameRow } from './db'
@@ -91,6 +91,14 @@ export function noteBuilt(gameId: string, n: number, lines: { id: string; ok: bo
   })
 }
 
+/** An older version came back. What was built after it is not in the game any more, so it is due again. */
+export function dropBuilt(gameId: string, after: number) {
+  tx(() => {
+    const row = rowOf(gameId)
+    if (row) run('UPDATE briefs SET built = ? WHERE game_id = ?', JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(row.built) as Record<string, Done>).filter(([, d]) => d.n <= after))), gameId)
+  })
+}
+
 /** A repair goes on with the files of a version that was taken down, so everything that version had is in the new one. */
 export function moveBuilt(gameId: string, from: number, to: number) {
   tx(() => {
@@ -113,6 +121,10 @@ const putAside = (not: Brief['not'], made: Pick<Made, 'rooms'>): PutAside[] => n
   if (id === 'together' && can) return [{ wish, id, possible: true, says: 'People can play this game together now. Switch it on under “Playing together”.' }]
   return [{ wish, id, possible: can, says: can ? 'This can be built now. Add it to what must be in.' : entry.says, ...(settled && !can && { settled }) }]
 })
+
+/** The build steps in the order of the plan. One that was left out keeps its place, so that its open lines go to the step behind it. */
+export const stepsInOrder = (g: Pick<GameRow, 'settings' | 'target_usd'>): { id: BuildStep; skip: boolean }[] =>
+  planOf(g).flatMap((c) => { const id = BUILD_STEPS.find((s) => s === c.id); return id ? [{ id, skip: !!c.skip }] : [] })
 
 // ---- For the studio ----------------------------------------------------------------------
 
@@ -143,11 +155,12 @@ export function briefView(row: GameRow): BriefView {
   const saved = storedBrief(row.id)
   const brief = saved ?? fromPrompt(row)
   const done = doneOf(row.id)
-  const left = BUILD_STEPS.filter((s) => !isBuilt(row.id, s) && failedTries(row.id, s) < MAX_ATTEMPTS)
+  const order = stepsInOrder(row), at = (s: BuildStep) => order.findIndex((x) => x.id === s)
+  const left = order.filter((s) => !s.skip && !isBuilt(row.id, s.id) && failedTries(row.id, s.id) < MAX_ATTEMPTS).map((s) => s.id)
   const must = brief.must.map((m): MustView => {
     const d = done[m.id]
     if (isIn(row.id, d, row.version_n ?? 0)) return { ...m, state: 'in', version: d!.n }
-    const comes = left.find((s) => BUILD_STEPS.indexOf(s) >= BUILD_STEPS.indexOf(m.step))
+    const comes = left.find((s) => at(s) >= at(m.step))
     return { ...m, state: !comes ? 'late' : d && !d.ok ? 'tried' : 'next', ...(comes && { comes }), ...(d?.why && { why: d.why }) }
   })
   const made = madeOf(row)

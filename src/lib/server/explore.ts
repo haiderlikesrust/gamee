@@ -70,7 +70,7 @@ function workOut(b: Board, id: string) {
   b.entries.delete(id)
   try {
     const row = gameById(id), now = Date.now()
-    if (row?.status !== 'live' || !row.mint) return
+    if (row?.status !== 'live' || row.off_at !== null || !row.mint) return
     const card = gameCard(row)
     const turn = get<{ at: number | null }>(
       `SELECT MIN(CASE WHEN starts_at > ?1 THEN starts_at ELSE ends_at END) at FROM rounds WHERE game_id = ?2 AND status IN ('waiting','running') AND ends_at > ?1`, now, id)?.at
@@ -91,7 +91,7 @@ function notice(b: Board, share: number) {
     if (last > b.read[table] && b.entries.size) for (const { id } of all<{ id: string }>(`SELECT DISTINCT game_id id FROM ${table} WHERE rowid > ?`, b.read[table])) if (b.entries.has(id)) b.waiting.add(id)
     b.read[table] = last
   }
-  const live = all<Traded>(`SELECT id, market_cap_usd, volume_usd, quote_raised, version_n, graduated_at, cover FROM games WHERE status = 'live'`)
+  const live = all<Traded>(`SELECT id, market_cap_usd, volume_usd, quote_raised, version_n, graduated_at, cover FROM games WHERE status = 'live' AND off_at IS NULL`)
   for (const row of live) {
     const e = b.entries.get(row.id)
     if (!e || e.turn <= now || e.mark !== markOf(row)) b.waiting.add(row.id)

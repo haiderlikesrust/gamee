@@ -130,13 +130,15 @@ export class Remote extends Player {
   override dispose() { super.dispose(); if (!this.foe) this.body.dispose() }
 }
 
+/** Whom a computer stays with and helps up: people, and in a format everybody of its own side who is still in it. */
+export const friendly = (ctx: Ctx, me: SeatX, s: SeatX) => (ctx.room.way === 'team' ? s.there : s !== me && s.side === me.side && !s.out && !s.gone && (s.there || s.down >= 0))
 const D = new THREE.Vector3(), E = new THREE.Vector3()
 /** Walks to the others, keeps its distance, shoots at what it sees, with pauses and mistakes. Only the host runs it. */
 export class Mind {
   private wait = 1; private rest = 0; private side = 1; private turn = 0; private to: THREE.Vector3 | null = null; private stuck = 0
   constructor(private ctx: Ctx, private me: Remote) {}
   step(dt: number) {
-    const { me, ctx } = this, { room } = ctx, p = me.position, foe = this.prey(), mate = room.way === 'team' ? this.mate() : null
+    const { me, ctx } = this, { room } = ctx, p = me.position, foe = this.prey(), mate = room.mends ? this.mate() : null
     this.wait -= dt; this.rest -= dt; this.turn -= dt
     D.set(0, 0, 0)
     if (this.turn <= 0) { this.turn = 1.5 + Math.random() * 2; this.side = -this.side }
@@ -166,7 +168,7 @@ export class Mind {
   /** The person it stays with. Whoever is down comes first. */
   private mate(): SeatX | null {
     let best: SeatX | null = null, d = Infinity
-    for (const s of this.ctx.room.seats) { const q = s.player; if (!q || !s.there) continue; const e = Math.hypot(q.position.x - this.me.position.x, q.position.z - this.me.position.z) - (q.dead ? 100 : 0); if (e < d) { d = e; best = s } }
+    for (const s of this.ctx.room.seats) { const q = s.player; if (!q || !friendly(this.ctx, this.me.seat, s)) continue; const e = Math.hypot(q.position.x - this.me.position.x, q.position.z - this.me.position.z) - (q.dead ? 100 : 0); if (e < d) { d = e; best = s } }
     return best
   }
   private prey(): Player | Mob | null {

@@ -58,7 +58,7 @@ test.each<[string, Pick<Rule, 'when' | 'then'> & Partial<Rule>]>([
 
 test('everything else a player reads', () => {
   expect(describeSplit({ prizes: 70, events: 30, build: 0, burn: 0 }, 'fees')).toBe('70% of the trading fees go to prizes and 30% into the savings for events.')
-  expect(describeSplit({ burn: 100 }, 'shop')).toBe('All of the coins from the shop go into taking coins out of the supply for good.')
+  expect(describeSplit({ burn: 100 }, 'shop')).toBe('All of the coins from the shop go into buybacks, which take coins out of the supply for good.')
   expect(describeContest(contest({ share: 3, winners: 10, minHold: 1000, sitOut: 1 }), 'MOSS')).toBe('Every day the 10 best players share 3% of the prize pot. The best run of each player counts. First place gets the most. Score boosts from tiers, groups and items do not count. Winners must hold 1,000 MOSS. A winner sits out the next day.')
   expect(describeContest(contest({ every: 'week', share: 30, winners: 1, measure: 'total', boosts: true }), 'MOSS')).toBe('Every week the best player gets 30% of the prize pot. All runs of a player are added up. Score boosts from tiers, groups and items count, but never those of wallets the creator picked by hand.')
   expect(describeTier(tier('veteran', 1000, { scoreMultiplier: 1.2, extraLives: 1, discount: 10, unlocks: ['gold'], items: ['potion'] }), terms)).toMatch(/^Veteran: hold 1,000 MOSS\. 20% more score, an extra life, 10% off in the shop, the .+ and Healing potion for free\.$/)
@@ -83,7 +83,7 @@ test('what changed is said in sentences, and nothing is said when nothing change
     treasury: plan({ fees: fees({ prizes: 60, burn: 40 }), contests: [contest({ share: 5, winners: 1 })] }),
   }
   expect(diffEconomy(book, next, g)).toEqual([
-    'New plan for what comes in from now on: 60% of the trading fees go to prizes and 40% into taking coins out of the supply for good.',
+    'New plan for what comes in from now on: 60% of the trading fees go to prizes and 40% into buybacks, which take coins out of the supply for good.',
     'New contest, “Best of the day”, from the next round. Every day the best player gets 5% of the prize pot. The best run of each player counts. Score boosts from tiers, groups and items do not count.',
     'New rule: When a boss is beaten, the player gets up to 500 MOSS, once a day.',
     'The tier Gold is gone.', 'The tier Veteran is now called Old hand.',

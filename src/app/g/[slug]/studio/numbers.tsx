@@ -19,7 +19,7 @@ function did(pot: PotId, g: GameDetail): string {
     case 'prizes': return done.prizeCoins ? `${coins(done.prizeCoins)} ${g.symbol} paid to players so far` : 'Nobody has been paid yet'
     case 'events': return g.contests.some((c) => c.every === 'event') ? 'Pays for the events you planned' : 'Waits until you plan an event'
     case 'build': return done.buildUsd ? `${usd(done.buildUsd)} went to the AI` : 'Goes on to the AI by itself'
-    case 'burn': return done.burnedCoins ? `${coins(done.burnedCoins)} ${g.symbol} burned so far` : 'Burns by itself when there is enough'
+    case 'burn': return done.burnedCoins ? `${coins(done.burnedCoins)} ${g.symbol} out of the supply for good` : (g.buybacks?.map((b) => b.next).find(Boolean) ?? 'Buys back by itself when there is enough')
   }
 }
 

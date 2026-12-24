@@ -7,7 +7,7 @@ import { waitingRules } from './ai/wiring'
 import { all, get, run, tx, type GameRow, type RoundRow, type RuleHitRow } from './db'
 
 import { fail } from './http'
-import { COIN_UNIT, economyOf, gameById, liveManifest, payoutsOn, utcDay } from './lookup'
+import { cannotWin, COIN_UNIT, economyOf, gameById, liveManifest, payoutsOn, utcDay } from './lookup'
 import { standingOf, type Standing } from './players'
 import { DAY, MINUTE, SECOND } from './rate'
 import { openRuleDay, titleOf, WON } from './rounds'
@@ -34,7 +34,7 @@ const isFor = (r: Rule, who: Standing, economy: Economy) =>
   (!r.who.tier || who.balance >= (economy.tiers.find((t) => t.id === r.who.tier)?.minHold ?? Infinity)) && (!r.who.group || who.groups.some((g) => g.id === r.who.group))
 
 /** The creator and the treasury can play, but never get coins. */
-const mayEarn = (row: GameRow, wallet: string) => wallet !== row.creator && wallet !== row.treasury
+const mayEarn = (row: GameRow, wallet: string) => !cannotWin(row).has(wallet)
 
 /**
  * How often a rule can still count for this player. Runs that are still going are not in it, because they may not count.
@@ -200,11 +200,13 @@ export function noticed(row: GameRow, wallet: string, who: Known, what: Seen): R
     let { kept, note: why } = withoutBarred(row, wallet, who, economy, all)
     if ('lasted' in what && what.lasted < LONG_ENOUGH && coinsIn(kept)) [kept, why] = [withoutCoins(kept), TOO_SHORT]
     // Coins were all there was to keep, so the rule stays open. Or the game does everything by itself, and nothing has to be counted.
-    if (!kept.length && (all.length > 0 || r.limit.per === 'run')) return why ? [{ rule: r.id, given: [], note: why }] : []
+    if (!kept.length && (all.length > 0 || (r.limit.per === 'run' && !buysBack(r)))) return why ? [{ rule: r.id, given: [], note: why }] : []
     return [{ ...give(row, note(row, r, wallet, ref, kept, economy), null), note: why }]
   }))
 }
 
+/** Its times are counted over all players, see buybacksNext() in treasury.ts. */
+const buysBack = (r: Rule) => r.then.some((t) => t.do === 'buyback')
 const watches = (row: GameRow, on: Rule['when']['on']) => economyOf(row).rules.some((r) => r.on && r.when.on === on)
 
 /** After a purchase has been recorded. */

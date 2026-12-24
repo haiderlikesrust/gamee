@@ -91,6 +91,19 @@ const confirm = (gameId: string) => call(confirmRoute, 'confirm', { gameId })
 const lands = (mint: string, name: string) => fake.coin({ mint: new PublicKey(mint), config, creator: new PublicKey(treasuryAddress(mint)), fees: 0, wallet: person.publicKey, at: 1, name, symbol: 'MALL' })
 const coins = (name: string) => D.all<{ mint: string; status: string }>('SELECT mint, status FROM games WHERE name = ?', name)
 
+test('buybacks from the description are in the rules of the coin, without another press', async () => {
+  const asked = draft('Burning Mall')
+  const r = await call(prepareRoute, 'prepare', { draft: { ...asked, prompt: `${asked.prompt}. Use 30% of the treasury for buybacks every hour.` }, firstBuy: '0' })
+  expect(r.status).toBe(200)
+  const { treasury } = JSON.parse(D.get<{ economy: string }>('SELECT economy FROM games WHERE id = ?', r.body.gameId)!.economy)
+  expect(treasury).toMatchObject({ fees: { burn: 30, prizes: 70 }, shop: { burn: 30, prizes: 70 }, buybacks: [{ on: 'minutes', every: 60, share: 100 }] })
+  // Money that the creator has divided stays as it is.
+  const own = { ...blankEconomy(), treasury: { ...blankEconomy().treasury, fees: { prizes: 100, events: 0, build: 0, burn: 0 } } }
+  const two = await call(prepareRoute, 'prepare', { draft: { ...draft('Calm Mall'), prompt: `${asked.prompt}. Use 30% of the treasury for buybacks every hour.`, economy: own }, firstBuy: '0' })
+  expect(two.status).toBe(200)
+  expect(JSON.parse(D.get<{ economy: string }>('SELECT economy FROM games WHERE id = ?', two.body.gameId)!.economy).treasury).toMatchObject({ fees: own.treasury.fees })
+})
+
 describe('a launch whose signature the page never hears of', () => {
   test('trying again gives the same transaction, so that there is only ever one coin', async () => {
     const one = await prepare('Mall Watch')

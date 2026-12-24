@@ -1,8 +1,8 @@
 import { COIN_SUPPLY } from '../../types'
 import { followTrades, openCandles } from '../candles'
-import { addEvent, get, kvGet, run, tx, type GameRow } from '../db'
-import { env } from '../env'
+import { addEvent, get, run, tx, type GameRow } from '../db'
 import { creditFees } from '../ledger'
+import { feeBpsOf } from '../lookup'
 import { recordTrades } from '../traded'
 import { chain } from './index'
 import type { GameRef } from './types'
@@ -20,9 +20,6 @@ function launched(gameId: string): { row: GameRow; ref: GameRef } {
   if (!row.mint || !row.pool || !row.config) throw new Error(`${row.name} has no coin yet, so there is nothing to sync.`)
   return { row, ref: { gameId: row.id, mint: row.mint, pool: row.pool, config: row.config, dammPool: row.damm_pool, treasury: row.treasury } }
 }
-
-/** The fee this pool was created with. TRADE_FEE_BPS may have changed since. */
-const feeBpsOf = (config: string) => kvGet<number>(`fee-bps:${config}`) ?? env().TRADE_FEE_BPS
 
 export async function syncGame(gameId: string): Promise<void> {
   const { row, ref } = launched(gameId)

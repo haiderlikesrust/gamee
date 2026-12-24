@@ -126,6 +126,7 @@ gust(k) { k.boost(2.2 * strength(k), 1.1) },
 - `Kart.TRAVELS` names the numbers that travel with a kart. A new one that changes how it drives or looks belongs in there.
 - What one kart does to others goes through `room.send` and `room.on`: `gadget`, `hit` and `home` (over the line).
 - Points, texts and moments only for `player`. The rubber band is off, and the grid is drawn by lot.
+- `match` in the manifest lets the creator shape the race: free for all, or sides of 2 to 4 whose first driver or whose places together count. The engine deals the sides and counts, `sided(ctx)` says whether there are any. Who has won is said by the engine, so give `run.end()` no title then.
 
 ## Keep
 

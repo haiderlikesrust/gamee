@@ -43,7 +43,7 @@ const TEXTS = [
 describe('which wishes have to be settled', () => {
   test('every entry of can.ts says whether it stops a launch, and why', () => {
     const by = (stops: string | null) => CAN_IDS.filter((id) => LOCKS[id].stops === stops).toSorted()
-    expect(by('game')).toEqual(['adult', 'chat', 'device', 'internet', 'making', 'people', 'platform', 'price', 'saves', 'together'])
+    expect(by('game')).toEqual(['adult', 'chat', 'device', 'format', 'internet', 'making', 'people', 'platform', 'price', 'saves', 'together'])
     expect(by('money')).toEqual(['entry', 'first', 'holders', 'invites', 'luck', 'othermoney', 'pot', 'self'])
     expect(by(null)).toEqual(['brands', 'look', 'paying'])
     for (const id of CAN_IDS) expect(LOCKS[id].why.length, id).toBeGreaterThan(20)

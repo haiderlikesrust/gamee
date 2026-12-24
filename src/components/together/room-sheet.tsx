@@ -4,12 +4,15 @@ import { useEffect, useState } from 'react'
 import { useBrowser, useCopy } from '@/components/game/bits'
 import { CheckIcon, CopyIcon, ShareIcon } from '@/components/game/icons'
 import { Button, Sheet, Spinner, Tabs } from '@/components/ui'
+import { Choice } from '@/components/rules/fields'
+import { linesOf, oldWay } from '@/lib/match'
+import { allEven } from '@/lib/places'
 import { roomPath, TIMES, WAY_NAMES, type RoomWay } from '@/lib/rooms'
 import type { GameDetail } from '@/lib/types'
 import { FREE_LINE } from './lines'
 import type { Link, LinkView } from './link'
 import { PeopleList } from './people'
-import { freePlaces, friendsCount, needsOneMore, startWords } from './room-words'
+import { formatIn, freePlaces, friendsCount, needsOneMore, placedIn, startWords, whyNotTogether } from './room-words'
 
 /** Only call it in the browser. */
 export const roomLink = (mint: string, code: string) => location.origin + roomPath(mint, code)
@@ -59,28 +62,38 @@ export function RoomSheet({ open, onClose, game, link, view }: { open: boolean; 
   }, [pressed])
   useEffect(() => { if (!waits) setPressed(false) }, [waits])
   if (!room || !code) return null
-  const ways = view.frame?.facts.ways ?? [], loading = room.people.some((p) => p.state === 'loading')
-  const places = phase === 'result' && match?.over ? match.places : null
+  const ways = view.frame?.facts.ways ?? [], formats = view.frame?.facts.formats ?? [], format = formatIn(view), apart = whyNotTogether(format, room.people.length), loading = room.people.some((p) => p.state === 'loading')
+  const places = phase === 'result' && match?.over ? match.places : null, came = (seat: number) => placedIn(view, format, seat), own = places ? came(room.seat) : null
   return (
     <Sheet calm open={open} onClose={onClose} title={view.open ? 'Who is here' : 'Play with friends'}>
       <div className="space-y-5">
         {!view.open && <div className="space-y-3"><p className="text-ink-2">Send this link to your friends. Whoever opens it plays with you.</p><InviteLink mint={game.mint} name={game.name} code={code} /></div>}
-        {!view.open && ways.length > 1 && waits && (
+        {!view.open && formats.length > 1 && waits && (
+          <Choice label="How you play" hideLabel value={format?.id ?? ''} onChange={(id) => { const f = formats.find((x) => x.id === id); if (f) link.way(oldWay(f).way, f.id) }} options={formats.map((f) => ({ id: f.id, name: f.name }))} />
+        )}
+        {format && <p className="num px-3 text-[15px] text-ink-2">{formats.length > 1 && !(waits && !view.open) ? `${format.name}. ` : ''}{linesOf(format).join(' ')}</p>}
+        {!view.open && !formats.length && ways.length > 1 && waits && (
           <Tabs<RoomWay> label="How you play" value={room.way} onChange={link.way} options={ways.map((w) => ({ id: w.way, label: WAY_NAMES[w.way] }))} />
         )}
         <section aria-label="Here now">
-          <p className="mb-2 flex items-baseline justify-between gap-3 px-3 text-[15px] text-ink-2"><span>{places ? 'The last match' : 'Here now'}</span><span className="num">{room.people.length} of {room.most}</span></p>
-          <PeopleList room={room} places={places} />
-          <p className="num mt-2 px-3 text-[15px] text-ink-2">{freePlaces(room)}</p>
+          <p className="mb-2 flex items-baseline justify-between gap-3 px-3 text-[15px] text-ink-2"><span>{!places ? 'Here now' : own && allEven(own) ? 'The last match was a draw' : 'The last match'}</span><span className="num">{room.people.length} of {room.most}</span></p>
+          <PeopleList room={room} places={places} sides={match?.sides} came={came} />
+          <p className="num mt-2 px-3 text-[15px] text-ink-2">{freePlaces(room, format)}</p>
         </section>
         {!view.open && (
           <div className="space-y-3">
             {waits ? (
-              <Button tone={needsOneMore(room) ? 'quiet' : 'ink'} size="lg" className="w-full" disabled={needsOneMore(room) || pressed} onClick={() => { setPressed(true); link.start() }}>
-                {pressed ? <><Spinner />{loading ? 'Waiting until everybody has loaded' : 'Starting'}</> : startWords(room)}
+              <Button tone={needsOneMore(room, format) ? 'quiet' : 'ink'} size="lg" className="w-full" disabled={needsOneMore(room, format) || pressed} onClick={() => { setPressed(true); link.start() }}>
+                {pressed ? <><Spinner />{loading ? 'Waiting until everybody has loaded' : 'Starting'}</> : startWords(room, format)}
               </Button>
             ) : <p className="rounded-[20px] bg-sunken px-4 py-3.5 text-center text-[15px] dark:bg-bg">The match goes on.</p>}
             <p className="px-3 text-[15px] text-ink-2">Anybody here can press Start. {friendsCount(room.way, room.as)}</p>
+            {waits && format && oldWay(format).way === 'versus' && (apart ? <p className="px-3 text-[15px] text-ink-2">{apart}</p> : (
+              <div>
+                <Button size="lg" className="w-full" disabled={pressed} onClick={link.seek}>{room.people.length > 1 ? 'Play against others together' : 'Play against others'}</Button>
+                <p className="mt-2 px-3 text-[15px] text-ink-2">{room.people.length > 1 ? 'Everybody here comes along, and you stay on one side.' : 'You go into an open match.'} There a win counts.</p>
+              </div>
+            ))}
           </div>
         )}
         {view.open && <p className="px-3 text-[15px] text-ink-2">Anybody can come in here. For a room of your own, leave this match and press With friends.</p>}

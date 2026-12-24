@@ -151,11 +151,12 @@ const isMatch = (round: string) => round.startsWith('m-')
 /**
  * The chain says who won a match that the copy does not know, or knows only as one that goes on. The wall around prizes
  * asks for a winner, so they are written down before the prize is. An open match stays open: the rooms program may still have
- * its receipt. How this winner came is not known, and 'chain' is no visitor.
+ * its receipt. How this winner came is not known, and 'chain' is no visitor. In a match with a format the wall also asks for
+ * a place. The chain does not know which one was paid, so it is the first until the receipt says it.
  */
 function wonOnChain(row: GameRow, match: string, wallet: string, at: number) {
   run(`INSERT OR IGNORE INTO matches(id, game_id, version_n, way, met, began_at, ended_at, why, created_at) VALUES(?,?,?,'versus','open',?,?,'lost',?)`, match, row.id, row.version_n ?? 1, at, at, at)
-  run(`INSERT INTO prize_seats(match_id, game_id, wallet, came, day, won) VALUES(?,?,?,'chain',?,1) ON CONFLICT(match_id, wallet) DO UPDATE SET won = 1`, match, row.id, wallet, utcDay(at))
+  run(`INSERT INTO prize_seats(match_id, game_id, wallet, came, day, won, place) VALUES(?1,?2,?3,'chain',?4,1,(SELECT 1 FROM matches WHERE id = ?1 AND format IS NOT NULL)) ON CONFLICT(match_id, wallet) DO UPDATE SET won = 1, place = COALESCE(place, excluded.place)`, match, row.id, wallet, utcDay(at))
 }
 
 /**

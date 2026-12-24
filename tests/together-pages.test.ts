@@ -37,12 +37,12 @@ describe('the question', () => {
   })
   it('stops a launch when the game it starts from cannot do it any more', () => {
     const form = { ...blankForm(), prompt: 'a quiet garden game', settings: { ...settingsSchema.parse({}), together: { way: 'versus' as const, as: 'last' as const } } }
-    expect(checkGame(form, [LAST])).toEqual({})
-    expect(checkGame(form, [FIGHT]).together).toMatch(/Choose again/)
-    expect(checkGame(form, []).together).toMatch(/Choose again/)
+    expect(checkGame(form, { rooms: [LAST] })).toEqual({})
+    expect(checkGame(form, { rooms: [FIGHT] }).together).toMatch(/Choose again/)
+    expect(checkGame(form, { rooms: [] }).together).toMatch(/Choose again/)
     // Before there is a plan nobody knows.
     expect(checkGame(form)).toEqual({})
-    expect(cannotPlay({ way: 'alone' }, [])).toBe(false)
+    expect(cannotPlay({ together: { way: 'alone' } }, { rooms: [] })).toBe(false)
   })
 })
 
@@ -152,13 +152,13 @@ describe('the chapter and the list before saving', () => {
   it('never says that it works before our test said so', () => {
     const t = { way: 'versus' as const, as: 'last' as const }
     const live = { settings: settingsSchema.parse({ together: t }), together: null }
-    expect(togetherState(t, [LAST], 'works', live)).toEqual({ is: 'works', text: 'Works now.' })
-    expect(togetherState(t, [LAST], 'works', { ...live, settings: settingsSchema.parse({}) }).text).toBe('Works for every match after you save.')
-    expect(togetherState(t, [LAST], null, live)).toMatchObject({ is: 'waits' })
-    expect(togetherState(t, [LAST], 'broken', live).text).toMatch(/found a problem/)
-    expect(togetherState(t, [FIGHT], 'works', live)).toMatchObject({ is: 'waits' })
-    expect(togetherState(t, [LAST], 'works', { ...live, together: { ways: [], waits: [], rests: 'away' } })).toMatchObject({ is: 'waits' })
-    expect(togetherState(undefined, [LAST], 'works', live).is).toBe('alone')
+    expect(togetherState({ together: t }, { rooms: [LAST] }, 'works', live)).toEqual({ is: 'works', text: 'Works now.' })
+    expect(togetherState({ together: t }, { rooms: [LAST] }, 'works', { ...live, settings: settingsSchema.parse({}) }).text).toBe('Works for every match after you save.')
+    expect(togetherState({ together: t }, { rooms: [LAST] }, null, live)).toMatchObject({ is: 'waits' })
+    expect(togetherState({ together: t }, { rooms: [LAST] }, 'broken', live).text).toMatch(/found a problem/)
+    expect(togetherState({ together: t }, { rooms: [FIGHT] }, 'works', live)).toMatchObject({ is: 'waits' })
+    expect(togetherState({ together: t }, { rooms: [LAST] }, 'works', { ...live, together: { ways: [], waits: [], rests: 'away' } })).toMatchObject({ is: 'waits' })
+    expect(togetherState({}, { rooms: [LAST] }, 'works', live).is).toBe('alone')
   })
   it('has a line for the closed chapters', () => {
     const terms = { symbol: 'COD', economy: blankEconomy(), moments: [] }

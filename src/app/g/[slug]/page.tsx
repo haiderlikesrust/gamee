@@ -14,7 +14,7 @@ type Props = { params: Promise<{ slug: string }> }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const game = load((await params).slug)
-  if (!game) return {}
+  if (!game) return { title: 'No longer here', robots: { index: false } }
   const title = `${game.name} ($${game.symbol})`
   const description = game.description || `Play ${game.name} free in your browser. ${game.symbol} is the money in it, and players can earn it by playing when a contest, an event or a rule pays.`
   const url = `/g/${game.mint}`

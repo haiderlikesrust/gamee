@@ -8,7 +8,7 @@ import { ROUND_LENGTH } from '@/lib/limits'
 import { COIN_RULES_A_DAY, POT_RULE } from '@/lib/rules'
 import { env, roomsAt } from '@/lib/server/env'
 import { tradeFees } from '@/lib/server/fees'
-import { ofTrades } from '@/components/rules/split'
+import { ofTrades } from '@/lib/split'
 import { payoutsOn, payoutsPaused } from '@/lib/server/games'
 import { DUST } from '@/lib/server/treasury'
 import { siteStates } from '@/lib/server/plugins/settings'
@@ -42,7 +42,7 @@ export default function HowPage() {
         <div className="mt-8 grid gap-x-12 gap-y-7 px-1 md:grid-cols-3">
           <Point title="Pots never mix">Each part goes into a pot of its own in the moment it comes in. Neither the creator nor the AI can turn prize money into something else later.</Point>
           <Point title="Players are paid in the coin">The pot first buys the game’s coin on the market, then pays it to the players who earned it. {payoutsOn() ? 'Everybody can see each payment on the game’s page.' : 'Payouts are switched off on this site right now.'}</Point>
-          <Point title="Burning">The pot buys coins and takes them out of the supply for good. Coins that players spend in the shop can do the same.</Point>
+          <Point title="Buybacks">The pot buys the game’s coin on the market and takes it out of the supply for good. The creator decides how much goes there and when it is used, for example every hour or every 100 matches. If they do not say when, it happens by itself.</Point>
         </div>
       </Chapter>
 

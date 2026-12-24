@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react'
 import { MiniBar, POT_FILL } from '@/components/rules/split-bar'
 import { PotIcon } from '@/components/rules/icons'
-import { ofTrades } from '@/components/rules/split'
+import { ofTrades } from '@/lib/split'
 import { TogetherRules } from '@/components/together/page-bits'
 import { Button, cx } from '@/components/ui'
 import { coins, usd } from '@/lib/client'
@@ -47,13 +47,13 @@ function didLine(pot: PotId, { treasury: t, symbol, contests }: GameDetail): str
       return !event ? 'Saved until the creator plans an event.' : event.state === 'running' ? `${event.name} is on now. The rest is saved for the next one.` : `Saved for ${event.name}.`
     }
     case 'build': return t.done.buildUsd >= 0.01 ? `Paid ${usd(t.done.buildUsd)} for building so far.` : 'Nothing paid for building yet.'
-    case 'burn': return t.done.burnedCoins > 0 ? `Took ${coins(t.done.burnedCoins)} ${symbol} out of the supply for good.` : 'Nothing burned yet.'
+    case 'burn': return t.done.burnedCoins > 0 ? `Took ${coins(t.done.burnedCoins)} ${symbol} out of the supply for good.` : 'No buyback yet.'
   }
 }
 
 /** The same before there is any money: what the pot is for. */
 const willLine = (pot: PotId, game: GameDetail): string => pot === 'events' ? didLine(pot, game)
-  : { prizes: `For contests, and for rules that pay ${game.symbol}.`, build: 'Extra money for the AI, so that the game grows faster.', burn: `Buys ${game.symbol} and takes it out of the supply for good.` }[pot]
+  : { prizes: `For contests, and for rules that pay ${game.symbol}.`, build: 'Extra money for the AI, so that the game grows faster.', burn: `Buys ${game.symbol} on the market and takes it out of the supply for good.` }[pot]
 
 export function Treasury({ game, config, payouts }: { game: GameDetail; config: PublicConfig | undefined; payouts: boolean | undefined }) {
   const { treasury: t } = game
@@ -80,6 +80,20 @@ export function Treasury({ game, config, payouts }: { game: GameDetail; config: 
           </li>
         ))}
       </ul>
+      {!!game.buybacks?.length && (
+        <div className="mt-9 border-t border-line pt-6">
+          <h3 className="text-lg">When coins are bought back</h3>
+          <ul className="mt-4 grid gap-x-12 gap-y-6 sm:grid-cols-2">
+            {game.buybacks.map((b) => (
+              <li key={b.id} className="num min-w-0">
+                <p className="max-w-[52ch] text-pretty [overflow-wrap:anywhere]">{b.text}</p>
+                {b.part !== undefined && <div aria-hidden className="mt-2.5 h-2 overflow-hidden rounded-full bg-sunken dark:bg-line"><div className="h-full rounded-full bg-pot-burn transition-[width] duration-700" style={{ width: `${Math.round(Math.min(Math.max(b.part, 0), 1) * 100)}%` }} /></div>}
+                {b.next && <p className="mt-1.5 text-[15px] text-ink-3">{b.next}</p>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {game.shop.length > 0 && <p className="num mt-6 max-w-[70ch] text-[15px] text-ink-2">{describeSplit(shop, 'shop')}</p>}
       {payouts === false && <p className="mt-6 text-[15px] font-medium">Payouts are switched off on this site at the moment. Everything stays in the treasury until they are on.</p>}
     </section>

@@ -3,7 +3,7 @@ import { readEconomy } from '../rules'
 import { COIN_DECIMALS, COIN_SUPPLY, manifestSchema, settingsSchema, USD, type DialView, type Economy, type Manifest, type Settings } from '../types'
 import { chain } from './chain'
 import type { GameRef } from './chain/types'
-import { all, get, type GameRow } from './db'
+import { all, get, kvGet, type GameRow } from './db'
 import { dataPath, env } from './env'
 import { fail, logError } from './http'
 import { DAY } from './rate'
@@ -21,17 +21,18 @@ export const gameById = (id: string) => get<GameRow>('SELECT * FROM games WHERE 
 /** Only for the short name itself. What comes in from outside goes through findGame. */
 export const gameBySlug = (slug: string) => get<GameRow>('SELECT * FROM games WHERE slug = ?', slug)
 
-const live = (where: string, key: string) => all<GameRow>(`SELECT * FROM games WHERE ${where} AND status = 'live' LIMIT 2`, key)
+/** off: those that the owner took off the site. Everything else on the site knows only the others. */
+const live = (where: string, key: string, off = false) => all<GameRow>(`SELECT * FROM games WHERE ${where} AND status = 'live' AND off_at IS ${off ? 'NOT ' : ''}NULL LIMIT 2`, key)
 
 /** A Solana address has 32 to 44 letters and numbers. Its capitals may have been lost on the way here. */
 export const looksLikeAddress = (text: string) => /^[A-Za-z0-9]{32,44}$/.test(text)
 
 /** The live coin with this address. One that only differs in capital letters counts as long as it is the only one. */
-export function gameByAddress(address: string): GameRow | undefined {
+export function gameByAddress(address: string, off = false): GameRow | undefined {
   if (!looksLikeAddress(address)) return undefined
-  const [exact] = live('mint = ?', address)
+  const [exact] = live('mint = ?', address, off)
   if (exact) return exact
-  const [near, another] = live('mint = ? COLLATE NOCASE', address)
+  const [near, another] = live('mint = ? COLLATE NOCASE', address, off)
   return another ? undefined : near
 }
 
@@ -46,14 +47,24 @@ export function cleanKey(text: string): string {
  * The live game that the last part of an address on this site means. A coin's page has the address of the coin. The short
  * names from before still work, but only when no coin has this address, so nobody can call a coin like the address of another.
  */
-export function findGame(text: string): GameRow | undefined {
+export function findGame(text: string, off = false): GameRow | undefined {
   const key = cleanKey(text)
   if (!key) return undefined
-  return gameByAddress(key) ?? (looksLikeAddress(key) ? undefined : live('slug = ?', key.toLowerCase())[0])
+  return gameByAddress(key, off) ?? (looksLikeAddress(key) ? undefined : live('slug = ?', key.toLowerCase(), off)[0])
 }
+
+/** Wallets that can play and never win anything of this game, whatever the way: no prize, no place, no coins from a rule. Everything that pays somebody asks here. */
+export const cannotWin = (row: Pick<GameRow, 'creator' | 'treasury'>): ReadonlySet<string> => new Set([row.creator, row.treasury])
 
 /** A launched game, or a 404 the page can show. */
 export const liveGame = (address: string): GameRow => findGame(address) ?? fail(404, 'not_found', 'There is no game at this address.')
+
+/** For whoever holds the coin of a game that the owner took off the site. They can sell it, and nobody can buy it any more. */
+export function tradedGame(address: string, side: 'buy' | 'sell' | null): GameRow {
+  const off = findGame(address) ? undefined : findGame(address, true)
+  if (off && side === 'buy') fail(409, 'taken_off', `${off.name} was taken off this site, so nobody can buy it here. You can still sell it.`)
+  return off ?? liveGame(address)
+}
 
 export function gameRef(row: GameRow): GameRef {
   if (!row.mint || !row.pool || !row.config) fail(409, 'not_launched', 'This coin has not launched yet.')
@@ -103,6 +114,8 @@ export const dialsOf = (m: Pick<Manifest, 'dials' | 'params'> | null): DialView[
 
 // ---- Money ----------------------------------------------------------------
 
+/** The fee this pool was created with. TRADE_FEE_BPS may have changed since. */
+export const feeBpsOf = (config: string) => kvGet<number>(`fee-bps:${config}`) ?? env().TRADE_FEE_BPS
 export const coinPriceUsd = (row: Pick<GameRow, 'market_cap_usd'>) => row.market_cap_usd / COIN_SUPPLY
 /** The SOL price the last sync used. Keeps page views off the network and consistent with the market cap shown. */
 export const solPriceUsd = (row: Pick<GameRow, 'market_cap_usd' | 'price_quote'>) => (row.price_quote > 0 ? coinPriceUsd(row) / row.price_quote : 0)

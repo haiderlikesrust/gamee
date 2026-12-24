@@ -3,9 +3,10 @@ import { readFileSync } from 'node:fs'
 import * as esbuild from 'esbuild'
 import type { Ctx, Game } from '../games/engine/types'
 import { parseGameMessage, type GameToHost, type HostToGame } from '../src/lib/bridge'
+import { oldWay, type MatchFormat } from '../src/lib/match'
 import { CLOSED, looksOf, readDown, readFromProgram, roomItems, roomPlayer, waysOf, type Facts, type FromProgram, type RoomInfo, type RoomProof, type Together, type ToProgram } from '../src/lib/rooms'
 import type { GamePlayer, Item, Manifest } from '../src/lib/types'
-import { createBench } from '../rooms/kit/bench'
+import { createBench, formatFacts } from '../rooms/kit/bench'
 import { fakeTime, type FakeTime } from '../rooms/kit/time'
 import { toLobby, type Link, type WireOptions } from '../rooms/kit/wire'
 import { createPage, type Page } from './room-dom'
@@ -125,8 +126,9 @@ export function trace(ctx: Ctx): string {
 export interface TableOptions extends From {
   seed?: number; wire?: WireOptions; /** Which of the game's ways, by "team", "race", "fight", "last" or "turns". Default: the first. */ kind?: string
   minutes?: number; dials?: Record<string, number>; most?: number; side?: number; bots?: boolean; met?: 'open' | 'link'
+  /** Instead of one of its ways: formats of a creator. */ formats?: MatchFormat[]
 }
-export interface SitOptions { wire?: WireOptions; seed?: number; /** Its own bot plays. Default yes. */ bot?: boolean; fps?: number; pictures?: () => number; /** Called after every picture. */ sees?(ctx: Ctx): void; /** Milliseconds to load the game. */ loads?: number; items?: Item[]; player?: GamePlayer; room?: string | null; /** Do not wait until the game stands. */ quick?: boolean }
+export interface SitOptions { wire?: WireOptions; seed?: number; /** Its own bot plays. Default yes. */ bot?: boolean; fps?: number; pictures?: () => number; /** Called after every picture. */ sees?(ctx: Ctx): void; /** Milliseconds to load the game. */ loads?: number; items?: Item[]; player?: GamePlayer; room?: string | null; /** The format he picked, and with whom he came. */ wants?: string; party?: string; /** Do not wait until the game stands. */ quick?: boolean }
 
 const blank = (n: number) => ({
   n, code: null as string | null, seat: -1, info: null as RoomInfo | null, load: null as Extract<FromProgram, { t: 'load' }> | null, page: null as Page | null, made: null as Made | null, ready: false,
@@ -152,9 +154,9 @@ export type Table = Awaited<ReturnType<typeof table>>
 export async function table(game: Source, o: TableOptions = {}) {
   const { seed = 1, wire = { ping: 50 }, met = 'open' } = o, built = await build(game, o), { manifest } = built
   const bench = createBench({ seed, wire }), { time, lobby, site } = bench
-  const mine = (manifest.rooms ?? []).find((r) => !o.kind || (r.way === 'team' ? 'team' : r.as ?? 'race') === o.kind), way = mine && waysOf({ way: mine.way, ...(mine.way === 'versus' && { as: mine.as ?? 'race' }) } as Together, [mine], 'works').ways[0]
+  const mine = (manifest.rooms ?? []).find((r) => !o.kind || (r.way === 'team' ? 'team' : r.as ?? 'race') === o.kind), way = o.formats ? { ...oldWay(o.formats[0]!), line: '' } : mine && waysOf({ way: mine.way, ...(mine.way === 'versus' && { as: mine.as ?? 'race' }) } as Together, [mine], 'works').ways[0]
   if (!way) throw new Error('This game has no "rooms" in its manifest')
-  const facts: Facts = { version: 1, settings: { dials: o.dials ?? {}, look: {}, minutes: o.minutes ?? 0 } as Facts['settings'], ways: [{ way: way.way, as: way.as, most: o.most ?? way.most, side: o.side ?? way.side, bots: o.bots ?? way.bots }] }
+  const facts: Facts = o.formats ? { ...formatFacts(o.formats, o.minutes), settings: { dials: o.dials ?? {}, look: {}, minutes: o.minutes ?? 0 } as Facts['settings'] } : { version: 1, settings: { dials: o.dials ?? {}, look: {}, minutes: o.minutes ?? 0 } as Facts['settings'], ways: [{ way: way.way, as: way.as, most: o.most ?? way.most, side: o.side ?? way.side, bots: o.bots ?? way.bots }] }
   const chairs: Chair[] = []
   let count = 0
 
@@ -164,7 +166,7 @@ export async function table(game: Source, o: TableOptions = {}) {
     const flow = (f: typeof me.up) => { let from = time.now(), sum = 0; return (b: number) => { const t = time.now(); if (t - from >= 1000) { f.most = Math.max(f.most, sum); from = t; sum = 0 } sum += b; f.bytes += b; f.packets++ } }
     const goesUp = flow(me.up), comesDown = flow(me.down)
     let link: Link | null = null, gone = false, tries = 0, match = 0, reached = 0, hidden = false, slow = false
-    const ticket = (room: string | null) => site.seal(site.ticket(facts, { p: person, animal, looks, met, way: facts.ways[0]!.way, room, game: 'pretend' }))
+    const ticket = (room: string | null) => site.seal(site.ticket(facts, { p: person, animal, looks, met, way: facts.ways[0]!.way, room, game: 'pretend', wants: s.wants ?? null, party: s.party ?? null }))
     const say = (m: ToProgram) => { goesUp(JSON.stringify(m).length); link?.text(m) }
     const post = (m: HostToGame) => me.page?.post(m)
 
@@ -178,7 +180,7 @@ export async function table(game: Source, o: TableOptions = {}) {
         const g = parseGameMessage(raw)
         if (!g) { me.errors.push(`The page cannot read ${JSON.stringify(raw)?.slice(0, 200)}`); return }
         if (g.t !== 'net') me.said.push(g)
-        if (g.t === 'hello') post({ t: 'setup', ...m.facts.settings, room: { way: w.way, as: w.as, most: w.most, side: w.side, seat: me.seat } })
+        if (g.t === 'hello') post({ t: 'setup', ...m.facts.settings, room: { ...(m.format ? startOf(m.facts.formats!.find((f) => f.id === m.format) as MatchFormat) : { way: w.way, as: w.as, most: w.most, side: w.side }), seat: me.seat } })
         else if (g.t === 'ready') { me.ready = true; post({ t: 'init', v: 1, symbol: 'TEST', player: roomPlayer(owner, items, w.way), items: roomItems(items, w.way), tiers: [], muted: true, practice: false, spots: [], rules: [] }); if (me.info) post({ t: 'room', room: me.info }); say({ t: 'ready', load: m.load }) }
         else if (g.t === 'error') me.errors.push(`${g.phase}: ${g.message}\n${g.stack ?? ''}`)
         else if (g.t === 'net') { goesUp(g.b.byteLength); link?.binary(new Uint8Array(g.b)) }
@@ -194,7 +196,7 @@ export async function table(game: Source, o: TableOptions = {}) {
       if (!m) throw new Error(`The page cannot read ${JSON.stringify(raw).slice(0, 200)}`)
       me.heard.push(m); comesDown(JSON.stringify(m).length)
       if (m.t === 'welcome') { me.seat = m.seat; me.code = m.code; tries = 0 }
-      else if (m.t === 'load') { if (me.load && me.ready && JSON.stringify(me.load.facts) === JSON.stringify(m.facts)) { me.load = m; say({ t: 'ready', load: m.load }) } else open(m) }
+      else if (m.t === 'load') { if (me.load && me.ready && JSON.stringify([me.load.facts, me.load.format]) === JSON.stringify([m.facts, m.format])) { me.load = m; say({ t: 'ready', load: m.load }) } else open(m) }
       else if (m.t === 'room') { me.info = m.room; if (me.ready) post({ t: 'room', room: m.room }) }
       else if (m.t === 'go') { match = m.match; reached = 0; post(m) }
       else if (m.t === 'need' || m.t === 'dealt') post(m)
@@ -251,5 +253,6 @@ export async function table(game: Source, o: TableOptions = {}) {
     close() { for (const c of chairs) c.close() },
   }
 }
+const startOf = (f: MatchFormat) => { const { way, as, most, side } = oldWay(f); return { way, as, most, side, format: f } }
 /** Number of the newest event in a packet, as the page needs it to come back. */
 function lastOf(b: Uint8Array): number { const d = readDown(b); let n = 0; for (const i of d?.items ?? []) if (i.k === 'event') n = Math.max(n, i.n); return n }

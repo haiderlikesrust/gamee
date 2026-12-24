@@ -1,20 +1,20 @@
 import * as THREE from 'three'
 import type { Hud } from './hud'
 import type { Person, RoomInfo, TogetherMenu, RoomWay } from '../../src/lib/rooms'
+import { SIDE_COLORS } from '../../src/lib/match'
 import { SEAT_COLORS, WAY_NAMES } from '../../src/lib/rooms'
 import type { Player } from './players'
 import type { Room, SeatX } from './room'
+import type { Table } from './table'
 
 // What a player sees of a room: who is here, the names in the countdown, a mark over every head, whose turn it is, the
 // ring, who has beaten whom, and the places at the end. Every line about coins is drawn by the Ploot page over the game,
 // never here: a game does not know what a match is worth. Names come from others, so they only ever become text.
 
-export interface Row { name: string; color: string; me: boolean; /** null for computers and while nobody knows. */ place: number | null; score: number; bot: boolean }
-
 const CSS = `.cg-room{position:absolute;inset:0;pointer-events:none;z-index:28}.cg-room .cg-card{pointer-events:auto;display:grid;gap:16px;width:min(420px,100%);padding:26px}
 .cg-room>.mid{position:absolute;inset:0;display:none;align-items:center;justify-content:center;padding:max(20px,env(safe-area-inset-top)) 20px max(20px,env(safe-area-inset-bottom))}.cg-room>.mid.on{display:flex}.cg-room>.mid.dim{background:rgba(16,19,27,.38)}
-.cg-room h2{font-size:27px}.cg-folk{display:grid;gap:7px;margin:0;padding:0;list-style:none}.cg-folk li{display:flex;align-items:center;gap:11px;min-height:40px;padding:5px 13px;border-radius:14px;background:var(--sunk);font-weight:600}.cg-folk li.me{outline:2px solid var(--ink)}
-.cg-folk i{flex:none;width:15px;height:15px;border-radius:50%;background:var(--c)}.cg-folk span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cg-folk b{font-variant-numeric:tabular-nums;min-width:22px}.cg-room:has(>.on){z-index:55}.cg-room:has(>.on) .cg-fell{visibility:hidden}.cg-folk small{color:var(--ink2);font-size:14px;font-weight:600}
+.cg-room h2{font-size:27px}.cg-folk{display:grid;gap:7px;margin:0;padding:0;list-style:none}.cg-folk.many{max-height:min(420px,48vh);overflow:auto;padding:2px}.cg-folk li{display:flex;align-items:center;gap:11px;min-height:40px;padding:5px 13px;border-radius:14px;background:var(--sunk);font-weight:600}.cg-folk li.me{outline:2px solid var(--ink)}
+.cg-folk i{flex:none;width:15px;height:15px;border-radius:50%;background:var(--c)}.cg-folk span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cg-folk b{font-variant-numeric:tabular-nums;min-width:22px}.cg-room:has(>.on){z-index:55}.cg-room:has(>.on) .cg-fell{visibility:hidden}.cg-folk small{color:var(--ink2);font-size:14px;font-weight:600}.cg-folk span em{display:block;font-style:normal;font-weight:500;font-size:14px;line-height:1.3;color:var(--ink2);white-space:normal}.cg-folk li:has(em){padding:8px 13px}.cg-folk.end b{min-width:14px;text-align:center}.cg-folk.end small{flex:none;font-variant-numeric:tabular-nums}
 .cg-say{position:absolute;left:50%;top:max(58px,calc(env(safe-area-inset-top) + 58px));transform:translateX(-50%);display:grid;gap:7px;justify-items:center;text-align:center}.cg-say div{background:var(--chip);border-radius:16px;padding:8px 16px;font-weight:650;font-size:15px;max-width:86vw}.cg-say div.bad{background:var(--bad);color:var(--inv)}.cg-say div[hidden]{display:none}
 .cg-fell{position:absolute;right:max(16px,env(safe-area-inset-right));top:34%;display:grid;gap:5px;justify-items:end}.cg-fell div{background:var(--chip);border-radius:12px;padding:5px 11px;font-size:14px;font-weight:600}.cg-fell em{font-style:normal;color:var(--ink2);font-weight:500}
 /* Eight places and the buttons under them have to be seen at once: a game on its coin page is 540 high, a phone 360. */
@@ -23,6 +23,27 @@ const CSS = `.cg-room{position:absolute;inset:0;pointer-events:none;z-index:28}.
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e }
 const time = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+const listed = (l: readonly string[]) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0] ?? '')
+const short = (l: readonly string[]) => (l.length > 3 ? [...l.slice(0, 2), `${l.length - 2} more`] : l)
+/** Rounds won so far, the own side first. */
+const ROUND = (room: Room) => {
+  const of = room.format?.rounds.of ?? 1
+  if (of < 2) return ''
+  const wins = (side: number) => room.won.filter((w) => w === side).length, best = room.sides.filter((s) => s !== room.me.side).sort((a, b) => wins(b) - wins(a))[0]
+  return `Round ${room.round + 1} of ${of}${room.won.length && best !== undefined ? `, ${wins(room.me.side)} to ${wins(best)}` : ''}`
+}
+/** Where the match stands: who is left, or what the sides have reached. */
+const STAND = (room: Room): string | null => {
+  const f = room.format!, g = f.goal, me = room.me.side, sided = f.sides.as !== 'each', of = (side: number) => room.seats.filter((s) => s.side === side && !s.out && !s.gone).length
+  if (room.as === 'last') {
+    const others = room.standing.filter((s) => s !== me), round = ROUND(room)
+    const now = !sided ? LEFT(room) : others.length === 1 ? `${of(me)} against ${of(others[0]!)} left` : `${others.length + (of(me) ? 1 : 0)} sides left${of(me) ? `, ${of(me)} of yours` : ''}`
+    return round ? `${round}. ${now}` : now
+  }
+  if (room.as !== 'fight') return null
+  const best = room.sides.filter((s) => s !== me).sort((a, b) => room.tally(b) - room.tally(a))[0]
+  return `${room.sideName(me)} ${room.tally(me)}${best === undefined ? '' : `, ${room.sideName(best)} ${room.tally(best)}`}${g.is === 'first' ? `. First to ${g.to}` : ''}`
+}
 /** Computers are never counted as people, and nobody has to guess who is one. */
 const LEFT = (room: Room) => { const c = room.machines, some = `${c} ${c === 1 ? 'computer' : 'computers'}`; return room.solo ? `${some} left` : c ? `${room.left} left and ${some}` : `${room.left} left` }
 const LOOK = new THREE.Vector3()
@@ -59,7 +80,7 @@ export class RoomUi {
     if (playing || this.mode === 'result' && info.phase === 'result') { if (this.mode === 'result') this.next(); return }
     if (this.mode === 'menu') return
     const list = el('ul', 'cg-folk')
-    for (const p of info.people) list.append(this.person(p.name, SEAT_COLORS[p.seat]!.hex, p.seat === info.seat, info.phase === 'match' && (p.state === 'playing' || p.state === 'out') ? 'Playing' : STATE[p.state] ?? ''))
+    for (const p of info.people) list.append(this.person(p.name, (p.side === undefined ? SEAT_COLORS[p.seat % SEAT_COLORS.length]! : SIDE_COLORS[p.side % SIDE_COLORS.length]!).hex, p.seat === info.seat, info.phase === 'match' && (p.state === 'playing' || p.state === 'out') ? 'Playing' : STATE[p.state] ?? ''))
     const waits = info.phase === 'waiting' && info.left === null, alone = info.people.length < 2, here = info.people.filter((p) => p.state === 'here').length
     const row = el('div', 'cg-row')
     if (waits && !(alone && (info.as === 'last' || (info.as === 'turns' && !info.bots)))) row.append(this.button(alone ? 'Start alone' : 'Start', 'go', () => this.act.start()))
@@ -74,19 +95,27 @@ export class RoomUi {
   begins(room: Room) {
     this.hide(); this.with = null
     if (room.quiet) return
+    if (room.format && room.format.sides.as !== 'each') {
+      const mates = room.seats.filter((s) => !s.me && s.side === room.me.side).map((s) => (s.bot ? 'a computer' : s.name)), people = mates.filter((n) => n !== 'a computer'), machines = mates.length - people.length
+      const own = short([...people, ...(machines ? [machines === 1 ? 'a computer' : `${machines} computers`] : [])]), others = room.sides.filter((s) => s !== room.me.side), role = room.me.role
+      this.with = [ROUND(room), role ? `You are the ${role}` : '', `${own.length ? `With ${listed(own)}, against` : 'Against'} ${others.length > 3 ? `${others.length} other sides` : listed(others.map((s) => room.sideName(s)))}`].filter(Boolean).join('. ')
+      return
+    }
     const names = room.seats.filter((s) => !s.me && s.there).map((s) => s.name), machines = room.fights ? room.seats.filter((s) => s.bot).length : 0
     const who = names.length > 3 ? [...names.slice(0, 3), `${names.length - 3} more`] : names
     if (machines) who.push(machines === 1 ? 'a computer' : `${machines} computers`)
     if (who.length) this.with = `${room.fights ? 'Against' : 'With'} ${who.length > 1 ? `${who.slice(0, -1).join(', ')} and ${who.at(-1)}` : who[0]}`
   }
-  beaten(room: Room, who: SeatX, by: SeatX | null) {
+  beaten(room: Room, who: SeatX, by: SeatX | null, waits = false) {
     if (room.quiet) return
+    if (waits) { this.fallen(...(by ? [by.me ? 'You' : by.name, ' brought down ', who.me ? 'you' : who.name] : [who.me ? 'You' : who.name, who.me ? ' are down' : ' is down', ''])); return }
     const d = el('div'), a = by ? (by.me ? 'You' : by.name) : null
     if (a) d.append(el('span', '', a), el('em', '', room.way === 'team' ? '' : ' beat '), el('span', '', who.me ? 'you' : who.name)); else d.append(el('span', '', who.me ? 'You' : who.name), el('em', '', room.way === 'team' ? (who.me ? ' are down' : ' is down') : room.as === 'fight' ? ' fell' : who.me ? ' are out' : ' is out'))
     if (room.way === 'team' && a) { d.textContent = ''; d.append(el('span', '', who.me ? 'You' : who.name), el('em', '', who.me ? ' are down' : ' is down')) }
-    while (this.fell.children.length > 3) this.fell.firstChild!.remove()
-    this.fell.append(d); setTimeout(() => d.remove(), 5000)
+    this.news(d)
   }
+  private fallen(a = '', does = '', b = '') { const d = el('div'); d.append(el('span', '', a), el('em', '', does), el('span', '', b)); this.news(d) }
+  private news(d: HTMLElement) { while (this.fell.children.length > 3) this.fell.firstChild!.remove(); this.fell.append(d); setTimeout(() => d.remove(), 5000) }
   home(room: Room, who: SeatX, seconds: number) { if (!room.quiet && !who.me && seconds >= 0) this.hud.toast(`${who.name} has finished`, { seconds: 3 }) }
   near(s: SeatX | null) { this.line('near', s ? `Stay with ${s.name} and hold E to help` : null) }
 
@@ -94,22 +123,22 @@ export class RoomUi {
   step(room: Room) {
     const { hud } = this
     for (const s of room.seats) {
-      const p = s.player
+      const p = s.player, mate = room.way === 'team' || (room.format !== null && s.side === room.me.side)
       // Who is watched stands in the line above.
-      if (s.me || !p || s.gone || s === room.watched || (s.out && room.as === 'last') || (p.dead && room.fights)) continue
+      if (s.me || !p || s.gone || s === room.watched || (s.out && room.fights && (room.as === 'last' || room.format)) || (p.dead && room.fights && !(mate && room.mends && s.down >= 0))) continue
       // A friend behind the back is shown only when he needs help or is far away, or the edge of the picture is full of names.
-      const lost = room.way === 'team' && (s.down >= 0 || p.position.distanceToSquared(room.ctx.camera.position) > 200)
+      const lost = mate && (s.down >= 0 || p.position.distanceToSquared(room.ctx.camera.position) > 200)
       const o = (p as { model?: { object: { position: { x: number; y: number; z: number } } } }).model?.object.position ?? p.position, foe = room.fights && s.side !== room.me.side
       // Against each other nobody is shown through a wall.
       if (foe && (!room.ctx.player || (room.look.quietNames && !this.aimed(room, p)) || !room.ctx.physics.sees(room.ctx.camera.position, p.eye))) continue
-      hud.marker(`seat${s.n}`, { x: o.x, y: o.y + p.height + 0.55, z: o.z }, { label: s.down >= 0 ? `${s.name} needs help` : s.name, color: s.color, edge: lost, bar: room.way === 'team' && !(p.maxHealth <= 1) ? p.health / p.maxHealth : undefined })
+      hud.marker(`seat${s.n}`, { x: o.x, y: o.y + p.height + 0.55, z: o.z }, { label: s.down >= 0 && room.mends ? `${s.name} needs help` : s.name, color: s.color, edge: lost, bar: mate && !(p.maxHealth <= 1) ? p.health / p.maxHealth : undefined })
     }
     const z = room.zone
-    this.line('left', room.as === 'last' ? LEFT(room) : null)
+    this.line('left', room.format ? STAND(room) : room.as === 'last' ? LEFT(room) : null)
     if (z) { const at = room.ctx.time.now * 1000, end = this.closes(room, at); this.line('ring', room.outside ? 'Go back into the ring' : z.closing ? 'The ring is closing' : end !== null ? `The ring closes in ${time(end)}` : null, room.outside) } else this.line('ring', null)
     const t = room.whose
     this.line('turn', t ? `${t.seat.me ? 'Your turn' : `${t.seat.name}'s turn`}${t.left === null ? '' : ` ${Math.ceil(t.left)}`}` : null)
-    this.line('wait', room.watched ? `You watch ${room.watched.name}` : room.returns > 0 ? `Back in ${Math.ceil(room.returns)}` : room.me.down >= 0 && room.way === 'team' ? 'You are down. A friend can help you up' : null)
+    this.line('wait', room.watched ? `You watch ${room.watched.name}` : room.returns > 0 ? `Back in ${Math.ceil(room.returns)}` : room.me.down >= 0 && room.mends && !room.me.out ? 'You are down. A friend can help you up' : null)
   }
   /** The player looks at him, or stands next to him. A name over every head would show people whom nobody has noticed yet. */
   private aimed(room: Room, p: Player) {
@@ -138,14 +167,22 @@ export class RoomUi {
     e.textContent = i.phase === 'countdown' || (i.phase === 'result' && left !== null) ? `Next match in ${left ?? 0}` : i.people.length < 2 ? 'The others have left.' : ''
     const go = this.card.querySelector<HTMLElement>('.go'); if (go) go.hidden = left !== null || i.phase === 'countdown' || (i.people.length < 2 && i.as === 'last')
   }
-  /** Everybody's place and score. */
-  result(title: string, rows: Row[], facts: [string, string][], info: RoomInfo | null) {
+  /** Everybody's place, and what counted for it. */
+  result(title: string, own: string, { rows, above }: Table, facts: [string, string][], info: RoomInfo | null) {
     this.info = info ?? this.info
-    const list = el('ul', 'cg-folk'); for (const r of rows.slice(0, 8)) list.append(this.person(r.name, r.color, r.me, r.bot && !r.score ? '' : r.score.toLocaleString('en-US'), r.place ? String(r.place) : '-'))
+    const list = el('ul', `cg-folk end${rows.length > 8 ? ' many' : ''}`), bots = rows.filter((r) => r.bot).length
+    for (const r of rows) {
+      const li = this.person(r.name, r.color, r.me && !r.who, r.got, r.place ? String(r.place) : '-')
+      if (r.me) li.className = 'me'
+      if (r.who) li.querySelector('span')!.append(el('em', '', r.who))
+      list.append(li)
+    }
+    const note = bots ? [el('p', '', `${above > bots ? `${above - bots} more ${above - bots === 1 ? 'computer' : 'computers'} had more too. ` : ''}Computers take no place.`)] : []
     const next = el('p'); next.dataset.next = '1'
     const row = el('div', 'cg-row'); row.append(this.button('Play again', 'go', () => this.act.start()), this.button('Leave', '', () => this.act.leave()))
-    const more = el('p', '', facts.slice(0, 3).map(([k, v]) => `${k} ${v}`).join(', '))
-    this.put('result', `r${performance.now()}`, el('h2', '', title), ...(facts.length ? [more] : []), list, next, row)
+    const more = el('p', '', [own, facts.slice(0, 3).map(([k, v]) => `${k} ${v}`).join(', ')].filter(Boolean).join('. '))
+    this.put('result', `r${performance.now()}`, el('h2', '', title), ...(more.textContent ? [more] : []), list, ...note, next, row)
+    if (rows.length > 8) list.querySelector('.me')?.scrollIntoView({ block: 'nearest' })
     this.next()
   }
   /** Escape in a match. The others play on. */
@@ -169,9 +206,9 @@ export function playButtons(m: TogetherMenu | null, again = false): string {
   if (!m || !m.ways.length || (again && m.here < 1)) return `<button type="button" class="go" data-a="play">Play${again ? ' again' : ''}</button>`
   const go = m.play === 'together', two = m.ways.length > 1
   const one = (a: string, id: string, text: string, line: string | null) => `<div class="cg-with"><button type="button" data-a="${a}" data-id="${id}">${esc(text)}</button>${under(line)}</div>`
-  const others = two ? m.ways.map((w) => one('with', `any ${w.way}`, WAY_NAMES[w.way], w.line)).join('') : go ? '' : m.here > 0 ? one('with', 'any', 'With others', m.lines.other) : ''
-  return `<style>.cg-with{flex:1 1 0;display:grid;gap:5px;text-align:center}.cg-with small{color:var(--ink2);font-size:14px}@media(max-width:640px){.cg-title .cg-card:has(.cg-with){max-height:calc(100% - 72px)}}</style><div class="cg-with"><button type="button" class="go" data-a="${go ? 'with' : 'play'}" data-id="${go ? 'any' : ''}">Play</button>${under(m.lines.play)}</div><div class="cg-row">${go ? one('play', '', 'Alone', m.lines.other) : ''}${others}${one('with', 'friends', 'With friends', m.lines.friends)}</div>`
+  const others = two ? m.ways.map((w) => one('with', `any ${w.way}${w.format ? ` ${w.format}` : ''}`, w.name ?? WAY_NAMES[w.way], w.line)).join('') : go ? '' : m.here > 0 ? one('with', 'any', 'With others', m.lines.other) : ''
+  return `<style>.cg-with{flex:1 1 0;display:grid;gap:5px;text-align:center}.cg-with small{color:var(--ink2);font-size:14px}.cg-row.many{flex-wrap:wrap}.cg-row.many .cg-with{flex:1 1 30%;align-content:start}@media(max-width:640px){.cg-title .cg-card:has(.cg-with){max-height:calc(100% - 72px)}}</style><div class="cg-with"><button type="button" class="go" data-a="${go ? 'with' : 'play'}" data-id="${go ? 'any' : ''}">Play</button>${under(m.lines.play)}</div><div class="cg-row${m.ways.length > 2 ? ' many' : ''}">${go ? one('play', '', 'Alone', m.lines.other) : ''}${others}${one('with', 'friends', 'With friends', m.lines.friends)}</div>`
 }
 export const ownLine = (m: TogetherMenu | null) => (m?.own ? `<p style="font-size:15px">${esc(m.own)}</p>` : '')
 /** What a button of playButtons() asks for. */
-export function wantOf(id: string | undefined): { want: 'any' | 'friends'; way: RoomWay | null } { const [want, way] = (id ?? '').split(' '); return { want: want === 'friends' ? 'friends' : 'any', way: way === 'team' || way === 'versus' ? way : null } }
+export function wantOf(id: string | undefined): { want: 'any' | 'friends'; way: RoomWay | null; format?: string } { const [want, way, format] = (id ?? '').split(' '); return { want: want === 'friends' ? 'friends' : 'any', way: way === 'team' || way === 'versus' ? way : null, ...(format && { format }) } }

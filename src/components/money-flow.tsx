@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { describeSplit } from '@/lib/rules'
 import type { PublicConfig, Treasury } from '@/lib/types'
-import { ofTrades } from './rules/split'
+import { ofTrades } from '@/lib/split'
 import { SplitBar } from './rules/split-bar'
 import { cx } from './ui'
 

@@ -3,16 +3,17 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { Button, cx } from '@/components/ui'
 import { coins, usd } from '@/lib/client'
-import { describeContest, describeSplit, TREASURY_PLANS, type TreasuryPlan } from '@/lib/rules'
-import type { Treasury } from '@/lib/types'
-import { useDesk } from './context'
+import { blankEconomy, describeContest, describeSplit, TREASURY_PLANS, type TreasuryPlan } from '@/lib/rules'
+import type { PotId, Treasury } from '@/lib/types'
+import { Buybacks } from './buybacks'
+import { asItRuns, itself, useDesk } from './context'
 import { Contests } from './contests'
 import { Part } from './entry'
 import { Events } from './events'
 import { TextButton } from './fields'
 import { PotIcon, TickIcon } from './icons'
 import { MatchPrizePart } from '../together/match-prize'
-import { likeTrades, ofTrades } from './split'
+import { likeTrades, ofTrades } from '@/lib/split'
 import { MiniBar, SplitBar } from './split-bar'
 
 const TRADED = 1000
@@ -22,26 +23,33 @@ const SPENT = 10_000
 const cents = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
 export function Money() {
-  const { book, change, game } = useDesk()
-  const t = book.economy.treasury
+  const desk = useDesk(), { book, change, game } = desk
+  const t = book.economy.treasury, auto = itself(desk), runs = asItRuns(desk).treasury
   const bps = game.config?.fees.treasuryBps ?? 120
-  const set = (next: Partial<Treasury>) => change({ treasury: { ...t, ...next } })
+  // Whoever moves anything here has decided, also when everything is saved in the end.
+  const set = (next: Partial<Treasury>) => change({ treasury: { ...t, ...next, own: true } })
+  const byItself = () => { const { own: _own, ...rest } = t; setOwn({}); change({ treasury: { ...rest, ...pickSplit(blankEconomy().treasury) } }) }
   // Everything into the savings is what a game does when nobody decided. That is no decision to show off.
   const [own, setOwn] = useState<{ fees?: true; shop?: true }>({})
   /** The bar that was just asked for. The button that did it is gone, so the focus goes there. */
   const [asked, setAsked] = useState<'fees' | 'shop' | null>(null)
-  const decided = { fees: own.fees || t.fees.events < 100, shop: own.shop || t.shop.events < 100 }
+  const decided = { fees: own.fees || t.own || t.fees.events < 100, shop: own.shop || t.own || t.shop.events < 100 }
   return (
     <>
       <Part title={`Of every trade, ${bps / 100}% goes to your game. What should happen with it?`}
         text={`When people trade ${usd(TRADED)} of ${game.symbol}, that is ${cents((TRADED * bps) / 10_000)}.${decided.fees ? ' Drag the dividers, or use the buttons.' : ''}`}>
         <Plans current={t} decided={!!decided.fees} onUse={(plan) => { setOwn({ fees: true, shop: true }); set(plan.treasury) }} />
-        {!decided.fees ? <Undecided text="Nothing is decided yet. Until then, all of it is saved for events."><TextButton onClick={() => { setOwn({ ...own, fees: true }); setAsked('fees') }}>Divide it myself</TextButton></Undecided>
-          : <div className="mt-6"><SplitBar focus={asked === 'fees'} label="Where the trading fees go" parts={t.fees} onChange={(fees) => set({ fees })} column={`of ${usd(TRADED)} traded`} amount={(p) => cents(ofTrades(p, TRADED, bps))} /></div>}
+        {auto ? (
+          <Undecided pot="burn" text={<>Until you decide, it runs by itself: {describeSplit(runs.fees, 'fees').replace(/^Of the trading fees,? /, '').replace(/\.$/, '')} of what comes in.{runs.contests.length > t.contests.length && ' The best players of every day win the prizes.'} Buybacks take the coins they buy out of the supply for good.</>}>
+            <TextButton onClick={() => { change({ treasury: runs, rules: asItRuns(desk).rules }); setAsked('fees') }}>Divide it myself</TextButton>
+            <TextButton onClick={() => set({})}>Save all of it for events</TextButton>
+          </Undecided>
+        ) : !decided.fees ? <Undecided text="Nothing is decided yet. Until then, all of it is saved for events."><TextButton onClick={() => { setOwn({ ...own, fees: true }); setAsked('fees') }}>Divide it myself</TextButton></Undecided>
+          : <div className="mt-6"><SplitBar focus={asked === 'fees'} label="Where the trading fees go" parts={t.fees} onChange={(fees) => set({ fees })} column={`of ${usd(TRADED)} traded`} amount={(p) => cents(ofTrades(p, TRADED, bps))} />{!game.live && <TextButton className="mt-2" onClick={byItself}>Let it run by itself instead</TextButton>}</div>}
       </Part>
 
       <Part title="And the coins from the shop?" text={`Every ${game.symbol} that players spend in the shop comes back to your game. This is where it goes.`}>
-        {!decided.shop ? (
+        {auto || (!game.live && !decided.shop) ? <Undecided pot="burn" text="These go the same way by themselves, until you decide."><></></Undecided> : !decided.shop ? (
           <Undecided text="Not decided yet either, so these coins are saved for events too.">
             {t.fees.events + t.fees.build < 100 && <TextButton onClick={() => { set({ shop: likeTrades(t.fees) }); setAsked('shop') }}>Same as the trades</TextButton>}
             <TextButton onClick={() => { setOwn({ ...own, shop: true }); setAsked('shop') }}>Divide them myself</TextButton>
@@ -50,16 +58,19 @@ export function Money() {
       </Part>
 
       <Contests />
+      <Buybacks />
       <MatchPrizePart />
       <Events />
     </>
   )
 }
 
-const Undecided = ({ text, children }: { text: string; children: ReactNode }) => (
+const pickSplit = ({ fees, shop }: Treasury) => ({ fees, shop })
+
+const Undecided = ({ text, children, pot = 'events' }: { text: ReactNode; children: ReactNode; pot?: PotId }) => (
   <div className="mt-4 grid grid-cols-[40px_minmax(0,1fr)] items-center gap-x-4 rounded-[22px] border-2 border-dashed border-line px-4 py-3 first:mt-0 sm:grid-cols-[40px_minmax(0,1fr)_auto] sm:px-5">
-    <span className="grid size-10 shrink-0 place-items-center rounded-[14px] bg-sunken text-ink-3 dark:bg-line/60"><PotIcon pot="events" /></span>
-    <p>{text}</p>
+    <span className="grid size-10 shrink-0 place-items-center rounded-[14px] bg-sunken text-ink-3 dark:bg-line/60"><PotIcon pot={pot} /></span>
+    <p className="num text-pretty">{text}</p>
     <div className="flex flex-wrap gap-x-5 max-sm:col-start-2">{children}</div>
   </div>
 )

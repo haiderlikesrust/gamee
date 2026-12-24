@@ -6,7 +6,7 @@ import { runsBehind, standings, totalOf } from '../boards'
 import { all, get, run, tx, type GameRow, type RoundRow } from '../db'
 import { sessionSecret } from '../secret'
 import { logError } from '../http'
-import { coinPriceUsd, COIN_UNIT, publishedManifest } from '../lookup'
+import { cannotWin, coinPriceUsd, COIN_UNIT, publishedManifest } from '../lookup'
 import { DAY, HOUR, MINUTE, SECOND } from '../rate'
 import { barred, boardOf, COUNTED_AFTER, rulesOf, type EventRules } from '../rounds'
 import { COIN_RULES_A_DAY } from '../../rules'
@@ -241,7 +241,7 @@ export function wantedFor(row: GameRow, f: Pick<FairRun, 'run_id' | 'wallet'>, n
  * paid four times out of five. And every run of one that sent us a changed tape.
  */
 function forCoins(row: GameRow, f: Pick<FairRun, 'run_id' | 'wallet'>, endedAt: number): boolean {
-  if (f.wallet === row.creator || !get(`SELECT 1 FROM rule_hits WHERE ref = ? AND coin <> '0' AND status IN ('counted','closed')`, f.run_id)) return false
+  if (cannotWin(row).has(f.wallet) || !get(`SELECT 1 FROM rule_hits WHERE ref = ? AND coin <> '0' AND status IN ('counted','closed')`, f.run_id)) return false
   if (byChance('rules', f.run_id)) return true
   const known = get<{ same: number; lie: number }>(`SELECT COALESCE(SUM(again = 'same'), 0) same, COALESCE(SUM(again = 'lie' AND checked_at > ?), 0) lie FROM fair_runs WHERE game_id = ? AND wallet = ? AND run_id <> ?`, endedAt - REMEMBERED, row.id, f.wallet, f.run_id)!
   if (!known.same || known.lie) return true

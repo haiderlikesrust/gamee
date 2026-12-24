@@ -1,7 +1,7 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import { ofTrades } from '@/components/rules/split'
+import { ofTrades } from '@/lib/split'
 import { cx } from '@/components/ui'
 import { coins, playPath, shortAddress, usd } from '@/lib/client'
 import type { GameDetail, PublicConfig } from '@/lib/types'

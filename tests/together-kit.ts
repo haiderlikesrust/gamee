@@ -52,7 +52,7 @@ export function createPage(b: Bench, o: PageOptions = {}) {
       if (wrong) throw wrong
       if (body.want === 'any' && !body.code && o.nobody?.()) return { nobody: true }
       const met: Met = body.want === 'any' ? 'open' : 'link'
-      const ticket = site.ticket(it.facts, { p: me, met, room: body.code ?? null, way: body.way ?? it.facts.ways[0]!.way })
+      const ticket = site.ticket(it.facts, { p: me, met, room: body.code ?? null, way: body.way ?? it.facts.ways[0]!.way, ...(it.facts.formats && { wants: body.format ?? null, party: body.party ?? null }) })
       it.runs.push(ticket.id)
       const session: PlaySession = { sessionId: body.sessionId ?? `session-${++sessions}`, version: it.facts.version, player, settings: it.facts.settings }
       return { url: 'http://localhost:3400', ticket: site.seal(ticket), session }

@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto'
 import { customAlphabet } from 'nanoid'
+import { runsByItself } from '../rules'
+import { asSaid } from '../together'
 import { draftSchema, TEMPLATES, type Draft, type GamePlan, type RuleHit, type Signable } from '../types'
 import { orderCover } from './ai/cover-orders'
 import { planFor } from './ai/plan'
@@ -154,11 +156,12 @@ export const prepareLaunch = (input: unknown, wallet: string, firstBuy: bigint):
 
 async function prepare(input: unknown, wallet: string, firstBuy: bigint): Promise<PreparedLaunch> {
   mayLaunch()
-  const draft = parse(draftSchema, input)
+  const typed = parse(draftSchema, input)
   if (firstBuy < 0n) fail(400, 'invalid', 'The first buy cannot be negative.')
-  const of = createHash('sha256').update(JSON.stringify([draft, String(firstBuy)])).digest('hex')
+  const of = createHash('sha256').update(JSON.stringify([typed, String(firstBuy)])).digest('hex')
   const same = await sameLaunch(wallet, of)
   if (same) return same
+  let draft = typed
   if (!imageFile(draft.logo)) fail(400, 'no_logo', 'The logo is missing. Upload it again.')
   const links = cleanLinks(draft.links)
   // Only a wallet from ADMIN_WALLETS may launch the coin of the site itself. The wallet is the one that signed in.
@@ -176,14 +179,19 @@ async function prepare(input: unknown, wallet: string, firstBuy: bigint): Promis
   if (draft.higgsfield && !higgsfieldOn()) fail(409, 'no_higgsfield', 'Higgsfield pictures are not available right now. Untick "Use Higgsfield" and launch again.')
   // Last, because it is the only check that can cost money. The template is decided here, whatever the page showed.
   const plan = await planFor(draft.prompt, { mayUseModel: true, start: draft.start })
+  // Whoever writes "last one to survive wins" and presses Launch gets that, without answering the question about it.
+  draft = asSaid(plan.together, typed)
+  checkEconomy(draft.economy)
   // Nor for a game that nobody has seen running yet, as long as somebody is about to look.
   const base = readManifest(templateDir(plan.template))
   if ('manifest' in base && untried(plan.template, templateDir(plan.template), base.manifest.look)) fail(503, 'not_tried', 'The game your coin starts with has just been changed on this site and is being tried out right now. That takes a few minutes. Nothing was launched and nothing was charged. Keep this page open and launch again then.')
   // No coin for a game that cannot be built. The same text gets the same answer here and on the page.
   const brief = await checkLock(draft, plan, wallet)
   checkRulesFit(draft.economy, plan.without, draft.symbol)
-  const settings = checkSettings(draft.settings, plan.dials, plan.without, undefined, plan.rooms)
+  const settings = checkSettings(draft.settings, plan.dials, plan.without, undefined, plan)
   const events = checkLaunchEvents(draft.events ?? [], plan.dials, plan.without)
+  // What nobody has decided about the money runs by itself. The page has shown the same.
+  const economy = runsByItself(draft.economy, events.length > 0, plan.buyback)
 
   // Once more, because the planner can take a while.
   mayLaunch()
@@ -199,7 +207,7 @@ async function prepare(input: unknown, wallet: string, firstBuy: bigint): Promis
     run(`INSERT INTO games(id, slug, status, prompt, template, builder, higgsfield, name, symbol, description, logo, links, economy, settings, launch_events, creator, treasury, target_usd, created_at)
          VALUES(?,?,'launching',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       id, free, draft.prompt, plan.template, draft.builder, draft.higgsfield ? 1 : 0, draft.name, draft.symbol, draft.description, draft.logo,
-      JSON.stringify(links), JSON.stringify(draft.economy), JSON.stringify(settings), events.length ? JSON.stringify(events) : null, wallet, treasury, usdMicros(env().TARGET_BUDGET_USD), Date.now())
+      JSON.stringify(links), JSON.stringify(economy), JSON.stringify(settings), events.length ? JSON.stringify(events) : null, wallet, treasury, usdMicros(env().TARGET_BUDGET_USD), Date.now())
     savePlugins(id, plugins)
     saveBrief(id, brief)
     noteMeant(id, promisesOf(draft))

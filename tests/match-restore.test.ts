@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { contest, HOUR, UNIT } from './kit'
+import { KNOWN, settle } from '../src/lib/match'
 import type { Contest } from '../src/lib/types'
 import { MINUTE, pretendStage } from './match-stage'
 import { coinRule, matchWorld, pot } from './match-prize-cases'
@@ -73,6 +74,26 @@ describe('the copy was made in the middle of a match', () => {
     await disaster(); await comparePass()
     for (let i = 0; i < 3; i++) { await worker(g.id); k.pass(10 * MINUTE + 15_000) }
     expect(sent(/-c-ten-/)).toEqual(paid)
+    await k.walletFits(g.id)
+  })
+})
+
+// The chain says who was paid, and not in which place. The wall around prizes asks for a place in a match with a format, so the books
+// could not take in what was paid, and no payment of the whole site went out any more.
+describe('the copy was made in the middle of a match with a format', () => {
+  const DUOS = settle({ id: 'duos', ...KNOWN.duos, people: { least: 2, most: 4 } }).format, FFA = settle({ id: 'ffa', ...KNOWN['free-for-all'], people: { least: 2, most: 4 } }).format
+  test.each([['duos', DUOS, [0, 1, 0, 1], undefined], ['places', FFA, [0, 1, 2, 3], [60, 30, 10]]] as const)('%s: what was paid is booked, nobody is paid twice, and payments go on', async (_, format, sides, places) => {
+    const g = await k.world(4, pot({ matchPrize: { share: 5, minHold: 10_000, ...(places && { places: [...places] }) } }), 40), had = sent(/^reward:m-/).length, m = await begin(g.id, g.seats(0, 1, 2, 3), { format, sides: [...sides] })
+    await B.makeCopy(PLACE, 'hour')
+    const said = [...(format === FFA ? [1, 2, 3, 4] : sides.map((s) => s + 1)), ...Array(20).fill(0)]
+    await m.end(format === FFA ? [null, null, null, null] : [null, 40, null, 50], { length: 200, why: format === FFA ? 'time' : 'last', seats: sides.map(() => ({ says: said })) }); await worker(g.id)
+    const prizes = sent(/^reward:m-/).slice(had); expect(prizes).toHaveLength(2)
+    k.pass(20 * MINUTE)
+    await disaster(); await comparePass()
+    expect(payoutsHeld()).toBeNull()
+    for (let i = 0; i < 3; i++) { await M.overMatch(k.row(g.id), m.id); await worker(g.id) }
+    expect(sent(/^reward:m-/).slice(had)).toEqual(prizes); expect(round(m.id)!.status).toBe('done')
+    expect(k.rewards(g.id).filter((r) => r.round === `m-${m.id}`).map((r) => [r.wallet, r.status]).toSorted()).toEqual(prizes.map((p) => [p.wallet, 'paid']).toSorted())
     await k.walletFits(g.id)
   })
 })

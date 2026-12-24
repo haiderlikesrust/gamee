@@ -1,4 +1,5 @@
 import { chance } from './time'
+import type { GoMore } from '../../src/lib/match'
 import { zoneAt, type Deal, type RoomInfo, type RoomKind, type RoomWay } from '../../src/lib/rooms'
 
 // Pretend games, one of each kind. They have no picture, but they keep to the rules a real one has to keep to: everybody
@@ -13,7 +14,7 @@ export interface Hands {
   over(): void
   deal(d: Deal): void
 }
-export interface Scene { me: number; seats: readonly number[]; seed: number; way: RoomWay; as: RoomKind | null; most: number; side: number; bots: boolean; minutes: number }
+export interface Scene { me: number; seats: readonly number[]; seed: number; way: RoomWay; as: RoomKind | null; most: number; side: number; bots: boolean; minutes: number; /** Only in a format. */ more?: GoMore }
 export interface PretendGame {
   on(e: Ev): void
   think(clock: number, hands: Hands, room: RoomInfo, host: boolean): void

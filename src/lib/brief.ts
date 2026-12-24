@@ -62,6 +62,8 @@ const answerSchema = z.object({
   never: z.literal(true).optional(),
   /** People play against each other, and whoever wins a match gets a part of the prize pot. The page sets both. */
   match: z.literal(true).optional(),
+  /** The way to play together that comes closest to what they described. The page puts it into the game. */
+  near: z.literal(true).optional(),
 })
 export type Answer = z.infer<typeof answerSchema>
 
@@ -110,6 +112,8 @@ const askSchema = z.object({
   offered: z.array(z.string().max(BRIEF_LIMITS.line)).max(8).optional(),
   /** Rules that only a model found in the description, with the words they stand on. Like all others they are offered, and nothing is paid before the creator adds one. */
   rules: z.array(z.object({ rule: z.unknown(), quote: z.string().max(400), note: z.string().max(400).optional() })).max(8).default([]),
+  /** Ways to play together that only a model found, for example in another language. The page offers them like the ones from the words. */
+  matches: z.array(z.unknown()).max(5).optional(),
   /** What it says about who earns coins, in the creator's words. That is for step 3, and not part of the brief. */
   coins: z.array(z.string().max(BRIEF_LIMITS.line)).max(BRIEF_LIMITS.coins).default([]),
   /** What it says about coins, and no rule, contest, note or question came from it. The page says it back and asks, and no launch waits for it. */
@@ -383,6 +387,8 @@ export const hasBrief = (t: Talk) => counts(t) || (!!t.start && t.ask.missing?.w
 export interface Read { rule: Rule; quote: string; note?: string }
 export const readOf = (t: Talk) => t.ask.rules as Read[]
 
+/** They picked the closest match this game can do. */
+export const takesNear = (t: Pick<Talk, 'given'> | null) => !!t?.given.some((g) => g.question.answers.find((a) => a.id === g.pick)?.near)
 /** They picked that whoever wins a match gets a part of the prize pot. */
 export const paysMatches = (t: Pick<Talk, 'given'> | null) => !!t?.given.some((g) => g.question.answers.find((a) => a.id === g.pick)?.match)
 

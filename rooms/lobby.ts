@@ -3,6 +3,7 @@ import {
   CODE_LENGTH, CODE_LETTERS, LIMITS, openTicket, TIMES,
   type CloseCode, type Mac, type RoomLine, type RoomLook, type RoomMatch, type RoomStats, type Ticket, type ToProgram,
 } from '../src/lib/rooms'
+import { tableFor } from '../src/lib/match'
 import { createRoom, type Room } from './room'
 
 // All rooms of this program: who goes into which one, and what our site hears about them. Still no network in here.
@@ -35,6 +36,8 @@ type Entry = { readonly key: string; readonly room: Room; due: number }
 const SLACK = 30_000
 /** After its start the program lets everybody in who says that he comes back, also when it has much to do. They were all here a moment ago. */
 const WARM = 60_000
+/** Friends who go to strangers together need a fresh ticket each, and then all of them are here within this. */
+const PARTY = 30_000
 
 const newCode = () => Array.from(randomBytes(CODE_LENGTH), (b) => CODE_LETTERS[b & 31]!).join('')
 const secure = () => randomInt(2 ** 32) / 2 ** 32
@@ -50,12 +53,16 @@ export function createLobby({ mac, today, random = secure, crowded = () => false
    */
   const used = new Map<string, number>(), played = new Map<string, number>()
   let resting = false, tidied = 0, began: number | null = null
+  /** How many people come with a party. Its name is the code of the room they were in. */
+  const parties = new Map<string, { n: number; until: number }>()
+  let latest = 0
 
   /** The code of another game opens a room of its own. Nobody comes from one game into the room of another. */
   const keyOf = (game: string, code: string) => `${code} ${game}`
   function make(first: Ticket, code: string, now: number): Entry {
     const id = () => { const m = randomBytes(18).toString('base64url'); matches.set(m, e); return m }
-    const e: Entry = { key: keyOf(first.game, code), room: createRoom({ code, met: first.met, first, now, random, id, played }), due: now + random() * TIMES.gather }
+    const expect = (party: string) => parties.get(keyOf(first.game, party))?.n ?? 1, seek = (party: string, n: number) => { parties.set(keyOf(first.game, party), { n, until: latest + PARTY }) }
+    const e: Entry = { key: keyOf(first.game, code), room: createRoom({ code, met: first.met, first, now, random, id, played, expect, seek }), due: now + random() * TIMES.gather }
     rooms.set(e.key, e)
     return e
   }
@@ -86,8 +93,12 @@ export function createLobby({ mac, today, random = secure, crowded = () => false
     const there = named(t)
     if (there) return there
     if (t.met === 'link') return make(t, t.room ?? newCode(), now)
+    // To his friends, also when their match runs already: then he is in the next one.
+    const friends = t.party ? openOnes(t.game).find((e) => within(e, () => e.room.party(t.party!), false)) : undefined
+    if (friends) return friends
     // Whoever is here. Also when an open room is gone since the last visit, for example after a restart: all of them meet again like this.
     const fit = openOnes(t.game).flatMap((e) => within(e, () => { const s = e.room.suits(t, now); return s ? [{ e, ...s, runs: e.room.look(now).phase === 'match' }] : [] }, []))
+    if (t.facts.formats) return tableFor(fit.map((f) => ({ ...f, format: f.format ?? '', most: f.most ?? 0, takes: true })), t.wants ?? null)?.e ?? make(t, newCode(), now)
     const best = (list: typeof fit) => list.toSorted((a, b) => b.people - a.people || a.inMs - b.inMs)[0]?.e
     // One that starts soon, else a match that lets people in, else one to watch until the next match, else a new one.
     return best(fit.filter((r) => !r.runs && r.inMs <= TIMES.soon)) ?? best(fit.filter((r) => r.runs && r.inMs < Infinity)) ?? best(fit.filter((r) => r.inMs === Infinity)) ?? make(t, newCode(), now)
@@ -103,7 +114,7 @@ export function createLobby({ mac, today, random = secure, crowded = () => false
 
   return {
     enter(sealed: string, back: { match: number; seen: number } | undefined, line: RoomLine, now: number): Guest | { no: CloseCode } {
-      began ??= now
+      latest = now; began ??= now
       const t = open(sealed, now), { people, perAddress } = LIMITS.program
       if (!t) return { no: 4003 }
       const seat0 = seatOf(t)
@@ -140,7 +151,7 @@ export function createLobby({ mac, today, random = secure, crowded = () => false
 
     /** Often. Each room moves on every TIMES.gather, and not all of them at the same moment. */
     tick(now: number) {
-      began ??= now
+      latest = now; began ??= now
       for (const e of rooms.values()) {
         if (now < e.due) continue
         e.due = Math.max(e.due + TIMES.gather, now + TIMES.gather / 2)
@@ -153,6 +164,7 @@ export function createLobby({ mac, today, random = secure, crowded = () => false
       if (now - tidied < 10_000) return
       tidied = now
       for (const [t, until] of used) if (until <= now) used.delete(t)
+      for (const [p, { until }] of parties) if (until <= now) parties.delete(p)
       for (const [run, since] of played) if (now - since > 2 * TIMES.receipt) played.delete(run)
       for (const [id, e] of matches) if (!within(e, () => e.room.one(id, now), null)) { matches.delete(id); told.delete(id) }
     },

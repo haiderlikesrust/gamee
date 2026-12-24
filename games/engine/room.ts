@@ -1,13 +1,16 @@
 import * as THREE from 'three'
 import { shuffled } from '../../rooms/deal'
 import type { Played } from '../../src/lib/bridge'
-import { computerName, DOUBT, lastLength, lastOf, LIMITS, lateInto, meter, readDown, ROOM_EVENTS, ROOM_FRAME_SAYS, ROOM_MOST, SEAT_COLORS, sideOf, TIMES, TO_ALL, TO_HOST, WIRE_WORD, writeUp, zoneAt, type Down, type Json, type OverWhy, type Person, type Ring, type RoomApi, type RoomFromGame, type RoomInfo, type RoomKind, type RoomProof, type RoomSetup, type RoomToGame, type RoomWay, type Seat, type SendOptions, type Zone } from '../../src/lib/rooms'
+import { colorOf, minutesOf, type GoMore, type MatchFormat, type Role } from '../../src/lib/match'
+import { cameIn } from '../../src/lib/places'
+import { computerName, DOUBT, lastLength, lastOf, LIMITS, lateInto, meter, readDown, ROOM_EVENTS, ROOM_FRAME_SAYS, ROOM_MOST, sideOf, TIMES, TO_ALL, TO_HOST, WIRE_WORD, writeUp, zoneAt, type Down, type Json, type OverWhy, type Person, type Ring, type RoomApi, type RoomFromGame, type RoomInfo, type RoomKind, type RoomProof, type RoomSetup, type RoomToGame, type RoomWay, type Seat, type SendOptions, type Zone } from '../../src/lib/rooms'
 import { Character, humanoid } from './character'
 import { angleDelta, clamp, toVec, type PointLike } from './math'
 import { Late, Remote } from './mate'
 import { Mob, Nav, type HitInfo, type Pickup } from './mobs'
 import { Vehicle, type HurtOptions, type Player } from './players'
-import { RoomUi, type Row } from './room-ui'
+import { RoomUi } from './room-ui'
+import { tableOf, titleOf, type Table, type Was, type What } from './table'
 import type { Ctx, Run } from './types'
 import { Reader, sameAs, Writer, type Things } from './wire'
 
@@ -61,6 +64,8 @@ export interface PeopleLook {
 /** So many effects a second go to the others. The rest is left out. */
 const EFFECTS = 40
 const STEP = 1 / 60
+/** Seconds somebody can lie on the ground in a match in which the last side wins, and seconds a friend needs to help him up. */
+const BLEED = 20, HELP = 2
 /** Everything the program will take is a little more than this. */
 const EVENTS = LIMITS.event.perSecond - 2
 const round = (x: number) => Math.round(x * 1000) / 1000
@@ -84,7 +89,14 @@ export class SeatX implements Seat<Player> {
   readonly late = new Late()
   /** Health this screen knows it must have lost, for "last". */
   lost = 0
-  constructor(private readonly room: Room, readonly n: number, public side: number) {}
+  /** In a format: whom he has beaten, how often he fell, who brought him down, and when this browser last said something about it. */
+  beats = 0; falls = 0; downBy: number | null = null; said = -9
+  /** Of a computer: the game says when it has come in. */
+  came: number | null = null
+  constructor(private readonly room: Room, readonly n: number, public side: number, public part: number | null = null) {}
+  /** What his role gives him. */
+  get powers(): Role | null { return this.part === null ? null : this.room.format?.roles[this.part] ?? null }
+  get role() { return this.powers?.name ?? null }
   get me() { return this.n === this.room.seat && !this.room.nobody }
   get person(): Person | null { return this.room.info?.people.find((p) => p.seat === this.n && (p.state === 'playing' || p.state === 'out')) ?? null }
   /** Only in "last": whoever is away is still himself. */
@@ -92,8 +104,10 @@ export class SeatX implements Seat<Player> {
   get bot() { return !this.there && this.room.bots }
   /** Nobody plays it, and no computer either. */
   get gone() { return !this.there && !this.room.bots }
-  get name() { return this.room.solo && this.n === 0 ? 'You' : this.there ? this.room.info?.people.find((p) => p.seat === this.n)?.name ?? 'Player' : computerName(this.n) }
-  get color() { return SEAT_COLORS[this.n]!.hex }
+  get name() { return this.room.solo && this.n === 0 ? 'You' : this.there ? this.room.info?.people.find((p) => p.seat === this.n)?.name ?? 'Player' : this.room.format ? `${this.shade.name} computer` : computerName(this.n) }
+  /** The colour of his side, or his own one. */
+  private get shade() { return colorOf(this.room.format, this.n, this.side) }
+  get color() { return this.shade.hex }
   get score() { return this.me ? this.room.points() : this.points }
   get player(): Player | null { return this.thing ?? (this.n === this.room.seat ? this.room.own : this.far) }
   look(key: string) {
@@ -113,6 +127,10 @@ interface Figure { seat: number; kind: number; flags: number; p: THREE.Vector3; 
 export class Room implements RoomApi<Player, Thing, Character> {
   readonly solo: boolean
   readonly together: boolean
+  /** The creator's format, and what the program has drawn for this round. */
+  readonly format: MatchFormat | null; private more: GoMore | null = null
+  /** Points of the rounds before. */
+  private carried = 0
   way: RoomWay | null; as: RoomKind | null
   /** Your own number. */
   seat = 0
@@ -124,6 +142,8 @@ export class Room implements RoomApi<Player, Thing, Character> {
   thinking = false
   /** startRun, an event or a shared call: this code runs on every screen. */
   everywhere = false
+  get round() { return this.more?.round ?? 0 }
+  get won(): readonly (number | null)[] { return this.more?.won ?? [] }
   /** Seconds after which it is over. A fight without an end would never pay anybody. */
   get length() { return this.as === 'last' ? 0 : (this.minutes ?? 0) * 60 || (this.as === 'fight' ? TIMES.last / 1000 : 0) }
   /** Whose doing the engine is telling the game about. undefined: nobody's in particular, so it counts for everybody. */
@@ -163,11 +183,11 @@ export class Room implements RoomApi<Player, Thing, Character> {
   private title = ''; private facts: [string, string][] = []
   /** Milliseconds of the match, for everybody who is out. */
   private outs = new Map<number, number>()
-  private homes = new Map<number, { t: number; score: number }>(); private wins = new Map<number, number>(); private won: boolean | null | undefined; private saidDone = false; private saidOver = false
+  private homes = new Map<number, { t: number; score: number }>(); private wins = new Map<number, number>(); private victor: boolean | null | undefined; private saidDone = false; private saidOver = false
   private joins = new Map<number, boolean>(); private asked = new Map<number, number>()
   private wounds = new Map<string, (now: number, n?: number) => boolean>(); private open = new Map<number, { seat: number; share: number; until: number }>(); private blows = 0
   private respawn = 0; private fell = 0; private watch = 0; private begin_: THREE.Vector3[] = []; private hurtAt = 0
-  private over_: { until: number; rows: Row[]; left: number | null; sent: boolean; match: number; places: number[] | null; why: OverWhy } | null = null
+  private over_: { until: number; title: string; table: Table; left: number | null; sent: boolean; match: number; places: number[] | null; why: OverWhy } | null = null
   private wall: THREE.Mesh | null = null; private mark: THREE.Mesh | null = null
   private moved: number[] = Array(ROOM_MOST).fill(0); private heard = 0; private refused = 0; private begun = 0
   private hidden: ReturnType<typeof setInterval> | null = null
@@ -177,7 +197,7 @@ export class Room implements RoomApi<Player, Thing, Character> {
   constructor(readonly ctx: Ctx, private given: RoomSetup, private boot: Boot, private root: HTMLElement) {
     const r = given.room
     this.solo = !r; this.together = !!r
-    this.way = r?.way ?? null; this.as = r?.as ?? null; this.seat = r?.seat ?? 0; this.bots = !r
+    this.way = r?.way ?? null; this.as = r?.as ?? null; this.seat = r?.seat ?? 0; this.bots = !r; this.format = r?.format ?? null
     this.things_ = {
       pack: (v) => v instanceof THREE.Vector3 ? { tag: 0, write: (w) => w.f32(v.x).f32(v.y).f32(v.z) } : v instanceof THREE.Color ? { tag: 1, write: (w) => w.u8(v.r * 255).u8(v.g * 255).u8(v.b * 255) }
         : v instanceof Mob ? { tag: 2, write: (w) => w.u32(v.net) } : v instanceof SeatX ? { tag: 3, write: (w) => w.u8(v.n) } : null,
@@ -206,9 +226,24 @@ export class Room implements RoomApi<Player, Thing, Character> {
   }
   /** Computers that still play against somebody. They fill places and are never counted as people. */
   get machines() { return this.list.filter((s) => s.bot && !s.out).length }
+  /** Whoever is beaten comes back by himself, and after so many seconds. */
+  get backs() { return this.format ? this.fights && this.format.beaten.then === 'back' : this.as === 'fight' }
+  get rests() { return this.format?.beaten.after ?? 3 }
+  /** A friend can get him up. */
+  get mends() { return this.way === 'team' || (this.format?.beaten.help ?? false) }
+  /** Plays on the side of the player here. */
+  mate(s: SeatX) { return this.way === 'team' || s.side === this.me.side }
+  private stands(s: SeatX) { return !s.out && !s.gone && s.down < 0 }
+  /** Sides with somebody who can still play, computers too. */
+  get standing(): number[] { return [...new Set(this.list.filter((s) => !s.out && !s.gone).map((s) => s.side))] }
+  /** All sides in it, and what one of them has reached: people beaten or points, everybody of it together. */
+  get sides(): number[] { return [...new Set(this.list.filter((s) => !s.gone).map((s) => s.side))].sort((a, b) => a - b) }
+  tally(side: number) { const g = this.format?.goal, of = g && 'of' in g ? g.of : 'points'; return this.list.reduce((n, s) => n + (s.side !== side ? 0 : of === 'beaten' ? s.beats : s.score), 0) }
+  /** How a side is called: its colour, or the name of the one who is alone on it. */
+  sideName(side: number) { const all = this.list.filter((s) => s.side === side); return all.length === 1 ? (all[0]!.me ? 'You' : all[0]!.name) : colorOf(this.format, all[0]?.n ?? 0, side).name }
   get zone(): Zone | null { return this.zoneIn(this.ctx.time.now * 1000) }
   /** The ring at another time of the match clock, in milliseconds. */
-  zoneIn(at: number): Zone | null { return this.as === 'last' && this.runs ? zoneAt(Math.max(0, at), lastLength(this.minutes), this.seed, this.field ?? { x: 0, z: 0, r: 0 }) : null }
+  zoneIn(at: number): Zone | null { return this.as === 'last' && this.runs && this.format?.ring !== null ? zoneAt(Math.max(0, at), lastLength(this.minutes), this.seed, this.field ?? { x: 0, z: 0, r: 0 }, this.format?.ring) : null }
   get state() { return this.state_ }
   private only(what: string) { if (!this.starting) throw new Error(`ctx.room.${what} belongs into startRun, because every new run begins without it`) }
   private starting = false
@@ -237,22 +272,23 @@ export class Room implements RoomApi<Player, Thing, Character> {
     const seen = (a: number, b: number) => this.ctx.physics.sees(V.copy(at[a]!).setY(at[a]!.y + 1.5), W.copy(at[b]!).setY(at[b]!.y + 1.5))
     while (left.length) { let b = 0, d = -1; left.forEach((i, k) => { const e = Math.min(...order.map((j) => at[i]!.distanceTo(at[j]!) * (seen(i, j) ? 0.4 : 1))); if (e > d) { d = e; b = k } }); order.push(left.splice(b, 1)[0]!) }
     this.homes_ = order.map((i) => ({ at: at[i]!, turn: list[i]!.turn }))
-    if (!this.list.some((s) => this.list.some((o) => o !== s && o.side === s.side))) return list[order[this.seat % order.length]!]!
-    // Who wins together begins together: the first of a side has the place, the others stand beside him.
-    const far = this.homes_, first = new Map<number, { at: THREE.Vector3; turn?: number; with: number }>(), own: typeof far = []
+    if (this.list.length <= order.length && !this.list.some((s) => this.list.some((o) => o !== s && o.side === s.side))) return list[order[this.seat % order.length]!]!
+    // Who wins together begins together: the first of a side has the place, the others stand beside him. More sides than places share them.
+    const far = this.homes_, first = new Map<number, number>(), full = far.map(() => 0), own: typeof far = []
     for (const s of this.list) {
-      const f = first.get(s.side)
-      if (!f) { const h = far[first.size % far.length]!; first.set(s.side, { ...h, with: 0 }); own[s.n] = h } else own[s.n] = { at: this.beside(f.at, f.with++), turn: f.turn }
+      if (!first.has(s.side)) first.set(s.side, first.size % far.length)
+      const i = first.get(s.side)!, h = far[i]!, n = full[i]!++
+      own[s.n] = n ? { at: this.beside(h.at, n - 1), turn: h.turn } : h
     }
     const rest = far.filter((h) => !own.includes(h))
-    this.homes_ = [...Array.from({ length: Math.max(own.length, far.length) }, (_, n) => own[n] ?? rest.shift()).filter((h) => h !== undefined), ...rest]
+    this.homes_ = [...Array.from({ length: Math.max(own.length, far.length) }, (_, n) => own[n] ?? rest.shift() ?? far[n % far.length]!), ...rest]
     const { at: p, turn } = this.homes_[this.seat % this.homes_.length]!
     return { ...list[order[0]!]!, at: [p.x, p.y, p.z], turn } as P
   }
   /** Open ground one step away. */
   private beside(p: THREE.Vector3, n: number) {
     const { physics } = this.ctx
-    for (let i = 0; i < 16; i++) { const a = (n * 2 + i) * (Math.PI / 4), r = i < 8 ? 1.7 : 1.1, q = new THREE.Vector3(p.x + Math.sin(a) * r, p.y, p.z + Math.cos(a) * r), y = physics.groundAt(q.x, q.z, p.y + 0.6); if (Math.abs(y - p.y) < 0.4 && physics.sees(V.copy(p).setY(p.y + 1.2), W.copy(q).setY(p.y + 1.2)) && !physics.sphereContact(W.copy(q).setY(p.y + 0.95), 0.45)) return q.setY(Math.max(p.y, y + 0.02)) }
+    for (let i = 0; i < 16; i++) { const a = (n * 2 + i) * (Math.PI / 4), r = i < 8 ? 1.7 + Math.floor(n / 4) * 1.5 : 1.1, q = new THREE.Vector3(p.x + Math.sin(a) * r, p.y, p.z + Math.cos(a) * r), y = physics.groundAt(q.x, q.z, p.y + 0.6); if (Math.abs(y - p.y) < 0.4 && physics.sees(V.copy(p).setY(p.y + 1.2), W.copy(q).setY(p.y + 1.2)) && !physics.sphereContact(W.copy(q).setY(p.y + 0.95), 0.45)) return q.setY(Math.max(p.y, y + 0.02)) }
     return p.clone()
   }
   /** How many people one match takes, as the creator has chosen it. */
@@ -261,13 +297,15 @@ export class Room implements RoomApi<Player, Thing, Character> {
   get returns() { return this.respawn ? Math.max(0, this.respawn - this.ctx.time.now) : 0 }
   private lasts = 0
   /** Minutes the creator has set for a run. The game may say how long a match alone lasts when he has set none. */
-  private get minutes() { return this.given.minutes || (this.sham ? this.lasts : 0) }
+  private get minutes() { return minutesOf(this.format, this.given.minutes) || (this.sham ? this.lasts : 0) }
   private homes_: { at: THREE.Vector3; turn?: number }[] = []
   ground(x: number, z: number, r: number) { this.only('ground()'); this.field = { x, z, r } }
   fill(n: number) {
     this.only('fill()')
     const most = Math.min(ROOM_MOST, Math.floor(n))
-    if (this.bots) for (let i = 0; i < ROOM_MOST && this.list.length < most; i++) if (!this.list.some((s) => s.n === i)) this.list.push(this.all[i] = new SeatX(this, i, this.solo ? i : this.as === 'last' ? 100 + i : i))
+    // In a format the program has drawn how many there are, and on which side.
+    if (this.format) { if (this.bots) for (const b of this.more?.bots ?? []) if (!this.list.some((s) => s.n === b.seat)) this.list.push(this.all[b.seat] = new SeatX(this, b.seat, b.side, b.role ?? null)) }
+    else if (this.bots) for (let i = 0; i < ROOM_MOST && this.list.length < most; i++) if (!this.list.some((s) => s.n === i)) this.list.push(this.all[i] = new SeatX(this, i, this.solo ? i : this.as === 'last' ? 100 + i : i))
     return this.list as readonly SeatX[]
   }
   bind<X extends Thing>(thing: X, seat: Seat<Player>, also: readonly string[] = []): X {
@@ -366,10 +404,11 @@ export class Room implements RoomApi<Player, Thing, Character> {
       return
     }
     this.things.clear(); this.grids.clear(); this.shots.clear(); this.wishes.clear(); this.homes.clear(); this.outs.clear(); this.wins.clear(); this.joins.clear(); this.asked.clear(); this.wounds.clear(); this.open.clear(); this.queue.length = 0
-    this.base = this.item = 0; this.saidDone = this.saidOver = false; this.won = undefined; this.respawn = this.fell = 0; this.kept = ''; this.title = ''; this.facts = []; this.begin_ = []; this.moved.fill(0); this.heard = 0; this.over_ = null
+    this.base = this.item = 0; this.saidDone = this.saidOver = false; this.victor = undefined; this.respawn = this.fell = 0; this.kept = ''; this.title = ''; this.facts = []; this.begin_ = []; this.moved.fill(0); this.heard = 0; this.over_ = null; this.taken = null
     this.wall?.removeFromParent(); this.mark?.removeFromParent(); this.wall = this.mark = null
-    const { side } = this.given.room!
-    this.all = []; this.list = this.began.map((n, i) => (this.all[n] = new SeatX(this, n, side > 1 ? sideOf(i, side) : n)))
+    const { side } = this.given.room!, { sides, roles, you } = this.more ?? {}
+    this.all = []; this.list = this.began.map((n, i) => (this.all[n] = new SeatX(this, n, sides ? sides[i] ?? n : side > 1 ? sideOf(i, side) : n, roles?.[i] ?? null)))
+    if (you !== undefined && !this.list.some((s) => s.n === this.seat)) this.all[this.seat] = new SeatX(this, this.seat, you)
     for (const n of this.began) this.joins.set(n, true)
     void this.me
   }
@@ -425,7 +464,8 @@ export class Room implements RoomApi<Player, Thing, Character> {
     // Whoever loads the page again is out, and nobody but the program says so.
     if (this.runs && this.as === 'last') for (const p of room.people) { const s = this.all[p.seat]; if (s && p.state === 'out' && !s.out && this.began.includes(p.seat)) this.gone(s) }
     if (era !== undefined && era !== room.era) this.changed()
-    this.ui?.room(room, this.runs)
+    // The match has just ended: the next card is the one with the places, and not the one from before it.
+    this.ui?.room(room, this.runs || (this.over_ !== null && !this.over_.sent))
   }
   private gone(s: SeatX) {
     s.out = true
@@ -445,6 +485,7 @@ export class Room implements RoomApi<Player, Thing, Character> {
   }
 
   private go(m: Extract<RoomToGame, { t: 'go' }>) {
+    this.carried = m.match === this.match && (m.more?.round ?? 0) > this.round ? this.whole() : 0; this.more = m.more ?? null
     this.stop()
     this.match = m.match; this.seed = m.seed >>> 0 || 1; this.began = m.seats.filter((n) => Number.isInteger(n) && n >= 0 && n < ROOM_MOST); this.begin = performance.now() + m.in
     this.packets.length = 0; this.waits = []; this.story = []; this.parts = []; this.reached = 0; this.late = m.in < 0; this.coming = true
@@ -455,7 +496,7 @@ export class Room implements RoomApi<Player, Thing, Character> {
   private stop() { if (!this.runs && !this.over_) return; this.runs = false; this.over_ = null; this.boot.home() }
   /** The match begins here: startRun, then whatever happened before. */
   private opens(before: Ev[]) {
-    const { time } = this.ctx, was = this.late, into = lateInto(this.way!, this.as)
+    const { time } = this.ctx, was = this.late, into = this.format?.late ?? lateInto(this.way!, this.as)
     this.late = false
     // Whoever cannot come in waits for the next one.
     const again = this.info?.people.some((p) => p.seat === this.seat && (p.state === 'playing' || p.state === 'out'))
@@ -484,10 +525,22 @@ export class Room implements RoomApi<Player, Thing, Character> {
 
   /** The game has made its world: from here on people can be put into it. */
   private begins() {
+    this.strengthen()
     if (this.homes_.length) { this.begin_ = this.homes_.map((p) => p.at); return }
     this.begin_ = this.list.map((s) => s.player?.position.clone()).filter((p) => p !== undefined)
     if (this.own && !(this.own instanceof Vehicle) && this.begin_.length < 2) this.begin_.push(this.own.position.clone())
   }
+
+  /** What the roles of this format give: health and speed here, strength where a blow is dealt. */
+  private strengthen() {
+    this.plain = this.own?.maxHealth ?? 100
+    const { own } = this, r = this.me.powers
+    if (!own || !r || own instanceof Vehicle) return
+    own.speedScale *= r.speed ?? 1
+    if (r.health) { own.health = own.maxHealth *= r.health; this.ctx.hud.health(own.health, own.maxHealth) }
+  }
+  /** Health of somebody without a role. */
+  private plain = 100
 
   // ---- The clock ------------------------------------------------------------------------
 
@@ -601,11 +654,13 @@ export class Room implements RoomApi<Player, Thing, Character> {
     if (t === T.life) return this.lived(r, e)
     if (t === T.home) { const time = r.f64(), score = r.u32(); if (!r.bad && who && !this.homes.has(who.n)) { this.homes.set(who.n, { t: time, score }); who.points = score; if (who.n !== this.seat) who.out = true; this.ui?.home(this, who, time) } return }
     if (t === T.seat) {
-      const ok = this.led(r, e), n = r.u8(), here = r.u8() === 1
+      const ok = this.led(r, e), n = r.u8(), here = r.u8() === 1, side = r.u8()
       if (r.bad || !ok || n >= ROOM_MOST || this.joins.get(n) === here) return
       this.joins.set(n, here)
       let s = this.all[n]
-      if (!s || !this.list.includes(s)) { if (!here) return; s ??= this.all[n] = new SeatX(this, n, n); this.list.push(s) }
+      // Somebody else in the seat, and on another side: he is a friend now, or none any more.
+      if (here && this.format && s && s.side !== side) { s.side = side; if (s.far) { const i = this.ctx.mobs.list.indexOf(s.far.foe!); if (i >= 0) this.ctx.mobs.list.splice(i, 1); s.far.foe?.dispose(); s.far.body.object.removeFromParent(); s.far.dispose(); s.far = null } }
+      if (!s || !this.list.includes(s)) { if (!here) return; s ??= this.all[n] = new SeatX(this, n, this.format ? side : n); this.list.push(s) }
       if (here) { s.out = false; s.late.value = 0 } else { s.down = -1; if (s.far?.dead && this.as !== 'last') s.far.rise(); if (this.as === 'last' && !this.outs.has(n)) { this.outs.set(n, e.at); if (this.began.includes(n)) s.out = true } }
       this.emit(here ? 'joined' : 'left', null, s, null)
       return
@@ -645,7 +700,7 @@ export class Room implements RoomApi<Player, Thing, Character> {
     if (now >= this.stateAt) { const n = this.states(); this.stateAt = now + (n ? n > 1500 ? 100 : 1000 / 15 : 500) }
     if (now - this.scoreAt > TIMES.score) { this.scoreAt = now; this.say({ t: 'score', score: this.whole(), played: this.boot.hands() }) }
   }
-  private whole() { return clamp(Math.floor(this.points()), 0, 1e9) }
+  private whole() { return clamp(Math.floor(this.points()) + this.carried, 0, 1e9) }
   /** What only the host says: room.state, and who has gone or come. */
   private leads(now: number) {
     if (now - this.keepAt > 1000 / LIMITS.keep.perSecond) {
@@ -657,7 +712,7 @@ export class Room implements RoomApi<Player, Thing, Character> {
       const here = this.info!.people.some((p) => p.seat === n && (p.state === 'playing' || p.state === 'out')) || (this.as === 'last' && this.info!.people.some((p) => p.seat === n && p.state === 'away' && this.began.includes(n)))
       if (here === (this.joins.get(n) ?? false) || now - (this.asked.get(n) ?? -9999) < 3000) continue
       this.asked.set(n, now)
-      this.put(TO_ALL, (w) => w.u8(T.seat).u8(this.era).u8(n).u8(here ? 1 : 0), { era: this.era, story: true })
+      this.put(TO_ALL, (w) => w.u8(T.seat).u8(this.era).u8(n).u8(here ? 1 : 0).u8(this.info!.people.find((p) => p.seat === n)?.side ?? this.all[n]?.side ?? n), { era: this.era, story: true })
     }
   }
   private keep(b: Uint8Array) {
@@ -787,9 +842,10 @@ export class Room implements RoomApi<Player, Thing, Character> {
   private bodyFor(s: SeatX): Remote | null {
     const own = this.own
     if (s.far || !own || own instanceof Vehicle || s.n === this.seat || this.list.some((x) => x.thing === own)) return s.far
-    const body = this.maker?.(s) ?? this.look.body?.(s) ?? humanoid({ look: 'trooper', height: own.height, colors: { trim: s.color, main: '#e9e2d6' } }), far = (s.far = new Remote(this.ctx, s, body, own))
+    const body = this.maker?.(s) ?? this.look.body?.(s) ?? humanoid({ look: 'trooper', height: own.height, colors: { trim: s.color, main: '#e9e2d6' } }), far = (s.far = new Remote(this.ctx, s, body, own)), role = s.powers
+    if (this.format) { far.health = far.maxHealth = this.plain * (role?.health ?? 1); far.speedScale *= role?.speed ?? 1 }
     // Whoever plays against me is an enemy like any other: every weapon of a game finds and hits it.
-    if (this.fights && s.side !== this.me.side) { this.making = true; let m: Mob; try { m = this.ctx.mobs.add({ body, at: far.position, kind: 'person', health: own.maxHealth, radius: own.radius, height: own.height, headshot: 1, linger: 1e9 }) } finally { this.making = false } m.seat = s; far.foe = m; m.puppet = () => true }
+    if (this.fights && (s.side !== this.me.side || this.format?.friendlyFire)) { this.making = true; let m: Mob; try { m = this.ctx.mobs.add({ body, at: far.position, kind: 'person', health: far.maxHealth, radius: own.radius, height: own.height, headshot: 1, linger: 1e9 }) } finally { this.making = false } m.seat = s; far.foe = m; m.puppet = () => true }
     else { this.ctx.scene.add(body.object); this.ctx.smooth(body.object) }
     this.look.dress?.(far)
     if (s.bot) { if (this.way === 'team' || this.solo && !this.sham) far.teleport(V.copy(own.position).add(W.set(Math.cos(s.n * 2.4) * 2, 0, Math.sin(s.n * 2.4) * 2))); else this.put_(s, far, this.ctx.time.now < 1) }
@@ -879,7 +935,8 @@ export class Room implements RoomApi<Player, Thing, Character> {
     for (const [id, w] of this.wishes) if (w.at < 0) { this.wishes.delete(id); const m = this.things.get(w.net); if (m instanceof Mob && !m.dead) this.put(TO_HOST, (x) => x.raw(w.w), {}) } else if (now - w.at > 4000) this.wishes.delete(id)
     for (const [id, o] of this.open) if (now > o.until) { this.open.delete(id); const s = this.all[o.seat]; if (s && this.as === 'last' && s.there && this.info?.people.some((p) => p.seat === s.n && p.state === 'playing')) s.lost += o.share }
     for (const [id, s] of this.shots) if (now > s.until) this.shots.delete(id)
-    if (this.way === 'team') this.team(dt)
+    if (this.mends) this.team(dt)
+    if (this.format) this.goals()
     this.ui?.step(this)
   }
   /** The last second of the own way. Whoever hits me has to have seen me somewhere on it. */
@@ -1055,6 +1112,7 @@ export class Room implements RoomApi<Player, Thing, Character> {
 
   /** A blow for somebody else's body. His own browser decides whether it counts. */
   blow(s: SeatX, amount: number, o: HurtOptions & { by?: number | null }, h: HitInfo = {}) {
+    if (this.format && typeof o.by === 'number') amount *= this.all[o.by]?.powers?.strength ?? 1
     if (this.solo && !this.sham) { if (!s.me && s.far && !s.far.dead) { s.far.health -= amount; s.far.body.play('hit'); if (s.far.health <= 0) s.far.fall() } return }
     if (this.quiet || !(amount > 0) || s.gone || s.out || s.player?.dead) return
     // Every screen runs this code, and each looks after its own body.
@@ -1072,8 +1130,8 @@ export class Room implements RoomApi<Player, Thing, Character> {
     // Nobody hits in somebody else's name. Only the host speaks for enemies and computers.
     const who = e.as ?? e.from, by = b < ROOM_MOST ? who : null
     if (by === null && this.hosts.get(this.era) !== e.from && e.from !== this.seat) return
-    // Friends cannot hurt each other. No game does that, only a changed one.
-    if (by !== null && by !== n && (this.way === 'team' || this.all[by]?.side === s.side)) return
+    // Friends cannot hurt each other, unless the creator wants it. No game does that, only a changed one.
+    if (by !== null && by !== n && !this.format?.friendlyFire && (this.way === 'team' || this.all[by]?.side === s.side)) return
     if (by !== null && by !== n && e.n && !this.could(this.all[by] ?? null, s, amount, at, seen)) return
     const p = s.player
     let took = 0
@@ -1111,7 +1169,7 @@ export class Room implements RoomApi<Player, Thing, Character> {
     const { now } = this.ctx.time, { physics } = this.ctx
     // His last bullet can come after his own end, as long as a packet needs.
     if (who.out ? now - (this.outs.get(who.n) ?? 0) / 1000 > 1.2 : who.down >= 0 && now - who.down > 1.2) return false
-    if (amount > w.hit * 1.05 + 1) return false
+    if (amount > w.hit * (who.powers?.strength ?? 1) * 1.05 + 1) return false
     if (s.me && this.trail.length) {
       let near = Infinity
       for (const t of this.trail) if (Math.abs(t.t - at) < 0.35) near = Math.min(near, Math.hypot(t.x - seen.x, t.y - seen.y, t.z - seen.z))
@@ -1133,30 +1191,45 @@ export class Room implements RoomApi<Player, Thing, Character> {
   private fall(s: SeatX, by: number | null) {
     // Until everybody has heard it, more of the same round may still hit him. It counts once.
     if (s.far) { const { now } = this.ctx.time; if (now - s.far.falls < 1.5 && now >= s.far.falls) return; s.far.falls = now }
-    const what = this.way === 'team' ? LIFE.down : this.as === 'fight' ? LIFE.down : LIFE.out
+    const what = this.fate(s)
     this.life(s, what, 0, by)
     if (s.n !== this.seat) return
     this.fell = this.ctx.time.now
-    if (this.as === 'fight') this.respawn = this.ctx.time.now + 3
-    if (what === LIFE.out) { s.out = true; this.placed = this.machines + 1; this.done(); const d = this.own?.onDeath; if (d) this.guard(d) }
+    if (what === LIFE.down && this.backs) this.respawn = this.ctx.time.now + this.rests
+    if (what === LIFE.out) this.leaves(s)
     if (what === LIFE.out && this.as === 'race') { this.title ||= 'You are out'; this.boot.over('', []) }
+  }
+  /** The own part in it is over. */
+  private leaves(s: SeatX) { s.out = true; this.placed = this.machines + 1; this.done(); const d = this.own?.onDeath; if (d) this.guard(d) }
+  /** down: he comes back, or waits for a friend. out: until the end, or until the next round. */
+  private fate(s: SeatX): number {
+    if (this.way === 'team') return LIFE.down
+    if (this.backs) return s.falls + 1 >= (this.format?.beaten.lives ?? Infinity) ? LIFE.out : LIFE.down
+    return this.mends && this.list.some((o) => o !== s && o.side === s.side && this.stands(o)) ? LIFE.down : LIFE.out
   }
   private life(s: SeatX, what: number, share: number, by: number | null) { this.put(TO_ALL, (w) => w.u8(T.life).u8(s.n).u8(what).u8(Math.round(share * 255)).u8(by ?? 255), { as: s.n === this.seat ? null : s.n, era: s.n === this.seat ? 0 : this.era, story: true }) }
   private beat_ = new Set<number>()
   private lived(r: Reader, e: Ev) {
     const n = r.u8(), what = r.u8(), share = r.u8() / 255, b = r.u8(), s = this.all[n], by = b < ROOM_MOST ? this.all[b] ?? null : null
     // Everybody says it of himself, the host for computers. A friend may help somebody up.
-    if (r.bad || !s || ((e.as ?? e.from) !== n && !(what === LIFE.back && this.way === 'team'))) return
-    const own = n === this.seat && !this.nobody
-    if (what === LIFE.back) { s.down = -1; s.help = 0; if (own) this.rise(share || 1); else if (s.far) { const p = s.far; p.rise(share || 1); if (p.bare) { p.bare = false; const kind = this.arms()[p.held]; if (kind) this.guard(() => this.arm(p, kind)) } if (s.bot && this.host && this.as === 'fight') { this.put_(s, s.far); s.far.safe = 2 } } return }
+    const him = this.all[e.as ?? e.from]
+    if (r.bad || !s || ((e.as ?? e.from) !== n && !(what === LIFE.back && (this.way === 'team' || (this.mends && him?.side === s.side && this.stands(him) && !s.out && s.down >= 0))))) return
+    const own = n === this.seat && !this.nobody, waits = what === LIFE.down && !this.backs && this.way !== 'team'
+    if (what === LIFE.back) { s.down = -1; s.help = 0; s.lost = 0; s.downBy = null; if (own) this.rise(share || 1); else if (s.far) { const p = s.far; p.rise(share || 1); if (p.bare) { p.bare = false; const kind = this.arms()[p.held]; if (kind) this.guard(() => this.arm(p, kind)) } if (s.bot && this.host && this.backs && !(share > 0 && share < 0.9)) { this.put_(s, s.far); s.far.safe = 2 } } return }
     // The word of the program that he is out can come first, so `s.out` does not say whether this was heard before.
     if (what === LIFE.out ? this.beat_.has(n) : s.down >= 0) return
     if (what === LIFE.out) { this.beat_.add(n); s.out = true; if (!this.outs.has(n)) this.outs.set(n, e.at) } else s.down = this.ctx.time.now
-    if (!own) { s.far?.fall(); if (s.bot && this.host && this.as === 'fight') this.ctx.time.after(3, () => this.life(s, LIFE.back, 1, null)) }
-    // As the engine knows who beat whom, a game can count it.
-    this.emit('beaten', by && by !== s ? by.n : null, s, null)
-    if (by?.me && !s.me && !this.quiet && !this.nobody) { this.ctx.hud.hitMarker('kill'); this.ctx.audio.play('kill', { volume: 0.9 }) }
-    this.ui?.beaten(this, s, by && by !== s ? by : null)
+    if (this.format) s.lost = 0
+    if (!own) { s.far?.fall(); if (what === LIFE.down && s.bot && this.host && this.backs) this.ctx.time.after(this.rests, () => { if (s.down >= 0) this.life(s, LIFE.back, 1, null) }) }
+    // Whoever lies on the ground is not beaten yet. When nobody gets him up, it counts for the one who brought him down.
+    const foe = by && by !== s ? by : s.downBy === null ? null : this.all[s.downBy] ?? null, before = s.downBy !== null
+    if (waits) { s.downBy = foe?.n ?? null; if (own) this.ctx.audio.play('hurt') } else {
+      s.falls++; if (foe && foe.side !== s.side) foe.beats++
+      // As the engine knows who beat whom, a game can count it.
+      this.emit('beaten', foe?.n ?? null, s, null)
+    }
+    if (foe?.me && !s.me && !before && !this.quiet && !this.nobody) { this.ctx.hud.hitMarker('kill'); this.ctx.audio.play('kill', { volume: 0.9 }) }
+    this.ui?.beaten(this, s, foe, waits)
   }
   /** The own body stands again. */
   private rise(share: number) {
@@ -1164,30 +1237,50 @@ export class Room implements RoomApi<Player, Thing, Character> {
     if (!p) return
     p.dead = false; p.enabled = true; p.health = p.maxHealth * share; p.safe = 2; this.respawn = 0; this.fell = 0
     p.body?.stop()
-    if (this.as === 'fight') this.put_(this.me, p)
+    // A friend gets him up where he lies.
+    if (this.backs && share > 0.9) this.put_(this.me, p)
     this.ctx.hud.health(p.health, p.maxHealth); p.onRevive?.()
   }
   private back(s: SeatX, share: number) { if (s.down < 0) return; this.life(s, LIFE.back, share, null) }
   private lives() {
-    if (this.respawn && this.ctx.time.now >= this.respawn) { this.respawn = this.ctx.time.now + 2; this.life(this.me, LIFE.back, 1, null) }
+    const { now } = this.ctx.time
+    if (this.respawn && now >= this.respawn) { this.respawn = now + 2; this.life(this.me, LIFE.back, 1, null) }
+    // The host who should have brought this computer back has left.
+    if (this.together && this.backs && this.host) for (const s of this.list) if (s.bot && !s.out && s.down >= 0 && now - s.down > this.rests + 2 && now - s.said > 2) { s.said = now; this.life(s, LIFE.back, 1, null) }
   }
+  /** What ends a match of a format besides the time, as far as every screen can see it. More than half of the people have to say so. */
+  private goals() {
+    const g = this.format!.goal
+    if (this.saidOver || !this.fights) return
+    const { standing } = this
+    // Only computers were against us, and none of them stands any more. The program does not count them.
+    if (this.as === 'last') { if (!this.me.out && this.easy && standing.length === 1 && standing[0] === this.me.side) this.finishAll(); return }
+    if ((g.is === 'first' && this.sides.some((s) => this.tally(s) >= g.to)) || ((!this.backs || !!this.format!.beaten.lives) && this.list.length > 1 && standing.length < 2)) this.finishAll()
+  }
+  /** All people of the start are on one side. */
+  private get easy() { return new Set(this.list.filter((s) => this.began.includes(s.n)).map((s) => s.side)).size < 2 }
   /** Somebody holds the key next to a friend who is down. */
   helps(from: SeatX, to: SeatX, dt: number) {
     if (to.down < 0) return
     to.help += dt; to.helped = this.ctx.time.now
-    if (to.help > 2) { to.help = -3; this.put(TO_ALL, (w) => w.u8(T.life).u8(to.n).u8(LIFE.back).u8(102).u8(from.n), { as: from.n === this.seat ? null : from.n, era: from.n === this.seat ? 0 : this.era, story: true }) }
+    if (to.help > HELP) { to.help = -3; this.put(TO_ALL, (w) => w.u8(T.life).u8(to.n).u8(LIFE.back).u8(102).u8(from.n), { as: from.n === this.seat ? null : from.n, era: from.n === this.seat ? 0 : this.era, story: true }) }
   }
   private team(dt: number) {
     const { time, input, run } = this.ctx, own = this.own
     let near: SeatX | null = null
     for (const s of this.list) {
-      if (s.down < 0) continue
+      if (s.down < 0 || s.out) continue
       if (time.now - s.helped > 0.3 && s.help > 0) s.help = 0
-      if (this.mine(s) && time.now - s.down > 20) { s.down = time.now - 18; this.life(s, LIFE.back, 0.4, null) }
-      if (s !== this.me && own && !own.dead && s.player && s.player.position.distanceTo(own.position) < 2.2) near = s
+      if (this.way === 'team') { if (this.mine(s) && time.now - s.down > BLEED) { s.down = time.now - BLEED + 2; this.life(s, LIFE.back, 0.4, null) } }
+      else if (this.backs) continue
+      // Where the last side wins he is out when nobody comes, or when nobody of his side is left to come.
+      else if (this.mine(s)) { if (time.now - s.said > 2 && (time.now - s.down > BLEED || !this.list.some((o) => o !== s && o.side === s.side && this.stands(o)))) { s.said = time.now; this.life(s, LIFE.out, 0, null); if (s.me) this.leaves(s) } }
+      else if (time.now - s.down > BLEED + 6) s.lost += dt
+      if (s !== this.me && this.mate(s) && own && !own.dead && s.player && s.player.position.distanceTo(own.position) < 2.2) near = s
     }
     this.ui?.near(near)
     if (near && (input.down('interact') || (input.touch && !input.down('fire')))) this.helps(this.me, near, dt)
+    if (this.way !== 'team') return
     // All are down: the host ends it for everybody.
     const people = this.list.filter((s) => s.there)
     if (this.host && run.active && people.length && people.every((s) => s.down >= 0)) this.finishAll()
@@ -1236,7 +1329,7 @@ export class Room implements RoomApi<Player, Thing, Character> {
     // Nobody ends a "last" but the program, because the beaten themselves have to say so.
     if (this.as === 'last') return false
     if (this.way === 'team') { if (this.host && this.me.down < 0) this.finishAll(); return false }
-    if (o.won !== undefined) this.won = o.won
+    if (o.won !== undefined) this.victor = o.won
     if (this.as === 'race') {
       if (this.saidDone) return false
       this.homes.set(this.seat, { t: o.time ?? -1, score: this.whole() }); this.me.out = true
@@ -1251,18 +1344,58 @@ export class Room implements RoomApi<Player, Thing, Character> {
   private ranks(): number[] | null {
     const people = this.list.filter((s) => s.there || this.joins.get(s.n)), out: number[] = Array(ROOM_MOST).fill(0)
     if (this.way === 'team') return null
+    if (this.format && this.as !== 'last') return this.sideRanks(people, out)
     if (this.as === 'last') { for (const n of this.began) { const s = this.all[n]; out[n] = s && s.lost > DOUBT.healths && s.n !== this.seat ? 0 : 1 } return out }
-    if (this.as === 'turns' && this.won !== undefined) { for (const s of people) out[s.n] = this.won === null ? 1 : (s.n === this.seat) === this.won ? 1 : 2; return out }
+    if (this.as === 'turns' && this.victor !== undefined) { for (const s of people) out[s.n] = this.victor === null ? 1 : (s.n === this.seat) === this.victor ? 1 : 2; return out }
     const timed = [...this.homes.values()].some((h) => h.t >= 0)
     const worth = (s: SeatX): [number, number] => { const h = this.homes.get(s.n); return timed ? h && h.t >= 0 ? [0, h.t] : [1, 0] : [0, -(h?.score ?? s.score)] }
     const w = people.map((s) => ({ s, v: worth(s) }))
     for (const a of w) out[a.s.n] = 1 + w.filter((b) => b.v[0] < a.v[0] || (b.v[0] === a.v[0] && b.v[1] < a.v[1])).length
     return out
   }
+  /** The same with sides: everybody has the place of his side. At a finish only people count, elsewhere the computers of a side count for it, and none ever has a place. */
+  private sideRanks(people: SeatX[], out: number[]) {
+    const g = this.format!.goal, worth = this.worth = new Map<number, number>()
+    if (g.is === 'finish') {
+      const home = (s: SeatX) => { const h = this.homes.get(s.n); return h && h.t >= 0 ? h.t : Infinity }, all = this.list.filter((s) => people.includes(s) || this.began.includes(s.n)), place = (s: SeatX) => all.filter((o) => home(o) < home(s)).length
+      // all: whoever comes in as the third of eight brings his side six. Whoever does not arrive or leaves brings nothing, and a side with one driver less has no harm from it.
+      for (const s of all) { const v = home(s) === Infinity ? 0 : g.counts === 'all' ? (all.length - place(s)) / all.filter((o) => o.side === s.side).length : 1 / Math.max(0.001, home(s)), was = worth.get(s.side) ?? 0; worth.set(s.side, g.counts === 'all' ? was + v : Math.max(was, v)) }
+    } else for (const s of people) worth.set(s.side, this.tally(s.side))
+    const those = [...new Set(people.map((s) => s.side))]
+    for (const s of people) out[s.n] = 1 + those.filter((o) => (worth.get(o) ?? 0) > (worth.get(s.side) ?? 0)).length
+    return out
+  }
+  /** What each side has reached, as sideRanks() has counted it. */
+  private worth = new Map<number, number>()
+  /** Rounds won by a side, with the last one. */
+  private taken: ((side: number) => number) | null = null
+  /** The places with what counted for them. */
+  private standings(places: number[] | null): { title: string; table: Table } {
+    const g = this.format?.goal, as = this.format?.sides.as, sided = as ? as === 'equal' && (this.format!.sides as { of: number }).of > 1 || as === 'uneven' : this.as === 'last' && (this.given.room?.side ?? 1) > 1
+    const timed = g?.is === 'finish' || [...this.homes.values()].some((h) => h.t >= 0), whole = g?.is === 'finish' && g.counts === 'all'
+    const what: What = this.as === 'last' ? (this.taken ? 'rounds' : 'last') : this.as === 'race' && timed ? 'finish' : g && 'of' in g && g.of === 'beaten' ? 'beaten' : this.as === 'turns' && !this.list.some((s) => s.score) ? 'none' : 'points'
+    const got = (s: SeatX) => {
+      if (what === 'last' || what === 'rounds') { const at = this.outs.get(s.n); return at !== undefined ? at / 1000 : s.bot && s.out ? 0 : null }
+      if (what === 'finish') { const h = this.homes.get(s.n); return h && h.t >= 0 ? h.t : s.bot ? s.came : null }
+      return what === 'beaten' ? s.beats : this.homes.get(s.n)?.score ?? s.score
+    }
+    const all = this.list.filter((s) => s.there || this.joins.get(s.n) || s.bot).map((s): Was => ({ n: s.n, side: s.side, name: s.name, color: s.color, me: s.n === this.seat, bot: !(s.there || this.joins.get(s.n)), place: s.there || this.joins.get(s.n) ? places?.[s.n] || null : null, got: got(s) }))
+    const sum = whole && sided ? (side: number) => this.worth.get(side) ?? 0 : what === 'rounds' ? this.taken! : undefined
+    // Rounds and places belong to sides, and where everybody plays for himself he is one.
+    const table = tableOf(whole && sided ? 'places' : what, sum ? all.map((w) => ({ ...w, got: sided ? w.got : sum(w.side) })) : all, sided, (side) => this.sideName(side), sum)
+    return { table, title: titleOf(what, all, places && cameIn(places, this.seat, sided ? (n) => this.all[n]?.side : null), table.above) }
+  }
   /** What this screen shows. In "last" the site counts from what everybody has said of himself, and so does this. */
   private shows(says: number[] | null) {
     if (this.as !== 'last') return says
-    const out: number[] = Array(ROOM_MOST).fill(0), { places } = lastOf(this.began.map((n) => ({ side: this.all[n]?.side ?? n, out: this.outs.get(n) ?? null })))
+    const out: number[] = Array(ROOM_MOST).fill(0), rows = this.began.map((n) => ({ side: this.all[n]?.side ?? n, out: this.outs.get(n) ?? null }))
+    let { places } = lastOf(rows)
+    // Only computers were left against us, and they have won.
+    if (this.format && this.easy && rows.every((r) => r.out !== null)) places = places.map(() => this.standing.length + 1)
+    if ((this.format?.rounds.of ?? 1) > 1) {
+      const last = [...new Set(rows.filter((_, i) => places[i] === 1).map((r) => r.side))], all = [...this.won, last.length === 1 ? last[0]! : null], wins = (side: number) => all.filter((w) => w === side).length, sides = [...new Set(rows.map((r) => r.side))]
+      places = rows.map((r) => 1 + sides.filter((s) => wins(s) > wins(r.side)).length); this.taken = wins
+    }
     this.began.forEach((n, i) => { out[n] = places[i]! })
     return out
   }
@@ -1272,14 +1405,12 @@ export class Room implements RoomApi<Player, Thing, Character> {
     this.read()
     const says = this.quiet ? null : this.ranks(), shown = places ?? this.shows(says), score = this.whole()
     this.say({ t: 'result', match, score, says: says && says.length === ROOM_MOST ? says : null, played: this.boot.hands() })
-    const rows: Row[] = this.list.filter((s) => s.there || this.joins.get(s.n) || s.bot).map((s) => ({ name: s.name, color: s.color, me: s.n === this.seat, place: s.there || this.joins.get(s.n) ? shown?.[s.n] || null : null, score: s.n === this.seat ? score : s.score, bot: !(s.there || this.joins.get(s.n)) }))
-    rows.sort((a, b) => (a.place ?? 99) - (b.place ?? 99) || b.score - a.score)
-    this.over_ = { until: performance.now() + 1500, rows, left: null, sent: false, match, places: shown, why }
+    this.over_ = { until: performance.now() + 1500, ...this.standings(shown), left: null, sent: false, match, places: shown, why }
     this.runs = false
-    const mine = shown?.[this.seat]
-    this.boot.over(this.title || (why === 'restart' ? 'The match was stopped' : mine ? (mine === 1 ? 'You won' : `Place ${mine}`) : 'The match is over'), this.facts)
+    this.boot.over(why === 'restart' && !this.title ? 'The match was stopped' : this.title || this.over_.title, this.facts)
   }
-  private finish(o: NonNullable<Room['over_']>) { this.ui?.result(this.title || (o.places?.[this.seat] === 1 ? 'You won' : o.places?.[this.seat] ? `Place ${o.places[this.seat]}` : 'The match is over'), o.rows, this.facts, this.info) }
+  /** Who has won comes first, and what the game says about its end stands under it. Without places only the game knows how it went. */
+  private finish(o: NonNullable<Room['over_']>) { const own = this.title && o.places?.[this.seat] ? this.title : ''; this.ui?.result(own ? o.title : this.title || o.title, own, o.table, this.facts, this.info) }
   /** boot: what the game says at the end of its run. */
   note(facts: [string, string][]) { this.facts.push(...facts) }
 
@@ -1288,8 +1419,10 @@ export class Room implements RoomApi<Player, Thing, Character> {
   /** boot: after the camera is set. Whoever is out sees the match over the shoulder of somebody who is still in it. */
   camera(dt: number) {
     // Three seconds are too short to look over a shoulder: then he sees the place where he fell.
-    if (!this.runs || !this.own?.dead || this.as === 'fight' || this.ctx.time.now - this.fell < 1.5) { this.watched = null; return }
-    const ok = (s: SeatX | undefined) => s && s.n !== this.seat && s.player && !s.player.dead && !s.out && !s.gone
+    if (!this.runs || !this.own?.dead || this.backs && !this.me.out || this.ctx.time.now - this.fell < 1.5) { this.watched = null; return }
+    const may = (s: SeatX | undefined) => s && s.n !== this.seat && s.player && !s.player.dead && !s.out && !s.gone
+    // First the friends who are still in it.
+    const own = !!this.format && this.list.some((s) => this.mate(s) && may(s)), ok = (s: SeatX | undefined) => may(s) && (!own || this.mate(s!))
     if (this.ctx.input.pressed('fire') || !ok(this.list[this.watch])) for (let i = 1; i <= this.list.length; i++) { const k = (this.watch + i) % this.list.length; if (ok(this.list[k])) { this.watch = k; break } }
     const s = this.list[this.watch]
     this.watched = ok(s) ? s! : null

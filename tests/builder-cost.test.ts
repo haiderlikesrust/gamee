@@ -3,6 +3,7 @@ import path from 'node:path'
 import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import type { Brief } from '../src/lib/brief'
+import type { Build } from '../src/lib/director'
 import { ECONOMY, FakeRouter, PRICE, sandbox, type Seen } from './builder-helpers'
 
 // What a job can afford at list prices, with the real engine reference, the real template and the real
@@ -66,8 +67,8 @@ interface Work { bytes: number; reasoning: number }
 interface Result { status: string; usd: number; turns: number; written: number; firstUsd: number; prompt: number; trims: number }
 
 /** Works until the builder stops it: one new file per turn, a file read back on every second, a playtest on every third. */
-async function simulate(o: { builder: string; milestone: 'playable' | 'core'; /** starter: what a launch leaves for the first build, worked out by the site itself. */ budget: number | 'starter'; work: Work; brief?: Brief }): Promise<Result> {
-  const id = `cost-${o.builder}-${o.budget}${o.brief ? '-brief' : ''}-${perToken}`.replace('.', '-')
+async function simulate(o: { builder: string; milestone: 'playable' | 'core'; /** starter: what a launch leaves for the first build, worked out by the site itself. */ budget: number | 'starter'; work: Work; brief?: Brief; build?: Build }): Promise<Result> {
+  const id = `cost-${o.builder}-${o.budget}${o.brief ? '-brief' : ''}${o.build ? '-orders' : ''}-${perToken}`.replace('.', '-')
   D.run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, cover, economy, creator, treasury, target_usd, created_at, launched_at)
          VALUES(?,?,'live',?,'fps',?,'Frost Line','FROST','Hold the line in the snow.','/x.webp',NULL,?,'c','t',100000000,1,1)`,
     id, id, 'A wave shooter in a frozen harbour. '.repeat(20), o.builder, JSON.stringify(ECONOMY))
@@ -75,6 +76,7 @@ async function simulate(o: { builder: string; milestone: 'playable' | 'core'; /*
   if (o.budget === 'starter') { L.creditStarter(id); orderCover(id) }
   else L.post({ gameId: id, account: 'ops', kind: 'ops_fee', usd: 60_000_000, ref: id })
   if (o.brief) B.saveBrief(id, o.brief)
+  if (o.build) D.run('UPDATE games SET settings = ? WHERE id = ?', JSON.stringify({ build: o.build }), id)
   router.chats = []
   let sent: string[] = []
   const r: Result = { status: '', usd: 0, turns: 0, written: 0, firstUsd: 0, prompt: 0, trims: 0 }
@@ -146,6 +148,29 @@ test('and it does with as many tokens as a real build had', async () => {
     expect(r.turns).toBeGreaterThanOrEqual(6)
   } finally { perToken = USUAL }
 })
+
+/** As many locks and tests as a creator can have, all of them as long as they can be. */
+const ORDERS: Build = {
+  locks: [{ on: 'colours' }, { on: 'controls' }, { on: 'name' }, { on: 'points' }, ...Array.from({ length: 16 }, (_, i) => ({ on: 'words' as const, key: `${i} `.padEnd(120, 'the way it is ') .trim() }))],
+  checks: Array.from({ length: 12 }, (_, i) => ({ id: `t-order${i}`, text: `${i} `.padEnd(180, 'it must always be so ').trim() })),
+}
+test('and it does with every lock and every test a creator can write down', async () => {
+  const r = await simulate({ builder: 'claude', milestone: 'playable', budget: 'starter', work: { bytes: 2_400, reasoning: 400 }, brief: BRIEF, build: ORDERS })
+  report('starter with a brief, 20 locks and 12 tests', r)
+  expect(r.status).toBe('passed')
+  expect(r.usd).toBeLessThanOrEqual(0.42)
+  expect(r.turns).toBeGreaterThanOrEqual(8)
+})
+
+test.each([['quick', 500_000, 6], ['normal', 1_500_000, 12], ['careful', 4_000_000, 20]] as const)('what "%s" pays for, with all of these orders', async (care, budget, turns) => {
+  perToken = MEASURED
+  try {
+    const r = await simulate({ builder: 'claude', milestone: 'core', budget, work: { bytes: 4_000, reasoning: 900 }, brief: BRIEF, build: { ...ORDERS, care } })
+    report(`${care}, $${(budget / 1e6).toFixed(2)}`, r)
+    expect(r.usd).toBeLessThanOrEqual(budget / 1e6)
+    expect(r.turns).toBeGreaterThanOrEqual(turns)
+  } finally { perToken = USUAL }
+}, 120_000)
 
 test('the smallest job can still change something', async () => {
   const r = await simulate({ builder: 'claude', milestone: 'playable', budget: J.MIN_JOB_USD, work: { bytes: 1_200, reasoning: 300 } })

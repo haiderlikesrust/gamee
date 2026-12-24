@@ -1,6 +1,7 @@
 'use client'
 
-import type { Contest, LaunchCup } from '@/lib/types'
+import type { BuybackSaid, Contest, LaunchCup } from '@/lib/types'
+import { BuybackOffer, openBuyback, withBuyback } from './buyback-said'
 import { contestLine, MOST_CONTESTS } from './contests'
 import { useDesk } from './context'
 import { Example, Examples } from './entry'
@@ -9,10 +10,15 @@ import { newId } from './ids'
 import { launchEventLine, useLaunchEvents } from './launch-events'
 
 /** What was written as a rule and is a contest or an event. It is only offered, because a creator says what is paid. */
-export function TimedOffer({ contest, event, onTaken }: { contest?: Contest; event?: LaunchCup; onTaken: () => void }) {
-  const { book: { economy: e }, change, game, goTo, showNew } = useDesk()
+export function TimedOffer({ contest, event, buyback, onTaken }: { contest?: Contest; event?: LaunchCup; buyback?: BuybackSaid; onTaken: () => void }) {
+  const { book: { economy: e, events }, change, game, goTo, showNew, terms } = useDesk()
   const { add, full } = useLaunchEvents()
   const go = () => { onTaken(); goTo('money') }
+  if (buyback) {
+    const open = openBuyback(buyback, e)
+    if (!open) return <p className="text-[15px] text-ink-2">{buyback.note ?? 'Your game has this already.'} <TextButton className="ml-0! inline! min-h-0! py-0!" onClick={go}>Go to the money</TextButton></p>
+    return <BuybackOffer said={open} terms={terms} title="This is about the money for buybacks. It counts once you add it." onTake={() => { go(); change(withBuyback(e, open, !!game.live, !!events?.length)) }} />
+  }
   if (contest && e.treasury.contests.length < MOST_CONTESTS) {
     return (
       <Examples title="This is a contest, not a rule. It counts once you add it.">

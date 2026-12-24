@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { filled, halfToPrizes, likeTrades, moveDivider, ofTrades, places, setPart, type Parts } from '../src/components/rules/split'
+import { filled, halfToPrizes, likeTrades, moveDivider, ofTrades, places, setPart, type Parts } from '../src/lib/split'
 import { blankEconomy } from '../src/lib/rules'
 
 type P = 'prizes' | 'events' | 'build' | 'burn'

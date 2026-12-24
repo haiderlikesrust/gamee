@@ -1,4 +1,5 @@
 import { parseGameMessage, type HostToGame } from '../src/lib/bridge'
+import { oldWay } from '../src/lib/match'
 import { CLOSED, readDown, readFromProgram, type Facts, type FromProgram, type RoomInfo, type RoomProof, type ToProgram } from '../src/lib/rooms'
 
 // The page around a game in a room, for tests in a real browser: a frame, a WebSocket to the rooms program, and what the
@@ -17,7 +18,7 @@ declare global {
 
 function sit({ socket, frame: src, ping }: Setup) {
   const me = {
-    seat: -1, code: null as string | null, info: null as RoomInfo | null, facts: null as Facts | null, load: 0, ready: false, left: false, connected: false, match: 0,
+    seat: -1, code: null as string | null, info: null as RoomInfo | null, facts: null as Facts | null, format: null as string | null, load: 0, ready: false, left: false, connected: false, match: 0,
     overs: [] as { match: number; why: string }[], results: [] as { match: number; score: number; says: number[] | null }[], proofs: [] as RoomProof[], asks: [] as { what: string; match: string }[],
     errors: [] as string[], said: [] as string[], closed: [] as number[], up: 0, down: 0, perf: null as { fps: number; low: number } | null,
     leave, cut, prove: () => post({ t: 'prove' }), post,
@@ -36,8 +37,8 @@ function sit({ socket, frame: src, ping }: Setup) {
     if (!g) { me.errors.push(`The page cannot read ${JSON.stringify(e.data)?.slice(0, 200)}`); return }
     if (g.t === 'net') { wire(g.b); return }
     me.said.push(g.t)
-    const way = me.facts!.ways.find((w) => w.way === me.info?.way) ?? me.facts!.ways[0]!
-    if (g.t === 'hello') post({ t: 'setup', ...me.facts!.settings, room: { way: way.way, as: way.as, most: way.most, side: way.side, seat: me.seat } })
+    const format = me.facts!.formats?.find((f) => f.id === me.format), way = format ? oldWay(format) : me.facts!.ways.find((w) => w.way === me.info?.way) ?? me.facts!.ways[0]!
+    if (g.t === 'hello') post({ t: 'setup', ...me.facts!.settings, room: { way: way.way, as: way.as, most: way.most, side: way.side, seat: me.seat, ...(format && { format }) } })
     else if (g.t === 'ready') { me.ready = true; post({ t: 'init', v: 1, ...window.known }); if (me.info) post({ t: 'room', room: me.info }); say({ t: 'ready', load: me.load }) }
     else if (g.t === 'error') me.errors.push(`${g.phase}: ${g.message}\n${g.stack}`)
     else if (g.t === 'slow') say({ t: 'fit', hidden: document.hidden, slow: g.slow })
@@ -60,8 +61,8 @@ function sit({ socket, frame: src, ping }: Setup) {
     else if (m.t === 'ask') { me.asks.push(m); if (m.what === 'end') void window.ticket(me.code).then((ticket) => say({ t: 'ticket', ticket })) }
   }
   function opens(m: Extract<FromProgram, { t: 'load' }>) {
-    const same = me.ready && JSON.stringify(me.facts) === JSON.stringify(m.facts)
-    me.load = m.load; me.facts = m.facts
+    const same = me.ready && JSON.stringify(me.facts) === JSON.stringify(m.facts) && me.format === (m.format ?? null)
+    me.load = m.load; me.facts = m.facts; me.format = m.format ?? null
     if (same) { say({ t: 'ready', load: m.load }); return }
     me.ready = false
     frame ??= document.querySelector('iframe')!

@@ -5,7 +5,7 @@ import { cx } from '@/components/ui'
 import { POTS, type PotId } from '@/lib/types'
 import { Stepper } from './fields'
 import { PotIcon } from './icons'
-import { filled, moveDivider, setPart, type Parts } from './split'
+import { filled, moveDivider, setPart, type Parts } from '@/lib/split'
 
 export const POT_FILL: Record<PotId, string> = { prizes: 'bg-pot-prizes', events: 'bg-pot-events', build: 'bg-pot-build', burn: 'bg-pot-burn' }
 

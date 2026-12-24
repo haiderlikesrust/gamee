@@ -1,3 +1,4 @@
+import { oldWay, type MatchFormat } from '../../src/lib/match'
 import { factsKey, readMatches, sealTicket, TIMES, type Facts, type Mac, type Met, type RoomKind, type RoomMatch, type RoomWay, type Ticket } from '../../src/lib/rooms'
 import { macOf, roomsKey } from '../key'
 import { createLobby } from '../lobby'
@@ -24,6 +25,12 @@ export const factsOf = (kind: Kind, o: { minutes?: number; most?: number; side?:
   ways: [{ way: kind === 'team' ? 'team' : 'versus', as: kind === 'team' ? null : kind, most: o.most ?? MOST[kind], side: o.side ?? 1, bots: o.bots ?? true }],
 })
 
+/** The same with formats of a creator. `ways` has the old way of each, like our site writes it. */
+export const formatFacts = (formats: MatchFormat[], minutes = 0): Facts => {
+  const ways = [...new Map(formats.map((f) => { const w = oldWay(f); return [w.way, { ...w, most: Math.min(w.most, 8), side: Math.min(w.side, 4) }] as const })).values()]
+  return { version: 1, settings: { dials: {}, look: {}, minutes } as Facts['settings'], ways, formats }
+}
+
 export interface Who { p?: string; a?: string | null; animal?: number; looks?: string[] }
 /** The part of our site that signs tickets. today: the time of day in milliseconds. */
 export function pretendSite(mac: Mac, today: () => number, seed = 1) {
@@ -45,7 +52,7 @@ export interface JoinOptions extends Who, Partial<Omit<PlayerOptions, 'time' | '
   kind?: Kind; facts?: Facts; game?: MakeGame
   /** The page of which game this is. */
   of?: string
-  wire?: WireOptions; met?: Met; way?: RoomWay; room?: string | null
+  wire?: WireOptions; met?: Met; way?: RoomWay; room?: string | null; wants?: string | null; party?: string | null
   /** Another way to the program than the pretend one. */
   connect?: Connect
 }
@@ -64,7 +71,7 @@ export function createBench({ seed = 1, wire = { ping: 40 }, oops = (e: unknown)
     /** A pretend player who goes in now. */
     join(o: JoinOptions = {}): Player & { p: string; facts: Facts } {
       const kind = o.kind ?? 'race', who = { p: o.p ?? `person-${site.word(16)}`, facts: o.facts ?? factsOf(kind) }, animal = o.animal ?? count % 32
-      const ticket = (room: string | null) => site.seal(site.ticket(player.facts, { p: player.p, a: o.a ?? null, animal, looks: o.looks ?? [], met: o.met ?? 'open', way: o.way ?? player.facts.ways[0]!.way, room, game: o.of ?? 'pretend' }))
+      const ticket = (room: string | null) => site.seal(site.ticket(player.facts, { p: player.p, a: o.a ?? null, animal, looks: o.looks ?? [], met: o.met ?? 'open', way: o.way ?? player.facts.ways[0]!.way, room, game: o.of ?? 'pretend', ...(o.wants !== undefined && { wants: o.wants }), ...(o.party !== undefined && { party: o.party }) }))
       // facts can be changed later: what the site says then is in the next ticket.
       const player: Player & typeof who = Object.assign(createPlayer({ ...o, time, connect: o.connect ?? toLobby(lobby, time, o.wire ?? wire, seed * 1000 + count++), ticket, game: o.game ?? GAMES[kind] }), who)
       player.enter(o.room ?? null)

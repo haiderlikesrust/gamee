@@ -3,16 +3,17 @@ import { createInterface } from 'node:readline'
 import { factsOf, pretendSite, type Kind } from './bench'
 import { macOf, roomsKey } from '../key'
 import { Socket, type WebSocket } from '../ws'
-import { readDown, TO_ALL, writeUp, type FromProgram } from '../../src/lib/rooms'
+import { readDown, ROOM_MOST, TO_ALL, writeUp, type FromProgram } from '../../src/lib/rooms'
 
-// What the program costs: npm run rooms:measure -- [seconds] [people]. It starts the real program as a process of its own,
-// lets pretend people play in rooms of 2, 4 and 8, and reads processor time, memory and traffic. Short and with few people on
-// purpose, because this computer is not only ours. Everything it starts it also stops.
+// What the program costs: npm run rooms:measure -- [seconds] [people] [sizes, like 8,16,24]. It starts the real program as a
+// process of its own, lets pretend people play in rooms of 2 to ROOM_MOST, and reads processor time, memory and traffic. Short and
+// with few people on purpose, because this computer is not only ours. Everything it starts it also stops.
 //
 // What one person sends is what the engine will send: his figure 15 times a second (36 bytes), two events a second (40
-// bytes), the host 25 enemies on top (360 bytes, 10 times a second) and the state of the room once a second (200 bytes).
+// bytes), the host 25 enemies on top (360 bytes, 10 times a second) and the state of the room once a second (200 bytes). In rooms
+// above eight the host moves twelve computers instead (480 bytes).
 
-const SECONDS = Math.min(60, Number(process.argv[2] ?? 20)), PEOPLE = Math.min(400, Number(process.argv[3] ?? 200)), PORT = Number(process.env.ROOMS_PORT ?? 3295)
+const SECONDS = Math.min(60, Number(process.argv[2] ?? 20)), PEOPLE = Math.min(400, Number(process.argv[3] ?? 200)), PORT = Number(process.env.ROOMS_PORT ?? 3295), SIZES = process.argv[4]?.split(',').map(Number) ?? [2, 4, 8, ROOM_MOST]
 const KEY = roomsKey('only for measuring'), ORIGIN = 'http://localhost:3000', site = pretendSite(macOf(KEY), Date.now)
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 /** Headers of WebSocket, TLS, TCP and IP around one message, with one packet for each: what a bill for traffic counts. */
@@ -32,7 +33,7 @@ function cycles(pid: number): { read(): Promise<number>; stop(): void } {
 interface Crowd { all: WebSocket[]; up: { n: number; bytes: number }; down: { n: number; bytes: number }; trips: number[]; closed: number; stop(): void }
 async function crowd(rooms: number, size: number, kind: Kind): Promise<Crowd> {
   const c: Crowd = { all: [], up: { n: 0, bytes: 0 }, down: { n: 0, bytes: 0 }, trips: [], closed: 0, stop() { for (const t of timers) clearInterval(t); for (const w of c.all) w.terminate() } }
-  const timers: NodeJS.Timeout[] = [], facts = factsOf(kind), quick = kind === 'turns' ? 1 : 15
+  const timers: NodeJS.Timeout[] = [], facts = factsOf(kind, { most: Math.max(size, 8) }), quick = kind === 'turns' ? 1 : 15
   for (let r = 0; r < rooms; r++) {
     const code = Array.from({ length: 10 }, (_, i) => '0123456789ABCDEFGHJKMNPQRSTVWXYZ'[(r * 7919 + i * 31 + r) % 32]).join('').slice(0, 7) + String(r).padStart(3, '0')
     for (let i = 0; i < size; i++) {
@@ -53,7 +54,7 @@ async function crowd(rooms: number, size: number, kind: Kind): Promise<Crowd> {
       timers.push(setTimeout(() => timers.push(setInterval(() => {
         if (!plays) return
         n++
-        if (kind !== 'turns' || n % 3 === 0) send(writeUp({ k: 'state', body: new Uint8Array(36 + (seat === host && kind !== 'turns' ? 240 : 0)).fill(n) }))
+        if (kind !== 'turns' || n % 3 === 0) send(writeUp({ k: 'state', body: new Uint8Array(36 + (seat === host && kind !== 'turns' ? size > 8 ? 480 : 240 : 0)).fill(n) }))
         if (kind === 'turns' ? n % 4 === 0 : (n + i) % 8 === 0) { const b = new Uint8Array(40); new Float64Array(b.buffer)[0] = performance.now(); send(writeUp({ k: 'event', to: TO_ALL, as: null, era: 0, open: null, body: b })) }
         if (seat === host && n % quick === 0) send(writeUp({ k: 'keep', era, body: new Uint8Array(200).fill(n) }))
       }, 1000 / quick)), Math.random() * 1000 / quick))
@@ -88,6 +89,6 @@ async function run(name: string, rooms: number, size: number, kind: Kind) {
   }
 }
 await run('nobody', 0, 0, 'race')
-for (const size of [2, 4, 8]) await run(`rooms of ${size}`, Math.floor(PEOPLE / size), size, size === 8 ? 'fight' : size === 4 ? 'team' : 'race')
-await run('rooms of 2 with cards', PEOPLE / 2, 2, 'turns')
+for (const size of SIZES) await run(`rooms of ${size}`, Math.floor(PEOPLE / size), size, size >= 8 ? 'fight' : size === 4 ? 'team' : 'race')
+if (!process.argv[4]) await run('rooms of 2 with cards', PEOPLE / 2, 2, 'turns')
 process.exit(0)

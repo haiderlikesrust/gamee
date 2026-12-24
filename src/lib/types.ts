@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { briefSchema, fittingBrief } from './brief-shape'
+import { buildSchema } from './director'
 import { contestProblem, eventNeeds, KEPT_A_DAY, lasting, LIMIT_WINDOW, limitWindow, PAY_HOURS, SHORT, winnersAnHour, type PayHours } from './limits'
+import { manifestMatchSchema, matchSettingsSchema } from './match-parts'
 import { countsSchema, manifestRoomsSchema, matchPrizeSchema, togetherSchema, wonSchema, type CardTogether, type ConfigTogether, type DetailTogether, type PlanTogether } from './rooms'
 import type { PrizeBack } from './fair-wire'
 import type { Saved } from './saves'
@@ -164,7 +166,7 @@ export const POTS = {
   prizes: { name: 'Prizes', blurb: 'Pays the winners of your contests, and the coins that a rule gives.' },
   events: { name: 'Events', blurb: 'Saved up for events you plan yourself.' },
   build: { name: 'Building', blurb: 'Goes to the AI, so the game grows faster.' },
-  burn: { name: 'Burning', blurb: 'Takes coins out of the supply for good.' },
+  burn: { name: 'Buybacks', blurb: 'Buys coins back and burns them, so they are gone for good.' },
 } as const
 export type PotId = keyof typeof POTS
 export const POT_IDS = Object.keys(POTS) as [PotId, ...PotId[]]
@@ -216,6 +218,26 @@ export const contestSchema = z.object({
 })
 export type Contest = z.infer<typeof contestSchema>
 
+/** What can make the treasury buy coins back. cap: every time the market cap stands so many dollars above where it was at the last buyback. */
+export const BUYBACK_ON = ['minutes', 'volume', 'cap', 'runs', 'matches', 'players', 'spent'] as const
+export type BuybackOn = (typeof BUYBACK_ON)[number]
+/** The least and the most of each. A buyback is a trade that costs fees, so none comes more often than every ten minutes. */
+export const BUYBACK_LIMITS: Record<BuybackOn, { min: number; max: number }> = {
+  minutes: { min: 10, max: 40_320 }, volume: { min: 10, max: 100_000_000 }, cap: { min: 500, max: 100_000_000 }, runs: { min: 1, max: 1_000_000 },
+  matches: { min: 1, max: 1_000_000 }, players: { min: 1, max: 1_000_000 }, spent: { min: 1, max: 1_000_000_000 },
+}
+const buybackShare = z.number().int().min(1).max(100).default(100)
+/** "Every hour, use half of the money set aside for buybacks." The coins are burned. */
+export const buybackSchema = z.object({ id, on: z.enum(BUYBACK_ON), every: z.number().int(), /** Percent of what is set aside at that moment. */ share: buybackShare }).superRefine((b, ctx) => {
+  const { min, max } = BUYBACK_LIMITS[b.on]
+  if (b.every < min || b.every > max) ctx.addIssue({ code: 'custom', message: b.on === 'minutes' ? 'A buyback can come every 10 minutes at most, and every 4 weeks at least' : `Pick a number from ${min.toLocaleString('en-US')} to ${max.toLocaleString('en-US')}`, path: ['every'] })
+})
+export type Buyback = z.infer<typeof buybackSchema>
+/** What somebody wrote about buybacks. percent: of the money that comes in. rule: for "every 100 boss kills". note: what we did not understand. */
+export interface BuybackSaid { said: string; percent?: number; buybacks: Omit<Buyback, 'id'>[]; rule?: Rule; note?: string }
+/** text: the whole rule in a sentence. part: how far it is, from 0 to 1. next: the same in words. */
+export interface BuybackView { id: string; text: string; part?: number; next?: string }
+
 export const treasurySchema = z.object({
   /** Where the treasury's part of every trade goes. Whole percents that add up to 100. */
   fees: z.object({ prizes: share, events: share, build: share, burn: share }).refine(adds, 'The parts must add up to 100%'),
@@ -229,6 +251,10 @@ export const treasurySchema = z.object({
   }).prefault({}),
   /** What the winner of a match against others gets from the prize pot. */
   matchPrize: matchPrizeSchema.optional(),
+  /** When what is set aside for buybacks is used. Without any, and without a rule that does it, it runs by itself. */
+  buybacks: z.array(buybackSchema).max(4).optional(),
+  /** The creator has said that everything is saved. Without it a new game that saves everything has decided nothing, and gets a plan that runs by itself. */
+  own: z.literal(true).optional(),
 })
 export type Treasury = z.infer<typeof treasurySchema>
 
@@ -276,6 +302,8 @@ export const thenSchema = z.discriminatedUnion('do', [
   z.object({ do: z.literal('badge'), name: z.string().trim().min(1).max(24) }),
   /** Whole coins from the prize pot, paid when the day is over or as often as the creator chose. Less for everybody if the limit is reached. */
   z.object({ do: z.literal('coins'), coins: z.number().int().min(1).max(COIN_SUPPLY) }),
+  /** The treasury buys coins back and burns them, every so many times that this happens to anybody. Nobody gets anything. */
+  z.object({ do: z.literal('buyback'), each: z.number().int().min(1).max(1_000_000).default(1), share: buybackShare }),
 ])
 export type Then = z.infer<typeof thenSchema>
 /** Actions the server carries out and keeps. */
@@ -306,7 +334,7 @@ export const ruleSchema = z.object({
   const window = limitWindow(r.limit)
   if (window && (window < LIMIT_WINDOW.min || window > LIMIT_WINDOW.max)) wrong('Counted by the minute or by the hour, a limit is for 10 minutes at least and 24 hours at most', ['limit'])
   // Bought luck must never turn into money or an advantage.
-  if (r.when.on === 'pack' && r.then.some((t) => !['say', 'look', 'words', 'badge'].includes(t.do))) wrong('Opening a pack can change how things look, but never the score, the strength or a prize', ['then'])
+  if (r.when.on === 'pack' && r.then.some((t) => !['say', 'look', 'words', 'badge', 'buyback'].includes(t.do))) wrong('Opening a pack can change how things look, but never the score, the strength or a prize', ['then'])
   if (r.when.on === 'buy' && r.then.some((t) => t.do === 'coins')) wrong('Buying something cannot pay coins back', ['then'])
   // These happen outside a run, so there is no game to change.
   if (['streak', 'buy', 'end', 'won'].includes(r.when.on) && r.then.some((t) => ['points', 'score', 'life', 'heal', 'boost', 'look'].includes(t.do))) wrong('No run is going at that moment. Pick something the player keeps, a line of text or a pack', ['then'])
@@ -323,6 +351,7 @@ export const economySchema = z
     unique(e.items.map((i) => i.id), 'Item', 'items')
     unique([...e.tiers, ...e.groups].map((t) => t.id), 'Tier and group', 'tiers')
     unique(e.treasury.contests.map((c) => c.id), 'Contest', 'treasury')
+    unique((e.treasury.buybacks ?? []).map((b) => b.id), 'Buyback', 'treasury')
     if (e.tiers[0]?.minHold !== 0) wrong('The first tier must be open to everyone (0 coins)', ['tiers', 0, 'minHold'])
     e.tiers.forEach((t, i) => {
       const prev = e.tiers[i - 1]
@@ -414,6 +443,10 @@ export const settingsSchema = z.object({
   never: z.string().trim().max(300).default(''),
   /** Whether people can play this game together, and how. Left out: nobody was asked, so it is for one player. */
   together: togetherSchema.optional(),
+  /** How the creator directs the build. Left out: nobody was asked. Only act() in director.ts changes it, never the rulebook. */
+  build: buildSchema.optional(),
+  /** The formats the creator has shaped, see match.ts. With them `together` says only whether people meet at all. Left out: it is played as `together` says. */
+  match: matchSettingsSchema.optional(),
 })
 export type Settings = z.infer<typeof settingsSchema>
 
@@ -595,6 +628,8 @@ export const manifestSchema = z.object({
   without: z.array(z.enum(WITHOUT)).max(WITHOUT.length).default([]),
   /** How this game can be played with others. The code has to do every way that stands here. */
   rooms: manifestRoomsSchema,
+  /** What this game can do when its creator shapes a format, see match.ts. Left out: only what `rooms` says. */
+  match: manifestMatchSchema.optional(),
 })
 export type Manifest = z.infer<typeof manifestSchema>
 
@@ -622,7 +657,7 @@ export const draftSchema = z.object({
   /** What came out of the questions about the game. Nobody has to answer them, and a line that does not fit is left out and never stops a launch. */
   brief: briefSchema.optional().catch((ctx) => fittingBrief(ctx.value)),
   economy: economySchema,
-  settings: settingsSchema.prefault({}),
+  settings: settingsSchema.omit({ build: true }).prefault({}),
   plugins: pluginsSchema.default({}),
   /** Events counted from the launch. */
   events: z.array(launchCupSchema).max(CUP_LIMITS.waiting).optional(),
@@ -657,6 +692,8 @@ export interface GamePlan extends PlanTogether {
   open?: Moment[]
   /** Contests and events that stand in the prompt with a time, offered the same way. */
   timed?: { contests: Contest[]; events: LaunchCup[] }
+  /** What the prompt says about buybacks, offered the same way. */
+  buyback?: BuybackSaid
 }
 
 // ---- Status enums ----------------------------------------------------------
@@ -737,7 +774,8 @@ export interface MilestoneView {
   costUsd: number
   /** 0 to 1: funding towards this milestone. */
   funded: number
-  state: 'locked' | 'queued' | 'building' | 'done' | 'failed'
+  /** out: the creator has left it out. look: a version with it waits for the creator. */
+  state: 'locked' | 'queued' | 'building' | 'done' | 'failed' | 'out' | 'look'
   spentUsd: number
   /** Trading fees that still have to come in before the next try at it can start. The scheduler counts the same. */
   missingUsd: number
@@ -746,7 +784,9 @@ export interface MilestoneView {
 }
 
 export interface BuildEvent { id: number; ts: number; level: EventLevel; type: string; message: string; jobId: string | null }
-export interface VersionView { n: number; status: VersionStatus; notes: string; createdAt: number; jobKind: JobKind | null; /** Which part of the plan it was built for. */ milestone: MilestoneId | null; /** A picture from its last test. */ picture: string | null; /** Its runs do not come out the same twice, so winners are checked by hand. See BY_HAND_LINE. */ byHand?: true }
+export interface VersionView { n: number; status: VersionStatus; notes: string; createdAt: number; jobKind: JobKind | null; /** Which part of the plan it was built for. */ milestone: MilestoneId | null; /** A picture from its last test. */ picture: string | null; /** Its runs do not come out the same twice, so winners are checked by hand. See BY_HAND_LINE. */ byHand?: true
+  /** Which AI wrote it. "creator": an older version that was put back. Missing for versions from before this was written down. */ maker?: Builder | 'creator'
+  /** In dollars, with every try that was sent back before it. */ costUsd?: number }
 export interface BugView { id: string; message: string; source: 'auto' | 'player'; count: number; status: BugStatus; fixedIn: number | null; lastSeen: number }
 export interface ScoreRow { wallet: string; score: number; tier: string; ts: number; /** The newest badge this player was given. */ badge?: string }
 
@@ -839,7 +879,12 @@ export interface GameDetail extends GameCard, DetailTogether {
   milestones: MilestoneView[]
   budget: { earnedUsd: number; spentUsd: number; availableUsd: number; targetUsd: number }
   shop: ShopItem[]
+  /** Of what the creator decided about the build, only what everybody may read. */
   settings: Settings
+  /** So many ideas of the creator wait on the plan. Their words are private until the AI starts. Missing when there are none. */
+  ideas?: number
+  /** A finished version the creator looks at before players get it. live: the moment in which it goes live by itself. */
+  tryout?: { milestone: MilestoneId | null; live: number }
   dials: DialView[]
   moments: Moment[]
   /** What a rule cannot change in this game, because it is not in it. */
@@ -856,6 +901,8 @@ export interface GameDetail extends GameCard, DetailTogether {
     /** What it has done so far. coins are whole coins. */
     done: { prizeCoins: number; burnedCoins: number; buildUsd: number }
   }
+  /** When coins are bought back next, one line for each thing that starts it. Empty when nothing is set aside for it. */
+  buybacks?: BuybackView[]
   /** What is running, then what waits: planned events, and contests whose first round has not started. Empty while treasuries are locked. */
   contests: ContestView[]
   /** Null when no rule pays coins right now. */

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { GameRule, GameSetup, Played } from './bridge'
+import { factsMore, FIT, FORMAT_ID, matchMore, OLD_SAYS, placesSchema, receiptMore, runsMore, saysShape, seatMore, ticketMore, type GoMore, type ManifestMatch, type MatchFormat } from './match-parts'
 import type { GamePlayer, Item, PlaySession, PlaySettings, Tier } from './types'
 
 // Playing together: every type, limit and parser that more than one part needs.
@@ -18,8 +19,10 @@ import type { GamePlayer, Item, PlaySession, PlaySettings, Tier } from './types'
 
 // ---- The basic words -----------------------------------------------------------
 
-/** Most people in one room, in any game. The number of one game stands in its manifest. */
-export const ROOM_MOST = 8
+/** Most people in one room, in any game: measured, see docs/ROOMS.md. The number of one game stands in its manifest. */
+export const ROOM_MOST: number = FIT.people
+/** The most that one way of `rooms` in a manifest and settings.together can say. More people need a format, see match.ts. */
+export const WAY_MOST = 8
 
 /** team: together against the game. versus: against each other. */
 export const ROOM_WAYS = ['team', 'versus'] as const
@@ -61,7 +64,7 @@ export const togetherSchema = /* @__PURE__ */ (() => z.object({
   /** Which kind of "versus". Left out: the first one the game can do. One kind at a time, so nobody has to choose before he plays. */
   as: z.enum(ROOM_KINDS).optional(),
   /** Most people in one game. Left out: as many as the game can take, also in a later version. */
-  most: z.number().int().min(2).max(ROOM_MOST).optional(),
+  most: z.number().int().min(2).max(WAY_MOST).optional(),
 }))()
 export type Together = z.infer<typeof togetherSchema>
 
@@ -80,12 +83,14 @@ export const LEAST_HOLD = 10_000
  * treasury.matchPrize: whoever wins a match against others gets a part of the prize pot. Left out: no such prize.
  * share: percent of the pot for one match with 7 others who can win. The limits stand in lib/limits.ts: matchTakes().
  */
-export const matchPrizeSchema = /* @__PURE__ */ (() => z.object({ share: z.number().min(0.5).max(5), minHold: z.number().int().min(LEAST_HOLD).max(1_000_000_000).default(LEAST_HOLD) }))()
+export const matchPrizeSchema = /* @__PURE__ */ (() => z.object({ share: z.number().min(0.5).max(5), minHold: z.number().int().min(LEAST_HOLD).max(1_000_000_000).default(LEAST_HOLD), places: placesSchema.optional() }))()
 export type MatchPrize = z.infer<typeof matchPrizeSchema>
 
 /** Finished parts that were found in a prompt. The page shows each with its words and a button. Nothing goes in by itself. */
 export type SaidPart = { said: string } & (
   | { take: 'together'; together: Together }
+  /** A whole way to play, see match.ts. shown: what we took because nobody said it. near: the game cannot do all that was asked, and this is what comes closest. */
+  | { take: 'format'; format: MatchFormat; shown: string[]; near?: true }
   /** The winner of a match gets a part of the prize pot. */
   | { take: 'prize'; share: number }
   /** New games send their fees into the event savings. For prizes of matches they have to go into the prize pot, for an event they stay there. */
@@ -101,9 +106,10 @@ export const SAID_NOT = {
   stake: 'Nobody pays to join, and nobody loses coins. Prizes come from the prize pot, and trading fills it.',
   sol: 'Prizes are paid in the coin of the game.',
   kind: 'This kind of game cannot do that yet.',
+  format: 'This game cannot be played like that yet.',
 } as const satisfies Record<string, string>
 /** What the prompt says about playing together. parts: to accept. not: to read. Both empty is null in the plan. */
-export interface TogetherSaid { parts: SaidPart[]; not: { said: string; why: keyof typeof SAID_NOT }[] }
+export interface TogetherSaid { parts: SaidPart[]; not: { said: string; why: keyof typeof SAID_NOT; /** The number for {n}. */ n?: number; /** The whole sentence, when it depends on the wish. */ text?: string }[] }
 
 // ---- What a game can do: one more field in manifestSchema -----------------------
 
@@ -115,7 +121,7 @@ export const manifestRoomsSchema = /* @__PURE__ */ (() => z.array(z.object({
   /** Only for last: people on one side. Left out: everybody for himself. Then the last side that is left wins. */
   side: z.number().int().min(2).max(4).optional(),
   /** Most people with which it still plays well. */
-  most: z.number().int().min(2).max(ROOM_MOST),
+  most: z.number().int().min(2).max(WAY_MOST),
   /** For the page. {n} becomes the number that counts: "Up to {n} drivers in one race." */
   line: z.string().trim().min(1).max(60),
   /** The game or the engine can play an empty place. */
@@ -132,13 +138,15 @@ export type RoomsTested = 'works' | 'broken' | null
 
 // ---- What the pages show --------------------------------------------------------
 
-export interface RoomWayView { way: RoomWay; as: RoomKind | null; most: number; /** People on one side. 1: everybody for himself. */ side: number; line: string; bots: boolean }
+export interface RoomWayView { way: RoomWay; as: RoomKind | null; most: number; /** People on one side. 1: everybody for himself. */ side: number; line: string; bots: boolean
+  /** Only when the creator has shaped it: the id of the format, its name, and all of it in short sentences. */
+  format?: string; name?: string; lines?: string[]; /** Against others, and a win brings no coins: see forPoints() in match.ts. */ points?: true }
 /** GameDetail.together. null there: one player, or this site has no rooms program. */
 export interface TogetherView {
   /** What players can choose right now. Empty while it rests. */
   ways: RoomWayView[]
   /** What the creator chose and the live version cannot do. It never offers another kind in its place. */
-  waits: { way: RoomWay; as: RoomKind | null }[]
+  waits: { way: RoomWay; as: RoomKind | null; name?: string }[]
   /** fault: our test found a problem in this version. away: the rooms program does not answer. */
   rests: 'fault' | 'away' | null
 }
@@ -149,7 +157,7 @@ export interface TogetherView {
  */
 export function waysOf(chosen: Together | undefined, rooms: readonly ManifestRoom[], tested: RoomsTested): TogetherView {
   if (!chosen || chosen.way === 'alone') return { ways: [], waits: [], rests: null }
-  const { most: limit = ROOM_MOST, way: wish } = chosen
+  const { most: limit = WAY_MOST, way: wish } = chosen
   const wanted = wish === 'both' ? ROOM_WAYS : [wish]
   const kind = (r: ManifestRoom) => (r.way === 'versus' ? r.as ?? 'race' : null)
   const has = wanted.flatMap((w) => rooms.find((r) => r.way === w && (w === 'team' || !chosen.as || kind(r) === chosen.as)) ?? [])
@@ -179,10 +187,10 @@ export interface DetailTogether {
    */
   here: number
   /** What the winner of a match gets now, in whole coins, with everybody there and with one other. null: no such prize, or the pot is empty. */
-  winNow: { most: number; least: number } | null
+  winNow: { most: number; least: number; /** With so many people in it a match has a prize. Only while the pot is too small for the smallest match. */ from?: number; /** The most for one winner in each format, by its id. */ by?: Record<string, number> } | null
 }
-/** Added to GamePlan. */
-export interface PlanTogether { rooms: ManifestRoom[]; together: TogetherSaid | null }
+/** Added to GamePlan. match: what this game can do when its creator shapes a format. */
+export interface PlanTogether { rooms: ManifestRoom[]; match?: ManifestMatch; together: TogetherSaid | null }
 /** Added to PublicConfig. False without ROOMS_URL: then no page has a word about playing together. */
 export interface ConfigTogether { together: boolean }
 
@@ -212,9 +220,11 @@ export const computerName = (seat: number) => `${colorName(seat)} computer`
  */
 export type PersonState = 'loading' | 'here' | 'playing' | 'out' | 'watching' | 'away'
 export interface Person {
-  /** 0 to 7. Stays the same until this person leaves the room. */
+  /** From 0. Stays the same until this person leaves the room. */
   seat: number
   name: string
+  /** Only in a match of sides, and as soon as it is drawn. His colour and the colour in his name are the ones of the side. */
+  side?: number
   /** Ids of the looks this person really owns, from the signed ticket. Never from a message. */
   looks: string[]
   state: PersonState
@@ -249,6 +259,8 @@ export interface RoomInfo {
   era: number
   /** Counts the matches of this room, from 1. 0 before the first. */
   match: number
+  /** The format that is played or comes next, see match.ts. Missing in a game without formats. */
+  format?: string
 }
 
 /**
@@ -312,8 +324,8 @@ const dice = (seed: number, i: number) => { let t = Math.imul(seed ^ (i * 0x9e37
  * `length` nothing is left, and everybody loses health until one stands. A game without a ground uses only `hurt`, from
  * the end of the quiet part. Nobody sends this over the wire: clock, seed and ground are the same everywhere.
  */
-export function zoneAt(at: number, length: number, seed: number, ground: Ring): Zone {
-  const quiet = length / 5, step = (length - quiet) / 4, passed = Math.max(0, at - quiet) / step
+export function zoneAt(at: number, whole: number, seed: number, ground: Ring, pace: 'slow' | 'normal' | 'fast' = 'normal'): Zone {
+  const length = pace === 'fast' ? whole * 0.6 : whole, quiet = pace === 'slow' ? length / 2 : length / 5, step = (length - quiet) / 4, passed = Math.max(0, at - quiet) / step
   const ring = (n: number): Ring => {
     let c = { ...ground }
     for (let i = 1; i <= n; i++) {
@@ -348,8 +360,10 @@ export const LIMITS = {
   rate: { person: 12_288, host: 49_152, room: 65_536 },
   /** The match's events the program keeps, for somebody whose connection was gone. Older than that: he comes in like somebody late. */
   log: 65_536,
-  /** One text message. The ticket is the largest. */
+  /** One text message from a page. The ticket is the largest, also with five formats in it. */
   text: 8192,
+  /** And from the program. "room" with 24 people and twelve looks each has up to 14 KB, and "load" carries the facts. */
+  textDown: 32_768,
   /** ws closes above this before the message is complete. */
   frame: 33_792,
   /** Waiting to be sent to one person: from here states are skipped, from there the connection is closed. */
@@ -469,6 +483,8 @@ export interface Facts {
   settings: PlaySettings
   /** Never empty. The room's way is always one of these. */
   ways: Pick<RoomWayView, 'way' | 'as' | 'most' | 'side' | 'bots'>[]
+  /** The formats of the creator. `ways` are then the old ways of them, for a program that does not know formats yet. */
+  formats?: MatchFormat[]
 }
 
 /** Our site signs one for each person before each match. It has no wallet, no balance and no tier in it. */
@@ -493,6 +509,9 @@ export interface Ticket {
   a: string | null
   animal: number
   looks: string[]
+  /** The id of a format he picked, null: whatever comes. And with whom he came: everybody with the same one is on one side. */
+  wants?: string | null
+  party?: string | null
 }
 
 const factsShape = () => z.object({
@@ -500,6 +519,7 @@ const factsShape = () => z.object({
   // The site has checked these, and the engine checks them again. The program only carries them.
   settings: z.object({ dials: z.record(z.string().max(40), z.number()), look: z.record(z.string().max(16), z.string().max(16)), minutes: z.number().min(0).max(60) }),
   ways: z.array(z.object({ way: z.enum(ROOM_WAYS), as: z.enum(ROOM_KINDS).nullable(), most: z.number().int().min(2).max(ROOM_MOST), side: z.number().int().min(1).max(4), bots: z.boolean() })).min(1).max(2),
+  ...factsMore(),
 }) as unknown as z.ZodType<Facts>
 
 const RUN = /^[A-Za-z0-9_-]{16,40}$/
@@ -508,6 +528,7 @@ export const ticketSchema = /* @__PURE__ */ (() => z.object({
   met: z.enum(MET),
   way: z.enum(ROOM_WAYS), facts: factsShape(), made: z.number().int(), p: z.string().min(16).max(64), a: z.string().max(80).nullable(),
   animal: z.number().int().min(0).max(ANIMALS.length - 1), looks: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/)).max(LIMITS.looks),
+  ...ticketMore(),
 }))()
 
 /**
@@ -552,7 +573,8 @@ export function openTicket(sealed: string, mac: Mac, now: number): Ticket | null
 export const MATCH_ID = /^[A-Za-z0-9_-]{20,40}$/
 const matchShape = () => ({
   id: z.string().regex(MATCH_ID), game: z.string().min(1).max(64), version: z.number().int().positive(),
-  way: z.enum(ROOM_WAYS), as: z.enum(ROOM_KINDS).nullable(), side: z.number().int().min(1).max(4), met: z.enum(MET),
+  way: z.enum(ROOM_WAYS), as: z.enum(ROOM_KINDS).nullable(), side: z.number().int().min(1).max(FIT.side), met: z.enum(MET),
+  ...matchMore(),
 })
 const MOST_MS = 3_660_000
 /** Presses, and minutes with one, of all minutes in which he played himself: Played in bridge.ts. What it is worth: idle() in matches.ts. */
@@ -567,7 +589,7 @@ export const receiptSchema = /* @__PURE__ */ (() => {
     seats: z.array(z.object({
       /** The ticket's id. */
       run: z.string().regex(RUN), seat: z.number().int().min(0).max(ROOM_MOST - 1),
-      /** Side of a "last" with sides, else the row's own number. */
+      /** Side of a "last" with sides or of a format, else the row's own number. */
       side: z.number().int().min(0).max(ROOM_MOST - 1),
       /** Milliseconds after the start. out: when he left for good, null when he was there at the end. away: hidden or without a connection. */
       in: ms, out: ms.nullable(), away: ms,
@@ -579,10 +601,12 @@ export const receiptSchema = /* @__PURE__ */ (() => {
        * The place of every seat on his screen, 1 is the best, the same number is a tie, 0 is an empty seat. null: his screen did not say.
        * In "last" the program knows the places, and a 0 for somebody who was there means: he should have been out. See DOUBT.
        */
-      says: z.array(z.number().int().min(0).max(ROOM_MOST)).length(ROOM_MOST).nullable(),
+      says: saysShape().nullable(),
+      ...seatMore(),
       /** What his own browser says he did, until he was out or finished. Left out when it said nothing about it. */
       played: playedShape().optional(),
     })).min(1).max(ROOM_MOST * 3),
+    ...receiptMore(),
   }).refine((r) => new Set(r.seats.map((s) => s.run)).size === r.seats.length, 'the same run twice')
     .refine((r) => r.seats.every((s) => s.in <= r.length && [s.out, s.done].every((t) => t === null || (t >= s.in && t <= r.length))), 'times')
 })()
@@ -605,6 +629,7 @@ export const roomMatchSchema = /* @__PURE__ */ (() => z.object({
   runs: z.array(z.string().regex(RUN)).min(1).max(ROOM_MOST),
   /** Only when it is over, and complete: the results are in, or TIMES.results has passed. */
   receipt: receiptSchema.nullable(),
+  ...runsMore(),
 }).refine((m) => (m.phase === 'over') === (m.receipt !== null), 'a receipt when it is over')
   .refine((m) => !m.receipt || (['id', 'game', 'version', 'way', 'as', 'side', 'met'] as const).every((k) => m.receipt![k] === m[k]), 'another match')
   .refine((m) => new Set(m.runs).size === m.runs.length, 'the same run twice'))()
@@ -633,11 +658,16 @@ export const factsKey = (f: Facts): string => JSON.stringify(f, (_, v: unknown) 
 
 // ---- Our site's answers -----------------------------------------------------------------
 
-/** POST /api/games/[slug]/rooms. want any: whoever is here. friends without a code: a new room. A code always wins. sessionId: the room session from before. */
+/**
+ * POST /api/games/[slug]/rooms. want any: whoever is here. friends without a code: a new room. A code always wins. sessionId: the room session from before.
+ * format: the one he picked. party: the code of the room of friends he comes from, so all of them get to one side.
+ */
 export const roomEntryBody = /* @__PURE__ */ (() => z.object({
   want: z.enum(['any', 'friends']),
   way: z.enum(ROOM_WAYS).optional(),
+  format: z.string().regex(FORMAT_ID).optional(),
   code: z.string().max(40).optional(),
+  party: z.string().max(40).optional(),
   sessionId: z.string().max(40).optional(),
 }))()
 export type RoomEntryBody = z.infer<typeof roomEntryBody>
@@ -677,6 +707,7 @@ export const BEFORE_WHY = {
   guest: 'Sign in and your next match counts.',
   rests: 'Matches bring no coins right now. Runs alone do.',
   link: 'Friends came by a link, so a win over each other earns nothing.',
+  goal: 'This match has a goal of its own, and we cannot check yet who wins it. So it has no prize.',
   own: 'This is your own game, so you cannot win its prizes.',
   coins: 'To win prizes you need {n}. You keep them.',
   // Nobody hears which of the others holds nothing or shares his connection.
@@ -685,6 +716,7 @@ export const BEFORE_WHY = {
   twice: 'You have won two prizes today. The next one is possible in {t}.',
   again: 'Everybody here has already counted for a prize today. New people bring a new one.',
   empty: 'The prize pot is still filling up. This match has no prize yet.',
+  few: 'With more people in it, this match would have a prize. The pot is still small.',
   spent: 'The prizes for matches are used up for now. There is more in the next hours.',
   late: 'The check took too long, so this match has no prize. Points count.',
 } as const satisfies Record<string, string>
@@ -752,8 +784,10 @@ export const toProgramSchema = /* @__PURE__ */ (() => z.discriminatedUnion('t', 
   z.object({ t: z.literal('ready'), load: z.number().int().min(0) }),
   /** Start, and Play again among friends. Anybody can press it. */
   z.object({ t: z.literal('start') }),
-  /** Not while a match runs. It has to be one of facts.ways. */
-  z.object({ t: z.literal('way'), way: z.enum(ROOM_WAYS) }),
+  /** Not while a match runs. It has to be one of facts.ways. format: one of facts.formats, then the way is the one of the format. */
+  z.object({ t: z.literal('way'), way: z.enum(ROOM_WAYS), format: z.string().regex(FORMAT_ID).optional() }),
+  /** Friends, before a match: all of us go to strangers now, as one party. Everybody hears "seek" and comes with a fresh ticket for an open room. */
+  z.object({ t: z.literal('seek') }),
   /** hidden comes from the page, slow from the game. */
   z.object({ t: z.literal('fit'), hidden: z.boolean(), slow: z.boolean() }),
   /** This person has finished. Counts once per match. */
@@ -763,7 +797,7 @@ export const toProgramSchema = /* @__PURE__ */ (() => z.discriminatedUnion('t', 
   /** The own score, and what he did himself, every TIMES.score. Newest wins. */
   z.object({ t: z.literal('score'), score: z.number().int().min(0).max(1e9), played: playedShape().optional() }),
   /** The answer to "over", within TIMES.results. says: the place of every seat on this screen, in "last" the doubts (see DOUBT). null when it did not see the end. */
-  z.object({ t: z.literal('result'), match: z.number().int().positive(), score: z.number().int().min(0).max(1e9), says: z.array(z.number().int().min(0).max(ROOM_MOST)).length(ROOM_MOST).nullable(), played: playedShape().optional() }),
+  z.object({ t: z.literal('result'), match: z.number().int().positive(), score: z.number().int().min(0).max(1e9), says: saysShape().nullable(), played: playedShape().optional() }),
   dealShape().extend({ t: z.literal('deal') }),
   z.object({ t: z.literal('leave') }),
 ]))()
@@ -776,7 +810,8 @@ export const fromProgramSchema = /* @__PURE__ */ (() => z.discriminatedUnion('t'
    */
   z.object({ t: z.literal('welcome'), code: z.string().regex(CODE), open: z.boolean(), seat: z.number().int().min(0).max(ROOM_MOST - 1) }),
   /** Build the game with these. After entering, and between two matches when something has changed. Answer with "ready" and the same number. */
-  z.object({ t: z.literal('load'), load: z.number().int(), facts: factsShape(), way: z.enum(ROOM_WAYS) }),
+  z.object({ t: z.literal('load'), load: z.number().int(), facts: factsShape(), way: z.enum(ROOM_WAYS), format: z.string().regex(FORMAT_ID).optional() }),
+  z.object({ t: z.literal('seek'), format: z.string().regex(FORMAT_ID).nullable() }),
   z.object({ t: z.literal('room'), room: z.custom<RoomInfo>((v) => typeof v === 'object' && v !== null) }),
   /**
    * seed: ctx.rng starts with it. in: milliseconds until the match clock is 0, below 0 for somebody who comes late.
@@ -785,6 +820,8 @@ export const fromProgramSchema = /* @__PURE__ */ (() => z.discriminatedUnion('t'
   z.object({
     t: z.literal('go'), match: z.number().int().positive(), seed: z.number().int().min(0).max(0xffff_ffff), in: z.number(),
     seats: z.array(z.number().int().min(0).max(ROOM_MOST - 1)).max(ROOM_MOST),
+    /** Only with a format, see GoMore. The same match with the next round is a new start with a new seed. */
+    more: z.custom<GoMore>((v) => typeof v === 'object' && v !== null).optional(),
   }),
   z.object({ t: z.literal('need'), seat: z.number().int() }),
   /** Your own pile with numbers, the others with null. piles null: the others asked for something else, so nothing was dealt. */
@@ -795,8 +832,8 @@ export const fromProgramSchema = /* @__PURE__ */ (() => z.discriminatedUnion('t'
 ]))()
 export type FromProgram = z.infer<typeof fromProgramSchema>
 
-function readText<T>(schema: z.ZodType<T>, text: string): T | null {
-  if (text.length > LIMITS.text) return null
+function readText<T>(schema: z.ZodType<T>, text: string, most: number): T | null {
+  if (text.length > most) return null
   try {
     const m = schema.safeParse(JSON.parse(text))
     return m.success ? m.data : null
@@ -804,9 +841,9 @@ function readText<T>(schema: z.ZodType<T>, text: string): T | null {
     return null
   }
 }
-export const readToProgram = (text: string): ToProgram | null => readText(toProgramSchema, text)
+export const readToProgram = (text: string): ToProgram | null => readText(toProgramSchema, text, LIMITS.text)
 /** The page reads what the program sends the same careful way. A wrong message is dropped, not guessed. */
-export const readFromProgram = (text: string): FromProgram | null => readText(fromProgramSchema, text)
+export const readFromProgram = (text: string): FromProgram | null => readText(fromProgramSchema, text, LIMITS.textDown)
 
 /** Why the program closed a connection. again: the page tries again by itself, with a fresh ticket, after 0.5, 1, 2, 4 and 8 seconds. */
 export const CLOSED = {
@@ -952,7 +989,7 @@ export const WIRE_WORD = /^[a-z0-9-]{1,24}$/
 // engine's countdown says "Click to look around", and "ready" is sent only after it.
 
 /** `setup` in bridge.ts gets `room?: RoomStart`. Without it the game is for one player and ctx.room is a room with one seat. */
-export interface RoomStart { way: RoomWay; as: RoomKind | null; most: number; side: number; seat: number }
+export interface RoomStart { way: RoomWay; as: RoomKind | null; most: number; side: number; seat: number; format?: MatchFormat }
 export type RoomSetup = GameSetup & { room?: RoomStart }
 
 /**
@@ -960,7 +997,7 @@ export type RoomSetup = GameSetup & { room?: RoomStart }
  * what this way of playing can earn this player now, like "Up to 500 MOSS for a boss", "The winner gets 12,400 MOSS" or "For fun".
  */
 export interface TogetherMenu {
-  ways: (Pick<RoomWayView, 'way' | 'as' | 'most'> & { /** Under its button, when two ways stand there. */ line: string | null })[]
+  ways: (Pick<RoomWayView, 'way' | 'as' | 'most' | 'format' | 'name'> & { /** Under its button, when two ways stand there. */ line: string | null })[]
   /** DetailTogether.here, fresh with every poll. 0: Play is a run alone at once, without a message to the page. Above 0 Play asks for a room, and the menu says so before the press. */
   here: number
   /** Where Play leads. together: only when somebody is here, and only when that earns or alone does not earn either. */
@@ -979,7 +1016,7 @@ export type RoomToGame =
   | { t: 'alone'; why: 'nobody' | 'down' }
   // From here on only to a frame for a room.
   | { t: 'room'; room: RoomInfo }
-  | { t: 'go'; match: number; seed: number; in: number; seats: number[] }
+  | { t: 'go'; match: number; seed: number; in: number; seats: number[]; more?: GoMore }
   /** A packet of the program as it came. The page does not look into it. Read it with readDown(). */
   | { t: 'net'; b: ArrayBuffer }
   /** You are the host. Send this seat what it needs to come in. */
@@ -994,7 +1031,7 @@ export type RoomToGame =
 /** Added to GameToHost. */
 export type RoomFromGame =
   /** Only from a frame for one player. The page takes it only while no run goes on, the frame has the focus and navigator.userActivation.isActive. */
-  | { t: 'together'; want: 'any' | 'friends'; way: RoomWay | null }
+  | { t: 'together'; want: 'any' | 'friends'; way: RoomWay | null; format?: string }
   // From here on only from a frame for a room.
   /** One message of writeUp(), as its own ArrayBuffer. */
   | { t: 'net'; b: ArrayBuffer }
@@ -1043,7 +1080,7 @@ function dealOf(m: Record<string, unknown>): Deal | null {
 export function parseRoomMessage(m: Record<string, unknown>): RoomFromGame | null {
   switch (m.t) {
     case 'together':
-      return m.want === 'any' || m.want === 'friends' ? { t: 'together', want: m.want, way: wayOf(m.way) } : null
+      return m.want === 'any' || m.want === 'friends' ? { t: 'together', want: m.want, way: wayOf(m.way), ...(typeof m.format === 'string' && FORMAT_ID.test(m.format) && { format: m.format }) } : null
     case 'net': {
       // Only an ArrayBuffer is as large as it says. A Uint8Array of 10 bytes can carry a hidden megabyte through postMessage.
       if (!(m.b instanceof ArrayBuffer) || m.b.byteLength > LIMITS.frame) return null
@@ -1066,7 +1103,7 @@ export function parseRoomMessage(m: Record<string, unknown>): RoomFromGame | nul
       return score === null ? null : { t: 'score', score, ...playedOf(m.played) }
     }
     case 'result': {
-      const match = whole(m.match, 1, Number.MAX_SAFE_INTEGER), score = whole(m.score, 0, 1e9), says = m.says === null ? null : wholes(m.says, ROOM_MOST, ROOM_MOST, ROOM_MOST)
+      const match = whole(m.match, 1, Number.MAX_SAFE_INTEGER), score = whole(m.score, 0, 1e9), says = m.says === null ? null : wholes(m.says, OLD_SAYS, ROOM_MOST, ROOM_MOST)
       return match === null || score === null || (says === null && m.says !== null) ? null : { t: 'result', match, score, says, ...playedOf(m.played) }
     }
     case 'deal': {
@@ -1154,12 +1191,18 @@ export interface RoomCore {
   /** What the site may ask about: the match that counts down or runs, and those that ended within TIMES.receipt. */
   matches(now: number): readonly RoomMatch[]
   /** For quick join: a free seat, the same way and facts, and when this person would play. null: not this room. */
-  suits(ticket: Ticket, now: number): { people: number; inMs: number } | null
+  suits(ticket: Ticket, now: number): { people: number; inMs: number; /** What it plays now or next, and how many fit in. */ format?: string; most?: number } | null
   /** Nobody has been here for TIMES.empty. The program forgets the room. */
   forgotten(now: number): boolean
 }
 /** The bench and the room test have no site that asks them, so their matches are worth nothing. */
-export interface RoomOptions { code: string; met: Met; first: Ticket; now: number; /** 0 to 1, from the system's secure source. */ random: () => number; /** A new MATCH_ID. */ id: () => string }
+export interface RoomOptions {
+  code: string; met: Met; first: Ticket; now: number; /** 0 to 1, from the system's secure source. */ random: () => number; /** A new MATCH_ID. */ id: () => string
+  /** So many people come together with this party. Left out: whoever is here. */
+  expect?: (party: string) => number
+  /** Friends in this room go to strangers now, so many of them, as the party with this code. */
+  seek?: (party: string, people: number) => void
+}
 export type CreateRoom = (o: RoomOptions) => RoomCore
 
 // ---- What a game sees: ctx.room -----------------------------------------------------------------------------
@@ -1168,7 +1211,7 @@ export type CreateRoom = (o: RoomOptions) => RoomCore
 export type Json = null | boolean | number | string | Json[] | { [k: string]: Json }
 
 export interface Seat<Body = unknown> {
-  /** 0 to 7, the same for the whole match. Alone you are 0. */
+  /** From 0, the same for the whole match. Alone you are 0. */
   readonly n: number
   readonly name: string
   readonly color: string
@@ -1177,9 +1220,15 @@ export interface Seat<Body = unknown> {
   readonly bot: boolean
   /** Has finished or is beaten, and only watches. In "last" nobody comes back: the engine says "done" when your own figure is beaten. */
   readonly out: boolean
-  /** Only in "last" with sides. Whoever has the same number cannot be hit by you. Else the same as n. */
+  /** Whoever has the same number is on your side. Everybody for himself: the same as n, or another number that nobody else has. */
   readonly side: number
+  /** Name of his role in the creator's format, like "Juggernaut". null: none. The engine gives him the health, strength and speed of it. */
+  readonly role: string | null
+  /** People and computers of other sides that he has beaten in this round. */
+  readonly beats: number
   readonly score: number
+  /** Only for a computer in a race: the game writes down after how many seconds it has come in, and the places at the end show it. */
+  came: number | null
   /** The figure or vehicle. For your own seat it is ctx.player. null only in games without one: when somebody leaves, it stays where it was, unseen, until the seat is taken again. */
   readonly player: Body | null
   /** Like ctx.coin.bonus(key), for the looks of this person. */
@@ -1215,6 +1264,14 @@ export interface RoomApi<Body = unknown, Thing = unknown, Figure = unknown> {
   readonly me: Seat<Body>
   /** Only in "last": people or sides that are still in, computers not counted. Else 0. */
   readonly left: number
+  /**
+   * The format its creator has shaped, or null: an old way, and alone. The engine does all of it: sides, computers with a side, the ring, coming back,
+   * lives, helping friends up, rounds, roles, and what "most" and "first" count. A game reads goal, kit (find, climb, start) and the words of a goal of its own.
+   */
+  readonly format: MatchFormat | null
+  /** Which round it is, from 0, and the side that has won each one before. Every round is a new startRun. */
+  readonly round: number
+  readonly won: readonly (number | null)[]
   /** Only in "last": the ring on the ground, see zoneAt(). The engine draws it and takes the health of whoever is outside. ground(): the largest ring, in startRun. Left out: everybody loses health near the end. */
   readonly zone: Zone | null
   ground(x: number, z: number, r: number): void
@@ -1267,7 +1324,7 @@ export interface RoomProof {
   refused: number
 }
 /** Added to the playtest's report, one per way and kind. One that fails is a reason for the next build and makes playing together rest. It is never filed as a bug, so it orders no paid repair. */
-export interface RoomTest { way: RoomWay; as: RoomKind | null; ok: boolean; reasons: string[] }
+export interface RoomTest { way: RoomWay; as: RoomKind | null; /** What a shaped match was like, for the few that are tried besides the ways. */ like?: string; ok: boolean; reasons: string[] }
 /** The sentences for the model, so that builder, playtest and bench say the same. */
 export const ROOM_TEST_SAYS = {
   start: 'With two players the match did not start on both screens.',
@@ -1277,6 +1334,7 @@ export const ROOM_TEST_SAYS = {
   host: 'The game stopped when the player who led the room left. Count what follows from an event inside room.on, on every screen, and what he held must be free again in room.on("left").',
   late: 'A player who came in later did not see the same game. Change what everybody shares only inside room.on or a room.shared function.',
   again: 'After a match no second one can be started.',
+  round: 'After the first round the next one did not begin on every screen. Every round is a new startRun with the same match: put everything back there, and leave the end of a round to the engine.',
   last: 'Somebody who was beaten could play on. In "last" nobody comes back. Leave beating and watching to the engine.',
   result: 'A screen did not say its score and the places at the end. Set the score with ctx.game, and end the match with it.',
   refused: 'The game sends more than a room allows. Share fewer things.',

@@ -3,12 +3,13 @@
 import type { ReactNode } from 'react'
 import { cx } from '@/components/ui'
 import { coins, parseUnits, sol, usd } from '@/lib/client'
-import { COIN_SUPPLY, MILESTONES, QUOTE_DECIMALS, type PublicConfig } from '@/lib/types'
+import { buybackRules, buybackWhen, runsByItself } from '@/lib/rules'
+import { COIN_SUPPLY, MILESTONES, QUOTE_DECIMALS, type BuybackSaid, type PublicConfig } from '@/lib/types'
 import { earnPlan, earnSummary } from '@/components/rules/earn-ways'
 import { usablePlugins } from '@/components/rules/plugins'
-import { togetherWords } from '@/components/together/words'
-import type { ManifestRoom } from '@/lib/rooms'
-import { hasRules, type Form } from './form'
+import { meetWords } from '@/components/together/words'
+import type { Plays } from '@/lib/match'
+import type { Form } from './form'
 import { CoinFace } from './logo'
 
 const pct = (bps: number) => `${Number((bps / 100).toFixed(2))}%`
@@ -38,15 +39,16 @@ function Line({ label, children, sub }: { label: string; children: ReactNode; su
   )
 }
 
-export function Summary({ form, base, rooms, config, children }: { form: Form; /** Name of the game it starts from. */ base: string | null; /** How people can play that one together. */ rooms: readonly ManifestRoom[]; config: PublicConfig; children: ReactNode }) {
+export function Summary({ form, base, plays, written, buyback, config, children }: { /** As it would be launched now. */ form: Form; /** The creator has written rules of their own. */ written: boolean; /** What the description says about buybacks. */ buyback?: BuybackSaid; /** Name of the game it starts from. */ base: string | null; /** How people can play that one together. */ plays: Plays; config: PublicConfig; children: ReactNode }) {
   const buy = parseUnits(form.firstBuy || '0', QUOTE_DECIMALS) ?? 0n
   const cost = BigInt(config.launchCost)
   const real = config.chainMode !== 'demo'
   const packs = !!usablePlugins(form.plugins, config)['collector-crypt']
   const set = form.economy.rules.length
   const { together: way } = form.settings
+  const runs = runsByItself(form.economy, form.events.length > 0, buyback), { fees, buybacks } = runs.treasury, own = buybackRules(runs).length > 0
   // Only said when something was chosen, because every other game is for one player.
-  const together = config.together && way && way.way !== 'alone' ? togetherWords(way, rooms) : ''
+  const together = config.together && way && way.way !== 'alone' ? meetWords(form.settings, plays) : ''
   return (
     <>
       <div className="flex items-center gap-4">
@@ -64,8 +66,9 @@ export function Summary({ form, base, rooms, config, children }: { form: Form; /
         {base && <Line label="Game starts from">{base}</Line>}
         {packs && <Line label="Card packs">On</Line>}
         {together && <Line label="Together">{together}</Line>}
-        {hasRules(form) && <Line label="Your rules">{set ? `${set} written` : 'Set'}</Line>}
-        <Line label={`Ways to earn ${form.symbol || 'the coin'}`}>{earnSummary(earnPlan(form.economy, null, form.events)) ?? 'None yet'}</Line>
+        {written && <Line label="Your rules">{set ? `${set} written` : 'Set'}</Line>}
+        <Line label={`Ways to earn ${form.symbol || 'the coin'}`}>{earnSummary(earnPlan(runs, null, form.events)) ?? 'None yet'}</Line>
+        {fees.burn > 0 && <Line label="Buybacks">{fees.burn}% of the treasury fees, {buybacks?.length ? buybackWhen(buybacks[0]!, form.symbol || 'coins') : own ? 'by your rule' : 'every hour'}{(buybacks?.length ?? 0) > 1 && ' and more'}</Line>}
         <div className="space-y-1.5 pt-1.5">
           <Line label="Fee on every trade">{pct(config.fees.totalBps)}</Line>
           <Line sub label="Game treasury">{pct(config.fees.treasuryBps)}</Line>

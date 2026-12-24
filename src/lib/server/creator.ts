@@ -1,10 +1,12 @@
 import { customAlphabet, nanoid } from 'nanoid'
 import { lookIn } from '../bridge'
+import { DIRECT } from '../director'
 import { slotProblem, type Slot } from '../limits'
+import { fits, meetOf, togetherFor as wayOfAll, type ManifestMatch, type MatchFormat, type Plays } from '../match'
 import { AI_BUILDS_ROOMS, waysOf, type ManifestRoom, type RoomsTested, type TogetherSaid } from '../rooms'
 import { describeContest, describeRule, diffEconomy, diffSettings, NOT_IN_GAME, ruleNotInGame } from '../rules'
 import { CUP_LIMITS, cupSchema, economySchema, settingsSchema, type CupInput, type DialView, type Economy, type Group, type LaunchCup, type Rule, type Settings, type TemplateId, type Without } from '../types'
-import { createJob, milestoneName, openRepair } from './ai/jobs'
+import { milestoneName, openRepair } from './ai/jobs'
 import { aboutOf } from '../lock'
 import { madeHere } from './ai/ask/can'
 import { checkAdded, checkPromises, noteMeant, openRequest } from './ai/lock'
@@ -13,7 +15,8 @@ import { wantsPacks } from './ai/plan-packs'
 import { saidTogether } from './ai/plan-together'
 import { waitingRules } from './ai/wiring'
 import { storedBrief } from './brief'
-import { addEvent, all, get, publishChanges, run, tx, type GameRow, type RoundRow } from './db'
+import { all, get, publishChanges, run, tx, type GameRow, type RoundRow } from './db'
+import { askNow } from './direct'
 import { roomsAt } from './env'
 import { notePast } from './fair/runs'
 import { fail, parse } from './http'
@@ -22,7 +25,7 @@ import { dialsOf, economyOf, findGame, gameById, liveManifest, mustOwn, payoutsO
 import { DAY, MINUTE } from './rate'
 import { openRounds, ruleRound, rulesOf, type EventRules } from './rounds'
 import { keepSold } from './shop'
-import { checkEconomyWords, checkWords, linesOf, textProblem } from './wording'
+import { checkEconomyWords, checkWords, linesOf } from './wording'
 
 // Everything a creator can change after the launch. Each change that players should know about is written to the
 // public list in the same sentences the pages use, together with the change itself.
@@ -44,14 +47,13 @@ function needsRooms(next: string[], before: string[] = []): void {
 
 /** How people can play a game together: by its live version, and before there is one by the game it starts from. */
 const madeOf = (row: GameRow) => madeHere(liveManifest(row) ?? templateManifest(row.template as TemplateId))
-const roomsOf = (row: GameRow): ManifestRoom[] => madeOf(row).rooms
 
 /** What the studio needs for its question: the ways the live version has, what our test said, and what the creator once wrote about it. */
 export function togetherFor(row: GameRow): StudioTogether {
-  const rooms = roomsOf(row)
-  return { rooms, tested: get<{ rooms: RoomsTested }>('SELECT rooms FROM versions WHERE game_id = ? AND n = ?', row.id, row.version_n)?.rooms ?? null, said: rooms.length ? saidTogether(row.prompt, rooms) : null }
+  const { rooms, match } = madeOf(row)
+  return { rooms, ...(match && { match }), tested: get<{ rooms: RoomsTested }>('SELECT rooms FROM versions WHERE game_id = ? AND n = ?', row.id, row.version_n)?.rooms ?? null, said: rooms.length ? saidTogether(row.prompt, rooms, match) : null }
 }
-export interface StudioTogether { rooms: ManifestRoom[]; tested: RoomsTested; said: TogetherSaid | null }
+export interface StudioTogether { rooms: ManifestRoom[]; match?: ManifestMatch; tested: RoomsTested; said: TogetherSaid | null }
 
 // ---- Shop, tiers, groups, rules and treasury ------------------------------------------
 
@@ -137,7 +139,7 @@ export function updateEconomy(row: GameRow, wallet: string, input: unknown, mean
     notePast(row.id, now.economy)
     run('UPDATE games SET economy = ?, next_round = 0 WHERE id = ?', JSON.stringify(next), row.id)
     const pay = ruleRound(row.id, Date.now(), before.treasury.rulePay)
-    publishChanges(row.id, diffEconomy(before, next, { symbol: row.symbol, moments: manifest?.moments ?? [], together: waysOf(settingsOf(now).together, roomsOf(now), 'works').ways.length > 0, ...(pay.id && { payEnds: pay.ends_at }) }))
+    publishChanges(row.id, diffEconomy(before, next, { symbol: row.symbol, moments: manifest?.moments ?? [], together: meetOf(settingsOf(now), madeOf(now), 'works').ways.length > 0, ...(pay.id && { payEnds: pay.ends_at }) }))
     // A contest of minutes or hours starts right now.
     openRounds(row.id)
     return next
@@ -159,13 +161,27 @@ function checkDials(values: Record<string, number>, dials: DialView[]): Record<s
   return out
 }
 
-/** rooms: how people can play it together. Left out: not checked, only whether the site can do it at all. */
-export function checkSettings(settings: Settings, dials: DialView[], without: readonly Without[] = [], before?: Settings, rooms?: readonly ManifestRoom[]): Settings {
+/** The ways to play a creator has shaped, each held against what the game can do. One that waits since the game changed may stay. */
+function checkFormats({ match, together, ...settings }: Settings, before: Settings | undefined, made: Plays | undefined): Settings {
+  if (!match || together?.way === 'alone') return { ...settings, ...(together && { together }) }
+  const old = new Set((before?.match?.formats ?? []).map((f) => JSON.stringify(f)))
+  for (const f of match.formats as MatchFormat[]) {
+    if (!made || old.has(JSON.stringify(f))) continue
+    const { can, says } = fits(f, made.match ?? null)
+    if (can === 'no') fail(400, 'not_together', `“${f.name}”: ${says.join(' ')}`)
+  }
+  checkWords((match.formats as MatchFormat[]).flatMap((f): [string, string][] => [['The name of a way to play', f.name], ...f.roles.map((r): [string, string] => ['The name of a role', r.name]), ...(f.goal.is === 'own' ? [['The goal of a way to play', f.goal.words] as [string, string]] : [])]))
+  return { ...settings, match, together: wayOfAll(match.formats as MatchFormat[]) }
+}
+
+/** made: how people can play it together. Left out: not checked, only whether the site can do it at all. */
+export function checkSettings(sent: Settings, dials: DialView[], without: readonly Without[] = [], before?: Settings, made?: Plays): Settings {
+  const settings = checkFormats(sent, before, made), rooms = made?.rooms
   const way = (s?: Settings) => (s?.together && s.together.way !== 'alone' ? ['together'] : [])
   needsRooms(way(settings), way(before))
   // Until the AI has shown that it can add a way, only what the game has can be chosen. What was chosen before the game changed may stay.
   const { together } = settings
-  if (rooms && way(settings).length && !AI_BUILDS_ROOMS && JSON.stringify(together) !== JSON.stringify(before?.together)) {
+  if (rooms && !settings.match && way(settings).length && !AI_BUILDS_ROOMS && JSON.stringify(together) !== JSON.stringify(before?.together)) {
     const [gone] = waysOf(together, rooms, 'works').waits
     if (gone) fail(400, 'not_together', rooms.length ? `This game cannot be played ${gone.way === 'team' ? 'as a team' : 'like that against each other'} yet.` : 'This game is for one player. People cannot play it together yet.')
   }
@@ -175,6 +191,8 @@ export function checkSettings(settings: Settings, dials: DialView[], without: re
   return { ...settings, dials: Object.fromEntries(own), look: lookIn(settings.look, without) }
 }
 
+/** Whoever says how people meet, and nothing of formats, does not want the ones from before. */
+const withoutOld = ({ match, ...rest }: Settings, input: object | null): Partial<Settings> => (input && 'together' in input ? rest : { ...rest, ...(match && { match }) })
 /** Changes what is sent and leaves the rest as it is. meant: as above. */
 export function updateSettings(row: GameRow, wallet: string, input: unknown, meant = false): Settings {
   mustOwn(row, wallet)
@@ -182,11 +200,13 @@ export function updateSettings(row: GameRow, wallet: string, input: unknown, mea
     const now = gameById(row.id)!
     const before = settingsOf(now)
     const manifest = liveManifest(now), dials = dialsOf(manifest)
-    const next = checkSettings(parse(settingsSchema, typeof input === 'object' && !Array.isArray(input) ? { ...before, ...input } : input), dials, manifest?.without, before, roomsOf(now))
+    // How the game is built has a way in of its own, see direct.ts. A rulebook that is saved never touches it, so two open pages cannot overwrite each other.
+    const { build } = before, sent = parse(settingsSchema.omit({ build: true }), typeof input === 'object' && !Array.isArray(input) ? { ...withoutOld(before, input), ...input } : input)
+    const next = checkSettings({ ...sent, ...(build && { build }) }, dials, manifest?.without, before, madeOf(now))
     if (!meant) checkAdded(aboutOf({ settings: before }), aboutOf({ settings: next }), madeOf(now))
     noteMeant(row.id, checkPromises([['The news', next.news]], { before: [before.news], meant }))
     run('UPDATE games SET settings = ? WHERE id = ?', JSON.stringify(next), row.id)
-    const said = diffSettings(before, next, dials, roomsOf(now))
+    const said = diffSettings(before, next, dials, madeOf(now))
     // A round that is going has players who were measured by the old game.
     const plays = JSON.stringify([before.dials, before.look, before.minutes]) !== JSON.stringify([next.dials, next.look, next.minutes])
     if (plays && get(`SELECT 1 FROM rounds WHERE game_id = ? AND kind NOT IN ('rules','match') AND status = 'running' AND ends_at > ?`, row.id, Date.now())) said.push('That holds from the next run on, also in contests that are running now.')
@@ -275,11 +295,15 @@ export function callOffEvent(row: GameRow, wallet: string, id: string): void {
 
 export const MIN_REQUEST_USD = 0.5
 
-/** meant: the creator has seen what cannot be built and says that the text means something else. */
-export function requestChange(row: GameRow, wallet: string, instructions: string, budgetUsd: number, meant = false): string {
+/**
+ * A change that starts right now: a card that comes next on the plan. The studio puts cards there itself, and this is for
+ * pages from before. meant: the creator has seen what cannot be built and says that the text means something else.
+ * Null: it stands on the plan, and the building is paused or a version waits for its creator.
+ */
+export function requestChange(row: GameRow, wallet: string, instructions: string, budgetUsd: number, meant = false): string | null {
   mustOwn(row, wallet)
   if (!row.version_n) fail(409, 'no_version', 'The first version is still being published. Try again in a minute.')
-  const micros = usdMicros(budgetUsd)
+  const micros = Math.min(usdMicros(budgetUsd), DIRECT.most)
   if (micros < usdMicros(MIN_REQUEST_USD)) fail(400, 'too_small', `Give the AI at least $${MIN_REQUEST_USD.toFixed(2)} for a change.`)
   const open = meant ? undefined : openRequest(instructions, storedBrief(row.id)?.not ?? [], madeOf(row))
   if (open) fail(409, open.code, open.text)
@@ -292,10 +316,6 @@ export function requestChange(row: GameRow, wallet: string, instructions: string
     if (available < micros) {
       fail(409, 'no_budget', `This game has $${(Math.max(0, Math.floor(available / 10_000)) / 100).toFixed(2)} ready to spend. Trading fees add more.`)
     }
-    const id = createJob({ gameId: row.id, kind: 'request', instructions, budget: micros })
-    if (!id) return busy()
-    // Everybody can read this, so it is only quoted when it could also stand on the page.
-    addEvent(row.id, 'info', 'request', textProblem(instructions) ? 'The creator asked for a change.' : `The creator asked for a change: ${instructions.length > 160 ? `${instructions.slice(0, 157)}...` : instructions}`, id)
-    return id
+    return askNow(gameById(row.id)!, instructions, micros)
   })
 }

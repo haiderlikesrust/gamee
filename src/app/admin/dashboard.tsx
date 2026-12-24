@@ -16,6 +16,8 @@ import { PluginSection, type PluginView } from './plugins'
 import { BasesSection, type BaseLine } from './bases'
 import { fairAlerts, FairSection } from './fair'
 import { SafetySection, type SafetyView } from './safety'
+import type { OffGame } from '@/lib/server/off'
+import { OffSection } from './off'
 import { StopSection, type StopView } from './stops'
 import { Cell, Table } from './table'
 
@@ -29,7 +31,7 @@ export interface Outside {
   /** Only while coins are play money and the AI is real. */
   demoLimit: { usedUsd: number; limitUsd: number } | null
 }
-type FromServer = Outside & { jobs: JobLine[]; plugins: PluginView; platform: PlatformState; stops: StopView; safety: SafetyView; bases: BaseLine[] }
+type FromServer = Outside & { jobs: JobLine[]; plugins: PluginView; platform: PlatformState; off: OffGame[]; stops: StopView; safety: SafetyView; bases: BaseLine[] }
 
 /** Below this a couple of full builds would drain the account. */
 const LOW_CREDIT_USD = 20
@@ -108,7 +110,7 @@ function warnings(d: AdminOverview, { higgsfield, covers, demoLimit, plugins, pl
   if (owed) out.push({ bad: true, title: `${owed} ${owed === 1 ? 'player' : 'players'} paid for a pack that never opened`, text: 'The orders are listed below, with the memo Collector Crypt needs to find the money.' })
   if (platform.is === 'broken') out.push({ bad: true, title: 'PLATFORM_MINT does not work, so no coin is pinned', text: platform.why })
   if (platform.is === 'works' && !platform.ours) out.push({ bad: true, title: `Is ${platform.name} really your coin?`, text: `It is pinned everywhere as the coin of this site, but the wallet that launched it, ${shortAddress(platform.launchedBy)}, is not in ADMIN_WALLETS.` })
-  if (!d.modes.payouts) out.push({ bad: false, title: 'Payouts are switched off', text: `Contests, events, coin rules and burning wait until PAYOUTS_ENABLED is true.${d.totals.pendingRewards ? ` ${d.totals.pendingRewards} ${d.totals.pendingRewards === 1 ? 'payment is' : 'payments are'} waiting.` : ''}` })
+  if (!d.modes.payouts) out.push({ bad: false, title: 'Payouts are switched off', text: `Contests, events, coin rules and buybacks wait until PAYOUTS_ENABLED is true.${d.totals.pendingRewards ? ` ${d.totals.pendingRewards} ${d.totals.pendingRewards === 1 ? 'payment is' : 'payments are'} waiting.` : ''}` })
   return out
 }
 
@@ -179,6 +181,7 @@ function Overview({ data: d, server, stale }: { data: AdminOverview; server: Fro
       </Table>
 
       <StopSection view={server.stops} />
+      <OffSection games={server.off} />
 
       <SafetySection view={server.safety} />
       <BasesSection bases={server.bases} />

@@ -154,7 +154,10 @@ export function PlayerWindow({ initial, behind, payouts: known, rooms = false }:
   useEffect(() => {
     if (step !== 'in') return
     setPlace('room')
-    if (code && !open) { invited.current = code; setHash(roomPath('', code).slice(roomPath('', code).indexOf('#'))) }
+    if (code && !open) { invited.current = code; setHash(roomPath('', code).slice(roomPath('', code).indexOf('#'))) } else if (code && location.hash) {
+      // Friends went to an open match together, and loading the page again must not lead one of them back alone.
+      invited.current = null; setHash('')
+    }
   }, [step, code, open])
   useEffect(() => {
     if (!out) return
@@ -174,11 +177,11 @@ export function PlayerWindow({ initial, behind, payouts: known, rooms = false }:
   const looking = step === 'asking' && place === 'alone'
   const inRoom = place === 'room' && view !== null
   const join = () => { fullOnce(); setPlace('room'); enter({ want: 'friends', code: invited.current! }) }
-  const together = (want: 'any' | 'friends', way: RoomWay | null) => {
+  const together = (want: 'any' | 'friends', way: RoomWay | null, format?: string) => {
     if (looking) return
     fullOnce()
     if (want === 'friends') setPlace('room')
-    enter({ want, ...(way && { way }) })
+    enter({ want, ...(way && { way }), ...(format && { format }) })
   }
 
   // ---- Runs -----------------------------------------------------------------

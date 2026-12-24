@@ -48,6 +48,8 @@ export function createBoxes(ctx, track) {
 /** One per run. order() returns the karts from first to last. */
 export function createGadgets(ctx, track, karts, player, boxes, order, tell) {
   const { fx, audio, scene, theme, room } = ctx, art = models(theme), buoys = [], ropes = [], waves = [], force = ctx.num('gadgetPower'), refill = ctx.num('boxRefill')
+  /** On one side. In a race of everybody for himself each has his own. */
+  const mates = (a, b) => a !== b && a.seat.side === b.seat.side && !room.format?.friendlyFire
   boxes.reset()
   for (const k of karts) {
     k.gadget = null; k.reel = 0; k.dropped = 0; k.carry = {}
@@ -61,7 +63,7 @@ export function createGadgets(ctx, track, karts, player, boxes, order, tell) {
 
   // What a gadget needs to know is chosen where it is used. The rest happens on every screen, and each looks after its own karts.
   const aims = {
-    hook(k) { const list = order(), me = list.indexOf(k), target = list.slice(0, me).reverse().find((o) => !o.finished && track.delta(k.on.s, o.on.s) > 1 && track.delta(k.on.s, o.on.s) < 85); return target ? [target.seat.n] : [] },
+    hook(k) { const list = order(), me = list.indexOf(k), target = list.slice(0, me).reverse().find((o) => !o.finished && !mates(k, o) && track.delta(k.on.s, o.on.s) > 1 && track.delta(k.on.s, o.on.s) < 85); return target ? [target.seat.n] : [] },
     buoy: (k) => [k.position.x - Math.sin(k.dir) * 2.6, k.position.y + 0.42, k.position.z - Math.cos(k.dir) * 2.6, track.wrap(k.on.s - 2.6), k.on.cut ? 99 : k.on.side],
     squall: () => [],
   }
@@ -128,7 +130,7 @@ export function createGadgets(ctx, track, karts, player, boxes, order, tell) {
       }
       for (let i = buoys.length - 1; i >= 0; i--) {
         const b = buoys[i]; b.age += dt; b.mesh.position.y = b.y + Math.sin(b.age * 4) * 0.09; b.mesh.rotation.y += dt * 2.2; b.mesh.rotation.z = Math.sin(b.age * 3) * 0.14
-        const hit = karts.find((k) => room.mine(k) && (k !== b.owner || b.age > 1.2) && k.guard <= 0 && (k.position.x - b.mesh.position.x) ** 2 + (k.position.z - b.mesh.position.z) ** 2 < b.size ** 2 && Math.abs(k.position.y + 0.4 - b.y) < 1.5)
+        const hit = karts.find((k) => room.mine(k) && (k !== b.owner || b.age > 1.2) && !mates(k, b.owner) && k.guard <= 0 && (k.position.x - b.mesh.position.x) ** 2 + (k.position.z - b.mesh.position.z) ** 2 < b.size ** 2 && Math.abs(k.position.y + 0.4 - b.y) < 1.5)
         if (hit && hit.spinOut(1.05 * Math.sqrt(b.force))) room.send('hit', ['buoy', b.owner.seat.n, b.id], { as: hit.seat, now: true }); else if (b.age > 40) drop(i)
       }
       for (let i = ropes.length - 1; i >= 0; i--) {
@@ -144,7 +146,7 @@ export function createGadgets(ctx, track, karts, player, boxes, order, tell) {
           const dx = k.position.x - p.x, dz = k.position.z - p.z, d = Math.hypot(dx, dz)
           if (w.hit.has(k) || d > reach || Math.abs(k.position.y - p.y) > 4) continue
           w.hit.add(k)
-          if (k.guard > 0 || !room.mine(k)) continue
+          if (k.guard > 0 || !room.mine(k) || mates(k, w.from)) continue
           k.shove.x += (dx / (d || 1)) * 11 * w.force; k.shove.z += (dz / (d || 1)) * 11 * w.force; k.spinOut(0.7); room.send('hit', ['squall', w.from.seat.n], { as: k.seat, now: true })
         }
         for (let q = buoys.length - 1; q >= 0; q--) { const m = buoys[q].mesh.position; if ((m.x - p.x) ** 2 + (m.z - p.z) ** 2 < reach * reach) drop(q) }

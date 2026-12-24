@@ -339,8 +339,10 @@ export function earningsIn(prompt: string, moments: Moment[], options: { symbol?
   const limits: LimitIn[] = []
   for (let i = 1; i < borders.length; i++) {
     const [from, to] = [borders[i - 1]! + 1, borders[i]!]
-    const c = new Clause(low.slice(from, to))
-    limits.push(...limitsIn(c).map((l) => ({ ...l, at: l.at + from })))
+    const part = low.slice(from, to), c = new Clause(part)
+    // "Every kill gives 3 coins and the top 10 each day share 20%": the day belongs to the contest.
+    const ofContest = (at: number) => { const a = Math.max(0, ...[...part.slice(0, at).matchAll(/ (?:and|but|plus|while|then) |[,;]/g)].map((m) => m.index)); return a > 0 && readContest(part.slice(a)) !== null }
+    limits.push(...limitsIn(c).filter((l) => !ofContest(l.at)).map((l) => ({ ...l, at: l.at + from })))
     low = low.slice(0, from) + c.low + low.slice(to)
   }
 
@@ -352,6 +354,8 @@ export function earningsIn(prompt: string, moments: Moment[], options: { symbol?
     const coins = Math.round(toNumber(m[2] ?? m[3]))
     // "100-500 coins" is no minus. Nobody knows how many it shall be.
     const between = coins >= 1 && coins < JOKE && (m[1] ? /\d$/ : OPEN_RANGE).test(low.slice(0, m.index))
+    // Money that goes into the pot is no reward for anybody.
+    if (/^ ?(?:in ?)?to (?:the |our |ur )?(?:[a-z]+ )?(?:pots?|treasury|pool|bank|kitty)(?![a-z])/.test(low.slice(m.index + m[0].length))) continue
     if (m[1] || between || !(coins >= 1) || coins >= JOKE) refused.push({ at: m.index, coins, sure: !between })
     else if (amounts.length < MOST) amounts.push({ at: m.index, end: m.index + m[0].length, coins })
   }

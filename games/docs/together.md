@@ -1,6 +1,6 @@
 # Playing together: ctx.room
 
-Up to 8 people in one match. The page finds them, draws names, the countdown, who is here and the result. The engine carries figures, enemies, shots, pickups and points from screen to screen. **There is one way through the code**: alone, `ctx.room` is a room with one seat and everything below works the same. Do not write a second game for others.
+Up to 8 people in one match, and up to 24 where `match` in the manifest says so. The page finds them, draws names, the countdown, who is here and the result. The engine carries figures, enemies, shots, pickups and points from screen to screen. **There is one way through the code**: alone, `ctx.room` is a room with one seat and everything below works the same. Do not write a second game for others.
 
 ## manifest.json
 
@@ -14,6 +14,21 @@ Up to 8 people in one match. The page finds them, draws names, the countdown, wh
 - `way`: `team` (one goal, everybody helps) or `versus`. `as`, only for versus: `race` (first at the goal), `fight` (points until the time is up), `last` (whoever is beaten is out, one is left), `turns` (two at a table, `most: 2`).
 - `side: 2`, only for `last`: people win in pairs. `line` is for the page, `{n}` becomes the number. `bots: true` when computers can fill empty places.
 - List only what is built. Each way is played by two of the game's own bots before the version goes live, so `bot(ctx)` has to move, fight and score.
+
+## Matches that the creator shapes
+
+Next to `rooms` a game can say what its matches can be made of. Then the creator puts own ways to play together from it: duo against duo, three sides of four, best of five, one strong one against all.
+
+```json
+"match": { "most": 8, "side": 4, "goals": [{ "is": "last" }, { "is": "most" }, { "is": "first" }], "beaten": ["out", "back"], "has": ["bots", "help", "ring", "rounds", "uneven", "roles"] }
+```
+
+- `most`: people in one match. `side`: so many of one side have room beside each other at the start. `goals`: `last` (left over), `most` (points or beaten rivals when the time is up), `first` (so many of them first), `finish` (first at the goal), `game` (together against the computer). `beaten`: `out`, `back`.
+- `has`: `bots`, `help` (friends help each other up), `ring`, `rounds`, `uneven` (one against all), `roles`, `find` and `climb` (weapons to find, or a better one for everybody beaten), `all` (in a race the places of a whole side count).
+- The engine does it for figures on foot: sides, colours, who can be hurt, coming back, lives, helping up, rounds, health and strength of a role, counting and the end. Vehicles are yours: give a kart `seat.color`, and do not let somebody hit `seat.side` of his own.
+- `room.format` is null in a match nobody has shaped. Else read from it only what the game itself has to do: `room.format.kit` and `room.format.goal`. `seat.side`, `seat.role`, `seat.beats`, `room.round` and `room.won` say the rest.
+- **Every round is a new startRun** in the same match, with other dice. What a round leaves behind has to go there.
+- List only what works. Two small matches of it are played before the version goes live: rounds, and sides to the end.
 
 ## Four rules
 
@@ -38,9 +53,9 @@ Not yet with others: `ctx.topDown, flyer, armor, duel, crowd, path, balls`.
 ## The calls
 
 - `room.together`: false alone. `room.host`: this browser runs enemies and computers. It can change at any moment, so never keep it in a variable.
-- `room.seats`, `room.me`: `{ n, name, color, me, bot, out, side, score, player }`. `n` is 0 to 7. `player` is the figure or vehicle.
+- `room.seats`, `room.me`: `{ n, name, color, me, bot, out, side, score, player }`. `n` is 0 to 23 and no place in a list. Whoever has the same `side` is a friend. `player` is the figure or vehicle.
 - `room.fill(n)`: adds computers up to n seats and returns all seats, the same list everywhere. On foot the engine plays them. Vehicles you drive yourself: `if (seat.bot && room.mine(seat)) kart.control(...)`. Somebody can leave or take over a computer's place in the middle of a match, so ask again in every update.
-- `room.starts([{ at: [x, y, z], turn }, ...])`: deals the places out, far from each other, gives back yours and brings people back there. At least 8.
+- `room.starts([{ at: [x, y, z], turn }, ...])`: deals the places out, far from each other, gives back yours and brings people back there. At least 8. In a shaped match a side starts beside each other, so leave 3 m around each.
 - `room.alone('last', minutes)`, or `'fight'`, first in startRun: somebody alone plays the same match against computers at once. Together it does nothing.
 - `room.bind(thing, seat, ['stage', 'drift'])`: this vehicle or figure belongs to that seat. The names are own numbers and booleans that travel with it.
 - `room.send(name, data, { as, to, now })`: small data, numbers and short ids like `'red-key'`, never sentences. `as: seat` speaks for a computer, only on the host. `now: true` runs here at once, for things only this player can do.
@@ -51,8 +66,8 @@ Not yet with others: `ctx.topDown, flyer, armor, duel, crowd, path, balls`.
 ## The end
 
 - `ctx.run.add` and the score are each player's own.
-- `race`: at the goal every player calls `ctx.run.end({ time: seconds })`. The shorter time wins, without `time` the higher score. The others drive on.
-- `fight`: ends when the time is up, the most points win. For "first to 20" call `run.end()` in `room.on`, so every screen says it.
+- `race`: at the goal every player calls `ctx.run.end({ time: seconds })`. The shorter time wins, without `time` the higher score. The others drive on. When a computer comes in, write `seat.came = seconds`, so the list at the end shows it too.
+- `fight`: ends when the time is up, the most points win. For "first to 20" call `run.end()` in `room.on`, so every screen says it. In a shaped match the engine counts that and ends it, so ask `if (!room.format)` first.
 - `last`: never call `run.end`. `team`: only the host's `run.end()` counts, for all.
 - `turns`: `ctx.run.end({ won: true })`, on the other screen `false`. `null` is a draw.
 

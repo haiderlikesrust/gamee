@@ -1,3 +1,4 @@
+import type { GoMore } from '../../src/lib/match'
 import { CLOSED, LIMITS, readDown, TO_ALL, TO_HOST, writeUp, type FromProgram, type RoomInfo, type ToProgram, type Up } from '../../src/lib/rooms'
 import type { Ev, Hands, MakeGame, PretendGame, Scene } from './games'
 import type { Time } from './time'
@@ -27,7 +28,7 @@ export function createPlayer({ time, connect, ticket, game: make, loads = 800, r
   const me = {
     seat: -1, code: null as string | null, open: false, room: null as RoomInfo | null, load: null as Extract<FromProgram, { t: 'load' }> | null,
     /** The match he sees, its game and everything he heard in it. */
-    match: 0, seats: [] as number[], seed: 0, game: null as PretendGame | null, story: [] as Ev[], done: false,
+    match: 0, seats: [] as number[], seed: 0, more: null as GoMore | null, game: null as PretendGame | null, story: [] as Ev[], done: false,
     /** All of it, in the order it came: text messages, the reasons why connections ended, and bytes. */
     heard: [] as FromProgram[], closed: [] as number[], bytes: { down: 0, up: 0, packets: 0 },
     /** For each match: its reason, and how everything stood on this screen in the end. null: he came late and does not know everything yet. */
@@ -67,8 +68,8 @@ export function createPlayer({ time, connect, ticket, game: make, loads = 800, r
     if (!room || !load) return
     begin = time.now() + m.in
     const way = load.facts.ways.find((w) => w.way === load.way) ?? load.facts.ways[0]!
-    const scene: Scene = { me: me.seat, seats: m.seats, seed: m.seed, way: way.way, as: way.as, most: way.most, side: way.side, bots: way.bots, minutes: load.facts.settings.minutes }
-    Object.assign(me, { match: m.match, seats: m.seats, seed: m.seed, game: make(scene), story: [], done: false, keep: null })
+    const scene: Scene = { me: me.seat, seats: m.seats, seed: m.seed, way: way.way, as: way.as, most: way.most, side: way.side, bots: way.bots, minutes: load.facts.settings.minutes, ...(m.more && { more: m.more }) }
+    Object.assign(me, { match: m.match, seats: m.seats, seed: m.seed, more: m.more ?? null, game: make(scene), story: [], done: false, keep: null })
     me.states.clear(); sent.clear()
     parts = []; waits = []; reached = 0
     // The events wait for the parcel.

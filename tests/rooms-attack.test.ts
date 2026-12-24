@@ -1,12 +1,14 @@
 import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
-import { createBench, factsOf, pretendSite, type Bench, type JoinOptions } from '../rooms/kit/bench'
+import { createBench, factsOf, formatFacts, pretendSite, type Bench, type JoinOptions } from '../rooms/kit/bench'
 import { last, turns } from '../rooms/kit/games'
 import { chance } from '../rooms/kit/time'
 import { macOf, roomsKey } from '../rooms/key'
 import { createLobby } from '../rooms/lobby'
 import { createRoom } from '../rooms/room'
+import { FIT, KNOWN, problemsOf, settle, type KnownId } from '../src/lib/match'
+import { judge, partsOf, type Known } from '../src/lib/matches'
 import { lastOf, LIMITS, readDown, roomMatchSchema, TIMES, TO_ALL, writeUp, type Facts, type FromProgram, type Receipt, type RoomLine, type Ticket, type Up } from '../src/lib/rooms'
 
 // Somebody who wants to win without playing well, to spoil it for others, or to fill the program up. And honest people
@@ -339,5 +341,48 @@ describe('Anything at all', () => {
       for (const x of people) if (x.hand?.closed === null) t.room.lost(x.seat, t.now)
       t.run(200_000); expect(t.room.busy(), `seed ${seed}`).toBe(false); expect(t.room.forgotten(t.now), `seed ${seed}, ${t.room.people()} people with a line, ${met}, ${kind}`).toBe(true)
     }
+  }, 600_000)
+
+  // The same with the ways to play that creators shape: other numbers of people, sides, rounds, friends who come with a code, and a creator
+  // who changes all of it in the middle. Whatever comes out, the site can read it and judge it, and nobody gets more than all of the prize.
+  it('the same with formats, and every receipt can be judged', () => {
+    const ids = Object.keys(KNOWN) as KnownId[]; let judged = 0
+    for (let seed = 1; seed <= Number(process.env.ROOMS_EVENINGS ?? 20); seed++) {
+      const r = chance(seed * 15_485_863), any = <T>(l: readonly T[]) => l[Math.floor(r() * l.length)]!, n = (most: number) => Math.floor(r() * (most + 1))
+      // Only those the settings of a game take.
+      const all = [8, FIT.people].flatMap((most) => ids.map((id) => settle({ ...KNOWN[id], id, name: id }, most).format)).filter((f) => !problemsOf(f).length)
+      const shape = (v: number): Facts => ({ ...formatFacts([...new Map(Array.from({ length: 1 + n(2) }, () => any(all)).map((f) => [f.id, f])).values()], any([0, 1])), version: v })
+      const met = any(['open', 'open', 'link'] as const), facts = shape(1), newer = [shape(1), shape(2)], t = bare(1, facts, { met, quiet: true })
+      const people = Array.from({ length: 16 }, (_, i) => ({ p: `somebody-number-${i}`, party: r() < 0.4 ? any(['K7Q2M9XWTB', 'P7Q2M9XWTB']) : null, hand: null as Hand | null, seat: -1 }))
+      for (let step = 0; step < 400; step++) {
+        const x = any(people), { hand, seat } = x, what = r(), now = r() < 0.93 ? facts : any(newer), formats = now.formats!.map((f) => f.id)
+        if (!hand || hand.closed !== null) {
+          const h = t.hand({ p: x.p, facts: now, made: 1 + n(3), a: any([null, 'here', 'there']), room: r() < 0.5 ? 'K7Q2M9XWTB' : null, met, party: x.party, wants: r() < 0.5 ? any(formats) : null } as never)
+          const got = t.room.enter(h.ticket, h.line, t.now, r() < 0.5 ? { match: n(3), seen: n(40) } : undefined)
+          if ('seat' in got) { x.hand = h; x.seat = got.seat; if (r() < 0.9) t.say(got.seat, { t: 'ready', load: (h.texts.findLast((m) => m.t === 'load') as { load: number } | undefined)?.load ?? 1 }) }
+        } else if (what < 0.03) { t.room.lost(seat, t.now - n(5000)); x.hand = null }
+        else if (what < 0.06) { t.say(seat, { t: 'leave' }); x.hand = null }
+        else if (what < 0.2) t.room.renew(seat, t.site.ticket(now, { p: x.p, met, made: 1 + n(5), party: x.party } as never), t.now)
+        else if (what < 0.6) t.say(seat, any([
+          { t: 'ready', load: (hand.texts.findLast((m) => m.t === 'load') as { load: number } | undefined)?.load ?? 1 }, { t: 'start' }, { t: 'way', way: any(['team', 'versus']), format: any([...formats, 'nobody-knows-it']) }, { t: 'seek' }, { t: 'fit', hidden: r() < 0.3, slow: r() < 0.5 }, { t: 'done' }, { t: 'done' }, { t: 'over', era: 1 + n(5) }, { t: 'score', score: n(1e9) },
+          { t: 'result', match: 1 + n(3), score: n(1e9), says: r() < 0.3 ? null : Array.from({ length: FIT.people }, () => n(FIT.people)) },
+        ]) as never)
+        t.run(any([0, 50, 50, 200, 1000, 7000, 30_000]))
+        for (const m of t.room.matches(t.now)) {
+          const read = roomMatchSchema.safeParse(m); expect(read.error?.issues, `seed ${seed}, step ${step}: ${JSON.stringify(m)}`).toBeUndefined()
+          const { receipt } = read.data!; if (!receipt?.format) continue
+          judged++
+          const known = receipt.seats.map((s, i): Known | null => (i % 5 === 4 ? null : { wallet: `w${s.seat}`, from: `f${i % 7}`, holds: i % 6 !== 5, barred: false })), j = judge(receipt, known)
+          const parts = partsOf(receipt, j, any([undefined, [60, 30, 10], [50, 50]]))
+          expect(parts.every((p) => p >= 0) && parts.reduce((a, b) => a + b, 0) <= 1_000_000, `seed ${seed}, step ${step}: ${JSON.stringify([parts, receipt])}`).toBe(true)
+          for (const b of j.beats) expect(receipt.seats[b.winner]!.side, `seed ${seed}, step ${step}`).not.toBe(receipt.seats[b.loser]!.side)
+        }
+        t.room.look(t.now)
+      }
+      for (const x of people) if (x.hand?.closed === null) t.room.lost(x.seat, t.now)
+      if (t.hands[0]!.closed === null) t.room.lost(0, t.now)
+      t.run(200_000); expect(t.room.busy(), `seed ${seed}`).toBe(false); expect(t.room.forgotten(t.now), `seed ${seed}, ${t.room.people()} people with a line, ${met}`).toBe(true)
+    }
+    expect(judged).toBeGreaterThan(100)
   }, 600_000)
 })

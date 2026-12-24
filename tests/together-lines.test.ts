@@ -21,7 +21,7 @@ const contest = (more: Partial<ContestView> = {}): ContestView => ({
   id: 'day', name: 'Best of the day', every: 'day', share: 10, measure: 'best', boosts: false, winners: 3, split: 'ladder', minHold: 0, minScore: 0, sitOut: 0, line: '', twist: null,
   state: 'running', startsAt: NOW - HOUR, endsAt: NOW + 4 * HOUR, prizeUsd: 12, board: [], ...more,
 })
-interface Pretend { rooms?: ManifestRoom[]; way?: 'team' | 'versus' | 'both'; rules?: Rule[]; contests?: ContestView[]; win?: { most: number; least: number } | null; here?: number; minHold?: number; rests?: 'fault' | 'away'; none?: boolean; prize?: boolean; pot?: number }
+interface Pretend { rooms?: ManifestRoom[]; way?: 'team' | 'versus' | 'both'; rules?: Rule[]; contests?: ContestView[]; win?: { most: number; least: number; from?: number; by?: Record<string, number> } | null; here?: number; minHold?: number; rests?: 'fault' | 'away'; none?: boolean; prize?: boolean; pot?: number }
 function game(o: Pretend = {}): GameDetail {
   const rules = o.rules ?? [BOSS], view = playedOf({ way: o.way ?? 'versus' }, o.rooms ?? [LAST], 'works'), base = blankEconomy()
   const economy: Economy = { ...base, rules, treasury: { ...base.treasury, ...(o.prize !== false && { matchPrize: { share: 2, minHold: 10_000 } }) } }
@@ -52,6 +52,22 @@ describe('the menu', () => {
   test('the picture of the plan: somebody is here', () => {
     const m = lines(game({ here: 3 }))
     expect(m).toMatchObject({ here: 3, play: 'together', lines: { play: 'The winner gets up to 12,400 COD', other: 'Up to 500 COD', friends: 'For fun' }, own: null })
+  })
+
+  test('a way with a goal of its own never shows the prize of the one next to it', () => {
+    const g = game({ here: 3, rules: [rule('win', { on: 'won', first: 1 }, 700)], win: { most: 12_400, least: 1700, by: { duos: 12_400 } } }), [way] = g.together!.ways
+    const ways = [{ ...way!, format: 'duos', name: 'Duos' }, { ...way!, format: 'cows', name: 'Cows', points: true as const }]
+    expect(lines({ ...g, together: { ...g.together!, ways } }).ways.map((w) => w.line)).toEqual(['The winner gets up to 12,400 COD', 'For fun'])
+    // Only that one: nothing on the page of the game says that a match can earn coins.
+    const alone = { ...g, winNow: null, together: { ...g.together!, ways: [ways[1]!] } }
+    expect(lines(alone)).toMatchObject({ play: 'together', lines: { play: 'For fun' } }); expect(pageLine(alone)).toBe('Play alone or with others.')
+  })
+
+  test('a pot that is too small for two says from how many on there is a prize', () => {
+    const win = { most: 91_777, least: 0, from: 4 }
+    expect(lines(game({ here: 1, win })).lines.play).toBe('From 4 players on, up to 91,777 COD')
+    expect(lines(game({ here: 3, win })).lines.play).toBe('The winner gets up to 91,777 COD')
+    expect(waysOf(game({ win })).find((w) => w.kind === 'match')!.who).toBe('With 8 people in it. Matches have a prize from 4 people on')
   })
 
   test('Play never leads away from what pays', () => {
@@ -192,7 +208,7 @@ describe('after a match', () => {
     expect(told([1, 2], { place: 1, won: true, prize: 7000, why: 'dear' }).why).toContain('bought 7,000 COD')
   })
   test('the same result as somebody else: both came in first, as they have seen it, and he reads why nobody has won', () => {
-    expect(told([1, 1, 3], { place: null, why: 'even' })).toMatchObject({ title: 'You came in first of 3.', why: 'Somebody else has the same result as you, so nobody gets the win. Points count.' })
+    expect(told([1, 1, 3], { place: null, why: 'even' })).toMatchObject({ title: 'You share first place with another player.', why: 'Somebody else has the same result as you, so nobody gets the win. Points count.' })
   })
   test('out of the room in the second in which he has won: he still reads that he has, and why there is no next match', () => {
     const over = { match: match([1, 2], { place: 1, won: true, why: 'waits', lines: ['Your prize of 9,800 COD is on its way.'] }), room: room() }, text = 'This game is for one player.'

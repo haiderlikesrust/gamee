@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { cx, Meter, Spinner } from '@/components/ui'
 import { usd } from '@/lib/client'
 import type { BuildEvent, GameDetail, MilestoneId, MilestoneView } from '@/lib/types'
+import { TimeLeft } from './bits'
 import { CheckIcon } from './icons'
 
 // How far the build is, what it waits for and what the AI does right now.
@@ -57,6 +58,8 @@ function stateText(m: Step): string {
     case 'building': return spent ? `Building now, ${spent} spent` : 'Building now'
     case 'queued': return m.retry ? 'Will be tried again' : 'Next in line'
     case 'failed': return 'Did not work out'
+    case 'out': return 'Left out by the creator'
+    case 'look': return 'With the creator'
     case 'locked': return m.retry ? 'Waits for its next try' : `Unlocks with ${usd(m.costUsd)}`
   }
 }
@@ -85,7 +88,7 @@ function StepRow({ m, current, last }: { m: Step; current: boolean; last: boolea
 }
 
 /** The milestone the money goes to: the first one that can still be built. After its last try a milestone is "failed" for good. */
-const upNext = (steps: Step[]) => steps.find((m) => m.state !== 'done' && m.state !== 'failed')
+const upNext = (steps: Step[]) => steps.find((m) => m.state !== 'done' && m.state !== 'failed' && m.state !== 'out')
 
 export function Steps({ game }: { game: GameDetail }) {
   const steps = plan(game)
@@ -120,6 +123,8 @@ export function doing(game: GameDetail): ReactNode {
     return running ? <>The AI is working on <Strong>{name.toLowerCase()}</Strong>.</> : <><Strong>{name}</Strong> is paid for and starts in a moment.</>
   }
   const next = upNext(steps)
+  if (game.tryout) return <>The creator looks at <Strong>a new version</Strong> first. Without an answer players get it in <TimeLeft ts={game.tryout.live} />.</>
+  if (game.versionN !== null && game.settings.build?.paused) return 'The creator has paused building. Bugs are still repaired.'
   if (game.versionN === null) return 'The first version is being published. Building starts right after.'
   if (!next) return steps.some((m) => m.state === 'failed') ? 'Nothing is left to build. Fees now pay for bug fixes and changes.' : 'Every milestone is built. Fees now pay for bug fixes and changes.'
   if (next.retry) {

@@ -1,16 +1,18 @@
 import {
   BOARD_ROWS, MILESTONES, POT_IDS, TEMPLATES, USD,
-  type BugView, type BuildEvent, type Contest, type ContestView, type Economy, type GameCard, type GameDetail, type MilestoneId,
+  type BugView, type Builder, type BuildEvent, type Contest, type ContestView, type Economy, type GameCard, type GameDetail, type MilestoneId,
   type MilestoneView, type PlayerState, type PotId, type PotView, type RoundResult, type TemplateId, type VersionView,
 } from '../types'
 import { besideOf, byCalendar, isShort, lengthOf, ruleOpenAt, SHORT, startOfNext } from '../limits'
-import { describePrize } from '../rules'
+import { fullPlan, isOwn, mostOf, publicBuild, type Build } from '../director'
+import type { MatchFormat } from '../match'
+import { buybackAlone, buybackLeft, describeBuyback, describePrize, describeRule } from '../rules'
 import { coverComing } from './ai/cover-orders'
-import { isBuilt, MAX_ATTEMPTS, MOVED, stepPrice, takenDown } from './ai/jobs'
+import { buildOf, isBuilt, MAX_ATTEMPTS, MOVED, stepPrice, stepsOf, takenDown } from './ai/jobs'
 import { versionFile } from './ai/versions'
 import { waitingRules } from './ai/wiring'
 import { leaderboard } from './boards'
-import { all, CHANGE, get, type GameRow, type JobRow, type RoundRow } from './db'
+import { all, CHANGE, get, type GameRow, type JobRow, type RoundRow, type TryoutRow } from './db'
 import { bestRule, comingFor, eventPrize, mayBePaid, payable, rulePot, waiting, winnersOver, winNow } from './earn'
 import { env } from './env'
 import { holdLineOf } from './fair/hold'
@@ -27,9 +29,9 @@ import { badgesOf, inventoryOf, standingOf } from './players'
 import { pluginsOf, spotsOf } from './plugins/settings'
 import { DAY, HOUR, MINUTE } from './rate'
 import { boardView, contestPrizes, minuteOf, restsOf, rivalsNow, rulesOf, taken, titleOf, tooLittle, type EventRules } from './rounds'
-import { coinRulesLeft, rulesLeft } from './rulebook'
+import { coinRulesLeft, rulesLeft, termsOf } from './rulebook'
 import { shopOf } from './shop'
-import { NO_COINS, percentOf } from './treasury'
+import { buybackMoney, buybacksNext, NO_COINS, percentOf } from './treasury'
 import { crashIsPublic } from './wording'
 
 // What pages, routes and the worker read about games. What changes them is next door: creator.ts, play.ts, shop.ts.
@@ -42,27 +44,31 @@ export const coverOf = (row: Pick<GameRow, 'id' | 'cover' | 'version_n'>) => row
 
 // ---- Cards and pages ------------------------------------------------------
 
-function milestoneViews(row: GameRow, b: Budget): MilestoneView[] {
-  const { earned } = b
+/** In the order of the plan. One that was left out takes no money, so what comes after it is reached sooner. */
+function milestoneViews(row: GameRow, b: Budget, build: Build | undefined = buildOf(row)): MilestoneView[] {
+  const { earned } = b, steps = stepsOf(row), plan = fullPlan(build, steps).filter((c) => !isOwn(c.id))
+  const looks = get<{ m: string | null }>(`SELECT j.milestone m FROM tryouts t JOIN jobs j ON j.id = t.job_id WHERE t.game_id = ? AND t.status = 'open'`, row.id)?.m
   const jobs = all<{ milestone: string | null; status: string; error: string | null; spent: number }>(
     'SELECT milestone, status, error, spent_usd spent FROM jobs WHERE game_id = ? ORDER BY created_at, rowid', row.id)
   let before = 0
-  return MILESTONES.map((m) => {
-    const cost = milestoneCost(row.target_usd, m.id)
+  return [...plan.map((c) => MILESTONES.find((m) => m.id === c.id)!), MILESTONES.find((m) => m.id === 'upkeep')!].map((m) => {
+    const mineIs = plan.find((c) => c.id === m.id), cost = mineIs ? mostOf(mineIs, steps, build) : milestoneCost(row.target_usd, m.id)
     const funded = cost > 0 ? Math.min(Math.max((earned - before) / cost, 0), 1) : 1
-    before += cost
+    if (!mineIs?.skip) before += cost
     // Upkeep never has a build of its own. It pays for fixes and change requests.
     const mine = jobs.filter((j) => (m.id === 'upkeep' ? j.milestone === null : j.milestone === m.id))
     const failures = mine.filter((j) => j.status === 'failed' && j.error !== MOVED).length
     const tried = mine.some((j) => j.status === 'failed')
     const passed = mine.some((j) => j.status === 'passed')
     const built = passed && isBuilt(row.id, m.id)
-    const { missing, needs } = built ? { missing: 0, needs: cost } : stepPrice(row, m.id, b, mine.length > 0)
+    const { missing, needs } = built ? { missing: 0, needs: cost } : stepPrice(row, m.id, b, mine.length > 0, build)
     let state: MilestoneView['state'] = 'locked'
     if (m.id === 'upkeep') state = funded >= 1 ? 'done' : 'locked'
     // A build whose version was taken down is repaired once, so until then it is not done.
     else if (built) state = 'done'
     else if (mine.some((j) => j.status === 'running')) state = 'building'
+    else if (looks === m.id) state = 'look'
+    else if (mineIs?.skip) state = 'out'
     // The scheduler gives up after this many tries, or when the repair was taken down too. Until then a failed one is waiting for its next.
     else if (failures >= MAX_ATTEMPTS || (passed && takenDown(row.id, m.id).length > 1)) state = 'failed'
     // Without the money for it nothing is next, whatever was earned or tried before.
@@ -83,7 +89,7 @@ function change24h(gameId: string, now: number): number | null {
 function card(row: GameRow, milestones: MilestoneView[], earned: number, together = togetherOf(row)): GameCard {
   const now = Date.now()
   const ways = together?.ways ?? [], inRooms = ways.length ? inRoomsOf(row.id) : 0
-  const current = milestones.find((m) => m.state === 'building' || m.state === 'queued') ?? milestones.find((m) => m.state === 'locked') ?? milestones.at(-1)!
+  const current = milestones.find((m) => m.state === 'building' || m.state === 'queued' || m.state === 'look') ?? milestones.find((m) => m.state === 'locked') ?? milestones.at(-1)!
   const target = BigInt(row.quote_target)
   return {
     id: row.id,
@@ -107,7 +113,7 @@ function card(row: GameRow, milestones: MilestoneView[], earned: number, togethe
     bondProgress: row.graduated_at ? 1 : target > 0n ? Math.min(Number((BigInt(row.quote_raised) * 10_000n) / target) / 10_000, 1) : 0,
     graduated: row.graduated_at !== null,
     budgetProgress: Math.min(earned / row.target_usd, 1),
-    milestone: { id: current.id as MilestoneId, name: current.name, state: current.state === 'done' ? 'done' : current.state === 'building' || current.state === 'queued' ? 'building' : 'locked' },
+    milestone: { id: current.id as MilestoneId, name: current.name, state: current.state === 'done' ? 'done' : ['building', 'queued', 'look'].includes(current.state) ? 'building' : 'locked' },
     versionN: row.version_n,
     players24h: get<{ n: number }>('SELECT COUNT(DISTINCT COALESCE(wallet, visitor, id)) n FROM sessions WHERE game_id = ? AND started_at > ? AND runs > 0', row.id, now - DAY)?.n ?? 0,
     prize: largestPrize(row, now),
@@ -261,28 +267,43 @@ function treasuryView(row: GameRow): GameDetail['treasury'] {
   }
 }
 
+/** Nothing while treasuries are locked: then no page may promise a buyback. */
+function buybackViews(row: GameRow, economy: Economy): Pick<GameDetail, 'buybacks'> {
+  const { fees, shop } = economy.treasury
+  // What is left from before is still used when nothing more is set aside.
+  if (!payoutsOn() || (fees.burn === 0 && shop.burn === 0 && !buybackMoney(row))) return {}
+  const next = buybacksNext(row, economy), paused = payoutsPaused(), later = 'When payouts run again'
+  if (!next.length) return { buybacks: [{ id: 'itself', text: buybackAlone(row.symbol), ...(paused && { next: later }) }] }
+  return { buybacks: next.map((n) => ({ id: n.id, text: n.on === 'rule' ? describeRule(economy.rules.find((r) => `rule:${r.id}` === n.id)!, termsOf(row, economy)) : describeBuyback({ on: n.on, every: n.every, share: n.share }, row.symbol), part: n.done / n.every, next: paused && (n.due || n.on === 'minutes') ? later : buybackLeft(n, row.symbol) })) }
+}
+
 /** asker: whoever looks at it is not one of the others who are here. */
 export function gameDetail(row: GameRow, asker?: Asker): GameDetail {
   const now = Date.now()
   const money = budget(row.id)
   const economy = economyOf(row)
-  const milestones = milestoneViews(row, money)
+  const { build, ...settings } = settingsOf(row), told = publicBuild(build)
+  const milestones = milestoneViews(row, money, build)
+  const look = get<Pick<TryoutRow, 'ends_at'> & { milestone: MilestoneId | null }>(`SELECT t.ends_at, j.milestone FROM tryouts t JOIN jobs j ON j.id = t.job_id WHERE t.game_id = ? AND t.status = 'open'`, row.id)
   const manifest = liveManifest(row)
   const together = togetherOf(row, manifest)
-  const against = together?.ways.find((w) => w.way === 'versus')
-  const job = get<Pick<JobRow, 'id' | 'kind' | 'milestone' | 'status'>>(`SELECT id, kind, milestone, status FROM jobs WHERE game_id = ? AND status IN ('queued','running')`, row.id)
+  const against = together?.ways.filter((w) => w.way === 'versus') ?? []
+  const active = get<Pick<JobRow, 'id' | 'kind' | 'milestone' | 'status' | 'card'>>(`SELECT id, kind, milestone, status, card FROM jobs WHERE game_id = ? AND status IN ('queued','running')`, row.id)
+  const { card: working, ...job } = active ?? { card: null }
+  const ideas = build?.cards?.filter((c) => isOwn(c.id) && !c.skip && c.id !== working).length ?? 0
   return {
     ...card(row, milestones, money.earned, together),
     prompt: row.prompt,
     builder: row.builder as GameDetail['builder'],
     higgsfield: row.higgsfield === 1,
-    activeJob: job ? { ...job } as GameDetail['activeJob'] : null,
+    activeJob: active ? job as GameDetail['activeJob'] : null,
     links: JSON.parse(row.links) as GameDetail['links'],
     // Which wallets a creator picked is between the creator and them.
     economy: { ...economy, groups: economy.groups.map((g) => (g.who.kind === 'wallets' ? { ...g, who: { ...g.who, wallets: [] } } : g)) },
     handPicked: Object.fromEntries(economy.groups.flatMap((g) => (g.who.kind === 'wallets' ? [[g.id, g.who.wallets.length]] : []))),
     shop: shopOf(row, economy),
-    settings: settingsOf(row),
+    settings: { ...settings, ...(told && Object.keys(told).length > 0 && { build: told }) },
+    ...(ideas > 0 && { ideas }), ...(look && { tryout: { milestone: look.milestone, live: look.ends_at } }),
     dials: dialsOf(manifest),
     moments: manifest?.moments ?? [],
     without: manifest?.without ?? [],
@@ -293,6 +314,7 @@ export function gameDetail(row: GameRow, asker?: Asker): GameDetail {
     milestones,
     budget: { earnedUsd: money.earned / USD, spentUsd: money.spent / USD, availableUsd: money.available / USD, targetUsd: row.target_usd / USD },
     treasury: treasuryView(row),
+    ...buybackViews(row, economy),
     contests: contestViews(row, economy, now),
     rulePot: rulePot(row, economy, now),
     payoutsPaused: payoutsPaused(),
@@ -307,9 +329,9 @@ export function gameDetail(row: GameRow, asker?: Asker): GameDetail {
       quoteRaised: Number(row.quote_raised) / 1e9,
       quoteTarget: Number(row.quote_target) / 1e9,
     },
-    versions: all<Omit<VersionView, 'picture'>>(
-      `SELECT v.n, v.status, v.notes, v.created_at createdAt, j.kind jobKind, j.milestone FROM versions v LEFT JOIN jobs j ON j.id = v.job_id
-       WHERE v.game_id = ? ORDER BY v.n DESC LIMIT 30`, row.id).map((v) => ({ ...v, ...(v.n === row.version_n && isByHand(row.id, v.n) ? { byHand: true } : {}), picture: versionFile(row.id, v.n, 'screenshot.jpg') ? `/api/play/${row.id}/${v.n}/screenshot.jpg` : null })),
+    versions: all<Omit<VersionView, 'picture' | 'maker' | 'costUsd'> & { maker: Builder | 'creator' | null; cost: number | null }>(
+      `SELECT v.n, v.status, v.notes, v.created_at createdAt, j.kind jobKind, j.milestone, v.maker, COALESCE(v.cost, j.spent_usd) cost FROM versions v LEFT JOIN jobs j ON j.id = v.job_id
+       WHERE v.game_id = ? ORDER BY v.n DESC LIMIT 30`, row.id).map(({ maker, cost, ...v }) => ({ ...v, ...(maker && { maker }), ...(cost !== null && { costUsd: cost / USD }), ...(v.n === row.version_n && isByHand(row.id, v.n) ? { byHand: true } : {}), picture: versionFile(row.id, v.n, 'screenshot.jpg') ? `/api/play/${row.id}/${v.n}/screenshot.jpg` : null })),
     bugs: all<BugView>(
       `SELECT id, message, source, count, status, fixed_in fixedIn, last_seen lastSeen FROM bugs
        WHERE game_id = ? AND status != 'ignored' ORDER BY status = 'fixed', last_seen DESC LIMIT 30`, row.id)
@@ -320,7 +342,7 @@ export function gameDetail(row: GameRow, asker?: Asker): GameDetail {
     spots: spotsOf(row.id),
     together,
     here: together?.ways.length ? hereOf(row, asker) : 0,
-    winNow: against ? winNow(row, against, now) : null,
+    winNow: against[0] ? winNow(row, against[0], now, settings.match?.formats.filter((f) => against.some((w) => w.format === f.id)) as MatchFormat[] | undefined) : null,
   }
 }
 

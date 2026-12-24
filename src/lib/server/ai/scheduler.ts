@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { nanoid } from 'nanoid'
+import { repairNow } from '../../director'
+import type { PlanView } from '../../plan-view'
 import { MILESTONES, TEMPLATE_IDS, USD } from '../../types'
 import { addEvent, all, booksHeld, get, kvGet, kvSet, run, tx, type GameRow } from '../db'
 import { env } from '../env'
@@ -9,7 +11,8 @@ import { playerState } from '../games'
 import { budget } from '../ledger'
 import { bugIsCredible, bugSignature } from '../play'
 import { DAY } from '../rate'
-import { createJob, failedTries, FIX_BUDGET, isBuilt, MAX_ATTEMPTS, MIN_JOB_USD, openRepair, seenByBot, stepPrice, takenDown } from './jobs'
+import { nextUp, returnCard, spentToday, startNext } from '../direct'
+import { buildOf, createJob, FIX_BUDGET, isBusy as busy, MIN_JOB_USD, openRepair, seenByBot, takenDown } from './jobs'
 import { doubtBase } from './base-state'
 import { aiPaused } from './openrouter'
 import { playtest, type PlaytestReport } from './playtest'
@@ -21,57 +24,29 @@ import { rollback, versionDir } from './versions'
 
 // Decides what the builder works on next. Creates jobs, never runs them.
 
-/** Wait before trying a failed milestone again. */
-const RETRY_AFTER = [0, 2 * 60_000, 10 * 60_000]
 const usd = (micros: number) => `$${(Math.max(0, micros) / USD).toFixed(2)}`
 
 /** Without those that came back from the chain alone, as long as their books do not say what they have spent already. */
-const liveGames = () => all<GameRow>(`SELECT * FROM games WHERE status = 'live' AND version_n IS NOT NULL
+const liveGames = () => all<GameRow>(`SELECT * FROM games WHERE status = 'live' AND off_at IS NULL AND version_n IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM kv WHERE key = 'recovered:' || games.id AND json_extract(value, '$.levelled') IS NULL) ORDER BY launched_at`)
-const busy = (gameId: string) => get(`SELECT 1 FROM jobs WHERE game_id = ? AND status IN ('queued','running')`, gameId) !== undefined
 
-// ---- Milestones -------------------------------------------------------------------
+// ---- The plan ---------------------------------------------------------------------
 
-/** The next milestone a game has paid for, if it can start now. */
+/** The next step of the plan that a game has paid for, if it can start now. An own card of the creator is not one. */
 export function nextMilestone(g: GameRow) {
-  for (const m of MILESTONES) {
-    // Upkeep pays for fixes and creator requests. It is never a build.
-    if (m.id === 'upkeep') return null
-    if (isBuilt(g.id, m.id)) continue
-    // Built twice and taken down twice. A third time would only cost the game more.
-    if (takenDown(g.id, m.id).length > 1) continue
-    const tries = failedTries(g.id, m.id)
-    if (tries >= MAX_ATTEMPTS) continue
-    const last = get<{ t: number | null }>(`SELECT MAX(finished_at) t FROM jobs WHERE game_id = ? AND milestone = ? AND status = 'failed'`, g.id, m.id)?.t ?? 0
-    if (Date.now() < last + RETRY_AFTER[tries]!) return null
-    // In order: a later milestone never overtakes one that is still waiting for money.
-    const { missing, budget: most, lost } = stepPrice(g, m.id)
-    return missing > 0 ? null : { milestone: m, budget: most, tries, lost }
-  }
-  return null
+  const next = nextUp(g), milestone = next?.go && MILESTONES.find((m) => m.id === next.id)
+  return milestone ? { milestone, budget: next.budget, tries: next.tries, lost: takenDown(g.id, milestone.id)[0] } : null
 }
 
-/** Queues the next funded milestone of every game that has nothing running. */
+/** Queues what comes next on the plan of every game that has nothing running and can pay for it. */
 export function scheduleBuilds(): void {
   // What the AI has cost since the copy was made is not in the books yet, and the same money would be spent twice.
   if (booksHeld()) return
   for (const g of liveGames()) {
     // One bad game must not stop the others.
-    try { scheduleNext(g) } catch (e) { console.error(`[scheduler] schedule for ${g.slug}: ${(e as Error).message}`) }
+    try { tx(() => startNext(g)) } catch (e) { console.error(`[scheduler] schedule for ${g.slug}: ${(e as Error).message}`) }
   }
 }
-
-const scheduleNext = (g: GameRow) => tx(() => {
-  if (busy(g.id)) return
-  const next = nextMilestone(g)
-  if (!next) return
-  const id = createJob({ gameId: g.id, kind: 'milestone', milestone: next.milestone.id, budget: next.budget })
-  if (!id) return
-  const { name } = next.milestone
-  addEvent(g.id, 'info', 'funded', next.lost !== undefined
-    ? `"${name}" is back in line with ${usd(next.budget)}, because version ${next.lost} was taken down.`
-    : next.tries ? `Trying "${name}" again.` : `"${name}" is funded with ${usd(next.budget)} and is next in line.`, id)
-})
 
 // ---- Hourly check -----------------------------------------------------------------
 
@@ -114,19 +89,39 @@ function doubt(g: GameRow, r: PlaytestReport) {
   if (id && m && 'manifest' in m) doubtBase(id, templateDir(id), m.manifest.look, r.reasons.join(' '))
 }
 
+/** Bugs worth fixing now, those the bot has seen itself first. */
+function worthFixing(g: GameRow) {
+  const mayAsk = Date.now() - (kvGet<number>(lastTold(g.id)) ?? 0) >= DAY
+  return all<{ id: string; version_n: number; message: string }>(`SELECT id, version_n, message FROM bugs WHERE game_id = ? AND status = 'open' AND NOT ${TAKEN_DOWN} ORDER BY source = 'auto' DESC, count DESC, last_seen DESC`, g.id)
+    .map((b) => ({ ...b, proven: isProven(b) })).filter((b) => b.proven || (mayAsk && bugIsCredible(b.id))).slice(0, 8)
+}
+/** What the bot says when nobody can play. */
+const BREAKS = /^(?:The game (?:did not become ready|froze)|No run ever started|The screen is blank|The picture stands still|The browser page crashed|The graphics card gave up)/
+/** Nobody can play it, or it stops for too many. Then no wish of its creator holds a repair back. */
+const isBroken = (g: GameRow, bugs: ReturnType<typeof worthFixing>) => {
+  const v = get<{ sessions: number; crashed: number }>('SELECT sessions, crashed_sessions crashed FROM versions WHERE game_id = ? AND n = ?', g.id, g.version_n)
+  return bugs.some((b) => b.proven && BREAKS.test(b.message)) || (v !== undefined && v.sessions >= MIN_SESSIONS && v.crashed / v.sessions > MAX_CRASH_RATE)
+}
+/** What the creator decided about small bugs. */
+const mayRepair = (g: GameRow, bugs: ReturnType<typeof worthFixing>, now = Date.now()) =>
+  repairNow(buildOf(g)?.repair, { broken: isBroken(g, bugs), now, spentToday: spentToday(g.id, 'repairs', now).spentToday })
+/** Bugs that would be repaired by now if the creator had not decided otherwise. */
+export function heldRepairs(g: GameRow): Omit<PlanView['repairs'], 'most'> {
+  const bugs = worthFixing(g), when = bugs.length ? mayRepair(g, bugs) : 'now'
+  return when === 'now' ? { waiting: 0, why: null } : { waiting: bugs.length, why: when }
+}
+
 /**
  * Queues a fix when a game has bugs worth fixing and can pay for it. The other reports stay open and cost nothing.
  * A fix costs the game real money, so one report alone does not order one. Two wallets are easily made as well,
- * so what only players have seen is fixed once a day, all of it together.
+ * so what only players have seen is fixed once a day, all of it together. asked: the creator has just said yes.
  */
-export function scheduleFix(g: GameRow): string | null {
+export function scheduleFix(g: GameRow, asked = false): string | null {
   return tx(() => {
     // A milestone that was taken down is repaired before anything new is published.
     if (busy(g.id) || booksHeld() || openRepair(g)) return null
-    const mayAsk = Date.now() - (kvGet<number>(lastTold(g.id)) ?? 0) >= DAY
-    const bugs = all<{ id: string; version_n: number }>(`SELECT id, version_n FROM bugs WHERE game_id = ? AND status = 'open' AND NOT ${TAKEN_DOWN} ORDER BY source = 'auto' DESC, count DESC, last_seen DESC`, g.id)
-      .map((b) => ({ ...b, proven: isProven(b) })).filter((b) => b.proven || (mayAsk && bugIsCredible(b.id))).slice(0, 8)
-    if (!bugs.length) return null
+    const bugs = worthFixing(g)
+    if (!bugs.length || (!asked && mayRepair(g, bugs) !== 'now')) return null
     const { available } = budget(g.id)
     if (available < MIN_JOB_USD) {
       const day = new Date().toISOString().slice(0, 10)
@@ -266,7 +261,7 @@ export async function rollbackCheck(signal?: AbortSignal): Promise<void> {
       if (!s || !((await enoughWitnesses(g, s.n)) || (await botCrashes(g, s.n, signal)))) continue
       // It may have been replaced while it was being played.
       if (get<{ n: number }>('SELECT version_n n FROM games WHERE id = ?', g.id)?.n !== s.n) continue
-      rollback(g.id, `It crashed for ${Math.round(s.rate * 100)} percent of players.`)
+      if (rollback(g.id, `It crashed for ${Math.round(s.rate * 100)} percent of players.`) !== null) returnCard(g.id, s.n)
     } catch (e) {
       if (signal?.aborted) return
       console.error(`[scheduler] rollback for ${g.slug}: ${(e as Error).message}`)

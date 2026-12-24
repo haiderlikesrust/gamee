@@ -2,12 +2,14 @@ import { createElement as h, isValidElement, type ReactElement, type ReactNode }
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test, vi } from 'vitest'
 import { CoinLines, coinsOf } from '../src/app/create/coin-lines'
+import { blankForm } from '../src/app/create/form'
+import { Summary } from '../src/app/create/summary'
 import { Talk } from '../src/app/create/talk'
 import type { TalkView } from '../src/app/create/use-talk'
 import { TextButton } from '../src/components/rules/fields'
 import { answer, hear, looseOf, moveOn, type Talk as State } from '../src/lib/brief'
-import { blankEconomy } from '../src/lib/rules'
-import { contestSchema, economySchema, type Economy } from '../src/lib/types'
+import { blankEconomy, runsByItself } from '../src/lib/rules'
+import { contestSchema, economySchema, type BuybackSaid, type Economy, type PublicConfig } from '../src/lib/types'
 
 // The questions of the create page and the rules of the launch. Whoever launches under the brief never sees the step with the rules.
 
@@ -31,13 +33,14 @@ const list = (talk: State, economy: Economy, onChange: (next: Economy) => void =
 test('"the best of every day win a part" is a contest after one press under the brief, and never by itself', () => {
   let economy = blankEconomy()
   const lines = () => list(said, economy, (next) => { economy = next })
-  expect(page(said, economy)).toMatch(new RegExp(`“${daily.text}” is not set yet\\. Every day .* Half of what comes in then goes to prizes\\. Add this contest`))
+  expect(page(said, economy)).toMatch(new RegExp(`“${daily.text}” is not set yet\\. Every day .*Add this contest`))
   expect(economy.treasury.contests).toEqual([])
   const [press, ...more] = presses(lines())
   expect(more).toEqual([])
   press!()
-  // It is a contest that pays: the prize pot gets something from now on, and the server takes it.
-  expect(economySchema.parse(economy).treasury).toMatchObject({ contests: [{ every: 'day' }], fees: { prizes: 50, events: 50 } })
+  // It is a contest that pays. Nobody has divided the money yet, so a launch gives half of it to prizes by itself.
+  expect(economySchema.parse(economy).treasury).toMatchObject({ contests: [{ every: 'day' }], fees: { events: 100 } })
+  expect(runsByItself(economySchema.parse(economy)).treasury).toMatchObject({ contests: [{ every: 'day' }], fees: { prizes: 50, burn: 50 } })
   expect(page(said, economy)).toMatch(/is in your rules\. Every day .* You can change it in the next step\./)
   expect(presses(lines())).toEqual([])
 })
@@ -93,4 +96,12 @@ test('the best of a day from the description and from an answer are one contest,
   const e = blankEconomy(), full = { ...e, treasury: { ...e.treasury, contests: [1, 2, 3, 4].map((n) => contestSchema.parse({ id: `c${n}`, name: `Every ${n + 1} hours`, every: 'hour', step: n + 1, share: 1 })) } }
   expect(presses(list(talk, full))).toEqual([])
   expect(text(list(talk, full))).toContain('4 contests is the most a game can have.')
+})
+
+test('the card next to the launch button names the buybacks the coin will have, from the description or by themselves', () => {
+  const config = { fees: { totalBps: 300, treasuryBps: 120, opsBps: 120, meteoraBps: 60 }, chainMode: 'demo', launchCost: '0', startCapUsd: 2000, bondCapUsd: 30_000, solUsd: 150 } as unknown as PublicConfig
+  const card = (buyback?: BuybackSaid) => renderToStaticMarkup(h(Summary, { form: blankForm('Last Alive', 'ALIVE'), base: 'Modern shooter', plays: { rooms: [] }, written: false, buyback, config, children: null })).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+  expect(card()).toMatch(/Buybacks \d+% of the treasury fees, every hour/)
+  expect(card({ said: '30% buybacks every day', percent: 30, buybacks: [{ on: 'minutes', every: 1440, share: 100 }] })).toContain('Buybacks 30% of the treasury fees, every day')
+  expect(card({ said: 'no buybacks', percent: 0, buybacks: [] })).not.toContain('Buybacks')
 })

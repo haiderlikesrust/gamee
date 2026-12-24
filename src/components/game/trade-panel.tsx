@@ -57,7 +57,7 @@ function useQuote(mint: string, side: Side, amount: bigint | null, slippageBps: 
   return state.key === key ? { ...state, loading: false } : { quote: undefined, error: undefined, loading: key !== null }
 }
 
-export function TradePanel({ game, account, onDone, ref, className, bare, wanted }: {
+export function TradePanel({ game, account, onDone, ref, className, bare, wanted, sellOnly }: {
   game: GameDetail
   account: PlayerAccount | null
   onDone: () => void
@@ -67,13 +67,15 @@ export function TradePanel({ game, account, onDone, ref, className, bare, wanted
   bare?: boolean
   /** Starts with the price of this many coins. */
   wanted?: number
+  /** Nobody can buy this coin here any more. */
+  sellOnly?: boolean
 }) {
   const wallet = useWallet()
   const toast = useToast()
   const problem = useProblem()
   const settle = useSettle()
   const { data: config } = useConfig()
-  const [side, setSide] = useState<Side>('buy')
+  const [side, setSide] = useState<Side>(sellOnly ? 'sell' : 'buy')
   const [text, setText] = useState('')
   const [slippageBps, setSlippage] = useState(100)
   const [settings, setSettings] = useState(false)
@@ -178,7 +180,7 @@ export function TradePanel({ game, account, onDone, ref, className, bare, wanted
   return (
     <Shell className={cx('flex flex-col', className)}>
       <div className="flex items-center gap-2">
-        <div className="min-w-0 flex-1"><Tabs label="Buy or sell" value={side} onChange={pick} options={[{ id: 'buy', label: 'Buy' }, { id: 'sell', label: 'Sell' }]} /></div>
+        <div className="min-w-0 flex-1">{sellOnly ? <h2 className="text-xl">Sell {game.symbol}</h2> : <Tabs label="Buy or sell" value={side} onChange={pick} options={[{ id: 'buy', label: 'Buy' }, { id: 'sell', label: 'Sell' }]} />}</div>
         <button type="button" aria-label="Price protection settings" aria-expanded={settings} onClick={() => setSettings(!settings)}
           className={cx('grid size-11 shrink-0 place-items-center rounded-control transition hover:bg-sunken dark:hover:bg-line/60', settings ? 'bg-sunken text-ink dark:bg-line/60' : 'text-ink-2')}>
           <SlidersIcon />
@@ -209,7 +211,7 @@ export function TradePanel({ game, account, onDone, ref, className, bare, wanted
             <input ref={input} id={id} inputMode="decimal" autoComplete="off" placeholder="0" value={text} aria-describedby={`${id}-note`}
               onChange={(e) => setText(cleanAmount(e.target.value, decimals))}
               className={cx('num h-12 w-full min-w-0 bg-transparent font-display font-semibold outline-none', text.length > 13 ? 'text-xl' : text.length > 9 ? 'text-[26px]' : 'text-[34px]')} />
-            <span className="flex shrink-0 items-center gap-1.5 self-center font-semibold text-ink-2">{!buying && <CoinLogo src={game.logo} size={24} />}{unit}</span>
+            <span className="flex shrink-0 items-center gap-1.5 self-center font-semibold text-ink-2">{!buying && !sellOnly && <CoinLogo src={game.logo} size={24} />}{unit}</span>
           </div>
           <div className="num h-5 text-[13px] text-ink-2">{inputDollars && `About ${inputDollars}`}</div>
         </div>
@@ -238,7 +240,7 @@ export function TradePanel({ game, account, onDone, ref, className, bare, wanted
               </dl>
             )
             : loading ? <p className="text-ink-2">Getting a price</p>
-            : <p className="text-ink-2">{buying ? feeSplit : 'Selling below a tier removes its perks right away. Items you bought stay yours.'}</p>}
+            : <p className="text-ink-2">{buying ? feeSplit : sellOnly ? '' : 'Selling below a tier removes its perks right away. Items you bought stay yours.'}</p>}
         </div>
 
         {goals.length > 0 && (

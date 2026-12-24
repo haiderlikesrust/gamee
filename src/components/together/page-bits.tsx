@@ -38,9 +38,9 @@ export function TogetherRules({ game }: { game: GameDetail }) {
   if (!together || (!together.ways.length && !together.waits.length && !together.rests)) return null
   const { matchPrize } = game.economy.treasury, versus = together.ways.some((w) => w.way === 'versus')
   const rows = [
-    ...together.ways.map((w) => ({ key: w.way, works: true, text: w.line, note: `Works now. ${WAY_NAMES[w.way]}${w.as ? `, ${low(KIND_NAMES[w.as])}` : ''}, ${w.as === 'turns' ? '2 people' : `up to ${w.most} people`}.` })),
+    ...together.ways.map((w) => (w.format ? { key: w.format, works: true, text: `${w.name}: ${w.lines?.join(' ') ?? w.line}`, note: 'Works now.' } : { key: w.way, works: true, text: w.line, note: `Works now. ${WAY_NAMES[w.way]}${w.as ? `, ${low(KIND_NAMES[w.as])}` : ''}, ${w.as === 'turns' ? '2 people' : `up to ${w.most} people`}.` })),
     ...(together.rests ? [{ key: 'rests', works: false, text: together.rests === 'fault' ? ROOM_ERRORS.room_rests : ROOM_ERRORS.room_down, note: 'Playing alone works.' }] : []),
-    ...together.waits.map((w) => ({ key: `waits ${w.way}`, works: false, text: `${WAY_NAMES[w.way]}${w.as ? `, ${low(KIND_NAMES[w.as])}` : ''}`, note: 'Not in the game yet. The creator wants it, and the AI has to build it first.' })),
+    ...together.waits.map((w) => (w.name ? { key: `waits ${w.name}`, works: false, text: w.name, note: 'The creator wants it, and this version of the game cannot do it yet.' } : { key: `waits ${w.way}`, works: false, text: `${WAY_NAMES[w.way]}${w.as ? `, ${low(KIND_NAMES[w.as])}` : ''}`, note: 'Not in the game yet. The creator wants it, and the AI has to build it first.' })),
   ]
   return (
     <section>
@@ -56,7 +56,7 @@ export function TogetherRules({ game }: { game: GameDetail }) {
           </li>
         ))}
       </ul>
-      {matchPrize && versus && <p className="num mt-7 max-w-[70ch] text-[15px] text-ink-2">{describeMatchPrize(matchPrize, game.symbol)}</p>}
+      {matchPrize && versus && <p className="num mt-7 max-w-[70ch] text-[15px] text-ink-2">{describeMatchPrize(matchPrize, game.symbol)}{together.ways.some((w) => w.way === 'versus' && w.side > 1) && ' People on one side share what their side wins.'}</p>}
     </section>
   )
 }

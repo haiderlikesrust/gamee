@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { BUILD_STEPS, type Brief, type BuildStep, type Must } from '../../brief'
-import { doneOf, isIn, stillId, storedBrief } from '../brief'
+import { type Brief, type Must } from '../../brief'
+import { doneOf, isIn, stepsInOrder, stillId, storedBrief } from '../brief'
 import { roomsAt } from '../env'
 import { settingsOf } from '../lookup'
 import { cannotIn, entryOf, isMoney } from './ask/can'
@@ -31,10 +31,10 @@ export function checklistFor(c: Context): Checklist {
   const never = [...(brief?.never ?? []).map((text, i) => ({ id: `never-${i + 1}`, text })), ...(own ? [{ id: 'never-0', text: own }] : [])]
   if (!brief) return { due: [], keep: [], later: [], never }
   const done = doneOf(c.game.id)
-  const at = c.job.kind === 'milestone' ? BUILD_STEPS.indexOf(c.job.milestone as BuildStep) : -1
+  const order = stepsInOrder(c.game).map((s) => s.id as string), at = c.job.kind === 'milestone' ? order.indexOf(c.job.milestone!) : -1
   const [keep, open] = [brief.must.filter((m) => isIn(c.game.id, done[m.id], c.from)), brief.must.filter((m) => !isIn(c.game.id, done[m.id], c.from))]
-  // What an earlier step did not get done is due again.
-  const isDue = (m: Must) => BUILD_STEPS.indexOf(m.step) <= at
+  // What an earlier step did not get done is due again, and so is what a step was for that the creator has left out.
+  const isDue = (m: Must) => order.indexOf(m.step) <= at
   return { due: open.filter(isDue), keep, later: open.filter((m) => !isDue(m)), never }
 }
 

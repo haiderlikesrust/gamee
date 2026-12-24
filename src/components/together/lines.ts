@@ -9,13 +9,13 @@ const num = (n: number) => Math.floor(n).toLocaleString('en-US')
 /** Whole as long as it is short: 12,400, then 250K, then 3.4M. Never more than there is. */
 export const short = (n: number) => (n < 100_000 ? num(n) : n < 1e6 ? `${Math.floor(n / 1e3)}K` : `${Math.floor(n / 1e5) / 10}M`)
 
-/** What one way to play can bring. match: the prize of the winner. coins: the most that one rule pays. contest: one that such a run counts for. */
-export interface Can { match: number; coins: number; what: string | null; contest: string | null }
+/** What one way to play can bring. match: the prize of the winner. from: with fewer people than that there is none yet. coins: the most that one rule pays. contest: one that such a run counts for. */
+export interface Can { match: number; from?: number; coins: number; what: string | null; contest: string | null }
 const NOTHING: Can = { match: 0, coins: 0, what: null, contest: null }
 export const brings = (c: Can) => c.match >= 1 || c.coins >= 1 || c.contest !== null
 
 /** The way somebody plays. as and met say what a win is worth: see "What counts" in docs/MULTIPLAYER.md. */
-export type Play = { way: 'alone' } | { way: RoomWay; as: RoomKind | null; met: Met }
+export type Play = { way: 'alone' } | { way: RoomWay; as: RoomKind | null; met: Met; /** RoomWayView.points */ points?: true }
 /** Friends who came by a link can hand each other everything but the own time in a race. The same rule as pointsCount() on the server. */
 const pointsCount = (p: Play) => p.way !== 'versus' || p.met === 'open' || p.as === 'race'
 
@@ -44,7 +44,7 @@ export function whatFor(when: When, game: Pick<GameDetail, 'moments'>): string |
 export function canEarn(game: LineGame, player: LinePlayer, play: Play): Can {
   // Whoever launched the game cannot be paid by it.
   if (player?.wallet === game.creator || !pointsCount(play)) return NOTHING
-  const there = waysOf(game).filter((w) => pays(w) && countsWhen(w, play.way) && (!w.beats || (play.way === 'versus' && play.met === 'open')))
+  const there = waysOf(game).filter((w) => pays(w) && countsWhen(w, play.way) && (!w.beats || (play.way === 'versus' && play.met === 'open' && !play.points)))
   // Somebody who holds too little sees everything, because the line below the buttons says how much is missing.
   const mine = there.filter((w) => player?.wallet && w.minHold <= player.balance), all = mine.length ? mine : there
   const left = coinRulesLeft(game, player) > 0
@@ -59,7 +59,7 @@ export function canEarn(game: LineGame, player: LinePlayer, play: Play): Can {
 
 /** Under a wide button. */
 export function longLine(c: Can, symbol: string): string {
-  if (c.match >= 1) return `The winner gets up to ${short(c.match)} ${symbol}`
+  if (c.match >= 1) return c.from ? `From ${c.from} players on, up to ${short(c.match)} ${symbol}` : `The winner gets up to ${short(c.match)} ${symbol}`
   if (c.coins >= 1) return c.what ? `Up to ${short(c.coins)} ${symbol} ${c.what}` : `Earn up to ${short(c.coins)} ${symbol}`
   if (c.contest) return c.contest.length <= 22 ? `Counts for ${c.contest}` : 'Counts for the contest that is on'
   return 'For fun'
@@ -89,13 +89,19 @@ export function togetherMenu(game: LineGame & Pick<GameDetail, 'together' | 'her
   if (!together || together.rests || together.ways.length === 0) return null
   const { symbol } = game, here = Math.max(0, game.here)
   const alone = canEarn(game, player, { way: 'alone' })
-  const with_ = (w: RoomWayView, met: Met) => canEarn(game, player, { way: w.way, as: w.as, met })
+  // Each way of a creator's own has a prize of its own size: the larger the side, the smaller the part of one.
+  const from = game.winNow?.from ?? 0
+  const with_ = (w: RoomWayView, met: Met): Can => {
+    const c = canEarn(game, player, { way: w.way, as: w.as, met, points: w.points }), own = w.format ? game.winNow?.by?.[w.format] : undefined
+    // Whoever presses Play is one of them.
+    return c.match < 1 ? c : { ...c, ...(own !== undefined && { match: own }), ...(from > here + 1 && { from }) }
+  }
   const open = together.ways.map((w) => with_(w, 'open')), friends = together.ways.map((w) => with_(w, 'link'))
-  const best = (all: Can[]) => all.find((c) => c.match >= 1) ?? all.toSorted((a, b) => b.coins - a.coins).find(brings) ?? NOTHING
+  const best = (all: Can[]) => all.toSorted((a, b) => b.match - a.match).find((c) => c.match >= 1) ?? all.toSorted((a, b) => b.coins - a.coins).find(brings) ?? NOTHING
   const others = best(open), play = playIs(here, alone, others)
   const line = here > 0 ? shortLine : longLine
   return {
-    ways: together.ways.map((w, i) => ({ way: w.way, as: w.as, most: w.most, line: together.ways.length > 1 ? longLine(open[i]!, symbol) : null })),
+    ways: together.ways.map((w, i) => ({ way: w.way, as: w.as, most: w.most, ...(w.format && { format: w.format, name: w.name }), line: together.ways.length > 1 ? longLine(open[i]!, symbol) : null })),
     here, play,
     lines: {
       play: longLine(play === 'alone' ? alone : others, symbol),
@@ -114,7 +120,7 @@ export const FREE_LINE = 'Prizes come from the treasury of the game. Nobody pays
 export function pageLine(game: LineGame & Pick<GameDetail, 'together'>): string | null {
   const ways = game.together?.ways ?? []
   if (!ways.length || game.together?.rests) return null
-  const alone = brings(canEarn(game, null, { way: 'alone' })), others = ways.some((w) => brings(canEarn(game, null, { way: w.way, as: w.as, met: 'open' })))
+  const alone = brings(canEarn(game, null, { way: 'alone' })), others = ways.some((w) => brings(canEarn(game, null, { way: w.way, as: w.as, met: 'open', points: w.points })))
   const pay = alone && others ? `Both can earn ${game.symbol}.` : others ? `Matches with others can earn ${game.symbol}.` : alone ? `Runs alone can earn ${game.symbol}.` : ''
   return `Play alone or with others. ${pay}`.trim()
 }

@@ -45,7 +45,7 @@ function topScores(now: number): Activity[] {
   return all<{ id: string; ts: number; score: number } & Activity['game']>(
     // Next to MAX, SQLite takes the other columns from the row that has it.
     `SELECT r.id, r.ended_at ts, MAX(r.score) score, g.slug, g.mint, g.name, g.symbol, g.logo FROM runs r JOIN games g ON g.id = r.game_id
-     WHERE g.status = 'live' AND r.accepted = 1 AND r.score > 0 AND r.ended_at > ?
+     WHERE g.status = 'live' AND g.off_at IS NULL AND r.accepted = 1 AND r.score > 0 AND r.ended_at > ?
      GROUP BY r.game_id ORDER BY ts DESC LIMIT 4`, now - DAY)
     .map(({ id, ts, score, ...game }) => ({ id: `run-${id}`, ts, kind: 'score', text: `Best score of the day: ${score.toLocaleString('en-US')}.`, game: { ...game } }))
 }
@@ -56,7 +56,7 @@ export function latest(limit = 10): Activity[] {
   const rows = all<Row>(
     `SELECT e.id, e.ts, e.type, e.level, e.message, j.kind job_kind, j.milestone, j.status job_status, g.slug, g.mint, g.name, g.symbol, g.logo
      FROM events e CROSS JOIN games g ON g.id = e.game_id LEFT JOIN jobs j ON j.id = e.job_id
-     WHERE g.status = 'live' AND e.type IN ('launch','build_started','published','round','burn','bonded') ORDER BY e.id DESC LIMIT 300`)
+     WHERE g.status = 'live' AND g.off_at IS NULL AND e.type IN ('launch','build_started','published','round','burn','bonded') ORDER BY e.id DESC LIMIT 300`)
   const news = rows.flatMap((r): Activity[] => {
     const t = told(r)
     return t ? [{ id: `event-${r.id}`, ts: r.ts, ...t, game: { slug: r.slug, mint: r.mint, name: r.name, symbol: r.symbol, logo: r.logo } }] : []
@@ -75,7 +75,7 @@ export interface Pulse { games: number; players: number; building: number; prize
 
 export async function pulse(): Promise<Pulse> {
   return {
-    games: get<{ n: number }>(`SELECT COUNT(*) n FROM games WHERE status = 'live'`)!.n,
+    games: get<{ n: number }>(`SELECT COUNT(*) n FROM games WHERE status = 'live' AND off_at IS NULL`)!.n,
     players: get<{ n: number }>('SELECT COUNT(DISTINCT COALESCE(wallet, visitor, id)) n FROM sessions WHERE started_at > ? AND runs > 0', Date.now() - DAY)!.n,
     building: get<{ n: number }>(`SELECT COUNT(*) n FROM jobs WHERE status = 'running'`)!.n,
     // The worker adds this up once a minute. Over every prize there ever was it would keep the site busy for a second.

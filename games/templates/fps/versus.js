@@ -23,13 +23,18 @@ const RULES = {
   last: { guns: ['pistol'], back: 0, grenades: 1, ring: true },
   fight: { guns: START, back: 25, grenades: 2 },
 }
+/** What comes into the hands with every rival who is beaten, when the creator wants that. */
+const LADDER = ['pistol', 'smg', 'shotgun', 'rifle', 'marksman', 'lmg']
+/** The same for a format its creator has shaped. Who is on which side, coming back, helping, rounds and the end are the engine's. */
+const rulesOf = ({ goal, kit, ring }) => (kit.climb ? { guns: LADDER.slice(0, 1), all: LADDER, back: 0, grenades: 0, ring: !!ring, climb: true, bare: true }
+  : { guns: kit.find ? ['pistol'] : START, back: goal.is === 'last' ? 0 : 25, grenades: kit.find ? 1 : 2, ring: !!ring, bare: goal.is === 'last' && !kit.find })
 /** The largest ring: x, z, metres. It covers the whole map. */
 const GROUND = [-15, -3, 66], REACH = 2, BOX_REST = 20
 
 export function createVersus(ctx, place) {
-  const { room, num, params, hud, run, input } = ctx, rules = RULES[room.as], only = GUNS[params.onlyGun] || params.onlyGun === 'pistol' ? params.onlyGun : ''
+  const { room, num, params, hud, run, input } = ctx, rules = room.format ? rulesOf(room.format) : RULES[room.as], only = GUNS[params.onlyGun] || params.onlyGun === 'pistol' ? params.onlyGun : ''
   setMood(ctx, params.matchMood)
-  const mine = only ? [only] : rules.guns, all = only ? [only] : [...new Set([...rules.guns, ...LOOT.map((l) => l[0])])], floor = (x, z, y = 0) => Math.max(0, ctx.physics.groundAt(x, z, y + 1.4))
+  const climbs = rules.climb && !only, mine = only ? [only] : rules.guns, all = only ? [only] : rules.all ?? [...new Set([...rules.guns, ...LOOT.map((l) => l[0])])], floor = (x, z, y = 0) => Math.max(0, ctx.physics.groundAt(x, z, y + 1.4))
   room.fill(Math.min(num('matchSeats'), room.most))
   if (rules.ring) room.ground(GROUND[0], GROUND[1], GROUND[2] * num('ringSize'))
   // With a small ring people begin close to it, so nobody runs for his life before he has seen anybody.
@@ -37,7 +42,7 @@ export function createVersus(ctx, place) {
   const start = room.starts(near.map(([x, z, turn]) => ({ at: [x, floor(x, z) + 0.05, z], turn })))
 
   // ---- What lies around. The list is the same on every screen, taking something is a message in the common order.
-  const things = only ? [] : LOOT.map(([kind, x, z], i) => lay(ctx, kind, x, floor(x, z), z, i))
+  const things = only || rules.bare ? [] : LOOT.map(([kind, x, z], i) => lay(ctx, kind, x, floor(x, z), z, i))
   const boxes = AMMO.map(([x, z]) => ({ x, z, wait: 0 }))
   const free = (t) => { t.gone = false; t.object.visible = true }
   room.on('take', (i, who) => {
@@ -48,20 +53,24 @@ export function createVersus(ctx, place) {
     if (who.me) { guns.grab(t.kind); ctx.audio.play('pickup'); ctx.moment('gun-found', t.kind) } else if (room.mine(who)) equip(ctx, who, t.kind)
   })
   // Whoever is beaten leaves his gun. He says himself which one, so every screen has the same.
-  room.on('drop', ([kind, x, y, z], who) => { if (GUNS[kind]) { const t = lay(ctx, kind, x, floor(x, z, y), z, things.length); t.once = true; t.high = 1; things.push(t); room.drops(who) } })
+  room.on('drop', ([kind, x, y, z], who) => { if (GUNS[kind] && !climbs) { const t = lay(ctx, kind, x, floor(x, z, y), z, things.length); t.once = true; t.high = 1; things.push(t); room.drops(who) } })
 
   // ---- The own soldier
   const p = ctx.firstPerson({ at: start.at, turn: start.turn, slide: true, health: num('playerHealth'), regen: num('playerHealth') * 0.22 })
   p.speedScale = num('playerSpeed')
   const heads = new Map()
   const guns = createGuns(ctx, (m, damage, head) => { if (m.seat) heads.set(m.seat.n, head) }, { kinds: mine, all, grenades: Math.min(rules.grenades, num('grenades')), power: num('oneHit') ? 99 : num('gunPower') })
-  rivals(ctx, { guns: only ? [only] : room.as === 'last' ? ['pistol'] : ['rifle', 'smg', 'rifle', 'shotgun'], skill: num('rivalSkill'), damage: num('oneHit') ? 99 : 0.55 * num('gunPower'), stats: GUNS, cover: place.cover, loot: (s) => (rules.ring && !only ? things.filter((t) => !t.gone && !t.tried?.has(s.n)).map((t) => t.at) : []) })
+  rivals(ctx, { guns: only ? [only] : mine === START ? ['rifle', 'smg', 'rifle', 'shotgun'] : mine, skill: num('rivalSkill'), damage: num('oneHit') ? 99 : 0.55 * num('gunPower'), stats: GUNS, cover: place.cover, loot: (s) => (rules.ring && !only ? things.filter((t) => !t.gone && !t.tried?.has(s.n)).map((t) => t.at) : []) })
 
   let beaten = 0, streak = [], shown = '', chosen = null, ask = 0
   room.on('beaten', (by, who) => {
     if (who.me) room.send('drop', [guns.kind, ...at(p)])
     else if (room.mine(who) && who.player) room.send('drop', [equip(ctx, who), ...at(who.player)], { as: who })
-    if (by !== room.me.n) return
+    if (climbs) {
+      const him = room.seats.find((s) => s.n === by), next = him && LADDER[him.beats % LADDER.length]
+      if (him?.me) { guns.only(next); if (!p.dead) ctx.audio.play('pickup') } else if (him && room.mine(him) && him.player) equip(ctx, him, next)
+    }
+    if (by !== room.me.n || (who.side === room.me.side && !who.me)) return
     const now = ctx.time.now, head = heads.get(who.n)
     beaten++; streak = [...streak.filter((t) => now - t < 9), now]
     // A computer is worth half of a person.
@@ -80,7 +89,7 @@ export function createVersus(ctx, place) {
     return best
   }
   const take = (t) => { if (ask <= 0) { ask = 0.4; room.send('take', things.indexOf(t)) } }
-  const bot = ctx.bot.active ? trooper(ctx, { guns, cover: place.cover, goal: () => goalOf(ctx, things, guns, rules) }) : null
+  const bot = ctx.bot.active ? trooper(ctx, { guns, cover: place.cover, goal: () => friend(ctx) || goalOf(ctx, things, guns, rules) }) : null
 
   return {
     guns, bot,
@@ -110,6 +119,12 @@ export function createVersus(ctx, place) {
     },
     facts: () => ({ Beaten: beaten, Precision: `${Math.round((guns.shots ? Math.min(1, guns.hits / guns.shots) : 0) * 100)}%` }),
   }
+}
+/** The test player helps a friend who is down. */
+export const friend = (ctx) => {
+  const { room } = ctx, p = ctx.player.position, far = (s) => s.player.position.distanceTo(p), s = room.seats.filter((q) => !q.me && !q.out && q.down >= 0 && q.player && (room.way === 'team' || (room.format?.beaten.help && q.side === room.me.side)) && far(q) < 45).sort((a, b) => far(a) - far(b))[0]
+  ctx.bot.hold('interact', !!s && far(s) < 2)
+  return s?.player.position
 }
 const at = (p) => [p.position.x, p.position.y, p.position.z].map((v) => Math.round(v * 100) / 100)
 let UP

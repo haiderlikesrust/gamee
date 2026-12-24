@@ -1,6 +1,6 @@
 import { customAlphabet } from 'nanoid'
 import { describeRule, describeWho, NOT_IN_GAME, ruleNotInGame, type Terms } from '../../../rules'
-import { KEPT_ACTIONS, ruleSchema, type Contest, type LaunchCup, type Rule, type Then, type When } from '../../../types'
+import { KEPT_ACTIONS, ruleSchema, type BuybackSaid, type Contest, type LaunchCup, type Rule, type Then, type When } from '../../../types'
 import { earningsIn } from './earn'
 import { elsewhere, IS_CONTEST, IS_EVENT, isUnpaid, unpaid } from './elsewhere'
 import { held, ONCE_A_DAY, saysEvery, takeLimit, type Limit } from './often'
@@ -27,6 +27,8 @@ export interface RuleRead {
   /** It was not a rule but one of these, and the page can offer it. */
   contest?: Contest
   event?: LaunchCup
+  /** It says when coins are bought back, or how much money there is for it. */
+  buyback?: BuybackSaid
 }
 
 export const newId = customAlphabet('abcdefghijkmnpqrstuvwxyz23456789', 8)

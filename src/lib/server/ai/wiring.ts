@@ -3,6 +3,7 @@ import path from 'node:path'
 import { transform } from 'esbuild'
 import { wordsMoment } from '../../bridge'
 import { settingsSchema, type Economy, type Manifest } from '../../types'
+import { formatsOf, missing } from '../../match'
 import { waysOf } from '../../rooms'
 import { describeThen, notInGame, readEconomy } from '../../rules'
 import { get, type GameRow } from '../db'
@@ -204,6 +205,10 @@ export function droppedBy(gameId: string, m: Manifest, code: string): string[] {
   }
   const settings = settingsSchema.parse(JSON.parse(row.settings)), set = Object.keys(settings.dials)
   const ways = (r: Manifest['rooms'] | undefined) => waysOf(settings.together, r ?? [], 'works').ways.map((w) => `${w.way}${w.as ? ` (${w.as})` : ''}`)
+  if (settings.match) {
+    const had = formatsOf(settings, live, 'works').formats.map((f) => f.format), lost = formatsOf(settings, m, 'works').waits.filter((f) => had.some((h) => h.id === f.id))
+    if (lost.length) out.push(`People play this game like this: ${lost.map((f) => `“${f.name}”`).join(', ')}. This build cannot do it any more: match in manifest.json no longer lists ${m.match ? [...new Set(lost.flatMap((f) => missing(f, m.match!)))].join(', ') : 'anything'}. Put it back, and keep it working.`)
+  }
   const kept = ways(m.rooms), gone = ways(live.rooms).filter((w) => !kept.includes(w))
   if (gone.length) out.push(`People play this game together: ${gone.join(' and ')}. This build no longer has it in rooms. Put it back, and keep it working.`)
   for (const key of set) {

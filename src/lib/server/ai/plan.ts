@@ -17,12 +17,14 @@ import { shopFromWords, suggested } from './plan-economy'
 import { wantsPacks, withoutBrands, withoutPacks } from './plan-packs'
 import { saidTogether } from './plan-together'
 import { readManifest } from './policy'
+import { buybackInPrompt } from './read/buyback'
+import { withWords } from './read/moments'
 import { readPrompt } from './read/prompt'
 import { besideWins, winsInPrompt } from './read-together'
 import { canPay, timedInPrompt } from './read/times'
 import { CHAT as SHORT } from './read/words'
 import { askSmall, object } from './small-model'
-import { nearestOf, templateDir, templatesOnDisk } from './templates'
+import { nearestOf, templateDir, templateMoments, templatesOnDisk } from './templates'
 
 // Works out from the prompt which template a game starts from, whether it asks for
 // card packs, and what could be in its shop, tiers, rules and treasury. The words
@@ -87,9 +89,13 @@ export async function planFor(prompt: string, { mayUseModel, start }: { mayUseMo
   const m = templateManifest(kept.template)
   // Without a program for matches nobody can play together, and then the page has no word about it.
   const rooms = roomsAt() ? m.rooms : null, wins = rooms ? winsInPrompt(said, m, rooms) : []
-  const book = besideWins(readPrompt(said, m.moments, m.without), wins), notes = book.said.filter((s) => s.notes.length).map((s) => [s.rule.id, s.notes.join(' ')])
+  // What it says about buybacks is read first and apart. "Buy back 500 coins" pays no player.
+  const { said: buyback, rest } = buybackInPrompt(said, { symbol: 'coins', economy: blankEconomy(), moments: withWords(m.moments, templateMoments(kept.template)), without: m.without }, !!rooms?.length)
+  // "The winner gets the fee pot, 30% for buybacks": the winner is paid from what is left, see runsByItself().
+  const meets = rooms && saidTogether(rest, rooms, m.match), together = meets && buyback ? { ...meets, parts: meets.parts.filter((p) => p.take !== 'fees' || p.to !== 'prizes') } : meets
+  const book = besideWins(readPrompt(rest, m.moments, m.without), wins), notes = book.said.filter((s) => s.notes.length).map((s) => [s.rule.id, s.notes.join(' ')])
   return {
-    ...kept, dials: dialsOf(m), moments: m.moments, without: m.without, rooms: rooms ?? [], together: rooms && saidTogether(said, rooms), packs: wantsPacks(said), said: [...wins, ...book.said].map((s) => s.rule), timed: timedInPrompt(said),
+    ...kept, dials: dialsOf(m), moments: m.moments, without: m.without, rooms: rooms ?? [], ...(rooms && m.match && { match: m.match }), together, packs: wantsPacks(said), said: [...wins, ...book.said].map((s) => s.rule), timed: timedInPrompt(rest), ...(buyback && { buyback }),
     ...(notes.length && { notes: Object.fromEntries(notes) }), ...(book.open.length && { open: book.open.map((o) => o.moment) }),
   }
 }

@@ -1,8 +1,9 @@
 import { closeSync, existsSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
+import type { Care } from '../director'
 import type { OverWhy, RoomKind } from '../rooms'
-import type { OrderStatus, PluginId, PluginMode, PotId } from '../types'
+import type { Builder, OrderStatus, PluginId, PluginMode, PotId } from '../types'
 import { dataPath } from './env'
 import { migrate, SCHEMA } from './schema'
 import { holdPayoutsWhile } from './stops'
@@ -21,12 +22,28 @@ export function db(): DatabaseSync {
   dropForeignWal(file)
   const d = new DatabaseSync(file)
   // busy_timeout first: switching to WAL needs a lock the other process may hold.
+  d.exec('PRAGMA busy_timeout = 8000')
+  toWal(d)
   // FULL: what is committed survives a power cut too. Measured, that costs about 0.8 ms per commit on an ordinary SSD.
-  d.exec('PRAGMA busy_timeout = 8000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;')
+  d.exec('PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;')
   d.exec(SCHEMA)
   migrate(d)
   noticeCopy(d)
   return (holder.__plootDb = d)
+}
+
+/**
+ * A new file, or one that was put back from a copy, is switched once. When two programs do that in the same moment, SQLite tells one
+ * of them "locked" at once and does not wait, whatever busy_timeout says. So the website or the worker did not start.
+ */
+function toWal(d: DatabaseSync) {
+  for (let tries = 0; ; tries++) {
+    try { return d.exec('PRAGMA journal_mode = WAL') } catch (e) {
+      // SQLITE_BUSY
+      if (tries >= 100 || ((e as { errcode?: number }).errcode ?? 0) % 256 !== 5) { d.close(); throw e }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)
+    }
+  }
 }
 
 /**
@@ -136,13 +153,27 @@ export interface GameRow {
   price_quote: number; market_cap_usd: number; volume_usd: number; quote_raised: string; quote_target: string
   graduated_at: number | null; last_autofix_at: number | null; opened_day: number | null; opened_week: number | null; next_round: number | null; launch_events: string | null
   launch_signature: string | null; error: string | null; created_at: number; launched_at: number | null
+  /** The owner took it off the site. */ off_at: number | null; off_why: string | null
 }
 
 export interface JobRow {
   id: string; game_id: string; kind: string; milestone: string | null; instructions: string | null
   status: string; budget_usd: number; spent_usd: number; attempt: number; lease_until: number | null
   error: string | null; created_at: number; started_at: number | null; finished_at: number | null
+  /** The card of the plan it works on, and how. Null: a job from before there was a plan, or a repair. */
+  card: string | null; care: Care | null; maker: Builder | null
 }
+
+/** A version that is ready and not live. It is no row in versions, so no visit, score, prize or coin can come from it. */
+export interface TryoutRow {
+  id: string; game_id: string; job_id: string; card: string | null; status: 'open' | 'live' | 'back' | 'gone'
+  /** The version it was built on. A repair that goes live meanwhile is carried in, and then this is the repair. */ base_n: number
+  notes: string; playtest: string | null; rooms: string | null; made_at: number; ends_at: number
+  /** What the creator said when it was sent back. */ remarks: string | null; /** When it was decided. An open one that has this goes live when ends_at has come. */ closed_at: number | null; /** The version its work has become, 0 when it was thrown away. */ version_n: number | null
+  /** See Outcome in tryouts.ts. */ outcome: string
+}
+/** What somebody decided about the build, in the order it happened. What the AI did stands in jobs and versions already. */
+export interface DiaryRow { id: number; game_id: string; ts: number; who: 'creator' | 'site'; what: string; before: string | null; after: string | null }
 
 export interface MoveRow { id: string; game_id: string; kind: 'buy' | 'burn' | 'build'; pot: PotId; round_id: string | null; quote: string; coin: string; created_at: number }
 

@@ -14,7 +14,7 @@ import type { Loose } from '@/lib/brief'
 import type { Rule, When } from '@/lib/types'
 import { aboutSaid, notTaken, ruleLine } from './chapters'
 import { blankContest, contestLine, MOST_CONTESTS } from './contests'
-import { stopped, useDesk, waysNow, worth } from './context'
+import { asItRuns, stopped, useDesk, waysNow, worth } from './context'
 import { earnExample, earnPlan, noNumberYet } from './earn-ways'
 import { Example, Examples } from './entry'
 import { stillSaid } from './evening'
@@ -29,7 +29,7 @@ import { OptionList, Picker, PickerFields } from './picker'
 import { MOST_RULES } from './rules'
 import { ruleStatus, withLimit } from './rule-parts'
 import { WhenPicker } from './rule-pickers'
-import { halfToPrizes } from './split'
+import { halfToPrizes } from '@/lib/split'
 
 const paysCoins = (r: { then: { do: string }[] }) => r.then.some((t) => t.do === 'coins')
 
@@ -39,7 +39,9 @@ export function EarnFirst() {
   const ways = waysNow(desk)
   const versus = ways.some((w) => w.way === 'versus')
   const { economy: e } = book
-  const plan = earnPlan(e, game.live, book.events)
+  const runs = asItRuns(desk)
+  // Listed is what they have set. Whether there is money for it depends on what runs by itself.
+  const own = earnPlan(e, game.live, book.events), plan = { ...own, missing: earnPlan(runs, game.live, book.events).missing }
   const launch = useLaunchEvents()
   const rulesFull = e.rules.length >= MOST_RULES
   const said = rulesFull ? [] : notTaken(game.said, e.rules).filter(paysCoins)
@@ -148,6 +150,8 @@ export function EarnFirst() {
             Your rules may pay 0% of the prize pot a day, so they pay nothing.
             <TextButton className="text-down! decoration-current!" onClick={() => showRule(plan.rules[0]!.id)}>Change that</TextButton>
           </p>
+        ) : own.missing === 'way' && !plan.missing ? (
+          <p className="max-w-[70ch] text-pretty font-semibold">Nothing to do here if you like: until you decide, the best players of every day win a part of the prize pot by themselves.</p>
         ) : plan.missing === 'way' && (
           <p className="font-semibold">Nobody can earn {game.symbol} yet. {game.live ? 'Your game stays free to play, and players see that there is nothing to earn.' : 'You can launch anyway and decide later.'}</p>
         )}
@@ -157,7 +161,7 @@ export function EarnFirst() {
             All coin rules together pay {e.treasury.rulePay.share}% of the prize pot a day at most. {e.treasury.rulePay.minHold > 0 ? <>To be paid, a player has to hold {amount(e.treasury.rulePay.minHold)} {game.symbol} ({worth(e.treasury.rulePay.minHold, game.price, usd)}).</> : 'A player does not have to hold any coins to be paid.'}{ours && ' These are our starting numbers.'} <TextButton className="ml-0! mr-0! inline! min-h-0! px-0!" onClick={() => showRule(plan.rules[0]!.id)}>Change them</TextButton>
           </p>
         )}
-        <p className={cx('num max-w-[70ch] text-pretty text-[15px] text-ink-2', plan.missing && 'mt-2')}>{earnExample(e, game.config?.fees ?? { treasuryBps: 120, totalBps: 300 })} Without trading there is nothing to pay out. <TextButton className="ml-0! mr-0! inline! min-h-0! px-0!" onClick={() => goTo('money')}>Change the split</TextButton></p>
+        <p className={cx('num max-w-[70ch] text-pretty text-[15px] text-ink-2', plan.missing && 'mt-2')}>{earnExample(runs, game.config?.fees ?? { treasuryBps: 120, totalBps: 300 })} Without trading there is nothing to pay out. <TextButton className="ml-0! mr-0! inline! min-h-0! px-0!" onClick={() => goTo('money')}>Change the split</TextButton></p>
       </div>
     </section>
   )

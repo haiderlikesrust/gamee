@@ -60,6 +60,8 @@ export interface PlaytestReport {
   durationMs: number
   /** Our test of playing together, see roomtest.ts. Left out or null: not tested. It never makes the report fail. */
   rooms?: RoomTest[] | null
+  /** What the AI said about the tests of the creator that only it can look at, see order-part.ts. */
+  proofs?: { id: string; ok: boolean; how: string }[]
   /** Whether the same run comes out the same twice, for a build that players are about to get. */
   again?: SameTest
   /** What the game kept with ctx.save in this test. The next version is tried with it, because players come back with theirs. */
@@ -521,7 +523,7 @@ const STAND: Record<string, string> = {
 
 /** What our test of playing together found, for the builder. */
 export const describeRooms = (tests: readonly RoomTest[]) =>
-  tests.map((t) => `playing together, ${t.way === 'team' ? 'as a team' : `against each other (${t.as})`}: ${t.ok ? 'works' : `does not work\n${t.reasons.map((x) => `- ${x}`).join('\n')}`}`).join('\n')
+  tests.map((t) => `playing together, ${t.way === 'team' ? 'as a team' : `against each other (${t.as})`}${t.like ? `. ${t.like}` : ''}: ${t.ok ? 'works' : `does not work\n${t.reasons.map((x) => `- ${x}`).join('\n')}`}`).join('\n')
 
 /** The report as text for the builder. */
 export function describeReport(r: PlaytestReport): string {

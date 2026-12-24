@@ -6,8 +6,11 @@ import { PacksLine } from '@/components/plugins-panel'
 import { Switch } from '@/components/rules/fields'
 import { borrowedNames } from '@/components/rules/plugins'
 import type { Problems } from '@/components/rules/problems'
+import { BuybackOffer, BuybackSet, openBuyback, withBuyback } from '@/components/rules/buyback-said'
 import { TogetherQuestion } from '@/components/together/question'
+import { alsoRead } from '@/components/together/words'
 import { Button, cx, Field, Spinner } from '@/components/ui'
+import { undecided } from '@/lib/rules'
 import { BUILDERS, TEMPLATES, type Builder, type GamePlan, type Plugins, type PublicConfig } from '@/lib/types'
 import { MAX_PROMPT, MIN_PROMPT, promptParts, type Form } from './form'
 import { EarlierText } from './idea'
@@ -31,10 +34,10 @@ const BUILDER_TEXT: Record<Builder, { name: string; by: string }> = {
 
 export interface PlanView { plan: GamePlan | null; busy: boolean; error: string | null; finalise: (again?: boolean) => Promise<GamePlan> }
 
-export function GameStep({ form, problems, refusedPacks, config, plan, starters, talk, held, led, onRule, onChange, onPlugins, onPlanEvent }: {
+export function GameStep({ form, own, problems, refusedPacks, config, plan, starters, talk, held, led, onRule, onChange, onPlugins, onPlanEvent }: {
   /** A match at a set time is an event, and those are planned in the next step. */ onPlanEvent: () => void
   talk: TalkView; held: boolean; /** How often the page has led here to what is open. */ led: number; /** They want a rule from these words. */ onRule: (words: string) => void
-  form: Form; problems: Problems; refusedPacks?: string; config: PublicConfig | undefined; plan: PlanView; starters: Choice[]
+  /** As it would be launched now. */ form: Form; /** What the creator has decided. */ own: Form; problems: Problems; refusedPacks?: string; config: PublicConfig | undefined; plan: PlanView; starters: Choice[]
   onChange: (next: Partial<Form>) => void; onPlugins: (next: Plugins) => void
 }) {
   const box = useRef<HTMLTextAreaElement>(null)
@@ -43,6 +46,8 @@ export function GameStep({ form, problems, refusedPacks, config, plan, starters,
   const missing = typed && !talk.stale ? talk.talk?.ask.missing : undefined
   /** The other questions depend on the game it starts from, so this one comes alone. */
   const asks = !!missing && !start
+  const written = plan.plan?.buyback, counts = !!written && undecided(form.economy.treasury), buyback = counts ? null : openBuyback(written, form.economy)
+  const terms = { symbol: form.symbol || 'coins', economy: form.economy, moments: plan.plan?.moments ?? [], without: plan.plan?.without ?? [] }
   return (
     <Section id="game">
       <Field label="What is the game?" error={problems.prompt} hint="Setting, what the player does, and what ends a run. The AI reads this first at every build.">
@@ -72,7 +77,7 @@ export function GameStep({ form, problems, refusedPacks, config, plan, starters,
             <>
               {start ? <ChosenBase start={start} starters={starters} plan={plan} missing={missing} onStart={(id) => onChange({ start: id })} /> : <Base typed={typed} plan={plan} sure={!!plan.plan?.ours || (!!talk.talk && !talk.stale)} />}
               {problems.brief && <p role="alert" className="mt-3 max-w-[62ch] text-pretty text-[15px] font-medium text-down">{problems.brief}</p>}
-              <Talk key={led} onRule={onRule} view={talk} config={config} typed={typed} held={held} money={{ economy: form.economy, symbol: form.symbol || 'coins', onEconomy: (economy) => onChange({ economy }) }} />
+              <Talk key={led} onRule={onRule} view={talk} config={config} typed={typed} held={held} money={{ buyback: written, economy: form.economy, symbol: form.symbol || 'coins', onEconomy: (economy) => onChange({ economy }) }} />
             </>
           )}
       </div>
@@ -82,8 +87,18 @@ export function GameStep({ form, problems, refusedPacks, config, plan, starters,
       )}
 
       {config?.together && plan.plan && (
-        <TogetherQuestion said={plan.plan.together} rooms={plan.plan.rooms} book={form} error={problems.together} onTake={({ economy, settings }) => onChange({ economy, settings })} onPlan={onPlanEvent} />
+        <TogetherQuestion said={alsoRead(plan.plan.together, talk.stale ? undefined : talk.talk?.ask.matches)} plays={plan.plan} book={form} own={own} error={problems.together} onTake={({ economy, settings }) => onChange({ economy, settings })} onPlan={onPlanEvent} />
       )}
+
+      {buyback && (
+        <div className="mt-9">
+          <BuybackOffer said={buyback} title="Your description says something about buybacks. It counts once you add it." terms={terms}
+            onTake={() => onChange({ economy: withBuyback(form.economy, buyback, false, !!form.events.length) })} />
+        </div>
+      )}
+
+      {written && counts && <div className="mt-9"><BuybackSet said={written} terms={terms}>It runs like this. You can change it in the next step.</BuybackSet></div>}
+      {written && !counts && !buyback && <p role="status" className="mt-9 max-w-[62ch] text-pretty text-[15px] text-ink-2">What you wrote about buybacks is in your rules. You can change it in the next step.</p>}
 
       <fieldset className="mt-9">
         <legend className="mb-2.5 text-sm font-semibold">Who builds it</legend>

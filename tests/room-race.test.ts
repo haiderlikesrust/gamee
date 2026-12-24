@@ -42,10 +42,11 @@ describe.each(LINES)('a race at $ping ms with $loss lost', ({ ping, loss }) => {
     const says = all.map((c) => c.results[0]!.says!)
     expect(says[1]).toEqual(says[0]); expect(says[2]).toEqual(says[0])
     expect(says[0]!.filter((p) => p > 0).toSorted()).toEqual([1, 2, 3])
-    // Everybody reads the same list: names, places and points, also of the one who ended it.
+    // Everybody reads the same list: names, places and times, also of the one who ended it.
     const lists = all.map((c) => c.page!.text('.cg-room .cg-folk').replace(' (you)', ''))
     expect(lists[1]).toBe(lists[0]); expect(lists[2]).toBe(lists[0])
-    for (const c of all) expect(lists[0]).toContain(c.results[0]!.score.toLocaleString('en-US'))
+    // The time is what counts in a race, so it is what stands there.
+    expect(lists[0]!.match(/\d:\d\d\.\d/g)).toHaveLength(3)
     // What the program tells the site is the same.
     const { receipt } = t.bench.ask(a.asks[0]!.match)!
     expect(receipt!.seats.map((s) => s.says)).toEqual(says)

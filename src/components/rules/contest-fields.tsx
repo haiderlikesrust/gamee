@@ -8,7 +8,7 @@ import type { Contest, SplitId } from '@/lib/types'
 import { useDesk, waysNow, worth } from './context'
 import { LISTS, WhereItCounts } from './counts'
 import { Choice, More, NumberField, Slider, Stepper, Toggle } from './fields'
-import { places } from './split'
+import { places } from '@/lib/split'
 import { POT_FILL } from './split-bar'
 
 // What a contest and an event have in common: how much, for whom, and what counts.

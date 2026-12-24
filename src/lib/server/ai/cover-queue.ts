@@ -15,6 +15,7 @@ import { ImageRefused, makeImage } from './images'
 import { AiPausedError, BudgetError, generationCost, StoppedError, type ChargeSource } from './openrouter'
 import { PictureLost } from './openrouter-images'
 import { chargeNote, imageProvider } from './pictures'
+import { withoutBuybacks } from './read/buyback'
 
 // The painted picture of a coin: ordered in the moment the coin is live, paid from the game's own building money, made
 // once. Every order is a row in `covers`, so a crash, a restart or a second worker finds out where things stand:
@@ -52,7 +53,7 @@ function take(): Order | undefined {
   return tx(() => {
     const now = Date.now()
     const next = all<Order>(`SELECT c.* FROM covers c JOIN games g ON g.id = c.game_id
-      WHERE c.state IN ('waiting','painting') AND c.next_at <= ? AND c.lease_until <= ? AND g.status = 'live' ORDER BY g.launched_at DESC LIMIT 50`, now, now)
+      WHERE c.state IN ('waiting','painting') AND c.next_at <= ? AND c.lease_until <= ? AND g.status = 'live' AND g.off_at IS NULL ORDER BY g.launched_at DESC LIMIT 50`, now, now)
       .find((c) => c.asked || now - c.created_at > WAIT_FOR_VIEW || !viewIsNear(get<GameRow>('SELECT * FROM games WHERE id = ?', c.game_id)!))
     if (!next) return
     const mine: Order = { ...next, state: 'painting', owner: randomUUID(), lease_until: now + LEASE }
@@ -177,7 +178,7 @@ function briefOf(g: GameRow, refused: number): Omit<CoverBrief, 'hasReference'> 
   // What it says about coins, and what this site cannot do, is nothing for a picture.
   const [brief, settings] = [storedBrief(g.id), settingsOf(g)]
   return {
-    name: plain ? '' : g.name, description: plain ? '' : g.description, prompt: plain ? '' : g.prompt, wishes: plain ? [] : Object.values(settings.wishes),
+    name: plain ? '' : g.name, description: plain ? '' : g.description, prompt: plain ? '' : withoutBuybacks(g.prompt), wishes: plain ? [] : Object.values(settings.wishes),
     ...(!plain && brief && { brief: { game: brief.game, must: brief.must.map((m) => m.text) } }), never: plain ? [] : [...(brief?.never ?? []), settings.never], another: brief?.not.some((n) => n.id === 'kind') ?? false,
     template: g.template as CoverBrief['template'], look: lookOf(g), theme: themeOf(g), seed: g.id, ...(refused ? { calm: true } : {}),
   }

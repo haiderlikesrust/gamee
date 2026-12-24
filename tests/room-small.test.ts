@@ -136,7 +136,9 @@ describe('the last one standing', () => {
     const outs = receipt!.seats.map((s) => ({ seat: s.seat, out: s.done ?? s.out })), last = Math.max(...outs.map((s) => s.out ?? Infinity))
     const winner = all.find((c) => c.seat === outs.find((s) => (s.out ?? Infinity) === last)!.seat)!
     expect(outs.filter((s) => s.out === null).length).toBeLessThan(2)
-    expect(winner.page!.text('.cg-room h2')).toBe('You won')
+    // Whoever was out within a second of the last one shares the place, and reads that.
+    const firsts = outs.filter((s) => (s.out ?? Infinity) >= last - TIMES.tie).length
+    expect(winner.page!.text('.cg-room h2')).toBe(firsts === 1 ? 'You won' : `You share first place with ${firsts === 2 ? 'another player' : `${firsts - 1} others`}`)
     for (const c of all) expect(cards[c.n]).toContain('1')
     expect(t.errors()).toEqual([])
     t.close()
@@ -180,7 +182,7 @@ describe('the last one standing', () => {
     await t.run(TIMES.results)
     const { receipt } = t.bench.ask(a.asks[0]!.match)!
     expect(receipt!.why).toBe('last')
-    expect([a, b, c, d].map((x) => x.page!.text('.cg-room h2'))).toEqual(['You won', 'You won', 'Place 2', 'Place 2'])
+    expect([a, b, c, d].map((x) => x.page!.text('.cg-room h2'))).toEqual(['Your side won', 'Your side won', 'Place 2', 'Place 2'])
     expect(t.errors()).toEqual([])
     t.close()
   }, 60_000)

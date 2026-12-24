@@ -8,7 +8,7 @@ import { chain } from '../chain'
 import { all, get, kvGet, kvSet, run, tx, type GameRow, type RoundRow } from '../db'
 import { tradeFees } from '../fees'
 import { fail } from '../http'
-import { COIN_UNIT, economyOf, gameById, worthUsd } from '../lookup'
+import { cannotWin, COIN_UNIT, economyOf, gameById, worthUsd } from '../lookup'
 import { DAY, HOUR, MINUTE, oneAtATime } from '../rate'
 import { barred, contestPrizes, costOf, forEarned, partOfSavings, podium, rulesOf, rulesPart, taken, tooLittle, type EventRules, type List, type Plan, type Podium } from '../rounds'
 import { nameOfPrize } from '../rulebook'
@@ -238,7 +238,7 @@ export function badClaims(row: GameRow, r: RoundRow): BadClaim[] {
 }
 /** claims: what everybody else is paid for. When all of it is more than the pot can pay, everybody gets the same part, also here. */
 export function writeRuleDoubts(row: GameRow, r: RoundRow, bad: (BadClaim & { holds: boolean })[], { whole, claims }: { whole: Sum; claims: bigint }): void {
-  const reach = inCoins(row, whole), sum = bad.reduce((n, b) => n + b.coin, claims), able = bad.filter((b) => b.holds && b.wallet !== row.creator && b.wallet !== row.treasury)
+  const reach = inCoins(row, whole), sum = bad.reduce((n, b) => n + b.coin, claims), able = bad.filter((b) => b.holds && !cannotWin(row).has(b.wallet))
   const some = able.toSorted((a, b) => Number(b.coin - a.coin)).slice(0, LINES)
   for (const b of some) {
     const coins = sum > reach && sum > 0n ? (b.coin * reach) / sum : b.coin

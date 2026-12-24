@@ -5,6 +5,7 @@
   "title": "Saltwind Circuit",
   "tagline": "Drift a hover kart around the cliffs at sunset.",
   "rooms": [{ "way": "versus", "as": "race", "most": 8, "line": "Up to {n} drivers in one race.", "bots": true }],
+  "match": { "most": 8, "side": 4, "goals": [{ "is": "finish" }], "beaten": [], "has": ["bots", "all"] },
   "controls": [
     { "keys": "W S", "action": "Drive and brake" },
     { "keys": "A D", "action": "Steer" },

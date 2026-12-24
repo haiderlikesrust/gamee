@@ -10,7 +10,7 @@ import { route } from '../../handler'
 export const GET = route({ name: 'covers', limits: [{ per: 'ip', max: 600, every: MINUTE }] }, async ({ params }) => {
   const id = /^([\w-]{1,64})-\d+\.\d+\.webp$/.exec(params.file!)?.[1]
   const row = id && gameById(id)
-  if (!row) fail(404, 'not_found', 'That picture does not exist.')
+  if (!row || row.off_at !== null) fail(404, 'not_found', 'That picture does not exist.')
   // The address of an older version shows today's colours, but nobody may keep that.
   const current = firstCover(row) === `/covers/${params.file}`
   return new Response(new Uint8Array(await readFile(/* turbopackIgnore: true */ await firstCoverFile(row))), {

@@ -1,3 +1,4 @@
+import { FIT } from '../../src/lib/match-parts'
 import type { Manifest } from '../../src/lib/types'
 
 // The rules of manifestSchema in src/lib/types.ts without its library, which
@@ -9,6 +10,7 @@ const HEX = /^#[0-9a-fA-F]{6}$/
 const COLORS = ['primary', 'secondary', 'accent', 'sky', 'ground', 'fog'] as const
 const ID = /^[a-z0-9][a-z0-9-]{0,31}$/, MOMENT = /^[a-z0-9][a-z0-9-]{0,39}$/, DIAL = /^[A-Za-z][A-Za-z0-9]{0,39}$/
 const LOOKS = ['soft', 'real', 'blocky'], TIMES = ['dawn', 'day', 'dusk', 'night'], WEATHERS = ['clear', 'fog', 'rain', 'snow', 'embers'], PLACES = ['menu', 'shop', 'world', 'moment'], WITHOUT = ['time', 'weather', 'life', 'heal', 'damage', 'speed']
+const GOALS = ['last', 'most', 'first', 'hold', 'carry', 'plant', 'finish', 'waves', 'reach', 'boss', 'game', 'own'], BEATEN = ['out', 'back', 'side'], ABLE = ['help', 'rounds', 'ring', 'uneven', 'roles', 'bots', 'climb', 'find', 'turns', 'relay', 'all'], GOAL = /^[a-z0-9][a-z0-9-]{0,23}$/
 const WAYS = ['team', 'versus'], KINDS = ['race', 'fight', 'last', 'turns']
 
 /** Returns a clean manifest or throws one error that lists everything wrong with it. */
@@ -23,7 +25,17 @@ export function checkManifest(input: unknown): Manifest {
   const whole = (v: unknown, at: string, min: number, max: number) => { if (!Number.isInteger(v) || (v as number) < min || (v as number) > max) wrong.push(`${at}: must be a whole number from ${min} to ${max}`); return v as number }
   /** Lists that older games do not have. */
   const rows = (name: string, max: number): Bag[] => { const v = m[name]; if (v === undefined) return []; if (!Array.isArray(v) || v.length > max) { wrong.push(`${name}: must be a list of at most ${max}`); return [] } return v.map((x, i) => bag(x, `${name}.${i}`)) }
-  const words = (name: string, of: string[]) => { const v = m[name]; if (v === undefined) return []; if (!Array.isArray(v) || v.length > of.length) { wrong.push(`${name}: must be a list of at most ${of.length}`); return [] } return v.map((x, i) => one(x, `${name}.${i}`, of)) }
+  const words = (name: string, of: string[], from: Bag = m) => { const v = from[name.split('.').at(-1)!]; if (v === undefined) return []; if (!Array.isArray(v) || v.length > of.length) { wrong.push(`${name}: must be a list of at most ${of.length}`); return [] } return v.map((x, i) => one(x, `${name}.${i}`, of)) }
+  /** `match`: what the game can do in the formats of its creator. */
+  const formats = () => {
+    if (m.match === undefined) return {}
+    const f = bag(m.match, 'match'), goals = Array.isArray(f.goals) && f.goals.length > 0 && f.goals.length <= 20 ? f.goals : (wrong.push('match.goals: must be a list of 1 to 20'), [])
+    return { match: { most: whole(f.most, 'match.most', 2, FIT.people), side: whole(f.side, 'match.side', 1, FIT.side), ...(f.together === undefined ? {} : { together: whole(f.together, 'match.together', 1, FIT.people) }), goals: goals.map((x, i) => {
+      const g = bag(x, `match.goals.${i}`), is = one(g.is, `match.goals.${i}.is`, GOALS)
+      if ((is === 'own') !== (g.id !== undefined)) wrong.push('match: a goal of its own needs a name, and only that one')
+      return { is, ...(g.id === undefined ? {} : { id: key(g.id, `match.goals.${i}.id`, GOAL) }) }
+    }), beaten: words('match.beaten', BEATEN, f), has: words('match.has', ABLE, f) } }
+  }
   const one = (v: unknown, at: string, of: string[]) => { if (!of.includes(v as string)) wrong.push(`${at}: must be one of ${of.join(', ')}`); return v as string }
 
   /** Other ways to say a moment. */
@@ -48,6 +60,7 @@ export function checkManifest(input: unknown): Manifest {
     rooms: rows('rooms', 5).map((r, i) => { const at = `rooms.${i}`; if (r.bots !== undefined && typeof r.bots !== 'boolean') wrong.push(`${at}.bots: must be true or false`); return {
       way: one(r.way, `${at}.way`, WAYS), ...(r.as === undefined ? {} : { as: one(r.as, `${at}.as`, KINDS) }), ...(r.side === undefined ? {} : { side: whole(r.side, `${at}.side`, 2, 4) }),
       most: whole(r.most, `${at}.most`, 2, 8), line: text(trimmed(r.line), `${at}.line`, 60, 1), bots: r.bots ?? false } }),
+    ...formats(),
   }
   const ways = clean.rooms
   if (new Set(ways.map((r) => `${r.way} ${r.way === 'versus' ? r.as ?? 'race' : ''}`)).size !== ways.length) wrong.push('rooms: lists the same way twice')

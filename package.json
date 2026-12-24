@@ -32,6 +32,7 @@
     "fair:games": "tsx scripts/again-check.ts",
     "stop": "tsx scripts/stop.ts stop",
     "go": "tsx scripts/stop.ts go",
+    "off": "tsx scripts/off.ts",
     "keys": "tsx scripts/keys.ts",
     "forget": "tsx scripts/forget.ts",
     "recover": "tsx scripts/recover.ts",

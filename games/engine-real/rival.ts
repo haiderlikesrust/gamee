@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { angleDelta, clamp, damp, dampAngle, lerp } from '../engine/math'
-import { Remote } from '../engine/mate'
+import { friendly, Remote } from '../engine/mate'
 import { Mob } from '../engine/mobs'
 import { Player } from '../engine/players'
 import type { SeatX } from '../engine/room'
@@ -64,7 +64,7 @@ export class Rival {
     this.fix = this.seen ? Math.min(3, this.fix + dt) : Math.max(0, this.fix - dt * 1.5)
     this.lost = this.seen ? 0 : this.lost + dt
     D.set(0, 0, 0)
-    const friend = room.way === 'team' ? this.friend() : null, foe = this.foe, g = this.numbers()
+    const friend = room.mends || room.format ? this.friend() : null, foe = this.foe, g = this.numbers()
     let speed = 0, raise = 1, low = 0
     if (friend?.player?.dead) { const d = this.to(friend.player.position, dt); speed = d > 1.4 ? 5.4 : 0; if (d < 1.9) { low = 1; room.helps(me.seat, friend, dt) } raise = this.seen ? 2 : 1 } else if (foe && this.seen) {
       // The fight: from the right distance, side to side, down on one knee from time to time, and never into the open with an empty gun.
@@ -100,7 +100,7 @@ export class Rival {
     if (room.fights) {
       // Somebody who falls to a computer in the first half minute ends a match of two before anybody can win it ("short" in AFTER_WHY).
       const calm = room.together && room.as === 'last' && ctx.time.now < CALM
-      return room.seats.filter((s) => s !== me.seat && s.side !== me.seat.side && !s.gone && !s.out && s.player && !s.player.dead && s.player.safe <= 0 && !(calm && s.there && s.n !== me.hitBy_)).map((s) => s.player!)
+      return room.seats.filter((s) => s !== me.seat && s.side !== me.seat.side && !s.gone && !s.out && s.player && !s.player.dead && s.player.safe <= 0 && !(calm && s.there && s.n !== me.hitBy_ && !room.format?.rounds.of)).map((s) => s.player!)
     }
     return ctx.mobs.list.filter((m) => !m.dead && !m.seat)
   }
@@ -131,7 +131,7 @@ export class Rival {
   private loud(q: unknown, seconds: number) { const { now } = this.ctx.time; return !!heard.get(this.ctx)?.some((n) => n.by === q && now >= n.t && now - n.t < seconds) }
   private friend(): SeatX | null {
     let best: SeatX | null = null, d = Infinity
-    for (const s of this.ctx.room.seats) { const q = s.player; if (!q || !s.there) continue; const e = Math.hypot(q.position.x - this.me.position.x, q.position.z - this.me.position.z) - (q.dead ? 100 : 0); if (e < d) { d = e; best = s } }
+    for (const s of this.ctx.room.seats) { const q = s.player; if (!q || !friendly(this.ctx, this.me.seat, s)) continue; const e = Math.hypot(q.position.x - this.me.position.x, q.position.z - this.me.position.z) - (q.dead ? 100 : 0); if (e < d) { d = e; best = s } }
     return best
   }
 

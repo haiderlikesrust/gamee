@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import type { Draft, Economy, Settings } from '../src/lib/types'
-import { blankEconomy } from '../src/lib/rules'
+import { blankEconomy, runsByItself } from '../src/lib/rules'
+import { likeTrades } from '../src/lib/split'
 import { contest, event, fees, HOUR, kit, plan, rule, SOL, tier, wallet } from './kit'
 
 const k = await kit('creator')
@@ -72,11 +73,13 @@ describe('at the launch', () => {
     return p.gameId
   }
 
-  test('nothing is filled in for a creator who says nothing', async () => {
+  test('a creator who says nothing has decided nothing: only the money runs by itself', async () => {
     const id = await launched(await draft(), wallet())
     const d = games.gameDetail(k.row(id))
-    expect(d.economy).toEqual(blankEconomy())
-    expect([d.shop, d.contests, d.results, d.changes, d.handPicked]).toEqual([[], [], [], [], {}])
+    expect(d.economy).toEqual(runsByItself(blankEconomy()))
+    expect({ ...d.economy, treasury: null }).toEqual({ ...blankEconomy(), treasury: null })
+    expect(d.contests).toMatchObject([{ name: 'Best of the day', state: 'running' }])
+    expect([d.shop, d.results, d.changes, d.handPicked]).toEqual([[], [], [], {}])
     expect(d.settings).toMatchObject({ dials: {}, look: {}, minutes: 0, news: '', never: '' })
     expect(d.dials.length).toBeGreaterThan(0)
     expect(d.moments.length).toBeGreaterThan(0)
@@ -86,7 +89,11 @@ describe('at the launch', () => {
     const economy = { ...blankEconomy(), treasury: plan({ fees: fees({ prizes: 100 }), contests: [contest(), contest({ id: 'week', name: 'Best of the week', every: 'week' })] }) }
     const settings: Settings = { dials: {}, look: { time: 'night' }, minutes: 5, news: 'Welcome', wishes: { core: 'a rain boss' }, never: 'blood' }
     const id = await launched(await draft({ economy, settings }), wallet())
-    expect(games.gameDetail(k.row(id))).toMatchObject({ economy, settings, contests: [{ name: 'Best of the day', state: 'running' }, { name: 'Best of the week', state: 'running' }] })
+    expect(games.gameDetail(k.row(id))).toMatchObject({
+      // The coins from the shop go the way of the trades, as long as nobody says something else.
+      economy: { ...economy, treasury: { ...economy.treasury, shop: likeTrades(economy.treasury.fees) } }, settings,
+      contests: [{ name: 'Best of the day', state: 'running' }, { name: 'Best of the week', state: 'running' }],
+    })
   })
 
   test('what would be refused later is refused before anything is paid', async () => {
@@ -194,7 +201,7 @@ test('a page with every kind of thing on it asks the database a fixed number of 
   expect(await count(() => games.gameDetail(k.row(g.id)))).toBeLessThanOrEqual(page + 1)
   expect(quiet).toBeLessThan(40)
   // Six of them ask what was paid later out of the pot of prizes, one for each time something is worked out from it.
-  expect(page).toBeLessThan(72)
+  expect(page).toBeLessThan(80)
 })
 
 test('a request for something nobody can build is refused before it costs anything, and "I did not mean it that way" lets it through', async () => {

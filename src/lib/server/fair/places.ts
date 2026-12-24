@@ -4,6 +4,7 @@ import type { Contest } from '../../types'
 import { standings, type Standing } from '../boards'
 import { chain } from '../chain'
 import { all, get, kvGet, run, tx, type GameRow, type RoundRow } from '../db'
+import { cannotWin } from '../lookup'
 import { DAY, HOUR, MINUTE, SECOND } from '../rate'
 import { barred, needsCrowd, playersOfMatches, rulesOf, type EventRules } from '../rounds'
 import { queueTrouble } from './check'
@@ -61,12 +62,12 @@ export function lookAt(row: GameRow, r: RoundRow): Look {
   if (!board) return { ready: true, open, poor }
   const { winners, minHold } = rulesOf<Contest | EventRules>(r), rest = barred(row, r)
   // Those who sit this round out cannot win it, but they are somebody whom the winners have beaten.
-  const there = new Set(needsCrowd(r) ? playersOfMatches(row, r) : []), people = needsCrowd(r) ? SHORT.players : 0
+  const there = new Set(needsCrowd(r) ? playersOfMatches(row, r) : []), people = needsCrowd(r) ? SHORT.players : 0, never = cannotWin(row)
   let places = 0
   for (const s of standings(row, board, FAR)) {
     const { wallet } = s.who, rests = rest.has(wallet)
     if (places >= winners && there.size >= people) break
-    if (wallet === row.creator || wallet === row.treasury || (rests && there.size >= people)) continue
+    if (never.has(wallet) || (rests && there.size >= people)) continue
     const left = missing(r, s)
     if (!left) continue
     if (minHold && heldBy(row.id, wallet) < minHold) { poor.push(wallet); continue }

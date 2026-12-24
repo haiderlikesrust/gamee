@@ -1,5 +1,7 @@
 import { closesAt, isShort, MATCH_PRIZE, matchTakes, payHours, ruleOpenAt, type Sum, type Taken } from '../limits'
 import { USD, type Coming, type Contest, type Earned, type EarnedIn, type Economy, type GameCard, type RulePot, type Treasury } from '../types'
+import { forPoints, onSide, partOf, restOf, type MatchFormat } from '../match'
+import type { DetailTogether } from '../rooms'
 import { waitingRules } from './ai/wiring'
 import { all, booksHeld, get, type GameRow, type RoundRow } from './db'
 import { doubtsOf, laterGone } from './fair/doubts'
@@ -148,14 +150,25 @@ export function prizeOver(row: GameRow, share: number, others: number, pot: Sum,
   if (Number(quote) + lamportsOf(row, takes.coin) < Number(MATCH_PRIZE.worth)) return null
   return { quote, coin: takes.coin, promise: ((takes.coin + (quote * rate.out * MATCH_PRIZE.promise) / (rate.in * 100n)) / COIN_UNIT) * COIN_UNIT }
 }
-/** For the page of a game: with everybody there and with one other. Only the start of a match asks the chain what the SOL buys, here it is the last price without the fee. */
-export function winNow(row: GameRow, { most, side }: { most: number; side: number }, now = Date.now()): { most: number; least: number } | null {
-  const set = economyOf(row).treasury.matchPrize
-  if (!set || !payoutsOn() || stopped('matches') || !(row.price_quote > 0)) return null
+/** With how many others a match begins to have a prize. Nothing when it has one with the first of them, or never. */
+const begins = (most: number, first: number, prize: (others: number) => number) => { for (let n = first; n <= most; n++) if (prize(n) >= 1) return n > first ? n : 0; return 0 }
+/** For the page of a game: with everybody there and with one other. With formats also for each of them, for one winner in the first place. Only the start of a match asks the chain what the SOL buys, here it is the last price without the fee. */
+export function winNow(row: GameRow, { most, side }: { most: number; side: number }, now = Date.now(), shaped?: readonly MatchFormat[]): DetailTogether['winNow'] {
+  const set = economyOf(row).treasury.matchPrize, formats = shaped?.filter((f) => !forPoints(f))
+  if ((shaped?.length && !formats!.length) || !set || !payoutsOn() || stopped('matches') || !(row.price_quote > 0)) return null
   const { left, before } = waiting(row, now), took = taken(row.id, now, before), sol = 1_000_000_000n
   const rate: Rate = { in: sol, out: BigInt(Math.floor((Number(payable({ quote: sol, coin: 0n }).quote) / 1e9 / row.price_quote) * Number(COIN_UNIT))), most: left.quote }
-  const over = (others: number) => whole((prizeOver(row, set.share, others, left, took, rate)?.promise ?? 0n) / BigInt(side))
-  return over(most - side) >= 1 ? { most: over(most - side), least: over(1) } : null
+  const all = (others: number) => whole(prizeOver(row, set.share, others, left, took, rate)?.promise ?? 0n), over = (others: number) => Math.floor(all(others) / side)
+  if (formats?.length) {
+    // The first of several places gets only his part, and everybody on a side the same. The smallest side against all others wins the most.
+    const one = (f: MatchFormat, others: number, on: number) => Math.floor((all(others) * partOf(set.places, 1, { sides: 2, on, tied: 1 })) / 1e6)
+    const sizes = (f: MatchFormat) => (f.sides.as === 'uneven' ? f.sides.sizes.map((n) => n || restOf(f.sides.as === 'uneven' ? f.sides.sizes : [], f.people.most)) : [onSide(f)])
+    const by = Object.fromEntries(formats.map((f) => [f.id, Math.max(...sizes(f).map((n) => one(f, f.people.most - n, n)))])), best = Math.max(...Object.values(by))
+    const from = Math.max(...formats.map((f) => { const n = Math.min(...sizes(f)), more = begins(f.people.most - n, 1, (o) => one(f, o, n)); return more && more + n }))
+    return best >= 1 ? { most: best, least: Math.min(best, ...formats.map((f) => one(f, 1, Math.max(...sizes(f))))), ...(from && { from }), by } : null
+  }
+  const more = begins(most - side, 1, over)
+  return over(most - side) >= 1 ? { most: over(most - side), least: over(1), ...(more && { from: more + side }) } : null
 }
 
 // ---- Rules ----------------------------------------------------------------------------------

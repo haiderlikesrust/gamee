@@ -1,10 +1,10 @@
 import { CUP_LIMITS, contestSchema, launchCupSchema, type Contest, type GamePlan, type LaunchCup, type Treasury } from '@/lib/types'
 import { everyText, isShort, lasting, lengthOf } from '@/lib/limits'
-import { describeContest, describeSplit } from '@/lib/rules'
+import { describeContest, describeSplit, undecided } from '@/lib/rules'
 import { newId } from './ids'
 import { eventLine, launchEventProblems, MINUTE, type PlannedCup } from './lengths'
 import type { Book } from './problems'
-import { setPart } from './split'
+import { setPart } from '@/lib/split'
 
 // The first hours of a coin on one line: what stands on it, how far it goes, and our own idea for a first evening.
 
@@ -68,8 +68,10 @@ export function firstEvening({ economy: { treasury: t }, events = [] }: Book, sy
   }
   if (!contests.length && !planned.length) return null
   let split: Pick<Treasury, 'fees' | 'shop'> = { fees: t.fees, shop: t.shop }
-  if (contests.length && !gets(split, 'prizes')) split = halfTo(split, 'prizes')
-  if (planned.length && !gets(split, 'events')) split = halfTo(split, 'events')
+  // As long as nothing is decided, the money finds its way to both by itself.
+  const open = undecided(t)
+  if (!open && contests.length && !gets(split, 'prizes')) split = halfTo(split, 'prizes')
+  if (!open && planned.length && !gets(split, 'events')) split = halfTo(split, 'events')
   const treasury = split.fees === t.fees ? null : split
   // What they have in common is said once.
   const said = [...contests.map((c) => ({ name: c.name, when: '', text: describeContest(c, symbol) })), ...planned.map((e) => ({ name: e.name, when: `${eventLine(e)} `, text: describeContest({ ...e, every: 'event', sitOut: 0 }, symbol) }))]

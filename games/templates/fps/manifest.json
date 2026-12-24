@@ -37,6 +37,12 @@
     { "way": "versus", "as": "fight", "most": 8, "line": "Up to {n} fight for points.", "bots": true },
     { "way": "team", "most": 4, "line": "Up to {n} take the town together.", "bots": true }
   ],
+  "match": {
+    "most": 24, "side": 8, "together": 4,
+    "goals": [{ "is": "last" }, { "is": "most" }, { "is": "first" }, { "is": "game" }],
+    "beaten": ["out", "back"],
+    "has": ["help", "rounds", "ring", "uneven", "roles", "bots", "climb", "find"]
+  },
   "packs": [],
   "dials": [
     { "key": "playerHealth", "label": "Health", "hint": "How much a player can take.", "min": 40, "max": 300, "step": 10 },

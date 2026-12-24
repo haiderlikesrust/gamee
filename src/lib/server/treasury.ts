@@ -1,12 +1,12 @@
 import { nanoid } from 'nanoid'
-import { COIN_DECIMALS, type PotId } from '../types'
+import { COIN_DECIMALS, COIN_SUPPLY, type Buyback, type Economy, type PotId } from '../types'
 import { chain, ChainError } from './chain'
-import { addEvent, all, get, run, tx, type GameRow, type MoveRow, type RoundRow } from './db'
+import { addEvent, all, get, kvGet, kvSet, run, tx, type GameRow, type MoveRow, type RoundRow } from './db'
 import { logError } from './http'
 import { cleared } from './fair/prizes'
 import { creditBuild, post, pots, treasury, type Money, type Parts } from './ledger'
-import { COIN_UNIT, coinValueMicros, forgetBalance, gameById, gameRef, payoutsOn } from './lookup'
-import { PAYMENTS_A_DAY } from '../limits'
+import { COIN_UNIT, coinValueMicros, economyOf, feeBpsOf, forgetBalance, gameById, gameRef, payoutsOn } from './lookup'
+import { PAYMENTS_A_DAY, ruleOpenAt } from '../limits'
 import { DAY, HOUR, MINUTE, oneAtATime, SECOND } from './rate'
 import { chargeTo, compareBooks } from './reconcile'
 import { payoutsHeld } from './stops'
@@ -91,6 +91,7 @@ export function bookMove(row: GameRow, m: Pick<MoveRow, 'id' | 'kind' | 'pot'>, 
     }
     const buy = m.kind === 'buy'
     if (!post({ gameId: row.id, account: 'treasury', kind: buy ? 'buyback' : 'burn', usd: buy ? 0 : coinValueMicros(row, coin), quote, coin, ref: m.id, note: signature, to })) return false
+    if (m.pot === 'burn') useUp(row, m, did)
     if (!buy) addEvent(row.id, 'good', 'burn', `The treasury took ${wholeCoins(-coin)} ${row.symbol} out of the supply for good.`)
     const round = buy && round_id ? get<RoundRow>('SELECT * FROM rounds WHERE id = ?', round_id) : undefined
     // took_quote: what left the pot in the end, which counts towards the limit of 24 hours.
@@ -152,19 +153,34 @@ function stillThere(row: GameRow, m: Pick<MoveRow, 'pot' | 'quote' | 'coin' | 'r
   return has.quote >= BigInt(m.quote) && has.coin >= BigInt(m.coin)
 }
 
-const writeDown = (row: GameRow, m: Pick<MoveRow, 'kind' | 'pot'> & Partial<Money> & { round?: string }): MoveRow => tx(() => {
+/** due: what has set this buyback off. It belongs to this move from now on, and is used up in the step that books it. */
+const writeDown = (row: GameRow, m: Pick<MoveRow, 'kind' | 'pot'> & Partial<Money> & { round?: string; due?: Due }): MoveRow => tx(() => {
   // The pot is part of the id, so it stands on the chain too.
   const move: MoveRow = { id: `${m.pot}.${nanoid()}`, game_id: row.id, kind: m.kind, pot: m.pot, round_id: m.round ?? null, quote: String(m.quote ?? 0n), coin: String(m.coin ?? 0n), created_at: Date.now() }
-  if (!stillThere(row, move)) throw new Error(`Somebody else has done this ${m.kind} already.`)
+  if (!stillThere(row, move) || (m.due && !stillDue(row.id, m.due))) throw new Error(`Somebody else has done this ${m.kind} already.`)
+  if (m.due?.used.length) {
+    const marks = marksOf(row.id)
+    kvSet(marksKey(row.id), { ...marks, ...Object.fromEntries(m.due.used.map((id) => [id, { ...marks[id]!, move: move.id }])) })
+  }
   run('INSERT INTO moves(id, game_id, kind, pot, round_id, quote, coin, created_at) VALUES(?,?,?,?,?,?,?,?)', move.id, move.game_id, move.kind, move.pot, move.round_id, move.quote, move.coin, move.created_at)
   return move
 })
 
-/** The largest part of the amount that keeps the price within the chain's 5% limit. */
-export async function gentle(row: GameRow, quoteIn: bigint): Promise<bigint> {
+/** How far the average price of a purchase may be from the price before it. The chain refuses more than 5%. */
+const GENTLE = 0.045
+/**
+ * The same for a buyback. The price itself moves twice as far as the average, so this keeps it within the 5% that the pages
+ * promise. That is less than the fee of buying and selling, so nobody earns by buying right before it and selling right after.
+ */
+const GENTLE_BUYBACK = 0.024
+/** A part of the amount that keeps the price within the limit: all of it, half of it, a quarter, and so on. 0 when the market takes nothing. */
+export async function gentle(row: GameRow, quoteIn: bigint, most = GENTLE): Promise<bigint> {
   let amount = quoteIn
-  for (let i = 0; i < 6 && amount >= DUST; i++, amount /= 2n) {
-    if ((await chain().quote(gameRef(row), 'buy', amount, 100)).priceImpact <= 0.045) return amount
+  while (amount >= DUST) {
+    const { priceImpact, amountIn } = await chain().quote(gameRef(row), 'buy', amount, 100), takes = BigInt(amountIn)
+    // The end of the curve takes only a part of it, and the chain refuses a purchase that cannot be carried out in full.
+    if (priceImpact <= most && takes >= amount) return amount
+    amount = least(amount, takes) / 2n
   }
   return 0n
 }
@@ -181,15 +197,152 @@ function owedCoins(gameId: string, pot: PotId, inPot: Money): bigint {
   return atLeastZero(owed - inPot.coin)
 }
 
+// ---- When coins are bought back -------------------------------------------------
+
+/** What has to happen before the next buyback. rule: one of the rulebook, whose times are counted over all players. */
+interface Trigger extends Pick<Buyback, 'every' | 'share'> { id: string; on: Buyback['on'] | 'rule' }
+/** A rule whose time is over never comes true again, so it holds nothing back. */
+const triggersOf = (row: GameRow, { treasury: t, rules }: Economy = economyOf(row)): Trigger[] => [
+  ...(t.buybacks ?? []),
+  ...rules.flatMap((r) => (r.on && ruleOpenAt(r.time, Date.now(), row.launched_at) ? r.then.flatMap((x): Trigger[] => (x.do === 'buyback' ? [{ id: `rule:${r.id}`, on: 'rule', every: x.each, share: x.share }] : [])) : [])),
+]
+/** A trade costs fees and moves the price, so there is a pause after each. */
+const BUYBACK_PAUSE = 10 * MINUTE
+/**
+ * Where each count stood when it was last used up. A new one begins at the moment the worker first sees it.
+ * move: the buyback that it has set off. Whatever becomes of that one, the two always belong together.
+ */
+type Marks = Record<string, { on: Trigger['on']; from: number; move?: string }>
+const marksKey = (gameId: string) => `buybacks:${gameId}`
+const marksOf = (gameId: string) => kvGet<Marks>(marksKey(gameId)) ?? {}
+
+/** The price of SOL that the last look at the chain used for this row. */
+const solUsdOf = (row: GameRow) => (row.price_quote > 0 && row.market_cap_usd > 0 ? row.market_cap_usd / COIN_SUPPLY / row.price_quote : 1)
+/** How much it takes, in what countOf() counts. */
+const sizeOf = (row: GameRow, t: Trigger) => (t.on === 'volume' ? t.every / solUsdOf(row) : t.every)
+
+function countOf(row: GameRow, t: Trigger): number {
+  const n = (sql: string, ...args: string[]) => get<{ n: number | null }>(sql, row.id, ...args)!.n ?? 0
+  switch (t.on) {
+    case 'minutes': return Date.now() / MINUTE
+    // In SOL. In dollars it would grow whenever SOL does, without a single trade.
+    case 'volume': return row.volume_usd / solUsdOf(row)
+    case 'cap': return row.market_cap_usd
+    case 'runs': return n('SELECT COUNT(*) n FROM runs WHERE game_id = ? AND accepted = 1')
+    case 'matches': return n(`SELECT COUNT(*) n FROM matches WHERE game_id = ? AND ended_at IS NOT NULL AND why <> 'lost'`)
+    case 'players': return n('SELECT COUNT(DISTINCT wallet) n FROM runs WHERE game_id = ? AND accepted = 1')
+    case 'spent': return n(`SELECT SUM(CAST(coin AS REAL)) / ${10 ** COIN_DECIMALS} n FROM purchases WHERE game_id = ?`)
+    case 'rule': return n(`SELECT COUNT(*) n FROM rule_hits WHERE game_id = ? AND rule_id = ? AND status IN ('counted','closed')`, t.id.slice('rule:'.length))
+  }
+}
+
+/** Whether a part of what is set aside is worth a trade. Coins that players spent are there already and are only burned. */
+const worthTrade = (row: GameRow, has: Money, share: number) => percentOf(has.quote, share) >= WORTH_MOVING || lamportsOf(row, has.coin) >= Number(DUST)
+/** There is money for a buyback, also when the creator sets nothing more aside. */
+export const buybackMoney = (row: GameRow) => worthTrade(row, pots(row.id).burn, 100)
+/** enough: what it uses is worth a trade right now. */
+export interface BuybackNext extends Trigger { done: number; due: boolean; enough: boolean }
+/** Every trigger of this game with how far it is. Without a mark it has not begun. */
+export function buybacksNext(row: GameRow, economy = economyOf(row)): BuybackNext[] {
+  const marks = marksOf(row.id), has = pots(row.id).burn
+  return triggersOf(row, economy).map((t) => {
+    const mark = marks[t.id], size = sizeOf(row, t), done = mark?.on === t.on ? Math.max(countOf(row, t) - mark.from, 0) / size : 0
+    return { ...t, done: Math.min(done, 1) * t.every, due: done >= 1, enough: worthTrade(row, has, t.share) }
+  })
+}
+/** Lets new ones begin and forgets those that are gone. A time that a wrong clock has left in the future begins again too. */
+function markBuybacks(row: GameRow): void {
+  const old = marksOf(row.id)
+  const now: Marks = Object.fromEntries(triggersOf(row).map((t) => {
+    const mark = old[t.id]
+    return [t.id, mark?.on === t.on && !(t.on === 'minutes' && mark.from > countOf(row, t)) ? mark : { on: t.on, from: countOf(row, t) }]
+  }))
+  if (JSON.stringify(old) !== JSON.stringify(now)) kvSet(marksKey(row.id), now)
+}
+
+/**
+ * A buyback is in the books, and in the same step whatever has set it off begins to count anew. So nothing sets off two of
+ * them, wherever the worker stopped. An older copy of this database hears of it from the chain alone, and then it was for what is due.
+ */
+function useUp(row: GameRow, m: Pick<MoveRow, 'id' | 'kind'>, did: Money): void {
+  const marks = marksOf(row.id), mine = Object.keys(marks).filter((id) => marks[id]!.move === m.id)
+  const used = new Set(mine.length || m.kind !== 'buy' ? mine : buybacksNext(row).filter((t) => t.due).map((t) => t.id))
+  // Its own purchase is no trading and no growth. Otherwise one buyback would set off the next, until the pot is empty.
+  const [spent, grown] = m.kind === 'buy' ? [Number(-did.quote) / 1e9, grownBy(row, did)] : [0, 0]
+  const now: Marks = Object.fromEntries(triggersOf(row).flatMap((t) => {
+    const mark = marks[t.id]
+    if (mark?.on !== t.on) return []
+    const count = countOf(row, t), size = sizeOf(row, t)
+    // "Every hour" keeps its rhythm, and what has happened beyond the hundredth match counts for the next hundred. A market cap counts on from where it is.
+    const from = !used.has(t.id) ? mark.from : t.on === 'cap' ? count : mark.from + Math.max(Math.floor((count - mark.from) / size), 0) * size
+    return [[t.id, { on: t.on, from: from + (t.on === 'volume' ? spent : t.on === 'cap' ? grown : 0) }]]
+  }))
+  kvSet(marksKey(row.id), now)
+}
+/** By how many dollars a purchase has raised the market cap. The average price it paid lies halfway between the price before and after, as a factor. */
+function grownBy(row: GameRow, { quote, coin }: Money): number {
+  const paid = (Number(-quote) / 1e9 / (Number(coin) / 10 ** COIN_DECIMALS)) * (1 - feeBpsOf(row.config!) / 10_000)
+  // The price in this row can be some seconds old. A buyback never does more than this.
+  return row.market_cap_usd * (Math.min(Math.max((paid / row.price_quote) ** 2, 1), 1.05) - 1 || 0)
+}
+
+/** share: how much of what is set aside it uses, percent. used: what has set it off, nothing when it runs by itself. */
+interface Due { share: number; used: string[] }
+/** The buyback whose time has come. Null when there is none, or when the last one was a moment ago. */
+function dueBuyback(row: GameRow): Due | null {
+  const next = buybacksNext(row), due = next.filter((t) => t.due)
+  if (next.length && !due.length) return null
+  // Without a word from the creator it runs by itself, once an hour. Coins that are burned were bought a moment before. One of the two is missing when the other had nothing to do.
+  const now = Date.now(), pause = next.length ? BUYBACK_PAUSE : HOUR
+  if (get(`SELECT 1 FROM ledger WHERE game_id = ? AND account = 'treasury' AND kind IN ('buyback','burn') AND ref LIKE 'burn.%' AND created_at > ? AND created_at <= ?`, row.id, now - pause, now)) return null
+  // Each one takes its part of what the one before has left.
+  return { share: next.length ? 100 * (1 - due.reduce((left, t) => left * (1 - t.share / 100), 1)) : 100, used: due.map((t) => t.id) }
+}
+/** Asked again in the step that writes it down, because another worker may have done it while this one was asking for the price. */
+function stillDue(gameId: string, { used }: Due): boolean {
+  // One that is on its way counts too, whoever sent it.
+  if (get(`SELECT 1 FROM moves WHERE game_id = ? AND pot = 'burn'`, gameId)) return false
+  const now = dueBuyback(gameById(gameId)!)
+  return now !== null && used.every((id) => now.used.includes(id)) && (used.length > 0 || now.used.length === 0)
+}
+/** Coins that were bought back and not burned yet, because the worker stopped in between. */
+function unburned(gameId: string): boolean {
+  const last = get<{ bought: number | null; burned: number | null }>(`SELECT MAX(CASE WHEN kind = 'buyback' AND ref LIKE 'burn.%' THEN id END) bought, MAX(CASE WHEN kind = 'burn' THEN id END) burned FROM ledger WHERE game_id = ? AND account = 'treasury'`, gameId)!
+  return (last.bought ?? 0) > (last.burned ?? 0)
+}
+/** Whether what is set aside is worth a trade now. Too little of it waits, and whatever asks for it stays due until there is enough. */
+function worthBuyback(row: GameRow, has = pots(row.id).burn): boolean {
+  const burns = lamportsOf(row, has.coin) >= Number(DUST), due = has.quote >= WORTH_MOVING || burns ? dueBuyback(row) : null
+  return due !== null && (burns || percentOf(has.quote, due.share) >= WORTH_MOVING) || (burns && unburned(row.id))
+}
+
+/** Buys coins back when it is time, and burns what is there. */
+async function buyBack(row: GameRow, lack: Money): Promise<void> {
+  const due = dueBuyback(row)
+  let bought = false
+  if (due) {
+    const quote = percentOf(free(row.id, 'burn').quote - lack.quote, due.share)
+    if (quote >= WORTH_MOVING) {
+      const amount = await gentle(row, quote, GENTLE_BUYBACK)
+      bought = amount >= DUST && await settleMove(row, writeDown(row, { kind: 'buy', pot: 'burn', quote: amount, due }))
+      // The market does not take it right now, so all of it waits.
+      if (!bought && !unburned(row.id)) return
+    }
+  } else if (!unburned(row.id)) return
+  const coin = free(row.id, 'burn').coin - lack.coin
+  if (coin > 0n && lamportsOf(row, coin) >= Number(DUST)) await settleMove(row, writeDown(row, { kind: 'burn', pot: 'burn', coin, ...(due && !bought && { due }) }))
+}
+
 /** Finishes what was interrupted, then empties the build and burn pots when there is enough in them. */
 export async function workPots(gameId: string): Promise<void> {
   if (!payoutsOn() || payoutsHeld()) return
   return oneAtATime(`treasury:${gameId}`, async () => {
     const row = gameById(gameId)
     if (row?.status !== 'live' || !row.mint) return
+    markBuybacks(row)
     // Moves of a round belong to rounds.ts until it lets go of them.
     const open = () => all<MoveRow>('SELECT * FROM moves WHERE game_id = ? AND round_id IS NULL', gameId)
-    const enough = (p: Record<PotId, Money>) => p.build.quote >= WORTH_MOVING || p.burn.quote >= WORTH_MOVING || p.burn.coin > 0n || (['prizes', 'events'] as const).some((pot) => p[pot].quote >= DUST && owedCoins(gameId, pot, p[pot]) > 0n)
+    const enough = (p: Record<PotId, Money>) => p.build.quote >= WORTH_MOVING || worthBuyback(row, p.burn) || (['prizes', 'events'] as const).some((pot) => p[pot].quote >= DUST && owedCoins(gameId, pot, p[pot]) > 0n)
     if (open().length === 0 && !enough(pots(gameId))) return
     await compareBooks(gameId)
     for (const m of open()) await settleMove(row, m)
@@ -202,16 +355,12 @@ export async function workPots(gameId: string): Promise<void> {
       const cost = BigInt(Math.ceil(lamportsOf(row, owedCoins(gameId, pot, inPots[pot])) * 1.1))
       if (cost > 0n) await buyCoins(row, pot, least(free(gameId, pot).quote - lack.quote, cost > DUST ? cost : DUST))
     }
-    const rested = (kind: string) => !get(`SELECT 1 FROM ledger WHERE game_id = ? AND account = 'treasury' AND kind = ? AND created_at > ?`, gameId, kind, Date.now() - HOUR)
+    const rested = (kind: string) => !get(`SELECT 1 FROM ledger WHERE game_id = ? AND account = 'treasury' AND kind = ? AND created_at > ? AND created_at <= ?`, gameId, kind, Date.now() - HOUR, Date.now())
 
     const forBuild = free(gameId, 'build').quote - lack.quote
     if (forBuild >= WORTH_MOVING && rested('build')) await settleMove(row, writeDown(row, { kind: 'build', pot: 'build', quote: forBuild }))
 
-    if (!rested('burn')) return
-    const forCoins = free(gameId, 'burn').quote - lack.quote
-    if (forCoins >= WORTH_MOVING) await buyCoins(row, 'burn', forCoins)
-    const coin = free(gameId, 'burn').coin - lack.coin
-    if (coin > 0n && lamportsOf(row, coin) >= Number(DUST)) await settleMove(row, writeDown(row, { kind: 'burn', pot: 'burn', coin }))
+    await buyBack(row, lack)
   })
 }
 

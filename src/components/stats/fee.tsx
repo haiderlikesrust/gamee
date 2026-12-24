@@ -6,7 +6,7 @@ import { exactUsd } from './words'
 /** Everything that traders ever paid in fees, to scale. The colours are those of "How it works". */
 export function FeeParts({ fee, solUsd }: { fee: SiteStats['fee']; solUsd: number }) {
   const parts = [
-    { id: 'treasury', lamports: fee.treasury, name: 'The games’ treasuries', text: 'For prizes, events, building and burning, as each creator has decided.', fill: 'bg-coin text-coin-ink' },
+    { id: 'treasury', lamports: fee.treasury, name: 'The games’ treasuries', text: 'For prizes, events, building and buybacks, as each creator has decided.', fill: 'bg-coin text-coin-ink' },
     { id: 'building', lamports: fee.building, name: 'Building and fixing', text: 'Pays the AI that makes the games and repairs them.', fill: 'bg-pot-build text-white' },
     { id: 'meteora', lamports: fee.meteora, name: 'Meteora', text: 'The exchange all coins trade on.', fill: 'bg-line text-ink' },
     {

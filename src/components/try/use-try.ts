@@ -14,7 +14,10 @@ export interface Result { score: number; earned: number }
 
 const SLOW_MS = 20_000
 
-export function useTry(game: TryGame, frame: RefObject<HTMLIFrameElement | null>, { paused, onCoins, onBoard }: { paused: boolean; /** The game asks for more coins. */ onCoins: () => void; /** The game asks for the leaderboard. */ onBoard: () => void }) {
+/** What it needs of a game. The studio plays versions of a real coin with it, where nothing counts. */
+export type TryIn = Pick<TryGame, 'items' | 'tiers' | 'rules' | 'setup'>
+
+export function useTry(game: TryIn, frame: RefObject<HTMLIFrameElement | null>, { paused, onCoins, onBoard }: { paused: boolean; /** The game asks for more coins. */ onCoins: () => void; /** The game asks for the leaderboard. */ onBoard: () => void }) {
   const [muted, setMuted] = useMuted()
   const [phase, setPhase] = useState<Phase>('loading')
   const [load, setLoad] = useState(0)
@@ -56,7 +59,7 @@ export function useTry(game: TryGame, frame: RefObject<HTMLIFrameElement | null>
       const focused = document.activeElement === frame.current
       switch (m.t) {
         case 'hello':
-          post({ t: 'setup', dials: {}, look: {}, minutes: 0 })
+          post({ t: 'setup', ...(game.setup ?? { dials: {}, look: {}, minutes: 0 }) })
           break
         case 'ready':
           told.current = s.muted

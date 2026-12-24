@@ -32,6 +32,7 @@ export function BuildSection({ game, events, feedError, config, onReport, getSes
           <section className="rounded-card bg-surface p-5 sm:p-7">
             <h2 className="text-2xl">Right now</h2>
             <Working game={game} events={events} className="mt-2.5" />
+            {!!game.ideas && <p className="num mt-2 text-[15px] text-ink-2">{game.ideas === 1 ? 'One idea of the creator waits' : `${game.ideas} ideas of the creator wait`} on the plan.</p>}
             <dl className="num mt-5 flex gap-x-8 border-t border-line pt-4 text-[15px]">
               <div><dt className="text-ink-3">Earned for the AI</dt><dd className="font-display text-xl font-semibold">{usd(game.budget.earnedUsd)}</dd></div>
               <div><dt className="text-ink-3">Spent</dt><dd className="font-display text-xl font-semibold">{usd(game.budget.spentUsd)}</dd></div>
@@ -69,9 +70,16 @@ const VERSION_TEXT: Partial<Record<VersionView['status'], string>> = { rejected:
 
 /** What a version was made for. */
 function chapter(v: VersionView): string {
+  if (v.maker === 'creator') return 'Back to an older version'
   if (v.jobKind === 'autofix') return 'Bug fix'
   if (v.jobKind === 'request') return 'A change the creator asked for'
   return MILESTONES.find((m) => m.id === v.milestone)?.name ?? 'The game goes live'
+}
+
+/** Which AI made it and what that cost. Missing for versions from before this was written down. */
+function madeFor(v: VersionView): string | null {
+  const by = v.maker === 'claude' ? 'Claude' : v.maker === 'chatgpt' ? 'ChatGPT' : null
+  return by && `Made by ${by}${v.costUsd ? ` for ${usd(v.costUsd)}` : ''}.`
 }
 
 const FIRST = 4
@@ -103,6 +111,7 @@ function Story({ game }: { game: GameDetail }) {
                   {(live || VERSION_TEXT[v.status]) && <span className={cx('text-[15px] font-semibold', live ? 'text-up' : 'text-down')}>{live ? 'You play this one' : VERSION_TEXT[v.status]}</span>}
                 </div>
                 <p className="mt-1.5 max-w-[65ch] whitespace-pre-line text-ink-2 [overflow-wrap:anywhere]">{v.notes}</p>
+                {madeFor(v) && <p className="num mt-1.5 text-[15px] text-ink-3">{madeFor(v)}</p>}
               </div>
             </li>
           )

@@ -12,7 +12,7 @@ export type Chapter = 'money' | 'rules' | 'players' | 'together' | 'shop' | 'fee
 export interface Book { economy: Economy; settings: Settings; /** Planned together with the coin. Only before the launch. */ events?: PlannedCup[] }
 
 const CHAPTER: Record<string, Chapter> = {
-  fees: 'money', spent: 'money', contests: 'money', events: 'money', matchPrize: 'money', together: 'together', rulePay: 'rules', rules: 'rules', tiers: 'players', groups: 'players', items: 'shop',
+  fees: 'money', spent: 'money', contests: 'money', events: 'money', matchPrize: 'money', buybacks: 'money', together: 'together', rulePay: 'rules', rules: 'rules', tiers: 'players', groups: 'players', items: 'shop',
   dials: 'feel', news: 'feel', wishes: 'notes', never: 'notes', packs: 'packs',
 }
 export const chapterOf = (key: string): Chapter => CHAPTER[key.split('.')[0]!] ?? 'rules'
@@ -24,7 +24,7 @@ const from = (min: number, max: number) => `Between ${min.toLocaleString('en-US'
 
 /** By the last name in the path. "list.name" goes before "name". */
 const SAYS: Record<string, string> = {
-  'items.name': 'Name this item, up to 40 characters.', 'tiers.name': 'Name this step, up to 24 characters.', 'groups.name': 'Name this group, up to 24 characters.', 'contests.name': 'Name this contest, up to 32 characters.',
+  'buybacks.every': 'Enter a whole number.', 'items.name': 'Name this item, up to 40 characters.', 'tiers.name': 'Name this step, up to 24 characters.', 'groups.name': 'Name this group, up to 24 characters.', 'contests.name': 'Name this contest, up to 32 characters.',
   'rules.name': 'Name the badge, up to 24 characters.',
   description: 'Keep it under 140 characters.', price: 'Enter a whole number of coins, 1 or more.', usd: 'Enter an amount from $0.01 to $1,000.', stock: 'Enter a whole number, 1 or more.',
   from: 'Pick a day and a time.', until: 'Pick a day and a time.', minHold: COINS, minScore: 'Enter a whole number, or 0 for no limit.',
@@ -41,6 +41,7 @@ function keyOf(path: Path, e: Economy): string {
   const [part, second, ...rest] = path
   if (part === 'treasury') {
     if (second === 'contests') return typeof rest[0] === 'number' ? `contests.${e.treasury.contests[rest[0]]?.id}.${String(rest[1] ?? 'name')}` : 'contests'
+    if (second === 'buybacks') return typeof rest[0] === 'number' ? `buybacks.${e.treasury.buybacks?.[rest[0]]?.id}.${String(rest[1] ?? 'every')}` : 'buybacks'
     return second === 'shop' ? 'spent' : second === 'fees' ? 'fees' : [second, ...rest].map(String).join('.')
   }
   if (typeof second !== 'number') return String(part)

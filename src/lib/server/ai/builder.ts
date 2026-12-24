@@ -1,26 +1,29 @@
-import { cpSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import sharp from 'sharp'
-import { USD, type TemplateId } from '../../types'
+import { USD, type Builder, type JobKind, type TemplateId } from '../../types'
 import { addEvent, all, get, kvGet, kvSet, run, type GameRow, type JobRow } from '../db'
 import { env, roomsAt } from '../env'
-import { moveBuilt, noteBuilt } from '../brief'
+import { note } from '../diary'
+import { cardOf } from '../direct'
 import { recordSpend } from '../ledger'
 import { settingsOf } from '../lookup'
 import { checkBrief, freshCheck, strayIn, type Checked } from './brief-part'
+import { carryOver } from './carry'
 import { demoBuild } from './demo-builder'
-import { baseKey, carried, claimJob, failJob, jobBugs, jobById, milestoneName, MOVED, openRepair, postpone, releaseBugs, seenByBot, takenDown, UNTESTED, type Untested } from './jobs'
+import { baseKey, buildOf, carried, claimJob, failJob, jobBugs, jobById, milestoneName, MOVED, openRepair, postpone, releaseBugs, seenByBot, sentBack, takenDown, UNTESTED, type Untested } from './jobs'
 import { AiPausedError, BudgetError, chat, priceOf, requireCredit, StoppedError, type ChargeSource, type ContentPart, type Message, type PriceTier, type ToolCall } from './openrouter'
 import { chargeNote, makeTexture } from './pictures'
 import { describeReport, describeRooms, playtest, slowHere, type PlaytestReport } from './playtest'
-import { listFiles, mapStack, readManifest } from './policy'
+import { askTests, lostTests, openTests, ordersOf, overLocks, putBack, saidOf, testLines, type Orders } from './order-part'
+import { mapStack, readManifest } from './policy'
 import { MAX_IDLE, READ_ROOM, systemPrompt, taskPrompt } from './prompts'
 import { testTogether } from './roomtest'
-import { describeSame, NOT_SAME, notSameDetail } from './same'
-import { fileBug } from './scheduler'
+import { describeSame, NOT_SAME } from './same'
 import { PlaytestUnavailable, requirePlaytest, sleep, TooSlowHere } from './stage'
 import { checkManifest, fileTool, publicText, texturePath, ToolError, TOOLS, type Workspace } from './tools'
-import { build, copySource, hashSource, jobDir, publish, removeDir, versionDir, type Tested } from './versions'
+import { costOf, gateOf, keep, noteSame, wentLive } from './tryouts'
+import { build, copySource, hashSource, jobDir, publish, removeDir, snapshot, tryDir, versionDir, type Tested } from './versions'
 
 export const MAX_TURNS = 60
 const MAX_TEXTURES = 6
@@ -46,6 +49,8 @@ export interface BuildContext {
   from: number
   /** An earlier version of this same milestone that had to be taken down. */
   redo: number | null
+  /** Locks, tests and remarks of the creator. */
+  orders: Orders
   resumed: boolean
   /** Files with work of an earlier job that were changed in the version below as well, so that they are not in the folder. */
   left?: string[]
@@ -97,6 +102,8 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
     const repair = openRepair(game)
     if (repair && repair !== job.milestone) throw new Moved()
     const redo = job.kind === 'milestone' && job.milestone ? takenDown(game.id, job.milestone)[0] ?? null : null
+    // Its creator has played what this card came to and wants something different.
+    const back = job.kind === 'autofix' ? null : sentBack(game.id, cardOf(job))
     // Work that crashed was still paid for, so repair it. Unless players have something newer by now.
     const from = redo !== null && redo > base ? redo : base
     const began = existsSync(path.join(work, 'main.js')) ? kvGet<number>(baseKey(job.id)) : undefined
@@ -110,12 +117,17 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
       if (before) {
         left = carryOver(jobDir(game.id, before.job), path.join(versionDir(game.id, before.base), 'src'), work)
         resumed = true
+      } else if (back && from === base && existsSync(tryDir(game.id, back.id))) {
+        left = carryOver(path.join(tryDir(game.id, back.id), 'src'), path.join(versionDir(game.id, back.base_n), 'src'), work)
+        resumed = true
       }
       kvSet(baseKey(job.id), base)
       if (before) forget(game.id, before.job)
     }
     const start = readManifest(path.join(versionDir(game.id, from), 'src'))
     if ('error' in start) throw new BuildFailed(start.error, 'The current version could not be read.')
+    const orders = ordersOf(game, from, buildOf(game), back?.remarks ?? null)
+    if (resumed && job.kind !== 'autofix') putBack(orders, path.join(versionDir(game.id, from), 'src'), work)
 
     const bugs = jobBugs(job).flatMap((id) => all<BugInfo>('SELECT id, source, message, detail, count, version_n FROM bugs WHERE id = ? AND game_id = ?', id, game.id))
     if (bugs.length) run(`UPDATE bugs SET status = 'fixing' WHERE game_id = ? AND status = 'open' AND id IN (${bugs.map(() => '?').join(',')})`, game.id, ...bugs.map((b) => b.id))
@@ -134,8 +146,8 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
     }
     const playing = patience(signal, (text) => addEvent(game.id, 'info', 'progress', text, job.id), judged)
     const context: BuildContext = {
-      job, game, bugs, from, redo, resumed, left, signal,
-      ws: { root: work, original: start.manifest, lockScoring: job.kind === 'autofix', editOnly: job.milestone === 'playable', ...(job.milestone === 'playable' && { readRoom: READ_ROOM }) },
+      job, game, bugs, from, redo, orders, resumed, left, signal,
+      ws: { root: work, original: start.manifest, lockScoring: job.kind === 'autofix', ...(job.kind !== 'autofix' && orders.locks.length && { guard: (now) => overLocks(orders, { ...(now.manifest && { manifest: now.manifest }), ...(now.file && { files: { ...orders.before.files, [now.file]: '' } }) }) }), editOnly: job.milestone === 'playable', ...(job.milestone === 'playable' && { readRoom: READ_ROOM }) },
       say: (level, message) => addEvent(game.id, level, 'progress', message, job.id),
       wait: (ms) => new Promise((resolve, reject) => {
         if (signal.aborted) return reject(new StoppedError('Stopped'))
@@ -173,33 +185,44 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
       if (resumed) known = { outcome: await context.test(), hash: hashSource(work) }
       run('DELETE FROM kv WHERE key = ?', untestedKey(job.id))
     }
-    if (!resumed) addEvent(game.id, 'info', 'build_started', startLine(job, bugs.length, redo), job.id)
+    if (!resumed || back) addEvent(game.id, 'info', 'build_started', startLine(job, bugs.length, redo, back !== null), job.id)
     const result = env().AI_MODE === 'demo' ? await demoBuild(context) : await modelBuild(context)
 
     // The manifest is checked again here, whatever wrote it.
     checkManifest(context.ws, readFileSync(path.join(work, 'manifest.json'), 'utf8'))
     requireSameVersion(game)
+    requireMine(job)
+    // Whatever wrote it. Only a repair may go over a lock or a test, and then its creator and the players read it.
+    const over = overLocks(orders, snapshot(work)), lost = lostTests(orders, result.tested.report)
+    if (job.kind !== 'autofix' && over) throw new BuildFailed(over, 'It changed something that the creator has locked.')
+    if (job.kind !== 'autofix' && lost) throw new BuildFailed(lost, 'A test of the creator that held before does not hold any more.')
     const again = result.tested.report.again
     // Whoever says it is repaired is wrong when the test still sees it. So it counts as a try, and after three it is given up.
     const fixed = new Set(result.fixedBugs.filter((id) => !(again?.same === false && isSameBug(bugs, id))))
+    const maker: Builder = env().AI_MODE === 'demo' ? (job.maker ?? game.builder) as Builder : modelFor(context).startsWith('openai/') ? 'chatgpt' : 'claude'
+    const finished = { src: work, notes: result.notes, tested: result.tested, brief: result.brief ?? [], redo, from, maker }
+    /** The work is done. Whoever is not its builder any more finds nothing to end. */
+    const pass = () => {
+      if (run(`UPDATE jobs SET status = 'passed', finished_at = ?, lease_until = NULL, error = NULL WHERE id = ? AND status = 'running'`, Date.now(), job.id).changes !== 1) throw new Error('This job was handed to another builder')
+    }
+    const gate = gateOf(get<GameRow>('SELECT * FROM games WHERE id = ?', game.id)!, job.kind as JobKind)
+    if (gate) return await keep(game, job, finished, gate, () => { if (get<{ n: number }>('SELECT version_n n FROM games WHERE id = ?', game.id)?.n !== base) throw new Moved(); pass() })
     const n = await publish({
-      gameId: game.id, src: work, jobId: job.id, notes: result.notes, tested: result.tested,
+      gameId: game.id, src: work, jobId: job.id, notes: result.notes, tested: result.tested, maker, cost: () => costOf(job),
       onLive(n) {
         // It can also happen while this is being published.
         if (get(`SELECT 1 FROM versions WHERE game_id = ? AND n = ? AND status = 'rolled_back'`, game.id, base)) throw new Moved()
-        const done = run(`UPDATE jobs SET status = 'passed', finished_at = ?, lease_until = NULL, error = NULL WHERE id = ? AND status = 'running'`, Date.now(), job.id)
-        if (done.changes !== 1) throw new Error('This job was handed to another builder')
+        pass()
         for (const b of bugs) if (fixed.has(b.id)) run(`UPDATE bugs SET status = 'fixed', fixed_in = ? WHERE id = ? AND status = 'fixing'`, n, b.id)
         releaseBugs(job, bugs.filter((b) => !fixed.has(b.id)).map((b) => b.id))
-        if (redo !== null && from === redo) moveBuilt(game.id, redo, n)
-        noteBuilt(game.id, n, result.brief ?? [])
-        if (redo !== null) run(`UPDATE bugs SET status = 'fixed', fixed_in = ? WHERE game_id = ? AND version_n = ? AND source = 'auto' AND status = 'open'`, n, game.id, redo)
-        addEvent(game.id, 'good', 'published', `Version ${n} is live. ${result.notes}`, job.id)
-        noteScoring(game.id, job.id, start.manifest.scoring, work)
+        wentLive(job, n, finished)
+        if (over || lost) {
+          addEvent(game.id, 'info', 'over_lock', 'To repair this, the AI had to change something that the creator wanted to keep.', job.id)
+          note(game.id, 'site', `The repair in version ${n} went over your orders. ${[over && over.split('. ')[0], lost && `A test does not hold any more: ${lost}`].filter(Boolean).join('. ')}`.slice(0, 480))
+        }
       },
     })
-    if (again?.same === false) fileBug(game.id, n, NOT_SAME, notSameDetail(again.why))
-    else if (again?.same) run(`UPDATE bugs SET status = 'fixed', fixed_in = ? WHERE game_id = ? AND message = ? AND status = 'open'`, n, game.id, NOT_SAME)
+    noteSame(game.id, n, again)
   } catch (e) {
     keepWork = settleFailure(job, e, signal)
   } finally {
@@ -254,21 +277,6 @@ function patience(signal: AbortSignal, say: (text: string) => void, judged: () =
   }
 }
 
-/** Puts the files that a stopped job had changed into the new folder. What the version below has changed too stays as it is there, and is named. */
-function carryOver(stopped: string, began: string, work: string): string[] {
-  const read = (dir: string, file: string) => { const at = path.join(dir, file); return existsSync(at) ? readFileSync(at) : null }
-  const same = (a: Buffer | null, b: Buffer | null) => (a === null || b === null ? a === b : a.equals(b))
-  const left: string[] = []
-  for (const { path: file } of listFiles(stopped)) {
-    const was = read(began, file)
-    if (same(was, read(stopped, file))) continue
-    if (!same(was, read(work, file))) { left.push(file); continue }
-    mkdirSync(path.dirname(path.join(work, file)), { recursive: true })
-    cpSync(path.join(stopped, file), path.join(work, file))
-  }
-  return left
-}
-
 const isSameBug = (bugs: readonly BugInfo[], id: string) => bugs.some((b) => b.id === id && b.message === NOT_SAME)
 
 /** After a rollback the work rests on a version nobody plays any more. */
@@ -276,8 +284,14 @@ function requireSameVersion(game: GameRow) {
   if (get<{ n: number | null }>('SELECT version_n n FROM games WHERE id = ?', game.id)?.n !== game.version_n) throw new Moved()
 }
 
+/** Its creator can stop it at any moment. The heartbeat of the worker sees that too, but only every 20 seconds. */
+function requireMine(job: JobRow) {
+  if (jobById(job.id)?.status !== 'running') throw new StoppedError('This job is not running any more')
+}
+
 /** Returns true when the job will continue later with the same files. */
 function settleFailure(job: JobRow, e: unknown, signal: AbortSignal): boolean {
+  if (jobById(job.id)?.status === 'cancelled') return false
   const message = e instanceof Error ? e.message : String(e)
   if (signal.aborted || e instanceof StoppedError) { postpone(job.id, 0); return true }
   if (e instanceof AiPausedError) { postpone(job.id, 60_000); return true }
@@ -298,31 +312,24 @@ function settleFailure(job: JobRow, e: unknown, signal: AbortSignal): boolean {
   return e instanceof Moved && job.kind === 'milestone' && kvGet(baseKey(job.id)) !== undefined
 }
 
-const startLine = (job: JobRow, bugs: number, redo: number | null) =>
+const startLine = (job: JobRow, bugs: number, redo: number | null, back = false) =>
+  back ? 'Started changing the new version as the creator wants it.' :
   job.kind === 'autofix' ? `Started fixing ${bugs === 1 ? 'a reported problem' : `${bugs} reported problems`}.`
     : job.kind === 'request' ? "Started on the creator's request."
       : redo !== null ? `Started repairing: ${milestoneName(job.milestone)}. Version ${redo} crashed.`
         : `Started building: ${milestoneName(job.milestone)}.`
 
-/** Higher score limits change who can win rewards, so say so in public. */
-function noteScoring(gameId: string, jobId: string, old: { maxPerSecond: number; maxPerRun: number }, dir: string) {
-  const now = readManifest(dir)
-  if ('manifest' in now && (now.manifest.scoring.maxPerSecond > old.maxPerSecond || now.manifest.scoring.maxPerRun > old.maxPerRun)) {
-    addEvent(gameId, 'info', 'scoring', `The highest possible score per run is now ${now.manifest.scoring.maxPerRun.toLocaleString('en-US')}.`, jobId)
-  }
-}
-
 // ---- The model loop ---------------------------------------------------------------
 
 /** The first build and quick changes. Too small a budget for the large model to get anywhere. */
-const isSmall = (job: JobRow) => job.milestone === 'playable' || job.budget_usd < 2 * USD
+const isSmall = (job: JobRow) => job.milestone === 'playable' || job.care === 'quick' || job.budget_usd < 2 * USD
 /** Repairs change little code, whoever built the game. */
 const isRepair = (c: BuildContext) => c.job.kind === 'autofix' || (c.redo !== null && c.from === c.redo)
 
 function modelFor(c: BuildContext) {
   const e = env()
   if (c.job.kind === 'autofix') return e.MODEL_FIXER
-  if (c.game.builder === 'chatgpt') return e.MODEL_CHATGPT
+  if ((c.job.maker ?? c.game.builder) === 'chatgpt') return e.MODEL_CHATGPT
   return isSmall(c.job) || isRepair(c) ? e.MODEL_FIXER : e.MODEL_CLAUDE
 }
 
@@ -385,6 +392,8 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
   let idle = 0
   let reminded = false
   let roomsTold = false
+  let testsTold = false
+  let looked = false
   const briefState = freshCheck()
   let lastReply = Date.now()
   const spentBefore = jobById(job.id)!.spent_usd
@@ -402,6 +411,7 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
 
   for (let turn = 1; turn <= MAX_TURNS; turn++) {
     requireSameVersion(game)
+    requireMine(job)
     if (turn % 10 === 0) await requireCredit()
     if (known) {
       const perTurn = (jobById(job.id)!.spent_usd - spentBefore) / (turn - 1)
@@ -451,7 +461,7 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
         const name = call.function.name
         if (name === 'playtest') {
           const t = await test()
-          result = t.text
+          result = t.text + locksNote() + (t.tested ? testLines(c.orders, t.tested.report) : '')
           if (t.tested?.screenshot) pictures.push(await forModel(t.tested.screenshot))
         } else if (name === 'generate_texture') {
           if (textures >= MAX_TEXTURES) throw new ToolError(`The limit is ${MAX_TEXTURES} textures per job.`)
@@ -466,6 +476,19 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
             if (t.tested?.screenshot && !t.ok) pictures.push(await forModel(t.tested.screenshot))
             if (!t.ok) throw new ToolError(`Not accepted. The game must pass a playtest first.\n${t.text}`)
           }
+          if (job.kind !== 'autofix') {
+            const over = overLocks(c.orders, snapshot(ws.root))
+            if (over) throw new ToolError(`Not accepted. ${over}`)
+            // A busy machine can make one test slow. That is not the fault of the build, so it gets another one.
+            if (lostTests(c.orders, lastPass!.report)) await test()
+            const lost = lastPass!.hash === hash ? lostTests(c.orders, lastPass!.report) : null
+            if (lost) throw new ToolError(`Not accepted. The creator wants this to stay true, and it was before your changes: ${lost}`)
+            const open = openTests(c.orders, lastPass!.report), ask = askTests(c.orders, args.checklist)
+            if ((open || ask.length) && !testsTold) {
+              testsTold = true
+              throw new ToolError(`Not accepted yet.${open ? ` This is what the creator wants, and it is not so yet: ${open}` : ''}${ask.length ? ` The checklist has to say of these tests of the creator that they hold, and which file makes it so: ${ask.join(', ')}.` : ''} If it cannot be done with what is left of the budget, call finish again${ask.length ? ' with ok false and one plain sentence why' : ''}.`)
+            }
+          }
           const waiting = lastPass!.report.waiting
           if (waiting.length && job.kind !== 'autofix' && !reminded) {
             reminded = true
@@ -479,12 +502,20 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
               throw new ToolError(`Not accepted yet. ${describeRooms(broken)}\nRepair it. If it cannot be done with what is left of the budget, call finish again: then people play this version alone until a later build has repaired it.`)
             }
           }
+          // "Careful" pays for one more look, by the same AI but as a critic.
+          if (job.care === 'careful' && job.kind !== 'autofix' && !looked && left() > job.budget_usd * SECOND_LOOK) {
+            looked = true
+            if (lastPass!.screenshot) pictures.push(await forModel(lastPass!.screenshot))
+            throw new ToolError(LOOK_AGAIN)
+          }
           const mine = new Set(c.bugs.map((b) => b.id))
           const still = lastPass!.report.again?.same === false
           const fixed = Array.isArray(args.fixed_bugs) ? args.fixed_bugs.filter((x): x is string => typeof x === 'string' && mine.has(x) && !(still && isSameBug(c.bugs, x))) : []
           if (job.kind === 'autofix' && !fixed.length && still && c.bugs.some((b) => b.message === NOT_SAME)) throw new ToolError(`Not accepted. ${describeSame(lastPass!.report.again)}`)
           if (job.kind === 'autofix' && !fixed.length) throw new ToolError('Not accepted. List the ids of the reports you fixed in fixed_bugs.')
           const brief = checkBrief(c, args.checklist, briefState)
+          const said = saidOf(c.orders, args.checklist).map((s) => ({ ...s, how: s.ok ? '' : publicText(s.how, 160) ?? 'It does not hold.' }))
+          if (said.length) lastPass!.report.proofs = said
           return { notes: publicText(args.notes, 600) ?? fallbackNotes(job, highlights), tested: lastPass!, fixedBugs: fixed, brief }
         } else {
           result = await fileTool(ws, name, args)
@@ -504,6 +535,11 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
     if (pictures.length) messages.push({ role: 'user', content: [{ type: 'text', text: 'Screenshot from the playtest:' }, ...pictures] })
   }
   return lastChance('It used all its turns')
+
+  function locksNote(): string {
+    const over = job.kind === 'autofix' || !c.orders.locks.length ? null : overLocks(c.orders, snapshot(ws.root))
+    return over ? `\n${over}` : ''
+  }
 
   /** The job is over. Work that passes its playtest was paid for, so players get it. */
   async function lastChance(why: string): Promise<BuildResult> {
@@ -525,6 +561,9 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
   }
 }
 
+/** Below this part of its budget there is nothing left to repair what a second look finds. */
+const SECOND_LOOK = 0.12
+const LOOK_AGAIN = 'Not accepted yet. The creator pays for a second look at this work. Read the task once more as somebody who has never seen your code, and go through what you have changed. Is every part of it there, and does a player notice it? Does anything look unfinished in the screenshot, feel unfair, stop working after a restart, or run out of things after a minute? Repair what you find, test it, and call finish again. When there is nothing to repair, call finish again right away.'
 const STUCK = 'It stopped making progress'
 const idleNote = (idle: number) => idle === MAX_IDLE - 1 ? `\n[${idle} turns in a row changed nothing. One more and the job ends. Change a file, playtest a change, or finish.]` : ''
 const milestoneNote = (job: JobRow) => (job.kind === 'milestone' ? milestoneName(job.milestone) : job.kind === 'autofix' ? 'bug fix' : 'creator request')

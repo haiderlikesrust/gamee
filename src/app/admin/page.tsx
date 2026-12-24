@@ -6,6 +6,7 @@ import { coverTrouble } from '@/lib/server/ai/cover-orders'
 import { siteSpendUsd } from '@/lib/server/ai/openrouter'
 import { all, kvGet } from '@/lib/server/db'
 import { env, isAdmin } from '@/lib/server/env'
+import { offGames } from '@/lib/server/off'
 import { platformState } from '@/lib/server/platform'
 import { NEVER_STOPS, STOP_INFO, stopStates } from '@/lib/server/stops'
 import { MILESTONES, USD } from '@/lib/types'
@@ -46,7 +47,7 @@ export default async function AdminPage() {
   const [safety, bases] = admin ? [safetyView(), basesView()] : [null!, []]
   return (
     <Page className="pt-4">
-      <Dashboard server={admin ? { jobs: recentJobs(), plugins: pluginView(), platform: platformState(), stops: { switches: stopStates().map((s) => ({ ...s, ...STOP_INFO[s.id] })), never: NEVER_STOPS }, safety: { ...safety, alerts: [...safety.alerts, ...baseAlerts(bases)] }, bases, ...outside() } : null} />
+      <Dashboard server={admin ? { jobs: recentJobs(), plugins: pluginView(), platform: platformState(), off: offGames(), stops: { switches: stopStates().map((s) => ({ ...s, ...STOP_INFO[s.id] })), never: NEVER_STOPS }, safety: { ...safety, alerts: [...safety.alerts, ...baseAlerts(bases)] }, bases, ...outside() } : null} />
     </Page>
   )
 }

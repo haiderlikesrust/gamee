@@ -16,7 +16,7 @@ Launch a coin on Meteora, get a 3D browser game that uses it as currency, and pl
 4. Every trade pays the fee. Meteora keeps 20% of it. The rest is split 50/50 **on-chain by Meteora's program**:
    - pool *partner* = the keeper, claimed with receiver `OPS_WALLET` (funds the OpenRouter card)
    - pool *creator* = the game's own treasury wallet
-5. The worker claims fees and credits the game's ledger. The treasury's half is divided over its pots by the creator's plan (see "The treasury"). When a milestone is funded, the AI builder runs, playtests the result in headless Chrome and publishes a new version.
+5. The worker claims fees and credits the game's ledger. The treasury's half is divided over its pots by the creator's plan (see "The treasury"). When a milestone is funded, the AI builder runs, playtests the result in headless Chrome and publishes a new version. A creator can change the order, the sums and much more, and can look at a version before players get it: [DIRECTOR.md](DIRECTOR.md).
 6. Every hour, or when its turn comes if there are more games than that leaves time for, the worker bot-plays the live version, collects crash reports and player bug reports, and runs an AI fix job if anything is broken and the game can afford it. A report from players only counts once two people sent it (see "Who counts as a person").
 7. After bonding, liquidity moves to Meteora DAMM v2, permanently locked half and half, and keeps paying the same fee to the same two places.
 
@@ -45,6 +45,7 @@ Launch a coin on Meteora, get a 3D browser game that uses it as currency, and pl
 - USD is integer micros. Lamports and coin amounts are `bigint` in code and decimal strings in SQL and JSON. Never put them through a float.
 - A game can only spend what its own coin earned (plus the starter credit).
 - Before each OpenRouter request the builder checks that its worst-case cost fits in the job's remaining budget, and lowers `max_tokens` if needed. After each request it records the exact `usage.cost`.
+- What a creator puts on the plan is paid like every step, from what the coin earned for building. The page shows the most it can cost before, and the job never gets more. Nothing on the plan can pay a wallet.
 - Client input never decides an amount, price, discount, tier, balance or winner. A score of a run alone is only a claim. Coins follow after our own side has played the run again: `treasury.ts` sends nothing that `cleared()` in `fair/prizes.ts` did not let through.
 - The AI never touches `economy`. It is stored in the database, edited only by the creator, and passed to the game at runtime. An item that somebody bought or earned cannot be removed or made weaker, and once a limited one was sold its number only goes down (`keepSold` in `shop.ts`).
 - Higgsfield is not on OpenRouter. It has its own key and its own balance. Its estimate endpoint gives the exact price before each request, and that price is charged to the game like any other spend.
@@ -96,6 +97,9 @@ Everybody in a match has a run of his own, and its prize is a round of the kind 
 - **After a restore** the program may tell us again how a match ended that was settled and paid before the disk died. So `overMatch` waits until the books are compared, the run counts at its real end and not now, and coins from rules that the chain shows as paid are not given again. Tested in `tests/match-restore.test.ts`, and by chance in `tests/worst-money.test.ts`.
 - **A broken connection ends nothing.** Whoever comes back needs a new ticket, and with it a new run is opened. It ends only runs alone, never the one that sits in the match, also when his address or his session has changed (`startRun`, `runIn`). Whoever really begins something else, alone or in another match, was not there from then on (`parked`).
 - **At most one winner** outside of "last". Two who say of each other that he was better have not beaten each other, and the first place goes to somebody who is above everybody else who could have won. When nobody else's screen has said anything, or they contradict each other, there is no win, no place and one sentence why (`silent`, `differ`, `even`, `apart`).
+- **Sides.** A match in a format of its creator (`match.ts`) has a side for everybody, drawn by the program and told to the site in the countdown. `matches.format`, `seats.side` and `seats.party` keep it, and nothing about it changes afterwards. The whole prize is what one winner alone would get, from the number of rivals and never from the size of a side. `partOf()` divides it among the places, and each part among the people of a side. The parts never add up to more than the prize, and what nobody gets stays in the pot. A side that has only beaten computers gets nothing.
+- **Friends who came together** are one party. Only a code of a room of friends makes one, the site signs it, the program puts it on one side, and nobody of a party has ever beaten another one of it. The walls `side_known`, `party_stays`, `beat_rivals` and `prize_rivals` say the same in the database. Friends whom new settings tore over two sides are not written down as friends, and whoever sat on both sides neither beats his old side nor is beaten by it. `format_ends` keeps the release before from ending a match with a format, because it would write down winners without a place.
+- **A goal in the creator's own words has no prize yet** (`goal.is === 'own'`, which only a game that an AI has built can have). It would need ten matches of our room test in which every screen said the same about who won (`worthOf()` in `match.ts`), and no such count is stored: `versions.rooms` only says `works` or `broken`. So `forPoints()` answers yes for each of them, in `startMatch` (nothing is promised, nothing set aside), in `judge()` (nobody has beaten anybody, so no "players beaten" and no rule for a win either), in `winNow` and on the pages. The players read why (`BEFORE_WHY.goal`). Points count as always.
 - **What a prize uses up for the day:** a win, or being beaten. Whoever shares a win has used up both. A ticket from before midnight has the old value for its connection, and what that one has used up stays used up.
 - **What the creator changes during a match** counts from the next one on: the prize, the coins to hold (`need` in the rules of the round), the rules, a new version, and playing together itself.
 - `matches.worth` keeps what each one was told before and what he got, by run. The receipt goes after 30 days.
@@ -174,7 +178,7 @@ Generated code is hostile until proven otherwise.
 - What players can earn comes from the server: `contests` and `rulePot` in `GameDetail`, `prize` and `rulePay` on a card (`lib/server/earn.ts`, `games.ts`). Every sentence about it is made in `components/game/earn.ts`. `/earned` lists what a wallet has earned in all games.
 - A payment of coins from rules keeps the plan it began with. `rulePot.hours` is how long the one that runs collects, and `rulePot.older` says that the rulebook has another plan already, which counts from the next payment. A higher holding, and no coins at all, count at once.
 - `PlayerState.rests` has the contests that this wallet sits out after a win, and from when it can win again. `ContestView.rivals` counts the players of a round that needs three of them, those who sit it out included, because they are not on its board.
-- **Shown is what would be paid.** `payable()` in `lib/server/earn.ts` takes the trading fee off the SOL part, and SOL below the dust limit counts as nothing. Not in it is how far the purchase itself moves the price: measured on the demo data that was 0.3% at most, and a purchase never moves it by more than 4.5% (what is left over stays in the pot). Contests and rules share the prize pot, so a page never adds their sums up: what is paid first leaves less for the rest. What is on its way to a player (`comingFor()`) is never more than the day can pay.
+- **Shown is what would be paid.** `payable()` in `lib/server/earn.ts` takes the trading fee off the SOL part, and SOL below the dust limit counts as nothing. Not in it is how far the purchase itself moves the price: measured on the demo data that was 0.3% at most, and its average price is never more than 4.5% above the price before it (what is left over stays in the pot). Contests and rules share the prize pot, so a page never adds their sums up: what is paid first leaves less for the rest. What is on its way to a player (`comingFor()`) is never more than the day can pay.
 - Pack spots: the engine draws them (`games/engine/spots.ts`, the title menu, the shop) and asks with `{t: 'spot'}`. The page checks for a real key press or click, then opens our own sheet. A game cannot ask by itself, because the function is private to the engine, and it hears nothing back, so it cannot reward a pack.
 
 ## Files on disk
@@ -187,6 +191,7 @@ games/templates/<id>/    manifest.json, main.js, optional extra .js modules, TEM
 data/bases/<id>/         a starting game while the worker tries it. Removed afterwards
 data/games/<id>/src/     working copy the builder edits
 data/games/<id>/v<n>/    published version: manifest.json, main.js (bundled), assets/, src/ (snapshot)
+data/games/<id>/try-<id>/ a finished version that waits for its creator. The same files, and no version yet
 data/tapes/              tapes of runs that a payment depends on. Gone 7 days after it, sooner when there is no room, and `FAIR_TAPES_MB` at most
 data/engines/<hash>/v1/  engines that open tapes were played with, also after an update of the site
 public/game-assets/      shared textures usable by every game
@@ -250,6 +255,7 @@ Everything below is imported by other modules. Keep the names and shapes.
 - `play.ts` `startSession(row, wallet, address?): Promise<PlaySession>`, `startRun`, `ruleInRun`, `consumeItem`, `endRun(row, sessionId, runId, {score, plain?, rules?})`, `reportBug`, `bugIsCredible(bugId)`, `servePlay`
 - `launch.ts` `prepareLaunch(draft, wallet, firstBuy)` asks the lock, builds version 1 and only then the chain, `confirmLaunch(gameId, signature)`
 - `creator.ts` `updateEconomy`, `updateSettings`, `planEvent`, `callOffEvent`, `requestChange`, and the checks a launch uses too: `checkEconomy(economy)`, `checkSettings(settings, dials)`
+- `direct.ts` the plan of a creator (DIRECTOR.md): `direct(row, wallet, actions, meant?)` saves what `act()` in `src/lib/director.ts` makes of it, `nextUp(row)` what the AI does next and why not yet, `startNext(row)` for the scheduler, `stopCard`, `undo`, `withPlan(gameId, said, actions, who?)` for the site. `diary.ts` `note(gameId, who, what, …)` everything that happened. `studio.ts` `studioPlan(row): PlanView`, `lookAt(row, 'new' | n): LookView`, `compare(a, b)`. `look.ts` `serveLook` files behind a ticket
 - `players.ts` `standingOf(row, wallet)` balance, groups, and the tier with the perks of the groups merged in. `inventoryOf`, `owns`, `badgesOf`
 - `shop.ts` `preparePurchase(row, wallet, itemId)` sets a piece of a limited item aside for as long as the request lives, `recordPurchase`, `shopOf(row, economy)`, `keepSold`
 - `rulebook.ts` `rulesLeft`, `reportRule`, `settleHits`, `noticed`, `noticePurchase`, `noticePurchases` (the worker, for purchases that no page told the rules about: `purchases.noticed`), `noticePacks`, `comingTo(row, wallet)`
@@ -286,6 +292,7 @@ Everything below is imported by other modules. Keep the names and shapes.
 - `same.ts` `comesOutSame(gameId, dir, game)` plays two short runs with real keys and once more from their tape. With `twice: true` the playtest does it for a build that passed, about 25 seconds more, and `sameTwice()` there does only this. The answer is `again` in `versions.playtest`, and for version 1 in `base-state.ts`. `same: false` keeps nothing off the site: it becomes the bug `NOT_SAME`, which only a new test can close. `same: null` means that nobody could find out
 - `builder.ts` `runJob(jobId): Promise<void>`
 - `jobs.ts` `createJob(...)`, `isBuilt(gameId, milestone)`: a build passed and its version was not taken down. The game page and the scheduler both ask this. `stepPrice(row, milestone, budget?, tried?)` what the next try at a step may cost and what has to be there first, `openRepair(row)` the step whose version was taken down and waits for its one repair, which comes before anything else
+- `order-part.ts` holds a build to its locks and tests. `tryouts.ts` `keep(…)` puts a finished version aside, `take`, `sendBack`, `throwAway` for its creator, `tendTryouts(signal?)` for the worker. `go-back.ts` `goBack(row, wallet, n)` writes down which older version is wanted, `bringBack(signal?)` tests and publishes it. See DIRECTOR.md
 - `scheduler.ts` `scheduleBuilds(): void`, `autofixSweep(signal?): Promise<void>`, `rollbackCheck(signal?): Promise<void>`. The last two play the game, so await them
 
 ### engine (`games/engine/`)
@@ -342,7 +349,7 @@ The home page never looks empty, and never shows anything that is not there. `sr
 | GET `/api/earned` | | `Earned`: what this wallet has been paid in every game, and what is on its way |
 | POST `/api/games/[slug]/session` public | | `PlaySession`: `{sessionId, version, player, settings}` |
 | POST `/api/games/[slug]/run` public | `{sessionId, action:'start'}` or `{…, action:'use', runId, itemId}` or `{…, action:'rule', runId, ruleId}` or `{…, action:'end', runId, score, plain?, rules?}` | `{runId, reload}` / `{player}` / `{hits: RuleHit[]}` / `{accepted, reason?, rank?, hits?, news?}`. `news`: a round that ended while this run went on, and the one it counted for instead. `reload`: an event started or ended, or the creator changed the game, so open it again to play with the settings of now. This run does not count |
-| POST `/api/games/[slug]/rooms` public | `{want: 'any'\|'friends', way?, code?, sessionId?}` | `{url, ticket, session}`, or `{nobody: true}` and nothing was made. 409 `room_off`, `room_rests`, 503 `room_down`, 400 `room_code` |
+| POST `/api/games/[slug]/rooms` public | `{want: 'any'\|'friends', way?, format?, party?, code?, sessionId?}` | `{url, ticket, session}`, or `{nobody: true}` and nothing was made. 409 `room_off`, `room_rests`, 503 `room_down`, 400 `room_code` |
 | POST `/api/games/[slug]/rooms/look` public | `{code}` | `RoomLook`, only for codes of friends |
 | POST `/api/games/[slug]/rooms/start` public | `{match, sessionId}` | `MatchWorth`, in the countdown |
 | POST `/api/games/[slug]/rooms/over` public | `{match, sessionId}` | `MatchGot`. Ask again while `waits` is true or `why` is `waits` |
@@ -365,6 +372,13 @@ The home page never looks empty, and never shows anything that is not there. `sr
 | POST `/api/orders/[id]/consent`, `close`, `seen`, `cards` | | `{order}` three times, `{cards, complete}` |
 | GET, POST `/api/admin/plugins` admin | `{plugin, on}` | `{plugins, off, key}` |
 | POST `/api/games/[slug]/requests` creator | `{instructions, budgetUsd, meant?}` | `{jobId}`, 409 `open_line` when it asks for something impossible and `meant` is not set |
+| GET `/api/games/[slug]/plan` creator | | `PlanView` |
+| POST the same | `{actions, meant?}`, `{stop: id}` or `{repair: true}` | `PlanView`. 409 `open_line` or `refused` for what cannot be built or would let somebody win in secret |
+| GET, POST `/api/games/[slug]/diary` creator | `?before=<id>`, `{undo: id}` | `DiaryView` |
+| POST `/api/games/[slug]/tryout` creator | `{do: 'take' \| 'away', id}` or `{do: 'back', id, remarks, add?}` | `PlanView`. 409 `gone`, `held`, `nothing_left`, `first` |
+| GET `/api/games/[slug]/look/[what]` creator | `new` or a number | `LookView`: the address of its files and what it needs to run by itself |
+| GET, POST `/api/games/[slug]/versions/[n]` creator | `?with=<n>` | `CompareView`. POST goes back to it: `PlanView` |
+| GET `/api/play/look/[ticket]/[...path]` public | | files of a version that waits, for the hour of its ticket |
 | POST `/api/admin/stops` admin | `{what: ['payouts', ...], on}` | `{stops: [{id, since}], held}`, held says why nothing is paid |
 | GET, POST `/api/admin/fair` admin | `{do: 'pay' \| 'no', id}`, `{do: 'paySame', game}` or `{do: 'payGame' \| 'noGame', game, version}` | `FairView`: runs to look at with what the pot can pay of each now, games at fault, rounds that wait for the machine, tapes on the disk, and why nothing is played again right now. After a payment `done: {paid, left}`. 409 `pot_empty`, `payouts_stopped`, `decided` |
 | GET `/api/admin/overview` admin | | totals, OpenRouter credit, per-game earned and spent, worker heartbeat |

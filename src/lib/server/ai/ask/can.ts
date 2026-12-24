@@ -1,10 +1,12 @@
 import { withoutConsoles } from '../../../consoles'
 import { lasting, mostShare, ROUND_LENGTH } from '../../../limits'
+import type { ManifestMatch } from '../../../match'
 import type { ManifestRoom } from '../../../rooms'
 import type { GameLook, Moment, Without } from '../../../types'
 import { roomsAt } from '../../env'
 import { strictFranchisesIn } from '../flavor'
 import { negatedIn } from '../genres'
+import { buybackInPrompt } from '../read/buyback'
 import { canPay } from '../read/times'
 import { flat } from '../read/words'
 import { ABROAD, FINE, MORE } from './more-words'
@@ -13,7 +15,7 @@ import { ABROAD, FINE, MORE } from './more-words'
 // read it, so nothing is promised in one place and refused in another. When something becomes possible, set `can` to
 // true here: its sentence is gone, the question that waited for it is asked, and a wish that was put aside can be added.
 
-export type CanId = 'together' | 'pot' | 'paying' | 'entry' | 'luck' | 'first' | 'self' | 'holders' | 'price' | 'othermoney' | 'invites' | 'look' | 'brands' | 'people' | 'chat' | 'saves' | 'making' | 'internet' | 'platform' | 'device' | 'adult'
+export type CanId = 'together' | 'format' | 'pot' | 'paying' | 'entry' | 'luck' | 'first' | 'self' | 'holders' | 'price' | 'othermoney' | 'invites' | 'look' | 'brands' | 'people' | 'chat' | 'saves' | 'making' | 'internet' | 'platform' | 'device' | 'adult'
 
 interface Entry {
   can: boolean
@@ -43,7 +45,7 @@ export const CAN: Record<CanId, Entry> = {
     says: 'Playing with or against other people is not possible on Ploot yet.',
     build: 'There are no other people in a game. Opponents and helpers are run by the computer, and nothing may say or hint that they are real or online.',
     words: [
-      'multi ?players?', 'multi ?jugador(?:es)?', 'multi ?joueurs?', 'mehrspieler\\w*', 'multi ?jogador(?:es)?', 'pvp', 'pvpve', 'mmo\\w*', 'co ?op(?:erative)?', 'cooperativo', 'cooperatif', 'kooperativ\\w*',
+      'multi ?players?', '(?:duos?|trios?|squads?|quads?) (?:vs?|versus|against|contra|contre|gegen) (?:duos?|trios?|squads?|quads?)', 'team ?death ?match', 'multi ?jugador(?:es)?', 'multi ?joueurs?', 'mehrspieler\\w*', 'multi ?jogador(?:es)?', 'pvp', 'pvpve', 'mmo\\w*', 'co ?op(?:erative)?', 'cooperativo', 'cooperatif', 'kooperativ\\w*',
       `(?:with|against|vs|versus|fight|beat|kill|race|battle|challenge|invite) (?:my |your |his |her |their |the |some |a |all |real |actual |random |up to \\w+ |\\d+ )*${OTHERS}`,
       '(?:my |our |your |their )?friends? (?:can |could |should |will |to )*(?:join|play|compete|log)(?:s|ing)?', 'join(?:s|ing)? (?:me |us |him |in )*online', 'visit(?:s|ing)? (?:\\w+ ){0,4}(?:friends?|(?:other|real) (?:players|people))', '(?:play|fight|compete|race|battle|duel) (?:\\w+ )?online', 'online (?:battles?|match(?:es)?|lobb(?:y|ies)|shooters?|arenas?|rpg|games?|modes?|multiplayer|pvp|play|races?|duels?)',
       `${NOT_BEST}(?<![\\d.])(?:[2-9]|[1-9]\\d+) ?players?${NOT_WINNING}`, `${NOT_BEST}(?:two|three|four|five|ten|twenty|fifty|hundred|hundreds of|thousands of) (?:real |other )?players${NOT_WINNING}`, '(?<![\\d.])\\d{1,3} ?(?:v|vs) ?\\d{1,3}(?![\\d.])', 'lobbies', '(?:game|waiting|online|private|public) lobby', 'match ?making', 'split ?screen', '(?:over|through|across) the (?:internet|network)', '(?:other|real) (?:players|people|humans) (?:can |could |should |will )?(?:join|play)\\w*',
@@ -51,10 +53,18 @@ export const CAN: Record<CanId, Entry> = {
       'mit (?:meinen |seinen |deinen )?freunden?(?: (?:zusammen|online))*', '(?:zusammen|gemeinsam) online', 'online (?:zusammen|gemeinsam|spielen|gegen|mit)(?: \\w+)?', 'jugar (?:\\w+ )?con (?:otros|otras)', 'gegen (?:andere|echte)(?: spieler| leute| menschen)?', 'gegeneinander', 'com (?:os |meus |seus )?amigos', 'contra (?:outros|outras)(?: jogadores| pessoas)?',
     ],
   },
+  // Most of it depends on the game, so read-format.ts reads the words and holds them against it. These are for a model.
+  format: {
+    can: false,
+    what: 'a match between people that is won by carrying a flag, planting a bomb, holding a place, a relay, hiding without a weapon, or in which the beaten change sides',
+    says: 'A match is won by the last one left, by points, by beaten rivals or at the finish. Flags to carry, bombs to plant and places to hold are not possible yet.',
+    build: 'What wins a match between people is counted by our own program. The game adds no goal of its own to it.',
+    words: [],
+  },
   pot: {
     can: false,
     what: 'one winner taking the whole pot or a share of the trading fees',
-    says: `Nobody can win the whole pot. A contest can pay the best players a part of the prize pot, up to ${mostShare({ every: 'day' })}% a day or ${mostShare({ every: 'week' })}% a week, and up to ${mostShare({ every: 'hour' })}% a round when it is shorter than a day. Trading fees fill that pot.`,
+    says: `A contest can pay the best players a part of the prize pot: up to ${mostShare({ every: 'day' })}% a day or ${mostShare({ every: 'week' })}% a week, and up to ${mostShare({ every: 'hour' })}% a round when it is shorter than a day. Nobody can win all of it. Trading fees fill that pot.`,
     build: 'The game never decides, names or shows a prize or a pot. Our server pays coins.',
     words: [
       `${WIN} (?:\\w+ ){0,4}(?:pots?|jack ?pots?|prize ?pool|pool|treasury|fees)`, '(?:the )?(?:fees?|prize|whole|entire) pot', 'winners? takes? (?:it )?all', 'winner gets everything',
@@ -75,12 +85,12 @@ export const CAN: Record<CanId, Entry> = {
   entry: {
     can: false,
     what: 'entry fees, buy-ins, stakes or bets to play',
-    says: 'Nobody can pay or bet to play. Every game here is free to play, and prizes come from trading fees.',
+    says: 'Nobody can pay or bet to play, and no game takes coins from a player. Prizes come from trading fees and from what players buy in the shop.',
     build: 'Starting a run is always free. No entry fee, stake or bet, also not as decoration.',
     words: [
       'entry ?fees?', 'entrance fees?', '\\d+ (?:coins?|tokens?|sol) (?:\\w+ ){0,3}(?:as|for) (?:an? |the |ur |your )?(?:entry|entrance|buy ?in)', 'fees? to (?:enter|play|join)', '(?:a|the|no|same|small|big) buy ?ins?(?! (?:the|a|an|our|your|game))', 'buyins?', '(?:pay|pays|paying|costs?|charge|charges|spend) (?:\\w+ ){0,4}(?:to (?:enter|play|join|start a (?:run|game|match))|per (?:game|run|match|round|play|try)|(?:for|each|every) (?:a |every |each )?(?:run|match|try))',
       'pay to play', 'tickets? (?:price|costs?|to (?:enter|play))', '(?:players?|everyone|everybody|you|they|people) (?:\\w+ )?(?:stake|stakes|wager|wagers|deposit|deposits|bet|bets)', 'wager(?:s|ing)?', 'stak(?:e|es|ing) (?:\\w+ ){0,3}(?:coins?|tokens?|sol)',
-      'puts? (?:in|up) (?:\\w+ ){0,2}(?:sol|coins?|tokens?|money)', '(?:cuota|tarifa) de entrada', 'pagar? (?:\\w+ ){0,3}para (?:jugar|entrar|jogar)', "frais d'entree", 'payer (?:\\w+ ){0,3}pour (?:jouer|entrer)', 'startgeld', 'eintritt(?:sgeld)?', 'taxa de entrada',
+      'puts? (?:in|up) (?:\\w+ ){0,2}(?:sol|coins?|tokens?|money)', '(?:(?:(?:each|every) (?:\\w+ ){1,2})?(?:pays?|adds?|puts?|sends?|gives?|costs?|throws?|drops?) )?\\d+ (?:sol|coins?|tokens?) (?:in ?)?to (?:the |our |ur )?(?:\\w+ )?(?:pots?|treasury|pool|bank|kitty)(?: (?:for|per|on|with|after) (?:(?:each|every|an?) )?\\w+)?', '(?:cuota|tarifa) de entrada', 'pagar? (?:\\w+ ){0,3}para (?:jugar|entrar|jogar)', "frais d'entree", 'payer (?:\\w+ ){0,3}pour (?:jouer|entrer)', 'startgeld', 'eintritt(?:sgeld)?', 'taxa de entrada',
     ],
   },
   luck: {
@@ -215,9 +225,9 @@ export const missing = (made?: Pick<Made, 'rooms'>) => CAN_IDS.filter((id) => !c
 // ---- What the finished game is like ---------------------------------------------------
 
 /** What its manifest says about the game it starts from: how it is drawn, what it does not have, and how people can play it together. Always read it with madeHere(). */
-export interface Made { look: GameLook; without: readonly Without[]; /** What the game reports, for sentences that say what pays. */ moments?: Moment[]; rooms?: readonly ManifestRoom[] }
+export interface Made { look: GameLook; without: readonly Without[]; /** What the game reports, for sentences that say what pays. */ moments?: Moment[]; rooms?: readonly ManifestRoom[]; /** What it can do when somebody shapes a match. */ match?: ManifestMatch }
 /** The same game as this site can offer it. Without a program for matches nobody plays together here, whatever the game could do. */
-export const madeHere = <T extends { rooms?: readonly ManifestRoom[] }>(made: T): T => (roomsAt() ? made : { ...made, rooms: [] })
+export const madeHere = <T extends { rooms?: readonly ManifestRoom[]; match?: ManifestMatch }>(made: T): T => (roomsAt() ? made : { ...made, rooms: [], match: undefined })
 export const PLAIN: Made = { look: 'soft', without: [] }
 
 /** How games of a look are drawn, for a model that writes questions. */
@@ -308,7 +318,9 @@ export function cannotIn(text: string, line = false, look?: GameLook): Found[] {
   let found = LAST.get(key)
   if (!found) {
     if (LAST.size >= 2000) LAST.clear()
-    LAST.set(key, found = findIn(text, line, look))
+    // "Use 30% of the fees for buybacks" is something the site does. Whatever is found within such words is no wish.
+    const { said, blank } = buybackInPrompt(text), within = (f: Found) => said !== null && blank.slice(f.at, f.end) !== text.slice(f.at, f.end)
+    LAST.set(key, found = findIn(text, line, look).filter((f) => !within(f)))
   }
   return [...found]
 }

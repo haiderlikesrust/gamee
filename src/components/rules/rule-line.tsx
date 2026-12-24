@@ -3,12 +3,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, cx } from '@/components/ui'
 import { api, errorText } from '@/lib/client'
-import type { Contest, LaunchCup, Rule } from '@/lib/types'
+import type { BuybackSaid, Contest, LaunchCup, Rule } from '@/lib/types'
 import { useDesk } from './context'
 import { newRuleId } from './ids'
 import { TimedOffer } from './timed-offer'
 
-interface Read { rule: Rule | null; sentence: string | null; words: boolean; notes: string[]; problem: string | null; /** It was not a rule but one of these. */ contest?: Contest; event?: LaunchCup }
+interface Read { rule: Rule | null; sentence: string | null; words: boolean; notes: string[]; problem: string | null; /** It was not a rule but one of these. */ contest?: Contest; event?: LaunchCup; buyback?: BuybackSaid }
 
 const TYPING_MS = 450
 const ENOUGH = 6
@@ -49,7 +49,7 @@ export function RuleLine({ text, onText, onAdd }: { text: string; onText: (t: st
     setError(null)
     try {
       const got = await api<Read>('/api/rules/read', { body: latest.current(said, true) })
-      if (got.contest || got.event) return setRead({ of: said, got })
+      if (got.contest || got.event || got.buyback) return setRead({ of: said, got })
       if (!got.rule) return setError(got.problem ?? 'We could not make a rule out of this. Try it in other words.')
       onAdd({ ...got.rule, id: newRuleId() })
       setAdded(`Added. ${got.sentence ?? ''} ${got.notes.join(' ')}`)
@@ -75,7 +75,7 @@ export function RuleLine({ text, onText, onAdd }: { text: string; onText: (t: st
       </div>
       <div id="rule-read" aria-live="polite" className="min-h-7 px-4 pt-2 text-[15px]">
         {error ? <p className="font-medium text-down">{error}</p>
-          : got?.contest || got?.event ? <div className="-mx-4 pt-1"><TimedOffer contest={got.contest} event={got.event} onTaken={() => { onText(''); setRead(null) }} />{got.notes.length > 0 && <p className="num mt-2 px-4 text-ink-2">{got.notes.join(' ')}</p>}</div>
+          : got?.contest || got?.event || got?.buyback ? <div className="-mx-4 pt-1"><TimedOffer contest={got.contest} event={got.event} buyback={got.buyback} onTaken={() => { onText(''); setRead(null) }} />{got.notes.length > 0 && <p className="num mt-2 px-4 text-ink-2">{got.notes.join(' ')}</p>}</div>
           : got?.rule ? <p className="num text-ink-2"><span className="font-semibold text-ink">{got.words ? 'The AI will build:' : 'Understood:'}</span> {got.sentence}</p>
             : got?.problem ? <p className="text-ink-3">{got.problem}</p>
               : added && <p className="num text-up">{added}</p>}

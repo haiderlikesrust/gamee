@@ -1,9 +1,11 @@
 import {
   economySchema, EFFECTS, KEPT_ACTIONS, MILESTONES, POT_IDS, UNLOCKS,
-  type Contest, type ContestView, type DialView, type Economy, type EffectKey, type Group, type Item, type Moment, type Perks, type Plugins, type PotId, type Rule, type Settings, type Tier, type Then, type Treasury, type When, type Without,
+  type Buyback, type BuybackSaid, type Contest, type ContestView, type DialView, type Economy, type EffectKey, type Group, type Item, type Moment, type Perks, type Plugins, type PotId, type Rule, type Settings, type Tier, type Then, type Treasury, type When, type Without,
 } from './types'
+import { formatsOf, linesOf, type MatchFormat, type MatchSettings, type Plays } from './match'
 import { COUNTS, KIND_NAMES, waysOf, type Counts, type ManifestRoom, type MatchPrize, type RoomKind, type Together } from './rooms'
 import { HOLD } from './fair'
+import { likeTrades } from './split'
 import { byCalendar, everyText, isShort, KEPT_A_DAY, lasting as span, LONG_EVENT, lengthOf, limitWindow, paidAtOnce, payHours, POT_A_DAY, SHORT } from './limits'
 
 // The rulebook in words and defaults, shared by the pages, the server and the AI prompt.
@@ -65,13 +67,76 @@ export const TREASURY_PLANS: TreasuryPlan[] = [
     contests: [contest({ id: 'week', name: 'Best of the week', every: 'week', share: 30 })],
   }),
   plan('events', 'Big events', 'Everything is saved until you plan an event. Nothing is paid out before that.', {
-    fees: { prizes: 0, events: 100, build: 0, burn: 0 }, shop: { prizes: 0, events: 100, burn: 0 }, contests: [],
+    fees: { prizes: 0, events: 100, build: 0, burn: 0 }, shop: { prizes: 0, events: 100, burn: 0 }, contests: [], own: true,
   }),
   plan('mix', 'A bit of everything', 'Prizes every week, a saving for events, some money for the AI, and some coins taken out of the supply for good.', {
     fees: { prizes: 40, events: 20, build: 30, burn: 10 }, shop: { prizes: 50, events: 20, burn: 30 },
     contests: [contest({ id: 'week', name: 'Best of the week', every: 'week', share: 25, winners: 20 })],
   }),
 ]
+
+/** What the treasury does when nobody has decided anything: half for the players, half for buybacks. */
+const BY_ITSELF = { prizes: 50, burn: 50 } as const
+const saved = (t: Treasury) => ({ fees: t.fees.events === 100, shop: t.shop.events === 100 })
+/** Nobody has said where the money goes. "Save all of it" is a decision too, and then own is set. */
+export const undecided = (t: Treasury) => !t.own && saved(t).fees
+/**
+ * A new game never starts with a treasury that does nothing. What the creator has decided stays, and the rest runs by itself:
+ * half buys coins back, and half goes to whatever prizes there are. Without any, the best players of every day get them.
+ * said: what the description says about buybacks. The creator wrote it, so it counts like this until they change it.
+ */
+export function runsByItself(e: Economy, planned = false, said?: Pick<BuybackSaid, 'percent' | 'buybacks' | 'rule'> | null): Economy {
+  const t = e.treasury, open = { fees: undecided(t), shop: !t.own && saved(t).shop }
+  if (!open.fees && !open.shop) return e
+  let { fees, contests } = t, { rules } = e, { buybacks } = t
+  if (open.fees) {
+    const burn = said?.percent ?? BY_ITSELF.burn, rest = 100 - burn
+    const pays = contests.length > 0 || !!t.matchPrize || e.rules.some((r) => r.on && r.then.some((x) => x.do === 'coins'))
+    if (!pays && !planned && rest) contests = [economySchema.shape.treasury.shape.contests.element.parse(contest({ id: 'day', name: 'Best of the day', every: 'day', share: 10 }))]
+    const events = !planned ? 0 : pays ? Math.round(rest * 0.4) : rest
+    fees = { build: 0, burn, prizes: rest - events, events }
+    if (said) {
+      const mine = buybacks ?? [], more = said.buybacks.filter((b) => !mine.some((x) => x.on === b.on)).map((b) => ({ ...b, id: `said-${b.on}` }))
+      if (more.length) buybacks = [...mine, ...more].slice(0, 4)
+      if (said.rule && rules.length < 20 && !rules.some((r) => sameRule(r, said.rule!))) rules = [said.rule, ...rules]
+    }
+  }
+  return { ...e, rules, treasury: { ...t, fees, shop: open.shop ? likeTrades(fees) : t.shop, contests, ...(buybacks && { buybacks }) } }
+}
+/** The same thing at the same moment. Its number and its limit do not matter. */
+export const sameRule = (a: Rule, b: Rule) => JSON.stringify([a.when, a.then]) === JSON.stringify([b.when, b.then])
+
+// ---- Buybacks -------------------------------------------------------------------
+
+const BOUGHT_ON: Record<Exclude<Buyback['on'], 'minutes'>, (n: string, one: boolean, symbol: string) => string> = {
+  volume: (n) => `every $${n} traded`, cap: (n) => `every time the market cap has grown by another $${n}`,
+  runs: (n, one) => (one ? 'after every run' : `every ${n} runs`), matches: (n, one) => (one ? 'after every match' : `every ${n} matches`),
+  players: (n, one) => (one ? 'with every new player' : `every ${n} new players`), spent: (n, _, symbol) => `every ${n} ${symbol} spent in the shop`,
+}
+/** "every hour", "every $500 traded". */
+export const buybackWhen = (b: Pick<Buyback, 'on' | 'every'>, symbol: string) => (b.on === 'minutes' ? `every ${span(b.every * 60_000).replace(/^an? /, '')}` : BOUGHT_ON[b.on](num(b.every), b.every === 1, symbol))
+const usedPart = (share: number) => (share === 100 ? 'all of the buyback money' : `${share}% of the buyback money`)
+/** "Every hour, all of the buyback money buys GOW, which is then burned." */
+export const describeBuyback = (b: Pick<Buyback, 'on' | 'every' | 'share'>, symbol: string) => `${upper(buybackWhen(b, symbol))}, ${usedPart(b.share)} buys ${symbol}, which is then burned.`
+export const buybackRules = (e: Pick<Economy, 'rules'>) => e.rules.filter((r) => r.on && r.then.some((t) => t.do === 'buyback'))
+export const buybackAlone = (symbol: string) => `Buybacks run by themselves: every hour, what has come in for them buys ${symbol}, which is then burned.`
+/** How the money for buybacks is used, in sentences. Empty when nothing is set aside and nothing asks for it. */
+export function describeBuybacks(e: Pick<Economy, 'treasury' | 'rules'>, symbol: string): string[] {
+  const { fees, shop, buybacks = [] } = e.treasury, money = fees.burn > 0 || shop.burn > 0
+  if (buybacks.length) return buybacks.map((b) => describeBuyback(b, symbol))
+  return !money || buybackRules(e).length ? [] : [buybackAlone(symbol)]
+}
+/** "28 of 100 matches", "in about 20 minutes". done: how much of every has happened. enough: there is money for it now. */
+export function buybackLeft({ on, every, done, enough }: { on: Buyback['on'] | 'rule'; every: number; done: number; enough: boolean }, symbol: string): string {
+  if (done >= every) return enough ? 'In a few minutes' : 'Waiting until there is enough money for a buyback'
+  if (on === 'minutes') return `In about ${span(Math.max(Math.ceil(every - done), 1) * 60_000)}`
+  const far = `${on === 'volume' || on === 'cap' ? '$' : ''}${num(Math.floor(done))} of ${on === 'volume' || on === 'cap' ? '$' : ''}${num(every)}`
+  return `${far} ${{ volume: 'traded', cap: 'more market cap', runs: 'runs', matches: 'matches', players: 'new players', spent: `${symbol} spent`, rule: 'times' }[on]}`
+}
+/** Somebody asks for buybacks and gives them no money. */
+export const buybackLacks = (e: Pick<Economy, 'treasury' | 'rules'>) => e.treasury.fees.burn === 0 && e.treasury.shop.burn === 0 && (!!e.treasury.buybacks?.length || buybackRules(e).length > 0)
+/** Whatever number a creator picks. */
+export const BUYBACK_RULE = 'At most one buyback every 10 minutes, and never so big that it moves the price by more than 5%. What is left waits for the next one.'
 
 // ---- Small words ---------------------------------------------------------------
 
@@ -152,6 +217,7 @@ export function describeThen(t: Then, g: Terms): { get: boolean; text: string } 
     case 'badge': return get(`the badge ${quoted(t.name)}`)
     // Never without "up to": all coin rules together have a limit per day.
     case 'coins': return get(`up to ${num(t.coins)} ${g.symbol}`)
+    case 'buyback': return { get: false, text: `${t.each > 1 ? `every ${ordinal(t.each)} time, all players together, ` : ''}${usedPart(t.share)} buys ${g.symbol}, which is then burned` }
     case 'pack': return get('an offer to open a card pack')
     case 'say': return { get: false, text: `the game says ${quoted(t.text)}` }
     case 'look': return { get: false, text: listed([...(t.time ? [SKY[t.time]] : []), ...(t.weather ? [AIR[t.weather]] : [])]) || 'nothing changes' }
@@ -216,7 +282,7 @@ function describeCounts(counts: readonly Counts[] | undefined, together: boolean
 
 /** What the winner of a match gets, in full. */
 export const describeMatchPrize = (p: MatchPrize, symbol: string) =>
-  `Whoever wins a match against others gets up to ${num(p.share)}% of the prize pot. That is for a match with 8 people who can win. With fewer people it is less. To win it, a player must hold ${num(p.minHold)} ${symbol}.`
+  `Whoever wins a match against others gets up to ${num(p.share)}% of the prize pot. That is for a match with 8 people who can win. With fewer people it is less.${p.places && p.places.length > 1 ? ` The first ${p.places.length === 2 ? 'two' : 'three'} places share it: ${listed(p.places.map((n) => `${n}%`))}.` : ''} To win it, a player must hold ${num(p.minHold)} ${symbol}.`
 
 /** "Up to 8 people can play against each other, last one standing." rooms: what the game can do right now. */
 export function describeTogether(t: Together | undefined, rooms: readonly ManifestRoom[]): string {
@@ -237,8 +303,12 @@ export function describeRule(r: Rule, g: Terms): string {
   const happens = [...(gets.length ? [`${who} ${all ? 'gets' : 'get'} ${listed(gets)}`] : []), ...rest]
   const limit = describeLimit(r)
   // The winner of a match is known by itself, so nothing more is said there.
-  const time = describeTime(r), when = describeWhen(r.when, g, r.limit), where = r.when.on === 'won' ? '' : whereWords(r.counts)
-  return `${time ? `${upper(time)}, ${when.charAt(0).toLowerCase()}${when.slice(1)}` : when}, ${gets.length || all ? '' : `for ${who}, `}${listed(happens)}${limit ? `, ${limit}` : ''}.${where && ` Only ${where}.`}`
+  const time = describeTime(r), when = describeWhen(r.when, g, r.limit), where = r.when.on === 'won' ? '' : whereWords(r.counts), only = where && ` Only ${where}.`
+  // A count of all players together is the beginning of the sentence, or nobody knows whose hundredth time it is.
+  const [first] = r.then, begin = time ? `${upper(time)}, every` : 'Every'
+  if (r.then.length === 1 && first!.do === 'buyback' && first!.each > 1 && when.startsWith('When '))
+    return `${begin} ${num(first!.each)} times ${when.slice(5)}, counted over ${all ? 'all players' : who}, ${usedPart(first!.share)} buys ${g.symbol}, which is then burned.${limit ? ` Each player counts ${limit}.` : ''}${only}`
+  return `${time ? `${upper(time)}, ${when.charAt(0).toLowerCase()}${when.slice(1)}` : when}, ${gets.length || all ? '' : `for ${who}, `}${listed(happens)}${limit ? `, ${limit}` : ''}.${only}`
 }
 
 // ---- Players ----------------------------------------------------------------------
@@ -282,7 +352,7 @@ export function describeItem(i: Item, g: Terms): string {
 // ---- The treasury -------------------------------------------------------------------
 
 const GOES: Record<PotId, string> = {
-  prizes: 'to prizes', events: 'into the savings for events', build: 'to the AI that builds the game', burn: 'into taking coins out of the supply for good',
+  prizes: 'to prizes', events: 'into the savings for events', build: 'to the AI that builds the game', burn: 'into buybacks, which take coins out of the supply for good',
 }
 
 /** "70% of the trading fees go to prizes and 30% into the savings for events." */
@@ -400,6 +470,14 @@ export function diffEconomy(before: Economy, after: Economy, g: Pick<Terms, 'sym
   }))
   const [had, has] = [before.treasury.matchPrize, after.treasury.matchPrize]
   if (!same(had, has)) out.push(has ? `${had ? 'The prize for winning a match changes from the next match' : 'New, from the next match'}. ${describeMatchPrize(has, g.symbol)}` : 'The winner of a match no longer gets a part of the prize pot.')
+  const bought = [before.treasury, after.treasury].map((t) => t.buybacks ?? []) as [Buyback[], Buyback[]]
+  out.push(...compare(bought[0], bought[1], {
+    added: (b) => `New: ${lower(describeBuyback(b, g.symbol))}`,
+    removed: (b) => `No more buybacks ${buybackWhen(b, g.symbol)}.`,
+    changed: (b) => [`Buybacks changed: ${lower(describeBuyback(b, g.symbol))}`],
+  }))
+  if (bought[0].length && !bought[1].length) out.push(...describeBuybacks(after, g.symbol))
+  if (buybackLacks(after) && !buybackLacks(before)) out.push('Nothing more is set aside for buybacks. They end when the money that is there is used.')
   out.push(...diffRulePay(before.treasury, after.treasury, g.symbol, g.payEnds))
   out.push(...compare(before.rules, after.rules, {
     added: (r) => `New rule${r.on ? '' : ', still switched off'}: ${describeRule(r, now)}`,
@@ -444,10 +522,22 @@ export function diffPlugins(before: Plugins, after: Plugins): string[] {
 }
 
 /** Wishes and the "never" list are notes to the AI, so players only hear that they changed. rooms: how people can play the game together. */
-export function diffSettings(before: Settings, after: Settings, dials: DialView[], rooms: readonly ManifestRoom[] = []): string[] {
-  const out: string[] = []
+/** The ways to play a creator has shaped, one sentence each: "“Duos”: Sides of 2 (duos), up to 24 people. ..." */
+export function describeFormats(m: MatchSettings, made: Plays): string[] {
+  const { formats, waits } = formatsOf({ match: m }, made, 'works'), say = (f: MatchFormat) => `“${f.name}”: ${linesOf(f).join(' ')}`
+  return [...formats.map((v) => say(v.format)), ...waits.map((f) => `${say(f)} It waits until the game can do it.`)]
+}
+
+export function diffSettings(before: Settings, after: Settings, dials: DialView[], made: Plays = { rooms: [] }): string[] {
+  const out: string[] = [], { rooms } = made
   const [was, is] = [describeTogether(before.together, rooms), describeTogether(after.together, rooms)]
-  if (was !== is) out.push(after.together && after.together.way !== 'alone' ? `From the next match: ${lower(is)}` : 'The game is for one player again.')
+  if (before.match || after.match) {
+    const [old, now] = [before, after].map((s) => (s.match ? describeFormats(s.match, made) : [])) as [string[], string[]]
+    out.push(...now.filter((x) => !old.includes(x)).map((x) => `New way to play from the next match, ${x}`))
+    const gone = (before.match?.formats ?? []).filter((f) => !after.match?.formats.some((x) => x.id === f.id)).map((f) => `“${f.name}”`)
+    if (gone.length) out.push(`${gone.join(', ')} cannot be played any more.`)
+    if (!after.match) out.push(after.together && after.together.way !== 'alone' ? `From the next match: ${lower(is)}` : 'The game is for one player again.')
+  } else if (was !== is) out.push(after.together && after.together.way !== 'alone' ? `From the next match: ${lower(is)}` : 'The game is for one player again.')
   for (const d of dials) {
     const [a, b] = [before.dials[d.key] ?? d.start, after.dials[d.key] ?? d.start]
     if (a !== b) out.push(`${d.label} is now ${num(b)}, ${b === d.start ? 'as the game had it at first' : `it was ${num(a)}`}.`)

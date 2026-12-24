@@ -1,81 +1,39 @@
 'use client'
 
-import Image from 'next/image'
-import Link from 'next/link'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Ago, PayoutsPaused, together } from '@/components/game/bits'
 import { Board } from '@/components/game/contest-panel'
-import { BackIcon } from '@/components/game/icons'
-import { useGame } from '@/components/game/use-game'
+import { load, ruleKey } from '@/components/rules/draft'
 import { ruleStatus } from '@/components/rules/rule-parts'
 import { Rulebook } from '@/components/rules/rulebook'
 import type { Chapter } from '@/components/rules/problems'
-import { useKept } from '@/components/rules/use-kept'
-import { Page } from '@/components/shell'
-import { Button, ButtonLink, useToast } from '@/components/ui'
-import { useWallet } from '@/components/wallet'
-import { api, gamePath, shortAddress, useConfig } from '@/lib/client'
+import { Button, useToast } from '@/components/ui'
+import { api, useConfig } from '@/lib/client'
 import { serverNow } from '@/lib/clock'
 import { paymentEnds, paysCoins } from '@/lib/limits'
 import { BY_HAND_LINE } from '@/lib/fair-wire'
 import type { GameDetail, GamePlan } from '@/lib/types'
-import { Ask } from './ask'
 import { Brief } from './brief'
 import { changesOf } from './changes'
-import { Waiting } from './loading'
+import { useStudio } from './frame'
 import { Numbers } from './numbers'
 import { LeaveSheet, SaveBar, SaveSheet } from './save-bar'
 import { useLeave } from './use-leave'
 import { useWords } from './use-words'
 import { useWork } from './use-work'
 
-export function Studio({ initial }: { initial: GameDetail }) {
-  const { game, changed, offline } = useGame(initial)
-  const { ready, session } = useWallet()
-  return (
-    <Page className="pt-2">
-      <header className="flex flex-wrap items-center gap-x-5 gap-y-4 pb-7">
-        <div className="min-w-0 flex-1">
-          <Link href={gamePath(game.mint)} className="-ml-2 inline-flex min-h-11 max-w-full items-center gap-2 rounded-xl px-2 font-medium text-ink-2 transition hover:text-ink"><BackIcon className="size-5 shrink-0" /><Image src={game.logo} alt="" width={48} height={48} className="size-6 rounded-lg object-cover" /><span className="truncate">{game.name}</span></Link>
-          <h1 className="text-[40px] leading-tight sm:text-[52px]">Studio</h1>
-        </div>
-        <ButtonLink href={gamePath(game.mint)} className="max-sm:hidden">See it as a player</ButtonLink>
-      </header>
-      {offline && <p role="status" className="mb-4 rounded-2xl bg-down-soft px-5 py-3 text-[15px] text-down">Could not refresh this page. The numbers may be a little old, we keep trying.</p>}
-      {!ready ? <Waiting /> : session === game.creator ? <Desk game={game} changed={changed} /> : <Closed game={game} />}
-    </Page>
-  )
-}
-
-/** Somebody else, or nobody yet. */
-function Closed({ game }: { game: GameDetail }) {
-  const { address, signIn, disconnect, connect } = useWallet()
-  const [busy, setBusy] = useState(false)
-  const other = address !== null && address !== game.creator
-  const go = async (what: () => Promise<unknown>) => { setBusy(true); await what().catch(() => {}); setBusy(false) }
-  return (
-    <section className="rounded-card bg-surface px-6 py-10 sm:px-10 sm:py-14">
-      <h2 className="text-3xl">{other ? 'This studio belongs to another wallet' : 'Is this your game?'}</h2>
-      <p className="mt-3 max-w-[56ch] text-lg text-ink-2">Here the creator of {game.name} sets its money, its rules and its shop. It opens for the wallet that launched the game, {shortAddress(game.creator)}.{other && ` You are here with ${shortAddress(address)}.`}</p>
-      <div className="mt-7 flex flex-wrap gap-3">
-        <Button tone="ink" size="lg" busy={busy} onClick={() => void go(async () => { if (other) await disconnect(); await (other ? connect().then(signIn) : signIn()) })}>{other ? 'Use another wallet' : 'Connect my wallet'}</Button>
-        <ButtonLink href={gamePath(game.mint)} size="lg">Back to the game</ButtonLink>
-      </div>
-    </section>
-  )
-}
-
-const asText = (raw: unknown) => (typeof raw === 'string' ? raw : null)
-
-function Desk({ game, changed }: { game: GameDetail; changed: () => void }) {
+/** The rulebook: money, rules, shop, prizes, and the brief the AI is held to. */
+export function Rules() {
+  const { game, changed } = useStudio()
   const toast = useToast()
   const { data: config } = useConfig()
   const w = useWork(game, config, changed)
   const [open, setOpen] = useState<Chapter | null>(null)
+  // The page "Build" sends a sentence here when it is a rule, and the line it goes into is in that chapter.
+  useEffect(() => { if (load(ruleKey(game.mint)) !== null) setOpen('rules') }, [game.mint])
   const [target, setTarget] = useState<{ key: string } | null>(null)
   const [checked, setChecked] = useState(false)
   const [reading, setReading] = useState(false)
-  const [wish, setWish] = useKept(`ploot:ask:${game.mint}`, asText)
   const book = useRef<HTMLDivElement>(null)
   const leave = useLeave(w.dirty)
 
@@ -90,8 +48,8 @@ function Desk({ game, changed }: { game: GameDetail; changed: () => void }) {
   const words = useWords(game.prompt, game.moments)
   const { ready, saved, together: meet } = w
   const changes = useMemo(() => (ready && saved ? changesOf(saved, ready, {
-    symbol: game.symbol, moments: game.moments, dials: game.dials, rooms: meet.rooms, ...(paysCoins(saved.economy.rules) && { payEnds: game.rulePot?.endsAt ?? paymentEnds(saved.economy.treasury.rulePay, serverNow()) }), works: (r) => ruleStatus(r, { moments: game.moments, without: game.without, live: game }, !!ready.plugins['collector-crypt'], true).is !== 'waits',
-  }) : []), [ready, saved, game, meet.rooms])
+    symbol: game.symbol, moments: game.moments, dials: game.dials, rooms: meet.rooms, match: meet.match, ...(paysCoins(saved.economy.rules) && { payEnds: game.rulePot?.endsAt ?? paymentEnds(saved.economy.treasury.rulePay, serverNow()) }), works: (r) => ruleStatus(r, { moments: game.moments, without: game.without, live: game }, !!ready.plugins['collector-crypt'], true).is !== 'waits',
+  }) : []), [ready, saved, game, meet])
   const bad = Object.keys(w.problems)
 
   const look = () => {
@@ -125,15 +83,14 @@ function Desk({ game, changed }: { game: GameDetail; changed: () => void }) {
           </div>
           {w.work ? (
             <Rulebook book={w.work} onChange={w.change} checked={checked} problems={w.problems} suggested={w.suggested} onSuggested={w.setSuggested} open={open} onOpen={setOpen} target={target}
-              game={{ symbol: game.symbol, prompt: game.prompt, price: game.pool.priceUsd, dials: game.dials, moments: game.moments, without: game.without, rooms: meet.rooms, roomsTested: meet.tested, saidTogether: meet.said, ...words, config, template: game.template, live: game }}
+              game={{ symbol: game.symbol, prompt: game.prompt, price: game.pool.priceUsd, dials: game.dials, moments: game.moments, without: game.without, rooms: meet.rooms, match: meet.match, roomsTested: meet.tested, saidTogether: meet.said, ...words, config, template: game.template, live: game }}
               plan={plan} reload={async () => changed()} plugins={w.work.plugins} onPlugins={(plugins) => w.change({ plugins })} />
           ) : w.read.error ? (
             <div className="px-4 sm:px-8"><p className="text-down">Your rules did not load. {w.read.error.message}</p><Button tone="ink" className="mt-4" onClick={() => void w.read.refresh()}>Try again</Button></div>
           ) : <div role="status" aria-label="Loading your rules" className="space-y-4">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="h-16 animate-pulse rounded-card bg-sunken" />)}</div>}
         </div>
-        <aside aria-label="AI, players and changes" className="grid items-start gap-x-10 gap-y-9 md:grid-cols-2 xl:grid-cols-1">
-          <Ask game={game} text={wish ?? ''} onText={(t) => setWish(t || null)} onSent={changed} />
-          <Brief game={game} words={words} />
+        <aside aria-label="The brief, players and changes" className="grid items-start gap-x-10 gap-y-9 md:grid-cols-2 xl:grid-cols-1">
+          <div id="brief" className="scroll-mt-4"><Brief game={game} words={words} /></div>
           <div className="space-y-9 px-1 sm:px-2"><Who game={game} /><Told game={game} /></div>
         </aside>
       </div>

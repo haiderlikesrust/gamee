@@ -1,7 +1,8 @@
 import type { ZodType } from 'zod'
+import { placesSchema } from '@/lib/match'
 import type { MatchPrize } from '@/lib/rooms'
 import { blankEconomy, readEconomy } from '@/lib/rules'
-import { contestSchema, cupSchema, CUP_LIMITS, EFFECTS, groupSchema, itemSchema, launchCupSchema, perksSchema, ruleSchema, settingsSchema, tierSchema, treasurySchema, type CupInput, type Economy, type EffectKey, type Settings } from '@/lib/types'
+import { buybackSchema, contestSchema, cupSchema, CUP_LIMITS, EFFECTS, groupSchema, itemSchema, launchCupSchema, perksSchema, ruleSchema, settingsSchema, tierSchema, treasurySchema, type CupInput, type Economy, type EffectKey, type Settings } from '@/lib/types'
 import { newId, settleIds } from './ids'
 import type { PlannedCup } from './lengths'
 import { inSteps, type Book } from './problems'
@@ -21,6 +22,8 @@ export function load(key: string): unknown {
 export function save(key: string, value: unknown) {
   try { localStorage.setItem(key, pack(value)) } catch { /* nothing to do */ }
 }
+/** A sentence from the page "Build" that belongs into the rulebook waits under this name. */
+export const ruleKey = (mint: string) => `ploot:rule:${mint}`
 export function drop(key: string) {
   try { localStorage.removeItem(key) } catch { /* nothing to drop */ }
 }
@@ -48,6 +51,7 @@ export function reviveEconomy(raw: unknown): Economy {
   }
   const pay = isObject(t.rulePay) ? t.rulePay : {}
   const prize = isObject(t.matchPrize) && ['share', 'minHold'].every((k) => typeof (t.matchPrize as Record<string, unknown>)[k] === 'number') ? (t.matchPrize as unknown as MatchPrize) : null
+  const buybacks = rows(buybackSchema, t.buybacks, 4)
   const tiers = rows(tierSchema, Array.isArray(raw.tiers) ? raw.tiers.map(withPerks) : [], 6)
   return {
     items: rows(itemSchema, raw.items, 12),
@@ -57,7 +61,9 @@ export function reviveEconomy(raw: unknown): Economy {
     treasury: {
       fees: parts('fees'), shop: parts('shop'), contests: rows(contestSchema, t.contests, 4),
       rulePay: { ...blank.treasury.rulePay, ...Object.fromEntries(['share', 'minHold', 'hours'].flatMap((k) => (typeof pay[k] === 'number' ? [[k, pay[k]]] : []))) },
-      ...(prize && { matchPrize: { share: prize.share, minHold: prize.minHold } }),
+      ...(prize && { matchPrize: { share: prize.share, minHold: prize.minHold, ...(placesSchema.safeParse(prize.places).success && prize.places && { places: prize.places }) } }),
+      ...(buybacks.length && { buybacks }),
+      ...(t.own === true && { own: true as const }),
     },
   }
 }
@@ -69,7 +75,7 @@ export function reviveSettings(raw: unknown): Settings {
   for (const key of Object.keys(settingsSchema.shape) as (keyof Settings)[]) {
     const schema = settingsSchema.shape[key] as ZodType
     // These are picked, not typed. There is no field that could show a wrong one.
-    const read = key === 'look' || key === 'minutes' || key === 'together' ? schema.safeParse(raw[key]).data ?? null : usable(schema, raw[key])
+    const read = key === 'look' || key === 'minutes' || key === 'together' || key === 'match' ? schema.safeParse(raw[key]).data ?? null : usable(schema, raw[key])
     if (raw[key] !== undefined && read !== null) Object.assign(out, { [key]: read })
   }
   return out

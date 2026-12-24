@@ -13,7 +13,7 @@ import { describeHit } from '../src/components/game/run-host'
 import { span } from '../src/components/game/units'
 import { learn } from '../src/lib/clock'
 import { contestProblem } from '../src/lib/limits'
-import { blankEconomy, describeContest } from '../src/lib/rules'
+import { blankEconomy, describeContest, runsByItself } from '../src/lib/rules'
 import { economySchema, launchCupSchema, settingsSchema, type ContestView, type Economy, type GameDetail, type RoundResult } from '../src/lib/types'
 import { contest, DAY, event, fees, HOUR, kit, plan, UNIT, wallet } from './kit'
 
@@ -126,12 +126,15 @@ describe('the first hours of a coin', () => {
     const idea = firstEvening(book(), 'RAIN')!
     expect(idea.contests).toHaveLength(1)
     expect(idea.events.map((e) => [e.after, e.lasts])).toEqual([[60, 30], [180, 60]])
-    // Nothing would come into the pots without it.
-    expect(idea.treasury!.fees.prizes).toBeGreaterThan(0)
-    expect(idea.treasury!.fees.events).toBeGreaterThan(0)
-    expect(Object.values(idea.treasury!.fees).reduce((a, b) => a + b)).toBe(100)
-    // Three things, what they have in common, and the split.
-    expect(idea.lines).toHaveLength(5)
+    // Money that nobody has divided finds its way to both by itself.
+    expect(idea.treasury).toBeNull()
+    const runs = runsByItself({ ...blankEconomy(), treasury: { ...blankEconomy().treasury, contests: idea.contests } }, true).treasury.fees
+    expect([runs.prizes > 0, runs.events > 0, Object.values(runs).reduce((a, b) => a + b)]).toEqual([true, true, 100])
+    // Three things and what they have in common.
+    expect(idea.lines).toHaveLength(4)
+    // Whoever has given both nothing is told what would change.
+    const mine = firstEvening(book({ treasury: plan({ fees: fees({ burn: 100 }), shop: { prizes: 0, events: 0, burn: 100 }, own: true }) }), 'RAIN')!
+    expect([mine.treasury!.fees.prizes > 0, mine.treasury!.fees.events > 0, Object.values(mine.treasury!.fees).reduce((a, b) => a + b), mine.lines.length]).toEqual([true, true, 100, 5])
     expect(idea.lines[3]).toMatch(/^The best run of each player counts\..*Winners must hold 10,000 RAIN\./)
     const economy = { ...blankEconomy(), treasury: { ...blankEconomy().treasury, ...idea.treasury, contests: idea.contests } }
     expect(economySchema.safeParse(economy).success).toBe(true)

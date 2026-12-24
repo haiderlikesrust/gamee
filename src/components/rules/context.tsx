@@ -2,8 +2,9 @@
 
 import { createContext, useContext } from 'react'
 import type { Loose, Offer } from '@/lib/brief'
-import { waysOf, type ManifestRoom, type RoomsTested, type RoomWayView, type TogetherSaid } from '@/lib/rooms'
-import type { Terms } from '@/lib/rules'
+import { meetOf, type ManifestMatch } from '@/lib/match'
+import type { ManifestRoom, RoomsTested, RoomWayView, TogetherSaid } from '@/lib/rooms'
+import { runsByItself, undecided, type Terms } from '@/lib/rules'
 import type { DialView, Economy, GameDetail, GamePlan, Moment, Plugins, PublicConfig, Rule, Settings, TemplateId, Without } from '@/lib/types'
 import type { Book, Chapter } from './problems'
 
@@ -20,6 +21,8 @@ export interface Game {
   without: readonly Without[]
   /** How people can play this game together. Empty: they cannot, or this site has no program for it. Then nothing speaks of it. */
   rooms: readonly ManifestRoom[]
+  /** What it can do when its creator shapes a match. Left out by games from before there was that. */
+  match?: ManifestMatch | undefined
   /** Our own test of playing together in the version players have. Only in the studio. */
   roomsTested?: RoomsTested
   /** What the description says about playing together. Only in the studio, because the create page shows it next to the question. */
@@ -32,6 +35,8 @@ export interface Game {
   open?: Moment[]
   /** Contests and events that stand in the description with a time, offered the same way. */
   timed?: GamePlan['timed']
+  /** What the description says about buybacks, offered the same way. */
+  buyback?: GamePlan['buyback']
   config: PublicConfig | undefined
   template: TemplateId | null
   /** Only in the studio: the game as players have it. */
@@ -75,7 +80,12 @@ export interface Desk {
 }
 
 /** The ways people can play it together, as it is chosen right now. */
-export const waysNow = ({ game, book }: Pick<Desk, 'game' | 'book'>): RoomWayView[] => waysOf(book.settings.together, game.rooms, 'works').ways
+export const waysNow = ({ game, book }: Pick<Desk, 'game' | 'book'>): RoomWayView[] => meetOf(book.settings, game, 'works').ways
+
+/** The rules as they will run. Before the launch, what nobody has decided about the money runs by itself. */
+export const asItRuns = ({ game, book }: Pick<Desk, 'game' | 'book'>): Economy => (game.live ? book.economy : runsByItself(book.economy, !!book.events?.length, game.buyback))
+/** Nobody has said yet where the money goes, and it will run by itself. */
+export const itself = ({ game, book }: Pick<Desk, 'game' | 'book'>) => !game.live && undecided(book.economy.treasury)
 
 const DeskContext = createContext<Desk | null>(null)
 export const DeskProvider = DeskContext.Provider

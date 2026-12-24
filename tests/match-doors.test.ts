@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { ROOMS } from './match-real'
 import { matchWorld, pot } from './match-prize-cases'
@@ -8,6 +10,7 @@ import { realTime } from '../rooms/kit/time'
 import { toProgram } from '../rooms/kit/wire'
 import { macOf } from '../rooms/key'
 import { startProgram, type Program } from '../rooms/server'
+import { KNOWN, settle, type ManifestMatch, type MatchDraft } from '../src/lib/match'
 import { openTicket, ROOM_ERRORS, type MatchGot, type MatchWorth, type RoomEntry, type RoomLook, type Together } from '../src/lib/rooms'
 import type { GameDetail as Detail, Settings } from '../src/lib/types'
 import { freePort } from './port'
@@ -174,6 +177,37 @@ describe('friends', () => {
     let hits = 0
     for (let i = 0; i < 10_000; i++) if (rooms.isFriendsCode(g, rooms.newFriendsCode(h))) hits++
     expect(hits).toBeLessThan(5)
+  })
+})
+
+describe('in a way to play that the creator has shaped', () => {
+  const { match } = JSON.parse(readFileSync(path.join(import.meta.dirname, '../games/templates/fps/manifest.json'), 'utf8')) as { match: ManifestMatch }
+  const make = (d: MatchDraft) => settle(d, match.most).format
+  const DUOS = make({ id: 'duos', name: 'Duos', sides: { as: 'equal', of: 2 }, goal: { is: 'last' }, people: { least: 2, most: 8 }, fill: 0 }), FREE = make({ ...KNOWN['free-for-all'], id: 'free', name: 'Free for all' })
+  const shaped = async () => { const g = await shared(); k.publish(g, { rooms: ROOMS, match }); k.run("UPDATE versions SET rooms = 'works' WHERE game_id = ?", g); k.run('UPDATE games SET settings = ? WHERE id = ?', JSON.stringify({ ...(JSON.parse(k.row(g).settings) as Settings), together: { way: 'versus' }, match: { formats: [DUOS, FREE] } }), g); return g }
+  test('the ticket says which one he wants, and nothing that this game does not have', async () => {
+    const g = await shaped()
+    await alone(g)
+    const t = opened(await goIn(g, person(), { want: 'any', format: 'free' }))
+    expect(t.wants).toBe('free'); expect(t.facts.formats!.map((f) => f.id)).toEqual(['duos', 'free']); expect(t.party).toBeNull()
+    // Somebody writes his own request: a format nobody has made, and a party with a code he has thought up.
+    const made = opened(await goIn(g, person(), { want: 'any', format: 'giants', party: 'ABCDEFGH23' }))
+    expect([made.wants, made.party]).toEqual([null, null])
+  })
+  test('a party is a room of friends of this game, with it they get in although nobody else is there, and they stand on one side', async () => {
+    const g = await shaped(), code = rooms.newFriendsCode(g), other = rooms.newFriendsCode(await shaped())
+    expect(await goIn(g, person(), { want: 'any', format: 'duos', party: other })).toEqual({ status: 200, nobody: true })
+    const ann = await plays(g, person(), { want: 'any', format: 'duos', party: code }), bob = await plays(g, person(), { want: 'any', format: 'duos', party: code })
+    // Strangers never see the code: it only stands in the tickets of the two.
+    expect([opened(ann.got).party, opened(bob.got).party, opened(ann.got).met, opened(ann.got).room]).toEqual([code, code, 'open', null])
+    const eve = await plays(g, person(), { want: 'any', format: 'duos' }), dan = await plays(g, person(), { want: 'any', format: 'duos' })
+    expect([opened(eve.got).party, opened(dan.got).party]).toEqual([null, null])
+    await until(() => ann.room?.people.length === 4 && ann.room.people.every((p) => p.side !== undefined))
+    const side = (who: typeof ann) => ann.room!.people.find((p) => p.seat === who.room!.seat)!.side
+    expect(ann.room!.format).toBe('duos')
+    expect(side(ann)).toBe(side(bob)); expect(side(eve)).toBe(side(dan)); expect(side(ann)).not.toBe(side(eve))
+    expect(JSON.stringify(eve.room)).not.toContain(code)
+    for (const p of [ann, bob, eve, dan]) p.close()
   })
 })
 

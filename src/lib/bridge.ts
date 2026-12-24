@@ -29,7 +29,7 @@ export interface GameSetup {
 export const lookIn = ({ time, weather }: GameSetup['look'], without: readonly Without[] = []): GameSetup['look'] =>
   ({ ...(time && !without.includes('time') && { time }), ...(weather && !without.includes('weather') && { weather }) })
 
-type Kept = 'item' | 'badge' | 'coins'
+type Kept = 'item' | 'badge' | 'coins' | 'buyback'
 /** What a rule does inside the game. What the server keeps is left out, and words are a function the AI wrote. */
 export type GameThen = Exclude<Then, { do: Kept | 'words' }> | { do: 'words' }
 /** A won match is no part of it: only the site knows who has won. */
@@ -157,7 +157,7 @@ export const wordsMoment = (ruleId: string) => `rule-${ruleId}`
  * Only for rules that are on, open to this player, and live: see waitingRules in GameDetail.
  */
 export function gameRule(r: Rule, left = r.limit.times): GameRule {
-  const then = r.then.flatMap((t): GameThen[] => (t.do === 'words' ? [{ do: 'words' }] : t.do === 'item' || t.do === 'badge' || t.do === 'coins' ? [] : [t]))
+  const then = r.then.flatMap((t): GameThen[] => (t.do === 'words' ? [{ do: 'words' }] : t.do === 'item' || t.do === 'badge' || t.do === 'coins' || t.do === 'buyback' ? [] : [t]))
   return {
     id: r.id,
     when: r.when.on === 'words' || r.when.on === 'won' ? { on: 'moment', key: wordsMoment(r.id), nth: 1 } : r.when,

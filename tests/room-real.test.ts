@@ -49,10 +49,11 @@ test('two people race: alike from the start, smooth, with the same places, again
   expect(one.results[0]!.says).toEqual(two.results[0]!.says)
   expect(one.results[0]!.says!.filter((p) => p > 0).toSorted()).toEqual([1, 2])
   expect(receipt!.seats.map((s) => [s.says, s.score])).toEqual([one, two].toSorted((x, y) => x.seat - y.seat).map((x) => [x.results[0]!.says, x.results[0]!.score]))
-  // All places and both buttons are on the screen at once: on a coin page, on a phone held sideways, and upright.
+  // All places and both buttons are on the screen at once. Computers have a line only when they were ahead of both, three at most: on a coin page, on a phone held sideways, and upright.
   for (const size of [{ width: 960, height: 540 }, { width: 740, height: 360 }, { width: 375, height: 620 }]) {
     await a.tab.setViewportSize(size)
-    expect(await a.look(() => { const c = document.querySelector('.cg-room .cg-card')!; return [c.scrollHeight > c.clientHeight + 1 || c.scrollWidth > c.clientWidth + 1, c.querySelectorAll('li').length, c.querySelectorAll('button').length] })).toEqual([false, 8, 2])
+    const [cut, lines, buttons] = await a.look(() => { const c = document.querySelector('.cg-room .cg-card')!; return [c.scrollHeight > c.clientHeight + 1 || c.scrollWidth > c.clientWidth + 1, c.querySelectorAll('li').length, c.querySelectorAll('button').length] as const })
+    expect([cut, buttons]).toEqual([false, 2]); expect(lines).toBeGreaterThanOrEqual(2); expect(lines).toBeLessThanOrEqual(5)
   }
   await a.tab.setViewportSize({ width: 960, height: 540 })
 

@@ -97,6 +97,7 @@ export function thenOptions(when: When | undefined, e: Pick<Economy, 'items'>, p
     row('coins', 'give coins from the prize pot', 'To keep', kept ?? (when?.on === 'buy' ? 'Buying never pays coins back.' : undefined)),
     row('item', 'give an item from the shop', 'To keep', kept ?? (e.items.length ? undefined : 'Your shop is empty.')),
     row('badge', 'give a badge', 'To keep'),
+    row('buyback', 'buy coins back and burn them', 'For the coin'),
     row('pack', 'offer a card pack', 'To keep', when?.on === 'pack' ? 'One pack never leads to the next.' : packs ? undefined : 'Card packs are off.'),
   ]
 }
@@ -115,6 +116,7 @@ export function thenOf(id: Then['do'], e: Pick<Economy, 'items'>, before?: Then,
     case 'item': return { do: 'item', item: e.items[0]?.id ?? '' }
     case 'badge': return { do: 'badge', name: '' }
     case 'pack': return { do: 'pack' }
+    case 'buyback': return { do: 'buyback', each: 100, share: 100 }
     case 'words': return { do: 'words', text: '' }
   }
 }

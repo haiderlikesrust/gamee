@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { cache } from 'react'
 import { installScript } from '@/components/game/install-script'
 import { PlayerWindow } from '@/components/game/player-window'
@@ -59,7 +59,10 @@ export async function generateViewport({ params }: Props): Promise<Viewport> {
 }
 
 export default async function Page({ params }: Props) {
-  const game = load((await params).slug)
+  const { slug } = await params, game = load(slug)
+  // Its page says why it is gone.
+  const off = game ? undefined : findGame(slug, true)
+  if (off) redirect(`/g/${off.mint}`)
   if (!game) notFound()
   return (
     <>

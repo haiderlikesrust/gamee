@@ -6,7 +6,7 @@ import { errorText } from '@/lib/client'
 import type { Terms } from '@/lib/rules'
 import type { GamePlan, Plugins } from '@/lib/types'
 import { chapterLine, CHAPTERS, NOTHING, notTaken, type ChapterText } from './chapters'
-import { DeskProvider, type Desk, type Game } from './context'
+import { asItRuns, DeskProvider, itself, type Desk, type Game } from './context'
 import { EarnFirst } from './earn'
 import { Feel } from './feel'
 import { FirstHours } from './first-hours'
@@ -91,7 +91,7 @@ export function Rulebook({ game, book, onChange, suggested, onSuggested, problem
         {!game.live && <FirstHours />}
         {list.map((c) => (
           <Leaf key={c.id} chapter={c} open={open === c.id} onToggle={() => go(open === c.id ? null : c.id)}
-            line={chapterLine(c.id, book, terms, game.dials, plugins, game.rooms)} bad={Object.keys(problems).filter((k) => chapterOf(k) === c.id).length}
+            line={c.id === 'money' && itself(desk) ? `Runs by itself until you decide. ${chapterLine(c.id, { ...book, economy: asItRuns(desk) }, terms, game.dials, plugins, game.rooms, game.match)}` : chapterLine(c.id, book, terms, game.dials, plugins, game.rooms, game.match)} bad={Object.keys(problems).filter((k) => chapterOf(k) === c.id).length}
             hint={c.id === 'rules' && waiting ? `Your description has ${waiting === 1 ? 'a rule' : `${waiting} rules`} in it. Open this to add ${waiting === 1 ? 'it' : 'them'}.` : null}
             suggest={c.id === 'packs' || c.id === 'together' ? null : (
               <Suggest chapter={c.id} desk={desk} mark={suggested[c.id]}

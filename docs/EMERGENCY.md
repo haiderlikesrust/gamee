@@ -13,6 +13,7 @@ Where something stands in `<` and `>`, type your own instead, without the two si
 | Prizes do not arrive, and players are waiting | 3 |
 | The computer or its disk is gone | 4 |
 | Somebody else may have seen the seed, or got into the computer | 5 |
+| One game must go: illegal, a fraud, a stolen name | 7 |
 | It is fixed | 6 |
 
 ## 1. Stop everything
@@ -97,3 +98,12 @@ Two places means two buildings. Paper or a USB stick, never a chat, an e-mail or
 - [ ] This page, printed.
 
 Then try it once while nothing is at stake: stop payouts, open one treasury in a wallet, and go on again.
+
+## 7. One game has to go
+
+Something illegal, a fraud or a stolen name:
+
+1. Type `npm run off -- <address of the coin> "Why it is gone"`, or use "Take a game off the site" on the admin page. Everybody who opens the page of the coin reads your reason.
+2. The game, its pictures and its place in every list are gone at once. Nobody can buy it here, and the AI stops working on it. Whoever holds the coin can still sell it on its page, and prizes that were won are still paid.
+3. The coin itself stays on Solana and can be traded elsewhere. Nobody can take it away.
+4. `npm run off` shows what is off, and `npm run off -- <address> --back` puts a game back.

@@ -62,7 +62,7 @@ it('the program reaches no secret, no database and no wallet', () => {
   const from = (file: string) => [...readFileSync(file, 'utf8').matchAll(/^import (type )?.*?from '(.+)'$/gm)].filter((m) => !m[1]).map((m) => m[2]!)
   const files = readdirSync('rooms').filter((f) => f.endsWith('.ts')); expect(files.length).toBeGreaterThan(6)
   const all = new Set(files.flatMap((f) => from(join('rooms', f))))
-  expect([...all].filter((x) => !x.startsWith('./') && !x.startsWith('node:')).toSorted()).toEqual(['../src/lib/rooms', 'ws', 'zod'])
+  expect([...all].filter((x) => !x.startsWith('./') && !x.startsWith('node:')).toSorted()).toEqual(['../src/lib/match', '../src/lib/rooms', 'ws', 'zod'])
   // The pretend players are for tests, and the contract itself needs nothing but zod.
-  expect([...all].some((x) => x.includes('kit'))).toBe(false); expect(from('src/lib/rooms.ts')).toEqual(['zod'])
+  expect([...all].some((x) => x.includes('kit'))).toBe(false); expect(from('src/lib/rooms.ts')).toEqual(['zod', './match-parts']); expect(from('src/lib/match-parts.ts')).toEqual(['zod']); expect(new Set(from('src/lib/match.ts'))).toEqual(new Set(['./match-parts', './rooms']))
 })

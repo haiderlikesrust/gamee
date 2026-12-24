@@ -30,6 +30,7 @@ export function settleIds(e: Economy): Economy {
   settle(e.items)
   settle(e.tiers, e.groups)
   settle(e.treasury.contests)
+  settle((e.treasury.buybacks ?? []).map((b) => ({ id: b.id, name: b.on })))
   if (!names.size) return e
   const now = (id: string) => names.get(id) ?? id
   const perks = <T extends Economy['tiers'][number] | Economy['groups'][number]>(row: T): T => ({ ...row, id: now(row.id), perks: { ...row.perks, items: row.perks.items.map(now) } })
@@ -37,7 +38,7 @@ export function settleIds(e: Economy): Economy {
     items: e.items.map((i) => ({ ...i, id: now(i.id), ...(i.tier && { tier: now(i.tier) }) })),
     tiers: e.tiers.map(perks),
     groups: e.groups.map(perks),
-    treasury: { ...e.treasury, contests: e.treasury.contests.map((c) => ({ ...c, id: now(c.id) })) },
+    treasury: { ...e.treasury, contests: e.treasury.contests.map((c) => ({ ...c, id: now(c.id) })), ...(e.treasury.buybacks && { buybacks: e.treasury.buybacks.map((b) => ({ ...b, id: now(b.id) })) }) },
     rules: e.rules.map((r) => ({
       ...r,
       when: r.when.on === 'buy' && r.when.item ? { ...r.when, item: now(r.when.item) } : r.when,

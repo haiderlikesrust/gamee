@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { templateManifest } from '@/lib/server/ai/plan'
 import { readRule } from '@/lib/server/ai/read'
+import { buybackRead } from '@/lib/server/ai/read/buyback'
 import { readTogether } from '@/lib/server/ai/read-together'
 import { roomsAt } from '@/lib/server/env'
 import { readIsFree, readWithModel } from '@/lib/server/ai/read/model'
@@ -46,6 +47,8 @@ export const POST = route({
   const clock = { now: Date.now(), launched: game?.launched_at ?? null }
   // Without a program for matches a sentence reads as it always did.
   const rooms = roomsAt() ? (game ? liveManifest(game)?.rooms : base!.rooms) ?? [] : null
+  const back = buybackRead(body.text, terms, !!rooms?.length)
+  if (back) return back
   const read = rooms ? readTogether(body.text, terms, rooms, clock) : readRule(body.text, terms, clock)
   if ((read.rule && !read.words) || read.settled || !body.final || !wallet) return read
   if (!readIsFree(body.text, terms)) {

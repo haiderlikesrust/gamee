@@ -1,4 +1,4 @@
-import type { Treasury } from '@/lib/types'
+import type { Treasury } from './types'
 
 // Dividing 100 whole percents. Whatever somebody does to one part, the others make room,
 // so there is never a sum to fix.
@@ -43,6 +43,12 @@ export function moveDivider<P extends string>(from: Parts<P>, left: NoInfer<P>, 
 
 /** Half of everything goes to prizes from now on. For a page that found contests or rules with nothing to pay them. */
 export const halfToPrizes = (t: Treasury): Treasury => ({ ...t, fees: setPart(t.fees, 'prizes', 50, 'events', 'prizes'), shop: setPart(t.shop, 'prizes', 50, 'events', 'prizes') })
+
+/** So many percent of the trades go to buybacks from now on. What is saved for events makes room first. */
+export function setAside(t: Treasury, percent: number): Treasury {
+  const { fees } = t, need = Math.max(percent - fees.burn, 0)
+  return { ...t, fees: fees.events >= need ? { ...fees, events: fees.events - need, burn: fees.burn + need } : setPart(fees, 'burn', percent, 'events', 'prizes') }
+}
 
 /** The parts that have something, in their fixed order. */
 export const filled = <P extends string>(parts: Parts<P>): P[] => keys(parts).filter((k) => parts[k] > 0)

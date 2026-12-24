@@ -2,7 +2,7 @@
 
 When people play one game together, their browsers have to talk to each other. A website cannot hold such connections, so there is a small second program for it. This page is for the person who runs the site.
 
-**The pages that use it are still being built.** Until they are finished, leave `ROOMS_URL` of the site empty. Then nothing on the site changes, and every game is for one player.
+Without it nothing on the site breaks: leave `ROOMS_URL` empty, and every game is for one player. With Dokploy do not follow the steps below, it is in [SERVER.md](SERVER.md) and takes a few minutes.
 
 - It puts people into rooms, passes on what they do 20 times a second, runs the clock and counts who is out.
 - It has **no database, no wallet and no AI**, and it knows no wallet address and no balance. The site asks it who has played, and decides alone what that is worth.
@@ -150,6 +150,8 @@ To end the matches at once, press Ctrl+C a second time, or type `systemctl kill 
 3. `systemctl start rooms`.
 4. Update the site right after it. Both have to speak the same language. In between, players play alone.
 
+An older program next to a newer site harms nobody, but it knows nothing of matches that a creator has shaped: it leaves out what it cannot read, and people play the older way of the same game (no sides, no rounds, up to 8). So never leave it like that for longer than an update takes.
+
 Do step 1 also before you restart the whole server. A button "Restart" on the page of the seller can cut everything at once.
 
 If somebody else may have seen the key: type `ROOMS_KEY_NUMBER=2` into `.env.local` of the site, do step 6 again, and restart both. The next time it is 3.
@@ -203,6 +205,30 @@ The sentences belong to the pages, which are built in another step.
 | Cards, 2 people | 1.6 to 2.6% | 14 to 17 MB | 0.2 Mbit/s | 0.2 Mbit/s |
 
 The empty program takes 92 MB and 0.3% of a core. The traffic has the headers of all layers in it.
+
+**Matches that a creator has shaped** take up to 24 people. *Measured* on 24 December 2026 in the same way, with 192 pretend people, the memory with the program itself in it:
+
+| Rooms of | Processor for 192 people | Memory | Traffic out for 100 people |
+|---|---|---|---|
+| 8 | 7.7% of a core | 117 MB | 7.1 Mbit/s |
+| 12 | 7.1% | 118 MB | 11.5 Mbit/s |
+| 16 | 7.6% | 117 MB | 13.5 Mbit/s |
+| 24 | 7.1% | 117 MB | 17.5 Mbit/s |
+
+So the size of a room costs the program nothing but traffic, two and a half times as much with 24 as with 8. One player in a room of 24 gets 20 KB a second. A message was there and back in 31 ms, 99 of 100 in less than 63.
+
+What decides the size is the computer of the player, who draws everybody. *Measured* with the realistic shooter in two pages at once on the same PC, everybody else a computer player, which is more work than people are. The slower ones are the same PC with its processor held back by Chrome, frames a second on the page that leads and on the other one:
+
+| People and computers | This PC | Half as fast | A quarter as fast |
+|---|---|---|---|
+| 8 | 144 and more | 75 and 106 | 46 and 55 |
+| 12 | 144 and more | 34 and 83 | 27 and 42 |
+| 16 | 144 and more | 45 and 82 | 14 and 22 |
+| 24 | 144 and more | 65 and 79 | 16 and 27 |
+
+Another program ran at the same time, so single numbers are off, as 12 against 24 shows. A PC half as fast plays 24 well. An old laptop or a cheap phone does not, and should get formats of 8. Real matches are easier than this: no more than 12 computers come in, however large the match is. The most a game takes is `most` under `match` in its manifest, and `ROOM_MOST` in `src/lib/rooms.ts` for all of them.
+
+**No prize for a goal in the creator's own words.** Only a game that an AI has built could have one. Our room test plays each kind of match once, and nobody counts how often all screens agreed about a goal that only this game has. So the site promises and pays nothing for it, neither from the prize pot nor through "players beaten" or a rule for a win, and the players read: "This match has a goal of its own, and we cannot check yet who wins it. So it has no prize." To change that, store with a version how many matches of its room test agreed, and give that to `forPoints()` in `src/lib/match.ts`. It asks for ten of ten.
 
 **Calculated** from that, not tried. A core of a rented server is taken as half as fast as this one, https in front as half as much work again, and all rooms as rooms of 8:
 

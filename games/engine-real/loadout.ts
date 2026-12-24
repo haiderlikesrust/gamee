@@ -89,6 +89,8 @@ export class Loadout {
     this.ctx.input.bind('next', { touch: 'Swap' })
     return true
   }
+  /** Takes everything away and gives this gun instead, for a match in which it changes with every rival who is beaten. */
+  only(kind: GunKind) { const base = GUN_STATS[kind]; if (!base) throw new Error(`Unknown gun "${String(kind)}". There is ${GUN_KINDS.join(', ')}`); const stats = { ...base, ...this.o.stats?.[kind] }; this.slots.splice(0, Infinity, { kind, stats, ammo: stats.magazine, left: Math.round(stats.spare * (this.o.spare ?? 1)) }); this.busy = 0; this.after = null; this.equip(0) }
   /** share 1 fills everything up. Returns false when it was full. */
   addAmmo(share = 0.5, kind?: GunKind): boolean {
     let any = false

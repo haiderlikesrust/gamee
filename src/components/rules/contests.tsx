@@ -5,7 +5,7 @@ import { everyText, isShort, mostShare, mostWinners, SHORT, usualShare } from '@
 import { contestSchema, type Contest } from '@/lib/types'
 import { ContestFields } from './contest-fields'
 import { ContestTime } from './contest-time'
-import { useDesk, waysNow } from './context'
+import { asItRuns, useDesk, waysNow } from './context'
 import { dryPrizes } from './earn-ways'
 import { AddButton, Entry, Example, Examples, Part } from './entry'
 import { Stepper, TextButton, TextField } from './fields'
@@ -13,7 +13,7 @@ import { PotIcon } from './icons'
 import { newId } from './ids'
 import { Fixes } from './length'
 import { crowdStop } from './lengths'
-import { halfToPrizes } from './split'
+import { halfToPrizes } from '@/lib/split'
 
 export const MOST_CONTESTS = 4
 const make = (c: Partial<Contest> & Pick<Contest, 'name' | 'every' | 'share'>): Contest => contestSchema.parse({ id: newId(), ...c })
@@ -48,7 +48,7 @@ export function Contests() {
   const set = (contests: Contest[]) => change({ treasury: { ...t, contests } })
   const patch = (id: string, next: Partial<Contest>) => set(t.contests.map((c) => (c.id === id ? { ...c, ...next } : c)))
   const add = (c: Contest) => { set([...t.contests, c]); showNew(c.id) }
-  const dry = dryPrizes(book.economy, game.live, 'there is nothing to win')
+  const dry = dryPrizes(asItRuns(desk), game.live, 'there is nothing to win')
   // Said inside the contest while it is open. Otherwise here, because no field of a closed one could show it.
   const crowded = t.contests.findLast((c) => crowdStop(c, t.contests.filter((x) => x !== c)))
   return (

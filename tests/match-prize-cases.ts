@@ -12,7 +12,7 @@ export const pot = (more: Partial<Economy['treasury']> = {}): Partial<Economy> =
 export const coinRule = (id: string, when: Rule['when'], coins: number, more: Partial<Rule> = {}) => rule({ id, when, then: [{ do: 'coins', coins }], limit: { times: 5, per: 'day' }, ...more })
 
 /** What every test about matches needs around a stage. */
-export async function matchWorld(name: string, makeStage: (k: Kit, M: Matches) => Stage | Promise<Stage>, more: Record<string, string> = {}) {
+export async function matchWorld<S extends Stage>(name: string, makeStage: (k: Kit, M: Matches) => S | Promise<S>, more: Record<string, string> = {}) {
   const k = await kit(name, more), M = await import('../src/lib/server/matches'), stops = await import('../src/lib/server/stops')
   const stage = await makeStage(k, M), { all, get, chain, rounds, treasury } = k
   afterEach(() => { vi.restoreAllMocks(); for (const id of stops.STOPS) stops.go(id); stage.reset() })
@@ -250,6 +250,14 @@ export async function prizeCases(name: string, makeStage: (k: Kit, M: Matches) =
       const g = await k.game(pot(), { buyers: [] }), [a, b] = [wallet(), wallet()]
       for (const w of [a, b]) await k.trade(g.id, w, 'buy', 30_000_000n)
       const m = await begin(g.id, [{ w: a }, { w: b }]); expect(m.worth(0)).toEqual({ counts: 'all', prize: 0, why: 'empty' })
+      const { winNow } = await import('../src/lib/server/earn')
+      // Large enough for a full room and not for two: the page says so before, and the match says so in it.
+      for (let i = 0; i < 40; i++) {
+        const now = winNow(k.row(g.id), { most: 8, side: 1 }), next = await begin(g.id, [{ w: a }, { w: b }]); await next.end([20, null])
+        if (!now) { expect(next.worth(0).why).toBe('empty'); await k.trade(g.id, wallet(), 'buy', 500_000_000n); await k.claimGameFees(g.id); k.pass(10 * MINUTE); continue }
+        expect(now).toMatchObject({ least: 0, from: expect.any(Number) }); expect(now.from).toBeGreaterThan(2); expect(now.from).toBeLessThanOrEqual(8)
+        expect(next.worth(0)).toEqual({ counts: 'all', prize: 0, why: 'few' }); break
+      }
       k.stops.stop('matches', 'a test'); const off = await begin(g.id, [{ w: a }, { w: b }]); expect(off.worth(0)).toEqual({ counts: 'none', prize: 0, why: 'rests' })
     })
   })

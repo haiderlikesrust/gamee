@@ -10,6 +10,8 @@ import { paintNext, resetPainters } from '../src/lib/server/ai/cover-queue'
 import { checkBases } from '../src/lib/server/ai/health'
 import { aiPaused, siteRoom } from '../src/lib/server/ai/openrouter'
 import { renewVersions } from '../src/lib/server/ai/versions'
+import { bringBack } from '../src/lib/server/ai/go-back'
+import { tendTryouts } from '../src/lib/server/ai/tryouts'
 import { autofixSweep, rollbackCheck, scheduleBuilds } from '../src/lib/server/ai/scheduler'
 import { requirePlaytest } from '../src/lib/server/ai/stage'
 import { backupRound } from '../src/lib/server/backups'
@@ -195,6 +197,9 @@ async function main() {
     loop('fees', 60 * SECOND, () => forLive('fees', 2, async (g) => ((await claimGameFees(g.id)) ? 'claimed trading fees' : undefined))),
     loop('schedule', 5 * SECOND, scheduleBuilds),
     loop('build', 2 * SECOND, startBuilds),
+    // Versions that wait for their creator, and older ones that come back. Usually nothing waits, and then it is one short query.
+    loop('looks', 5 * SECOND, async () => { const done = await tendTryouts(stopping.signal); if (done) log(`[looks] ${done}`) }),
+    loop('back', 5 * SECOND, async () => { const done = await bringBack(stopping.signal); if (done) log(`[back] ${done}`) }),
     loop('autofix', MINUTE, () => autofixSweep(stopping.signal)),
     // The admin page says so within a minute when no browser opens here, and stops saying it when one does again.
     loop('browser', 5 * MINUTE, requirePlaytest),

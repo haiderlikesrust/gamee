@@ -2,6 +2,7 @@ import {
   CLOSED, factsKey, fitsRole, lastOf, LIMITS, meter, PROGRAM_PATHS, readDown, readFromProgram, readUp, ROOM_MOST, sideOf, TIMES,
   type CloseCode, type Facts, type MatchGot, type MatchWorth, type OverWhy, type RoomAnswer, type RoomEntryBody, type RoomFromGame, type RoomInfo, type RoomStart, type RoomToGame, type ToProgram,
 } from '@/lib/rooms'
+import { oldWay } from '@/lib/match'
 import type { PlaySession } from '@/lib/types'
 
 // The page's end of a room: it gets a place from our site, connects to the program that passes messages on, and hands them
@@ -57,6 +58,8 @@ export interface MatchView {
   over: OverWhy | null
   /** The place of each seat, 1 is the best. In "last" as the program counted it, otherwise as this screen saw it. */
   places: (number | null)[] | null
+  /** Who was on which side, by seat. The room forgets it when the match is over. Left out where everybody plays for himself. */
+  sides?: Record<number, number>
   /** It ran already when he came in, so nothing was set aside for him. */
   midway: boolean
 }
@@ -182,10 +185,12 @@ export function createLink(world: World, changed: () => void) {
   const body = (): RoomEntryBody => ({
     // A code always wins, so somebody in an open room gets his own seat back and no other.
     want: view.code ? (view.open ? 'any' : 'friends') : wish.want,
-    ...(wish.way && { way: wish.way }), ...((view.code ?? wish.code) && { code: view.code ?? wish.code }), ...(view.session && { sessionId: view.session.sessionId }),
+    ...(wish.way && { way: wish.way }), ...(wish.format && { format: wish.format }),
+    // Friends who came together stay together in every match of the open room.
+    ...(wish.party && { party: wish.party }), ...((view.code ?? wish.code) && { code: view.code ?? wish.code }), ...(view.session && { sessionId: view.session.sessionId }),
   })
   /** Somebody who pressed Play wants to play. He never waits longer than this, and there is always a run alone. */
-  const quick = () => !welcomed && !view.code && wish.want === 'any' && !wish.code
+  const quick = () => !welcomed && !view.code && wish.want === 'any' && !wish.code && !wish.party
 
   function stop(out: Out) {
     turn++; over = true; stopWaiting()
@@ -291,7 +296,8 @@ export function createLink(world: World, changed: () => void) {
         break
       case 'load': {
         const spec = m.facts.ways.find((w) => w.way === m.way) ?? m.facts.ways[0]!
-        const start: RoomStart = { way: spec.way, as: spec.as, most: spec.most, side: spec.side, seat }
+        const format = m.facts.formats?.find((f) => f.id === m.format), now = format ? oldWay(format) : spec
+        const start: RoomStart = { way: now.way, as: now.as, most: now.most, side: now.side, seat, ...(format && { format }) }
         const key = JSON.stringify([view.code, m.load, start, factsKey(m.facts)])
         load = m.load
         // Only the connection was new. The game still stands with exactly this.
@@ -314,7 +320,8 @@ export function createLink(world: World, changed: () => void) {
         if (ticket && view.session && !(same && runs.has(m.match))) runs.set(m.match, { runId: ticket.id, sessionId: view.session.sessionId })
         // The program was gone in the middle of the last one, or he was gone when it said that it is time to ask. Our site knows how it ended.
         if (!same && view.match?.id && !view.match.got) void result(view.match.id, false)
-        if (!same) set({ match: { n: m.match, id: null, names: named({}), worth: null, got: null, over: null, places: null, midway: m.in < 0 } })
+        const start = view.frame?.start, sides = start?.format ? m.more?.sides : start && start.side > 1 ? m.seats.map((_, i) => sideOf(i, start.side)) : undefined
+        if (!same) set({ match: { n: m.match, id: null, names: named({}), worth: null, got: null, over: null, places: null, midway: m.in < 0, ...(sides && { sides: Object.fromEntries(m.seats.map((n, i) => [n, sides[i]!])) }) } })
         post(m)
         break
       }
@@ -322,11 +329,15 @@ export function createLink(world: World, changed: () => void) {
       case 'dealt': unheard = unheard.filter((x) => x.m instanceof ArrayBuffer || x.m.t !== 'deal'); post(m); break
       case 'over': {
         unheard = []
-        const places = view.frame?.start.as === 'last' && view.match?.n === m.match ? standing() : null
-        if (view.match?.n === m.match) setMatch({ over: m.why, ...(places && { places: places.map((p) => p || null) }) })
+        const places = view.frame?.start.as === 'last' && !view.frame.start.format && view.match?.n === m.match ? standing() : null
+        // Whoever came in later is not in the list of the start.
+        const later = Object.fromEntries((view.room?.people ?? []).flatMap((p) => (p.side === undefined ? [] : [[p.seat, p.side]])))
+        if (view.match?.n === m.match) setMatch({ over: m.why, ...(places && { places: places.map((p) => p || null) }), ...((view.match.sides || Object.keys(later).length > 0) && { sides: { ...view.match.sides, ...later } }) })
         post({ t: 'over', match: m.match, why: m.why, places })
         break
       }
+      // A friend has pressed it for all of them: away from here and into an open match, as one party.
+      case 'seek': if (view.code && !view.open) { const party = view.code; say({ t: 'leave' }); drop(); begun({ want: 'any', party, ...(m.format && { format: m.format }) }) } break
       case 'ask': if (m.what === 'start') void worth(m.match); else void result(m.match); break
     }
   }
@@ -423,6 +434,14 @@ export function createLink(world: World, changed: () => void) {
     say(m)
   }
 
+  function begun(body: RoomEntryBody) {
+    wish = body; tries = 0; over = false; welcomed = false; stopWaiting()
+    view = { ...EMPTY, session: view.session, frame: view.frame, code: body.code ?? null, open: body.want === 'any' }
+    changed()
+    const mine = turn + 1
+    if (quick()) stopWaiting = world.after(TIMES.giveUp, () => { if (mine === turn && !welcomed) stop({ is: 'alone', why: 'down' }) })
+    void goIn()
+  }
   function leave() {
     say({ t: 'leave' })
     stop({ is: 'left' })
@@ -431,14 +450,7 @@ export function createLink(world: World, changed: () => void) {
   return {
     get view() { return view },
     /** The first time, and again after it has stopped. */
-    enter(body: RoomEntryBody) {
-      wish = body; tries = 0; over = false; welcomed = false
-      view = { ...EMPTY, session: view.session, frame: view.frame, code: body.code ?? null, open: body.want === 'any' }
-      changed()
-      const mine = turn + 1
-      if (quick()) stopWaiting = world.after(TIMES.giveUp, () => { if (mine === turn && !welcomed) stop({ is: 'alone', why: 'down' }) })
-      void goIn()
-    },
+    enter: begun,
     fromFrame, leave,
     /** The game stands. to: how to talk to it. */
     ready(to: (m: RoomToGame) => void) {
@@ -449,7 +461,9 @@ export function createLink(world: World, changed: () => void) {
     /** The frame is gone. */
     unready() { post = () => {}; stands = knows = false },
     start: () => say({ t: 'start' }),
-    way: (way: RoomStart['way']) => say({ t: 'way', way }),
+    way: (way: RoomStart['way'], format?: string) => say({ t: 'way', way, ...(format && { format }) }),
+    /** Friends look for others to play against. Everybody in the room goes along. */
+    seek: () => say({ t: 'seek' }),
     hide(is: boolean) { if (is === hidden) return; hidden = is; say({ t: 'fit', hidden, slow }) },
     /** The phone has a connection again: nobody waits for the next try, and a connection that has been silent since then is a dead one. */
     awake() {

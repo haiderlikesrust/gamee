@@ -79,7 +79,7 @@ describe('the sentences', () => {
   })
   test('the public list says when playing together or its prize changes', () => {
     const before = settingsSchema.parse({}), rooms = [room('team'), room('versus', 'last')]
-    const say = (a: object, b: object) => diffSettings({ ...before, ...a }, { ...before, ...b }, [], rooms)
+    const say = (a: object, b: object) => diffSettings({ ...before, ...a }, { ...before, ...b }, [], { rooms })
     expect(say({}, { together: { way: 'versus', as: 'last' } })).toEqual(['From the next match: up to 8 people can play against each other, last one standing.'])
     expect(say({}, { together: { way: 'both' } })).toEqual(['From the next match: up to 8 people can play together as a team. Up to 8 people can play against each other, last one standing.'])
     expect(say({ together: { way: 'versus' } }, { together: { way: 'alone' } })).toEqual(['The game is for one player again.'])

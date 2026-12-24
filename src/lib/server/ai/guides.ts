@@ -73,7 +73,7 @@ export function pagesFor({ text: guide, look }: TemplateGuide, small: boolean) {
   const others = docsFor(look).filter((n) => !given.includes(n)).sort((a, b) => Number(wanted.includes(b)) - Number(wanted.includes(a)))
   const cut = small ? given.flatMap((n) => [...readGuide(n).matchAll(PART)].map(([, , about]) => `${n} (all of it, with ${about})`)) : []
   const list = [
-    ...(left.length ? [`Parts of the reference this game was not written with: ${left.map((p) => `${p.name} (${p.about})`).join(', ')}.`] : []),
+    ...(left.length ? [`Parts of the reference: ${left.map((p) => `${p.name} (${p.about})`).join(', ')}.`] : []),
     ...(cut.length + others.length ? [`Guides: ${[...cut, ...others.map((n) => `${n} (${aboutGuide(n)})`)].join(', ')}.`] : []),
   ]
   return {

@@ -1,4 +1,4 @@
-import { places } from '@/components/rules/split'
+import { places } from '@/lib/split'
 import { coins, usd } from '@/lib/client'
 import { CENT, earningOf } from '@/lib/explore'
 import { closesAt, limitWindow, payHours } from '@/lib/limits'
@@ -65,10 +65,11 @@ export const payHoursNow = ({ rulePot, economy }: Pick<GameDetail, 'rulePot'> & 
 function matchWay(game: WayGame): Way | null {
   const way = game.together?.ways.find((w) => w.way === 'versus'), { winNow } = game
   if (!way || !winNow) return null
+  const own = Object.entries(winNow.by ?? {}).find(([, n]) => n === winNow.most)?.[0], best = game.together?.ways.find((w) => w.format === own && own !== undefined) ?? way
   return {
-    id: 'match', kind: 'match', name: way.side > 1 ? 'Being in the team that wins a match' : 'Winning a match against others', usd: winNow.most * game.pool.priceUsd, coins: winNow.most,
+    id: 'match', kind: 'match', name: best.side > 1 ? 'Being in the team that wins a match' : 'Winning a match against others', usd: winNow.most * game.pool.priceUsd, coins: winNow.most,
     minHold: game.economy.treasury.matchPrize?.minHold ?? 0, endsAt: null, ...BEATS,
-    who: winNow.least < winNow.most ? `With ${way.most} people in it. With ${2 * way.side} it is ${coins(winNow.least)}` : 'Every match brings a new one',
+    who: winNow.by ? `For each winner of a full match${best.name ? ` of “${best.name}”` : ''}. With fewer people it is less` : winNow.from ? `With ${way.most} people in it. Matches have a prize from ${winNow.from} people on` : winNow.least < winNow.most ? `With ${way.most} people in it. With ${2 * way.side} it is ${coins(winNow.least)}` : 'Every match brings a new one',
   }
 }
 

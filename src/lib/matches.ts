@@ -1,4 +1,5 @@
 import { somebodyPlayed } from './fair'
+import { forPoints, judgedBy, partOf, placeSides, rivals, roundWinner, type SideRow } from './match'
 import { DOUBT, lastOf, type AfterWhy, type Receipt } from './rooms'
 
 // What a receipt is worth. No database and no clock in here, so the server and the tests judge with the same lines. The
@@ -43,7 +44,7 @@ export interface Known {
  * takes nobody's prize away. More than one is a side or a tie. shares: people the prize is divided by. places: for the same
  * people, null for everybody else. of: how many there are.
  */
-export interface Judged { beats: { winner: number; loser: number }[]; won: number[]; shares: number; places: (number | null)[]; of: number; /** Rows of people whose place against somebody nobody knows for sure: the screens say different things, or nothing. */ open: number[]; /** Why nobody has won, when it is one of these. */ why: Extract<AfterWhy, 'broke' | 'short' | 'differ' | 'silent'> | null; /** Rows the others doubt. */ doubted: number[] }
+export interface Judged { beats: { winner: number; loser: number }[]; won: number[]; shares: number; places: (number | null)[]; of: number; /** Rows of people whose place against somebody nobody knows for sure: the screens say different things, or nothing. */ open: number[]; /** Why nobody has won, when it is one of these. */ why: Extract<AfterWhy, 'broke' | 'short' | 'differ' | 'silent'> | null; /** Rows the others doubt. */ doubted: number[]; /** Only in a format: more than one side has the first place. */ tie?: boolean }
 
 /** The value for a day changes at midnight, so two of different days say nothing. Then it is the same connection. */
 const day = (from: string) => from.split('.', 1)[0]
@@ -56,11 +57,76 @@ export const inFirst = (j: Judged, i: number, first: number) => j.won.includes(i
 
 export function judge(r: Receipt, known: readonly (Known | null)[]): Judged {
   const nobody = (why: Judged['why']): Judged => ({ beats: [], won: [], shares: 1, places: r.seats.map(() => null), of: 0, open: [], why, doubted: [] })
-  if (r.way !== 'versus' || r.met === 'link') return nobody(null)
+  if (r.way !== 'versus' || r.met === 'link' || forPoints(r.format)) return nobody(null)
   // A match that we cut off ourselves has no winner.
   if (r.why === 'restart') return nobody('broke')
   const counts = r.seats.map((_, i) => { const k = known[i]; return k && k.holds && !k.barred ? k : null })
-  return r.as === 'last' ? lastStanding(r, counts, nobody) : byPlaces(r, counts)
+  return r.format ? bySides(r, counts, nobody, known) : r.as === 'last' ? lastStanding(r, counts, nobody) : byPlaces(r, counts)
+}
+
+/**
+ * He went away and did not come back. Whoever is beaten first and leaves then has not. In "last" the program writes down both for whoever
+ * goes while he stands, at the same moment. And whoever went before the last round began was not in the rest of them.
+ */
+export const leftIt = (r: Receipt, s: SeatIn) => s.out !== null && (s.done === null || (r.as === 'last' && s.done >= s.out) || s.out < (r.rounds?.at(-1)?.from ?? 0))
+/**
+ * A match in a format of its creator. A SIDE WINS, so a guest who holds out for his side helps it, and nothing is paid for him. Only sides
+ * with somebody who can win have a place. Who has won is never said by the winners: in "last" everybody who is beaten has said so
+ * himself, in everything else more than half of the people on other sides must have seen it (placeSides). With rounds the site counts them
+ * again, from what the program has written down about each one.
+ */
+function bySides(r: Receipt, counts: (Known | null)[], nobody: (why: Judged['why']) => Judged, known: readonly (Known | null)[]): Judged {
+  const f = r.format!, by = judgedBy(f), fallen = by === 'fallen', { seats } = r
+  if (by === 'together') return nobody(null)
+  if (r.length < MATCH.together) return nobody('short')
+  const sides = new Set(seats.flatMap((s, i) => (counts[i] ? [s.side] : []))), inIt = seats.flatMap((s, i) => (sides.has(s.side) ? [i] : []))
+  /** The place of each side on his screen. A seat that somebody else took later says what it says about him. */
+  const sees = (s: SeatIn): SideRow['says'] => s.says && Object.fromEntries([...sides].map((side) => [side, Math.min(...inIt.filter((i) => seats[i]!.side === side).map((i) => s.says![seats[i]!.seat] || Infinity))]).map(([side, n]) => [side, n === Infinity ? 0 : n]))
+  const rows = (outs?: readonly (number | null)[]): SideRow[] => inIt.map((i) => { const s = seats[i]!; return { side: s.side, out: outs ? outs[i] ?? null : s.done ?? s.out, left: leftIt(r, s), says: outs ? null : sees(s), from: counts[i]?.from ?? null } })
+  const ends = (timeUp: boolean) => ({ by, timeUp, up: f.time.up })
+  let place = new Map<number, number | null>()
+  if (f.rounds.of > 1) {
+    const gone = (side: number) => inIt.every((i) => seats[i]!.side !== side || leftIt(r, seats[i]!)), wins = new Map([...sides].map((side) => [side, gone(side) ? -1 : 0]))
+    for (const x of r.rounds ?? []) { const w = roundWinner(rows(x.outs), ends(x.time)); if (w !== null && wins.get(w)! >= 0) wins.set(w, wins.get(w)! + 1) }
+    // Nobody has won a round: then only somebody whose rivals have all left can be the first.
+    const none = [...wins.values()].every((n) => n < 1) && [...wins.values()].filter((n) => n === 0).length !== 1
+    place = new Map([...wins].map(([side, n]) => [side, none ? null : 1 + [...wins.values()].filter((o) => o > n).length]))
+  } else place = placeSides(rows(), ends(r.why === 'time'))
+  const first = [...place].filter(([, p]) => p === 1).map(([side]) => side), places = seats.map((s, i) => (counts[i] ? place.get(s.side) ?? null : null))
+  // Somebody of the first side should have fallen, the others say. Whoever says so has no win from it either: then nobody has.
+  const doubted = !fallen ? [] : inIt.filter((i) => {
+    const s = seats[i]!
+    if (s.done !== null || s.out !== null || !first.includes(s.side)) return false
+    const votes = new Map<string, boolean>()
+    seats.forEach((o, j) => { if (counts[j] && o.side !== s.side && (!counts[i] || elsewhere(counts[i]!, counts[j]!))) { const who = o.party == null ? counts[j]!.from! : `party ${o.party}`; votes.set(who, (votes.get(who) ?? true) && o.says?.[s.seat] === 0) } })
+    const say = [...votes.values()].filter(Boolean).length
+    return say >= DOUBT.others && say * 2 > votes.size
+  })
+  if (doubted.length) return { ...nobody('differ'), doubted }
+  /** He was really in it, to the end or until he was beaten. */
+  const there = (i: number) => { const s = seats[i]!; return !idle(s) && !leftIt(r, s) && (fallen ? s.in <= SECOND && s.away * 2 < until(r, s) : playedMs(r, s) >= MATCH.together) }
+  const gone = (s: SeatIn) => (s.done !== null ? r.length : s.out ?? r.length), together = (a: SeatIn, b: SeatIn) => Math.min(gone(a), gone(b)) - Math.max(a.in, b.in) - a.away - b.away
+  // Whoever left and came back on another side was a mate of both. Nobody has beaten him, and he has beaten nobody of them. The wall beat_rivals says the same.
+  const on = new Map<string, Set<number>>(); known.forEach((k, i) => { if (k) on.set(k.wallet, (on.get(k.wallet) ?? new Set()).add(seats[i]!.side)) })
+  const mates = (a: number, b: number) => on.get(known[a]!.wallet)!.has(seats[b]!.side) || on.get(known[b]!.wallet)!.has(seats[a]!.side)
+  const beats: Judged['beats'] = [], who = (i: number) => ({ side: seats[i]!.side, party: seats[i]!.party ?? null })
+  for (const a of inIt) for (const b of inIt) {
+    if (!counts[a] || !counts[b] || places[a] === null || places[b] === null || places[a]! >= places[b]! || !there(a) || !rivals(who(a), who(b)) || mates(a, b) || !elsewhere(counts[a]!, counts[b]!)) continue
+    if (fallen ? seats[b]!.in <= SECOND : together(seats[a]!, seats[b]!) >= MATCH.together) beats.push({ winner: a, loser: b })
+  }
+  const won = inIt.filter((i) => places[i] === 1 && beats.some((b) => b.winner === i)), open = fallen ? [] : inIt.filter((i) => counts[i] && places[i] === null)
+  const silent = !fallen && !won.length && seats.every((s, i) => !counts[i] || !s.says || leftIt(r, s))
+  return { beats, won, shares: Math.max(1, won.length), places, of: sides.size, open, why: won.length ? null : silent ? 'silent' : open.length && sides.size > 1 ? 'differ' : null, doubted: [], tie: first.length > 1 }
+}
+/**
+ * Millionths of the whole prize for each row of a match in a format. split: what the creator gives for each place. A side divides its
+ * part by everybody who began on it, and the part of somebody who cannot have it stays in the pot. All together never more than a million.
+ * Only a rival who was there from the start makes a place worth something: the prize was worked out with those, and being beaten uses up
+ * something of their day. The wall prize_rivals says the same.
+ */
+export function partsOf(r: Receipt, j: Judged, split: readonly number[] | undefined): number[] {
+  const begun = (side: number) => r.seats.filter((s) => s.side === side && s.in <= SECOND).length, at = new Map(r.seats.flatMap((s, i) => (j.places[i] === null ? [] : [[s.side, j.places[i]!] as const])))
+  return r.seats.map((s, i) => (s.in <= SECOND && j.beats.some((b) => b.winner === i && r.seats[b.loser]!.in <= SECOND) ? partOf(split, j.places[i]!, { sides: j.of, on: begun(s.side), tied: [...at.values()].filter((p) => p === j.places[i]).length }) : 0))
 }
 
 /**

@@ -5,7 +5,7 @@ import type { ContestView, Economy, GameDetail, GamePlan, Moment, Rule } from '@
 import { notTaken } from './chapters'
 import { stillSaid } from './evening'
 import type { PlannedCup } from './lengths'
-import { ofTrades } from './split'
+import { ofTrades } from '@/lib/split'
 
 // How players can earn the coin with what a creator has set, and whether there will be money for it.
 

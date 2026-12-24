@@ -164,6 +164,7 @@ One bit gets out: in a match of two, "The win is for fun" can mean that the othe
 - **It is a round of the new kind `match`,** paid by the code of the rounds with about ten changed lines. Asked eight times at once, the worker stopped between two steps, Solana or the program away, twenty matches at the same moment next to a short contest, a daily one and coin rules: one prize each, books and wallet agree, and the 132 money tests that exist still pass **[ran, `earn-attack/`]**.
 - **Free again at once** when nobody plays it any more. Before, two wallets that start matches and leave kept nearly the whole day's money from everybody, at no cost: 3,400 for a full room in place of 50,000. Now 48,000 **[ran, `earn-attack/locks.ts`]**.
 - Pot too small for a payment (0.001 SOL): "The prize pot is still filling up. This match has no prize yet."
+- Pot too small for so few people, and large enough for a full room: "With more people in it, this match would have a prize. The pot is still small." The button says from how many people on there is one, so nobody plays for a prize that two people cannot win yet.
 
 ### The big match
 

@@ -48,6 +48,11 @@ export function closeSaves() { holder.__plootSaves?.db.close(); delete holder.__
 
 const rowOf = (gameId: string, wallet: string) => own().db.prepare('SELECT text, rev FROM saves WHERE game_id = ? AND wallet = ?').get(gameId, wallet) as Saved | undefined
 
+/** How many players have saved something in a newer version than this one. */
+export function savedAfter(gameId: string, n: number): number {
+  try { return begun() ? (own().db.prepare('SELECT COUNT(*) n FROM saves WHERE game_id = ? AND version_n > ?').get(gameId, n) as { n: number }).n : 0 } catch (e) { logError('saves', e); return 0 }
+}
+
 /** Null: this player has none. Undefined: nobody can tell right now, so the page must not write over it. */
 export function savedFor(gameId: string, wallet: string): Saved | null | undefined {
   try {

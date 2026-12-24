@@ -4,16 +4,17 @@ import { dryPrizes } from '@/components/rules/earn-ways'
 import { TextButton } from '@/components/rules/fields'
 import { newId } from '@/components/rules/ids'
 import { LooseLines } from '@/components/rules/loose'
-import { halfToPrizes } from '@/components/rules/split'
+import { halfToPrizes } from '@/lib/split'
 import { cx } from '@/components/ui'
 import { coinLinesOf, contestsOf, looseOf, notesOf, type Loose, type Talk } from '@/lib/brief'
 import { lengthOf } from '@/lib/limits'
-import type { Contest, Economy } from '@/lib/types'
+import { runsByItself } from '@/lib/rules'
+import type { BuybackSaid, Contest, Economy } from '@/lib/types'
 
 /** The rulebook with this contest in it. When nothing goes to prizes, half does from then on, or there would be nothing to win. The page says so before the press. */
-export function withContest(e: Economy, c: Contest): Economy {
+export function withContest(e: Economy, c: Contest, buyback?: BuybackSaid): Economy {
   const treasury = { ...e.treasury, contests: [...e.treasury.contests, { ...c, id: newId() }] }
-  return { ...e, treasury: dryPrizes(e, null, '') ? halfToPrizes(treasury) : treasury }
+  return { ...e, treasury: dryPrizes(runsByItself({ ...e, treasury }, false, buyback), null, '') ? halfToPrizes(treasury) : treasury }
 }
 
 export interface Said {
@@ -50,10 +51,10 @@ const Row = ({ words, children, action }: { words: string[]; children: ReactNode
  * What was said about who earns coins, as one list under the brief. Whoever launches from here never sees the next step, so
  * a contest among it can be added with one press, and words that nothing came from can be made a rule. Nothing is added by itself.
  */
-export function CoinLines({ contests, rest, notes, loose, economy, symbol, onChange, onMake, onNothing }: Said & {
-  economy: Economy; symbol: string; onChange: (next: Economy) => void; onMake: (line: Loose) => void; onNothing: (words: string) => void
+export function CoinLines({ contests, rest, notes, loose, economy, symbol, buyback, onChange, onMake, onNothing }: Said & {
+  economy: Economy; symbol: string; /** What the description says about buybacks. */ buyback?: BuybackSaid; onChange: (next: Economy) => void; onMake: (line: Loose) => void; onNothing: (words: string) => void
 }) {
-  const mine = economy.treasury.contests, dry = dryPrizes(economy, null, 'there is nothing to win')
+  const mine = economy.treasury.contests, dry = dryPrizes(runsByItself(economy, false, buyback), null, 'there is nothing to win')
   const there = (c: Contest) => mine.find((x) => lengthOf(x) === lengthOf(c))
   // One sentence can ask for two contests. The second one goes by its name.
   const named = contests.map(({ contest, words }, i) => (words.length && !contests.slice(0, i).some((c) => c.words.some((w) => words.includes(w))) ? words : [contest.name]))
@@ -64,7 +65,7 @@ export function CoinLines({ contests, rest, notes, loose, economy, symbol, onCha
         const set = there(contest), full = mine.length >= MOST_CONTESTS
         return set
           ? <Row key={lengthOf(contest)} words={named[i]!}>is in your rules. {contestLine(set, symbol)} You can change it in the next step.{dry && ` ${dry}`}</Row>
-          : <Row key={lengthOf(contest)} words={named[i]!} action={!full && <TextButton aria-label={`Add this contest: ${contest.name}`} onClick={(e) => { const list = e.currentTarget.closest('ul'); onChange(withContest(economy, contest)); list?.focus({ preventScroll: true }) }}>Add this contest</TextButton>}>
+          : <Row key={lengthOf(contest)} words={named[i]!} action={!full && <TextButton aria-label={`Add this contest: ${contest.name}`} onClick={(e) => { const list = e.currentTarget.closest('ul'); onChange(withContest(economy, contest, buyback)); list?.focus({ preventScroll: true }) }}>Add this contest</TextButton>}>
               is not set yet. {contestLine(contest, symbol)}{says && ` ${says}`}{full ? ` ${MOST_CONTESTS} contests is the most a game can have.` : dry && ' Half of what comes in then goes to prizes.'}
             </Row>
       })}

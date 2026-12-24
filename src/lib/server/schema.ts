@@ -173,7 +173,11 @@ CREATE TABLE IF NOT EXISTS jobs (
   error TEXT,
   created_at INTEGER NOT NULL,
   started_at INTEGER,
-  finished_at INTEGER
+  finished_at INTEGER,
+  -- The card of the plan, how careful, and which AI. See director.ts.
+  card TEXT,
+  care TEXT,
+  maker TEXT
 ) STRICT;
 CREATE INDEX IF NOT EXISTS jobs_status ON jobs(status, created_at);
 CREATE INDEX IF NOT EXISTS jobs_game ON jobs(game_id, created_at);
@@ -228,8 +232,50 @@ CREATE TABLE IF NOT EXISTS versions (
   created_at INTEGER NOT NULL,
   -- What our room test said about playing it together. Null: it has no such way, or was never tested, and then nobody plays it together.
   rooms TEXT CHECK (rooms IN ('works','broken')),
+  -- Which AI wrote it, or 'creator' for an older version that was put back. Null: from before this was written down.
+  maker TEXT,
+  -- What it cost, in micros, with everything that was sent back before it.
+  cost INTEGER,
+  -- For an older version that was put back: which one it is.
+  back_to INTEGER,
   PRIMARY KEY (game_id, n)
 ) STRICT;
+
+-- A version that waits for its creator. Only when it is taken does it become a row in versions.
+CREATE TABLE IF NOT EXISTS tryouts (
+  id TEXT PRIMARY KEY,
+  game_id TEXT NOT NULL REFERENCES games(id),
+  job_id TEXT NOT NULL,
+  card TEXT,
+  status TEXT NOT NULL CHECK (status IN ('open','live','back','gone')),
+  base_n INTEGER NOT NULL,
+  notes TEXT NOT NULL,
+  playtest TEXT,
+  rooms TEXT,
+  made_at INTEGER NOT NULL,
+  ends_at INTEGER NOT NULL,
+  -- What its build said about the brief, and what it was built on, as JSON. It is needed again when it goes live.
+  outcome TEXT NOT NULL DEFAULT '{}',
+  remarks TEXT,
+  closed_at INTEGER,
+  version_n INTEGER
+) STRICT;
+-- One at a time, so nobody has to compare three.
+CREATE UNIQUE INDEX IF NOT EXISTS tryouts_one ON tryouts(game_id) WHERE status = 'open';
+CREATE INDEX IF NOT EXISTS tryouts_due ON tryouts(ends_at) WHERE status = 'open';
+CREATE INDEX IF NOT EXISTS tryouts_game ON tryouts(game_id, made_at);
+
+-- What people decided about the build. before and after are the plan as JSON, for taking it back.
+CREATE TABLE IF NOT EXISTS diary (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  game_id TEXT NOT NULL REFERENCES games(id),
+  ts INTEGER NOT NULL,
+  who TEXT NOT NULL,
+  what TEXT NOT NULL,
+  before TEXT,
+  after TEXT
+) STRICT;
+CREATE INDEX IF NOT EXISTS diary_game ON diary(game_id, id);
 
 CREATE TABLE IF NOT EXISTS bugs (
   id TEXT PRIMARY KEY,
@@ -623,6 +669,8 @@ export function migrate(d: DatabaseSync) {
   d.exec('CREATE INDEX IF NOT EXISTS fair_runs_out ON fair_runs(game_id, wallet) WHERE out IS NOT NULL')
   // Which wallets signed in from where.
   d.exec('CREATE INDEX IF NOT EXISTS sessions_visitor ON sessions(visitor, wallet) WHERE wallet IS NOT NULL')
+  // What was already spent on a card of the plan.
+  d.exec('CREATE INDEX IF NOT EXISTS jobs_card ON jobs(game_id, card) WHERE card IS NOT NULL')
   // Last: they need the new columns, and copying the rounds would take away the ones that stand on them.
   d.exec(ROOM_WALLS)
 }
@@ -676,6 +724,30 @@ CREATE TRIGGER IF NOT EXISTS prize_waits BEFORE UPDATE OF status ON rounds WHEN 
 CREATE TRIGGER IF NOT EXISTS prize_fits BEFORE INSERT ON rewards WHEN EXISTS (SELECT 1 FROM rounds WHERE id = NEW.round AND kind = 'match') AND NOT EXISTS (SELECT 1 FROM prize_seats WHERE 'm-' || match_id = NEW.round AND wallet = NEW.wallet AND won = 1)
   BEGIN SELECT RAISE(ABORT, 'this player did not win this match'); END;
 CREATE TRIGGER IF NOT EXISTS beat_stays BEFORE UPDATE ON beats BEGIN SELECT RAISE(ABORT, 'a match is written once'); END;
+-- A match in a format of its creator knows the side of everybody. Friends who came together are on one side.
+CREATE TRIGGER IF NOT EXISTS side_known BEFORE INSERT ON seats WHEN NEW.side IS NULL AND (SELECT format FROM matches WHERE id = NEW.match_id) IS NOT NULL
+  BEGIN SELECT RAISE(ABORT, 'nobody knows on which side he was'); END;
+CREATE TRIGGER IF NOT EXISTS party_stays BEFORE INSERT ON seats WHEN NEW.party IS NOT NULL AND EXISTS (SELECT 1 FROM seats WHERE match_id = NEW.match_id AND party = NEW.party AND side IS NOT NEW.side)
+  BEGIN SELECT RAISE(ABORT, 'friends who came together are on one side'); END;
+CREATE TRIGGER IF NOT EXISTS side_stays BEFORE UPDATE OF side, party ON seats WHEN NEW.side IS NOT OLD.side OR NEW.party IS NOT OLD.party
+  BEGIN SELECT RAISE(ABORT, 'a match is written once'); END;
+CREATE TRIGGER IF NOT EXISTS format_stays BEFORE UPDATE OF format ON matches WHEN NEW.format IS NOT OLD.format
+  BEGIN SELECT RAISE(ABORT, 'a match is written once'); END;
+-- While a new release comes up, the one before still runs beside it. It reads a receipt without the format, so it would get the sides wrong and leave a prize that nobody can be paid. It has to leave this match to us.
+CREATE TRIGGER IF NOT EXISTS format_ends BEFORE UPDATE OF receipt ON matches WHEN OLD.format IS NOT NULL AND NEW.receipt IS NOT NULL AND OLD.receipt IS NULL AND json_extract(NEW.receipt, '$.format') IS NULL
+  BEGIN SELECT RAISE(ABORT, 'this match has a format, and its receipt has none'); END;
+-- Nobody is beaten by his own side or by a friend.
+CREATE TRIGGER IF NOT EXISTS beat_rivals BEFORE INSERT ON beats
+  WHEN EXISTS (SELECT 1 FROM seats x JOIN seats y ON y.match_id = x.match_id JOIN runs b ON b.id = y.run_id
+               WHERE x.run_id = NEW.run_id AND b.wallet = NEW.loser AND x.side IS NOT NULL AND (x.side = y.side OR x.party = y.party))
+  BEGIN SELECT RAISE(ABORT, 'nobody was beaten here'); END;
+-- A prize needs somebody of another side who was in it and is behind him, over another connection. So a squad against computers alone never gets one.
+CREATE TRIGGER IF NOT EXISTS prize_rivals BEFORE INSERT ON rewards
+  WHEN EXISTS (SELECT 1 FROM rounds r JOIN matches m ON 'm-' || m.id = r.id WHERE r.id = NEW.round AND r.kind = 'match' AND m.format IS NOT NULL)
+    AND NOT EXISTS (SELECT 1 FROM prize_seats w JOIN prize_seats l ON l.match_id = w.match_id
+                    WHERE 'm-' || w.match_id = NEW.round AND w.wallet = NEW.wallet AND w.won = 1 AND w.place IS NOT NULL AND l.side <> w.side AND l.came <> w.came
+                      AND (l.party IS NULL OR w.party IS NULL OR l.party <> w.party) AND (l.place IS NULL OR l.place > w.place))
+  BEGIN SELECT RAISE(ABORT, 'this player did not win this match'); END;
 `
 
 /** What the rulebook added to older tables. */
@@ -694,6 +766,13 @@ const RULEBOOK: [table: string, column: string][] = [
   ['purchases', 'noticed INTEGER NOT NULL DEFAULT 1'],
   // Playing together.
   ['sessions', 'room INTEGER NOT NULL DEFAULT 0'], ['versions', "rooms TEXT CHECK (rooms IN ('works','broken'))"],
+  // The owner took it off the site, see off.ts.
+  ['games', 'off_at INTEGER'], ['games', 'off_why TEXT'],
+  // The creator directs the build.
+  ['jobs', 'card TEXT'], ['jobs', 'care TEXT'], ['jobs', 'maker TEXT'], ['versions', 'maker TEXT'], ['versions', 'cost INTEGER'], ['versions', 'back_to INTEGER'],
+  // Formats of a creator. place: only for somebody who gets a part of the prize.
+  ['matches', 'format TEXT'], ['seats', 'side INTEGER CHECK (side BETWEEN 0 AND 23)'], ['seats', 'party TEXT'],
+  ['prize_seats', 'side INTEGER CHECK (side BETWEEN 0 AND 23)'], ['prize_seats', 'party TEXT'], ['prize_seats', 'place INTEGER CHECK (place BETWEEN 1 AND 3)'],
 ]
 
 /**

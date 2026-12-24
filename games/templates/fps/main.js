@@ -8,7 +8,7 @@ import { createPlayer } from './player.js'
 import { createScore } from './score.js'
 import { createSupplies } from './supplies.js'
 import { titleCast, VIEW } from './title.js'
-import { createVersus } from './versus.js'
+import { createVersus, friend } from './versus.js'
 
 // A small operation in a town at war. This file connects the parts and says what
 // happens when something happens. What it is about stands in missions.js.
@@ -87,12 +87,6 @@ export default defineGame({
 
 /** Friends begin side by side. */
 const startOf = (ctx, m) => { const k = ctx.room.me.n % 4, { at, turn } = m.start; return { at: [at[0] + [0, 1.5, -1.5, 0.8][k], at[1] + [0, 0.6, 0.6, 1.8][k] * Math.sign(at[1])], turn } }
-/** The test player helps a friend who is down. */
-const friend = (ctx) => {
-  const p = ctx.player.position, far = (s) => s.player.position.distanceTo(p), s = ctx.room.seats.filter((q) => !q.me && q.down >= 0 && q.player && far(q) < 45).sort((a, b) => far(a) - far(b))[0]
-  ctx.bot.hold('interact', !!s && far(s) < 2)
-  return s?.player.position
-}
 
 function fall(ctx, mob, hit) {
   const head = !!hit.crit, gun = ENEMIES[mob.data.kind].gun

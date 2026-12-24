@@ -149,6 +149,12 @@ function ThenFields({ value: t, onChange }: { value: Then; onChange: (t: Then) =
     case 'item': return (
       <Field label="Which item" hint="For free, and for good if it is not used up.">{(p) => <Select {...p} className={fieldClass(p.className)} value={t.item} onChange={(ev) => onChange({ ...t, item: ev.target.value })}>{e.items.map((i) => <option key={i.id} value={i.id}>{i.name || 'No name yet'}</option>)}</Select>}</Field>
     )
+    case 'buyback': return (
+      <>
+        <NumberField label="Every so many times" value={t.each} onChange={(each) => onChange({ ...t, each })} checked={false} hint="All players are counted together. With 1 it comes every time, but never twice within 10 minutes." />
+        <Row label={t.share === 100 ? 'All of the buyback money' : `${t.share}% of the buyback money`}><Slider aria-label="How much of the buyback money it uses" value={t.share} min={5} max={100} step={5} onChange={(share) => onChange({ ...t, share })} /></Row>
+      </>
+    )
     case 'badge': return <TextField label="The name of the badge" max={24} placeholder="Fog walker" value={t.name} onChange={(name) => onChange({ ...t, name })} checked={false} hint="It stands next to the player on the boards. It can never be bought." />
     case 'words': return <TextField label="Then" rows={2} max={300} placeholder="the whole cave lights up" value={t.text} onChange={(text) => onChange({ ...t, text })} checked={false} hint="Say what should happen. The AI builds it into your game." />
     default: return null

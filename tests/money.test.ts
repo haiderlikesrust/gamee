@@ -56,6 +56,7 @@ const anyPlan = (r: Random) => plan({
   fees: fees(split(r, ['prizes', 'events', 'build', 'burn'])), shop: split(r, ['prizes', 'events', 'burn']) as Economy['treasury']['shop'],
   contests: ['a', 'b', 'c'].slice(0, r.int(0, 3)).map((id, i) => contest({ id, name: id, every: i === 1 ? 'week' : 'day', share: r.pick([0.5, 3, 20]), winners: r.pick([1, 3, 50]), split: r.pick(['ladder', 'steep', 'even']), measure: r.pick(['best', 'total']), minHold: r.pick([0, 0, 10_000]), sitOut: r.pick([0, 0, 2]) })),
   rulePay: { share: r.pick([0, 5, 20]), minHold: r.pick([0, 1000]) },
+  ...(r.next() < 0.5 && { buybacks: ['x', 'y', 'z'].slice(0, r.int(1, 3)).map((id) => ({ id, ...r.pick([{ on: 'minutes', every: 10 }, { on: 'minutes', every: 1440 }, { on: 'volume', every: 10 }, { on: 'cap', every: 500 }, { on: 'runs', every: 1 }, { on: 'players', every: 2 }] as const), share: r.pick([1, 50, 100]) })) }),
 })
 
 test.each([[1, false], [2, false], [3, false], [4, false], [5, true], [6, true], [7, true], [8, true]])('nothing is lost and nothing is paid twice, however the work is cut off (%i, minutes and hours: %s)', { timeout: 60_000 }, async (seed, fast) => {
@@ -93,7 +94,7 @@ test.each([[1, false], [2, false], [3, false], [4, false], [5, true], [6, true],
   ]
   // The site logs what fails, and here that is on purpose.
   vi.spyOn(console, 'error').mockImplementation(() => {})
-  for (let i = 0; i < 260; i++) { await r.pick(steps)(); await k.balanced(g.id) }
+  for (let i = 0; i < 420; i++) { await r.pick(steps)(); await k.balanced(g.id) }
 
   // The network is back. Everything that was left open is finished, and then the wallet agrees with the books to the last unit.
   for (let i = 0; i < 4; i++) { k.pass(8 * DAY); await rounds.finishRounds(g.id); await treasury.workPots(g.id); await treasury.payPending() }

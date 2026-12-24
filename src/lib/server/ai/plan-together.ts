@@ -1,5 +1,7 @@
 import { cannotIn } from './ask/can'
-import { ROOM_MOST, type ManifestRoom, type RoomKind, type RoomWay, type SaidPart, type TogetherSaid } from '../../rooms'
+import { ROOM_MOST, WAY_MOST, type ManifestRoom, type RoomKind, type RoomWay, type SaidPart, type TogetherSaid } from '../../rooms'
+import type { ManifestMatch } from '../../match'
+import { formatsSaid, isAgainst } from './read-format'
 
 // What a prompt says about playing together: that several people are meant, how they meet, and what the winner gets.
 // Words only, no model, free. English, Spanish, French, German and Portuguese. A story has friends, teams and a last man
@@ -52,10 +54,11 @@ const VERSUS = [
   // "gegen andere spielen", "contra otros": the word for people is left out, and a verb or the end follows.
   `online (?:gegen|contra|contre) (?:andere|otros|d autres|outros)(?= (?:spiel\\w*|kampf\\w*|antr\\w*|zock\\w*|und|y|et|e|on|online)|  ?$)`, `(?:gegen|contra|contre) (?:andere|otros|d autres|outros)(?= (?:spielt|spielen|kampft|kampfen|antritt|antreten|zockt|zocken|online|en ligne|en linea)|  ?$)`,
   `(?:${PLAYERS}|friends|everyone|everybody) (?:\\w+ ){0,4}(?:${EACH}|gegeneinander|entre si|les uns contre les autres)`,
-  'gegeneinander', 'aufeinander (?:schiess\\w*|losgeh\\w*|ballern)', '(?:everybody|everyone|every1|all) (?:vs?|versus|against) (?:everybody|everyone|every1|all)', 'todos contra todos', 'jeder gegen jeden', 'tous contre tous', 'chacun pour soi', 'free for all', 'every (?:man|one) for (?:himself|themselves)', 'death ?match', 'last (?:player|one|person) standing',
+  '(?:duos?|trios?|squads?|quads?) (?:vs?|versus|against|contra|contre|gegen) (?:duos?|trios?|squads?|quads?)', 'tdm', 'gegeneinander', 'aufeinander (?:schiess\\w*|losgeh\\w*|ballern)', '(?:everybody|everyone|every1|all) (?:vs?|versus|against) (?:everybody|everyone|every1|all)', 'todos contra todos', 'jeder gegen jeden', 'tous contre tous', 'chacun pour soi', 'free for all', 'every (?:man|one) for (?:himself|themselves)', 'death ?match', 'last (?:player|one|person) standing',
   `(?:battle|war|clash|duel|race) (?:of|between|among) (?:${FRIENDS}|${PLAYERS})`,
 ]
 const ANY = [
+  '(?:solos?|duos?|trios?) (?:and |or |y |und |et |e )?(?:duos?|trios?|squads?|quads?)',
   'multi ?players?', 'online (?:\\w+ )?(?:games?|duels?|shooters?|racers?|races?|racing|battles?|arenas?)', 'a plusieurs', 'multi ?jugador(?:es)?', 'multi ?joueurs?', 'mehr ?spieler(?:modus|spiel)?', 'multi ?jogador(?:es)?', 'mmo(?:rpg)?', 'online (?:with|against|mode|game|play|match(?:es|making)?)', `${JOGO} (?:\\w+ ){0,4}(?:online|en ligne|en linea)`, '(?:battle ?royale?|pvp|shooter|chess) (?:online|en ligne|en linea)', `(?:all|every|with|against) (?:\\w+ )?players? online`, `(?:with|against|vs|versus) (?:my|the) ${FAMILY}(?= (?:online|together|on|in|at|and|after)|  ?$)`, `every(?:one|body) (?:\\w+ ){1,3}at (?:once|the same time)`, 'holders (?:can )?(?:meet|fight|race|play|battle|compete)', `${N} (?:players|spieler|jugadores|joueurs|jogadores)(?= (?:defend|fight|race|build|play|compete|verteidigen|kampfen|spielen|fahren|defienden|luchan|corren|juegan|defendent|jouent|jogam|defendem))`, 'play online', 'online spielen', 'jugar online', 'jouer en ligne', 'jogar online', 'match ?making', 'split ?screen',
   `(?:with|w|con|avec|mit|com|for|among|between|entre|para|fur|pour) ${FRIENDS}`, `(?:invite|inviting|bring|challenge|invita a|inviter|lade) ${FRIENDS}`, `friends can (?:\\w+ )?(?:join|play|come|help|drop|watch)`, `(?:join|meet|help) (?:my|your|our|ur) friends`, `(?:you|me) and ${N} others`, `(?:half|some|one|two|rest) of the ${PLAYERS}`, `every(?:one|body)? (?:\\w+ ){0,3}(?:same (?:arena|map|game|world|room|level)|a player)`, `(?:you|me) and ${FRIENDS}`,
   `(?:with|w|against|alongside|meet|mit) (?:other|real|random|anderen|echten|fremden) ${PLAYERS}`, `(?:with|w) ${PLAYERS} online`, 'br (?:game|mode|match)',  `(?:for|up to|upto|max|hasta|bis zu|jusqu a|ate|fur|para|pour|with) ${N} (?:${PLAYERS}|friends|amigos|amis|freunde)`, `${N} ${PLAYERS}(?= (?:game|mode|match|race|coop|co|online|at once|at the same time|can|in one|squads?|per (?:room|match|game|lobby))|  ?$)`, `${N} ?p (?:game|mode)`, '(?:[2-8]|two|three|four|five|six|seven|eight) player',
@@ -187,16 +190,18 @@ const CROWD = /(?<= )(\d{2,3}) (?:\w+ )?(?:players?|people|persons?|jugadores|pe
 const found = (part: string, re: RegExp): boolean => { const m = re.exec(part); return m !== null && !NEGATIVE.test(part.slice(0, m.index)) }
 
 /**
- * rooms: what the chosen kind of game can do. With an empty list nothing is offered, and the page says so.
+ * rooms: what the chosen kind of game can do. With an empty list nothing is offered, and the page says so. match: what it can do
+ * when somebody shapes a match. Then "duo vs duo, best of 5" is offered as a whole, and nobody has to put it together.
  * The creator's own words stand next to every part. Nothing goes in by itself.
  */
-export function saidTogether(prompt: string, rooms: readonly ManifestRoom[]): TogetherSaid | null {
+export function saidTogether(prompt: string, rooms: readonly ManifestRoom[], match?: ManifestMatch): TogetherSaid | null {
   const wants = wantsTogether(prompt) ?? alsoHeard(prompt), parts: SaidPart[] = [], not: TogetherSaid['not'] = []
+  const largest = Math.min(ROOM_MOST, Math.max(match?.most ?? 0, ...rooms.map((r) => r.most), 2))
   const pieces = prompt.split(/(?<=[.!?;\n])/).flatMap((sentence) => (sentence.trim() ? [{ said: sentence.trim(), p: percent(sentence) }] : []))
   const first = (re: RegExp) => pieces.find(({ p }) => found(p, re))
   const last = first(LAST), all = percent(prompt)
   // A story has a last man standing too. It counts when somebody else plays, or when he gets something.
-  const pays = pieces.find(({ p }) => PAYS.some((re) => found(p, re) && !SUM.test(` ${re.exec(p)![0]} `))), stake = first(STAKE), crowd = pieces.find(({ p }) => Number(CROWD.exec(p)?.[1] ?? 0) > ROOM_MOST)
+  const pays = pieces.find(({ p }) => PAYS.some((re) => found(p, re) && !SUM.test(` ${re.exec(p)![0]} `))), stake = first(STAKE), crowd = pieces.find(({ p }) => Number(CROWD.exec(p)?.[1] ?? 0) > largest)
   const against = /(?<= )(?:bots?|computers?|ai|cpu|zombies?|monsters?) ?(?= )/.test(all) && !wants
   const many = Boolean(wants) || (!against && (/ battle ?royale? /.test(all) || (Boolean(last) && Boolean(pays || crowd)) || (Boolean(stake) && / players? | each other /.test(all))))
   if (many) {
@@ -208,15 +213,17 @@ export function saidTogether(prompt: string, rooms: readonly ManifestRoom[]): To
     const both = wants?.way === 'both' || (wants?.way === 'team' && last && !found(all, LAST_SIDE))
     const way = both ? 'both' : versus ? 'versus' : wants?.way === 'team' ? 'team' : null
     const can = (w: 'team' | 'versus', k?: RoomKind) => rooms.some((r) => r.way === w && (w === 'team' || !k || (r.as ?? 'race') === k))
-    const most = wants?.most && wants.most < ROOM_MOST ? { most: Math.max(2, wants.most) } : {}
+    const most = wants?.most && wants.most < WAY_MOST ? { most: Math.max(2, wants.most) } : {}
     // Only what this kind of game can do is offered. What it cannot do is said.
     const ways = [...new Set<'team' | 'versus'>(way === 'both' ? ['team', 'versus'] : way ? [way] : rooms.map((r) => r.way))]
     const ok = ways.filter((w) => can(w, w === 'versus' ? as : undefined))
-    if (ok.length < ways.length || ok.length === 0) not.push({ said: last && !ok.includes('versus') ? last.said : said, why: 'kind' })
-    if (ok.length) parts.push({ take: 'together', said, together: { way: ok.length === 2 ? 'both' : ok[0]!, ...(as && ok.includes('versus') ? { as } : {}), ...most } })
-    if (crowd) not.push({ said: crowd.said, why: 'crowd' })
+    const shaped = match ? formatsSaid(prompt, match, as) : null, rivals = ok.includes('versus') || !!shaped?.parts.some(isAgainst)
+    if (shaped) { parts.push(...shaped.parts); not.push(...shaped.not) }
+    else if (ok.length < ways.length || ok.length === 0) not.push({ said: last && !ok.includes('versus') ? last.said : said, why: 'kind' })
+    if (ok.length && !shaped?.parts.length) parts.push({ take: 'together', said, together: { way: ok.length === 2 ? 'both' : ok[0]!, ...(as && ok.includes('versus') ? { as } : {}), ...most } })
+    if (crowd) not.push({ said: crowd.said, why: 'crowd', n: largest })
     const big = first(BIG)
-    if (pays && ok.includes('versus')) {
+    if (pays && rivals) {
       const n = Number(PART.exec(pays.p)?.[1] ?? 0), small = SMALL_PART.test(pays.p)
       // With a fixed time the prize is that of an event, and events have savings of their own.
       if (!big) parts.push({ take: 'prize', said: pays.said, share: n > 0 ? Math.min(MOST_SHARE, Math.max(0.5, n)) : MOST_SHARE })
@@ -226,7 +233,7 @@ export function saidTogether(prompt: string, rooms: readonly ManifestRoom[]): To
     }
     const money = first(FOR_MONEY)
     if (money && !not.some((n) => n.why === 'sol')) not.push({ said: money.said, why: 'sol' })
-    if (big && ok.includes('versus')) parts.push({ take: 'big', said: big.said, share: Math.min(MOST_EVENT, Number(PART.exec(pays?.p ?? '')?.[1] ?? MOST_EVENT)) })
+    if (big && rivals) parts.push({ take: 'big', said: big.said, share: Math.min(MOST_EVENT, Number(PART.exec(pays?.p ?? '')?.[1] ?? MOST_EVENT)) })
   }
   if (stake && (many || pays || last)) not.push({ said: stake.said, why: 'stake' })
   return parts.length || not.length ? { parts, not } : null

@@ -4,7 +4,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import { cx } from '@/components/ui'
 import { describeTime, whereWords } from '@/lib/rules'
 import type { Rule } from '@/lib/types'
-import { useDesk, waysNow } from './context'
+import { asItRuns, useDesk, waysNow } from './context'
 import { ruleLine } from './chapters'
 import { Chevron, Switch } from './fields'
 import { BinIcon, CloseIcon, CopyIcon, PeopleIcon, PlusIcon, TickIcon, WaitIcon } from './icons'
@@ -19,7 +19,7 @@ export function RuleRow({ rule: r, fresh, brief, onChange, onCopy, onRemove }: {
   const says = canSayWhere(r.when) && (ways.length > 0 || !!r.counts)
   const [open, setOpen] = useState<PartId | 'more' | null>(null)
   const parts = useRef(new Map<PartId | 'more', HTMLButtonElement>())
-  const { fees, shop, rulePay } = economy.treasury
+  const { fees, shop, rulePay } = asItRuns(desk).treasury
   const status = ruleStatus(r, game, !!plugins['collector-crypt'], fees.prizes + shop.prizes > 0 || (game.live?.treasury.pots.prizes.usd ?? 0) > 0, rulePay.hours, ways)
   const wrong = ['when', 'who', 'then', 'limit', 'time'].map((k) => problem(`rules.${r.id}.${k}`))
   const [badWhen, badWho, badThen, badLimit, badTime] = wrong

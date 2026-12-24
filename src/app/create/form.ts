@@ -5,7 +5,7 @@ import { problemsOf, type Problems } from '@/components/rules/problems'
 import type { Suggested } from '@/components/rules/suggest'
 import { cannotPlay } from '@/components/together/words'
 import { parseUnits } from '@/lib/client'
-import type { ManifestRoom } from '@/lib/rooms'
+import type { Plays } from '@/lib/match'
 import { blankEconomy } from '@/lib/rules'
 import { COIN_SUPPLY, QUOTE_DECIMALS, TEMPLATE_IDS, draftSchema, settingsSchema, type DialView, type Draft, type PublicConfig, type TemplateId } from '@/lib/types'
 
@@ -140,17 +140,17 @@ export function checkCoin(form: Form, config: PublicConfig | undefined): Problem
   return p
 }
 
-/** The same for the game: the prompt, and whether people can play it the way that was chosen. rooms: left out as long as nobody knows what it starts from. */
-export const checkGame = (form: Form, rooms?: readonly ManifestRoom[]): Problems => ({
+/** The same for the game: the prompt, and whether people can play it the way that was chosen. plays: left out as long as nobody knows what it starts from. */
+export const checkGame = (form: Form, plays?: Plays): Problems => ({
   ...(form.prompt.trim().length < MIN_PROMPT && { prompt: 'Say a little more about the game.' }),
-  ...(rooms && cannotPlay(form.settings.together, rooms) && { together: 'The game it starts from cannot be played like that. Choose again.' }),
+  ...(plays && cannotPlay(form.settings, plays) && { together: 'The game it starts from cannot be played like that. Choose again.' }),
 })
 export const checkRules = (form: Form, dials: DialView[]): Problems => problemsOf(form, dials)
 
 export interface Ready { draft: Draft; firstBuy: bigint }
 
 /** A site without matches takes nothing about them. A draft can still have it, from before. */
-function withoutMatches({ settings: { together: _way, ...settings }, economy }: Pick<Form, 'settings' | 'economy'>): Pick<Form, 'settings' | 'economy'> {
+function withoutMatches({ settings: { together: _way, match: _own, ...settings }, economy }: Pick<Form, 'settings' | 'economy'>): Pick<Form, 'settings' | 'economy'> {
   const { matchPrize: _prize, contests, ...treasury } = economy.treasury
   const counts = (x: { counts?: readonly string[] }) => !x.counts || x.counts.includes('alone')
   const alone = <T extends { counts?: unknown }>({ counts: _counts, ...x }: T) => x as T
@@ -160,9 +160,9 @@ function withoutMatches({ settings: { together: _way, ...settings }, economy }: 
 }
 
 /** Call after all checks pass. Throws a sentence for the creator if the draft still does not hold up. */
-export function finish(typed: Form, config: PublicConfig, dials: DialView[], rooms?: readonly ManifestRoom[]): Ready {
+export function finish(typed: Form, config: PublicConfig, dials: DialView[], plays?: Plays): Ready {
   const form = config.together ? typed : { ...typed, ...withoutMatches(typed) }
-  if (config.together && rooms && cannotPlay(form.settings.together, rooms)) throw new Error('The game it starts from cannot be played together like that. Go back to your game and choose again.')
+  if (config.together && plays && cannotPlay(form.settings, plays)) throw new Error('The game it starts from cannot be played together like that. Go back to your game and choose again.')
   const { firstBuy, ...rest } = form
   const parsed = draftSchema.safeParse({
     ...rest,

@@ -7,23 +7,25 @@ import { Chevron, TextButton } from '@/components/rules/fields'
 import { TickIcon, WaitIcon } from '@/components/rules/icons'
 import { ruleLine } from '@/components/rules/chapters'
 import { cx } from '@/components/ui'
-import { waysOf, type RoomsTested, type Together } from '@/lib/rooms'
+import { meetOf, type Plays } from '@/lib/match'
+import type { RoomsTested } from '@/lib/rooms'
 import type { GameDetail } from '@/lib/types'
 import { TOGETHER_QUESTION, TogetherChoice } from './choice'
 import { FromWords } from './said'
-
+import type { Meets } from './words'
 
 // The chapter "Playing together" in the studio.
 
 type State = { is: 'works' | 'waits' | 'alone'; text: string }
 
 /** Whether people can really play it together now, and if not, what it waits for. */
-export function togetherState(t: Together | undefined, rooms: Parameters<typeof waysOf>[1], tested: RoomsTested, live: Pick<GameDetail, 'together' | 'settings'> | null): State {
+export function togetherState(s: Meets, plays: Plays, tested: RoomsTested, live: Pick<GameDetail, 'together' | 'settings'> | null): State {
+  const { together: t, match } = s
   if (!t || t.way === 'alone') return { is: 'alone', text: 'Your game is for one player.' }
-  const { ways, waits, rests } = waysOf(t, rooms, tested)
+  const { ways, waits, rests } = meetOf(s, plays, tested)
   if (rests === 'fault') return { is: 'waits', text: tested === 'broken' ? 'Our test found a problem with playing together in this version of your game. Until it is fixed, everybody plays alone.' : 'We have not tested playing together in this version of your game yet. Until then, everybody plays alone.' }
   if (!ways.length) return { is: 'waits', text: 'This version of your game cannot be played like that. Until it can, everybody plays alone.' }
-  const saved = JSON.stringify(live?.settings.together) === JSON.stringify(t)
+  const saved = JSON.stringify([live?.settings.together, live?.settings.match]) === JSON.stringify([t, match])
   if (saved && live?.together?.rests === 'away') return { is: 'waits', text: 'Matches cannot start on this site at the moment. Everybody plays alone until they can.' }
   return { is: 'works', text: `${saved ? 'Works now.' : 'Works for every match after you save.'}${waits.length ? ' A part of what you chose waits until your game can do it.' : ''}` }
 }
@@ -32,7 +34,7 @@ export function TogetherChapter() {
   const desk = useDesk(), { game, book, set, replace, goTo, openRow, startEvent } = desk
   const { together } = book.settings
   const t = book.economy.treasury
-  const state = togetherState(together, game.rooms, game.roomsTested ?? null, game.live)
+  const state = togetherState(book.settings, game, game.roomsTested ?? null, game.live)
   const ways = waysNow(desk).map((w) => w.way)
   const counts = (c: readonly string[] | undefined) => !c || ways.some((w) => c.includes(w))
   const versus = ways.includes('versus')
@@ -46,7 +48,7 @@ export function TogetherChapter() {
     <>
       <FromWords className="mb-8" said={game.saidTogether} rooms={game.rooms} book={book} onTake={(next) => replace({ ...book, ...next })} onPlan={startEvent} />
       <Part title={TOGETHER_QUESTION}>
-        <TogetherChoice rooms={game.rooms} value={together} onChange={(next) => set({ together: next })} />
+        <TogetherChoice plays={game} value={book.settings} onChange={({ together, match }) => set({ together, match })} />
         {together && (
           <p role="status" className={cx('mt-5 flex items-start gap-2 text-[15px]', state.is === 'works' ? 'text-up' : 'text-ink-2')}>
             {state.is === 'works' ? <TickIcon className="mt-0.5 size-5 shrink-0" /> : state.is === 'waits' ? <WaitIcon className="mt-0.5 size-5 shrink-0" /> : null}<span>{state.text}</span>

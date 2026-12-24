@@ -1,6 +1,6 @@
 import { gamePlayer, gameRule } from './bridge'
 import { describeLimit, describeWhen } from './rules'
-import type { GamePlayer, Item, Moment, Rule, Tier } from './types'
+import type { GamePlayer, Item, Moment, PlaySettings, Rule, Tier } from './types'
 import type { Starter } from './server/starters'
 
 // The practice coins of /try/<kind>. They show what a coin does inside a game: a shop, holder tiers and something to
@@ -19,6 +19,8 @@ export interface TryGame extends Starter {
   moments: Moment[]
   /** What earns practice coins in it. */
   rules: Rule[]
+  /** How its creator has set the game. Only for a version of a real coin. */
+  setup?: PlaySettings
 }
 
 /** What most people reach in their first minute or two, the best one first. Every game names its own moments. */

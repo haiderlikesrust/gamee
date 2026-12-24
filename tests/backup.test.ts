@@ -262,3 +262,23 @@ test('a damaged copy is refused and changes nothing', async () => {
   expect(readFileSync(path.join(done.aside!, 'ploot.db'), 'utf8')).toMatch(/^broken/)
   expect(D.booksHeld()).toMatchObject({ madeAt: T0 })
 })
+
+// It is in the database, and the next card waits for it. Without its files it could never go live, and the AI never built anything on this game again.
+test('a version that waits for its creator comes back with its files, and one whose files are lost holds nothing up', { timeout: 60_000 }, async () => {
+  const [open, back, lost] = ['V1StGXR8_Z5jdHi6B-myT', 'V1StGXR8_Z5jdHi6B-my2', 'V1StGXR8_Z5jdHi6B-my3'], at = (n: string) => path.join(DATA, 'games', 'one', n)
+  for (const n of [`try-${open}`, `try-${back}`, `try-${open}-next`, `try-${open}-join`]) { mkdirSync(path.join(at(n), 'src'), { recursive: true }); for (const f of ['src/main.js', 'main.js', 'manifest.json']) writeFileSync(path.join(at(n), f), n) }
+  for (const [id, game, status] of [[open, 'one', 'open'], [back, 'one', 'back'], [lost, 'two', 'open']] as const) {
+    D.run(`INSERT INTO jobs(id, game_id, kind, status, budget_usd, created_at) VALUES(?,?,'milestone','passed',1,1)`, `job ${id}`, game)
+    D.run(`INSERT INTO tryouts(id, game_id, job_id, card, status, base_n, notes, made_at, ends_at) VALUES(?,?,?,'core',?,1,'',1,1)`, id, game, `job ${id}`, status)
+  }
+  await B.makeCopy(PLACE, 'hand')
+  close(); rmSync(DATA, { recursive: true, force: true })
+  await B.restoreCopy({ copy: (await B.listCopies(PLACE))[0]! })
+  for (const id of [open, back]) expect(readFileSync(path.join(at(`try-${id}`), 'src/main.js'), 'utf8')).toBe(`try-${id}`)
+  // What was only half done is not.
+  expect(readdirSync(path.join(DATA, 'games', 'one')).toSorted()).toEqual([`try-${back}`, `try-${open}`, 'v1', 'v2'])
+  expect(D.all('SELECT id, status FROM tryouts ORDER BY id')).toEqual([{ id: back, status: 'back' }, { id: lost, status: 'gone' }, { id: open, status: 'open' }])
+  expect(D.get(`SELECT status, error FROM jobs WHERE id = ?`, `job ${lost}`)).toEqual({ status: 'cancelled', error: 'Lost with the old server' })
+  const { diaryView } = await import('../src/lib/server/diary')
+  expect(diaryView(D.get<import('../src/lib/server/db').GameRow>(`SELECT * FROM games WHERE id = 'two'`)!, undefined).lines.map((e) => e.what)).toEqual([expect.stringContaining('Built, and lost with the old server')])
+})

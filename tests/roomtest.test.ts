@@ -5,7 +5,7 @@ import { afterAll, describe, expect, test } from 'vitest'
 import { ROOM_TEST_SAYS as SAYS, type RoomProof } from '../src/lib/rooms'
 import { blankEconomy } from '../src/lib/rules'
 import { bundle, readManifest, writeBundle } from '../src/lib/server/ai/policy'
-import { caughtUp, judge, roomsTested, testRooms, type Seen } from '../src/lib/server/ai/roomtest'
+import { caughtUp, judge, noWordYet, roomsTested, shapesOf, testRooms, type Seen } from '../src/lib/server/ai/roomtest'
 import { YARD } from './room-games'
 
 // The room test of a build. First what it makes of what it has seen, then real pages with the real engine: every template
@@ -57,8 +57,33 @@ describe('what the test makes of what it has seen', () => {
     expect(judge(race, { ...good, played: caughtUp(first, [at(60, 0), at(0.8, 50)], [0, 1]) })).toEqual([SAYS.moved])
     expect(caughtUp(first, [at(60, 60)], [0, 1])).toBe(first)
   })
+  test('a round that has just begun counts from zero, and is looked at again before anybody calls the game broken', () => {
+    const fresh = proof({ moved: [1.2, 0, 0, 0, 0, 0, 0, 0], heard: 0 }), still = proof({ moved: Array(8).fill(0), heard: 2 })
+    expect(judge({ way: 'versus', as: 'last' }, { ...good, played: [fresh, fresh] })).toEqual([SAYS.heard])
+    expect(noWordYet([fresh, fresh], [0, 1])).toBe(true)
+    // A page that has not answered is no answer either.
+    expect(noWordYet([], [0, 1])).toBe(true); expect(noWordYet([proof()], [0, 1])).toBe(true)
+    // Somebody has gone somewhere, or one has heard the other at a table where nobody moves.
+    expect(noWordYet([proof(), fresh], [0, 1])).toBe(false); expect(noWordYet([still, still], [0, 1])).toBe(false)
+  })
   test('an error in the game counts, and is said once', () => {
     expect(judge(race, { ...good, errors: ['x is not defined', 'x is not defined'] })).toEqual(['Error while playing together: x is not defined'])
+  })
+  test('of a shaped match it looks only at what the ways do not show: that a round begins again, and that sides end', () => {
+    const rounds = { ...good, round: true, without: null, late: null, ended: false, results: [] }
+    expect(judge({ way: 'versus', as: 'last' }, rounds, 'rounds')).toEqual([])
+    expect(judge({ way: 'versus', as: 'last' }, { ...rounds, round: false, second: null }, 'rounds')).toEqual([SAYS.round])
+    expect(judge({ way: 'versus', as: 'last' }, { ...rounds, second: [proof(), proof({ begun: 8 })] }, 'rounds')).toEqual([SAYS.begun])
+    const sides = { ...good, second: null, without: null, late: null }
+    expect(judge({ way: 'versus', as: 'fight' }, sides, 'sides')).toEqual([]); expect(judge({ way: 'versus', as: 'fight' }, { ...sides, ended: false }, 'sides')).toEqual([SAYS.result])
+  })
+  test('and never at more than two of them, however much a game can do', () => {
+    const last = { way: 'versus', as: 'last', most: 8, line: 'x', bots: true } as const, all = { most: 24, side: 8, goals: [{ is: 'last' }, { is: 'most' }, { is: 'first' }], beaten: ['out', 'back'], has: ['help', 'rounds', 'ring', 'uneven', 'roles', 'bots', 'climb', 'find'] } as Parameters<typeof shapesOf>[1]
+    expect(shapesOf([last], all).map((x) => [x.shape!.of, x.as, x.most, x.shape!.format.rounds.of, x.shape!.format.sides])).toEqual([['rounds', 'last', 4, 3, { as: 'equal', of: 2, count: 2 }], ['sides', 'fight', 4, 1, { as: 'equal', of: 2, count: 2 }]])
+    expect(shapesOf([last], undefined)).toEqual([]); expect(shapesOf([], all)).toEqual([])
+    // Nobody stands beside anybody in it, so a fight is what the ways show already.
+    expect(shapesOf([last], { ...all!, side: 1, has: ['bots'] })).toEqual([])
+    expect(shapesOf([{ ...last, as: 'race' }], { most: 8, side: 4, goals: [{ is: 'finish' }], beaten: [], has: ['bots', 'all'] })).toMatchObject([{ as: 'race', shape: { of: 'sides', format: { goal: { is: 'finish', counts: 'all' } } } }])
   })
   test('one way that does not work is enough', () => {
     const way = (ok: boolean) => ({ way: 'team', as: null, ok, reasons: [] }) as const
@@ -75,7 +100,8 @@ async function run(name: string, src: string) {
   mkdirSync(out)
   writeBundle(out, b); writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(m.manifest))
   if (existsSync(path.join(src, 'assets'))) cpSync(path.join(src, 'assets'), path.join(out, 'assets'), { recursive: true })
-  return testRooms(name, out, m.manifest.rooms, { economy: blankEconomy(), symbol: 'TEST' })
+  const from = Date.now(), sees = (r: { way: string; as?: string; shape?: { of: string } }, s: { played: { moved: number[]; heard: number }[]; seats: number[] }) => console.log(`${name} ${r.shape?.of ?? r.as ?? r.way}: ${Math.round((Date.now() - from) / 1000)} s, moved ${s.played.map((p) => s.seats.map((n) => p.moved[n]).join('/')).join(' and ')}`)
+  return testRooms(name, out, [...m.manifest.rooms, ...shapesOf(m.manifest.rooms, m.manifest.match)], { economy: blankEconomy(), symbol: 'TEST', sees })
 }
 describe.runIf(existsSync(path.join(root, 'public/engine/v1/engine.js')))('in real pages', () => {
   const templates = readdirSync(path.join(root, 'games/templates')).filter((t) => {
@@ -85,7 +111,7 @@ describe.runIf(existsSync(path.join(root, 'public/engine/v1/engine.js')))('in re
   test('there is a template to test', () => expect(templates).toContain('racer'))
   test.concurrent.each(templates)('the template %s can be played together in every way it lists', async (t) => {
     const tests = await run(t, path.join(root, 'games/templates', t))
-    expect(tests.flatMap((x) => x.reasons)).toEqual([])
+    expect(tests.flatMap((x) => x.reasons.map((why) => `${x.like ?? x.as ?? x.way}: ${why}`))).toEqual([])
     expect(tests.length).toBeGreaterThan(0)
   }, 600_000)
   test.concurrent('a game that only one screen changes is found out, and the reason says what to do', async () => {

@@ -271,7 +271,7 @@ async function workOut(t: Tally, now: number): Promise<Record<Span, SiteStats>> 
   await readLedger(t)
   await readRuns(t, now)
   await breathe()
-  const coins = all<Coin>(`SELECT id, mint, price_quote, market_cap_usd, volume_usd, graduated_at, COALESCE(launched_at, created_at) launched FROM games WHERE status = 'live'`)
+  const coins = all<Coin>(`SELECT id, mint, price_quote, market_cap_usd, volume_usd, graduated_at, COALESCE(launched_at, created_at) launched FROM games WHERE status = 'live' AND off_at IS NULL`)
   await breathe()
   const traded = readTraded(now, coins, t)
   await breathe()

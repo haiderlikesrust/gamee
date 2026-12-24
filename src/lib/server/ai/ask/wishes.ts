@@ -261,6 +261,8 @@ const KNOWN: [RegExp, string][] = [
 const quiet = (s: string) => (/\p{Lu}{4}/u.test(s) && s === s.toUpperCase() ? s.charAt(0) + s.slice(1).toLowerCase() : s)
 const clean = (part: string) => { const asked = quiet(part).replace(HELLO, '').replace(ASKING, '').replace(POLITE, '').trim(); const rest = asked.replace(A_GAME, ''); const t = rest.split(/\s+/).length > 3 ? rest : asked; return KNOWN.find(([re]) => re.test(t))?.[1] ?? t }
 
+/** "The winners get a part of the fee pot" without what they get. */
+const WHO_ONLY = /^(?:and )?(?:the |each |every )?(?:winners?|winning (?:side|team|squad|duo|player)s?|(?:last|first|best) (?:one|side|team|squad|duo|player)s?)[\s.!]*$/i
 /** The description without what cannot be done, as sentences. Whole sentences stay as they were written. without: wishes that stand somewhere else in the brief, so that a line can be changed without the text saying the opposite. */
 export function sayAgain(prompt: string, without: string[] = []): string {
   const gone = new Set(without)
@@ -271,7 +273,7 @@ export function sayAgain(prompt: string, without: string[] = []): string {
     const left = parts.filter((w) => !gone.has(w)).map((w) => (gone.size ? w.slice(0, endsWithout(w)?.at) : w)).map((w) => (cannotIn(w).length ? withoutHits(w, cannotIn(w)) : w))
     if (!cannotIn(s).length) return [asSentence(clean(left.join(', ')))]
     return left.map(clean).filter((w) => /\p{L}{4}|\s/u.test(w) && !OPINION.test(w)).map(asSentence)
-  }).filter((s) => /[\p{L}\p{N}]{2}/u.test(s)).join(' ')
+  }).filter((s) => /[\p{L}\p{N}]{2}/u.test(s)).join(' ').split(/(?<=[.!?]) /).filter((s) => !WHO_ONLY.test(s)).join(' ')
 }
 
 /** Sentences that say what must be there, and what must not. */

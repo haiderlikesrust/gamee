@@ -1,5 +1,6 @@
 import { expect } from 'vitest'
 import type { kit } from './kit'
+import { oldWay, type MatchFormat } from '../src/lib/match'
 import { roomMatchSchema, readMatches, type Receipt, type RoomMatch } from '../src/lib/rooms'
 
 // Matches with others for tests about money. A stage plays them: this one with a pretend program that says whatever a test
@@ -11,8 +12,8 @@ export type Matches = typeof import('../src/lib/server/matches')
 
 export interface Who { w: string | null; from?: string; link?: boolean; session?: string }
 export type Sat = Partial<Omit<Receipt['seats'][number], 'run' | 'seat'>>
-export interface Begin { as?: 'last' | 'race' | 'fight'; way?: 'team' | 'versus'; met?: 'open' | 'link'; side?: number; /** Nobody tells the site that it begins. */ quiet?: boolean; runs?: string[]; /** Right before the site is asked. */ then?: () => unknown }
-export interface End { length?: number; seats?: Sat[]; why?: Receipt['why']; /** false: every page is closed, so nobody tells the site. */ ask?: boolean; during?: () => unknown; /** The receipt is as long as it really took, also when much has happened since it began. dones are then counted from where it was a moment ago. */ whole?: boolean }
+export interface Begin { as?: 'last' | 'race' | 'fight'; way?: 'team' | 'versus'; met?: 'open' | 'link'; side?: number; /** Only the pretend program: a format of a creator, the side of each one and with whom he came. */ format?: MatchFormat; sides?: number[]; parties?: (number | null)[]; /** Nobody tells the site that it begins. */ quiet?: boolean; runs?: string[]; /** Right before the site is asked. */ then?: () => unknown }
+export interface End { length?: number; seats?: Sat[]; why?: Receipt['why']; /** What the program has written down about each round. */ rounds?: Receipt['rounds']; /** false: every page is closed, so nobody tells the site. */ ask?: boolean; during?: () => unknown; /** The receipt is as long as it really took, also when much has happened since it began. dones are then counted from where it was a moment ago. */ whole?: boolean }
 export interface Match {
   id: string
   runs: { sessionId: string; runId: string }[]
@@ -51,11 +52,11 @@ export function pretendStage(k: Kit, M: Matches): Stage & { program: Map<string,
     kill: () => program.clear(),
     reset: () => { down = false; program.clear() },
     async begin(game, who, o = {}) {
-      const runs: Match['runs'] = [], side = o.side ?? 1
+      const runs: Match['runs'] = [], old = o.format && oldWay(o.format), side = old?.side ?? o.side ?? 1, sides = o.format && (o.sides ?? who.map((_, i) => i)), parties = o.format && (o.parties ?? who.map(() => null))
       for (const p of who) { const { session, runId } = await M.enterMatch(k.row(game), p.w, p.from ?? freshAddress(), p.link ?? o.met === 'link', p.session); runs.push({ sessionId: session.sessionId, runId }) }
-      const m = { id: `match${String(++n).padStart(20, '0')}`, game, version: k.row(game).version_n!, way: o.way ?? 'versus', as: o.way === 'team' ? null : o.as ?? 'last', side, met: o.met ?? 'open' } as const
+      const m = { id: `match${String(++n).padStart(20, '0')}`, game, version: k.row(game).version_n!, way: old?.way ?? o.way ?? 'versus', as: old ? old.as : o.way === 'team' ? null : o.as ?? 'last', side, met: o.met ?? 'open', ...(o.format && { format: o.format }) } as const
       k.pass(2 * SECOND)
-      const g: Going = { m: { ...m, phase: 'countdown', ms: 0, runs: o.runs ?? runs.map((r) => r.runId), receipt: null }, from: Date.now() + 5 * SECOND }
+      const g: Going = { m: { ...m, phase: 'countdown', ms: 0, runs: o.runs ?? runs.map((r) => r.runId), receipt: null, ...(sides && { sides, parties }) }, from: Date.now() + 5 * SECOND }
       program.set(m.id, g)
       await o.then?.()
       if (!o.quiet) await M.startMatch(k.row(game), m.id)
@@ -69,7 +70,7 @@ export function pretendStage(k: Kit, M: Matches): Stage & { program: Map<string,
           const rest = (e.length ?? Math.max(...dones.map((d) => d ?? 0)) + 1) * SECOND
           k.pass(rest / 2); await e.during?.(); k.pass(rest / 2)
           const length = e.whole ? Math.min(HOUR, Date.now() - began) : rest
-          const receipt: Receipt = { ...m, length, why: e.why ?? 'last', seats: runs.map((r, i) => ({ run: r.runId, seat: i, side: Math.floor(i / side), in: 0, out: null, away: 0, done: dones[i] == null ? null : dones[i]! * SECOND + length - rest, score: 10, says: null, ...e.seats?.[i] })) }
+          const receipt: Receipt = { ...m, length, why: e.why ?? 'last', ...(e.rounds && { rounds: e.rounds }), seats: runs.map((r, i) => ({ run: r.runId, seat: i, side: sides ? sides[i]! : Math.floor(i / side), ...(parties && { party: parties[i]!, role: null }), in: 0, out: null, away: 0, done: dones[i] == null ? null : dones[i]! * SECOND + length - rest, score: 10, says: null, ...e.seats?.[i] })) }
           g.m = { ...g.m, phase: 'over', receipt }; g.from = Date.now()
           expect(roomMatchSchema.safeParse(g.m).error).toBeUndefined()
           program.set(m.id, g)

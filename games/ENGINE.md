@@ -1,6 +1,6 @@
 # Ploot engine v1
 
-A small 3D game engine for browser games. It gives you the renderer, sky, world pieces, animated characters, controllers, physics, enemies, effects, sound, menus and the coin shop. You write only what makes this game different.
+A small 3D engine for browser games. Renderer, sky, world, characters, controls, physics, enemies, effects, sound, menus and the coin shop are there. You write only what makes this game different.
 
 ```js
 import { defineGame, humanoid, weapon } from '@ploot/engine'
@@ -8,7 +8,7 @@ import { defineGame, humanoid, weapon } from '@ploot/engine'
 
 That is the only package. `THREE` (three.js 0.188) is exported from it too.
 
-This file is what every game needs. More is in guides: you get the ones your genre uses, and `read_guide` gives you any other one.
+More is in guides: you get those your genre uses, and `read_guide` gives you the others.
 
 <!-- part guide-list -->
 | Guide | Holds |
@@ -24,7 +24,7 @@ Short examples show lines to add. `// top` is the top of the file, `// setup`, `
 
 ## 1. A complete game
 
-`main.js` default-exports `defineGame({ ... })`. `manifest.json` holds the name, theme and tuning. The page that loads them already exists. Never write HTML, and never call `boot` yourself.
+`main.js` default-exports `defineGame({ ... })`. `manifest.json` holds the name, theme and tuning. Never write HTML, and never call `boot` yourself.
 
 <!-- part example: a complete small game in one file -->
 ```js game

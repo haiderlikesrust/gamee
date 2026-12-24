@@ -109,7 +109,7 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
   /** The buttons next to Play, for a game people can play together. Null: only Play. */
   menu?: TogetherMenu | null
   /** Somebody pressed one of them. */
-  onTogether?: (want: 'any' | 'friends', way: RoomWay | null) => void
+  onTogether?: (want: 'any' | 'friends', way: RoomWay | null, format?: string) => void
   onOpen: (what: 'trade' | 'leaderboard') => void
   /** Coins, items or scores changed. */
   onChanged: () => void
@@ -459,7 +459,7 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
           // Only a press of the player in the menu of this game, never something a game does by itself.
           if (toldMenu.current && !s.running && focused && !s.buying && !s.pack && !s.paused && pressed() && Date.now() - lastAsk.current > ASK_COOLDOWN_MS) {
             lastAsk.current = Date.now()
-            onTogetherRef.current?.(m.want, m.way)
+            onTogetherRef.current?.(m.want, m.way, m.format)
           }
           break
         case 'error':

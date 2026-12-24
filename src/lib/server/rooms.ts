@@ -4,7 +4,7 @@ import { ANIMALS, CODE_LENGTH, CODE_LETTERS, looksOf, readCode, ROOM_ERRORS, sea
 import { get, type GameRow } from './db'
 import { roomsAt } from './env'
 import { sessionSecret } from './secret'
-import { hereOf, lookAround, togetherOf } from './here'
+import { factsFor, hereOf, lookAround, togetherOf } from './here'
 import { fail, logError } from './http'
 import { economyOf, gameById } from './lookup'
 import { enterMatch, matchGot, overMatch, playedIn, runIn, startMatch, worthOfMatch } from './matches'
@@ -59,7 +59,7 @@ function personOf(row: GameRow, wallet: string | null, visitor: string | null, s
 }
 
 /** A run and a ticket for the next match. Nobody else is here: then nothing is made, and he plays alone. */
-export async function enterRoom(was: GameRow, { want, way, code: said, sessionId }: RoomEntryBody, wallet: string | null, address: string): Promise<RoomAnswer> {
+export async function enterRoom(was: GameRow, { want, way, format, code: said, party: from, sessionId }: RoomEntryBody, wallet: string | null, address: string): Promise<RoomAnswer> {
   const at = where()
   await lookAround(SECOND)
   // The ticket with the newest facts counts for the whole room, so they are read after this moment and not before.
@@ -68,17 +68,20 @@ export async function enterRoom(was: GameRow, { want, way, code: said, sessionId
   const friends = code !== null && isFriendsCode(row.id, code), link = want === 'friends' || friends
   // Friends would land among strangers with it, or somebody has typed half of it.
   if (want === 'friends' && code !== null && !friends) fail(400, 'room_code', ROOM_ERRORS.room_code)
+  // The code of a room of friends, which only somebody has who was in it. With it all of them get to one side, and without it nobody is anybody's friend.
+  const party = !link && from !== undefined ? readCode(from) : null, together = party && isFriendsCode(row.id, party) ? party : null
   const visitor = visitorOf(address)
-  if (want === 'any' && code === null && hereOf(row, { wallet, visitor }) === 0) return { nobody: true }
+  if (want === 'any' && code === null && !together && hereOf(row, { wallet, visitor }) === 0) return { nobody: true }
 
   const elsewhere = sitsElsewhere(row, wallet, sessionId), { session, runId } = await enterMatch(row, wallet, address, link, sessionId)
-  const p = personOf(row, wallet, visitor, session.sessionId, sessionId, elsewhere)
+  const p = personOf(row, wallet, visitor, session.sessionId, sessionId, elsewhere), { ways: old, formats } = factsFor(row)
+  const wants = formats?.some((f) => f.id === format) ? format! : null, picked = ways.find((w) => (wants ? w.format === wants : w.way === way)) ?? ways[0]!
   return {
     url: socketUrl(at.url), session,
     ticket: sealTicket({
       v: 1, id: runId, until: Date.now() + TIMES.ticket, game: row.id, met: link ? 'link' : 'open', room: link ? code ?? newFriendsCode(row.id) : code,
-      way: (ways.find((w) => w.way === way) ?? ways[0]!).way,
-      facts: { version: session.version, settings: session.settings, ways: ways.map(({ way, as, most, side, bots }) => ({ way, as, most, side, bots })) }, made,
+      way: picked.way,
+      facts: { version: session.version, settings: session.settings, ways: old, ...(formats && { formats }) }, made, ...(formats && { wants, party: together }),
       p: p.toString('base64url'), a: visitor, animal: p[0]! % ANIMALS.length, looks: looksOf(session.player, economyOf(row).items),
     }, at.mac),
   }

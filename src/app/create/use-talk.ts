@@ -39,7 +39,7 @@ export interface TalkView {
  * what this site cannot do has to be settled, see lock.ts. Without an answer from the server there are no questions
  * here, and the launch says itself what is open.
  */
-export function useTalk({ prompt: typed, start, about, loaded, plan, ai }: { prompt: string; /** The rest of the launch, which can ask for something impossible too. */ about: About; start: TemplateId | undefined; loaded: boolean; plan: { plan: GamePlan | null; finalise: (again?: boolean) => Promise<GamePlan> }; ai: boolean }) {
+export function useTalk({ prompt: typed, start, about, aboutWith, loaded, plan, ai }: { prompt: string; /** The rest of the launch, which can ask for something impossible too. */ about: About; /** The same with a plan that has just arrived and is not on the page yet. */ aboutWith?: (plan: GamePlan) => About; start: TemplateId | undefined; loaded: boolean; plan: { plan: GamePlan | null; finalise: (again?: boolean) => Promise<GamePlan> }; ai: boolean }) {
   const prompt = typed.trim()
   const wallet = useWallet()
   const signed = !!wallet.session
@@ -47,8 +47,8 @@ export function useTalk({ prompt: typed, start, about, loaded, plan, ai }: { pro
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const rest = useMemo(() => JSON.stringify(about), [about])
-  const now = useRef({ prompt, start, talk, signed, rest })
-  now.current = { ...now.current, prompt, start, signed, rest }
+  const now = useRef({ prompt, start, talk, signed, rest, aboutWith })
+  now.current = { ...now.current, prompt, start, signed, rest, aboutWith }
   const asked = useRef<{ prompt: string; start: TemplateId | undefined; signed: boolean; rest: string } | null>(null)
   /** The rest of the launch as it was read the last time. */
   const readRest = useRef<string | null>(null)
@@ -78,9 +78,11 @@ export function useTalk({ prompt: typed, start, about, loaded, plan, ai }: { pro
     void (async () => {
       try {
         // Without a plan the questions still say what has to be settled.
-        const template = await finalise(again).then((p) => p.template, () => undefined)
+        const plan = await finalise(again).catch(() => undefined)
         if (asked.current !== mine) return
-        const { ask } = await api<{ ask: Ask }>('/api/ask', { body: { prompt: text, template, start: base, about: JSON.parse(more) as About } })
+        // What the description itself says about a match is known with the plan, and the lock has to hear of it at once.
+        const more = mine.rest = plan && now.current.aboutWith ? JSON.stringify(now.current.aboutWith(plan)) : mine.rest
+        const { ask } = await api<{ ask: Ask }>('/api/ask', { body: { prompt: text, template: plan?.template, start: base, about: JSON.parse(more) as About } })
         // They typed on, and what was asked about is gone.
         if (asked.current === mine && now.current.prompt === text && now.current.start === base) {
           readSigned.current = who
