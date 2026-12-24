@@ -1,4 +1,4 @@
-import { THREE } from '@coinop/engine'
+import { THREE } from '@ploot/engine'
 import { BRASS, BRIGHT } from './colors.js'
 import { look } from './gems.js'
 

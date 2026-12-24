@@ -5,12 +5,12 @@ import { DatabaseSync } from 'node:sqlite'
 import { beforeAll, expect, test } from 'vitest'
 import { blankEconomy } from '../src/lib/rules'
 
-process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), 'coinop-ledger-'))
+process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), 'ploot-ledger-'))
 process.env.CHAIN_MODE = 'demo'
 process.env.OPS_HAIRCUT_BPS = '1000'
 
 // Everything in this file runs on a database from before sessions had a visitor and reporters had a table.
-const old = new DatabaseSync(path.join(process.env.DATA_DIR, 'coinop.db'), { enableForeignKeyConstraints: false })
+const old = new DatabaseSync(path.join(process.env.DATA_DIR, 'ploot.db'), { enableForeignKeyConstraints: false })
 old.exec(`
   CREATE TABLE sessions (id TEXT PRIMARY KEY, game_id TEXT NOT NULL REFERENCES games(id), version_n INTEGER NOT NULL, wallet TEXT, tier TEXT,
     started_at INTEGER NOT NULL, last_seen INTEGER NOT NULL, runs INTEGER NOT NULL DEFAULT 0, crashed INTEGER NOT NULL DEFAULT 0) STRICT;

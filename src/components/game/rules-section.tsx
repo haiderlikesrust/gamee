@@ -8,7 +8,7 @@ import { Button, cx } from '@/components/ui'
 import { coins, usd } from '@/lib/client'
 import { describeGroup, describePerks, describeRule, describeRulePay, describeSplit } from '@/lib/rules'
 import { POT_IDS, POTS, type GameDetail, type PlayerState, type PotId, type PublicConfig } from '@/lib/types'
-import { Ago, CoinLogo, GoTo, SectionHead, together } from './bits'
+import { Ago, CoinLogo, GoTo, SectionHead, TimeLeft, together } from './bits'
 import { HUNDRED, isFresh, ofHundred } from './first-day'
 import { CheckIcon, SparkIcon } from './icons'
 
@@ -109,7 +109,7 @@ function RuleList({ game, payouts }: { game: GameDetail; payouts: boolean | unde
     <section>
       <SectionHead title="What happens when">{rules.length ? undefined : 'The creator has not written a rule for this game yet. It plays the way it was built.'}</SectionHead>
       {rules.length > 0 && <ul className={cx('grid gap-x-12 gap-y-7', rules.length > 3 && 'lg:grid-cols-2')}>{rules.map((r) => <RuleLine key={r.id} rule={r} game={game} />)}</ul>}
-      {pays && payouts !== false && <p className="num mt-7 max-w-[70ch] text-[15px] text-ink-2">{pays}</p>}
+      {pays && payouts !== false && <p className="num mt-7 max-w-[70ch] text-[15px] text-ink-2">{pays}{game.rulePot?.older && <> This counts from the next payment, in <TimeLeft ts={game.rulePot.endsAt} />.</>}</p>}
     </section>
   )
 }

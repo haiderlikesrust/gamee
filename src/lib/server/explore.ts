@@ -53,8 +53,8 @@ interface Board {
 const SOURCES = ['ledger', 'events', 'runs', 'rounds'] as const
 type Source = (typeof SOURCES)[number]
 
-const holder = globalThis as unknown as { __coinopBoard?: Board }
-const board = (): Board => (holder.__coinopBoard ??= { entries: new Map(), waiting: new Set(), read: { ledger: 0, events: 0, runs: 0, rounds: 0 }, key: '' })
+const holder = globalThis as unknown as { __plootBoard?: Board }
+const board = (): Board => (holder.__plootBoard ??= { entries: new Map(), waiting: new Set(), read: { ledger: 0, events: 0, runs: 0, rounds: 0 }, key: '' })
 
 /** So that Café and cafe are the same. */
 const plain = (text: string) => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()

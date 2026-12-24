@@ -1,4 +1,4 @@
-import { clamp, damp, lerp, Sculpt, smooth, THREE } from '@coinop/engine'
+import { clamp, damp, lerp, Sculpt, smooth, THREE } from '@ploot/engine'
 import { coneGeometry, coneMaterial } from './lights.js'
 import { DARK, RED } from './looks-roof.js'
 import { bake, photoMaterial } from './paint.js'

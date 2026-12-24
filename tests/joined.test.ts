@@ -130,8 +130,8 @@ describe('the public numbers', () => {
     k.pass(3 * DAY)
     const [pools, balances] = ['demo_pools', 'demo_balances'].map((t) => k.all<Record<string, string>>(`SELECT * FROM ${t}`))
     k.db().close()
-    delete (globalThis as { __coinopDb?: unknown }).__coinopDb
-    for (const end of ['', '-wal', '-shm']) rmSync(path.join(k.DATA, `coinop.db${end}`), { force: true })
+    delete (globalThis as { __plootDb?: unknown }).__plootDb
+    for (const end of ['', '-wal', '-shm']) rmSync(path.join(k.DATA, `ploot.db${end}`), { force: true })
     for (const p of pools!) k.run('INSERT INTO demo_pools(mint, state) VALUES(?,?)', p.mint!, p.state!)
     for (const b of balances!) k.run('INSERT INTO demo_balances(owner, mint, amount) VALUES(?,?,?)', b.owner!, b.mint!, b.amount!)
     // The site had been running for a while with another coin.

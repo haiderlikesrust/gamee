@@ -1,4 +1,4 @@
-import { clamp, lerp, THREE } from '@coinop/engine'
+import { clamp, lerp, THREE } from '@ploot/engine'
 
 // Where everything lies, for wide screens, upright phones and phones on their side. All
 // other files ask here, so a new screen shape is one more case in measure().

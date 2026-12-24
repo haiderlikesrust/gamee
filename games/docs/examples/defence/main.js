@@ -1,4 +1,4 @@
-import { defineGame, THREE } from '@coinop/engine'
+import { defineGame, THREE } from '@ploot/engine'
 import manifest from './manifest.json'
 
 const TOWERS = [

@@ -1,4 +1,4 @@
-import { blockDrops, defineGame, inventory, titleButton } from '@coinop/engine'
+import { blockDrops, defineGame, inventory, titleButton } from '@ploot/engine'
 import { createBeacons } from './beacons.js'
 import { bot } from './bot.js'
 import { createCalm } from './calm.js'

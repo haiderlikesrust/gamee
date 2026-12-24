@@ -11,11 +11,11 @@ import { holdPayoutsWhile } from './stops'
 
 type Row = Record<string, SQLInputValue>
 
-const holder = globalThis as unknown as { __coinopDb?: DatabaseSync }
+const holder = globalThis as unknown as { __plootDb?: DatabaseSync }
 
 export function db(): DatabaseSync {
-  if (holder.__coinopDb) return holder.__coinopDb
-  const file = dataPath('coinop.db')
+  if (holder.__plootDb) return holder.__plootDb
+  const file = dataPath('ploot.db')
   mkdirSync(path.dirname(file), { recursive: true })
   dropForeignWal(file)
   const d = new DatabaseSync(file)
@@ -25,11 +25,11 @@ export function db(): DatabaseSync {
   d.exec(SCHEMA)
   migrate(d)
   noticeCopy(d)
-  return (holder.__coinopDb = d)
+  return (holder.__plootDb = d)
 }
 
 /**
- * A site that dies leaves its newest changes in coinop.db-wal. When somebody then copies only coinop.db back, SQLite puts
+ * A site that dies leaves its newest changes in ploot.db-wal. When somebody then copies only ploot.db back, SQLite puts
  * those changes into the copy: pages of two databases in one, and the mark of a copy gone. A copy says in its header that
  * it has no such file, so one beside it belongs to another database and is moved away.
  */

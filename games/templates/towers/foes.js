@@ -1,4 +1,4 @@
-import { THREE, humanoid } from '@coinop/engine'
+import { THREE, humanoid } from '@ploot/engine'
 import './foe-looks.js'
 
 // Who marches down the road, and what armour, healing and bosses do.

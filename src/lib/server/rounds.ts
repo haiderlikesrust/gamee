@@ -2,6 +2,7 @@ import { besideOf, byCalendar, isShort, lengthOf, LONG_EVENT, NOTHING, PAYMENTS_
 import { SPLITS, type Contest, type CupInput, type ScoreRow, type SplitId, type Treasury } from '../types'
 import { ranking } from './boards'
 import { chain, ChainError } from './chain'
+import { clockOff } from './clock'
 import { addEvent, all, get, run, tx, type GameRow, type MoveRow, type RoundRow } from './db'
 import { logError } from './http'
 import { pots } from './ledger'
@@ -48,7 +49,7 @@ export const minuteOf = (ts: number) => new Date(ts).toISOString().slice(0, 16).
  */
 function openNext(row: GameRow, c: Contest, now: number, beside: number): number {
   const length = lengthOf(c), whole = byCalendar(c)
-  const last = get<RoundRow>(`SELECT * FROM rounds WHERE game_id = ? AND contest_id = ? AND kind = 'contest' ORDER BY ends_at DESC LIMIT 1`, row.id, c.id)
+  const last = get<RoundRow>(`SELECT * FROM rounds WHERE game_id = ? AND contest_id = ? AND kind = 'contest' AND starts_at <= ? ORDER BY ends_at DESC LIMIT 1`, row.id, c.id, now)
   if (last && last.ends_at > now) return last.ends_at
   // One of whole days or weeks that is not there yet when they begin waits for the next ones. Only the launch does not wait.
   const [opened, period, unit] = length % WEEK === 0 ? [row.opened_week, utcWeek(now), WEEK] : [row.opened_day, utcDay(now), DAY]
@@ -72,21 +73,27 @@ export function openRounds(gameId: string, now = Date.now()): void {
   const [today, week] = [utcDay(now), utcWeek(now)]
   // While payouts are held up, the books may still be put right, so nothing is set aside by them. An event that is due plays by the clock anyway.
   const due = () => payoutsHeld() ? [] : all<RoundRow>(`SELECT * FROM rounds WHERE game_id = ? AND kind = 'event' AND status = 'waiting' AND starts_at <= ? ORDER BY starts_at`, gameId, now)
-  const behind = (row: GameRow) => (row.opened_day ?? 0) < today || (row.opened_week ?? 0) < week || (row.next_round !== null && row.next_round <= now)
+  // A day that has not come yet was written down while the clock was wrong, so it says nothing. An hour is for a caller who started before midnight.
+  const [lastDay, lastWeek] = [utcDay(now + HOUR), utcWeek(now + HOUR)]
+  const behind = (row: GameRow) => (row.opened_day ?? 0) < today || row.opened_day! > lastDay || (row.opened_week ?? 0) < week || row.opened_week! > lastWeek || (row.next_round !== null && row.next_round <= now)
   const seen = gameById(gameId)
-  if (seen?.status !== 'live' || !payoutsOn() || (!behind(seen) && due().length === 0)) return
+  if (seen?.status !== 'live' || !payoutsOn() || (!behind(seen) && due().length === 0) || clockOff()) return
   tx(() => {
     const row = gameById(gameId)!
+    if ((row.opened_day ?? 0) > lastDay) row.opened_day = null
+    if ((row.opened_week ?? 0) > lastWeek) row.opened_week = null
     if (behind(row)) {
       const { treasury, rules } = economyOf(row)
       const beside = besideOf({ rules, treasury })
       let next = Infinity
+      // None of them begins before its time, unless the clock was wrong.
+      run(`DELETE FROM rounds WHERE game_id = ? AND kind <> 'event' AND status = 'running' AND starts_at > ?`, gameId, now + HOUR)
       for (const c of treasury.contests) {
         const length = lengthOf(c)
         if (length !== DAY && length !== WEEK) { next = Math.min(next, openNext(row, c, now, beside)); continue }
         const [opened, period] = length === DAY ? [row.opened_day, today] : [row.opened_week, week]
-        // One that was added in the middle of a round starts with the next one.
-        if ((opened ?? 0) >= period) continue
+        // One that was added in the middle of a round starts with the next one, and one that ran for longer before ends first.
+        if ((opened ?? 0) >= period || get(`SELECT 1 FROM rounds WHERE game_id = ? AND contest_id = ? AND kind = 'contest' AND status = 'running' AND ends_at > ?`, gameId, c.id, now)) continue
         run(`INSERT OR IGNORE INTO rounds(id, game_id, kind, contest_id, rules, status, starts_at, ends_at, capped, beside, created_at) VALUES(?,?,'contest',?,?,'running',?,?,1,?,?)`,
           roundId(gameId, c.id, period), gameId, c.id, JSON.stringify(c), Math.max(period, row.launched_at ?? 0), period + length, beside, now)
       }
@@ -113,7 +120,7 @@ export type RuleRound = Pick<RoundRow, 'starts_at' | 'ends_at' | 'rules' | 'capp
  * id: null while nobody has written it down.
  */
 export function ruleRound(gameId: string, now: number, pay: Treasury['rulePay']): RuleRound {
-  const last = get<RuleRound>(`SELECT id, starts_at, ends_at, rules, capped, status FROM rounds WHERE game_id = ? AND contest_id IS NULL AND kind = 'rules' ORDER BY ends_at DESC LIMIT 1`, gameId)
+  const last = get<RuleRound>(`SELECT id, starts_at, ends_at, rules, capped, status FROM rounds WHERE game_id = ? AND contest_id IS NULL AND kind = 'rules' AND starts_at <= ? ORDER BY ends_at DESC LIMIT 1`, gameId, now)
   if (last && last.ends_at > now) return last
   const length = payHours(pay) * HOUR, day = utcDay(now)
   const from = day + Math.floor((now - day) / length) * length
@@ -170,6 +177,20 @@ function resting(r: RoundRow, rounds: number): Set<string> {
     r.game_id, r.contest_id, r.ends_at, rounds).map((x) => x.wallet))
 }
 
+/** The contests that a wallet sits out right now, and when the first round starts that it can win again. */
+export function restsOf(row: GameRow, wallet: string, now = Date.now()): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const r of all<RoundRow>(`SELECT * FROM rounds WHERE game_id = ? AND kind = 'contest' AND status = 'running' AND ends_at > ?`, row.id, now)) {
+    const c = rulesOf<Contest>(r)
+    if (!c.sitOut || !resting(r, c.sitOut).has(wallet)) continue
+    // Its last win is that many rounds ago, so the rest is that much shorter.
+    let past = 0
+    while (past + 1 < c.sitOut && !resting(r, past + 1).has(wallet)) past++
+    out[c.id] = r.ends_at + (c.sitOut - 1 - past) * lengthOf(c)
+  }
+  return out
+}
+
 /** Can play, but not win: the creator, the treasury itself, and whoever sits this round out. */
 export const barred = (row: GameRow, r: RoundRow): Set<string> =>
   new Set([row.creator, row.treasury, ...resting(r, r.kind === 'contest' ? rulesOf<Contest>(r).sitOut : 0)])
@@ -189,9 +210,11 @@ export function bestOf(row: GameRow, r: RoundRow, limit: number): ScoreRow[] {
 const needsCrowd = (r: RoundRow) => isShortRound(r) || (r.kind === 'event' && r.ends_at - r.starts_at < LONG_EVENT)
 /** The creator and the treasury are nobody's competition. Those who sit out were there too. */
 const rivals = (row: GameRow, board: ScoreRow[]) => board.map((s) => s.wallet).filter((w) => w !== row.creator && w !== row.treasury)
+/** How many players a round has that needs a few of them, counted a little further than that. Undefined when it needs none. */
+export const rivalsNow = (row: GameRow, r: RoundRow) => (needsCrowd(r) ? rivals(row, ranking(row, boardOf(r), SHORT.players + 2)).length : undefined)
 /** How many players win this round, as far as its board says. What they hold is only looked up when it is paid, so it can become fewer. */
 export function winnersNow(row: GameRow, r: RoundRow): number {
-  if (needsCrowd(r) && rivals(row, ranking(row, boardOf(r), SHORT.players + 2)).length < SHORT.players) return 0
+  if ((rivalsNow(row, r) ?? SHORT.players) < SHORT.players) return 0
   return bestOf(row, r, rulesOf<Contest | EventRules>(r).winners).length
 }
 
@@ -444,6 +467,15 @@ async function buyPrize(row: GameRow, { id }: RoundRow): Promise<void> {
 
 export const titleOf = (r: RoundRow) => (r.kind === 'rules' ? 'Coins from rules' : rulesOf<Contest | EventRules>(r).name)
 
+/** A place in a round that nobody was ever paid for. The id of a prize goes to the chain with it, so none is used twice. */
+export function freePlace(gameId: string, round: string): string {
+  let n = get<{ n: number | null }>('SELECT MAX(CAST(SUBSTR(id, ?) AS INTEGER)) n FROM rewards WHERE game_id = ? AND round = ?', round.length + 2, gameId, round)!.n ?? 0
+  do n++; while (get(`SELECT 1 FROM ledger WHERE kind = 'reward' AND ref = ?`, `${round}-${n}`))
+  return `${round}-${n}`
+}
+/** Whether somebody else has this place, or was paid for it. That happens when a round ended twice, before and after a restore. */
+const placeTaken = (id: string, wallet: string) => get(`SELECT 1 FROM rewards WHERE id = ?1 AND wallet <> ?2 UNION ALL SELECT 1 FROM ledger WHERE kind = 'reward' AND ref = ?1`, id, wallet) !== undefined
+
 /** Writes down what everybody gets. From here on it is owed. Who is written down already stays as they are. */
 export function bookRound(row: GameRow, r: RoundRow) {
   tx(() => {
@@ -456,7 +488,8 @@ export function bookRound(row: GameRow, r: RoundRow) {
     to.forEach((w, i) => {
       const coin = (prize * BigInt(w.weight)) / sum
       if (coin < MIN_PRIZE) return
-      run('INSERT OR IGNORE INTO rewards(id, game_id, round, pot, wallet, rank, coin, created_at) VALUES(?,?,?,?,?,?,?,?)', `${r.id}-${i + 1}`, row.id, r.id, potOf(r), w.wallet, w.rank, String(coin), Date.now())
+      const place = `${r.id}-${i + 1}`
+      run('INSERT OR IGNORE INTO rewards(id, game_id, round, pot, wallet, rank, coin, created_at) VALUES(?,?,?,?,?,?,?,?)', placeTaken(place, w.wallet) ? freePlace(row.id, r.id) : place, row.id, r.id, potOf(r), w.wallet, w.rank, String(coin), Date.now())
       paid++
       total += coin
     })
@@ -469,15 +502,15 @@ export function bookRound(row: GameRow, r: RoundRow) {
 
 /** Live games in which a round starts, ends or waits for its coins. Short, whatever the number of games and of old rounds. */
 export function dueGames(now = Date.now()): GameRow[] {
-  if (!payoutsOn()) return []
+  if (!payoutsOn() || clockOff()) return []
   // While payouts are stopped, new rounds still start. Everything else waits, and must not be asked about every two seconds.
   return all<GameRow>(`SELECT * FROM games WHERE status = 'live' AND id IN (
     SELECT game_id FROM rounds WHERE status <> 'done' AND status = 'paying'
     ${payoutsHeld() ? '' : `UNION SELECT game_id FROM rounds WHERE status <> 'done' AND status = 'running' AND ends_at <= ?1
     UNION SELECT game_id FROM rounds WHERE status <> 'done' AND status = 'waiting' AND starts_at <= ?2`}
     UNION SELECT id FROM games WHERE next_round <= ?2
-    UNION SELECT id FROM games WHERE status = 'live' AND (opened_day IS NULL OR opened_day < ?3 OR opened_week IS NULL OR opened_week < ?4))`,
-    now - COUNTED_AFTER, now, utcDay(now), utcWeek(now))
+    UNION SELECT id FROM games WHERE status = 'live' AND (opened_day IS NULL OR opened_day < ?3 OR opened_day > ?5 OR opened_week IS NULL OR opened_week < ?4 OR opened_week > ?6))`,
+    now - COUNTED_AFTER, now, utcDay(now), utcWeek(now), utcDay(now + HOUR), utcWeek(now + HOUR))
 }
 
 /**
@@ -492,7 +525,7 @@ export const forgetRounds = (now = Date.now()) => run(`DELETE FROM rounds WHERE 
 
 /** Ends every round of a game that is over and books its prizes. Call it as often as you like: a round is paid once. */
 export async function finishRounds(gameId: string): Promise<void> {
-  if (!payoutsOn()) return
+  if (!payoutsOn() || clockOff()) return
   return oneAtATime(`treasury:${gameId}`, async () => {
     openRounds(gameId)
     const row = gameById(gameId)
@@ -510,8 +543,8 @@ export async function finishRounds(gameId: string): Promise<void> {
     let trouble: unknown
     const stuck = new Set<string | null>()
     for (const r of over()) {
-      // Somebody has stopped payouts in the meantime.
-      if (payoutsHeld()) break
+      // Somebody has stopped payouts in the meantime, or the clock has jumped.
+      if (payoutsHeld() || clockOff()) break
       // Who sits out the next round of a contest depends on this one.
       if (r.contest_id && stuck.has(r.contest_id)) continue
       try {

@@ -40,7 +40,7 @@ export function CoinStep({ form, problems, config, onChange }: { form: Form; pro
         </BorrowedNote>
 
         <div className="mt-7">
-          <Field label="Description" error={problems.description} hint={`Optional. Shown on Coinop and in wallets. ${form.description.length} of 500.`}>
+          <Field label="Description" error={problems.description} hint={`Optional. Shown on Ploot and in wallets. ${form.description.length} of 500.`}>
             {(p) => <textarea {...p} className={cx(p.className, 'block resize-y py-3')} rows={3} maxLength={500} value={form.description} onChange={(e) => onChange({ description: e.target.value })} />}
           </Field>
         </div>

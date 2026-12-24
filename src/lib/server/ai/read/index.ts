@@ -1,7 +1,9 @@
 import { customAlphabet } from 'nanoid'
 import { describeRule, describeWho, NOT_IN_GAME, ruleNotInGame, type Terms } from '../../../rules'
 import { KEPT_ACTIONS, ruleSchema, type Contest, type LaunchCup, type Rule, type Then, type When } from '../../../types'
-import { elsewhere, IS_CONTEST, IS_EVENT, unpaid } from './elsewhere'
+import { earningsIn } from './earn'
+import { elsewhere, IS_CONTEST, IS_EVENT, isUnpaid, unpaid } from './elsewhere'
+import { held, ONCE_A_DAY, saysEvery, takeLimit, type Limit } from './often'
 import { readThen } from './then'
 import { inOrder, readContest, readLaunchEvent, takeEvery, takeOften, takeTime, without, type Clock } from './times'
 import { isAgainst, isRun, readWhen, type WhenRead } from './when'
@@ -28,32 +30,6 @@ export interface RuleRead {
 }
 
 export const newId = customAlphabet('abcdefghijkmnpqrstuvwxyz23456789', 8)
-
-// ---- How often --------------------------------------------------------------------
-
-const DAY = '(?:day|dia|jour|tag)', RUN = '(?:run|game|match|round|race|try|partida|partie|runde|spiel|corrida|jogo|carrera)', LONG = '(?:week|month|minute|year|semana|mes|semaine|mois|woche|monat)'
-const ONLY = '(?:only |just |max(?:imum)? |at most |up to |no more than |nur |hochstens |maximal |bis zu |solo |maximo |como maximo |hasta |seulement |maximum |au plus |jusqu\'a |apenas |so |no maximo |ate )*'
-const ONCE = '(once|one time|una vez|une fois|einmal|uma vez)', TWICE = '(twice|two times|dos veces|deux fois|zweimal|duas vezes)', MANY = `${NUM} (?:times|x|veces|fois|mal|vezes)`
-const PER = '(?: (?:per|a|an|each|every|in a|al|a la|por|cada|par|chaque|pro|am|im|in der|jeden|ao|a cada|na))? '
-const EVER = '(?:only|just) (?:once|one time)(?: ever)?|once ever|once and never again|once in total|one time only|(?:solo |una )?una (?:sola|unica) vez|solo una vez|une seule fois|seulement une fois|nur einmal|ein einziges mal|apenas uma vez|(?:so )?uma (?:unica|so) vez'
-const DAILY = '(?:every|each) day|daily|todos los dias|cada dia|diario|diariamente|chaque jour|tous les jours|jeden tag|taglich|todos os dias|todo dia'
-
-type Limit = Rule['limit']
-/** Takes "once a day" and the like out of the sentence. */
-function takeLimit(c: Clause, notes: string[]): Limit | null {
-  for (const [unit, per] of [[DAY, 'day'], [RUN, 'run'], [LONG, null]] as const) {
-    const once = c.take(`${ONLY}(?:${ONCE}|${TWICE}|${MANY})${PER}${unit}`)
-    if (!once) continue
-    if (per) return { times: once[1] ? 1 : once[2] ? 2 : toNumber(once[3]), per }
-    notes.push('A rule can count per run, over some minutes (10 at least) or hours, per day, or for good. Pick what fits.')
-    return null
-  }
-  if (c.take(EVER)) return { times: 1, per: 'ever' }
-  // "Plays every day" is a streak, and "1000 points per run" is a limit.
-  if (!c.has(`(?:play|plays|come|comes|log|logs|juega|joue|spielt|joga)\\w* (?:in |back )?(?:${DAILY})`) && !c.has(`(?:${DAILY}) (?:for|durante|pendant|por) `) && (c.take(DAILY) || c.take(`(?:per|a|al|por|par|pro|ao|of the|del|du|des|do) ${DAY}(?:es)?`))) return { times: 1, per: 'day' }
-  // "Pro Runde 100 Punkte" says when, and not how often.
-  return !new RegExp(`^\\W*(?:per|por|par|pro) ${RUN}`).test(c.low) && c.take(`(?:per|por|par|pro) ${RUN}`) ? { times: 1, per: 'run' } : null
-}
 
 // ---- For whom -----------------------------------------------------------------------
 
@@ -86,7 +62,7 @@ const EACH = 'every ?time|each time|any ?time|whenever|every|each(?! other)|per|
 const THEN = '(?:then|entonces|alors|dann|entao)'
 /** Words that open the second half. */
 const DOES = "(?:(?:they|he|she|it|you|we|i|players?|the player|everyone|everybody|the game|winners?|se|le|les|el jugador|el juego|on|il|elle|le joueur|le jeu|er|sie|es|man|der spieler|das spiel|ele|ela|o jogador|o jogo) )?(?:should |will |must |can |also |debe |soll |sollen |deve )?"
-  + "(?:gives?|gets?|receives?|awards?|grants?|earns?|gains?|adds?|rewards?|wins?|heals?|restores?|refills?|says?|shows?|tells?|displays?|announces?|makes?|turns?|changes?|switch(?:es)?|starts?|offers?|lets?|double[sd]?|triple[sd]?|is worth|are worth|unlocks?|spawns?|drops?|plays?|opens?|rips?|let|it|do|"
+  + "(?:gives?|pays?(?: out)?(?= (?:\\d|an? |the player|the killer|them |him |her |you |everyone |half ))|brings?(?= (?:\\d|them |you ))|yields?|nets?(?= \\d)|gets?|receives?|awards?|grants?|earns?|gains?|adds?|rewards?|wins?|heals?|restores?|refills?|says?|shows?|tells?|displays?|announces?|makes?|turns?|changes?|switch(?:es)?|starts?|offers?|lets?|double[sd]?|triple[sd]?|is worth|are worth|unlocks?|spawns?|drops?|plays?|opens?|rips?|let|it|do|"
   + "da|dan|dar|dale|dales|darles|recibe[ns]?|obtiene[ns]?|gana[ns]?|regala|otorga|muestra|di|dice|haz|hace|cura|ofrece|empieza|que|"
   + "donne[rz]?|donnent|recoi(?:t|vent)|obtien(?:t|nent)|gagnen?t?|offre[rz]?|affiche[rz]?|dis|dit|fais|fait|soigne[rz]?|rends?|"
   + "gib|gibt|bekomm(?:t|en)|erhalt(?:en)?|krieg(?:t|en)|schenke?t?|zeigt?|sagt?|mach[te]?|lass|heilt?|wird|biete[t]?|"
@@ -121,10 +97,15 @@ function splits(c: Clause): Split[] {
 }
 
 const LITTLE = setOf(PEOPLE, SMALL), NOTHING = setOf(PEOPLE, SMALL, 'again back over too')
+/** "Beat the boss with one life": how it is done. "Reward them with one life" gives one. */
+const WITH_LIVES = new RegExp(`(?<![a-z])(?:with|on) (?:only |just )?${NUM} (?:life|lives)(?![a-z])`), HANDS_OUT = /(?<![a-z])(?:reward|surpris|thank|bless|gift|honou?r)[a-z]*(?![a-z])/
 /** Whether a cut where nothing marks it can be meant. said: what the first half is about. */
 function fits(s: Split, said: string[]) {
   // "The boss arrives the boss | gets": what is named again belongs to the second half.
   if (new Set(said.map((w) => w.replace(/e?s$/, ''))).size < said.length) return false
+  // "Beat the boss | with one life", "beat the boss with | one life".
+  const before = s.when.low.trimEnd(), lives = WITH_LIVES.exec(`${before} ${s.then.low.trimStart()}`)
+  if (lives && lives.index <= before.length + 1 && lives.index + lives[0].length > before.length && !HANDS_OUT.test(before)) return false
   // "The boss kills | you."
   if (isAgainst(new Clause(`${s.when.low.trimEnd()} ${s.then.low.trimStart()}`))) return false
   // With a comma in the sentence, a cut must not run past it, or leave only "a player" in front of it.
@@ -144,10 +125,32 @@ const worthwhile = (c: Clause, max: number) => { const t = c.text(); return t.le
 const MONEY = 'sol|solana|usdc|usdt|dollars?|dolares|euros?|cash|real money|nfts?|airdrops?|treasury|tesoreria|tresorerie|schatzkammer|tesouro|burns?|buybacks?|\\$\\d+'
 const isKept = (t: Then) => (KEPT_ACTIONS as readonly string[]).includes(t.do)
 
+const BARE = /^(?:(?:you|u|they|he|she) )?(?:wins?|earns?|(?:gets?|is|are) paid) \d[\d.,]*k?[.!]?$/i
+
 /** clock: when the coin was launched. Without it, times count from a launch that is still to come. */
 export function readRule(asTyped: string, g: Terms, clock?: Clock): RuleRead {
+  const first = readSentence(asTyped, g, clock)
+  if ((first.settled && !isUnpaid(first.problem)) || (first.rule && (!first.words || first.rule.time))) return first
+  // "50 coins a wave pls" has no two halves. The reader for descriptions knows how people write about earning.
+  const c = Clause.of(writtenOut(asTyped.normalize('NFC').trim())), who = takeWho(c, g), { found } = earningsIn(c.raw, g.moments, { symbol: g.symbol, economy: g.economy, without: g.without })
+  const [only] = found, rule = found.length === 1 ? only!.rule : null
+  // "Finish the operation, win 500": the AI can pay nobody, so a bare number that is won means coins here as well.
+  const [then, ...more] = first.rule?.then ?? []
+  if (rule && !more.length && then?.do === 'words' && BARE.test(then.text) && JSON.stringify(rule.when) === JSON.stringify(first.rule!.when)) return finished({ ...rule, who }, g, only!.notes)
+  // Everything they wrote has to be in it. "500 coins and a dancing cat" is more than the coins.
+  if (only && new Clause(`${c.low.slice(0, only.at)} ${c.low.slice(only.end)}`).left(NOTHING).some((w) => !/^(?:pls|plz|please|lol|thx|thanks|ok|so|and|pays?|gives?)$/.test(w))) return first
+  if (!rule || rule.time || (rule.when.on === 'words' && first.rule) || first.rule?.then.some((t) => t.do !== 'coins' && t.do !== 'words')) return first
+  return finished({ ...rule, who }, g, only!.notes)
+}
+
+/** "He pays 5 coins" is the other way round than "a headshot pays 5 coins". Rules only ever give. */
+const PAYS_IN = /(?<![a-z0-9])(?:you|we|they|he|she|i|players?|losers?|killers?|everyone|everybody|people|users?|holders?|whales?|must|has to|have to)(?: (?:who|that)(?: [a-z]+){1,4})?(?: (?:must|have to|has to|needs? to|should|will|then|also|each|all|both))* pays? (?:up |out |the (?:winners?|killers?|others?|pot) )?(?:only |just )?\d+(?! ?%)/
+
+/** One sentence with a "when" and a "then". */
+export function readSentence(asTyped: string, g: Terms, clock?: Clock): RuleRead {
   const text = writtenOut(asTyped.normalize('NFC').trim())
   const all = Clause.of(text)
+  if (PAYS_IN.test(all.low)) return never('A rule can only give coins to players, never take them. What players pay for belongs in the shop, with a price.')
   const unnamed = all.copy()
   takeWho(unnamed, g)
   const place = elsewhere(unnamed, g)
@@ -224,13 +227,12 @@ function understood(all: Clause, text: string, g: Terms, given: Limit | null, ti
     notes.push(NOT_SAID, ...only.notes)
   }
 
-  const kept = then.some(isKept)
+  const kept = then.some(isKept), every = kept && saysEvery(text)
   let often: Limit = limit ?? (new Clause(text).has(FIRST) || (kept && then.every((t) => t.do === 'badge')) ? { times: 1, per: 'ever' }
-    : kept ? { times: 1, per: 'day' } : { times: once ? 1 : new Clause(mark || text).has(EACH) || new Clause(text).has(EACH) ? 100 : 20, per: 'run' })
-  if (kept && (often.per === 'run' || often.times > 5)) {
-    often = { ...often, times: Math.min(often.times, 5), per: often.per === 'run' ? 'day' : often.per }
-    notes.push('Coins, items and badges can be given 5 times a day at most.')
-  }
+    // As often as they said, or as close to it as the limits allow. After a launch the time is short, so it starts small.
+    : kept ? (every && !time ? { times: 100, per: 'run' } : { times: 1, per: 'day' }) : { times: once ? 1 : new Clause(mark || text).has(EACH) || new Clause(text).has(EACH) ? 100 : 20, per: 'run' })
+  if (kept) often = held(often, notes)
+  if (every && time && !limit) notes.push(ONCE_A_DAY)
   if (time && (when.on === 'words' || then.some((t) => t.do === 'words'))) notes.push('The AI has to build this first, so its time may be over before it is in the game.')
   const rule = ruleSchema.safeParse({ id: newId(), when, who, then, limit: { ...often, times: Math.min(Math.max(1, Math.round(often.times)), 100) }, ...(time ? { time } : {}) })
   if (!rule.success) return none(`${rule.error.issues[0]!.message}.`)

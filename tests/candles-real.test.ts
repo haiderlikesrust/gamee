@@ -15,7 +15,7 @@ import { blankEconomy } from '../src/lib/rules'
 // Candles from a real chain, as an RPC on this computer tells it. Its swap events are written with the layouts of Meteora's
 // own programs, so what reads the chain runs here unchanged. The test decides what happened, and what the RPC hides.
 
-const DATA = mkdtempSync(path.join(tmpdir(), 'coinop-candles-'))
+const DATA = mkdtempSync(path.join(tmpdir(), 'ploot-candles-'))
 const key = () => Keypair.generate().publicKey.toBase58()
 const [keeper, ops, mint, POOL, DAMM] = [Keypair.generate(), key(), key(), key(), key()]
 

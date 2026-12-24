@@ -113,5 +113,5 @@ Keep `view.kick()`, `view.reload(seconds)`, `view.update(dt, state)` and `view.w
 - Making the next gun before `holster` has called back: it pops up at once.
 - `gun()` in the player's hands. It is the light model. Use `viewGun`.
 - `ctx.viewModel` next to `viewGun`: two guns on the camera.
-- A bright `coat`. Real paint is dull: keep it below about `#8a8a80`.
+- A brighter `coat` to make a gun stand out: every colour ends as worn paint. Change the hue instead.
 - Waiting for `busy === 'raise'` to end is not needed: firing cuts it short.

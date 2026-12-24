@@ -1,4 +1,4 @@
-import { Rng, TAU } from '@coinop/engine'
+import { Rng, TAU } from '@ploot/engine'
 import { LAMP } from './colors.js'
 import { EDGE, LANE, laneX } from './lanes.js'
 import { POWERS } from './gear.js'

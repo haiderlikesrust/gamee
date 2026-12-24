@@ -3,14 +3,14 @@
 import { useState } from 'react'
 import { Button, cx } from '@/components/ui'
 import { coins, usd } from '@/lib/client'
-import { everyText, payHours } from '@/lib/limits'
+import { everyText } from '@/lib/limits'
 import type { GameDetail, PlayerState, PublicConfig, RoundResult } from '@/lib/types'
 import { Ago, SectionHead, TimeLeft } from './bits'
 import { Board, ContestPanel } from './contest-panel'
-import { shareLine, waysOf } from './earn'
+import { payHoursNow, shareLine, waysOf } from './earn'
 import { NothingOn, WayLine } from './earn-here'
 import { HUNDRED, ofHundred } from './first-day'
-import { LastPaid, PaidLine, Winners } from './live-now'
+import { LastPaid, lastTitle, PaidLine, Winners } from './live-now'
 import { Coming } from './you-card'
 
 /** Everything that pays coins: contests and events with their boards, rules, what is on its way, and who won before. */
@@ -20,7 +20,7 @@ export function PrizesSection({ game, config, wallet, player, payouts }: { game:
   const balance = player?.balance ?? null
   const coming = player?.coming ?? []
   const rules = waysOf(game).filter((w) => w.kind === 'rule')
-  const hours = payHours(game.economy.treasury.rulePay)
+  const hours = payHoursNow(game)
   return (
     <div className="space-y-14">
       {coming.length > 0 && <Coming coming={coming} game={game} paused={game.payoutsPaused} />}
@@ -32,7 +32,7 @@ export function PrizesSection({ game, config, wallet, player, payouts }: { game:
         {running.length > 0 && (
           <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
             {/* An odd one would leave a hole, so the first gets the whole width. */}
-            {running.map((c, i) => <ContestPanel key={c.id} c={c} game={game} wallet={wallet} balance={balance} rows={8} large={i === 0 && running.length % 2 === 1} className={cx(i === 0 && running.length % 2 === 1 && 'lg:col-span-2')} />)}
+            {running.map((c, i) => <ContestPanel key={c.id} c={c} game={game} wallet={wallet} balance={balance} rests={player?.rests} rows={8} large={i === 0 && running.length % 2 === 1} className={cx(i === 0 && running.length % 2 === 1 && 'lg:col-span-2')} />)}
           </div>
         )}
         {running.length === 0 && <div className="grid items-start gap-5 lg:grid-cols-2"><Today game={game} wallet={wallet} /><Source game={game} config={config} /></div>}
@@ -58,7 +58,7 @@ export function PrizesSection({ game, config, wallet, player, payouts }: { game:
 
       {(game.results.length > 0 || running.length > 0 || rules.length > 0) && (
         <section>
-          <SectionHead title="Who earned before">{game.results.length ? undefined : 'Nobody yet. Every round that pays somebody is listed here, with the wallets and the amounts.'}</SectionHead>
+          <SectionHead title="Who earned before">{game.results.length ? undefined : 'Nobody yet. Every round and every rule that pays somebody is listed here, with the wallets and the amounts.'}</SectionHead>
           {game.results.length > 0 && <Results results={game.results} game={game} wallet={wallet} />}
         </section>
       )}
@@ -69,7 +69,7 @@ export function PrizesSection({ game, config, wallet, player, payouts }: { game:
 /** In a sheet over the game: every contest and event with its board, or the best runs of the day. */
 export function PrizesList({ game, wallet, player }: { game: GameDetail; wallet: string | null; player: PlayerState | null }) {
   const contests = [...game.contests].sort((a, b) => Number(a.state === 'waiting') - Number(b.state === 'waiting') || Number(b.every === 'event') - Number(a.every === 'event'))
-  const past = (game.results.length > 0 || !!game.counting?.length) && <section className="pb-6"><h3 className="mb-3 text-xl">Last winners</h3><LastPaid game={game} wallet={wallet} /></section>
+  const past = (game.results.length > 0 || !!game.counting?.length) && <section className="pb-6"><h3 className="mb-3 text-xl">{lastTitle(game)}</h3><LastPaid game={game} wallet={wallet} /></section>
   if (contests.length === 0) {
     return (
       <>
@@ -79,7 +79,7 @@ export function PrizesList({ game, wallet, player }: { game: GameDetail; wallet:
       </>
     )
   }
-  return <div className="divide-y divide-line">{past}{contests.map((c) => <ContestPanel key={c.id} c={c} game={game} wallet={wallet} balance={player?.balance ?? null} rows={5} brief className={`rounded-none! px-0! py-6!${past ? '' : ' first:pt-0!'} last:pb-0!`} />)}</div>
+  return <div className="divide-y divide-line">{past}{contests.map((c) => <ContestPanel key={c.id} c={c} game={game} wallet={wallet} balance={player?.balance ?? null} rests={player?.rests} rows={5} brief className={`rounded-none! px-0! py-6!${past ? '' : ' first:pt-0!'} last:pb-0!`} />)}</div>
 }
 
 /** While nothing is on: what there is for players already, and where more would come from. */
@@ -119,7 +119,7 @@ function Results({ results, game, wallet }: { results: RoundResult[]; game: Game
           </li>
         ))}
       </ul>
-      {results.length > FIRST && !all && <Button className="mt-8" onClick={() => setAll(true)}>Show all {results.length} rounds</Button>}
+      {results.length > FIRST && !all && <Button className="mt-8" onClick={() => setAll(true)}>Show all {results.length}</Button>}
     </>
   )
 }

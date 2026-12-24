@@ -62,13 +62,14 @@ export function rulesLeft(row: GameRow, wallet: string, who: Standing, economy =
   return Object.fromEntries(openTo(row, who, economy).filter((r) => !useless(r)).map((r) => [r.id, leftOf(row.id, wallet, r)] as const).filter(([, n]) => n > 0))
 }
 
-/** open: anybody can have it, so its points are part of the plain score. */
-export type RunRule = GameRule & { open: boolean }
+/** open: anybody can have it, so its points are part of the plain score. picked: only for wallets that the creator chose by hand. */
+export type RunRule = GameRule & { open: boolean; picked?: true }
 /** The rules that can raise the score of a run that starts now. Stored with it, because the creator may change them while it is going. */
 export function scoringRules(row: GameRow, wallet: string | null, who: Standing, economy = economyOf(row)): RunRule[] {
   const left = wallet ? rulesLeft(row, wallet, who, economy) : {}
+  const picked = new Set(economy.groups.filter((g) => g.who.kind === 'wallets').map((g) => g.id))
   return openTo(row, who, economy).filter((r) => (!wallet || left[r.id]) && r.then.some((t) => t.do === 'points' || t.do === 'score'))
-    .map((r) => ({ ...gameRule(r, left[r.id]), open: !r.who.tier && !r.who.group }))
+    .map((r) => ({ ...gameRule(r, left[r.id]), open: !r.who.tier && !r.who.group, ...(r.who.group && picked.has(r.who.group) ? { picked: true as const } : {}) }))
 }
 
 // ---- When a rule comes true ----------------------------------------------------------
@@ -81,15 +82,19 @@ const TOO_SHORT = `A run has to last ${COIN_RUN_SECONDS} seconds before it can p
 const TODAY_IS_DONE = `You have had coins from rules ${COIN_RULES_A_DAY} times today. There can be more tomorrow.`
 
 /** Takes coins out that this player cannot have, and says why. */
-function withoutBarred(row: GameRow, wallet: string, who: Standing, economy: Economy, kept: Kept[]): { kept: Kept[]; note: string | null } {
+function withoutBarred(row: GameRow, wallet: string, who: Known, economy: Economy, kept: Kept[]): { kept: Kept[]; note: string | null } {
   if (!kept.some((k) => k.do === 'coins')) return { kept, note: null }
   const { share, minHold } = economy.treasury.rulePay
   const no = (note: string | null) => ({ kept: withoutCoins(kept), note })
   if (!share || !payoutsOn()) return no(null)
   if (!mayEarn(row, wallet)) return no('The creator of a game gets no coins from its rules.')
-  if (who.balance < minHold) return no(`Hold ${minHold.toLocaleString('en-US')} ${row.symbol} to get coins from rules.`)
+  // Whoever gets coins is asked again on the day they are paid. So nobody loses them because Solana did not answer just now.
+  if (who.sure !== false && who.balance < minHold) return no(`Hold ${minHold.toLocaleString('en-US')} ${row.symbol} to get coins from rules.`)
   return countedCoins(row.id, wallet, utcDay(Date.now())) >= COIN_RULES_A_DAY ? no(TODAY_IS_DONE) : { kept, note: null }
 }
+
+/** sure: false when Solana did not say what they hold. */
+export type Known = Standing & { sure?: boolean }
 
 const coinsIn = (kept: Kept[]) => kept.reduce((n, k) => n + (k.do === 'coins' ? k.coins : 0), 0)
 
@@ -113,13 +118,17 @@ function give(row: GameRow, h: RuleHitRow, noCoins: string | null): RuleHit {
   return { rule: h.rule_id, given: kept, note: noCoins }
 }
 
-export interface OpenRun { id: string; wallet: string; startedAt: number; /** The highest score this run can have by now. */ reach: number }
+export interface OpenRun {
+  id: string; wallet: string; startedAt: number
+  /** The highest score this run can have by now, and the highest that everybody could have. */
+  reach: number; open: number
+}
 
 /**
  * A game says that a rule came true. What it gives waits for the end of the run, and the player hears that.
  * Without anything to say or to give the list is empty, because an honest page reports now and then what is used up.
  */
-export function reportRule(row: GameRow, r: OpenRun, ruleId: string, who: Standing): RuleHit[] {
+export function reportRule(row: GameRow, r: OpenRun, ruleId: string, who: Known): RuleHit[] {
   return tx(() => {
     const economy = economyOf(row)
     const rule = economy.rules.find((x) => x.id === ruleId && x.on)
@@ -127,11 +136,13 @@ export function reportRule(row: GameRow, r: OpenRun, ruleId: string, who: Standi
     if (!gameRule(rule).report) fail(400, 'not_reported', 'A game cannot report this rule.')
     if (waitingRules(row, economy, liveManifest(row)).includes(rule.id)) fail(409, 'not_built', 'The AI has not built this rule yet.')
     if (!ruleOpenAt(rule.time, r.startedAt, row.launched_at)) return []
+    if (who.sure === false && (rule.who.tier || rule.who.group)) fail(503, 'balance_unavailable', 'We could not read your balance from Solana.')
     if (!isFor(rule, who, economy)) return [{ rule: rule.id, given: [], note: `This one is only for ${describeWho(rule.who, termsOf(row, economy))}.` }]
-    const early = rule.when.on === 'seconds' ? Date.now() - r.startedAt + 2 * SECOND < rule.when.seconds * SECOND : rule.when.on === 'score' && r.reach < rule.when.points
+    const all = keptBy(rule, economy)
+    // What stays with a player needs a score that everybody can reach. Otherwise one rule could give points to a few wallets, and another one pay for them.
+    const early = rule.when.on === 'seconds' ? Date.now() - r.startedAt + 2 * SECOND < rule.when.seconds * SECOND : rule.when.on === 'score' && (all.length ? r.open : r.reach) < rule.when.points
     if (early) fail(409, 'too_early', 'That cannot have happened yet.')
     if (leftOf(row.id, r.wallet, rule, HELD) < 1) return []
-    const all = keptBy(rule, economy)
     const { kept, note: why } = withoutBarred(row, r.wallet, who, economy, all)
     // Coins were all there was to keep. The rule stays open, so it can still pay them another time.
     if (all.length > 0 && kept.length === 0) return why ? [{ rule: rule.id, given: [], note: why }] : []
@@ -165,7 +176,7 @@ export const dropHits = (where: string, ...args: (string | number)[]) => void ru
 export type Seen = { on: 'end'; run: string; lasted: number } | { on: 'streak'; days: number; lasted: number } | { on: 'buy'; item: string; purchase: string } | { on: 'pack'; order: string }
 
 /** Carries out the rules for something that is certain. Repeating it for the same event changes nothing. */
-export function noticed(row: GameRow, wallet: string, who: Standing, what: Seen): RuleHit[] {
+export function noticed(row: GameRow, wallet: string, who: Known, what: Seen): RuleHit[] {
   const economy = economyOf(row)
   const matches = (r: Rule) => r.when.on === what.on
     && (r.when.on !== 'streak' || (what.on === 'streak' && what.days > 0 && what.days % r.when.days === 0))
@@ -189,8 +200,17 @@ const watches = (row: GameRow, on: Rule['when']['on']) => economyOf(row).rules.s
 
 /** After a purchase has been recorded. */
 export async function noticePurchase(row: GameRow, wallet: string, item: string, purchase: string): Promise<RuleHit[]> {
-  if (!watches(row, 'buy')) return []
-  return noticed(row, wallet, await standingOf(row, wallet), { on: 'buy', item, purchase })
+  const hits = watches(row, 'buy') ? noticed(row, wallet, await standingOf(row, wallet), { on: 'buy', item, purchase }) : []
+  run('UPDATE purchases SET noticed = 1 WHERE id = ?', purchase)
+  return hits
+}
+
+/** Purchases that no page has told the rules about: the player left before it could, or only the comparison with the chain found them. */
+export async function noticePurchases(): Promise<void> {
+  for (const p of all<{ id: string; game_id: string; wallet: string; item_id: string }>('SELECT id, game_id, wallet, item_id FROM purchases WHERE noticed = 0 AND created_at > ? ORDER BY created_at LIMIT 100', Date.now() - 3 * DAY)) {
+    const row = gameById(p.game_id)
+    if (row) await noticePurchase(row, p.wallet, p.item_id, p.id)
+  }
 }
 
 const looked = new Set<string>()

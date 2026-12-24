@@ -2,12 +2,14 @@ import { z } from 'zod'
 import { asSentence, ASK_LIMITS, BRIEF_LIMITS, stepFor, type Ask, type Question, type Topic } from '../../../brief'
 import { TEMPLATES, type GameLook } from '../../../types'
 import { strictFranchisesIn } from '../flavor'
+import { checkClaims, claimsFormat, claimsPrompt, claimsShape, type Claims } from '../read/claims'
+import { noPayment } from '../read/earn'
 import { askSmall, object } from '../small-model'
 import { textProblem } from '../../wording'
 import type { Desk } from './index'
-import { roomFor, together, togetherQuestion } from './index'
-import { CAN, cannotIn, DRAWN, HAS_NO, missing as cannotBe, type CanId } from './can'
-import { timedWishes, wishesIn } from './wishes'
+import { roomFor, RULE, ruleNote, together, togetherQuestion } from './index'
+import { CAN, cannotIn, DRAWN, HAS_NO, isMoney, missing as cannotBe, type CanId } from './can'
+import { coinWishes, isForFun, overlaps, saysNoMore, timedWishes, wishesIn } from './wishes'
 
 // One call for everything: what was understood, what every wish became, and the questions with the line each answer
 // brings into the brief. The brief is put together from those lines, so there is no second call, and changing an
@@ -26,14 +28,19 @@ const answerShape = z.object({
     answers: z.array(z.object({ text: text(ASK_LIMITS.answer), line: text(BRIEF_LIMITS.line) })).max(6),
     after_topic: z.string().max(24), after_answers: z.array(z.number().int()).max(4),
   })).max(20),
+  earn: claimsShape.default([]),
 })
 type Raw = z.infer<typeof answerShape>
-type Written = Pick<Ask, 'understood' | 'game' | 'must' | 'never' | 'notes' | 'questions'>
+type Written = Pick<Ask, 'understood' | 'game' | 'must' | 'never' | 'notes' | 'questions'> & { /** What it read about earning, after our checks. */ earned: Claims }
 
 /** Decided elsewhere on the page, or not at all. */
 const ELSEWHERE = /\b(?:tickers?|symbol|coin name|name (?:of|for) (?:the|your) (?:coin|game|token)|(?:game|coin) be called|prices?|cost|treasury|market ?cap|wallets?|template|base game|starting (?:game|point)|engine|budget|trading|fees?)\b/i
 /** Picking up coins is part of many games. Earning, winning or paying them is not for a model to write about. */
 const MONEY = /\b(?:tokens?|sol|usd|payouts?|prize pot|jackpot|airdrops?)\b|\$|\d+ ?(?:coins?|dollars?|%|percent)\b|\b(?:earn|win|pay|cost|sell|buy|reward|prize)\w*\b[^.]{0,30}\bcoins?\b|\bcoins? (?:prize|reward|payout)/i
+/** "The boss drops 2000 coins, only the first time": the site counts that, and nothing has to be saved in the game. A model takes it for saved games. */
+const COUNTED = /\b(?:first time|once|one time|\d+ ?(?:x|times?)|(?:a|per|each|every) (?:hour|day|week|player|person|user|wallet))\b/i
+const isCounted = (wish: string) => MONEY.test(wish) && COUNTED.test(wish)
+
 /** Our own buttons. */
 const OURS = /^(?:you decide|surprise me|other|others|something else|none of (?:these|those)|my own|own idea|up to you|don['’]?t (?:know|care)|no preference|any(?:thing)?)\b/i
 
@@ -83,7 +90,8 @@ export function checkQuestions(raw: Raw['questions'], d: Desk, open: Topic[]): {
   return { questions: [...kept, ...more.filter((q) => kept.some((k) => k.id === q.after!.question)).slice(0, 1)], problems }
 }
 
-export function checkAnswer(answer: unknown, d: Desk, wishes: string[], open: Topic[], strict: boolean): { ok: Written } | { problems: string } {
+/** inWords: what the words alone make of it, for a second answer whose text about the game cannot be shown. Its questions are worth keeping. */
+export function checkAnswer(answer: unknown, d: Desk, wishes: string[], open: Topic[], strict: boolean, inWords?: () => Pick<Ask, 'understood' | 'game'>): { ok: Written } | { problems: string } {
   const parsed = answerShape.safeParse(answer)
   if (!parsed.success) return { problems: parsed.error.issues.slice(0, 8).map((i) => `- ${i.path.join('.')}: ${i.message}`).join('\n') }
   const raw = parsed.data
@@ -112,22 +120,36 @@ export function checkAnswer(answer: unknown, d: Desk, wishes: string[], open: To
 
   if (problems.length && strict) return { problems: problems.slice(0, 10).map((p) => `- ${p}`).join('\n') }
   // The second time a bad line is left out instead. What it stands for is still in the creator's own words, which the builder gets too.
-  if (raw.understood.length < 12 || raw.game.length < 12 || wrong(raw.understood, d.made.look) || wrong(raw.game, d.made.look) || lost.length > wishes.length / 2) return { problems: 'It cannot be used.' }
+  if (lost.length > wishes.length / 2) return { problems: 'It cannot be used, because most wishes are missing.' }
+  for (const what of ['understood', 'game'] as const) if (raw[what].length < 12 || wrong(raw[what], d.made.look)) {
+    // One of the two is often fine, and it speaks of the same game.
+    const other = what === 'understood' ? raw.game.match(/^[^.!?]+[.!?]/)?.[0] ?? '' : raw.understood
+    const instead = other.length >= 12 && !wrong(other, d.made.look) ? other : inWords?.()[what]
+    if (!instead) return { problems: `It cannot be used, because of "${what}".` }
+    raw[what] = instead
+  }
 
   // What the model found in the list and the words did not. Money and other people have questions of their own. A contest
-  // with a time is possible, whatever a model makes of "every 10 minutes the best 3 share 5% of the pot".
+  // with a time is possible, whatever a model makes of "every 10 minutes the best 3 share 5% of the pot", and so is what a rule on the page pays.
+  const earned = isForFun(d.prompt) ? { said: [], open: [], lost: [] } : checkClaims(raw.earn, d.prompt, d.moments, d.made.without), offered = [...d.offered, ...earned.said.map((s) => s.quote)]
   const seen = new Set([...d.read.cannot.map((f) => f.id)]), timed = new Set(timedWishes(d.prompt))
-  const also = raw.wishes.filter((w) => w.as === 'cannot' && missing().includes(w.id as CanId) && !seen.has(w.id as CanId) && wishes[w.n - 1] && !timed.has(wishes[w.n - 1]!))
+  const also = raw.wishes.filter((w) => w.as === 'cannot' && missing().includes(w.id as CanId) && !seen.has(w.id as CanId) && wishes[w.n - 1] && !timed.has(wishes[w.n - 1]!) && !(isMoney(w.id) && saysNoMore(wishes[w.n - 1]!, offered)) && !(w.id === 'saves' && isCounted(wishes[w.n - 1]!)))
   const late = also.find((w) => w.id === 'together')
-  const notes = [...d.notes, ...also.filter((w, i) => w !== late && also.findIndex((x) => x.id === w.id) === i).map((w) => ({ wish: wishes[w.n - 1]!.slice(0, BRIEF_LIMITS.line), says: CAN[w.id as CanId].says, id: w.id }))].slice(0, BRIEF_LIMITS.not)
-  const desk = late ? { ...d, ours: [togetherQuestion(d.about, wishes[late.n - 1]!, d.prompt), ...d.ours] } : d
+  // Who earns coins is said, and nothing on the page offers it: neither what we found nor what the model found.
+  const rule = d.notes.find((n) => n.id === 'rule' && n.says === RULE), own = coinWishes(d.prompt, d.moments)
+  const left = isForFun(d.prompt) ? [] : [...earned.lost, ...raw.wishes.filter((w) => w.as === 'coins').flatMap((w) => wishes[w.n - 1] ?? []).filter((w) => /coin|token|\$|\d|paid|reward/i.test(w) && !own.includes(w) && !noPayment(w))].filter((w, i, all) => all.indexOf(w) === i && !offered.some((o) => overlaps(o, w)) && !d.loose.some((l) => overlaps(l.words, w)))
+  const waits = rule && !earned.said.some((s) => overlaps(s.quote, rule.wish)) ? [rule.wish] : []
+  const notes = [...d.notes.filter((n) => n !== rule), ...ruleNote([...waits, ...left.filter((w) => !waits.some((o) => overlaps(o, w)))]), ...also.filter((w, i) => w !== late && also.findIndex((x) => x.id === w.id) === i).map((w) => ({ wish: wishes[w.n - 1]!.slice(0, BRIEF_LIMITS.line), says: CAN[w.id as CanId].says, id: w.id }))].slice(0, BRIEF_LIMITS.not)
+  // Who earns is not asked when the description says it.
+  const ours = earned.said.length + earned.open.length ? d.ours.filter((q) => q.topic !== 'coins' || q.says) : d.ours, goal = ours.some((q) => q.id === 'coins') ? ours : ours.filter((q) => q.topic !== 'coins')
+  const desk = { ...d, ours: late ? [togetherQuestion(d.about, wishes[late.n - 1]!, d.prompt), ...goal] : goal }
   const all = together(desk, questions)
   const room = roomFor(all)
   // What the page asks about is no line before it is answered.
   const nevers = never.filter((l) => key(l) !== key(d.read.both?.what ?? ''))
   // What has no room as a line of its own is said in the text about the game, as far as that goes. The builder reads the description as well.
   const game = [...must.slice(room.must), ...nevers.slice(room.never).map((l) => `Never in it: ${l.charAt(0).toLowerCase()}${l.slice(1)}`)].reduce((s, l) => (s.length + l.length < BRIEF_LIMITS.game ? `${s} ${l}` : s), raw.game)
-  return { ok: { understood: raw.understood, game, never: nevers.slice(0, room.never), notes, questions: all, must: must.slice(0, room.must).map((line) => ({ text: line, step: stepFor(line) })) } }
+  return { ok: { earned, understood: raw.understood, game, never: nevers.slice(0, room.never), notes, questions: all, must: must.slice(0, room.must).map((line) => ({ text: line, step: stepFor(line) })) } }
 }
 
 const string = { type: 'string' }
@@ -142,6 +164,7 @@ const responseFormat = (open: Topic[]) => ({
         topic: { type: 'string', enum: open.length ? open : ['must'] }, question: string, answers: { type: 'array', items: object({ text: string, line: string }) },
         after_topic: { type: 'string', enum: ['', ...open] }, after_answers: { type: 'array', items: { type: 'integer' } },
       }) },
+      earn: claimsFormat,
     }),
   },
 })
@@ -159,10 +182,12 @@ export function systemPrompt(d: Desk, open: Topic[]) {
 ${d.kind === 'other' ? '' : `It is ${d.about.noun.replace(/^A/, 'a')}. `}Building starts from a finished game: ${TEMPLATES[d.base].name}. ${TEMPLATES[d.base].blurb} It is drawn ${DRAWN[d.made.look]}, and that stays: an answer about how it looks or feels may offer colours, light and mood, and never another way of drawing.${d.made.without.length ? ` It has no ${d.made.without.map((w) => HAS_NO[w]).join(', no ')}, so no answer is about that.` : ''}
 
 Send:
-- understood: one or two short sentences to the creator that say what the game is. Only what they said, nothing invented. No praise.
-- game: the same for the builder, two to four sentences. Complete, in plain words.
-- wishes: one entry for every numbered wish. "game" when the text in game covers it. "must" when it is a thing that can be checked in the finished game, with a line that says it, like "The hero can climb walls." "never" when they do not want it, with a line that only names it, like "Blood." "asked" when one of your questions is about it. "coins" when it says who earns, wins or gets coins, or wants a contest or an event at set times, which the page asks about itself. "cannot" when it is in the list below, with its id. id is empty otherwise, and line is empty for game, asked, coins and cannot.
-- questions: at most ${room}, and none when nothing important is open. ${open.length ? `The open topics, the most important first:\n${open.map((t) => `  - ${t}: ${ABOUT[t]}`).join('\n')}` : 'No topic is open, so send an empty list.'}
+- understood: one or two short sentences to the creator that say what the game is, as it can be built. Only what they said, nothing invented. No praise.
+- game: the same for the builder, two to four sentences. Complete, in plain words. Start with "A" or "An" and the kind of game.
+  Both describe the game that will be built and nothing else. What cannot be done is left out of both without a word about it, because the page explains it: no "cannot", no "the request", no "multiplayer" when that is in the list below. "A multiplayer war shooter, the last one alive wins the pot" becomes "A first-person war shooter. The last one standing wins."
+- wishes: one entry for every numbered wish. "game" when the text in game covers it. "must" when it is a thing that can be checked in the finished game, with a line that says it, like "The hero can climb walls." "never" when they do not want it, with a line that only names it, like "Blood." "asked" when one of your questions is about it. "coins" when it says who earns, wins or gets coins, or wants a contest or an event at set times, which the page asks about itself. How often somebody can get coins ("only the first time", "once a day") belongs to that and can be done. "cannot" when it is in the list below, with its id. id is empty otherwise, and line is empty for game, asked, coins and cannot.
+- questions: at most ${room}, and none when nothing important is open. A wish that cannot be done does not make the rest of the game clear: ask about the game that can be built. ${open.length ? `The open topics, the most important first:\n${open.map((t) => `  - ${t}: ${ABOUT[t]}`).join('\n')}` : 'No topic is open, so send an empty list.'}
+${claimsPrompt(d.moments)}
 
 A question
 - is only worth asking when the answer changes what gets built and the description does not say it already.
@@ -170,7 +195,7 @@ A question
 - has 2 to 4 short answers that belong to this very idea, not to games in general. Each has a line for the builder: one sentence that says what is built then.
 - may follow one answer of another question: set after_topic to the topic of that question and after_answers to the numbers of the answers, counted from 1. At most one does. For all others after_topic is empty and after_answers is [].
 - never offers "you decide", "something else" or "both of them". The page does that.
-- never is about coins, prizes, prices, names, tickers, or which finished game to start from. Never write in any field that somebody earns, wins or pays coins or money.
+- never is about coins, prizes, prices, names, tickers, or which finished game to start from. Never write in any other field than earn that somebody earns, wins or pays coins or money.
 
 This cannot be done. Never ask for it, never offer it, never promise it:
 ${missing().map((id) => `- ${id}: ${CAN[id].what}`).join('\n')}
@@ -185,13 +210,13 @@ export const userPrompt = (prompt: string, wishes: string[]) => {
 }
 
 /** paid: whether it cost something. Without an answer nothing was usable, or nobody was there. */
-export async function questionsFromModel(d: Desk, open: Topic[]): Promise<{ answer: Written | null; paid: boolean }> {
+export async function questionsFromModel(d: Desk, open: Topic[], inWords?: () => Pick<Ask, 'understood' | 'game'>): Promise<{ answer: Written | null; paid: boolean }> {
   const wishes = wishesIn(d.prompt)
   let round = 0
   let paid = false
   const answer = await askSmall<Written>({
     name: 'ask', system: systemPrompt(d, open), user: userPrompt(d.prompt, wishes), responseFormat: responseFormat(open), maxTokens: 3000,
-    check: (answer) => checkAnswer(answer, d, wishes, open, round++ === 0),
+    check: (answer) => checkAnswer(answer, d, wishes, open, round++ === 0, inWords),
     paid: () => { paid = true },
   })
   return { answer, paid }

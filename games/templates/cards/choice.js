@@ -1,4 +1,4 @@
-import { clamp, damp } from '@coinop/engine'
+import { clamp, damp } from '@ploot/engine'
 import { card } from './cards.js'
 import { cardMesh, Glow } from './pieces.js'
 import { ShopPlate, Slip } from './signs.js'

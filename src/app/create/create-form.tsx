@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CoinInGameCard } from '@/components/coin-in-game'
 import { showProblem } from '@/components/rules/fields'
 import { packsOn } from '@/components/rules/plugins'
-import { refusedField, type Chapter, type Problems } from '@/components/rules/problems'
+import { fieldWith, refusedField, type Chapter, type Problems } from '@/components/rules/problems'
 import type { Suggested } from '@/components/rules/suggest'
 import { Page } from '@/components/shell'
 import { Button, Card, cx } from '@/components/ui'
@@ -14,7 +14,7 @@ import { useConfig } from '@/lib/client'
 import { aboutOf, OPEN_CODES, type Open } from '@/lib/lock'
 import { TEMPLATES, type TemplateId } from '@/lib/types'
 import { CoinStep } from './coin-step'
-import { blankForm, checkCoin, checkGame, checkRules, clearSaved, finish, loadSaved, saveDraft, STEPS, withIdea, type Form, type Step } from './form'
+import { blankForm, checkCoin, checkGame, checkRules, clearSaved, finish, loadSaved, promptParts, saveDraft, STEPS, withIdea, type Form, type Step } from './form'
 import { GameStep } from './game-step'
 import { IdeaLine } from './idea'
 import { LaunchSheet, useLaunch } from './launch'
@@ -27,7 +27,7 @@ import { useTalk } from './use-talk'
 
 /** Reasons the server can give at launch that sit in one field. The rest is found by the line it quotes, or only shown in the panel. */
 const FIELD_OF: Record<string, string> = { low_balance: 'firstBuy', bad_amount: 'firstBuy', bad_name: 'name', bad_symbol: 'symbol', no_logo: 'logo', no_image: 'logo', no_plugin: 'plugins', no_pack: 'plugins', brand: 'plugins', wording: 'plugins' }
-const COIN_FIELDS = ['firstBuy', 'name', 'symbol', 'logo']
+const COIN_FIELDS = ['firstBuy', 'name', 'symbol', 'logo', 'description']
 const isOpen = (code: string | undefined): code is (typeof OPEN_CODES)[number] => (OPEN_CODES as readonly string[]).includes(code ?? '')
 
 /** To the question that has to be settled before the launch. */
@@ -77,7 +77,7 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
 
   // Once a launch is through, its draft must not be written back.
   const launched = useRef(false)
-  const { state: launching, launch, checkAgain, forget, close, unfinished, busy } = useLaunch(useCallback(() => { launched.current = true }, []))
+  const { state: launching, launch, checkAgain, forget, close, unfinished, busy } = useLaunch(useCallback(() => { launched.current = true }, []), useCallback((name) => latest.current.name.trim() === name, []))
   const [shows, setShows] = useState(0)
 
   // A different coin from the home page starts a new draft. Otherwise continue where they left off.
@@ -118,9 +118,10 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
 
   // ---- What the server makes of this prompt -----------------------------------
 
-  const plan = usePlan(form.prompt, form.start)
+  const { used: prompt } = useMemo(() => promptParts(form.prompt), [form.prompt])
+  const plan = usePlan(prompt, form.start)
   const about = useMemo(() => aboutOf(form), [form])
-  const talk = useTalk({ prompt: form.prompt, start: form.start, about, loaded, plan, ai: c?.aiMode === 'openrouter' })
+  const talk = useTalk({ prompt, start: form.start, about, loaded, plan, ai: c?.aiMode === 'openrouter' })
   const from = starters.find((s) => s.id === form.start)
   const base = from?.name ?? (talk.view.open.some((o) => o.id === 'kind') ? null : plan.plan && TEMPLATES[plan.plan.template].name)
   const onStart = (id: TemplateId | undefined) => change({ start: id })
@@ -160,6 +161,13 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
   const [led, setLed] = useState(0)
   const open = talk.view.open
   const lead = () => {
+    const [first] = open
+    // The question is answered, and the text still promises it. So this leads to the text.
+    const field = !first?.at ? null : first.at === 'name' || first.at === 'description' ? first.at : fieldWith(first.quotes ?? [], form)
+    if (field) {
+      setRefused({ [field]: first!.text })
+      return goToProblem(COIN_FIELDS.includes(field) ? 'coin' : 'rules', field)
+    }
     setLed((n) => n + 1)
     if (step === 'game') return void requestAnimationFrame(showOpen)
     wantsProblem.current = 'open'
@@ -186,6 +194,14 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
     if (open.length) showOpen()
     else [...document.querySelectorAll<HTMLElement>('#questions h3')].at(-1)?.focus({ preventScroll: true })
   }, [held, read, open.length])
+
+  /** The words about coins they want to make a rule from. The next step opens with them. */
+  const [making, setMaking] = useState<string | null>(null)
+  const makeRule = (words: string) => {
+    if (has(checkCoin(form, c))) { setChecked((x) => ({ ...x, coin: true })); return goToProblem('coin') }
+    setMaking(words)
+    openStep('rules')
+  }
 
   const goTo = (next: Step) => {
     if (next === step) return
@@ -219,7 +235,7 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
   const go = async () => {
     if (busy) return setShows((n) => n + 1)
     // One is already signed. Launching again could make a second coin.
-    if (unfinished) return void checkAgain(unfinished)
+    if (unfinished?.signature) return void checkAgain(unfinished)
     if (!c) return
     setChecked({ coin: true, game: true, rules: true })
     setRefused({})
@@ -271,8 +287,9 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
     else openStep('coin')
   }
 
-  const start = <Button tone={busy || unfinished ? 'ink' : 'coin'} size="lg" className="w-full min-w-0 flex-1" onClick={() => void go()} disabled={!c}>{busy ? 'Show progress' : unfinished ? 'Check my launch' : <span className="truncate">Launch ${form.symbol || 'COIN'}</span>}</Button>
-  const signed = step !== 'coin' && !!unfinished
+  const isSigned = !!unfinished?.signature
+  const start = <Button tone={busy || isSigned ? 'ink' : 'coin'} size="lg" className="w-full min-w-0 flex-1" onClick={() => void go()} disabled={!c}>{busy ? 'Show progress' : isSigned ? 'Check my launch' : <span className="truncate">Launch ${form.symbol || 'COIN'}</span>}</Button>
+  const signed = step !== 'coin' && isSigned
   const wide = step === 'rules'
   const wrong = count > 0 && !signed
   const settles = step !== 'coin' && !signed && !wrong && open.length > 0
@@ -290,7 +307,7 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
 
       {unfinished && !launching && (
         <div role="status" className="mb-6 flex flex-col gap-4 rounded-card bg-surface p-5 sm:flex-row sm:items-center sm:justify-between sm:px-7">
-          <p><b className="font-semibold">You signed a launch for {unfinished.name}, but it was never confirmed here.</b> Check it before launching anything new.</p>
+          <p><b className="font-semibold">{isSigned ? `You signed a launch for ${unfinished.name}, but it was never confirmed here.` : `A launch for ${unfinished.name} was begun, and your wallet never said whether you signed it.`}</b> Check it before launching anything new.</p>
           <Button tone="ink" onClick={() => void checkAgain(unfinished)}>Check that launch</Button>
         </div>
       )}
@@ -303,9 +320,9 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
           {step === 'coin' && incoming.prompt && form.prompt === incoming.prompt && <IdeaLine text={form.prompt} />}
           {step === 'coin' && from && <StartLine start={from} starters={starters} onStart={onStart} />}
           {step === 'coin' && <CoinStep form={form} problems={problems.coin} config={c} onChange={change} />}
-          {step === 'game' && <GameStep form={form} problems={problems.game} refusedPacks={noPacks} config={c} plan={plan} starters={starters} talk={{ ...talk.view, set: (next) => { setRefused((r) => (r.brief ? {} : r)); talk.view.set(next) } }} held={held} led={led} onChange={change} onPlugins={setPlugins} />}
+          {step === 'game' && <GameStep form={form} problems={problems.game} refusedPacks={noPacks} config={c} plan={plan} starters={starters} talk={{ ...talk.view, set: (next) => { setRefused((r) => (r.brief ? {} : r)); talk.view.set(next) } }} held={held} led={led} onRule={makeRule} onChange={change} onPlugins={setPlugins} />}
           {step === 'rules' && (
-            <RulesStep form={form} config={c} plan={plan} offers={talk.offers} problems={problems.rules} checked={!!checked.rules} suggested={suggested} open={chapter} target={target}
+            <RulesStep making={making} onHeard={talk.heard} onStarted={() => setMaking(null)} form={form} config={c} plan={plan} offers={talk.offers} problems={problems.rules} checked={!!checked.rules} suggested={suggested} open={chapter} target={target}
               onOpen={setChapter} onChange={change} onSuggested={setSuggested} onPlugins={setPlugins} onBack={() => openStep('game')} />
           )}
         </div>

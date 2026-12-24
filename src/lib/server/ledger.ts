@@ -2,6 +2,7 @@ import { readEconomy } from '../rules'
 import { MILESTONES, POT_IDS, USD, type MilestoneId, type PotId } from '../types'
 import { all, get, run, tx } from './db'
 import { env } from './env'
+import { noteSpent } from './spent-file'
 
 // The only code allowed to write the ledger and the pots.
 //
@@ -116,12 +117,15 @@ export function creditStarter(gameId: string) {
   if (usd > 0) post({ gameId, account: 'ops', kind: 'starter', usd, ref: gameId })
 }
 
-/** Records what OpenRouter actually charged. Called after every single request. */
-export function recordSpend(gameId: string, jobId: string | null, generationId: string, usd: number, note: string) {
-  tx(() => {
+/** Records what OpenRouter actually charged. Called after every single request. at: for a charge that the database had lost. False when it was there. */
+export function recordSpend(gameId: string, jobId: string | null, generationId: string, usd: number, note: string, at?: number): boolean {
+  return tx(() => {
     const micros = Math.ceil(usd * USD)
-    if (!post({ gameId, account: 'ops', kind: 'ai_spend', usd: -micros, ref: generationId, note })) return
+    if (!post({ gameId, account: 'ops', kind: 'ai_spend', usd: -micros, ref: generationId, note, at })) return false
     if (jobId) run('UPDATE jobs SET spent_usd = spent_usd + ? WHERE id = ?', micros, jobId)
+    // Play money does not have to be found again.
+    if (at === undefined && !generationId.startsWith('demo-')) noteSpent({ gameId, jobId, ref: generationId, micros, note, at: Date.now() })
+    return true
   })
 }
 

@@ -5,6 +5,7 @@ Hover kart race on a cliff road at golden hour. The player starts sixth against 
 Good for: karts, cars, bikes, boats, sleds, hoverboards, animals that race, delivery runs, time trials. Works without changes, so keep it running after every edit.
 
 Guides: models, props
+Engine: world-pieces, sculpt, players, vehicle
 
 ## Files
 

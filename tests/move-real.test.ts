@@ -8,12 +8,12 @@ import { fakeChain } from './fake-chain'
 
 // What move-treasuries sends to the real programs. Nothing here runs them. npm run chain:check does, on devnet.
 
-const DATA = mkdtempSync(path.join(tmpdir(), 'coinop-move-real-'))
+const DATA = mkdtempSync(path.join(tmpdir(), 'ploot-move-real-'))
 const fake = await fakeChain()
 const keeper = Keypair.generate()
 writeFileSync(path.join(DATA, 'keeper.json'), JSON.stringify([...keeper.secretKey]))
 Object.assign(process.env, {
-  CHAIN_MODE: 'devnet', AI_MODE: 'demo', DATA_DIR: DATA, SITE_URL: 'https://coinop.example', RPC_URL: fake.url, OPS_WALLET: Keypair.generate().publicKey.toBase58(),
+  CHAIN_MODE: 'devnet', AI_MODE: 'demo', DATA_DIR: DATA, SITE_URL: 'https://ploot.example', RPC_URL: fake.url, OPS_WALLET: Keypair.generate().publicKey.toBase58(),
   KEEPER_KEYPAIR_PATH: path.join(DATA, 'keeper.json'), TREASURY_SEED: 'n'.repeat(32), TREASURY_SEED_OLD: 'o'.repeat(32), SESSION_SECRET: 's'.repeat(32), PAYOUTS_ENABLED: 'false',
 })
 const { db } = await import('../src/lib/server/db')
@@ -70,7 +70,7 @@ test('on the curve: the right to the fees, all coins and all SOL go in one trans
     expect([close!.data[0], close!.keys[0]!.pubkey.toBase58(), close!.keys[1]!.pubkey.toBase58()]).toEqual([9, from.toBase58(), keeper.publicKey.toBase58()])
   }
   expect(SystemInstruction.decodeTransfer(sol!)).toEqual({ fromPubkey: old, toPubkey: now, lamports: 5_000_000n })
-  expect(memo!.data.toString()).toBe(`coinop:moved:${out.task.id}`)
+  expect(memo!.data.toString()).toBe(`ploot:moved:${out.task.id}`)
   // The chain does not say that it happened, so it does not count as done.
   expect(out.task.done).toBe(false)
 })

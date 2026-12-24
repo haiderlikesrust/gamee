@@ -46,19 +46,19 @@
     { "key": "lateSeconds", "label": "Time after the others finish", "hint": "In seconds. Then the race is over for you too.", "min": 10, "max": 90, "step": 5 }
   ],
   "moments": [
-    { "key": "flying-start", "label": "a player gets a flying start" },
-    { "key": "drift", "label": "a drift gives a boost" },
+    { "key": "flying-start", "label": "a player gets a flying start", "also": ["a perfect start", "a rocket start"] },
+    { "key": "drift", "label": "a drift gives a boost", "also": ["a drift"] },
     { "key": "perfect-drift", "label": "a drift is perfect" },
-    { "key": "trick", "label": "a trick is done in the air" },
-    { "key": "overtake", "label": "a player moves up a place" },
+    { "key": "trick", "label": "a trick is done in the air", "also": ["a trick", "land a trick", "do a trick"] },
+    { "key": "overtake", "label": "a player moves up a place", "also": ["a car you pass", "a rival you pass", "a racer you pass", "pass a rival", "pass another racer", "an overtake"] },
     { "key": "lead", "label": "a player takes the lead" },
-    { "key": "box-taken", "label": "a gadget box is taken" },
-    { "key": "gadget-hit", "label": "a gadget hits another racer" },
-    { "key": "lap-finished", "label": "a lap is finished" },
-    { "key": "clean-lap", "label": "a lap is finished without a crash" },
-    { "key": "best-lap", "label": "a player beats their own best lap" },
-    { "key": "podium", "label": "a player finishes in the top three" },
-    { "key": "race-won", "label": "a race is won" },
-    { "key": "race-finished", "label": "a race is finished" }
+    { "key": "box-taken", "label": "a gadget box is taken", "also": ["a box", "a gadget box", "pick up a gadget"] },
+    { "key": "gadget-hit", "label": "a gadget hits another racer", "also": ["hit someone with a gadget", "hit a rival with a gadget", "a gadget hit", "a hit with a gadget"] },
+    { "key": "lap-finished", "label": "a lap is finished", "also": ["drive a lap", "a lap"] },
+    { "key": "clean-lap", "label": "a lap is finished without a crash", "also": ["no crash for a full lap", "a perfect lap", "a whole lap without crashing"] },
+    { "key": "best-lap", "label": "a player beats their own best lap", "also": ["a new personal best lap", "a new best lap", "set a lap record", "a new lap record", "set a new best lap", "beat your lap record", "beat your best time"] },
+    { "key": "podium", "label": "a player finishes in the top three", "also": ["a top 3 finish", "a podium finish", "finish on the podium", "make the podium", "a podium place"] },
+    { "key": "race-won", "label": "a race is won", "also": ["win", "be the first over the finish line", "finish in first", "win a game", "cross the line first"] },
+    { "key": "race-finished", "label": "a race is finished", "also": ["make it to the finish line", "cross the finish line", "reach the finish", "get over the finish line", "drive a race", "a race", "just finish"] }
   ]
 }

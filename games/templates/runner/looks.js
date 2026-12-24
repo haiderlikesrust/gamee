@@ -1,4 +1,4 @@
-import { Rng, shade, TAU } from '@coinop/engine'
+import { Rng, shade, TAU } from '@ploot/engine'
 
 // What everything on the course looks like. Each entry draws one model once and
 // the stock repeats it. The top of a platform is always at y = 0.

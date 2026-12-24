@@ -1,4 +1,4 @@
-import { THREE } from '@coinop/engine'
+import { THREE } from '@ploot/engine'
 import { DONE, FOIL, INK, PAPER } from './colors.js'
 import { CUTS } from './cuts.js'
 import { sparkColor } from './gems.js'

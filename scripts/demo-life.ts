@@ -45,12 +45,12 @@ const between = (a: number, b: number) => a + random() * (b - a)
 const pick = <T>(xs: T[]) => xs[Math.floor(random() * xs.length)]!
 
 /** Players of the demo. Anybody can work out their keys, so they are good for nothing else. */
-const PLAYERS = Array.from({ length: 40 }, (_, i) => bs58.encode(nacl.sign.keyPair.fromSeed(createHash('sha256').update(`coinop-demo-player-${i}`).digest()).publicKey))
+const PLAYERS = Array.from({ length: 40 }, (_, i) => bs58.encode(nacl.sign.keyPair.fromSeed(createHash('sha256').update(`ploot-demo-player-${i}`).digest()).publicKey))
 
 /** The owner of the preview. Only for this script it is an admin, because nobody else may use the name of the site. */
-const OWNER = bs58.encode(nacl.sign.keyPair.fromSeed(createHash('sha256').update('coinop-demo-owner').digest()).publicKey)
+const OWNER = bs58.encode(nacl.sign.keyPair.fromSeed(createHash('sha256').update('ploot-demo-owner').digest()).publicKey)
 process.env.ADMIN_WALLETS = [process.env.ADMIN_WALLETS, OWNER].filter(Boolean).join(',')
-const OWN = 'coinop'
+const OWN = 'ploot'
 
 async function main() {
   const { env } = await import('../src/lib/server/env')
@@ -78,16 +78,16 @@ async function main() {
   const lived = !!kvGet(DONE)
   if (lived && gameBySlug(OWN)) throw new Error('This database already has a life of its own. Start again from a fresh copy.')
   const stories = lived ? STORIES.filter((s) => s.slug === OWN) : STORIES
-  const missing = STORIES.filter((s) => s.slug !== OWN && !gameBySlug(s.slug)).map((s) => s.slug)
+  const missing = stories.filter((s) => s.slug !== OWN && !gameBySlug(s.slug)).map((s) => s.slug)
   if (missing.length) throw new Error(`These demo games are not in this database: ${missing.join(', ')}. Launch them first with npm run demo:games.`)
 
   // One price of SOL for the whole time, the one these coins were launched at.
   kvSet('sol-usd', { usd: solPriceUsd(gameBySlug(STORIES[0]!.slug)!) || 150, ts: NOW })
 
   // The site's own coin is launched like any other. The name and the ticker are placeholders.
-  const mark = '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><rect width="512" height="512" fill="#ffcf4a"/><rect x="212" y="120" width="88" height="272" rx="44" fill="#2e2200"/></svg>'
+  const mark = '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><rect width="512" height="512" rx="0" fill="#17191f"/><g transform="translate(63 58) scale(6.2)"><path d="M34 4a23 23 0 0 0-23 23v27a7 7 0 0 0 14 0v-5.8A23 23 0 1 0 34 4z" fill="#ffcf4a"/><ellipse cx="31" cy="25.5" rx="7" ry="8.4" fill="#fff"/><circle cx="33.4" cy="26.1" r="4.5" fill="#2e2200"/><ellipse cx="47" cy="25.5" rx="7" ry="8.4" fill="#fff"/><circle cx="49.4" cy="26.1" r="4.5" fill="#2e2200"/></g></svg>'
   const own = await prepareLaunch({
-    name: BRAND.name, symbol: 'COINOP', logo: await saveImage(await sharp(Buffer.from(mark)).png().toBuffer(), { width: 512, height: 512 }), description: `The coin of ${BRAND.name} itself, with a game like every other coin here.`,
+    name: BRAND.name, symbol: 'PLOOT', logo: await saveImage(await sharp(Buffer.from(mark)).png().toBuffer(), { width: 512, height: 512 }), description: `The coin of ${BRAND.name} itself, with a game like every other coin here.`,
     prompt: 'Run and jump over gaps in the sky and collect coins', builder: 'claude', economy: blankEconomy(),
   }, OWNER, 0n)
   await confirmLaunch(own.gameId, `demo:${own.signable.kind === 'demo' ? own.signable.intent : ''}`)

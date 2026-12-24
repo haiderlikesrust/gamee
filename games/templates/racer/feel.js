@@ -1,4 +1,4 @@
-import { clamp, mix, THREE } from '@coinop/engine'
+import { clamp, mix, THREE } from '@ploot/engine'
 import { STAGE_COLORS } from './kart.js'
 
 // Sound and particles that follow the karts: engine, wind, drift sparks, dust,

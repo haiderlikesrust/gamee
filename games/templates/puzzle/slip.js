@@ -1,4 +1,4 @@
-import { easeOut, THREE } from '@coinop/engine'
+import { easeOut, THREE } from '@ploot/engine'
 import { EMPTY, INK, NOTE, PAPER, PLATE, RULE } from './colors.js'
 import { Sheet, star, wrap, write } from './ink.js'
 

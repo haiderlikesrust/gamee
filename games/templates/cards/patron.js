@@ -1,4 +1,4 @@
-import { clamp, creature, defineCreature, lerp, mix, TAU, THREE } from '@coinop/engine'
+import { clamp, creature, defineCreature, lerp, mix, TAU, THREE } from '@ploot/engine'
 
 // The people across the table. One drawing, varied by the `look` in ladder.js:
 //   coat, shirt, skin, hair, hatColor   colours

@@ -17,7 +17,7 @@ import { GAMES } from './demo-life/games'
 globalThis.fetch = () => Promise.reject(new Error('offline'))
 
 /** Anybody can work out this key, so it is good for nothing else. */
-const wallet = (slug: string) => bs58.encode(nacl.sign.keyPair.fromSeed(createHash('sha256').update(`coinop-demo-creator-${slug}`).digest()).publicKey)
+const wallet = (slug: string) => bs58.encode(nacl.sign.keyPair.fromSeed(createHash('sha256').update(`ploot-demo-creator-${slug}`).digest()).publicKey)
 
 async function main() {
   const { env } = await import('../src/lib/server/env')

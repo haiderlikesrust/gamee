@@ -1,7 +1,9 @@
 import { LEFT_OUT, stepFor, TOPICS, type Answer, type Ask, type Note, type Offer, type Question } from '../../../brief'
 import { whereLine, wishText, type About, type Where, type Wish } from '../../../lock'
-import { CAN, canHere, cannotIn, type CanId, type Made, type MoneyId } from './can'
+import { CAN, canHere, cannotIn, isMoney, type CanId, type Made, type MoneyId } from './can'
 import { contest, PRIZES } from './coins'
+import { paidIn } from '../read/prompt'
+import { overlaps, saysNoMore, within } from './wishes'
 
 // Which wishes keep a coin from being launched until their creator has settled them. can.ts says what cannot be done,
 // this says what that means for a launch. An entry there without one here does not compile, so nobody forgets it.
@@ -89,24 +91,46 @@ export function wishesOf(text: string, line = false, made?: Made): Wish[] {
 
 /** A name is no sentence. "Jackpot Racer" promises no jackpot, and "PvP Arena" does say what people get. */
 const NOT_IN_A_NAME: readonly string[] = ['luck', 'pot', 'first', 'price', 'people'] satisfies CanId[]
-/** What the rest of a launch asks for, by its words: its name, the text buyers read, the wishes for the build steps and the rules in words. */
+/** What one text beside the description asks for. "Earn 30 coins a race" is no entry fee there either. */
+function besideOf(text: string, made?: Made): Wish[] {
+  const wishes = wishesOf(text, false, made)
+  return wishes.some((w) => w.id === 'entry') ? unpaid(wishes, paidIn(text, made?.moments ?? [], made?.without), text) : wishes
+}
+/** A promise about money in a line that everybody reads. A name counts for less. */
+export const promisesIn = (text: string, name: boolean, made?: Made): Wish[] => besideOf(text, made).filter((w) => isMoney(w.id) && !(name && NOT_IN_A_NAME.includes(w.id)))
+/** What the rest of a launch asks for, by its words: its name, the text buyers read, the wishes for the build steps and the rules in words. The names and lines in its rulebook are only read for promises about money. */
 export function wishesAbout(about: About, made?: Made): Wish[] {
-  const found = (Object.keys(about) as Where[]).flatMap((where) => [about[where]].flat().flatMap((text) => wishesOf(text, false, made)).filter((w) => where !== 'name' || !NOT_IN_A_NAME.includes(w.id)).map((w) => ({ ...w, where })))
+  const read = (where: Where, text: string) => (where === 'names' || where === 'lines' ? promisesIn(text, where === 'names', made) : besideOf(text, made).filter((w) => where !== 'name' || !NOT_IN_A_NAME.includes(w.id)))
+  const found = (Object.keys(about) as Where[]).flatMap((where) => [about[where] ?? []].flat().flatMap((text) => read(where, text)).map((w) => ({ ...w, where })))
   return [...new Set(found.map((w) => w.id))].map((id) => {
-    const mine = found.filter((w) => w.id === id)
-    return { id, says: CAN[id as CanId].says, quotes: once(mine.flatMap((w) => w.quotes)).slice(0, 20), where: [...new Set(mine.map((w) => w.where))] }
+    const mine = found.filter((w) => w.id === id), where = [...new Set(mine.map((w) => w.where))]
+    return { id, says: CAN[id as CanId].says, quotes: once(mine.flatMap((w) => w.quotes)).slice(0, 20), where, ...(isMoney(id) && where.some((w) => w !== 'wishes' && w !== 'rules') && { promise: true as const }) }
   })
 }
 /** Both together. What the description of the game says already is not looked for anywhere else. */
 function withAbout(wishes: Wish[], about: About | undefined, made?: Made): Wish[] {
-  const more = (about ? wishesAbout(about, made) : []).filter((w) => !w.quotes.every((q) => wishes.some((x) => x.id === w.id && x.quotes.some((y) => same(q, y)))) || w.where!.some((x) => x === 'name' || x === 'description'))
-  return [...wishes.map((w) => { const m = more.find((x) => x.id === w.id); return m ? { ...w, quotes: once([...w.quotes, ...m.quotes]).slice(0, 20), where: m.where, both: true as const } : w }), ...more.filter((m) => !wishes.some((w) => w.id === m.id))]
+  const more = (about ? wishesAbout(about, made) : []).filter((w) => !w.quotes.every((q) => wishes.some((x) => x.id === w.id && x.quotes.some((y) => same(q, y)))) || w.promise || w.where!.some((x) => x === 'name' || x === 'description'))
+  return [...wishes.map((w) => { const m = more.find((x) => x.id === w.id); return m ? { ...w, quotes: once([...w.quotes, ...m.quotes]).slice(0, 20), where: m.where, both: true as const, ...(m.promise && { promise: m.promise }) } : w }), ...more.filter((m) => !wishes.some((w) => w.id === m.id))]
 }
 
-/** The same, with what a model found in it that the words did not. */
-function allWishes(prompt: string, asks: Ask[], made?: Made): Wish[] {
-  const mine = wishesOf(prompt, false, made)
-  const told = asks.flatMap((a) => [...a.questions.flatMap((q) => (q.cannot ? [{ id: q.cannot, wish: q.quote ?? '' }] : [])), ...a.notes]).filter((n) => isStop(n.id, made) && n.wish.trim().length > 1 && !mine.some((w) => w.id === n.id))
+/** What the page offers as a rule can be done. "30 coins a race" is no entry fee when the reader knows that it is paid to players. "Pay 30 coins a race" stays one, and so does "30 coins a race to enter". */
+export function isPaidOut(id: string, quote: string, paid: string[], text = ''): boolean {
+  if (id !== 'entry' || A_FEE.test(quote) || !paid.some((p) => within(quote, p))) return false
+  // The same words can stand there twice. One of them is enough for a fee.
+  for (let at = text.indexOf(quote); at >= 0; at = text.indexOf(quote, at + 1)) if (A_FEE.test(text.slice(Math.max(0, at - 12), at)) || TO_GET_IN.test(text.slice(at + quote.length))) return false
+  return true
+}
+/** What comes right behind it. "Entry is free" is a sentence of its own. */
+const TO_GET_IN = /^[\s,:-]*(?:(?:just|only|for (?:you|them|everybody|everyone)|and (?:you|they|everybody|everyone)(?:'re| are)? in)\s+)?(?:to (?:enter|play|join|start|race|ride|get in|get into|take part|participate|compete|be in|try)(?![a-z])|(?:as|for) (?:an? |the )?(?:entry|entrance|fee|buy.?in|stake|bet|ante|ticket|ride|try|seat|spot)(?![a-z])|(?:that|this|which)(?:'?s| is) (?:the |an? )?(?:entry|entrance|fee|price|ticket|buy.?in)|(?:from|by) (?:every|each|all|any|the)\s+(?:\w+\s+)?(?:players?|racers?|people|person|one)(?![a-z]))/i
+const A_FEE = /\b(?:pay|entry|entrance|enter|fees?|costs?|buy|bets?|stakes?|ante|ticket|spend|charge)\b/i
+
+/** Without what is paid out. */
+const unpaid = (wishes: Wish[], paid: string[], text: string) => wishes.flatMap((w) => { const quotes = w.quotes.filter((q) => !isPaidOut(w.id, q, paid, text)); return quotes.length ? [{ ...w, quotes }] : [] })
+
+/** The same, with what a model found in it that the words did not. paid: words that a rule on the page stands on. A model that calls one of those impossible does not hold up a launch. */
+function allWishes(prompt: string, asks: Ask[], made?: Made, paid: string[] = []): Wish[] {
+  const mine = unpaid(wishesOf(prompt, false, made), paid, prompt)
+  const told = asks.flatMap((a) => [...a.questions.flatMap((q) => (q.cannot ? [{ id: q.cannot, wish: q.quote ?? '' }] : [])), ...a.notes]).filter((n) => isStop(n.id, made) && n.wish.trim().length > 1 && !mine.some((w) => w.id === n.id) && !isPaidOut(n.id, n.wish, paid, prompt) && !(isMoney(n.id) && saysNoMore(n.wish, paid)))
   return [...mine, ...[...new Set(told.map((n) => n.id))].map((id) => ({ id, says: CAN[id as CanId].says, quotes: once(told.filter((n) => n.id === id).map((n) => n.wish)).slice(0, 20) }))]
 }
 
@@ -125,22 +149,24 @@ const note = (w: Wish): Note => ({ wish: wishText(w.quotes), says: w.says, id: w
 
 /**
  * What was read in a description, with a question for every wish that has to be settled. One about who wins coins
- * settles every impossible prize at once. asks: everything a model has said about this text before. about: the rest of the launch. made: the game it starts from.
+ * settles every impossible prize at once. asks: everything a model has said about this text before. about: the rest of the launch. made: the game it starts from. paid: the words that the rules on offer stand on.
  */
-export function withLocks(ask: Ask, prompt: string, { asks = [], about, made }: { asks?: Ask[]; about?: About; made?: Made } = {}): Ask {
-  const wishes = withAbout(allWishes(prompt, [ask, ...asks], made), about, made)
+export function withLocks(ask: Ask, prompt: string, { asks = [], about, made, paid }: { asks?: Ask[]; about?: About; made?: Made; paid?: string[] } = {}): Ask {
+  const wishes = withAbout(allWishes(prompt, [ask, ...asks], made, paid), about, made)
   const by = new Map(wishes.map((w) => [w.id, w]))
   const coins = ask.questions.find((q) => q.topic === 'coins' && q.cannot && by.has(q.cannot))
   const prizes = coins ? wishes.filter((w) => w.id !== coins.cannot && (PRIZES as readonly string[]).includes(w.id)) : []
   const asked = new Set([...ask.questions.map((q) => q.cannot), ...prizes.map((w) => w.id)])
   const placed = (q: Question) => {
     const mine = [by.get(q.cannot!)!, ...(q === coins ? prizes : [])], where = [...new Set(mine.flatMap((w) => w.where ?? []))]
-    return where.length ? { where: whereLine({ where, ...(mine.some((w) => w.both || !w.where) && { both: true }) }) } : {}
+    return where.length ? { where: whereLine({ where, ...(mine.some((w) => w.both || !w.where) && { both: true }), ...(mine.some((w) => w.promise) && { promise: true }) }) } : {}
   }
   const all = [
     ...ask.questions.map((q): Question => (q.cannot && by.has(q.cannot) ? { ...q, quote: wishText(by.get(q.cannot)!.quotes), ...placed(q), ...(q === coins && prizes.length > 0 && { also: prizes.map(note) }) } : q)),
     ...wishes.filter((w) => !asked.has(w.id)).map(questionFor),
   ]
   const order = (q: Question) => (q.cannot ? TOPICS.indexOf(q.topic) : 100)
-  return { ...ask, wishes, notes: ask.notes.filter((n) => !by.has(n.id)), questions: all.toSorted((a, b) => order(a) - order(b)) }
+  // An entry fee that has a question already is not said back as well.
+  const loose = ask.loose.filter((l) => !wishes.some((w) => isMoney(w.id) && w.quotes.some((q) => overlaps(q, l.words))))
+  return { ...ask, wishes, loose, notes: ask.notes.filter((n) => !by.has(n.id)), questions: all.toSorted((a, b) => order(a) - order(b)) }
 }

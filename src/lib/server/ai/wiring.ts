@@ -94,8 +94,8 @@ export function lackingFor(rules: Economy['rules'], moments: readonly { key: str
   return out
 }
 
-const holder = globalThis as unknown as { __coinopHooks?: Map<string, ReadonlySet<string>> }
-const hooks = (holder.__coinopHooks ??= new Map())
+const holder = globalThis as unknown as { __plootHooks?: Map<string, ReadonlySet<string>> }
+const hooks = (holder.__plootHooks ??= new Map())
 /** Rule ids a published version has code for. Published files never change, so one read is enough. */
 export function publishedHooks(gameId: string, n: number): ReadonlySet<string> {
   const key = `${gameId}/${n}`

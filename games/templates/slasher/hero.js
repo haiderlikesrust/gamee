@@ -1,4 +1,4 @@
-import { humanoid, sculpt, shade, THREE } from '@coinop/engine'
+import { humanoid, sculpt, shade, THREE } from '@ploot/engine'
 
 // How the warden looks and moves: body, bear hood, axe, animation clips and the
 // table of attacks. player.js decides when they are used.

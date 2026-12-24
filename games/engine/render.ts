@@ -222,6 +222,9 @@ export class Renderer {
   /** Builds the shaders for the picture that render() draws into. For the screen itself they would be different ones. */
   compile(scene: THREE.Scene, camera: THREE.Camera) { const r = this.three; r.setRenderTarget(this.main); r.compile(scene, camera); r.setRenderTarget(null) }
 
+  /** The same ahead of time, for what is in the level so far. The graphics card builds on the side while the rest is made. */
+  begin(scene: THREE.Scene, camera: THREE.Camera) { const r = this.three; r.setRenderTarget(this.main); r.compile(scene, camera); r.setRenderTarget(null) }
+
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, time: number) {
     const r = this.three, p = this.post
     r.info.reset()

@@ -14,7 +14,12 @@ const config: NextConfig = {
   outputFileTracingExcludes: { '*': ['data/**'] },
   // Pictures arrive while the site is running. Next only serves files that were in public/ when it started.
   async rewrites() {
-    return [{ source: '/uploads/:file', destination: '/api/uploads/:file' }, { source: '/covers/:file', destination: '/api/covers/:file' }]
+    return {
+      beforeFiles: [],
+      afterFiles: [{ source: '/uploads/:file', destination: '/api/uploads/:file' }, { source: '/covers/:file', destination: '/api/covers/:file' }],
+      // Pages that were opened before an update ask for the scripts of their own build. See old-files.ts.
+      fallback: [{ source: '/_next/static/:path*', destination: '/api/old/:path*' }],
+    }
   },
   async headers() {
     return [

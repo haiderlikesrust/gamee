@@ -4,9 +4,9 @@ import { cx } from '@/components/ui'
 import { coins, shortAddress, usd } from '@/lib/client'
 import { everyText } from '@/lib/limits'
 import { describeContest } from '@/lib/rules'
-import type { ContestView, GameDetail, ScoreRow } from '@/lib/types'
+import type { ContestView, GameDetail, PlayerState, ScoreRow } from '@/lib/types'
 import { TimeLeft, useBrowser } from './bits'
-import { placeLine, spanLine, toWin, twistLine } from './contest-lines'
+import { neverFills, placeLine, spanLine, toWin, twistLine } from './contest-lines'
 import { CalendarIcon, TrophyIcon } from './icons'
 
 export function Board({ rows, wallet, label, prizes = 0, max = 10 }: { rows: ScoreRow[]; wallet: string | null; label: string; /** This many places win something. */ prizes?: number; max?: number }) {
@@ -35,13 +35,13 @@ export function Board({ rows, wallet, label, prizes = 0, max = 10 }: { rows: Sco
 }
 
 /** One contest or event. The large version leads its section, with the board next to the words where there is room. */
-export function ContestPanel({ c, game, wallet, balance, rows = 10, brief, large, className }: {
-  c: ContestView; game: GameDetail; wallet: string | null; balance: number | null; rows?: number
+export function ContestPanel({ c, game, wallet, balance, rests, rows = 10, brief, large, className }: {
+  c: ContestView; game: GameDetail; wallet: string | null; balance: number | null; /** From the player's state. */ rests?: PlayerState['rests']; rows?: number
   /** Leaves out the fine print. */ brief?: boolean; large?: boolean; className?: string
 }) {
   const event = c.every === 'event'
   const running = c.state === 'running'
-  const twist = twistLine(c, game.dials)
+  const twist = twistLine(c, game.dials, game.settings)
   // The server does not know what time it is where the player lives.
   const hours = useBrowser(() => `${spanLine(c.startsAt, c.endsAt)}, your time.`, '')
   const note = c.note && <p className="mt-3 text-[15px] text-ink-2">{c.note}</p>
@@ -60,7 +60,7 @@ export function ContestPanel({ c, game, wallet, balance, rows = 10, brief, large
   )
   const numbers = (
     <dl className={cx('num flex gap-x-8', !large && 'sm:text-right')}>
-      <div><dt className="text-[13px] text-ink-3">{event && !running ? 'Prize, about' : 'Prize'}</dt><dd className="font-display text-[28px] font-semibold leading-tight">{toWin(c) >= 0.01 ? usd(c.prizeUsd) : <span className="text-xl leading-9">Fills with trades</span>}</dd></div>
+      <div><dt className="text-[13px] text-ink-3">{event && !running ? 'Prize, about' : 'Prize'}</dt><dd className="font-display text-[28px] font-semibold leading-tight">{toWin(c) >= 0.01 ? usd(c.prizeUsd) : <span className="text-xl leading-9">{neverFills(c, game.economy.treasury, game.economy.items.length > 0) ? 'Nothing goes to prizes yet' : 'Fills with trades'}</span>}</dd></div>
       <div><dt className="text-[13px] text-ink-3">{running ? 'Ends in' : 'Starts in'}</dt><dd className="font-display text-[28px] font-semibold leading-tight"><TimeLeft ts={running ? c.endsAt : c.startsAt} /></dd></div>
     </dl>
   )
@@ -68,7 +68,7 @@ export function ContestPanel({ c, game, wallet, balance, rows = 10, brief, large
     <>
       {c.board.length > 0 ? <Board rows={c.board} wallet={wallet} label={game.scoreLabel} prizes={c.winners} max={rows} />
         : <p className="rounded-[18px] bg-sunken px-4 py-4 text-[15px] text-ink-2 dark:bg-bg">Nobody has a score in this round yet. The first run takes the top spot.</p>}
-      <p className="num mt-4 text-[15px] font-medium">{placeLine(c, game, wallet, balance)}</p>
+      <p className="num mt-4 text-[15px] font-medium">{placeLine(c, game, wallet, balance, rests)}</p>
     </>
   ) : <p className="min-h-[1.5em] text-[15px] text-ink-2">{hours}</p>
 

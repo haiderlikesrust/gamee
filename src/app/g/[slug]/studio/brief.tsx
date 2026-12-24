@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { lineProblem, type Meant } from '@/components/brief/check'
 import { AddLine, Line, Lines } from '@/components/brief/lines'
-import { earnPlan } from '@/components/rules/earn-ways'
+import { earnPlan, promisesOpen } from '@/components/rules/earn-ways'
 import { TextButton } from '@/components/rules/fields'
 import { Button } from '@/components/ui'
 import { useWallet, WalletCancelled } from '@/components/wallet'
@@ -11,6 +11,7 @@ import { alsoWanted, BRIEF_LIMITS, stepFor, type Brief as BriefData, type BuildS
 import { api, errorText, useApi } from '@/lib/client'
 import type { BriefView, MustView } from '@/lib/server/brief'
 import { MILESTONES, type GameDetail } from '@/lib/types'
+import type { Words } from './use-words'
 
 const NAME = Object.fromEntries(MILESTONES.map((m) => [m.id, m.name])) as Record<BuildStep, string>
 
@@ -22,7 +23,7 @@ function stateOf(m: MustView, demo: boolean): string {
 }
 
 /** What the AI is held to at every build. Each change is saved at once and counts from the next build step. */
-export function Brief({ game }: { game: GameDetail }) {
+export function Brief({ game, words }: { game: GameDetail; words: Words }) {
   const id = useId()
   const { signIn } = useWallet()
   const url = `/api/games/${game.mint}/brief`
@@ -47,6 +48,8 @@ export function Brief({ game }: { game: GameDetail }) {
     }
   }
   const b = view?.brief
+  /** Nothing pays players yet, or something that the description promises is not among what does. */
+  const none = earnPlan(game.economy, game).missing === 'way', open = none || promisesOpen(game.economy, words)
   const check = lineProblem(game.template, view?.look, b?.not ?? [])
   // "I did not mean it that way" is remembered with the brief, so that the AI reads the words another way too.
   const meaning = (meant: Meant[] = []) => ({ ...b!, not: [...meant.map((m) => ({ ...m, how: 'meant' as const })), ...b!.not].slice(0, BRIEF_LIMITS.not) })
@@ -83,9 +86,9 @@ export function Brief({ game }: { game: GameDetail }) {
             {b.never.map((text, i) => <Line key={text} text={text} what="Change this line" max={BRIEF_LIMITS.line} note={clash(text)} onSave={(t) => never(b.never.map((x, j) => (j === i ? t : x)))} onRemove={() => never(b.never.filter((_, j) => j !== i))} />)}
             <AddLine label="What must never be in the game" placeholder="Blood." max={BRIEF_LIMITS.line} onAdd={(t) => never([...b.never, t])} full={b.never.length >= BRIEF_LIMITS.never ? `${BRIEF_LIMITS.never} lines is the most.` : null}>Add something it must never have</AddLine>
           </Lines>
-          {b.coins.length > 0 && earnPlan(game.economy, game).missing === 'way' && (
+          {b.coins.length > 0 && open && (
             <Lines title="Coins for players">
-              <p className="py-1 text-[15px] leading-relaxed text-ink-2">You said <b className="font-semibold text-ink [overflow-wrap:anywhere]">“{b.coins.join('”, “')}”</b>. Nobody earns anything for it before you set it in the rulebook and say how much.</p>
+              <p className="py-1 text-[15px] leading-relaxed text-ink-2">You said <b className="font-semibold text-ink [overflow-wrap:anywhere]">“{b.coins.join('”, “')}”</b>. {none ? 'Nobody earns anything for it before you set it in the rulebook and say how much.' : 'We did not find all of it in the rulebook. Nobody earns anything for what is missing.'}</p>
               <TextButton className="ml-0!" onClick={() => document.getElementById('earn-first')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}>Set it now</TextButton>
             </Lines>
           )}

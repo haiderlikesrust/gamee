@@ -1,4 +1,4 @@
-import { angleDelta, approach, clamp, damp, dampAngle, lerp, THREE, Vehicle } from '@coinop/engine'
+import { angleDelta, approach, clamp, damp, dampAngle, lerp, THREE, Vehicle } from '@ploot/engine'
 import { spot } from './track.js'
 
 // How a kart drives. The same class carries the player and the rivals: the player

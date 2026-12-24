@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { Pill } from '@/components/ui'
 import { ago, gamePath } from '@/lib/client'
 import type { BackupState } from '@/lib/server/backup-state'
+import type { KeeperState } from '@/lib/server/keeper'
 import type { BooksView } from '@/lib/server/reconcile'
 import { Cell, Table } from './table'
 
@@ -14,6 +15,8 @@ export interface SafetyView {
   books: BooksView
   /** Coins are worth something here. */
   real: boolean
+  /** The wallet that pays network fees, as the worker saw it last. */
+  keeper: KeeperState | null
   /** Null when this site makes no copies by itself. */
   backups: { dir: string; mirror: string | null; state: BackupState } | null
 }
@@ -26,11 +29,18 @@ function outcome({ report }: BooksView): string | null {
   if (!report?.doneAt) return null
   const f = report.found
   const found = [...some(f.prizes, 'prize', 'prizes'), ...some(f.moves, 'purchase or burn', 'purchases and burns'), ...some(f.fees, 'fee claim', 'fee claims'), ...some(f.purchases, 'shop purchase', 'shop purchases'), ...some(f.byHand, 'transfer by hand', 'transfers by hand'), ...some(f.sentIn, 'gift', 'gifts')]
-  return `Compared after the last ${report.why === 'restored' ? 'restore' : 'recovery'}, ${ago(report.doneAt)}. ${found.length ? `Added what the copy did not know: ${found.join(', ')}.` : 'Nothing was missing.'}${report.without.length ? ` Not compared: ${report.without.join(', ')}.` : ''}`
+  return `Compared after the last ${report.why === 'restored' ? 'restore' : 'recovery'}, ${ago(report.doneAt)}. ${found.length ? `Added what the copy did not know: ${found.join(', ')}.` : 'Nothing was missing.'}${report.without.length ? ` Not compared: ${report.without.join(', ')}.` : ''}${aiSince(report)}`
+}
+
+/** What the AI had cost since the copy was made, and what its key was charged beyond that. */
+export function aiSince({ ai }: Pick<NonNullable<BooksView['report']>, 'ai'>): string {
+  if (!ai) return ''
+  const found = ai.found >= 0.005 ? ` The AI had cost $${ai.found.toFixed(2)} since the copy was made. That is in the books again, so it is not spent twice.` : ''
+  return found + (ai.unknown !== null && ai.unknown >= 0.05 ? ` The AI key was charged $${ai.unknown.toFixed(2)} more that no record explains. Some games may be able to spend that much once more.` : '')
 }
 
 /** Whether the books fit the chain, and where the copies are. */
-export function SafetySection({ view: { books, backups, real } }: { view: SafetyView }) {
+export function SafetySection({ view: { books, backups, real, keeper } }: { view: SafetyView }) {
   const last = outcome(books)
   const s = backups?.state
   const free = s?.places.filter((p) => p.free !== null).map((p) => `${gb(p.free!)} on ${{ data: 'the site’s disk', copies: 'the disk with the copies', mirror: 'the second place' }[p.is]}`)
@@ -44,6 +54,7 @@ export function SafetySection({ view: { books, backups, real } }: { view: Safety
             {last && <p className="mt-1 text-ink-2">{last}</p>}
             {books.report?.found.notes.map((n) => <p key={n} className="mt-1 text-ink-2">{n}</p>)}
           </Row>
+          {keeper && <Row name="Keeper wallet" pill={<Pill>{keeper.sol.toFixed(3)} SOL</Pill>}><p className="wrap-anywhere">It pays network fees and the curves of new coins. Seen {ago(keeper.at)}. {keeper.address}</p></Row>}
           {backups && s ? (
             <>
               <Row name="Money, every hour" pill={s.money ? <Pill>{ago(s.money.at)}</Pill> : <Pill tone="down">No copy yet</Pill>}><p className="wrap-anywhere">{s.money ? `${backups.dir}, ${s.money.name}` : `It goes to ${backups.dir}.`}</p></Row>

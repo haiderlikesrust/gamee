@@ -1,4 +1,4 @@
-import { clamp, damp, THREE } from '@coinop/engine'
+import { clamp, damp, THREE } from '@ploot/engine'
 import { cardMesh, Glow } from './pieces.js'
 
 // The cards you hold. They hang in front of the camera and are laid out in pixels, so they are

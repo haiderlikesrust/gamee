@@ -9,7 +9,7 @@ import { afterAll, expect, test, vi } from 'vitest'
 // The guards that stand between a wrong setting and real money. The full flow
 // against the real programs is in scripts/chain-check.ts.
 
-const DATA = mkdtempSync(path.join(tmpdir(), 'coinop-chain-real-'))
+const DATA = mkdtempSync(path.join(tmpdir(), 'ploot-chain-real-'))
 const methods: string[] = []
 const rpc = createServer((req, res) => {
   let body = ''

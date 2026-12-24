@@ -60,6 +60,9 @@ class Smoother {
   }
 }
 
+/** The page has shown what was changed a moment ago. In a hidden tab nothing is drawn, so that waits no longer than a tenth of a second. */
+const drawn = () => new Promise<void>((done) => { const t = setTimeout(done, 100); requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(t); done() })) })
+
 let booted = false
 
 /** Starts the game in this page. index.html calls it once. */
@@ -159,7 +162,9 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
     if (t.do === 'look') { const look = lookIn(t, manifest.without); if (look.time || look.weather) sky.look(look); return }
     if (t.do === 'points') { book.give(t.points, rule.id); hud.score(book.total); hud.toast(`+${t.points.toLocaleString('en-US')} ${manifest.scoring.label.toLowerCase()}`, { tone: 'good', seconds: 2 }); return }
     if (t.do === 'life') { run.lives += t.lives; hud.lives(run.lives); hud.toast(`${t.lives} more ${t.lives === 1 ? hud.lifeAs.one : hud.lifeAs.many}`, { tone: 'good', seconds: 2 }); return }
-    if (t.do === 'heal') { const p = ctx.player; if (mend) { guard('update', () => mend!(t.percent / 100)); return } if (!p || p.dead) return; if (p.maxHealth > 1) p.heal((p.maxHealth * t.percent) / 100); else p.safe = Math.max(p.safe, 3); fx.heal(p.position); return }
+    if (t.do === 'heal') { const p = ctx.player; if (mend) { guard('update', () => mend!(t.percent / 100)); return } if (!p || p.dead) return; if (p.maxHealth > 1) p.heal((p.maxHealth * t.percent) / 100); else p.safe = Math.max(p.safe, 3); fx.heal(p.position); hud.toast(p.maxHealth > 1 ? 'Health back' : 'Safe for 3 s', { tone: 'good', seconds: 2 }); return }
+    // The small sign at the edge is easy to miss in a fight, so a new boost is also said once.
+    if (!boosts.list.some((b) => b.rule === rule.id)) hud.toast(`${t.do === 'score' ? 'Score' : t.what === 'damage' ? 'Damage' : 'Speed'} x${+t.times.toFixed(2)} for ${t.seconds} s`, { tone: 'good', seconds: 2.4 })
     boosts.add(t.do === 'score' ? 'score' : t.what, t.times, t.seconds, rule.id); audio.play('powerup', { volume: 0.6 })
   }
   const rules = new Rulebook({
@@ -203,7 +208,7 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
   }
   const V2 = new THREE.Vector3()
 
-  let hands: ReturnType<typeof viewModel> | null = null
+  let hands: ReturnType<typeof viewModel> | null = null, steps = 0
   const use = <T extends Player>(p: T): T => { if (ctx.player && ctx.player !== p) dropPlayer(); ctx.player = p; input.capture(p.capture && !botOn); return p }
   const dropPlayer = () => { const p = ctx.player; if (!p) return; ctx.player = null; const i = ctx.vehicles.indexOf(p as Vehicle); if (i >= 0) ctx.vehicles.splice(i, 1); p.dispose() }
   const ctx: Ctx = {
@@ -216,6 +221,8 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
     viewModel(kind, colors) { hands?.object.removeFromParent(); hands?.dispose(); hands = viewModel(kind, colors); camera.add(hands.object); return hands },
     nav(o) { return world.kit.still(() => (ctx.navGrid = new Nav(physics, o))) }, waves: (o) => new Waves(ctx, o), smooth: (o) => smoother.add(o),
     texture(path, o) { if (!/^(assets|\/game-assets)\//.test(path)) throw new Error(`texture("${path}"): use a file in assets/, for example "assets/wall.webp"`); return loadTexture(path, o) },
+    // The first call comes before anything is built, and before the lamps that every shader has to know.
+    loading(text, share) { hud.loading(text, share); if (!ready && steps++) renderer.begin(scene, camera); return drawn() },
     moment, onRule(id, fn) { if (typeof fn !== 'function') throw new Error(`ctx.onRule("${id}", fn) needs a function`); words.set(id, fn) },
     onHeal(fn) { mend = fn },
     offerPack: (id) => active && offers.offer(id), onPack(fn) { cards.push(fn) },
@@ -225,6 +232,7 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
   const cast = new Cast(ctx)
   Object.assign(ctx, movers(ctx), { add: cast.add, crowd: cast.crowd })
   const spots = new Spots(ctx), offers = new Offers(ctx, hud.root); ctx.spot = spots.add
+  offers.calm = () => { let calm = true; if (active && game.calm) guard('update', () => { calm = !!game.calm!(ctx) }); return calm }
 
   const guard = (phase: Phase, fn: () => void): boolean => { try { fn(); return true } catch (e) { report(e, phase); return false } }
 
@@ -252,11 +260,28 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
     if (!guard('update', () => game.startRun(ctx))) { active = false; coin.refill(); broken(); return }
     if (ctx.player?.capture && !botOn) input.lock()
     if (used.length) hud.toast(`Used for this run: ${used.join(', ')}`, { tone: 'good' })
+    raised = multiplier > Math.max(1, coin.perks.scoreMultiplier)
     coin.send({ t: 'runStart' })
     if (!casual) rules.start()
     focusOn(renderer.canvas)
     hud.paused_ = false
   }
+  // Extra lives and score items bought in the middle of a run work at once. The score item counts for the whole run, as if it had been there from the start.
+  let raised = false
+  const stock = () => new Map(coin.items.filter((i) => i.kind === 'consumable' && (i.effect.key === 'lives' || i.effect.key === 'score')).map((i) => [i, coin.count(i.id)] as const))
+  let had = stock()
+  coin.on('change', () => {
+    const before = had; had = stock()
+    if (!active || casual) return
+    for (const [i, n] of had) {
+      if (n <= (before.get(i) ?? n)) continue
+      if (i.effect.key === 'score' && raised) { hud.toast(`${i.name} is ready for your next run`, { tone: 'good', seconds: 4 }); continue }
+      if (!coin.use(i.id)) continue
+      if (i.effect.key === 'lives') { const more = Math.max(1, Math.round(i.effect.value)); run.lives += more; hud.lives(run.lives); hud.toast(`${i.name}: ${more} more ${more === 1 ? hud.lifeAs.one : hud.lifeAs.many}`, { tone: 'good', seconds: 4 }) } else {
+        const times = clamp(i.effect.value, 1, 3); raised = true; multiplier *= times; book.raise(times); hud.score(book.total); hud.toast(`${i.name}: your whole run counts ${times} times`, { tone: 'good', seconds: 4 })
+      }
+    }
+  })
   function pause(menu = true) { if (state !== 'playing') return; state = 'paused'; hud.paused_ = true; input.setEnabled(false); input.unlock(); audio.suspend(true); if (menu) hud.show('pause') }
   function resume() { if (state !== 'paused') return; state = 'playing'; hud.paused_ = false; hud.show(null); input.setEnabled(true); audio.suspend(false); if (ctx.player?.capture && !botOn) input.lock(); acc = 0; focusOn(renderer.canvas) }
   function finish() {
@@ -320,9 +345,10 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
   let last = performance.now(), frames = 0, windowT = 0, worst = 0, ready = false
   const frame = (now: number) => {
     requestAnimationFrame(frame)
-    const ms = Math.min(250, now - last); last = now
+    // Without a graphics card, as on the servers that test games, a picture may take most of a second. The game still runs at its own speed.
+    const ms = Math.min(renderer.software ? 1200 : 250, now - last); last = now
     if (lost) return
-    const dt = ms / 1000, begin = performance.now()
+    const dt = Math.min(250, ms) / 1000, begin = performance.now()
     time.real += dt
     guard('event', () => input.poll(dt))
     const simulate = state === 'playing' || state === 'ending'
@@ -331,8 +357,8 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
     if (simulate) {
       input.takeLook(lookNow); if (state === 'playing') ctx.player?.look(lookNow)
       if (slowLeft > 0) { slowLeft -= dt; time.scale = slowLeft <= 0 ? 1 : slowTo } else time.scale = 1
-      if (frozen > 0) frozen -= dt; else acc += dt * time.scale
-      const cap = renderer.quality === 0 ? 8 : 5
+      if (frozen > 0) frozen -= dt; else acc += ms / 1000 * time.scale
+      const cap = renderer.software ? 72 : renderer.quality === 0 ? 8 : 5
       let n = 0
       while (acc >= STEP && n < cap) {
         acc -= STEP; n++
@@ -348,7 +374,7 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
     } else {
       shared.time.value += dt; input.look.set(0, 0)
       if (state !== 'paused') guard('update', () => { world.kit.step(Math.min(dt, 0.05), ctx); cast.step(Math.min(dt, 0.05)) })
-      // The Menu button outside Coinop leads from the result back to the title.
+      // The Menu button outside Ploot leads from the result back to the title.
       if (state === 'over' && hud.screen === 'title') state = 'title'
       if (state === 'title' || state === 'over') { idleT += dt; kit.rest(); if (game.idle) guard('update', () => game.idle!(Math.min(dt, 0.05), ctx)) }
       autoT += dt

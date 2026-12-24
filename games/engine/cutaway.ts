@@ -44,7 +44,8 @@ const BODY = /* glsl */ `
 export function cutaway(m: THREE.Material) {
   if (done.has(m)) return
   done.add(m)
-  const compile = m.onBeforeCompile, key = m.customProgramCacheKey
+  // Left alone, three.js takes the source of the hook as the key, and below that is the same for every material.
+  const compile = m.onBeforeCompile, own = m.customProgramCacheKey, source = compile.toString(), key = own === THREE.Material.prototype.customProgramCacheKey ? () => source : own
   m.onBeforeCompile = function (s, r) {
     compile.call(this, s, r)
     s.uniforms.uHole = hole; s.uniforms.uHoleRule = rule
@@ -56,10 +57,13 @@ export function cutaway(m: THREE.Material) {
 
 const NAMES: SurfaceName[] = [...TEXTURES, 'plain', 'leaf']
 let open = false
+const later: (() => void)[] = []
+/** For a look with surfaces of its own: runs fn when the world may open up, at once if it already does. */
+export const whenOpen = (fn: () => void) => { if (open) fn(); else later.push(fn) }
 /** True once the world's surfaces can open up. */
 export const canOpen = () => open
 /** Prepares every surface of the world. It changes their shaders, so call it in setup and not in a run. */
-export const openWorld = () => { open = true; for (const n of NAMES) cutaway(surface(n) as ClayMaterial) }
+export const openWorld = () => { open = true; for (const n of NAMES) cutaway(surface(n) as ClayMaterial); for (const fn of later.splice(0)) fn() }
 /** Colliders narrower than this do not pull the camera behind the hero in. They open up instead. */
 export const THIN = 0.75
 const A = new THREE.Vector3(), D = new THREE.Vector3()

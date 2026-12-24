@@ -1,4 +1,4 @@
-# Coinop architecture
+# Ploot architecture
 
 Launch a coin on Meteora, get a 3D browser game that uses it as currency, and players earn that coin by playing. Trading fees pay for the prizes, and pay an AI to build the game and keep it working.
 
@@ -17,7 +17,7 @@ Launch a coin on Meteora, get a 3D browser game that uses it as currency, and pl
    - pool *partner* = the keeper, claimed with receiver `OPS_WALLET` (funds the OpenRouter card)
    - pool *creator* = the game's own treasury wallet
 5. The worker claims fees and credits the game's ledger. The treasury's half is divided over its pots by the creator's plan (see "The treasury"). When a milestone is funded, the AI builder runs, playtests the result in headless Chrome and publishes a new version.
-6. Every hour the worker bot-plays the live version, collects crash reports and player bug reports, and runs an AI fix job if anything is broken and the game can afford it. A report from players only counts once two people sent it (see "Who counts as a person").
+6. Every hour, or when its turn comes if there are more games than that leaves time for, the worker bot-plays the live version, collects crash reports and player bug reports, and runs an AI fix job if anything is broken and the game can afford it. A report from players only counts once two people sent it (see "Who counts as a person").
 7. After bonding, liquidity moves to Meteora DAMM v2, permanently locked half and half, and keeps paying the same fee to the same two places.
 
 ## A game that runs, before anybody signs
@@ -25,7 +25,7 @@ Launch a coin on Meteora, get a 3D browser game that uses it as currency, and pl
 - **Built before the signature.** `prepareLaunch` publishes version 1 before it asks the chain for anything to sign. When the build fails, the answer is 503 `not_built`, nobody signs, nothing is paid and nothing stays behind. Going live only switches the game on, so a coin cannot be live without a game.
 - **An abandoned launch leaves nothing.** `forget` removes its files, versions and events. `sweepLaunches` does that an hour later for whoever never signed. A file that is busy keeps the row, and the next sweep tries again.
 - **Every starting game is tried once per version of its files.** The worker (`ai/health.ts`, loop `bases`) builds one at a time, opens it in the headless browser and plays 10 seconds. A failure is tried a second time at once, and again every hour. The result stands in `kv` under `base:<id>` with a hash of its files and of the engine (`ai/base-state.ts`), so a repaired file gets a new chance at once.
-- **One that fails is not offered and starts no coin.** `templateProblem(id)` says so, and with it everything that asks `templatesOnDisk()`: planner, create page, home page, launch. Slow is not broken: a playtest without a graphics card says little about speed, so that is only noted.
+- **One that fails is not offered and starts no coin.** `templateProblem(id)` says so, and with it everything that asks `templatesOnDisk()`: planner, create page, home page, launch. Slow is not broken: a playtest without a graphics card says little about speed. So the hourly check files nothing about it, a build is only refused when the version it began from runs twice as fast on the same machine, and everything gets more time there.
 - **Without a browser** a clean build is enough. The admin page then says that nobody has opened it. A game the worker has not got to yet can be launched too, because it was built for that launch.
 - **The admin page** lists all of them under "Starting games", and warns when one does not run.
 
@@ -33,7 +33,7 @@ Launch a coin on Meteora, get a 3D browser game that uses it as currency, and pl
 
 - `next` serves the site and API. It never calls an AI model except a cheap one: for the planner (`ai/plan.ts`), which picks the template and suggests the economy when the words of a prompt do not settle it, and for the questions before a launch (`ai/ask`, see QUESTIONS.md). It never runs builds. `src/instrumentation.ts` runs once when it starts. It lists missing settings right away, and until they are there every request fails. It also warns when a real chain has no RPC address for browsers, because wallets cannot connect then. Then it works out the cards of all coins, so nobody has to wait for the first list.
 - `worker/index.ts` does everything slow or scheduled: chain sync, fee claims, builds, hourly autofix, copies of the data, the comparison of the books with the chain, and everything that leaves a treasury: a look for rounds that are over every 2 seconds, payments every second, the burn and build pots every 5 minutes. Exactly one instance (enforced with a kv lease). Without it money waits, and nothing is lost.
-- Both share `data/coinop.db` (SQLite, WAL) and `data/games/`. `db.ts` creates missing tables at the start of either process. A new column on an existing table goes into `SCHEMA` and into `migrate()`, so older databases get it too. Restart both after such a change.
+- Both share `data/ploot.db` (SQLite, WAL) and `data/games/`. `db.ts` creates missing tables at the start of either process. A new column on an existing table goes into `SCHEMA` and into `migrate()`, so older databases get it too. Restart both after such a change.
 
 ## Money rules (do not break these)
 
@@ -42,7 +42,7 @@ Launch a coin on Meteora, get a 3D browser game that uses it as currency, and pl
 - A game can only spend what its own coin earned (plus the starter credit).
 - Before each OpenRouter request the builder checks that its worst-case cost fits in the job's remaining budget, and lowers `max_tokens` if needed. After each request it records the exact `usage.cost`.
 - Client input never decides an amount, price, discount, tier, balance or winner.
-- The AI never touches `economy`. It is stored in the database, edited only by the creator, and passed to the game at runtime. An item that somebody bought or earned cannot be removed or made weaker (`keepSold` in `shop.ts`).
+- The AI never touches `economy`. It is stored in the database, edited only by the creator, and passed to the game at runtime. An item that somebody bought or earned cannot be removed or made weaker, and once a limited one was sold its number only goes down (`keepSold` in `shop.ts`).
 - Higgsfield is not on OpenRouter. It has its own key and its own balance. Its estimate endpoint gives the exact price before each request, and that price is charged to the game like any other spend.
 - With `CHAIN_MODE=demo` and `AI_MODE=openrouter`, play money would pay for real AI. `DEMO_AI_LIMIT_USD` caps what the whole site may spend that way.
 
@@ -59,7 +59,7 @@ Every game has one treasury wallet and four pots in the books: prizes, events, b
 - **No round begins in the past.** A round begins where the last one of its contest ended. When that is more than 10 seconds ago, because the worker was away or the contest was not in the plan, it begins now. Whole days and weeks begin at their next midnight or Monday. A run that ends opens rounds too, so nobody's run is lost.
 - **Two workers.** The lease keeps them apart, but one can fall asleep and wake up. So everything that a worker decides is checked again in the transaction that writes it: a round is settled only while it runs, bought for once, and booked only while it is being paid.
 - **No price for SOL.** Buying the coins of a prize does not need it. Syncing, fee claims and the build pot do, and they wait.
-- **Old rounds.** Every contest of ten minutes makes 144 rows a day. Those shorter than a day that paid nothing are deleted after two days (`forgetRounds`, every hour), except the newest of each contest and everything a winner may still have to sit out for. Rounds that paid stay for good. Pages only ask for open rounds and the last twelve results, each through an index, so a million old rounds do not slow them down: the data of a game page takes 2 to 5 ms, and about 20 ms when none of it is in memory.
+- **Old rounds.** Every contest of ten minutes makes 144 rows a day. Those shorter than a day that paid nothing are deleted after two days (`forgetRounds`, every hour), except the newest of each contest and everything a winner may still have to sit out for. Rounds that paid stay for good. Pages only ask for open rounds, the last twelve rounds that somebody won and the last four times that rules paid (`results()` in `games.ts`, at most 50 players of each are sent), each through an index, so a million old rounds do not slow them down: the data of a game page takes 2 to 5 ms, and about 20 ms when none of it is in memory.
 - **Moves.** Buying coins, burning and paying for building are written to `moves` first, each with an id of its own. The chain layer does the same id once, however often it is asked. A move is deleted in the transaction that books it. When the chain says no before sending (`NOT_SENT` in `treasury.ts`), the money stays in its pot. When the outcome is not known, the move stays and is asked about again. After two hours a round no longer waits for its coins and pays with those it has.
 - **Prizes.** A row in `rewards` is owed from the moment it is written. Its id is the round and the place, so nobody can be paid twice for one round. `waits` is 2 (`NO_COINS`) while the treasury has too few coins for it, for example after its owner took some out. Such a prize stays owed, is shown like that, and is paid when coins come back.
 - **The chain has the last word.** See "The books and the chain".
@@ -81,12 +81,15 @@ Every game has one treasury wallet and four pots in the books: prizes, events, b
 
 Our own records can be older than the chain: after a restore, after a crash between a payment and its entry, or when somebody used a treasury's key by hand. `reconcile.ts` reads what a treasury has done and books what is missing. It never sends anything.
 
-- **Memos.** Everything we send carries one, `coinop:<kind>:<id>` (`chain/history.ts` lists them). A purchase carries its offer and a stamp that only our seed can make, so the item can be handed out although nobody remembers the offer. Never change these formats once a real coin exists.
+- **Memos.** Everything we send carries one, `ploot:<kind>:<id>` (`chain/history.ts` lists them). A purchase carries its offer and a stamp that only our seed can make, so the item can be handed out although nobody remembers the offer. Never change these formats once a real coin exists.
 - **Before every payment** `compareBooks(gameId)` asks for the signatures since the last look, usually one short RPC call per game and pass. When it gets no answer, nothing is paid. Rounds do the same before they fix winners.
 - **Every ten minutes** the worker compares every game, also with the list of the coin account, where gifts arrive without naming the wallet (`comparePass`).
 - **After a restore** all payouts are held until every game was compared. `kv` `db.copy` marks a file as a copy and is written into every copy and every recovered database. Opening such a file turns the mark into `books.held`, which `payoutsHeld()` reads. Nobody has to remember it, also when the file is copied back by hand. A raw copy without the mark is still safe, because of the look before every payment. After an hour, games that cannot be compared no longer hold up the others, and pay nothing themselves.
+- **Money of the AI and a restore.** What a build costs is not on the chain. So every charge is also a line in `spent.log`, a file beside the database that a restore leaves alone, and in the places for copies (`spent-file.ts`). Nothing is built and nothing is painted while `books.held` is set, `replaySpent()` books what the copy did not know right before that ends, and `unknown` in the report is what the AI key was charged beyond it. A game that came back from the chain alone builds nothing until `level()` has counted what it had earned as spent.
+- **The clock.** Rounds end by the clock of this computer. The worker compares it with the time on Solana once a minute (`clock.ts`), and while the two differ by more than 2 minutes, or nobody has compared them for 5, `openRounds`, `finishRounds` and `dueGames` do nothing. A day, a round or a limit that a wrong clock has left in the future is ignored.
 - **Short rounds and a restore.** Copies are made every hour and a round can last ten minutes, so every copy misses some. What the chain shows of them is enough: the id of a payment has the contest and the minute in which its round began, so the round comes back as done, its winners stand in the results, and what it took counts for the limits of 24 hours. A contest that the copy does not know counts as a short one. Coins from rules that had moved on to the next hour are closed with the payment they came with (`claimed()`). Until the comparison is done, no page says that something of a round that is over is on its way (`mayBePaid()` in `earn.ts`). Tested in `tests/hours-restore.test.ts`, and by chance in `tests/worst-money.test.ts`.
 - **What is booked.** A prize, buyback, burn or build payment under its own id, so the unique `(kind, ref)` keeps it from being booked or sent again. A claim of fees. A purchase, with its item. Everything else that the treasury's key signed is `by_hand`, and what somebody else sent is `sent_in`. Both show in the game's feed. `by_hand` takes money that nobody was promised first and prizes last. Coins that go to a winner by hand settle what that winner is owed.
+- **A round that ended twice.** An older copy comes back, a round ends once more with its winners in another order, and later a copy from the first time is used. Then a place in that copy belongs to somebody else than the payment on the chain with the same name. Whoever got the coins is paid (`atItsPlace` in `reconcile.ts`), and the other one is still owed. In a contest the two change places, because the coins belong to the place. Coins from rules stay with whoever earned them. A place that was paid once is never used for another player (`freePlace` in `rounds.ts`).
 - **A move that was cut off** is only repeated while its pot still has the money (`letGo` in `treasury.ts`). After a move by hand or a restore, the wallet can hold enough while all of it belongs to winners. A move that was let go and arrives anyway is booked by its id.
 - `kv` `chain.seen:<treasury>` is how far the reader got. It only moves past transactions that cannot be undone any more. An RPC without the full history cannot fill a gap that is older than what it keeps.
 
@@ -98,7 +101,7 @@ Our own records can be older than the chain: after a restore, after a crash betw
 - A copy is written as `<name>.partial`, its database is opened and checked, and only then it gets its name. `copy.json` in it says which site made it and what kind it is. Only copies of this site with that paper, that name and nothing else in the folder are ever deleted, and never one from `npm run backup`.
 - The database runs with `synchronous=FULL`. That costs about 0.8 ms for each write, and a payment that was noted survives a power cut.
 - A restore changes only names at the end, and puts them back when one fails. The stop switches in `data/stop` stay as they are. Files of games that the copy does not know stay too, and `npm run restore` then runs the finder of `recover`, which puts those games back.
-- A copy says in its header that it has no `-wal` file. When `db.ts` finds one beside it, somebody has copied only `coinop.db` back after a crash. SQLite would mix the two, so the file is moved away first.
+- A copy says in its header that it has no `-wal` file. When `db.ts` finds one beside it, somebody has copied only `ploot.db` back after a crash. SQLite would mix the two, so the file is moved away first.
 - A time in the future is one from a wrong clock. Such a copy is never deleted and never "the newest", and such a look at the chain does not count.
 
 ## Keys, stops and recovery
@@ -107,6 +110,8 @@ What the owner types is in `EMERGENCY.md`. How it works:
 
 - **A treasury follows from its coin.** The key is an HMAC of `TREASURY_SEED` and the coin's address, and the id of a game comes from that address too (`gameIdOf`). So the seed and the chain are enough to find everything again. The label in `chain/keys.ts` must never change once a real coin exists.
 - **Two seeds can stand side by side.** `TREASURY_SEED` is for every new coin, `TREASURY_SEED_OLD` for what has not moved yet. `games.treasury` says which wallet it is, and the key is the one that fits it. A `GameRef` carries that address.
+- **One draft, one coin.** A wallet can sign and send a launch without this site ever hearing of it. So the page writes a launch down before the wallet opens, and `sameLaunch` in `launch.ts` answers the same draft of the same wallet within an hour with the same transaction, for as long as that can land. After that it looks for the pool, and only when there is none is there a new coin. `confirm` without a signature asks the chain the same way.
+- **The keeper.** Our wallet for network fees also pays the curve of new coins. The worker writes down what is in it (`keeper.ts`), the admin page warns below 0.05 SOL, and the curve for today's SOL price is made ahead of time while people launch.
 - **One seed or no launch.** Next and Node read a `$` in `.env.local` differently, so `env.ts` allows only plain signs in a seed. The worker also leaves the address of one wallet of its seed in `kv` `worker.seed`, and a website that makes another one launches nothing.
 - **Programs that are started from here get `childEnv()`**, a short list of names, never the whole environment: the browser that plays the games, and esbuild through `withoutSecrets()`.
 - **The stop switches** are files in `<DATA_DIR>/stop` (`stops.ts`). They need no database. Everything that leaves a treasury asks `payoutsHeld()` right before it sends, in the services and again in both chain adapters. What is refused with `payouts_stopped` is only late: never give it up.
@@ -119,7 +124,7 @@ What the owner types is in `EMERGENCY.md`. How it works:
 
 Bug reports can cost a game money, and the site shows how many people played today. Both count people, not browser tabs.
 
-- `sessions.visitor` is `<day>.<HMAC of the address>`. The key is `SESSION_SECRET` plus a random part in `kv` that is replaced every UTC day, so an old value cannot be traced back to an address or matched to a later visit. The address itself is not stored with the session.
+- `sessions.visitor` is `<day>.<HMAC of the address>`. The key is `SESSION_SECRET` (with play money on a public address: `session.key` in the data folder, which the site makes itself, see `secret.ts`) plus a random part in `kv` that is replaced every UTC day, so an old value cannot be traced back to an address or matched to a later visit. The address itself is not stored with the session.
 - `bug_reports` holds who reported a bug: the wallet, the visitor, or both. `bugIsCredible(bugId)` needs two wallets that started a run in this game, or two visitors of the same day. This goes for crashes and for written reports. Two wallets are easily made, so what only players have seen is fixed once a day, all of it together. What the bot saw itself does not wait. Wallets and visitors are never added up, because one person can be both. Two visitors are one person when the same wallet signed in as both that day, for example at home and on mobile data. Somebody who never signs in still counts twice on two networks.
 - What the hourly bot saw itself needs no witnesses.
 - `players24h` counts a wallet once, and a signed-out visitor once per UTC day.
@@ -137,6 +142,8 @@ Generated code is hostile until proven otherwise.
 - `/try/[kind]` runs a base game straight from its folder in `games/templates`, for everybody and without a coin (`src/lib/server/try.ts`). It has the same frame, headers and bridge as every other game. The page answers the game itself (`src/components/try/use-try.ts`): practice coins that are only numbers in that tab, no wallet, no run or score sent, and not one row written to the database. What earns some is an early moment of the game (`suggestedRules()` in `src/lib/try.ts` finds it by the name of its key, or takes the first minute). No coin can have the name of a base game or the ticker of the practice coins (`starterClash()`). A kind exists when its folder does. `starters()` in `src/lib/server/starters.ts` is the one list of them, with name, cover, clip and addresses.
 - Games also have a short name from before that (`slug`). `src/proxy.ts` sends it, and an address with lost capitals, a space or a full stop, on to the right address before a page starts to answer. The API takes both. An address always comes first, a short name never has the length of one, and `wording.ts` refuses addresses in names and texts, so no coin can stand in for another.
 - What players can earn comes from the server: `contests` and `rulePot` in `GameDetail`, `prize` and `rulePay` on a card (`lib/server/earn.ts`, `games.ts`). Every sentence about it is made in `components/game/earn.ts`. `/earned` lists what a wallet has earned in all games.
+- A payment of coins from rules keeps the plan it began with. `rulePot.hours` is how long the one that runs collects, and `rulePot.older` says that the rulebook has another plan already, which counts from the next payment. A higher holding, and no coins at all, count at once.
+- `PlayerState.rests` has the contests that this wallet sits out after a win, and from when it can win again. `ContestView.rivals` counts the players of a round that needs three of them, those who sit it out included, because they are not on its board.
 - **Shown is what would be paid.** `payable()` in `lib/server/earn.ts` takes the trading fee off the SOL part, and SOL below the dust limit counts as nothing. Not in it is how far the purchase itself moves the price: measured on the demo data that was 0.3% at most, and a purchase never moves it by more than 4.5% (what is left over stays in the pot). Contests and rules share the prize pot, so a page never adds their sums up: what is paid first leaves less for the rest. What is on its way to a player (`comingFor()`) is never more than the day can pay.
 - Pack spots: the engine draws them (`games/engine/spots.ts`, the title menu, the shop) and asks with `{t: 'spot'}`. The page checks for a real key press or click, then opens our own sheet. A game cannot ask by itself, because the function is private to the engine, and it hears nothing back, so it cannot reward a pack.
 
@@ -145,7 +152,7 @@ Generated code is hostile until proven otherwise.
 ```
 games/engine/            engine source (TypeScript). The core of all looks, and the soft look by itself
 games/engine-blocky/     the blocky look, a layer on the core. games/engine-real/ is the realistic one, built the same way
-games/ENGINE.md          engine API reference. This exact file is the AI builder's system prompt material
+games/ENGINE.md          engine API reference. The AI builder's system prompt is made of it, see "What the builder reads"
 games/templates/<id>/    manifest.json, main.js, optional extra .js modules, TEMPLATE.md
 data/bases/<id>/         a starting game while the worker tries it. Removed afterwards
 data/games/<id>/src/     working copy the builder edits
@@ -153,11 +160,22 @@ data/games/<id>/v<n>/    published version: manifest.json, main.js (bundled), as
 public/game-assets/      shared textures usable by every game
 ```
 
-Game code is plain JavaScript modules importing only `@coinop/engine` and its own relative files. `main.js` default-exports the result of `defineGame({...})`.
+Game code is plain JavaScript modules importing only `@ploot/engine` and its own relative files. `main.js` default-exports the result of `defineGame({...})`.
+
+### What the builder reads
+
+`src/lib/server/ai/guides.ts` puts it together from `games/ENGINE.md`, `games/docs/*.md` and the TEMPLATE.md of the kind. A job with $2 or more, except a repair, gets the whole reference and every guide its TEMPLATE.md names. A small one, such as the first build with its 42 cents, pays most of its money for reading. It gets:
+
+- the reference without the parts its game is not written with. A part stands in ENGINE.md between `<!-- part name: what it is about -->` and `<!-- end -->`, and the line `Engine:` in TEMPLATE.md names the ones to keep
+- the first guide, without its long example
+- 32 KB of the game's files instead of 60, the largest left out
+- a list of every page it did not get. The tool `read_guide` gives it any of them, so nothing is out of reach
+
+`tests/builder-guides.test.ts` checks that no part is lost and that a kind names every part its code calls. `tests/builder-cost.test.ts` checks what a first build can still do for its money.
 
 ### One core, three looks
 
-The manifest field `look` is `soft`, `real` or `blocky`. Left out it means `soft`, so games from before keep working. It decides which file the import map of the game page puts behind `@coinop/engine`:
+The manifest field `look` is `soft`, `real` or `blocky`. Left out it means `soft`, so games from before keep working. It decides which file the import map of the game page puts behind `@ploot/engine`:
 
 | look | source | file in `public/engine/v1/` |
 |---|---|---|
@@ -200,7 +218,7 @@ Everything below is imported by other modules. Keep the names and shapes.
 - `creator.ts` `updateEconomy`, `updateSettings`, `planEvent`, `callOffEvent`, `requestChange`, and the checks a launch uses too: `checkEconomy(economy)`, `checkSettings(settings, dials)`
 - `players.ts` `standingOf(row, wallet)` balance, groups, and the tier with the perks of the groups merged in. `inventoryOf`, `owns`, `badgesOf`
 - `shop.ts` `preparePurchase(row, wallet, itemId)` sets a piece of a limited item aside for as long as the request lives, `recordPurchase`, `shopOf(row, economy)`, `keepSold`
-- `rulebook.ts` `rulesLeft`, `reportRule`, `settleHits`, `noticed`, `noticePurchase`, `noticePacks`, `comingTo(row, wallet)`
+- `rulebook.ts` `rulesLeft`, `reportRule`, `settleHits`, `noticed`, `noticePurchase`, `noticePurchases` (the worker, for purchases that no page told the rules about: `purchases.noticed`), `noticePacks`, `comingTo(row, wallet)`
 - `rounds.ts` `openRounds(gameId)`, `finishRounds(gameId): Promise<void>`, `dueGames()`, `forgetRounds()`, `activeEvent(gameId)`. `boards.ts` `ranking(row, board, limit)`
 - `stops.ts` `stopped(id)`, `payoutsHeld(): string | null` why no treasury may pay right now, `stop(id, who)`, `go(id)`
 - `treasury.ts` `workPots(gameId): Promise<void>`, `payPending(): Promise<void>`, `free(gameId, pot)`
@@ -211,6 +229,7 @@ Everything below is imported by other modules. Keep the names and shapes.
 - `openrouter.ts` client. `credits(): Promise<{remainingUsd: number | null}>`
 - `plan.ts` `planFor(prompt, {mayUseModel}): Promise<GamePlan>` template plus suggested tiers, shop and rewards. Reads and writes the `plans` table. The launch calls it again, so the client never decides the template. `effectProblems(items): string[]` what is wrong with shop items, in sentences for the creator
 - `ask/` `askFor(prompt, {template, close}, {mayUseModel}): Promise<Ask>` the questions before a launch, and `can.ts`, the one list of what this site cannot do. `brief-part.ts` holds a build to the brief. See QUESTIONS.md
+- `read/` rules in words. `readRule(text, terms)` one sentence, `rulesInPrompt(prompt, moments, without)` what a description says about earning. `claims.ts` checks what a model has found there. See CREATOR-RULES.md and QUESTIONS.md
 - `lock.ts` `askWithLocks(prompt, start, {mayUseModel}): Promise<Ask>` for the page, `checkLock(draft, plan, wallet): Promise<Brief | undefined>` for the launch, `openLines(brief)` for the studio, `openRequest(text, not)` for a change request
 - `health.ts` `checkBases(signal?): Promise<string | null>` tries the next starting game, null when all are known. `base-state.ts` remembers what came out
 - `genres.ts` everything the planner knows per genre (words, neighbours, shop, tier names). `templates.ts` `templatesOnDisk()` and `templateProblem(id)`. A new genre is one entry here, one in TEMPLATES in types.ts and a cover.
@@ -227,7 +246,7 @@ Everything below is imported by other modules. Keep the names and shapes.
 - `versions.ts` `publishTemplate(row): Promise<number>` (version 1, no AI), `publish(...)`, `versionFile(gameId, n, path)`, `rollback(gameId, reason)`
 - `playtest.ts` `playtest(gameId, dir, opts): Promise<{report: PlaytestReport, screenshot}>`
 - `builder.ts` `runJob(jobId): Promise<void>`
-- `jobs.ts` `createJob(...)`, `isBuilt(gameId, milestone)`: a build passed and its version was not taken down. The game page and the scheduler both ask this
+- `jobs.ts` `createJob(...)`, `isBuilt(gameId, milestone)`: a build passed and its version was not taken down. The game page and the scheduler both ask this. `stepPrice(row, milestone, budget?, tried?)` what the next try at a step may cost and what has to be there first, `openRepair(row)` the step whose version was taken down and waits for its one repair, which comes before anything else
 - `scheduler.ts` `scheduleBuilds(): void`, `autofixSweep(signal?): Promise<void>`, `rollbackCheck(signal?): Promise<void>`. The last two play the game, so await them
 
 ### engine (`games/engine/`)
@@ -236,17 +255,17 @@ Everything below is imported by other modules. Keep the names and shapes.
 ### web
 - `src/components/ui.tsx` primitives (fixed)
 - `src/components/gold.tsx` `GoldPlate`, `GoldTag`, `GoldLine` for the site’s own coin and for nothing else. The element around the plate needs `relative on-gold`
-- `src/components/explore/` the Explore page. `use-coins.ts` keeps the order on the screen until somebody asks for a new one, `rows.tsx` is the list, `explore.tsx` everything around it. The choice stands in the address of the page, and `?look=list` or the cookie `coinop-explore` says how it looks. Explore and Stats have no canonical address, because phones share that one and the choice would be lost
+- `src/components/explore/` the Explore page. `use-coins.ts` keeps the order on the screen until somebody asks for a new one, `rows.tsx` is the list, `explore.tsx` everything around it. The choice stands in the address of the page, and `?look=list` or the cookie `ploot-explore` says how it looks. Explore and Stats have no canonical address, because phones share that one and the choice would be lost
 - `src/components/wallet.tsx` `WalletProvider`, `useWallet(): { address, connecting, isDemo, wallets, connect(name?), disconnect(), signIn(), send(signable): Promise<string> }`. `send` returns the signature; for demo intents it returns `demo:<intent>`
 - `src/lib/client.ts` `api<T>(path, init?)` throwing `Error` with the server's message, `useApi<T>(path, {every})`, formatters `usd()`, `compact()`, `coins()`, `shortAddress()`, `ago()`
-- `src/components/chart/` the candles of a coin, drawn on a canvas by our own code. `coin-chart.tsx` fills the box it is put in, `engine.ts` draws and listens, `series.ts` joins the answers, `use-candles.ts` asks every 5 seconds, `stage-view.tsx` is the switch between game and chart. `#chart` in the address opens the chart. Behind it the game waits and keeps its run
+- `src/components/chart/` the candles of a coin, drawn on a canvas by our own code. `coin-chart.tsx` fills the box it is put in, `engine.ts` draws and listens, `series.ts` joins the answers, `use-candles.ts` asks every 5 seconds and gives the head of the page the same market cap (`useMarketCap`), `stage-view.tsx` is the switch between game and chart. `#chart` in the address opens the chart. Behind it the game waits and keeps its run
 - `src/lib/clock.ts` `serverNow()`: the time by the clock of the server, learned from the `x-now` header of every answer. Every countdown uses it and none uses `Date.now()`, because the clock of a phone can be minutes off
 - `src/components/rules/lengths.ts` everything about a length of time as pure functions, `length.tsx` the one control for it
 
 The home page never looks empty, and never shows anything that is not there. `src/lib/server/home.ts` decides it for each visit:
 - The stage (`src/components/home/stage.tsx`) has `PLACES` places: live coins first, as `featured()` sorts them, then games to start from out of `starters()`, with another one first every UTC day. A new coin takes the place of one of those. A game to start from is marked by words and by the outline of a coin, never by yellow.
 - The large picture moves (`moving.tsx`) when the game has a clip, once the page has loaded, while it can be seen, and not with reduced motion or data saving. The still is always under it.
-- Under the stage stands "Lately on Coinop" as soon as `worthTelling()` says so (four things of two coins). Until then there are ideas (`src/lib/server/ideas.ts`), a few sentences for every kind. `tests/home.test.ts` holds each one to the planner without a model: a new kind needs two or more that lead to it.
+- Under the stage stands "Lately on Ploot" as soon as `worthTelling()` says so (four things of two coins). Until then there are ideas (`src/lib/server/ideas.ts`), a few sentences for every kind. `tests/home.test.ts` holds each one to the planner without a model: a new kind needs two or more that lead to it.
 - With fewer coins than places, "Games to start from" follows the coins, or stands in for them.
 - An idea goes on as `/create?prompt=<sentence>`. It becomes the description, and a longer text that was there before is kept and offered (`withIdea` in `src/app/create/form.ts`).
 
@@ -265,15 +284,15 @@ The home page never looks empty, and never shows anything that is not there. `sr
 | GET `/api/games/[slug]` public | | `GameDetail` |
 | GET `/api/games/[slug]/feed` public | `?after=<eventId>` | `{events: BuildEvent[]}` |
 | GET `/api/games/[slug]/candles` public | `?step=1m\|5m\|15m\|1h\|4h\|1d&before=<ms>` | `CandlesAnswer`: up to 400 candles in SOL, the open one, where it started and where it bonds. A time without trades has no candle. `since`: before this the trades are only kept in longer candles, so this step says nothing about it |
-| GET `/api/games/[slug]/prices` public | `?range=1h\|1d\|1w\|all` | `{points: [ts, marketCapUsd][]}` |
+
 | GET `/api/stats` public | `?span=24h\|7d\|30d\|all` | `SiteStats`, the same for everybody for about a minute |
-| POST `/api/plan` public | `{prompt, final?, start?}` | `{plan: GamePlan}`. `ours`: a game of ours is the kind that was described, by the rule of the lock. A model is only used with `final: true` and a signed-in wallet. Otherwise the words decide. `start` is a base the creator chose, from `/create?start=<kind>`: it is kept, no model is asked, and `closer` names a base that fits the prompt better |
+| POST `/api/plan` public | `{prompt, final?, start?}` | `{plan: GamePlan}`. `ours`: a game of ours is the kind that was described, by the rule of the lock. A model is only used with `final: true` and a signed-in wallet. Otherwise the words decide, also for whoever asked it too often. There is no limit for the whole site here, because a few addresses could use it up for everybody: only what the models cost has one, in `small-model.ts`. `start` is a base the creator chose, from `/create?start=<kind>`: it is kept, no model is asked, and `closer` names a base that fits the prompt better |
 | POST `/api/ask` public | `{prompt, template?, start?, quick?, about?}` | `{ask: Ask}` what was understood, what has to be settled before a launch (`wishes`, `missing`) and what is still open. `start` is the base the creator chose, as in the plan. A model is only used for a signed-in wallet |
 | POST `/api/ask/check` public | `{own, topic, template}` | `{says, cannot, stops, rules, offers}` for an answer in own words. Never uses a model |
 | GET, PUT `/api/games/[slug]/brief` creator | the whole `Brief` | `BriefView` |
 | POST `/api/upload` | multipart `file` (png, jpg, webp, max 4 MB, re-encoded) | `{path}` |
-| POST `/api/launch/prepare` | `{draft: Draft, firstBuy: string}` lamports | `{gameId, slug, mint, signable}`, 409 with an `open_` code when something has to be settled first, 503 `not_built` or `no_games` when there is no game to start from |
-| POST `/api/launch/confirm` | `{gameId, signature}` | `{slug, mint}` |
+| POST `/api/launch/prepare` | `{draft: Draft, firstBuy: string}` lamports | `{gameId, slug, mint, signable, live?}`, `live` when that coin is on the chain already, 409 with an `open_` code when something has to be settled first, 503 `not_built` or `no_games` when there is no game to start from |
+| POST `/api/launch/confirm` | `{gameId, signature?}` | `{slug, mint}`. Without a signature: 503 `pending` while it can still land, 404 when it never will |
 | GET `/api/games/[slug]/quote` public | `?side=&amount=&slippageBps=` | `QuoteView` |
 | POST `/api/games/[slug]/swap` | `{side, amount, slippageBps}` | `{signable, quote}` |
 | POST `/api/settle` | `{intent, signature}` | `{ok, signature, hits?}`. `hits` are rules that a purchase set off |
@@ -284,8 +303,8 @@ The home page never looks empty, and never shows anything that is not there. `sr
 | POST `/api/games/[slug]/purchase` | `{itemId}` | `{signable, price}` |
 | POST `/api/games/[slug]/bugs` public | `{sessionId, source:'auto'\|'player', message, detail?}` | `{ok}` |
 | GET, PATCH `/api/games/[slug]/economy` creator | `Economy` | `{economy}`. Go on with the answer: a rule whose words changed has a new id. A hand-picked group sent without wallets keeps the ones it has. 409 `open_line` for a new rule in words that cannot be built, `?meant=1` when it is meant another way |
-| PATCH `/api/games/[slug]/settings` creator | any part of `Settings` | `{settings}`. 409 `open_line` for a new wish that cannot be built, `?meant=1` as above |
-| POST `/api/games/[slug]/events` creator | `CupInput` | `{id}` |
+| PATCH `/api/games/[slug]/settings` creator | any part of `Settings` | `{settings}`. 409 `open_line` for a new wish that cannot be built or news that promise money nobody pays, `?meant=1` as above |
+| POST `/api/games/[slug]/events` creator | `CupInput` | `{id}`. 409 `open_line` for a name or line that promises money nobody pays, `?meant=1` as above |
 | DELETE `/api/games/[slug]/events/[id]` creator | | `{ok}`, or 409 `started` |
 | PUT `/api/games/[slug]/plugins` creator | `Plugins` | `{plugins}` |
 | GET `/api/packs` public | | `{packs: PackInfo[]}`, sold out ones marked |

@@ -85,7 +85,7 @@ export function firstEvening({ economy: { treasury: t }, events = [] }: Book, sy
 }
 
 /** What the description says about times and is not planned yet. */
-export function stillSaid(timed: GamePlan['timed'], { economy, events = [] }: Book): { contests: Contest[]; events: LaunchCup[] } {
+export function stillSaid(timed: GamePlan['timed'], { economy, events = [] }: Pick<Book, 'economy'> & Partial<Book>): { contests: Contest[]; events: LaunchCup[] } {
   return {
     contests: (timed?.contests ?? []).filter((c) => !economy.treasury.contests.some((x) => lengthOf(x) === lengthOf(c))),
     events: (timed?.events ?? []).filter((e) => !events.some((x) => x.after === e.after)),

@@ -21,7 +21,7 @@ const holds = ({ old }: Task) => `${sol(old.quote)}, ${(Number(old.coin) / 1e6).
 async function main() {
   for (const v of [o.keeper, o.coin]) if (v && !isAddress(v)) throw new Error('--keeper and --coin need a Solana address.')
   bothSeeds()
-  if (!existsSync(dataPath('coinop.db'))) console.log(`There is no database at ${dataPath('coinop.db')}. The treasuries can move without one.`)
+  if (!existsSync(dataPath('ploot.db'))) console.log(`There is no database at ${dataPath('ploot.db')}. The treasuries can move without one.`)
   const f = await finder({ keeper: o.keeper, coin: o.coin })
   console.log(`Looking for all treasuries on the ${env().CHAIN_MODE} chain ...`)
   const all = await tasks(f)

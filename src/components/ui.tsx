@@ -1,5 +1,6 @@
 'use client'
 
+import { BRAND } from '@/lib/types'
 import Link from 'next/link'
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 
@@ -157,7 +158,25 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 // ---- Brand ----------------------------------------------------------------
 
-/** The mark: a coin with a slot in it. */
+/** The name as it is drawn: both o are coins with eyes, and they look at what comes next. Inside a `group` they look back when it is pointed at. */
+export function Wordmark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 311 135" className={className} role="img" aria-label={BRAND.name}>
+      <g fill="none" stroke="currentColor" strokeWidth="22" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 65V123M91 12V90M279 18V73Q279 90 296 90H299M267 41H299" />
+        <circle cx="37" cy="65" r="25" />
+      </g>
+      {[143, 218].map((x) => (
+        <g key={x}>
+          <circle cx={x} cy="65" r="36" fill="var(--coin)" />
+          <circle cx={x + 11} cy="68" r="15.5" fill="var(--coin-ink)" className="transition-transform duration-300 ease-soft group-hover:-translate-x-[22px] motion-reduce:transition-none" />
+        </g>
+      ))}
+    </svg>
+  )
+}
+
+/** The coin, wherever one is shown or counted. The logo is `Wordmark`. */
 export function CoinMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 32 32" className={className} aria-hidden>

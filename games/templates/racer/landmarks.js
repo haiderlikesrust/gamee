@@ -1,4 +1,4 @@
-import { Rng, shade, TAU, THREE } from '@coinop/engine'
+import { Rng, shade, TAU, THREE } from '@ploot/engine'
 
 // Drawings of the landmarks. Each function adds shapes to a sculpt standing at the
 // origin. p holds the colours: main, trim, glow, roof, dark, pane, leaf, rock.

@@ -5,6 +5,7 @@ Match three on a tray of 8 by 8 cut stones under one lamp. Every tray is an orde
 Good for: match three, gems, sweets, fruit, tiles, brain games, calm puzzles, anything with a grid and turns. The rules live in one file without any graphics, so other grid games such as merging, sliding or sorting can use the same tray, card and input. Works without changes, so keep it running after every edit.
 
 Guides: board, screens
+Engine: sculpt
 
 There is no sky over this table, no time of day, no weather and no health. The manifest says so in `without`, and the site then offers none of it. If you build a window with a sky or somebody with health, take the word out of the list and make it work.
 

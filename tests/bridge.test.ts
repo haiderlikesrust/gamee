@@ -8,7 +8,7 @@ import { draftSchema, manifestSchema, PLUGIN_IDS, PLUGINS, pluginsSchema, ruleSc
 
 // What games, creators and settings may say about plugins, and what the database refuses.
 
-const dir = mkdtempSync(path.join(tmpdir(), 'coinop-bridge-'))
+const dir = mkdtempSync(path.join(tmpdir(), 'ploot-bridge-'))
 const opened: DatabaseSync[] = []
 afterAll(() => { for (const d of opened) d.close(); rmSync(dir, { recursive: true, force: true }) })
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks() })
@@ -217,7 +217,7 @@ describe('tables', () => {
     vi.stubEnv('DATA_DIR', dir)
     vi.stubEnv('CHAIN_MODE', 'demo')
     vi.spyOn(process, 'cwd').mockReturnValue(dir)
-    const holder = globalThis as unknown as { __coinopDb?: DatabaseSync }
+    const holder = globalThis as unknown as { __plootDb?: DatabaseSync }
     const open = async () => { vi.resetModules(); const m = await import('../src/lib/server/db'); opened.push(m.db()); return m }
 
     // A database from before there were plugins, with a game in it.
@@ -226,7 +226,7 @@ describe('tables', () => {
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, id, 'p', 'fps', 'claude', 'N', 'SYM', '', '/x.png', '{}', 'c', 't', 1, 1)
     addGame(old, 'g1')
     old.db().exec('DROP TABLE plugin_orders; DROP TABLE plugin_consents; DROP TABLE game_plugins')
-    old.db().close(); opened.pop(); delete holder.__coinopDb
+    old.db().close(); opened.pop(); delete holder.__plootDb
 
     const d = await open()
     expect(d.all<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '%plugin%' ORDER BY name`).map((t) => t.name)).toEqual(['game_plugins', 'plugin_consents', 'plugin_orders'])
@@ -258,6 +258,6 @@ describe('tables', () => {
     d.run('DELETE FROM games WHERE id = ?', 'g2')
     expect(d.all('SELECT * FROM game_plugins')).toEqual([])
     expect(() => d.run('DELETE FROM games WHERE id = ?', 'g1')).toThrow(/FOREIGN KEY/)
-    delete holder.__coinopDb
+    delete holder.__plootDb
   })
 })

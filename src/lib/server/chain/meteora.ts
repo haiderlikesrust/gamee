@@ -1,7 +1,7 @@
 import BN from 'bn.js'
 import bs58 from 'bs58'
 import {
-  ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, TransactionInstruction, TransactionMessage,
+  ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, SYSVAR_CLOCK_PUBKEY, TransactionInstruction, TransactionMessage,
   VersionedTransaction, type VersionedTransactionResponse,
 } from '@solana/web3.js'
 import {
@@ -98,6 +98,8 @@ export const bn = (v: bigint) => new BN(v.toString())
 export const big = (v: { toString(): string }) => BigInt(v.toString())
 const sol = (lamports: bigint) => (Number(lamports) / 1e9).toLocaleString('en-US', { maximumFractionDigits: 4 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** Blocks, about ten seconds. Whoever has less left to sign gets a new transaction once this one is over. */
+const TIME_TO_SIGN = 25
 const kvDel = (key: string) => run('DELETE FROM kv WHERE key = ?', key)
 
 export function assertTrade(amountIn: bigint, slippageBps: number) {
@@ -413,7 +415,14 @@ export function meteoraAdapter() {
       })
       const stored: StoredConfig = { ...want, address: config.publicKey.toBase58(), quoteTarget: params.migrationQuoteThreshold.toString(), createdAt: Date.now() }
       const built = await build(keeper.publicKey, t.instructions, UNITS.config, [keeper, config])
-      await sendTracked('config-tx', built, { config: JSON.stringify(stored) })
+      try {
+        await sendTracked('config-tx', built, { config: JSON.stringify(stored) })
+      } catch (e) {
+        if (!(e instanceof ChainError) || (e.code !== 'rejected' && e.code !== 'failed')) throw e
+        // It is our wallet that paid for this one, so its error would only send the creator looking in theirs.
+        console.error(`[chain] the curve for new launches could not be made. Has the keeper wallet ${keeper.publicKey.toBase58()} enough SOL? ${e.message}`)
+        throw new ChainError('not_ready', 'Launches are not possible for a moment, this is on our side. Nothing was charged, and your wallet is fine. Try again in a few minutes.')
+      }
       remember(stored)
       kvDel('config-tx')
       return stored
@@ -557,6 +566,12 @@ export function meteoraAdapter() {
     ensureConfig,
     rightNetwork,
     solUsd,
+    // The account in which every bank keeps its slot, two epochs and, at byte 32, the time in seconds.
+    time: async () => {
+      const clock = await connection.getAccountInfo(SYSVAR_CLOCK_PUBKEY)
+      if (!clock) throw new Error('Solana did not say what time it is')
+      return Number(Buffer.from(clock.data).readBigInt64LE(32)) * 1000
+    },
     treasuryAddress,
     opsAddress,
     coinBalance,
@@ -606,10 +621,19 @@ export function meteoraAdapter() {
       const prepared = { mint: address, treasury: treasury.publicKey.toBase58(), pool: pool.toBase58(), config: config.address }
       const intent = createIntent({
         kind: 'launch', gameId: input.gameId, wallet: input.creator, ttlMs: 10 * 60_000,
-        data: { ...prepared, firstBuy: input.firstBuy.toString(), minOut: minOut.toString() },
+        data: { ...prepared, firstBuy: input.firstBuy.toString(), minOut: minOut.toString(), tx: base64(built.tx), until: built.lastValidBlockHeight },
       })
       return { ...prepared, signable: { kind: 'transaction', base64: base64(built.tx), intent }, quoteTarget: BigInt(config.quoteTarget) }
     },
+
+    async openLaunch(id) {
+      const { tx, until } = (getIntent(id)?.data ?? {}) as { tx?: string; until?: number }
+      if (!tx || !until) return null
+      if ((await connection.getBlockHeight('finalized')) > until) return null
+      return { signable: { kind: 'transaction', base64: tx, intent: id }, fresh: (await connection.getBlockHeight('confirmed')) < until - TIME_TO_SIGN }
+    },
+    keeper: async () => ({ address: keeper.publicKey.toBase58(), lamports: await quoteBalance(keeper.publicKey.toBase58()) }),
+    readyToLaunch: async () => { await ensureConfig(await solUsd()) },
 
     async pool(ref: GameRef): Promise<PoolState | null> {
       const l = await live(ref)
@@ -794,7 +818,7 @@ export function meteoraAdapter() {
       if (spend !== quoteIn) throw new ChainError('too_big', `Only ${sol(spend)} SOL is left on the curve. Use a smaller amount.`)
       await mustAfford(ref, quoteIn)
       const instructions = await swapInstructions(ref, l, treasury.publicKey, 'buy', quoteIn, BigInt(quote.minOut))
-      const built = await build(keeper.publicKey, [...instructions, memo(`coinop:buyback:${id}`)], UNITS.buyback, [keeper, treasury])
+      const built = await build(keeper.publicKey, [...instructions, memo(`ploot:buyback:${id}`)], UNITS.buyback, [keeper, treasury])
       return result(await sendTracked(`buyback:${id}`, built, terms))
     },
 
@@ -813,7 +837,7 @@ export function meteoraAdapter() {
       const built = await build(keeper.publicKey, [
         createAssociatedTokenAccountIdempotentInstruction(keeper.publicKey, ata(winner, mint), winner, mint),
         createTransferCheckedInstruction(source, mint, ata(winner, mint), treasury.publicKey, coin, COIN_DECIMALS),
-        memo(`coinop:reward:${id}`),
+        memo(`ploot:reward:${id}`),
       ], UNITS.reward, [keeper, treasury])
       return { signature: await sendTracked(`reward:${id}`, built, terms) }
     },
@@ -837,7 +861,7 @@ export function meteoraAdapter() {
       if ((await coinBalance(owner, ref.mint)) < coin) throw new ChainError('low_balance', 'The game treasury does not hold that many coins.')
       const built = await build(keeper.publicKey, [
         createBurnCheckedInstruction(ata(treasury.publicKey, mint), mint, treasury.publicKey, coin, COIN_DECIMALS),
-        memo(`coinop:burn:${id}`),
+        memo(`ploot:burn:${id}`),
       ], UNITS.burn, [keeper, treasury])
       return proven(await sendTracked(`burn:${id}`, built, terms))
     },
@@ -859,7 +883,7 @@ export function meteoraAdapter() {
       if ((await quoteBalance(ops.toBase58())) + quote < MIN_WALLET_LAMPORTS) throw new ChainError('low_balance', 'The expenses address is still empty, and this is too little to open it.')
       const built = await build(keeper.publicKey, [
         SystemProgram.transfer({ fromPubkey: treasury.publicKey, toPubkey: ops, lamports: quote }),
-        memo(`coinop:build:${id}`),
+        memo(`ploot:build:${id}`),
       ], UNITS.build, [keeper, treasury])
       return proven(await sendTracked(`build:${id}`, built, { ...terms, to: ops.toBase58() }), ops.toBase58())
     },
@@ -946,7 +970,7 @@ export function purchaseIntent(ref: GameRef, owner: string, coin: bigint, treasu
   return createIntent({ kind: 'purchase', gameId: ref.gameId, wallet: owner, ttlMs: 5 * 60_000, data: { ...data, memo: note } })
 }
 
-/** What the payment for this intent says after "coinop:". Only the shop's own purchases are for an item. */
+/** What the payment for this intent says after "ploot:". Only the shop's own purchases are for an item. */
 export function purchaseMemo(intentId: string): string {
   const { wallet, data } = getIntent(intentId)!
   const item = (data.purchase as { itemId: string } | undefined)?.itemId

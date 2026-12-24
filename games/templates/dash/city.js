@@ -1,4 +1,4 @@
-import { Rng, THREE } from '@coinop/engine'
+import { Rng, THREE } from '@ploot/engine'
 import { layerOf, paintUniforms, PHOTO_HEAD } from './paint.js'
 
 // Houses all around: the ones under the runner, the ones beside the roofs and the

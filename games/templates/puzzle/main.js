@@ -1,4 +1,4 @@
-import { defineGame } from '@coinop/engine'
+import { defineGame } from '@ploot/engine'
 import { createBot } from './bot.js'
 import { Game } from './game.js'
 import manifest from './manifest.json'

@@ -3,7 +3,7 @@
 A world of one metre blocks with pixel textures, box people, box beasts, day and night, a bag and a workbench. Every part works without options and collides, lights and draws itself. `ctx.fx`, `ctx.audio`, `ctx.hud`, `ctx.mobs` and the players work as always. Use only blocky things in it: smooth models from `ctx.shapes` look foreign. The manifest says `"look": "blocky"`, or these parts do not exist.
 
 ```js
-import { blockDrops, blockHand, blockHerd, blockSky, blockWorld, defineGame, inventory } from '@coinop/engine'
+import { blockDrops, blockHand, blockHerd, blockSky, blockWorld, defineGame, inventory } from '@ploot/engine'
 import manifest from './manifest.json'
 
 const GOAL = 12

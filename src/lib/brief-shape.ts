@@ -11,7 +11,7 @@ import type { MilestoneId } from './types'
 export const BUILD_STEPS = ['playable', 'core', 'world', 'economy', 'depth', 'polish'] as const satisfies readonly MilestoneId[]
 export type BuildStep = (typeof BUILD_STEPS)[number]
 
-export const BRIEF_LIMITS = { game: 900, line: 180, must: 12, never: 8, not: 20, coins: 4 } as const
+export const BRIEF_LIMITS = { game: 900, line: 180, must: 12, never: 8, not: 20, coins: 8 } as const
 
 const line = z.string().trim().min(2).max(BRIEF_LIMITS.line)
 export const mustSchema = z.object({

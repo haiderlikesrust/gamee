@@ -31,7 +31,7 @@ export interface Setup {
 }
 
 interface Known { name: string; slug: string; mint: string; treasury: string }
-const dataFile = () => path.resolve(process.env.DATA_DIR?.trim() || './data', 'coinop.db')
+const dataFile = () => path.resolve(process.env.DATA_DIR?.trim() || './data', 'ploot.db')
 const isDemo = () => (process.env.CHAIN_MODE?.trim() || 'demo') === 'demo'
 const addressOf = (pair: nacl.SignKeyPair) => bs58.encode(pair.publicKey)
 const sol = (n: bigint) => `${(Number(n) / 1e9).toFixed(4)} SOL`

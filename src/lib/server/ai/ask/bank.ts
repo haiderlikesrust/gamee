@@ -38,10 +38,10 @@ const CLOCK: Choice = ['When the time is up', 'A run has a clock. When it is up,
 export const KINDS: Record<KindId, Kind> = {
   fps: {
     noun: 'A first-person shooter', best: 'The best shooters', rivals: 'fighters',
-    play: ['What does the player do most of the time?', ['Hold one place against waves', 'The player holds one place against waves of enemies.'], ['Clear room after room', 'The player moves from room to room and clears each one.'], ['Hunt a few strong targets', 'The player hunts a few strong targets, one after the other.']],
-    end: ['How does a run end?', ['Only when the player is beaten', ON], ['With a last boss', 'A run is won when the last boss is beaten, and lost when the player is out of health.'], CLOCK],
+    play: ['What does the player do most of the time?', ['Take a town, room by room', 'The player takes a town street by street, and clears its houses room by room.'], ['Hold one place against attacks', 'The player holds one place against one attack after the other.'], ['Hunt a few strong targets', 'The player hunts a few strong targets, one after the other.']],
+    end: ['How does a run end?', ['When the last mission is won', 'A run has a few missions. It is won after the last one, and lost when the player is out of health.'], ['With a last boss', 'A run is won when the last boss is beaten, and lost when the player is out of health.'], ['Only when the player is beaten', ON]],
     must: ['What kind of weapons should there be?', ['Real guns with recoil', 'The weapons are real kinds of guns, with recoil and reloading.'], ['Strange ones nobody has seen', 'The weapons are strange inventions, and each one works differently.'], ['One that gets better', 'The player has one weapon that gets stronger during a run.']],
-    place: ['Where does it take place?', ['An abandoned city', 'It takes place in an abandoned city.'], ['A military base at night', 'It takes place in a military base at night.'], ['A station in space', 'It takes place on a station in space.']],
+    place: ['Where does it take place?', ['An abandoned city', 'It takes place in an abandoned city.'], ['A military base at night', 'It takes place in a military base at night.'], ['A harbour in the snow', 'It takes place in a harbour in the snow.']],
   },
   slasher: {
     noun: 'A sword and axe fighting game', best: 'The best fighters', rivals: 'warriors',

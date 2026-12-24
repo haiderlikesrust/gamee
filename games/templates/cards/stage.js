@@ -1,4 +1,4 @@
-import { THREE } from '@coinop/engine'
+import { THREE } from '@ploot/engine'
 import { card } from './cards.js'
 import { Hand } from './hand.js'
 import { Candles, cardMesh, Deck, Fan } from './pieces.js'

@@ -8,7 +8,7 @@ import { makeCopy, mirrorCopy } from '../src/lib/server/backups'
 // Keys are left out on purpose: they belong somewhere else, offline.
 //
 //   npm run backup                     into BACKUP_DIR, or ./backups, and into BACKUP_MIRROR if there is one
-//   npm run backup -- --to D:/coinop   into another folder
+//   npm run backup -- --to D:/ploot   into another folder
 
 const { values } = parseArgs({ options: { to: { type: 'string' } } })
 const places = backupPlaces()

@@ -69,6 +69,9 @@ const DROP_FRAG = /* glsl */ `
 uniform vec3 uColor; uniform float uAlpha; varying vec2 vP; varying float vA;
 void main(){ float a = smoothstep(1., .15, length(vP)) * vA * uAlpha; if (a < .004) discard; gl_FragColor = vec4(uColor, a); }`
 
+/** A look that brings its own sky says so before the game starts. Then this one is never drawn: it would hold up the start for half a second. */
+export const softSky = { off: false }
+
 export class Sky {
   /** The sun (or moon). */
   readonly sun: THREE.DirectionalLight | THREE.Light
@@ -178,6 +181,7 @@ export class Sky {
     this.fog.density = o.fog ?? FOG[this.weather]
     shared.rim.value.copy(top).lerp(hor, 0.5).multiplyScalar(0.34 * t.sky)
     this.r.post.lift.copy(top)
+    if (softSky.off) return this
     this.precipitation()
     this.makeClouds(o.clouds ?? (wet ? 0 : 16), t.cloud, t.cloudGlow)
     this.bake()

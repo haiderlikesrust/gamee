@@ -18,7 +18,7 @@ import { buildEngine, enginePath, engineRoot } from './build-engine'
 const NO_MOUSE_LOCK = "Element.prototype.requestPointerLock = () => { document.dispatchEvent(new Event('pointerlockerror')); return Promise.reject(new DOMException('Off in tests', 'NotSupportedError')) }"
 
 // Plays every template the way a visitor gets it: same page, same policy, same
-// sandbox, on the engine its look asks for, with a stand-in for the Coinop page around it. Fails on any error,
+// sandbox, on the engine its look asks for, with a stand-in for the Ploot page around it. Fails on any error,
 // a blank picture or a run that never starts. Pictures go to data/shots.
 //
 //   npm run templates:check                 all templates
@@ -27,6 +27,7 @@ const NO_MOUSE_LOCK = "Element.prototype.requestPointerLock = () => { document.d
 //   options: --seconds 20  --no-build  --desktop
 //            --plain       without the rules of a creator, which are there otherwise
 //            --dials       plays every dial at its lowest and its highest value, a few minutes per template
+//            --only grenades,rounds   with --dials: only these
 //            --light night,rain   plays at this time of day and in this weather
 
 const root = path.resolve(import.meta.dirname, '..')
@@ -111,7 +112,7 @@ frame.src = ${JSON.stringify(src).replace(/</g, '\\u003c')}
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
-/** Speaks for the Coinop page and collects everything that went wrong. */
+/** Speaks for the Ploot page and collects everything that went wrong. */
 class Host {
   problems: string[] = []
   seen: GameToHost[] = []
@@ -202,7 +203,8 @@ async function check(browser: Browser, origin: string, e: Entry, device: typeof 
       if (p) lines.push(`${p.fps} fps (lowest ${Math.min(...h.perf.map((x) => x.low))}), ${Math.max(...h.perf.map((x) => x.drawCalls))} draw calls, ${Math.round(Math.max(...h.perf.map((x) => x.triangles)) / 1000)}k triangles`)
     } catch (x) { h.fail(`play: ${(x as Error).message.split('\n')[0]}`) } finally { problems.push(...h.problems); await ctx.close() }
   }
-  if (one) await play(); else await Promise.all([menus(), play()])
+  // A realistic game takes a whole graphics card, so its pages open one after the other.
+  if (one) await play(); else if (e.manifest.look === 'real') { await menus(); await play() } else await Promise.all([menus(), play()])
   return { label, problems: [...new Set(problems)], lines }
 }
 
@@ -221,7 +223,7 @@ async function main() {
   mkdirSync(shots, { recursive: true })
   if (flag('look')) throw new Error('--look is called --light now. The look of a game is in its manifest.')
   const custom = value('dir'), base = path.join(root, 'games/templates')
-  const named = args.filter((a, i) => !a.startsWith('--') && !['--dir', '--seconds', '--light'].includes(args[i - 1] ?? ''))
+  const named = args.filter((a, i) => !a.startsWith('--') && !['--dir', '--seconds', '--light', '--only'].includes(args[i - 1] ?? ''))
   const dirs = custom ? [path.resolve(custom)] : (existsSync(base) ? readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory() && (!named.length || named.includes(d.name))).map((d) => path.join(base, d.name)) : [])
   if (!dirs.length) throw new Error('No template found in games/templates')
   let failed = false
@@ -232,7 +234,7 @@ async function main() {
     if ('error' in m) return bad(m.error)
     // The guide is for the builder and never becomes part of a game. It is left out before the scan and not
     // after it, because one file that does not belong there ends the scan before the code is read.
-    const bare = mkdtempSync(path.join(tmpdir(), 'coinop-scan-'))
+    const bare = mkdtempSync(path.join(tmpdir(), 'ploot-scan-'))
     cpSync(dir, bare, { recursive: true, filter: (f) => !f.endsWith('.md') })
     const rules = await scanSource(bare).finally(() => rmSync(bare, { recursive: true, force: true }))
     if (rules.length) return bad(formatViolations(rules))
@@ -248,12 +250,12 @@ async function main() {
   try {
     const devices = flag('desktop') ? [DESKTOP] : [DESKTOP, PHONE]
     const jobs = [...entries.values()].flatMap((e) => (flag('dials')
-      ? e.manifest.dials.flatMap((d) => [d.min, d.max].map((v) => () => check(browser, server.origin, e, DESKTOP, { label: `${e.id}-${d.key}-${v}`, setup: { ...PLAIN, dials: { [d.key]: v } } })))
+      ? e.manifest.dials.filter((d) => !value('only') || value('only')!.split(',').includes(d.key)).flatMap((d) => [d.min, d.max].map((v) => () => check(browser, server.origin, e, DESKTOP, { label: `${e.id}-${d.key}-${v}`, setup: { ...PLAIN, dials: { [d.key]: v } } })))
       : devices.map((d) => () => check(browser, server.origin, e, d))))
     // A few pages at a time, so the machine stays usable and the frame rates mean something.
     const results: Awaited<ReturnType<typeof check>>[] = []
     const next = async (): Promise<void> => { const job = jobs.shift(); if (!job) return; results.push(await job()); return next() }
-    await Promise.all(Array.from({ length: 2 }, next))
+    await Promise.all(Array.from({ length: [...entries.values()].some((e) => e.manifest.look === 'real') ? 1 : 2 }, next))
     for (const r of results) {
       if (r.problems.length) failed = true
       console.log(`${r.label} (${entries.get(r.label.replace(/-phone$/, ''))?.manifest.look ?? 'one dial'}): ${r.problems.length ? 'FAILED' : 'passed'} (${r.lines.join(', ')})`)

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { hostname } from 'node:os'
 import { env } from '../src/lib/server/env'
-import { all, get, kvGet, run, tx, type GameRow } from '../src/lib/server/db'
+import { all, booksHeld, get, kvGet, run, tx, type GameRow } from '../src/lib/server/db'
 import { claimJob, jobById, renewLease, requeueExpired } from '../src/lib/server/ai/jobs'
 import { runJob } from '../src/lib/server/ai/builder'
 import { coverSweep } from '../src/lib/server/ai/cover'
@@ -10,14 +10,17 @@ import { paintNext, resetPainters } from '../src/lib/server/ai/cover-queue'
 import { checkBases } from '../src/lib/server/ai/health'
 import { aiPaused, siteRoom } from '../src/lib/server/ai/openrouter'
 import { autofixSweep, rollbackCheck, scheduleBuilds } from '../src/lib/server/ai/scheduler'
+import { requirePlaytest } from '../src/lib/server/ai/stage'
 import { backupRound } from '../src/lib/server/backups'
 import { claimGameFees, syncGame } from '../src/lib/server/chain/sync'
+import { compareClock } from '../src/lib/server/clock'
+import { watchKeeper } from '../src/lib/server/keeper'
 import { noteSeed, sweepLaunches } from '../src/lib/server/launch'
 import { sweepOrders } from '../src/lib/server/plugins'
 import { comparePass } from '../src/lib/server/reconcile'
 import { dueGames, finishRounds, forgetRounds } from '../src/lib/server/rounds'
 import { stopped } from '../src/lib/server/stops'
-import { noticePacks } from '../src/lib/server/rulebook'
+import { noticePacks, noticePurchases } from '../src/lib/server/rulebook'
 import { prepareStats } from '../src/lib/server/stats'
 import { payPending, workPots } from '../src/lib/server/treasury'
 
@@ -121,7 +124,7 @@ const running = new Map<string, Promise<void>>()
 function startBuilds() {
   requeueExpired()
   while (running.size < BUILDS && !stopping.signal.aborted) {
-    if (stopped('building')) return
+    if (stopped('building') || booksHeld()) return
     if (env().AI_MODE === 'openrouter' && aiPaused()) return
     const job = claimJob()
     if (!job) return
@@ -129,7 +132,10 @@ function startBuilds() {
     log(`[build] ${slug}: started ${job.milestone ?? job.kind}`)
     const lost = new AbortController()
     // One that is live already is only tidying up.
-    const heartbeat = setInterval(() => { if (!renewLease(job.id) && jobById(job.id)?.status !== 'passed') lost.abort() }, 20 * SECOND)
+    const heartbeat = setInterval(() => {
+      // A database that is busy or a full disk is no reason to stop everything. The lease lasts for three more tries.
+      try { if (!renewLease(job.id) && jobById(job.id)?.status !== 'passed') lost.abort() } catch (e) { log(`[build] ${slug}: ${oneLine(e)}`) }
+    }, 20 * SECOND)
     const work = runJob(job.id, AbortSignal.any([stopping.signal, lost.signal]))
       .catch((e: unknown) => log(`[build] ${slug}: ${oneLine(e)}`))
       .finally(() => {
@@ -174,11 +180,15 @@ async function main() {
   }, 5 * SECOND)
 
   await Promise.all([
+    // Rounds start and end by the clock of this computer, and until this has looked at it none does.
+    loop('clock', MINUTE, async () => { const said = await compareClock(); if (said) log(`[clock] ${said}`) }),
     loop('sync', 15 * SECOND, () => forLive('sync', 4, (g) => syncGame(g.id))),
     loop('fees', 60 * SECOND, () => forLive('fees', 2, async (g) => ((await claimGameFees(g.id)) ? 'claimed trading fees' : undefined))),
     loop('schedule', 5 * SECOND, scheduleBuilds),
     loop('build', 2 * SECOND, startBuilds),
     loop('autofix', MINUTE, () => autofixSweep(stopping.signal)),
+    // The admin page says so within a minute when no browser opens here, and stops saying it when one does again.
+    loop('browser', 5 * MINUTE, requirePlaytest),
     loop('rollback', MINUTE, () => rollbackCheck(stopping.signal)),
     // Every game gets a picture of its own title view. With real AI that is what its cover is painted from.
     loop('views', 3 * SECOND, () => coverSweep(stopping.signal)),
@@ -193,13 +203,14 @@ async function main() {
     loop('pots', 5 * MINUTE, () => forLive('pots', 1, (g) => workPots(g.id))),
     loop('old rounds', 60 * MINUTE, () => forgetRounds()),
     loop('launches', MINUTE, () => sweepLaunches()),
+    loop('keeper', 5 * MINUTE, watchKeeper),
     // Every finished game is opened once per version of its files, so that no coin starts from one that does not run.
     loop('bases', 20 * SECOND, async () => { const done = await checkBases(stopping.signal); if (done) log(`[bases] ${done}`) }),
     loop('backups', MINUTE, async () => { const done = await backupRound(); if (done) log(`[backups] ${done}`) }),
     // The numbers of the stats page, for everybody at once.
     loop('stats', MINUTE, prepareStats),
     // Also while plugins are switched off, because paid packs still have to be opened.
-    loop('packs', 15 * SECOND, async () => { await sweepOrders(stopping.signal); await noticePacks() }),
+    loop('packs', 15 * SECOND, async () => { await noticePurchases(); await sweepOrders(stopping.signal); await noticePacks() }),
   ])
   // Builds notice the signal, put their job back in the queue and close their browser.
   await Promise.all(running.values())

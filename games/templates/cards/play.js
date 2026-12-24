@@ -1,4 +1,4 @@
-import { clamp, THREE } from '@coinop/engine'
+import { clamp, THREE } from '@ploot/engine'
 import { card } from './cards.js'
 import { canStrike, cardTargets, copy, doMove, find, hero, strikeTargets, whyNot } from './rules.js'
 import { Aim } from './pieces.js'

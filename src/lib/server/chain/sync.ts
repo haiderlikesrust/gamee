@@ -10,7 +10,7 @@ import type { GameRef } from './types'
 // Copies what the chain says into the database. The worker calls both of these
 // for every live game, and both are safe to repeat at any time.
 
-const MINUTE = 60_000
+const MINUTE = 60_000, DAY = 86_400_000
 /** With no trades a point is still added this often, so the chart has no holes. */
 const QUIET_POINT_EVERY = 10 * MINUTE
 
@@ -48,6 +48,8 @@ export async function syncGame(gameId: string): Promise<void> {
     const moved = !last || Math.abs(priceUsd / last.price_usd - 1) > 0.001
     if (moved || now - last.ts >= QUIET_POINT_EVERY) {
       run('INSERT OR REPLACE INTO prices(game_id, ts, price_usd, market_cap_usd) VALUES(?,?,?,?)', gameId, Math.floor(now / MINUTE) * MINUTE, priceUsd, cap)
+      // The candles have what is older, and every copy of the database would carry it along. The change of a day needs the newest one from before that day.
+      run('DELETE FROM prices WHERE game_id = ?1 AND ts < ?2 AND ts < (SELECT MAX(ts) FROM prices WHERE game_id = ?1 AND ts <= ?3)', gameId, now - 2 * DAY, now - DAY)
     }
     recordTrades(gameId, row.launched_at, state.totalFeesQuote, feeBpsOf(ref.config), now)
   })

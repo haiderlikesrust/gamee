@@ -1,4 +1,4 @@
-import { defineCreature, lerp, mix, smooth, TAU } from '@coinop/engine'
+import { defineCreature, lerp, mix, smooth, TAU } from '@ploot/engine'
 
 // Figures that keep close to the card: adder, eel, beetle, snail, hedgehog, tortoise, and the
 // oak that walks. They stand at y = 0 and look along +Z.

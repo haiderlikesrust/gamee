@@ -1,18 +1,22 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import bs58 from 'bs58'
+import nacl from 'tweetnacl'
 import { afterEach, describe, expect, test } from 'vitest'
 import type { PublicConfig } from '../src/lib/types'
 import { contest, fees, HOUR, kit, plan, SOL, wallet } from './kit'
 
 // The switches the owner throws by hand: what stands still, what goes on, and that nothing owed gets lost.
 
-const owner = wallet()
+const pair = nacl.sign.keyPair()
+const owner = bs58.encode(pair.publicKey)
 const k = await kit('stops', { ADMIN_WALLETS: owner, PAYOUTS_ENABLED: 'true' })
 const S = await import('../src/lib/server/stops')
 const { siteStates } = await import('../src/lib/server/plugins/settings')
 const { aiPaused } = await import('../src/lib/server/ai/openrouter')
-const { sessionCookie } = await import('../src/lib/server/auth')
+const { sessionCookie, sessionWallet, issueNonce } = await import('../src/lib/server/auth')
 const { POST } = await import('../src/app/api/admin/stops/route')
+const { POST: logout } = await import('../src/app/api/auth/logout/route')
 const { GET: config } = await import('../src/app/api/config/route')
 
 afterEach(() => { for (const id of S.STOPS) S.go(id) })
@@ -142,7 +146,53 @@ describe('the same switches on the admin page', () => {
     expect((await press(owner, { what: ['payouts', 'launches'], on: false })).status).toBe(200)
     expect(readFileSync(path.join(k.DATA, 'stop', 'payouts'), 'utf8')).toContain(owner)
     expect(await flags()).toEqual({ payouts: true, launches: true, building: false })
-    await press(owner, { what: ['payouts'], on: true })
+    await signed(['payouts'])
     expect(await flags()).toEqual({ payouts: false, launches: true, building: false })
+  })
+
+  const sign = (message: string) => bs58.encode(nacl.sign.detached(new TextEncoder().encode(message), pair.secretKey))
+  async function signed(what: string[], use = what) {
+    const { sign: s } = await (await press(owner, { what, on: true })).json() as { sign: { message: string; nonce: string } }
+    return press(owner, { what: use, on: true, nonce: s.nonce, signature: sign(s.message) })
+  }
+
+  test('a stolen session cannot let anything go on: that needs a signature of the wallet, for exactly this', async () => {
+    S.stop('payouts', `${S.BY_PAGE}, wallet ${owner},`)
+    S.stop('packs', `${S.BY_PAGE}, wallet ${owner},`)
+    expect((await press(owner, { what: ['payouts'], on: true })).status).toBe(200)
+    expect(S.stopped('payouts')).toBe(true)
+    // Neither a signature for something else nor one that was given for signing in.
+    expect((await signed(['packs'], ['payouts'])).status).toBe(401)
+    const login = issueNonce(owner)
+    expect((await press(owner, { what: ['payouts'], on: true, nonce: login.nonce, signature: sign(login.message) })).status).toBe(401)
+    expect(S.stopped('payouts')).toBe(true)
+    expect((await signed(['payouts'])).status).toBe(200)
+    expect(S.stopped('payouts')).toBe(false)
+  })
+
+  test('what was stopped on the server goes on only there, also when the page had stopped it before', async () => {
+    S.stop('payouts', `${S.BY_PAGE}, wallet ${owner},`)
+    S.stop('payouts', 'the command on this computer')
+    mkdirSync(path.join(k.DATA, 'stop'), { recursive: true })
+    writeFileSync(path.join(k.DATA, 'stop', 'launches'), '')
+    expect(S.stopStates().filter((s) => !s.byPage).map((s) => s.id)).toEqual(['payouts', 'launches'])
+    const r = await press(owner, { what: ['payouts', 'launches'], on: true })
+    expect([r.status, ((await r.json()) as { error: string }).error]).toEqual([409, 'This was stopped on the server, so it goes on only there: npm run go -- payouts launches'])
+    // Pressing stop once more does not make it the page's own.
+    await press(owner, { what: ['payouts'], on: false })
+    expect(S.stoppedByPage('payouts')).toBe(false)
+  })
+
+  test('the session of an owner ends after half a day, and at once on every computer when the owner signs out', async () => {
+    const [cookie, other] = [sessionCookie(owner).split(';')[0]!, wallet()]
+    const who = (c: string) => sessionWallet({ headers: new Headers({ cookie: c }) })
+    const theirs = sessionCookie(other).split(';')[0]!
+    expect(who(cookie)).toBe(owner)
+    await logout(new Request('http://localhost:3101/api/auth/logout', { method: 'POST', headers: { origin: 'http://localhost:3101', cookie } }), { params: Promise.resolve({}) })
+    expect([who(cookie), who(theirs)]).toEqual([null, other])
+    const next = sessionCookie(owner).split(';')[0]!
+    expect(who(next)).toBe(owner)
+    k.pass(13 * HOUR)
+    expect([who(next), who(theirs)]).toEqual([null, other])
   })
 })

@@ -6,7 +6,7 @@ import { useWallet } from '@/components/wallet'
 import { coins, usd } from '@/lib/client'
 import type { GameDetail, PlayerState } from '@/lib/types'
 import { CoinLogo, StillLeft, TimeLeft } from './bits'
-import { toWin } from './contest-lines'
+import { restLine, toWin } from './contest-lines'
 import { cents, earnTitle, firstOfEach, hadIt, holdLine, pays, ruleIsComing, standingIn, waysOf, type Way } from './earn'
 import { CalendarIcon, CheckIcon, SparkIcon, TrophyIcon } from './icons'
 import { useProblem } from './use-player'
@@ -76,6 +76,7 @@ export function Needs({ game, ways, player, onGet, roomy, className }: {
       <>Playing is free. To be paid, {roomy ? 'connect a wallet' : <button type="button" disabled={wallet.connecting} onClick={() => wallet.signIn().catch(problem)} className={LINK}>connect a wallet</button>} before the run{hold && <> and hold <span className="font-semibold text-ink">{hold.text}</span>{dollars! >= 0.01 && ` (${hold.text.includes(' to ') ? 'up to ' : ''}${usd(dollars!)})`} until the payout</>}.{tiny}</>,
       roomy && <Button size="sm" tone="ink" className="h-10! shrink-0" busy={wallet.connecting} onClick={() => wallet.signIn().catch(problem)}>Connect wallet</Button>)
     case 'creator': return line('This wallet launched the game, so it cannot earn here.')
+    case 'rests': return line(restLine(at.from))
     case 'short': return line(
       <>To be paid you need <span className="font-semibold text-ink">{coins(at.need)} {game.symbol}</span> in your wallet until the payout. You have {coins(player!.balance)}.</>,
       <Button size="sm" tone={roomy ? 'ink' : undefined} className="h-10! shrink-0" onClick={() => onGet(at.more)}>Get {coins(at.more)} more</Button>)

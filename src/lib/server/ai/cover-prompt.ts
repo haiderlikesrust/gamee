@@ -70,12 +70,12 @@ interface Kind {
 const KINDS: Record<TemplateId, Kind> = {
   fps: {
     name: 'first-person shooter', grown: true, from: ['eyes', 'shoulder', 'low', 'eyes'],
-    plays: 'a shooter played through the eyes of a fighter, who moves from cover to cover and holds off opponents that come closer',
+    plays: 'a shooter played through the eyes of a fighter, who moves from cover to cover, takes one position after the other and holds it',
     moments: [
       'the cover in front bursts into splinters and dust while opponents push forward',
       'a doorway is taken in a rush, light and smoke pour in from the other side',
       'something heavy steps out of the smoke, far bigger than expected',
-      'the short silence before the next wave, the weapon raised, the first shapes at the far end',
+      'the short silence before the attack, the weapon raised, the first shapes at the far end',
       'a muzzle flash lights up the whole place for a split second, sparks fly where the shots land',
     ],
     mind: 'A weapon has one barrel, one grip and a believable size, is held with both hands and points away from us, never into the lower right corner.',

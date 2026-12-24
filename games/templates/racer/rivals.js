@@ -1,4 +1,4 @@
-import { angleDelta, clamp, lerp, Rng, THREE } from '@coinop/engine'
+import { angleDelta, clamp, lerp, Rng, THREE } from '@ploot/engine'
 
 // The driver's brain. Rivals use it to race, the test bot and the lap of honour
 // use it to steer the player's kart. It only ever sees throttle, turn and drift.

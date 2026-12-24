@@ -1,4 +1,4 @@
-# Ideas for Coinop
+# Ideas for Ploot
 
 A ranked list to say yes or no to. Written 22 December 2026, checked against the code of that day.
 
@@ -178,7 +178,7 @@ How to read it:
 *Why:* small games get visitors from big ones. *Fits:* one shared rule per game type ("low gravity"), set by the server as a parameter, no AI job. Needs passport and daily run first.
 *Effort:* medium after those. *Cost:* close to zero. *Risk:* feels empty with few games. Wait until at least 30 are really played [guess].
 
-**6. An app in the Solana phone store.** One Coinop app with all games in it.
+**6. An app in the Solana phone store.** One Ploot app with all games in it.
 *Why:* the store accepts web apps in a simple Android shell [11], and its users already have a wallet. *Fits:* the site can already be installed. Touch controls exist in the engine.
 *Effort:* medium. *Cost:* low. *Risk:* 3D games on weak phones. Test the four templates on a cheap phone first.
 
@@ -207,7 +207,7 @@ How to read it:
 - **Paid invites for buyers.** The UK bans "refer a friend" bonuses for crypto [7]. Challenge links do the same job without money.
 - **Random paid boxes in the normal shop.** Gambling rules, and trouble with parents. Real card packs through the Collector Crypt plugin are already a big step. Do not add a second kind.
 - **Game events set off by big buys or the price.** It would push people to trade, and invites fake volume.
-- **A Coinop coin.** It splits attention, adds legal risk and solves no problem that a player has.
+- **A Ploot coin.** It splits attention, adds legal risk and solves no problem that a player has.
 - **Shop items as tradable NFTs.** Items become investments, and every balance change by the AI hurts somebody's money.
 - **Lock coins and earn more coins.** A promise of return. Holder tiers already reward holding.
 - **Telegram mini app.** Telegram allows only the TON chain there [13]. A plain link to the game page is fine.

@@ -96,7 +96,7 @@ describe('the kind of game', () => {
     const m = (await missingKind(text))!
     expect(m.why).toBe('kind')
     expect(m.wish.toLowerCase()).toBe(wish.toLowerCase())
-    expect(m.says).toMatch(/not possible on Coinop yet\.$/)
+    expect(m.says).toMatch(/not possible on Ploot yet\.$/)
     expect(m.close.toSorted()).toEqual(templatesOnDisk().toSorted())
   })
   test.each(['A neon arena shooter with waves of robots', 'Drift racing in the rain', 'Run and jump over gaps in the sky', OWNER, 'racing where you bet coins on yourself', 'build a deck of cards and beat monsters with it', 'voxel world where I can build a lighthouse'])('one of ours: %s', async (text) => {
@@ -134,7 +134,7 @@ describe('on the server', () => {
 
   test('an open wish is named, and nothing is written', async () => {
     expect(await refused({ prompt: 'A shooter in an old mall with voice chat' })).toEqual([409, 'open_wish', `“voice chat”: ${CAN.chat.says} Say what it should be instead.`])
-    expect(await refused({ prompt: 'a cozy fishing game' })).toEqual([409, 'open_kind', 'A fishing game is not possible on Coinop yet. Pick the game that comes closest. Your description stays as it is.'])
+    expect(await refused({ prompt: 'a cozy fishing game' })).toEqual([409, 'open_kind', 'A fishing game is not possible on Ploot yet. Pick the game that comes closest. Your description stays as it is.'])
     expect((await refused({ prompt: 'eeee e ee e' }))![1]).toBe('open_words')
   })
   test('what the browser claims counts for nothing', async () => {

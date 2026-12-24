@@ -37,7 +37,7 @@ describe('source', () => {
 })
 
 describe('the page of a game', () => {
-  const O = 'http://coinop.test'
+  const O = 'http://ploot.test'
   let browser: Browser
   beforeAll(async () => { browser = await chromium.launch({ channel: 'chrome', headless: true }) })
   afterAll(() => browser?.close())

@@ -8,6 +8,7 @@ import { dataPath } from '../env'
 import { strictFranchisesIn, themeFor } from './flavor'
 import { playtest, type PlaytestReport } from './playtest'
 import { ASSET_EXT, bundle, formatViolations, listFiles, readManifest, scanSource } from './policy'
+import { withoutWords } from './read/moments'
 import { templateDir, templateProblem } from './templates'
 import { droppedBy } from './wiring'
 
@@ -169,7 +170,7 @@ export async function publishTemplate(row: GameRow): Promise<number> {
     copySource(templateDir(template), work)
     const base = readManifest(work)
     if ('error' in base) throw new Error(`The ${template} template is broken. ${base.error}`)
-    const manifest = manifestSchema.parse({ ...base.manifest, title: row.name.slice(0, 48), tagline: tagline(row, base.manifest.tagline), theme: themeFor(`${row.name}. ${row.description} ${row.prompt}`, row.id, base.manifest.theme, base.manifest.without) })
+    const manifest = manifestSchema.parse({ ...base.manifest, moments: withoutWords(base.manifest.moments), title: row.name.slice(0, 48), tagline: tagline(row, base.manifest.tagline), theme: themeFor(`${row.name}. ${row.description} ${row.prompt}`, row.id, base.manifest.theme, base.manifest.without) })
     writeFileSync(path.join(work, 'manifest.json'), JSON.stringify(manifest, null, 2))
     const n = await publish({ gameId: row.id, src: work, jobId: null, notes: `First version, ready to play. Built from the ${TEMPLATES[template].name} base in this game's colours.`, trustedTemplate: true })
     addEvent(row.id, 'good', 'published', `Version ${n} is live. It is a playable starting point while the first build gets funded.`)

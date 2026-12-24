@@ -3,6 +3,7 @@
 **First stop everything (part 1), then think.** No money is lost by stopping, and what players have won stays written down.
 
 Every command here is typed in a terminal in the project folder, on the computer the site runs on. On Windows, open the folder, click into the address bar, type `cmd` and press Enter. Each command says what it did, or why it did nothing.
+Does the site run on a server with Dokploy? Then [SERVER.md](SERVER.md), parts 5 and 6, says where to type them.
 Where something stands in `<` and `>`, type your own instead, without the two signs. A folder or file with a space in its name needs quotes: `"D:\my copies"`.
 
 | What happened | Go to |
@@ -17,7 +18,7 @@ Where something stands in `<` and `>`, type your own instead, without the two si
 ## 1. Stop everything
 
 1. Type `npm run stop -- all`. No treasury pays, nobody can launch, the AI stops building, no card packs. It works at once, also when the site is broken.
-2. To stop only payouts: `npm run stop -- payouts`. The admin page has the same switches. The pages then tell players that payouts are paused, and name no time for a payment.
+2. To stop only payouts: `npm run stop -- payouts`. The admin page has the same switches. The pages then tell players that payouts are paused, and name no time for a payment. What you stop with a command goes on only with a command. What was stopped on the admin page can go on there, and your wallet has to sign for it.
 3. To take the whole site down as well, press Ctrl+C in the window where it runs.
 
 Trading cannot be stopped. It happens on Meteora, not here. Fees wait there and are not lost.
@@ -52,6 +53,8 @@ First make sure that the old computer is off and stays off. Two sites must never
 5. Type `npm run build`, then `npm start`.
 6. Look at "Books and backups" on the admin page. Payouts wait until every treasury was compared with the chain, so nobody is paid twice. Then they go on by themselves.
 
+What the AI has cost is written into `data/spent.log` too, and into `spent-….log` beside the copies. A restore reads both, so the same money is not spent twice. The admin page says how much that was, and what the AI key was charged beyond it.
+
 Use the command, and do not copy the files back in the Explorer. If you did, nobody is paid twice either, but coins that launched after the copy are missing until you type `npm run recover -- --write`.
 The same command goes back to an older copy on the computer you have: stop the site, type `npm run restore` to see them all, then `npm run restore -- <name>`.
 
@@ -70,6 +73,8 @@ They can empty every treasury. Be quick. If somebody got into the computer itsel
 
 If all of `.env.local` was seen: delete the OpenRouter key on openrouter.ai and make a new one, and change `SESSION_SECRET` (everybody has to sign in again).
 If `keys/keeper.json` was seen: prizes are safe, but the SOL in that wallet and the expenses half of the fees are not. Meteora does not let a coin that exists change to another keeper, so there is no command for this. Keep little SOL in it, leave the site running so that fees never pile up, and get help before the next launch.
+
+If somebody has got into your admin page: type `npm run stop -- all`, which they cannot undo there. Then sign out on the site, which ends every session of your wallet on every computer. If they have the wallet itself, take its address out of `ADMIN_WALLETS` in `.env.local` and start the site again. That ends its admin sessions too.
 
 ## 6. Start again
 

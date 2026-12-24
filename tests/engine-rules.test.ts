@@ -113,6 +113,17 @@ describe('the score', () => {
     const rules = [rule({ id: 'boss', when: { on: 'start' }, then: [{ do: 'points', points: 1000 }] }), rule({ id: 'double', when: { on: 'start' }, then: [{ do: 'score', times: 2, seconds: 30 }] })]
     expect(s.close(60, rules)).toEqual({ score: 1450, plain: 200, rules: { boss: 1000, double: 100 } })
   })
+  test('a score item bought in the middle of a run counts for the whole of it, up to the limit, and the plain points stay', () => {
+    const s = new Score(limits)
+    s.add(100, 1.25, { times: 2, rule: 'double' }); s.give(500, 'boss')
+    expect(s.total).toBe(750)
+    expect(s.raise(1.5)).toBe(126)
+    expect(s.add(100, 1.25 * 1.5, null)).toBe(188)
+    expect(s.close(600, []).plain).toBe(200)
+    s.add(3000, 1, null); s.raise(3)
+    expect(s.total - 500 - 375).toBeLessThanOrEqual(5000 + 1000)
+    expect(s.close(600, []).score).toBeLessThanOrEqual(5000)
+  })
   test('the limits of the game hold for its own points, and the result is never above what the server accepts', () => {
     const rules = [rule({ id: 'a', when: { on: 'start' }, then: [{ do: 'points', points: 700 }], limit: { times: 2, per: 'run' } }), rule({ id: 'b', when: { on: 'start' }, then: [{ do: 'score', times: 3, seconds: 120 }] })]
     for (const seconds of [0.5, 5, 40, 500]) for (const boost of [null, { times: 3, rule: 'b' }]) {

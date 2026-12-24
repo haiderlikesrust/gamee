@@ -18,7 +18,7 @@ export class ApiFailure extends Error {
   }
 }
 
-const OFFLINE = 'Could not reach Coinop. Check your connection and try again.'
+const OFFLINE = 'Could not reach Ploot. Check your connection and try again.'
 
 type ApiInit = Omit<RequestInit, 'body'> & { body?: unknown }
 
@@ -48,7 +48,7 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
   try {
     data = text ? JSON.parse(text) : undefined
   } catch {
-    throw new ApiFailure(`Coinop returned something unexpected (${res.status}). Try again in a moment.`, res.status, 'bad_response')
+    throw new ApiFailure(`Ploot returned something unexpected (${res.status}). Try again in a moment.`, res.status, 'bad_response')
   }
   if (!res.ok) {
     const e = data as { error?: unknown; code?: string } | undefined

@@ -1,4 +1,4 @@
-import { defineGame, THREE, vehicle } from '@coinop/engine'
+import { defineGame, THREE, vehicle } from '@ploot/engine'
 import manifest from './manifest.json'
 
 const SKINS = [{}, { main: '#d8432f' }, { main: '#2f2f3a', trim: '#ffb238' }, { main: '#f4f0e6', trim: '#3f7de0' }]

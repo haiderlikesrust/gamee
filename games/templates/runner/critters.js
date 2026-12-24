@@ -1,4 +1,4 @@
-import { clamp, creature, mix, Sculpt, shade, surface, THREE } from '@coinop/engine'
+import { clamp, creature, mix, Sculpt, shade, surface, THREE } from '@ploot/engine'
 import { colors } from './looks.js'
 
 // Little island dwellers. They stroll in circles. Land on one to bounce, dash

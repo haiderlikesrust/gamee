@@ -12,7 +12,7 @@ import type { Finder } from '../src/lib/server/chain/find'
 // npm run keys: the owner's way to every key. It has to work with nothing but the seed, and a key may only ever come out
 // where the owner asked for it.
 
-const DATA = mkdtempSync(path.join(tmpdir(), 'coinop-keys-'))
+const DATA = mkdtempSync(path.join(tmpdir(), 'ploot-keys-'))
 // Everything but the seed is missing or wrong, as on a day when it is needed.
 const SEED = 'seed one for this test, long enough to be one'
 const OLD = 'seed two for this test, long enough to be one'
@@ -48,7 +48,7 @@ const secrets = (text: string) => [...text.matchAll(/[1-9A-HJ-NP-Za-km-z]{80,90}
 
 const [a, b] = [newCoin().mint, newCoin().mint]
 function database(rows: [slug: string, mint: string, treasury: string][]) {
-  const file = path.join(DATA, 'data', 'coinop.db')
+  const file = path.join(DATA, 'data', 'ploot.db')
   mkdirSync(path.dirname(file), { recursive: true })
   rmSync(file, { force: true })
   const d = new DatabaseSync(file)
@@ -122,7 +122,7 @@ test('with a database short names work, and a seed that does not fit is noticed 
 
 test('a coin is named by its address, also by the link of its page and in small letters', async () => {
   database([['neon', a, addr(SEED, a)], ['rain', b, addr(OLD, b)]])
-  for (const link of [a, `https://coinop.test/g/${a}`, `/play/${a}/`, `http://localhost:3101/g/${a}/studio?tab=rules#top`]) {
+  for (const link of [a, `https://ploot.test/g/${a}`, `/play/${a}/`, `http://localhost:3101/g/${a}/studio?tab=rules#top`]) {
     said = []
     const text = await type([link])
     expect(text, link).toContain(addr(SEED, a))
@@ -135,15 +135,15 @@ test('a coin is named by its address, also by the link of its page and in small 
   expect(await type([a.slice(0, 20)])).toMatch(/There is no coin with the address/)
   expect(secrets(said.join())).toEqual([])
   // Without a database the link still has everything in it.
-  rmSync(path.join(DATA, 'data', 'coinop.db'), { force: true })
+  rmSync(path.join(DATA, 'data', 'ploot.db'), { force: true })
   said = []
-  expect(await type([`https://coinop.test/g/${a}`])).toContain(addr(SEED, a))
+  expect(await type([`https://ploot.test/g/${a}`])).toContain(addr(SEED, a))
 })
 
 test('prizes that nobody has sent yet are listed the way a wallet app wants them typed', async () => {
   database([['neon', a, addr(SEED, a)]])
   expect(await type(['neon'])).toContain('No prize is waiting to be sent.')
-  const d = new DatabaseSync(path.join(DATA, 'data', 'coinop.db'))
+  const d = new DatabaseSync(path.join(DATA, 'data', 'ploot.db'))
   const [one, two, three] = [newCoin().mint, newCoin().mint, newCoin().mint]
   const add = (id: string, who: string, coin: string, status: string) => d.prepare(`INSERT INTO rewards(id, game_id, round, pot, wallet, rank, coin, status, created_at) SELECT ?, id, ?, 'prizes', ?, 1, ?, ?, ? FROM games`).run(id, `round ${id}`, who, coin, status, Number(id))
   add('1', one, '1234567890000', 'pending'); add('2', two, '70000001', 'pending'); add('3', three, '5000000', 'paid'); add('4', three, '10000000', 'pending')
@@ -156,7 +156,7 @@ test('prizes that nobody has sent yet are listed the way a wallet app wants them
 
 test('all: from the database, from the chain, and still something when either is broken', async () => {
   database([['neon', a, addr(SEED, a)], ['rain', b, addr(OLD, b)]])
-  const file = path.join(DATA, 'data', 'coinop.db')
+  const file = path.join(DATA, 'data', 'ploot.db')
   const before = readFileSync(file)
   let out = await type(['all'])
   expect(out).toContain(addr(SEED, a))
@@ -180,7 +180,7 @@ test('export locks every key and the keeper into one file, and only the password
   database([['neon', a, addr(SEED, a)]])
   const keeper = Keypair.generate()
   writeFileSync(path.join(DATA, 'keeper.json'), JSON.stringify([...keeper.secretKey]))
-  const file = path.join(DATA, 'all.coinop')
+  const file = path.join(DATA, 'all.ploot')
   const password = 'correct horse battery staple'
   expect(await type(['export', '--to', file], ['short', 'short'])).toMatch(/at least 12/)
   expect(await type(['export', '--to', file], [password, `${password}!`])).toMatch(/not the same/)

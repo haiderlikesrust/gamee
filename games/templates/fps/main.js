@@ -1,105 +1,112 @@
-import { clamp, defineGame } from '@coinop/engine'
-import { createEnemies, planWave } from './enemies.js'
-import { buildLevel, fuelBarrels, SPOTS, titleCast } from './level.js'
+import { defineGame, operation as play, trooper } from '@ploot/engine'
+import { createEnemies, ENEMIES, prepareEnemies } from './enemies.js'
+import { createGuns, GUNS, prepare } from './guns.js'
 import manifest from './manifest.json'
+import { KINDS, MISSIONS } from './missions.js'
+import { buildPlace, setMood, ZONES } from './place.js'
 import { createPlayer } from './player.js'
-import { createWeapons } from './weapons.js'
+import { createScore } from './score.js'
+import { createSupplies } from './supplies.js'
+import { titleCast, VIEW } from './title.js'
 
-// Arena shooter. Survive waves, chain kills for a higher multiplier, beat the
-// boss every few waves. This file only connects the parts and keeps the score.
+// A small operation in a town at war. This file connects the parts and says what
+// happens when something happens. What it is about stands in missions.js.
 
-const POINTS = { drone: 100, trooper: 150, crawler: 80, boss: 2500 }
-let fuel, cast, player, guns, enemies, waves, combo
+let place, cast, player, guns, enemies, operation, score, supplies, bot, boss, bossSeen, streak
+
+/** Says so when the goal is on another floor. */
+const floor = (up) => (up > 2 ? ' upstairs' : up < -2 ? ' downstairs' : '')
 
 export default defineGame({
-  manifest,
-  view: { from: [-1.6, 1.75, -20.6], look: [1.2, 2.35, -8], drift: 0.1, fov: 56, phone: { from: [-0.3, 1.6, -20.6], look: [1.15, 1.3, -14], drift: 0.08, fov: 58 } },
+  manifest, view: VIEW,
 
-  setup(ctx) {
-    buildLevel(ctx)
-    fuel = fuelBarrels(ctx); fuel.reset()
+  // Building all this takes a few seconds. Between the steps the loading screen says how far it is.
+  async setup(ctx) {
+    await ctx.loading('Building the town', 0.1)
+    // First, because their pictures come in while the town is built.
+    prepareEnemies(ctx, [...new Set(MISSIONS.map((m) => m.side))])
+    place = buildPlace(ctx)
+    setMood(ctx, MISSIONS[0].mood)
+    await ctx.loading('Getting the men and the guns ready', 0.45)
     cast = titleCast(ctx)
-    // Cells of a metre around the arena, gates included.
-    ctx.nav({ area: [-28, -22, 28, 23], cell: 1, radius: 0.42 })
-    ctx.audio.music('tense', 0.2)
+    prepare(ctx)
+    ctx.audio.music('tense', 0.14)
+    await ctx.loading('Light, dust and smoke', 0.75)
   },
 
   startRun(ctx) {
-    cast.show(false); fuel.reset()
-    player = createPlayer(ctx)
-    guns = createWeapons(ctx, player, fuel)
-    combo = { kills: 0, left: 0, best: 1, total: 0, heads: 0 }
-    enemies = createEnemies(ctx, (mob, crit) => onKill(ctx, mob, crit))
-    waves = ctx.waves({
-      plan: (n) => planWave(ctx, n), spawn: (kind, n) => enemies.spawn(kind, n), atOnce: (n) => Math.min(16, ctx.num('enemiesAtOnce') + Math.floor(n / 3)), gap: ctx.num('spawnGap'), rest: ctx.num('waveRest'),
-      onStart: (n) => { fuel.reset(); player.untouched = true; ctx.audio.intensity(0.55 + Math.min(0.4, n * 0.05)) },
-      onClear(n) { const bonus = ctx.run.add(250 * n); ctx.hud.toast(`Wave ${n} cleared, ${bonus} points`, { tone: 'good' }); ctx.audio.play('win', { volume: 0.7 }); ctx.audio.intensity(0.25); if (player.untouched) ctx.moment('clean-wave', n); player.heal(player.maxHealth * 0.25); ctx.moment('wave-cleared', n) },
-    })
-    placePickups(ctx)
+    cast.show(false); boss = null; streak = []; bossSeen = null
+    player = createPlayer(ctx, place, MISSIONS[0].start, () => (operation.stage?.kind === 'hold' ? operation.stage.box : null))
+    guns = createGuns(ctx, () => {})
+    enemies = createEnemies(ctx, place, { fall: (mob, hit) => fall(ctx, mob, hit), armour: () => { ctx.moment('armour-broken'); ctx.hud.toast('His plates are gone', { tone: 'good' }) } })
+    operation = play(ctx, { missions: MISSIONS, kinds: KINDS, zones: ZONES, place, enemies, rounds: ctx.num('rounds'), count: ctx.num('enemyCount'), hold: ctx.num('holdSeconds'), atOnce: ctx.renderer.quality ? 9 : 6, on: events(ctx) })
+    score = createScore(ctx, operation); supplies = createSupplies(ctx, guns)
+    bot = ctx.bot.active ? trooper(ctx, { guns, cover: place.cover, goal: () => operation.goal(), holds: () => operation.stage?.kind === 'hold' }) : null
+    player.body.onDeath = () => ctx.run.end({ title: operation.where() })
+    operation.begin(0)
+    // What the player has earned here goes on the sleeve.
+    const marks = [...ctx.coin.badges, ...ctx.coin.groups]
+    if (marks.length) ctx.hud.toast(`On your sleeve: ${marks.slice(0, 3).join(', ')}${marks.length > 3 ? ` and ${marks.length - 3} more` : ''}`, { seconds: 4 })
   },
 
   update(dt, ctx) {
-    waves.update(dt)
-    guns.update(dt)
-    combo.left = Math.max(0, combo.left - dt)
-    if (combo.left <= 0 && combo.kills > 0) combo.kills = 0
-    ctx.hud.combo(multiplier(ctx), combo.left / ctx.num('comboSeconds'))
-    // Point at the last ones, so nobody has to search for them.
-    if (waves.left > 0 && waves.left <= 2) for (const m of ctx.mobs.list) if (!m.dead) ctx.hud.marker(`m${m.id}`, m.center(), { color: '#ec5b52' })
+    operation.update(dt); player.update(dt); supplies.update(dt); guns.update(dt); score.update(dt, guns)
+    const { hud } = ctx, goal = operation.goal(), s = operation.stage
+    if (goal && !(s.kind === 'hold' && s.near && s.clock > 0)) {
+      const p = ctx.player.position, far = Math.hypot(goal.x - p.x, goal.z - p.z)
+      // Higher with the distance, so it hangs above the crosshair and not on it.
+      hud.marker('goal', { x: goal.x, y: goal.y + (s.kind === 'reach' ? 2.6 : 1.9) + far * 0.06, z: goal.z }, { label: `${Math.round(far)} m${floor(goal.y - p.y)}`, color: '#e8c15a' })
+    }
+    boss = s?.alive.find((m) => m.data.boss && !m.dead) ?? null
+    hud.boss(boss && boss.data.boss, boss ? boss.health / boss.maxHealth : 0)
+    if (boss && boss !== bossSeen) { bossSeen = boss; ctx.moment('boss-comes', boss.data.boss); hud.banner(boss.data.boss, 'Break his plates, or aim for the head', 2.4); ctx.audio.intensity(1) }
   },
 
-  endRun() {
-    // Shown on the last screen.
-    return { Wave: waves.n, Kills: combo.total, Headshots: combo.heads }
-  },
+  endRun() { return { Precision: `${Math.round(score.aim * 100)}%`, 'Head shots': score.heads, 'Best streak': `x${score.best}`, Positions: operation.taken } },
 
-  idle(dt) { cast.update(dt) },
-
-  bot,
+  // Behind the menu, before the first run and after the last one.
+  idle(dt, ctx) { cast.show(ctx.hud.screen === 'title'); cast.update(dt) },
+  // Nobody is asked about a card pack in the middle of a fight.
+  calm: () => { const s = operation.stage; return !boss && (!s || (player.quiet > 4 && !(s.kind === 'hold' && s.arrived))) },
+  bot() { bot?.() },
 })
 
-const multiplier = (ctx) => Math.min(ctx.num('comboMax'), 1 + Math.floor(combo.kills / 3) * 0.5)
-
-function onKill(ctx, mob, crit) {
-  combo.kills++; combo.total++; combo.left = ctx.num('comboSeconds'); if (crit) combo.heads++
-  const k = multiplier(ctx); combo.best = Math.max(combo.best, k)
-  const got = ctx.run.add((POINTS[mob.kind] ?? 100) * k * (crit ? 1.5 : 1))
-  ctx.fx.number(mob.center().setY(mob.position.y + mob.height + 0.4), `+${got}`, { color: '#ffffff', big: k >= 3 })
-  ctx.audio.tone({ note: 67 + Math.min(12, combo.kills), seconds: 0.16, volume: 0.5 })
-  ctx.moment('enemy-beaten', mob.kind)
-  if (crit) ctx.moment('headshot', mob.kind)
-  if (mob.kind === 'drone') ctx.moment('drone-down')
-  if (mob.kind === 'boss') ctx.moment('boss-beaten', waves.n)
-  if (combo.kills % 10 === 0) ctx.moment('chain-ten', combo.kills)
-  if (ctx.rng.chance(ctx.num('dropChance')) && mob.kind !== 'boss') drop(ctx, mob.position, ctx.rng.chance(0.5) ? 'health' : 'ammo')
+function fall(ctx, mob, hit) {
+  const head = !!hit.crit
+  score.fall(mob, head)
+  const now = ctx.time.now, kind = ENEMIES[mob.data.kind]
+  streak = [...streak.filter((t) => now - t < 9), now]
+  ctx.moment('enemy-beaten', mob.data.kind)
+  if (head) ctx.moment('headshot', mob.data.kind)
+  if (hit.cause === 'grenade') ctx.moment('grenade-hit', mob.data.kind)
+  if (hit.cause === 'strike') ctx.moment('melee-kill', mob.data.kind)
+  if (streak.length === 4) ctx.moment('chain-four')
+  if (kind.boss) { ctx.moment('boss-beaten', kind.boss); ctx.hud.toast(`${kind.boss} is down`, { tone: 'good' }); ctx.audio.intensity(0.6) }
+  if (GUNS[kind.gun]) supplies.leave(mob, kind.gun, GUNS[kind.gun].name)
 }
 
-// ---- Pickups ----------------------------------------------------------------
+/** A creator who picked the time of day gets a mission name that says nothing about the light. */
+const nameOf = (ctx, m) => (ctx.sky.fixed && m.plain) || m.name
 
-const take = {
-  health: (ctx) => { if (player.health >= player.maxHealth) return false; player.heal(35); ctx.moment('health-taken') },
-  ammo: () => guns.addAmmo(),
-  shield: () => { if (player.shield >= player.maxShield) return false; player.shield = Math.min(player.maxShield, player.shield + 50) },
-}
-function drop(ctx, at, kind) { ctx.pickups.add({ kind, at: [at.x, Math.max(0, ctx.physics.groundAt(at.x, at.z, at.y + 0.5)), at.z], life: 14, magnet: 2.5, onTake: () => take[kind](ctx), color: ctx.theme.accent, scale: 0.8 }) }
-function placePickups(ctx) {
-  const colors = { health: '#ff6a5c', ammo: ctx.theme.accent, shield: '#6fc3ff' }
-  for (const kind of ['health', 'ammo', 'shield']) for (const at of SPOTS[kind]) ctx.pickups.add({ kind, at, respawn: kind === 'shield' ? 40 : 22, onTake: () => take[kind](ctx), color: colors[kind] })
-  for (const at of SPOTS.shotgun) ctx.pickups.add({ kind: 'power', at, respawn: 45, color: ctx.theme.accent, sound: 'powerup', onTake: () => { const ok = guns.addShotgun(); if (ok) { ctx.hud.toast(ctx.input.touch ? 'Shotgun. Tap Swap to change' : 'Shotgun, 3 to use it'); ctx.moment('shotgun-found') } return ok } })
-}
-
-// ---- Test player ------------------------------------------------------------
-
-const ROUTE = [[-9, -14], [-20, -10], [-12, 3], [-4, 3], [4, 3], [12, 3], [20, 9], [6, 15], [-9, 16], [-22, 4], [-12, -12], [10, -14], [22, -2]]
-let stop = 0
-function bot(ctx) {
-  const b = ctx.bot, p = ctx.player, t = ctx.time.now
-  if (!p) return
-  const [x, z] = ROUTE[stop % ROUTE.length]
-  const foe = ctx.mobs.nearest(p.position, 34, (m) => m.age > 0.3 && m.sees())
-  if (Math.hypot(x - p.position.x, z - p.position.z) < 2.5 || t % 7 < 1 / 60) stop++
-  b.goTo({ x, z })
-  if (foe) { const off = b.aimAt(foe.center(), 0.4); b.hold('fire', off < 0.07 && t % 1.4 < 1.1); b.hold('aim', foe.distance(p.position) > 14); b.hold('sprint', false) } else { b.hold('fire', false); b.hold('aim', false); b.hold('sprint', true); b.look(clamp(Math.sin(t) * 0.02), -p.pitch * 0.1); const a = Math.atan2(x - p.position.x, z - p.position.z); b.aimAt({ x: p.eye.x + Math.sin(a) * 9, y: p.eye.y, z: p.eye.z + Math.cos(a) * 9 }, 0.08) }
-  if (Math.round(t * 60) % 170 === 0) b.press('jump')
-  if (Math.round(t * 60) % 260 === 0) b.press('crouch')
-}
+/** What the operation tells the rest of the game. */
+const events = (ctx) => ({
+  mission(m, n) {
+    const { hud, fx } = ctx, p = player.body, name = nameOf(ctx, m)
+    if (n > 0) { ctx.mobs.clear(); p.teleport([m.start.at[0], 0.1, m.start.at[1]], m.start.turn); p.heal(p.maxHealth); guns.addAmmo(0.5); guns.grenades = Math.max(guns.grenades, ctx.num('grenades')); player.spare(1) }
+    setMood(ctx, m.mood); fx.tint('#000000', 1, 1.6)
+    hud.banner(name, m.stages[0].say, 3)
+    ctx.audio.intensity(0.5)
+  },
+  stage(s) { score.mark(guns); if (operation.i > 0) ctx.hud.banner(s.say, '', 2) },
+  hold() { ctx.moment('counter-attack'); ctx.hud.banner('They are coming back', 'Hold until the time is up', 2.4); ctx.audio.play('wave'); ctx.audio.intensity(0.9) },
+  done(s, seconds) {
+    const lines = score.stage(s, seconds, guns)
+    ctx.moment('position-taken', s.name)
+    if (s.kind === 'clear') ctx.moment('house-cleared')
+    if (s.kind === 'hold') ctx.moment('counter-beaten')
+    ctx.hud.banner(s.done, lines[0] ?? '', 2.2); if (lines[1]) ctx.hud.toast(lines[1], { tone: 'good' })
+    ctx.audio.play('win', { volume: 0.5 }); ctx.audio.intensity(0.45)
+  },
+  won(m, n) { const got = ctx.run.add(ctx.num('winPoints') * (n + 1)); ctx.moment('mission-cleared', n + 1); ctx.hud.toast(`${nameOf(ctx, m)}: mission complete, ${got} points`, { tone: 'good', seconds: 4 }) },
+  over() { ctx.moment('won'); ctx.time.after(2.2, () => ctx.run.end({ title: 'Operation complete' })) },
+})

@@ -12,7 +12,7 @@ const { games, rounds, run } = k
 const { catchUp, findGames, listGames, liveCards, lookAgain } = await import('../src/lib/server/explore')
 const { planEvent } = await import('../src/lib/server/creator')
 const { GET } = await import('../src/app/api/games/route')
-afterAll(() => { const h = globalThis as unknown as { __coinopBoard?: { timer?: NodeJS.Timeout } }; clearInterval(h.__coinopBoard?.timer); delete h.__coinopBoard })
+afterAll(() => { const h = globalThis as unknown as { __plootBoard?: { timer?: NodeJS.Timeout } }; clearInterval(h.__plootBoard?.timer); delete h.__plootBoard })
 
 const paying = { treasury: plan({ fees: fees({ prizes: 50, events: 50 }), contests: [contest({ share: 10 })] }) }
 const ask = async (query: string) => { const r = await GET(new Request(`http://localhost:3101/api/games?${query}`), { params: Promise.resolve({}) }); return { status: r.status, body: await r.json() } }
@@ -63,7 +63,7 @@ describe('with a few coins', async () => {
   test('an address finds its coin alone, in a link, and never by accident', () => {
     const mint = k.row(moss.id).mint!
     const sol = 'So11111111111111111111111111111111111111112', inside = encodeURIComponent(`https://other.test/token/${mint}`)
-    for (const q of [mint, ` ${mint}.`, mint.toLowerCase(), `https://coinop.test/g/${mint}?x=1`, `https://other.test/token/${mint}`, `${mint.slice(0, 20)}\n${mint.slice(20)}`,
+    for (const q of [mint, ` ${mint}.`, mint.toLowerCase(), `https://ploot.test/g/${mint}?x=1`, `https://other.test/token/${mint}`, `${mint.slice(0, 20)}\n${mint.slice(20)}`,
       // Both sides of a pair, in either order, and links inside of links.
       `https://other.test/swap/${sol}-${mint}`, `https://other.test/swap?from=${mint}&to=${sol}`, `CA: ${mint} pair ${wallet()}`, `https://other.test/url?q=${inside}`, `https://other.test/r?u=${encodeURIComponent(inside)}`]) {
       const f = findGames({ q })
@@ -148,7 +148,7 @@ test('a shared view keeps its sort and its filters: no page says that its addres
   const [explore, stats] = [await import('../src/app/explore/page'), await import('../src/app/stats/page')]
   for (const { metadata } of [explore, stats]) {
     expect(metadata.alternates?.canonical).toBeUndefined()
-    expect(metadata.openGraph).toMatchObject({ title: expect.stringContaining('Coinop'), description: metadata.description })
+    expect(metadata.openGraph).toMatchObject({ title: expect.stringContaining('Ploot'), description: metadata.description })
     expect(metadata.openGraph!.url).toBeUndefined()
   }
 })
@@ -249,7 +249,7 @@ describe('with many coins', () => {
     const [a, b, c, d, e] = ['many40', 'many41', 'many42', 'many43', 'many44'] as const
     // Far from the front of the line, so that it is not simply their turn.
     for (let i = 0; i < 62; i++) catchUp()
-    const line = () => [...(globalThis as unknown as { __coinopBoard: { entries: Map<string, unknown> } }).__coinopBoard.entries.keys()]
+    const line = () => [...(globalThis as unknown as { __plootBoard: { entries: Map<string, unknown> } }).__plootBoard.entries.keys()]
     for (const id of [a, b, c, d, e]) set(id, { volume_usd: 77 })
     catchUp()
     expect(line().slice(0, 10).some((id) => [a, b, c, d, e].includes(id as typeof a))).toBe(false)

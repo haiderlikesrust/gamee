@@ -1,4 +1,4 @@
-import { sculpt, THREE } from '@coinop/engine'
+import { sculpt, THREE } from '@ploot/engine'
 import { BRASS, CAST, EBONY, GOLD, PLATE, SCREW, SUNK } from './colors.js'
 import { CELLS, colOf, rowOf } from './grid.js'
 

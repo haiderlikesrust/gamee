@@ -7,6 +7,7 @@ import { Worker } from 'node:worker_threads'
 import { BACKUP_STATE, backupPlaces, backupState, GB, type BackupState, type Place } from './backup-state'
 import { kvGet, kvSet, markCopy, tx, type CopyMark } from './db'
 import { dataPath, env } from './env'
+import { gatherSpent } from './spent-file'
 
 // Copies of the data folder, made by the worker while the site keeps running, and the way back.
 //
@@ -23,6 +24,8 @@ const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
 
 export const KEEP = { hour: 48, day: 30 } as const
+/** That many hourly ones stay, however full the disk is. */
+const STAY = 6
 /** A copy is not even started when it would leave less than this. A full disk stops the whole site. */
 const LEAVE_FREE = GB
 /** After a failure. */
@@ -31,7 +34,7 @@ const TRY_AGAIN = 10 * MINUTE
 export type CopyKind = 'hour' | 'day' | 'hand'
 /** Lies in every copy as copy.json and says what it is. */
 export interface CopyPaper {
-  by: 'coinop'
+  by: 'ploot'
   /** Which site made it. Two sites can share a folder, and neither deletes the other one's copies. */
   site: string
   chain: string
@@ -46,9 +49,9 @@ export interface CopyPaper {
 export interface Copy { name: string; dir: string; paper: CopyPaper }
 
 const NAME = /^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_(hour|day|hand)(\.partial)?$/
-const PARTS = new Set(['copy.json', 'coinop.db', 'coinop.db-journal', 'games', 'uploads'])
+const PARTS = new Set(['copy.json', 'ploot.db', 'ploot.db-journal', 'games', 'uploads'])
 /** Beside a database that was still being written when the worker was killed. */
-const HALF_PARTS = new Set([...PARTS, 'coinop.db-wal', 'coinop.db-shm'])
+const HALF_PARTS = new Set([...PARTS, 'ploot.db-wal', 'ploot.db-shm'])
 const nameOf = (at: number, kind: CopyKind) => `${new Date(at).toISOString().slice(0, 19).replace('T', '_').replaceAll(':', '-')}_${kind}`
 
 /** The same for good, also in a database that was put back. */
@@ -193,7 +196,7 @@ async function recognise(place: string, name: string): Promise<Copy | null> {
     const allowed = name.endsWith('.partial') ? HALF_PARTS : PARTS
     if (!(await readdir(dir)).every((n) => allowed.has(n))) return null
     const paper = JSON.parse(await readFile(path.join(dir, 'copy.json'), 'utf8')) as CopyPaper
-    return paper.by === 'coinop' && paper.kind === kind && typeof paper.site === 'string' && Number.isFinite(paper.madeAt) ? { name, dir, paper } : null
+    return paper.by === 'ploot' && paper.kind === kind && typeof paper.site === 'string' && Number.isFinite(paper.madeAt) ? { name, dir, paper } : null
   } catch {
     return null
   }
@@ -207,10 +210,11 @@ export async function listCopies(place: string, site?: string): Promise<Copy[]> 
 
 const writePaper = (dir: string, paper: CopyPaper) => writeFile(path.join(dir, 'copy.json'), JSON.stringify(paper, null, 2))
 
+const leftAfter = async (place: string, bytes: number) => { const { bavail, bsize } = await statfs(place); return bavail * bsize - bytes - LEAVE_FREE }
 /** Throws when bytes do not fit. Returns how much more may be written after them. */
 async function roomFor(place: string, bytes: number): Promise<number> {
   const { bavail, bsize } = await statfs(place)
-  const left = bavail * bsize - bytes - LEAVE_FREE
+  const left = await leftAfter(place, bytes)
   if (left < 0) throw new Error(`There is not enough room in ${place}: ${(bavail * bsize / GB).toFixed(1)} GB are free. Nothing was copied.`)
   return left
 }
@@ -220,7 +224,7 @@ const drop = (half: string) => rm(half, { recursive: true, force: true, maxRetri
 
 /** Copies this site's data into place. The site and the worker can go on meanwhile. */
 export async function makeCopy(place: string, kind: CopyKind, now = Date.now()): Promise<Copy> {
-  const file = dataPath('coinop.db')
+  const file = dataPath('ploot.db')
   if (!existsSync(file)) throw new Error(`There is no database at ${file} yet, so there is nothing to back up.`)
   await mkdir(place, { recursive: true })
   const room = await roomFor(place, (await stat(file)).size * 2)
@@ -229,7 +233,7 @@ export async function makeCopy(place: string, kind: CopyKind, now = Date.now()):
   // An hourly copy without a daily one to stand on takes everything itself. It never stands on one made by hand, because somebody may take that away.
   const base = kind === 'hour' ? before.find((c) => c.paper.kind === 'day') ?? null : null
   const earlier = base ?? before.find((c) => c.paper.kind !== 'hour') ?? null
-  const paper: CopyPaper = { by: 'coinop', site, chain: env().CHAIN_MODE, kind, madeAt: now, base: base?.name ?? null }
+  const paper: CopyPaper = { by: 'ploot', site, chain: env().CHAIN_MODE, kind, madeAt: now, base: base?.name ?? null }
 
   const name = nameOf(now, kind)
   const target = path.join(place, name)
@@ -238,7 +242,7 @@ export async function makeCopy(place: string, kind: CopyKind, now = Date.now()):
   await mkdir(partial)
   try {
     await writePaper(partial, paper)
-    const copied = path.join(partial, 'coinop.db')
+    const copied = path.join(partial, 'ploot.db')
     const live = new DatabaseSync(file, { readOnly: true })
     // All pages in one step: in smaller ones SQLite starts again whenever somebody writes, and on a busy site it never ends.
     // Writers do not wait for it.
@@ -293,9 +297,9 @@ export async function mirrorCopy(c: Copy, place: string): Promise<void> {
   try {
     await writePaper(partial, c.paper)
     const earlier = c.paper.kind === 'hour' ? null : (await listCopies(place, c.paper.site)).find((x) => x.paper.kind !== 'hour')?.dir ?? null
-    await copyFile(path.join(c.dir, 'coinop.db'), path.join(partial, 'coinop.db'))
-    await flush(path.join(partial, 'coinop.db'))
-    if ((await sha256(path.join(partial, 'coinop.db'))) !== c.paper.db!.sha256) throw new Error('The database arrived damaged.')
+    await copyFile(path.join(c.dir, 'ploot.db'), path.join(partial, 'ploot.db'))
+    await flush(path.join(partial, 'ploot.db'))
+    if ((await sha256(path.join(partial, 'ploot.db'))) !== c.paper.db!.sha256) throw new Error('The database arrived damaged.')
     const files = await putFiles(c.dir, partial, earlier, false, room)
     if (files.count !== c.paper.files!.count || files.bytes !== c.paper.files!.bytes) throw new Error('Some files did not arrive.')
     await move(partial, path.join(place, c.name))
@@ -319,14 +323,25 @@ export async function pruneCopies(place: string, site: string, now = Date.now())
   const halves = (await Promise.all((await names(place)).filter((n) => NAME.test(n) && n.endsWith('.partial')).map((n) => recognise(place, n))))
     .filter((c): c is Copy => c?.paper.site === site && c.paper.kind !== 'hand' && c.paper.madeAt < now - DAY)
   const gone: string[] = []
-  for (const c of [...hours.slice(KEEP.hour), ...days, ...halves]) {
-    // Its name goes first, so one that is half deleted is never mistaken for a copy.
-    const dying = c.dir.endsWith('.partial') ? c.dir : `${c.dir}.partial`
-    if (dying !== c.dir) await move(c.dir, dying)
-    await rm(dying, { recursive: true, force: true, maxRetries: 5 })
-    gone.push(c.name)
-  }
+  for (const c of [...hours.slice(KEEP.hour), ...days, ...halves]) { await remove(c); gone.push(c.name) }
   return gone
+}
+
+async function remove(c: Copy) {
+  // Its name goes first, so one that is half deleted is never mistaken for a copy.
+  const dying = c.dir.endsWith('.partial') ? c.dir : `${c.dir}.partial`
+  if (dying !== c.dir) await move(c.dir, dying)
+  await rm(dying, { recursive: true, force: true, maxRetries: 5 })
+}
+
+/** On a full disk a new copy is worth more than one from two days ago. The oldest hourly ones go first, one at a time, and the newest always stay. */
+async function makeRoom(place: string, bytes: number, now: number): Promise<void> {
+  if (!existsSync(place)) return
+  const hours = (await listCopies(place, siteId())).filter((c) => c.paper.kind === 'hour' && c.paper.madeAt <= now + HOUR)
+  for (const c of hours.slice(STAY).reverse()) {
+    if (await leftAfter(place, bytes) >= 0) return
+    await remove(c)
+  }
 }
 
 // ---- The worker's part ----------------------------------------------------------
@@ -373,6 +388,7 @@ export async function backupRound(now = Date.now()): Promise<string | null> {
   if (kind) await attempt('trouble', async () => {
     // Before as well, because what a killed worker left behind may be what fills the disk.
     await pruneCopies(to.dir, siteId(), now)
+    await makeRoom(to.dir, (await stat(dataPath('ploot.db'))).size * 2, now)
     try { await copy(kind) } catch (e) {
       // All files do not fit any more, or one cannot be read. The money is small and comes first.
       if (kind === 'day' && last(s.files) && moneyIsDue) await copy('hour')
@@ -383,6 +399,7 @@ export async function backupRound(now = Date.now()): Promise<string | null> {
   if (to.mirror && s.money && s.mirrored?.name !== s.money.name) await attempt('mirrorTrouble', async () => {
     const c = await recognise(to.dir, s.money!.name)
     if (!c) return
+    await makeRoom(to.mirror!, c.paper.db!.bytes, now)
     await mirrorCopy(c, to.mirror!)
     save({ mirrored: s.money })
     await pruneCopies(to.mirror!, siteId(), now)
@@ -419,9 +436,9 @@ export async function openCopy(dir: string): Promise<Copy> {
   if (path.basename(at).endsWith('.partial')) throw new Error('This copy was never finished. Take another one.')
   const known = await recognise(path.dirname(at), path.basename(at))
   if (known) return known
-  if (!existsSync(path.join(at, 'coinop.db'))) throw new Error(`There is no copy at ${at}. It should hold a file named coinop.db.`)
-  const { mtimeMs } = await stat(path.join(at, 'coinop.db'))
-  return { name: path.basename(at), dir: at, paper: { by: 'coinop', site: '', chain: '', kind: 'hand', madeAt: Math.round(mtimeMs), base: null } }
+  if (!existsSync(path.join(at, 'ploot.db'))) throw new Error(`There is no copy at ${at}. It should hold a file named ploot.db.`)
+  const { mtimeMs } = await stat(path.join(at, 'ploot.db'))
+  return { name: path.basename(at), dir: at, paper: { by: 'ploot', site: '', chain: '', kind: 'hand', madeAt: Math.round(mtimeMs), base: null } }
 }
 
 export interface Restored {
@@ -435,8 +452,8 @@ export interface Restored {
   bare: string[]
 }
 
-/** What is replaced. Everything else in the data folder stays, above all the stop switches. */
-const REPLACED = ['coinop.db', 'coinop.db-wal', 'coinop.db-shm', 'games', 'uploads', 'cache']
+/** What is replaced. Everything else in the data folder stays, above all the stop switches and spent.log. */
+const REPLACED = ['ploot.db', 'ploot.db-wal', 'ploot.db-shm', 'games', 'uploads', 'cache']
 
 /**
  * Puts a copy back. The data that is there now is moved into a folder beside it and never deleted. The database carries
@@ -446,13 +463,13 @@ const REPLACED = ['coinop.db', 'coinop.db-wal', 'coinop.db-shm', 'games', 'uploa
 export async function restoreCopy(o: { copy: Copy; others?: string[]; /** Somebody said that the site is off, although nobody can tell. */ surelyOff?: boolean; now?: number }): Promise<Restored> {
   const { copy: c, now = Date.now() } = o
   const data = dataPath()
-  const present = path.join(data, 'coinop.db')
+  const present = path.join(data, 'ploot.db')
   const usedBy = databaseInUse(present)
   if (usedBy === 'yes') throw new Error('The site or the worker is still running. Stop both first, then try again. Nothing was changed.')
   if (usedBy === 'unreadable' && !o.surelyOff) throw new Error('The present database cannot be read, so nobody can tell whether the site is still running. Stop the site and the worker first.')
   if (c.paper.chain && c.paper.chain !== env().CHAIN_MODE) throw new Error(`This copy is from a site on ${c.paper.chain}, and this one is set to ${env().CHAIN_MODE}. Nothing was changed.`)
 
-  const source = path.join(c.dir, 'coinop.db')
+  const source = path.join(c.dir, 'ploot.db')
   await mkdir(data, { recursive: true })
   const room = await roomFor(data, (await stat(source)).size)
   if (c.paper.db && (await sha256(source)) !== c.paper.db.sha256) throw new Error('The database in this copy is not the one that was saved. The copy is damaged. Take another one. Nothing was changed.')
@@ -466,7 +483,7 @@ export async function restoreCopy(o: { copy: Copy; others?: string[]; /** Somebo
   await rm(fresh, { recursive: true, force: true })
   await mkdir(fresh)
   try {
-    const file = path.join(fresh, 'coinop.db')
+    const file = path.join(fresh, 'ploot.db')
     await copyFile(source, file)
     // Somebody copied a running site by hand: the newest changes are in the file beside it.
     if (existsSync(`${source}-wal`)) await copyFile(`${source}-wal`, `${file}-wal`)
@@ -502,6 +519,8 @@ export async function restoreCopy(o: { copy: Copy; others?: string[]; /** Somebo
       for (const [was, is] of moved.reverse()) await move(is, was)
       throw new Error(`Something still uses the data folder (${code(e) ?? 'unknown'}). Close the site, the worker and any window that shows ${data}. Everything is as it was before.`, { cause: e })
     }
+    // What the AI has cost since then. On a new computer it lies only beside the copies.
+    gatherSpent([path.dirname(c.dir), ...(o.others ?? [])])
     return result
   } finally {
     await rm(fresh, { recursive: true, force: true, maxRetries: 5 })

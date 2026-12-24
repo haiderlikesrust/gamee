@@ -16,6 +16,9 @@ Example: When a boss is beaten, for players in tier Veteran, give 500 coins, onc
 - **Then**: points, score boost, extra life, heal, damage or speed boost, a line of text, light and weather, offer a card pack, a free shop item, a badge, coins from the prize pot, or the creator's own words.
 - Words on either side are built by the AI. Until the live version contains them the rule waits, and both the creator and the players' page say so. The AI adds a moment `rule-<rule id>` to the manifest for a "when" in words and calls `ctx.onRule('<rule id>', fn)` for a "then" in words. A rule with ready-made parts on both sides works the moment it is saved.
 - A creator can also write a whole rule in one line ("when someone beats the boss give them 500 coins once a day") and get the finished sentence back to check: `POST /api/rules/read` with `{ text, slug? | template? }`. Words first, a small model only if the words do not settle it, same limits and budget rules as `/api/plan`. It never saves anything.
+- **What a description says about earning becomes a rule in the same words** ("everybody who survives a night gets 500 coins"). `read/earn.ts` looks for who, the moment, the verb of paying, the amount and how often, in any order, and `read/often.ts` for how often. It is an offer in the rules step and counts once the creator adds it. A price, a cost, a bet, a coin in the story and a "no" are never one, and neither is what somebody else gets, what is only imagined, what happens by chance, or an amount like "100 to 900". `read/frame.ts` decides that before anything else is looked at. When in doubt it is no offer, and the words are told back, with one press to make a rule from them (see "The last net" in QUESTIONS.md).
+- **An amount is only what stands there.** "Players earn coins for opals" is offered with an empty amount, and the creator says how many.
+- **Where a rule is less than was asked, it says so.** "For every wave" is 5 times a day, the most that is allowed (`KEPT_A_DAY`). "Once per run" is once a day, because coins are counted per day. "Once a week" is once per player, because a rule cannot count weeks. The sentence stands next to the offer, and at 5 a day also under the rule after it was added. With nothing said about how often, it is once a day.
 
 ### Where a rule runs
 
@@ -95,12 +98,14 @@ A coin is decided in its first hours. A creator must be able to run a contest of
 
 **Events.** Up to 5% of the savings needs 10 minutes, up to 20% half an hour, and more than that an hour: that long ahead, and at least that long. Events that start within 24 hours count together, so a big one cannot be cut into small ones that only friends hear about. Together they pay 50% at most.
 
+**Wallets picked by hand.** What a creator gives to them stays in the game. Their score boost and the points of rules for them never count in a contest or an event, also when boosts count there. Coins cannot go to them, neither by the choice of the group nor by its name in a rule in words. And a rule that gives something to keep for a score needs a score that everybody can reach.
+
 **Coins from rules.** A shorter rhythm does not pay more. The limit of the day still holds over any 24 hours, one payment is a quarter of it at most (or an equal part when there are fewer than four a day), and the last one of the day can use what is left. Less than 0.0002 SOL for a player waits for the next payment of the same day. However often a rule may count, the walls stay: 5 times a day per player, the minimum holding, an accepted run of 30 seconds. Something to keep, an item or a badge, is given 5 times a day per rule at most.
 
 **What it costs us.** We pay the network. One payment is about 0.000013 SOL, and 0.00013 when the network is as full as our limit for a fee allows. So:
 
 - a short contest has 10 winners at most, all short contests of a game 30 an hour, and 8 rounds run at the same time at most, also for a creator who swaps contests all the time,
-- a game sends 2,000 payments in 24 hours at most. The rest goes out the day after, winners of contests first,
+- a game sends 2,000 payments of coins from rules in 24 hours at most, and the rest goes out the day after. Winners of contests are not counted and never wait for that,
 - one payment from rules goes to as many players as that leaves room for, the biggest claims first, and players read it when somebody was left out,
 - together that is about 0.04 SOL a day for a game that uses everything, and a little over 0.4 SOL if the network is full all day, the purchases of the prizes included. A new token account (0.002 SOL) is only opened for a prize of 0.02 SOL or more, as before.
 
@@ -121,7 +126,7 @@ A coin is decided in its first hours. A creator must be able to run a contest of
 
 ## 4. Shop
 
-Empty at first. New per item: a price in dollars that follows the coin (the server converts at purchase, and never by more than the last synced price says), a limited number, a time window, only from a tier up. Sold items keep their protection (`keepSold`). Free items from tiers, groups or rules are not sales and are never "owned" after the reason is gone, except items a rule has given: those are kept.
+Empty at first. New per item: a price in dollars that follows the coin (the server converts at purchase, and never by more than the last synced price says), a limited number, a time window, only from a tier up. Sold items keep their protection (`keepSold`): after the first sale the limited number only goes down, and never below what was sold. Free items from tiers, groups or rules are not sales and are never "owned" after the reason is gone, except items a rule has given: those are kept.
 
 ## 5. Dials, look, length
 

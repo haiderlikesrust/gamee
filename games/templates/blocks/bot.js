@@ -1,4 +1,4 @@
-import { THREE } from '@coinop/engine'
+import { THREE } from '@ploot/engine'
 import { createWalker } from './walk.js'
 
 // The test player. It follows the same steps as the panel at the top left: goes to

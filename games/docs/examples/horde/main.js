@@ -1,4 +1,4 @@
-import { creature, defineGame, humanoid, THREE, weapon } from '@coinop/engine'
+import { creature, defineGame, humanoid, THREE, weapon } from '@ploot/engine'
 import manifest from './manifest.json'
 
 // Everything that comes out of the fields. from: second of the run in which it starts to appear.

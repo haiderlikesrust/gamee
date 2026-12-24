@@ -4,11 +4,10 @@ import { useCallback, useEffect, useRef, type RefObject } from 'react'
 import { api, ApiFailure, coins, errorText } from '@/lib/client'
 import { gamePlayer, gameRule, practiceRules, type GameRule, type GameToHost, type HostToGame } from '@/lib/bridge'
 import { serverNow } from '@/lib/clock'
-import { payHours } from '@/lib/limits'
 import { listed } from '@/lib/rules'
 import type { GameDetail, PlayerState, RoundNews, RuleHit } from '@/lib/types'
 import { againAt } from './contest-lines'
-import { coinsIn, pays, waysOf, type RunResult } from './earn'
+import { coinsIn, payHoursNow, pays, waysOf, type RunResult } from './earn'
 import { newsLine } from './paid'
 import { ordinal } from './units'
 
@@ -76,7 +75,7 @@ export function useRuns({ mint, live, openSession, reopen, post, say, onChanged,
     const { game: g, session: s } = live.current
     if (!s?.player.wallet || s.player.wallet === g.creator) return
     const at = (ts: number, text: string) => { const ms = ts - serverNow(); if (ms > 0 && ms < HOUR) bells.current.push(setTimeout(() => say(text), ms)) }
-    for (const c of g.contests.filter((x) => x.state === 'running')) {
+    for (const c of g.contests.filter((x) => x.state === 'running' && !s.player.rests?.[x.id])) {
       at(c.endsAt - 60_000, `“${c.name}” ends in a minute. A run counts when it ends.`)
       at(c.endsAt, c.every !== 'event' && g.economy.treasury.contests.some((x) => x.id === c.id && againAt(c, x) === c.endsAt) ? `“${c.name}” is over. This run counts for its next round.` : `“${c.name}” is over. This run does not count for it.`)
     }
@@ -101,7 +100,7 @@ export function useRuns({ mint, live, openSession, reopen, post, say, onChanged,
       }
       // Nothing is lost yet, and this run would be played by the wrong rules.
       reopen()
-      say('An event has changed this game, so it opens again.')
+      say('This game has just changed, so it opens again.')
       return null
     }
     current.current = (async () => {
@@ -123,8 +122,8 @@ export function useRuns({ mint, live, openSession, reopen, post, say, onChanged,
 
   /** Tells the player about rules, inside the game where they are looking. */
   const tell = useCallback((hits: RuleHit[]) => {
-    const { symbol, rulePot, payoutsPaused, economy } = live.current.game
-    for (const h of hits) { const text = describeHit(h, symbol, rulePot?.coins, payoutsPaused, payHours(economy.treasury.rulePay)); if (text) post({ t: 'given', ruleId: h.rule, text }) }
+    const { game } = live.current, { symbol, rulePot, payoutsPaused } = game
+    for (const h of hits) { const text = describeHit(h, symbol, rulePot?.coins, payoutsPaused, payHoursNow(game)); if (text) post({ t: 'given', ruleId: h.rule, text }) }
   }, [live, post])
 
   const end = useCallback(async ({ score, plain, rules }: Extract<GameToHost, { t: 'runEnd' }>) => {

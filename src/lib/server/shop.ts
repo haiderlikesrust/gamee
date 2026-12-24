@@ -101,7 +101,7 @@ const lastPromised = (gameId: string, item: Item) => get<{ n: number }>('SELECT 
 export function recordPurchase(row: GameRow, intentId: string, wallet: string, itemId: string, price: bigint, signature: string): boolean {
   return tx(() => {
     // The intent id is the purchase id, so one payment can never deliver twice.
-    const added = run('INSERT OR IGNORE INTO purchases(id, game_id, wallet, item_id, coin, signature, created_at) VALUES(?,?,?,?,?,?,?)',
+    const added = run('INSERT OR IGNORE INTO purchases(id, game_id, wallet, item_id, coin, signature, created_at, noticed) VALUES(?,?,?,?,?,?,?,0)',
       intentId, row.id, wallet, itemId, String(price), signature, Date.now()).changes === 1
     if (!added) {
       const other = get<{ id: string }>('SELECT id FROM purchases WHERE signature = ?', signature)
@@ -113,8 +113,9 @@ export function recordPurchase(row: GameRow, intentId: string, wallet: string, i
   })
 }
 
-/** Players paid for these items or earned them, so they stay and never get weaker. One that is used up counts until then. */
+/** Players paid for these items or earned them, so they stay and never get weaker. One that is used up counts until then. Whoever bought one of five bought it because there are only five. */
 export function keepSold(row: GameRow, next: Economy): void {
+  const taken = takenOf(row.id)
   const owners = new Map(all<{ item: string; owners: number }>(
     `SELECT item, COUNT(*) owners FROM (
        SELECT item_id item, wallet, SUM(n) have FROM (
@@ -126,7 +127,9 @@ export function keepSold(row: GameRow, next: Economy): void {
   const buying = new Set(all<{ item: string }>(
     `SELECT json_extract(data, '$.purchase.itemId') item FROM intents WHERE game_id = ? AND ${PROMISED}`, row.id, Date.now() - ARRIVES_WITHIN).map((r) => r.item))
   for (const old of economyOf(gameById(row.id)!).items) {
-    const item = next.items.find((i) => i.id === old.id)
+    const item = next.items.find((i) => i.id === old.id), sold = taken.get(old.id) ?? 0
+    if (item && sold && old.stock && old.stock !== item.stock && (!item.stock || item.stock > old.stock)) fail(409, 'stock_promised', `"${old.name}" was sold as one of ${old.stock.toLocaleString('en-US')}, so there cannot be more of them now.`)
+    if (item && item.stock && item.stock < sold && item.stock !== old.stock) fail(409, 'stock_sold', `${sold.toLocaleString('en-US')} of "${old.name}" are sold already, so there cannot be fewer than that.`)
     if (item && item.kind === old.kind && item.effect.key === old.effect.key && item.effect.value >= old.effect.value) continue
     const n = owners.get(old.id) ?? 0
     if (n) fail(409, 'item_sold', `"${old.name}" belongs to ${n === 1 ? 'a player' : `${n} players`} who paid for it or earned it, so it cannot be removed or made weaker. You can change its name and price.`)

@@ -1,4 +1,4 @@
-import { angleDelta, creature, flatDistance, humanoid, sculpt, shade, THREE, weapon } from '@coinop/engine'
+import { angleDelta, creature, flatDistance, humanoid, sculpt, shade, THREE, weapon } from '@ploot/engine'
 import { createGolem } from './golem.js'
 
 // Who the player fights and how blows land on them. main.js calls spawn(kind),

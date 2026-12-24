@@ -13,7 +13,7 @@ import type { Work } from './changes'
 /** What the server can refuse about card packs. */
 const ABOUT_PACKS = ['no_plugin', 'no_pack', 'brand', 'wording']
 
-const draftKey = (mint: string) => `coinop:studio:${mint}`
+const draftKey = (mint: string) => `ploot:studio:${mint}`
 
 /** The rules as they are saved, the version the creator works on, and the way from one to the other. */
 export function useWork(game: GameDetail, config: PublicConfig | undefined, onSaved: () => void) {

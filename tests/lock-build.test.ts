@@ -18,7 +18,7 @@ vi.mock('../src/lib/server/ai/playtest', async (real) => ({
 
 const root = sandbox({ SITE_URL: 'http://localhost:3101' })
 const folder = (id: string) => path.join(root, 'games/templates', id)
-const put = (id: string, main = 'import { defineGame } from "@coinop/engine"\nexport default defineGame({})\n') => {
+const put = (id: string, main = 'import { defineGame } from "@ploot/engine"\nexport default defineGame({})\n') => {
   mkdirSync(folder(id), { recursive: true })
   writeFileSync(path.join(folder(id), 'main.js'), main)
   writeFileSync(path.join(folder(id), 'TEMPLATE.md'), '# Guide')

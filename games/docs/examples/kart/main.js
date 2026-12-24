@@ -1,4 +1,4 @@
-import { angleDelta, clamp, defineGame, humanoid, vehicle, World } from '@coinop/engine'
+import { angleDelta, clamp, defineGame, humanoid, vehicle, World } from '@ploot/engine'
 import manifest from './manifest.json'
 
 const LAPS = 2

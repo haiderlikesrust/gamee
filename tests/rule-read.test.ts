@@ -102,7 +102,24 @@ test('a model can say minutes, hours and how long a rule is open', () => {
   expect(from({ ...limit(1, 'hour', 1), ...only(0, 120) }, { now, launched: now - 1 })).toMatchObject({ ok: { time: { until: Date.UTC(2027, 0, 13, 11, 1) } } })
   // Before the launch there is no "from now on" that could be true.
   expect(from({ ...limit(1, 'hour', 1), ...only(0, 120) }, { now, launched: null })).toMatchObject({ ok: { time: { first: 120 } } })
-  for (const a of [limit(3, 'minute', 5), limit(3, 'minute'), limit(1, 'hour', 25), limit(6, 'hour', 1), only(5), only(99_999)]) expect(from({ ...limit(1, 'day'), ...a }), JSON.stringify(a)).toHaveProperty('problems')
+  for (const a of [limit(6, 'hour', 1), only(5), only(99_999)]) expect(from({ ...limit(1, 'day'), ...a }), JSON.stringify(a)).toHaveProperty('problems')
+})
+
+test('a limit that cannot be is settled, and the rest of the rule is kept', () => {
+  const g: Terms = { symbol: 'MOSS', economy: blankEconomy(), moments }
+  const from = (then: object, limit: object) => ruleFrom({ ...empty, then: [{ number: 100, seconds: 0, text: '', ...then }], limit }, g, 'r')
+  for (const limit of [{ times: 0, per: 'ever' }, { times: 5, per: 'minute', step: 1 }, { times: 3, per: 'minute', step: 5 }, { times: 1, per: 'hour', step: 25 }]) {
+    expect(from({ do: 'coins' }, limit), JSON.stringify(limit)).toMatchObject({ ok: { limit: { times: 5, per: 'day' } } })
+    expect(from({ do: 'points' }, limit), JSON.stringify(limit)).toMatchObject({ ok: { limit: { times: 100, per: 'run' } } })
+  }
+})
+
+test('what pays is a reward, and who pays is not', () => {
+  const g: Terms = { symbol: 'MOSS', economy: blankEconomy(), moments }
+  for (const s of ['Every headshot pays 5 coins', 'every headshot pays the player 5 coins.', 'Each headshot brings 5 coins', 'Every headshot nets 5 coins', 'headshots pay out 5 coins'])
+    expect(readRule(s, g), s).toMatchObject({ rule: { when: { on: 'moment', key: 'headshot' }, then: [{ do: 'coins', coins: 5 }] }, problem: null })
+  for (const s of ['When a boss is beaten, he pays 5 coins', 'the player pays 5 coins when a boss is beaten', 'every player pays 10 coins to start', 'the loser pays the winner 5 coins', 'players who are hit have to pay 5 coins'])
+    expect(readRule(s, g), s).toMatchObject({ rule: null, settled: true, problem: expect.stringContaining('never take them') })
 })
 
 test('an answer of a model names nothing the game does not have', () => {

@@ -23,7 +23,7 @@ vi.mock('node:fs/promises', async (original) => {
   }
 })
 
-const ROOT = mkdtempSync(path.join(tmpdir(), 'coinop-worst-'))
+const ROOT = mkdtempSync(path.join(tmpdir(), 'ploot-worst-'))
 const [DATA, PLACE, MIRROR] = [path.join(ROOT, 'data'), path.join(ROOT, 'copies'), path.join(ROOT, 'disk2', 'copies')]
 const SECRETS = { TREASURY_SEED: 'the-seed-that-nobody-may-ever-see-0123456789', SESSION_SECRET: 'the-session-secret-that-stays-here-0123456789', OPENROUTER_API_KEY: 'sk-or-v1-not-a-real-key-0123456789' }
 Object.assign(process.env, { DATA_DIR: DATA, BACKUP_DIR: PLACE, BACKUP_MIRROR: MIRROR, CHAIN_MODE: 'demo', AI_MODE: 'demo', SITE_URL: 'http://localhost:3108', ...SECRETS })
@@ -35,7 +35,7 @@ const { payoutsHeld } = await import('../src/lib/server/stops')
 const [MINUTE, HOUR] = [60_000, 3_600_000]
 const DAY = 24 * HOUR
 const T0 = Date.UTC(2027, 0, 13, 11, 30)
-const close = () => { const h = globalThis as unknown as { __coinopDb?: DatabaseSync }; h.__coinopDb?.close(); delete h.__coinopDb }
+const close = () => { const h = globalThis as unknown as { __plootDb?: DatabaseSync }; h.__plootDb?.close(); delete h.__plootDb }
 
 /** Every version has as many bytes as the next one, as real builds sometimes do. at: when it was built. */
 function version(id: string, n: number, what: string, at: number) {
@@ -97,7 +97,7 @@ test('a copy that fails leaves nothing behind, however often it is tried', async
   await B.backupRound(T0 + HOUR)
   expect(await kinds()).toEqual(['day'])
   // The same in the second place.
-  disk.broken = /disk2.*coinop\.db$/
+  disk.broken = /disk2.*ploot\.db$/
   await expect(B.backupRound(T0 + 2 * HOUR)).rejects.toThrow('ENOSPC')
   expect(readdirSync(MIRROR).filter((n) => n.endsWith('.partial'))).toEqual([])
   expect(await kinds()).toEqual(['hour', 'day'])
@@ -199,7 +199,7 @@ test('a worker that is killed in the middle of a copy, again and again: no half 
     halves += readdirSync(PLACE).filter((n) => n.endsWith('.partial')).length > halves ? 1 : 0
   }
   expect(halves).toBeGreaterThan(0)
-  for (const c of await B.listCopies(PLACE)) await B.checkDatabase(path.join(c.dir, 'coinop.db'))
+  for (const c of await B.listCopies(PLACE)) await B.checkDatabase(path.join(c.dir, 'ploot.db'))
   await B.backupRound(T0 + 2 * HOUR)
   const [c] = await B.listCopies(PLACE)
   expect(c!.paper).toMatchObject({ kind: 'day', madeAt: T0 + 2 * HOUR, files: { count: 78 } })
@@ -208,7 +208,7 @@ test('a worker that is killed in the middle of a copy, again and again: no half 
   expect(readdirSync(PLACE).filter((n) => n.endsWith('.partial') && existsSync(path.join(PLACE, n, 'copy.json')))).toEqual([])
 })
 
-test('only coinop.db is copied back by hand, and beside it lies what the dead site wrote last', async () => {
+test('only ploot.db is copied back by hand, and beside it lies what the dead site wrote last', async () => {
   D.kvSet('note', 'before the copy')
   const c = await B.makeCopy(PLACE, 'day', T0)
   close()
@@ -218,14 +218,14 @@ test('only coinop.db is copied back by hand, and beside it lies what the dead si
     const d = new DatabaseSync(process.argv[2]); d.exec('PRAGMA journal_mode = WAL')
     for (let i = 0; i < 200; i++) d.prepare('INSERT OR REPLACE INTO kv(key, value, updated_at) VALUES(?,?,0)').run(i ? 'k' + i : 'note', JSON.stringify('after the copy ' + 'x'.repeat(500)))
     process.send('done'); setInterval(() => {}, 1000)`)
-  const site = fork(file, [path.join(DATA, 'coinop.db')], { execArgv: [] })
+  const site = fork(file, [path.join(DATA, 'ploot.db')], { execArgv: [] })
   await new Promise((r) => site.once('message', r))
   const end = new Promise((r) => site.once('exit', r))
   site.kill('SIGKILL')
   await end
-  const wal = path.join(DATA, 'coinop.db-wal')
+  const wal = path.join(DATA, 'ploot.db-wal')
   expect(statSync(wal).size).toBeGreaterThan(100_000)
-  copyFileSync(path.join(c.dir, 'coinop.db'), path.join(DATA, 'coinop.db'))
+  copyFileSync(path.join(c.dir, 'ploot.db'), path.join(DATA, 'ploot.db'))
   utimesSync(wal, new Date(Date.now() - HOUR), new Date(Date.now() - HOUR))
 
   expect(D.kvGet('note')).toBe('before the copy')

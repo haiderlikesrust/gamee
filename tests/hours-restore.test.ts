@@ -42,7 +42,7 @@ const TABLES = ['demo_pools', 'demo_balances', 'demo_txs']
 async function disaster() {
   const kept = TABLES.map((t) => all<Record<string, string | number>>(`SELECT * FROM ${t}`))
   k.db().close()
-  delete (globalThis as { __coinopDb?: DatabaseSync }).__coinopDb
+  delete (globalThis as { __plootDb?: DatabaseSync }).__plootDb
   for (const n of readdirSync(k.DATA)) if (n !== 'elsewhere') rmSync(path.join(k.DATA, n), { recursive: true, maxRetries: 5 })
   await B.restoreCopy({ copy: (await B.listCopies(PLACE))[0]! })
   TABLES.forEach((t, i) => {

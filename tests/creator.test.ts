@@ -27,7 +27,7 @@ describe('lines that players read', () => {
   ])('fine: %s', (text) => { expect(textProblem(text)).toBeNull() })
 
   test.each([
-    'Go to rain.com', 'https://x.y', 'more at rain dot com', 'Write to @rain_team', 'Verify your wallet to play', 'Your wallet has been locked', 'Enter your seed phrase', 'Coinop team', 'Contact support', 'support staff here', 'C0inop giveaway',
+    'Go to rain.com', 'https://x.y', 'more at rain dot com', 'Write to @rain_team', 'Verify your wallet to play', 'Your wallet has been locked', 'Enter your seed phrase', 'Ploot team', 'Contact support', 'support staff here', 'Pl00t giveaway',
     'off\u200dicial', 'offi\uFE0Fcial', 'offi\u3164cial', 'offi\uFFA0cial', 'offi\u2800cial', 'go to evil\uFE0F.com', 'evil.\u0301com', 'evil。com', 'evil[.]com', 'ᴏꜰꜰɪᴄɪᴀʟ news', 'ꓳꓝꓝꓲꓚꓲꓮꓡ', 'օfficial', 'off_icial', 'o f f i c i a l news', 'connect-your-wallet', 'connect_your_wallet',
     'Free airdrop for all', 'Send 1 SOL to win', 'Approve this transaction', 'Claim your free tokens', 'Official update', 'Pikachu hunt', 'Sоlflare', 'Hid\u202Eden', 'Admin says hi', 'Collector Crypt says hi',
   ])('not fine: %s', (text) => { expect(textProblem(text)).toMatch(/\.$/) })
@@ -93,7 +93,7 @@ describe('at the launch', () => {
     const before = all('SELECT id FROM games').length
     const tries: Partial<Draft>[] = [
       { settings: { dials: { nope: 1 }, look: {}, minutes: 0, news: 'Go to rain.com', wishes: {}, never: '' } },
-      { economy: { ...blankEconomy(), tiers: [{ ...tier('everyone', 0), name: 'Coinop staff' }] } },
+      { economy: { ...blankEconomy(), tiers: [{ ...tier('everyone', 0), name: 'Ploot staff' }] } },
       { economy: { ...blankEconomy(), groups: [{ id: 'g', name: 'Friends', who: { kind: 'holds', game: 'not-there', coins: 5 }, perks: tier('x', 0).perks }] } },
     ]
     for (const t of tries) await expect(draft(t).then((d) => k.launch.prepareLaunch(d, wallet(), 0n))).rejects.toMatchObject({ status: 400 })

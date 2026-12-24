@@ -13,7 +13,7 @@ import { FakeRouter, pictureFailed, pictureLost, pictureReply, type Seen } from 
 // The painted cover of a coin: ordered when the coin is live, paid once, and never the same as somebody else's. The coins
 // are launched for real on the demo chain. OpenRouter is scripted and the browser is pretend.
 
-const DATA = mkdtempSync(path.join(tmpdir(), 'coinop-queue-'))
+const DATA = mkdtempSync(path.join(tmpdir(), 'ploot-queue-'))
 Object.assign(process.env, {
   DATA_DIR: DATA, CHAIN_MODE: 'demo', AI_MODE: 'openrouter', OPENROUTER_API_KEY: 'test-key-not-real', SESSION_SECRET: 'x'.repeat(40),
   SITE_URL: 'http://localhost:3101', STARTER_BUDGET_USD: '0.5', DEMO_AI_LIMIT_USD: '1000',
@@ -79,6 +79,8 @@ beforeEach(() => {
 const paintAll = async (n: number, cost = 0.05) => { router.replies = await Promise.all(Array.from({ length: n }, async () => { const n = ++painted; return pictureReply(await picture(`painted ${n}`, 960, 540), cost, `gen-p${n}`) })) }
 
 async function prepared(d: Partial<Draft> = {}) {
+  // The same draft twice within an hour is one coin. These tests want a new one each time.
+  D.run(`UPDATE intents SET created_at = 1 WHERE kind = 'launch'`)
   const p = await launch.prepareLaunch({ ...draft, ...d }, creator, 0n)
   return { id: p.gameId, pay: () => launch.settleIntent(p.signable.intent, `demo:${p.signable.intent}`, creator) }
 }
@@ -173,7 +175,7 @@ test('the lock comes first: what it refuses orders no picture, and a live coin h
 
 test('30 coins of one kind launched at once have 30 different pictures at every step', async () => {
   // The same name, words and logo, which is the hardest case.
-  const ids = await Promise.all(Array.from({ length: 30 }, () => coin()))
+  const ids = await Promise.all(Array.from({ length: 30 }, (_, i) => coin({ links: { website: `https://example.com/${i}` } })))
   expect(new Set(ids.map((id) => row(id).template)).size).toBe(1)
   const step = async () => {
     expect(ids.map(cover).filter((c) => c.startsWith('/brand/'))).toEqual([])
@@ -302,13 +304,13 @@ test('an unclear answer is never followed by a second picture before its price i
 test('a database put back from a copy paints again at most once, and its books say so', async () => {
   const id = await coin()
   await C.coverSweep()
-  const [file, old, late] = [path.join(DATA, 'coinop.db'), path.join(DATA, 'old.db'), path.join(DATA, 'late.db')]
+  const [file, old, late] = [path.join(DATA, 'ploot.db'), path.join(DATA, 'old.db'), path.join(DATA, 'late.db')]
   D.db().exec(`VACUUM INTO '${old.replaceAll('\\', '/')}'`)
   await paintAll(3)
   await Q.paintNext(never)
   D.db().exec(`VACUUM INTO '${late.replaceAll('\\', '/')}'`)
   const put = (copy: string) => {
-    D.db().close(); delete (globalThis as { __coinopDb?: unknown }).__coinopDb
+    D.db().close(); delete (globalThis as { __plootDb?: unknown }).__plootDb
     for (const end of ['-wal', '-shm']) rmSync(file + end, { force: true })
     copyFileSync(copy, file)
     Q.resetPainters(); Orders.orderMissing()
@@ -454,7 +456,7 @@ test('the drawn picture is served without a worker, and an address from an older
   expect([res.status, res.headers.get('cache-control')]).toEqual([200, 'public, max-age=31536000, immutable'])
   expect(await sharp(Buffer.from(await res.arrayBuffer())).metadata()).toMatchObject({ format: 'webp', width: 1200, height: 800 })
   expect((await get(file.replace('.1.', '.7.'))).headers.get('cache-control')).toBe('public, max-age=60')
-  for (const bad of ['nobody-1.1.webp', '..%2f..%2fcoinop.db', `${id}.webp`]) expect((await get(bad)).status).toBe(404)
+  for (const bad of ['nobody-1.1.webp', '..%2f..%2fploot.db', `${id}.webp`]) expect((await get(bad)).status).toBe(404)
 })
 
 test('the picture for chats follows the cover, under a new address each time, and is not kept for long before the last one', async () => {
@@ -496,6 +498,23 @@ test('what is no picture is never hung: rubbish, one colour, a stamp. A game pay
   await Q.paintNext(never)
   expect(order(id)).toMatchObject({ state: 'done', paid: 1 })
   expect(await sharp(await bytes(id)).metadata()).toMatchObject({ width: 1536, height: 864 })
+})
+
+test('a database that fails while a picture is painted does not take the worker down', async () => {
+  const id = await coin()
+  D.run('UPDATE covers SET created_at = 1')
+  const beats: (() => void)[] = []
+  const timer = vi.spyOn(globalThis, 'setInterval').mockImplementation(((f: () => void) => { beats.push(f); return 0 }) as never)
+  const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const good = pictureReply(await picture('beat', 960, 540), 0.05, 'gen-beat')
+  router.replies = [() => {
+    D.run('ALTER TABLE covers RENAME TO away')
+    try { for (const beat of beats) expect(beat).not.toThrow() } finally { D.run('ALTER TABLE away RENAME TO covers') }
+    return good
+  }]
+  try { await Q.paintNext(new AbortController().signal) } finally { timer.mockRestore(); quiet.mockRestore() }
+  expect(beats.length).toBeGreaterThan(0)
+  expect(order(id)).toMatchObject({ state: 'done' })
 })
 
 test('two coins that get the very same picture do not show the same one', async () => {

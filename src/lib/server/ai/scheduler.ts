@@ -1,24 +1,25 @@
 import { nanoid } from 'nanoid'
 import { MILESTONES, USD } from '../../types'
-import { addEvent, all, get, kvGet, kvSet, run, tx, type GameRow } from '../db'
+import { addEvent, all, booksHeld, get, kvGet, kvSet, run, tx, type GameRow } from '../db'
 import { env } from '../env'
 import { playerState } from '../games'
-import { budget, milestoneCost, milestoneThreshold } from '../ledger'
+import { budget } from '../ledger'
 import { bugIsCredible, bugSignature } from '../play'
 import { DAY } from '../rate'
-import { createJob, failedTries, isBuilt, MAX_ATTEMPTS, MIN_JOB_USD, takenDown } from './jobs'
+import { createJob, failedTries, FIX_BUDGET, isBuilt, MAX_ATTEMPTS, MIN_JOB_USD, openRepair, seenByBot, stepPrice, takenDown } from './jobs'
 import { aiPaused } from './openrouter'
 import { playtest, type PlaytestReport } from './playtest'
 import { rollback, versionDir } from './versions'
 
 // Decides what the builder works on next. Creates jobs, never runs them.
 
-const FIX_BUDGET = 3 * USD
 /** Wait before trying a failed milestone again. */
 const RETRY_AFTER = [0, 2 * 60_000, 10 * 60_000]
 const usd = (micros: number) => `$${(Math.max(0, micros) / USD).toFixed(2)}`
 
-const liveGames = () => all<GameRow>(`SELECT * FROM games WHERE status = 'live' AND version_n IS NOT NULL ORDER BY launched_at`)
+/** Without those that came back from the chain alone, as long as their books do not say what they have spent already. */
+const liveGames = () => all<GameRow>(`SELECT * FROM games WHERE status = 'live' AND version_n IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM kv WHERE key = 'recovered:' || games.id AND json_extract(value, '$.levelled') IS NULL) ORDER BY launched_at`)
 const busy = (gameId: string) => get(`SELECT 1 FROM jobs WHERE game_id = ? AND status IN ('queued','running')`, gameId) !== undefined
 
 // ---- Milestones -------------------------------------------------------------------
@@ -29,32 +30,23 @@ export function nextMilestone(g: GameRow) {
     // Upkeep pays for fixes and creator requests. It is never a build.
     if (m.id === 'upkeep') return null
     if (isBuilt(g.id, m.id)) continue
-    const lost = takenDown(g.id, m.id)
     // Built twice and taken down twice. A third time would only cost the game more.
-    if (lost.length > 1) continue
+    if (takenDown(g.id, m.id).length > 1) continue
     const tries = failedTries(g.id, m.id)
     if (tries >= MAX_ATTEMPTS) continue
     const last = get<{ t: number | null }>(`SELECT MAX(finished_at) t FROM jobs WHERE game_id = ? AND milestone = ? AND status = 'failed'`, g.id, m.id)?.t ?? 0
     if (Date.now() < last + RETRY_AFTER[tries]!) return null
-    const b = budget(g.id)
-    const cost = milestoneCost(g.target_usd, m.id)
-    if (lost[0] !== undefined && lost[0] > g.version_n!) {
-      // The files are still there, so this is a repair and not a second build.
-      const enough = b.available >= Math.min(cost, m.id === 'playable' ? MIN_JOB_USD : USD)
-      return enough ? { milestone: m, budget: Math.min(cost, FIX_BUDGET, b.available), tries, lost: lost[0] } : null
-    }
-    if (m.id === 'playable') {
-      // The starter credit pays for this one, so it runs with whatever is there.
-      return b.available >= MIN_JOB_USD ? { milestone: m, budget: Math.min(cost, b.available), tries, lost: lost[0] } : null
-    }
     // In order: a later milestone never overtakes one that is still waiting for money.
-    return b.earned >= milestoneThreshold(g.target_usd, m.id) && b.available >= cost ? { milestone: m, budget: cost, tries, lost: lost[0] } : null
+    const { missing, budget: most, lost } = stepPrice(g, m.id)
+    return missing > 0 ? null : { milestone: m, budget: most, tries, lost }
   }
   return null
 }
 
 /** Queues the next funded milestone of every game that has nothing running. */
 export function scheduleBuilds(): void {
+  // What the AI has cost since the copy was made is not in the books yet, and the same money would be spent twice.
+  if (booksHeld()) return
   for (const g of liveGames()) {
     // One bad game must not stop the others.
     try { scheduleNext(g) } catch (e) { console.error(`[scheduler] schedule for ${g.slug}: ${(e as Error).message}`) }
@@ -74,9 +66,6 @@ const scheduleNext = (g: GameRow) => tx(() => {
 })
 
 // ---- Hourly check -----------------------------------------------------------------
-
-/** The last version the bot itself saw a bug in. Browsers report crashes under the same name, and anybody can send such a report. */
-const seenByBot = (bugId: string) => `bug.bot.${bugId}`
 
 /** What the bot saw before a fix is no proof that the bug is back. */
 const isProven = (b: { id: string; version_n: number }) => (kvGet<number>(seenByBot(b.id)) ?? 0) >= b.version_n
@@ -118,7 +107,8 @@ function fileReport(gameId: string, version: number, r: PlaytestReport) {
  */
 export function scheduleFix(g: GameRow): string | null {
   return tx(() => {
-    if (busy(g.id)) return null
+    // A milestone that was taken down is repaired before anything new is published.
+    if (busy(g.id) || booksHeld() || openRepair(g)) return null
     const mayAsk = Date.now() - (kvGet<number>(lastTold(g.id)) ?? 0) >= DAY
     const bugs = all<{ id: string; version_n: number }>(`SELECT id, version_n FROM bugs WHERE game_id = ? AND status = 'open' AND NOT ${TAKEN_DOWN} ORDER BY source = 'auto' DESC, count DESC, last_seen DESC`, g.id)
       .map((b) => ({ ...b, proven: isProven(b) })).filter((b) => b.proven || (mayAsk && bugIsCredible(b.id))).slice(0, 8)
@@ -141,12 +131,19 @@ export function scheduleFix(g: GameRow): string | null {
   })
 }
 
-/** Plays every live game that is due, files what breaks, and queues a fix the game can afford. */
+/**
+ * Plays every live game that is due, files what breaks, and queues a fix the game can afford. One check takes about a
+ * minute, so with many games it takes longer than an hour until all of them had their turn: those that somebody has
+ * played since come first, and then the one that waits longest.
+ */
 export async function autofixSweep(signal?: AbortSignal): Promise<void> {
   const due = Date.now() - env().AUTOFIX_INTERVAL_MINUTES * 60_000
-  for (const g of liveGames()) {
+  const turn = liveGames().map((g) => ({ g, last: g.last_autofix_at ?? g.launched_at ?? g.created_at })).filter((x) => x.last <= due)
+    .map((x) => ({ ...x, played: get('SELECT 1 FROM sessions WHERE game_id = ? AND started_at > ? LIMIT 1', x.g.id, x.last) !== undefined }))
+    .sort((a, b) => Number(b.played) - Number(a.played) || a.last - b.last)
+  for (const { g } of turn) {
     if (signal?.aborted) return
-    if ((g.last_autofix_at ?? g.launched_at ?? g.created_at) > due || busy(g.id)) continue
+    if (busy(g.id)) continue
     const n = g.version_n!
     try {
       const { report } = await playtest(g.id, versionDir(g.id, n), { signal })

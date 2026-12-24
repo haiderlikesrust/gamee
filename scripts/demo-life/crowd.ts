@@ -10,7 +10,7 @@ const HOUR = 60 * MINUTE
 const LAMPORTS = 1e9
 
 /** Wallets that only trade. Anybody can work out their keys. */
-const WALLETS = Array.from({ length: 24 }, (_, i) => bs58.encode(nacl.sign.keyPair.fromSeed(createHash('sha256').update(`coinop-demo-crowd-${i}`).digest()).publicKey))
+const WALLETS = Array.from({ length: 24 }, (_, i) => bs58.encode(nacl.sign.keyPair.fromSeed(createHash('sha256').update(`ploot-demo-crowd-${i}`).digest()).publicKey))
 
 /** Numbers of its own, so that a bigger crowd changes nothing else in the demo. */
 function dice(name: string) {

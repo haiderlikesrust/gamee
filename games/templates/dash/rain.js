@@ -1,4 +1,4 @@
-import { THREE } from '@coinop/engine'
+import { THREE } from '@ploot/engine'
 import { paintUniforms } from './paint.js'
 
 // Rain, snow and embers that know how fast the camera flies: at speed they come

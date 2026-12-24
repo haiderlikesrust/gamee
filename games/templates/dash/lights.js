@@ -1,4 +1,4 @@
-import { clamp, damp, THREE } from '@coinop/engine'
+import { clamp, damp, THREE } from '@ploot/engine'
 import { LAMP } from './colors.js'
 import { paintUniforms } from './paint.js'
 

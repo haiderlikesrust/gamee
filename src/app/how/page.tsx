@@ -26,18 +26,18 @@ export default function HowPage() {
   const e = env()
   const fees = tradeFees()
   const packs = GAMES_SHOW_SPOTS ? siteStates()['collector-crypt'].mode : 'off'
-  const every = e.AUTOFIX_INTERVAL_MINUTES === 60 ? 'Every hour' : `Every ${e.AUTOFIX_INTERVAL_MINUTES} minutes`
+  const every = e.AUTOFIX_INTERVAL_MINUTES === 60 ? 'every hour' : `every ${e.AUTOFIX_INTERVAL_MINUTES} minutes`
   return (
     <Page className="pt-4 sm:pt-6">
       <h1 className="max-w-4xl text-[44px] leading-none tracking-[-0.03em] sm:text-6xl lg:text-[68px]">The coin pays for the game. The game gives the coin a use.</h1>
       <ol className="mt-10 grid gap-x-10 gap-y-7 sm:grid-cols-2 lg:grid-cols-4">
         <Step title="Launch the coin">It goes live on Meteora at a {dollars(e.START_CAP_USD)} market cap. You can buy first.</Step>
-        <Step title="Describe the game">Coinop starts from the closest game in its library, so there is something to play at once.</Step>
+        <Step title="Describe the game">Ploot starts from the closest game in its library, so there is something to play at once.</Step>
         <Step title="People trade">Every buy and sell pays a {fees.totalBps / 100}% fee. Most of it belongs to this game.</Step>
         <Step title="Players earn, the AI builds">One part of the fee pays the AI for the next piece of the game. The creator decides how much of another part players can earn, in the coin.</Step>
       </ol>
 
-      <Chapter id="money" title="Follow a trade" text="Meteora’s program splits the fee on-chain, before Coinop touches it. The second bar is the thin slice, enlarged.">
+      <Chapter id="money" title="Follow a trade" text="Meteora’s program splits the fee on-chain, before Ploot touches it. The second bar is the thin slice, enlarged.">
         <MoneyFlow fees={fees} />
         <div className="mt-8 grid gap-x-12 gap-y-7 px-1 md:grid-cols-3">
           <Point title="Pots never mix">Each part goes into a pot of its own in the moment it comes in. Neither the creator nor the AI can turn prize money into something else later.</Point>
@@ -93,11 +93,11 @@ export default function HowPage() {
         </dl>
       </Chapter>
 
-      <Chapter id="build" title="How far does trading carry a game?" text={<>A full build has a budget of {dollars(e.TARGET_BUDGET_USD)}, earned in steps. {e.STARTER_BUDGET_USD > 0 && `Coinop puts in the first ${dollars(e.STARTER_BUDGET_USD)}. `}Move the slider.</>}>
+      <Chapter id="build" title="How far does trading carry a game?" text={<>A full build has a budget of {dollars(e.TARGET_BUDGET_USD)}, earned in steps. {e.STARTER_BUDGET_USD > 0 && `Ploot puts in the first ${dollars(e.STARTER_BUDGET_USD)}. `}Move the slider.</>}>
         <Milestones opsBps={fees.opsBps} haircutBps={e.OPS_HAIRCUT_BPS} targetUsd={e.TARGET_BUDGET_USD} starterUsd={e.STARTER_BUDGET_USD} />
         <div className="mt-8 grid gap-x-12 gap-y-7 px-1 md:grid-cols-3">
           <Point title="Who writes it">Claude or ChatGPT, whichever the creator picked. The work is paid from this coin’s own fees, never from another coin’s.</Point>
-          <Point title={`${every}, a bug check`}>A bot plays the live version and reads the crash reports. If something is broken and the game can pay for it, the AI repairs it. If a new version crashes more than the old one, the old one comes back.</Point>
+          <Point title="Regular bug checks">A bot plays the live version again, {every} when there are few games and less often when there are many. It also reads the crash reports. If something is broken and the game can pay for it, the AI repairs it. If a new version crashes more than the old one, the old one comes back.</Point>
           <Point title={`At ${dollars(e.BOND_CAP_USD)}, the coin bonds`}>Until then the price follows from how much has been bought. After that the money moves to a regular Meteora pool and is locked there for good, and the same fee keeps paying the game.</Point>
         </div>
       </Chapter>
@@ -108,11 +108,11 @@ export default function HowPage() {
           <Choice title="The coin can go to zero">Most new coins lose most of their value. Early buyers and the creator can sell at any time. Never spend money you need.</Choice>
           <Choice title="What you earn can shrink">A prize follows the trading until its round ends, and it is paid in the coin. The price of that coin can fall before you get it and after.</Choice>
           <Choice title="A build can fail">The AI sometimes breaks things or runs out of budget. A failed version is not published, but the money it used is gone.</Choice>
-          <Choice title="Scores can be cheated">Games run in the player’s browser. Coinop refuses impossible scores, but not every trick, which is why payouts have limits.</Choice>
+          <Choice title="Scores can be cheated">Games run in the player’s browser. Ploot refuses impossible scores, but not every trick, which is why payouts have limits.</Choice>
           <Choice title="Rules can change">The creator can change prices, tiers and rules after you bought the coin. Running rounds and things you own are safe, and every change is listed.</Choice>
           <Choice title="A game can stop growing">No trades means no fees, and no fees means no new builds, fixes or prizes. The last working version stays online.</Choice>
           <Choice title="A creator can play too">The creator’s own wallet cannot win or earn anything. Nobody can prove who owns a second one.</Choice>
-          <Choice title="Coinop holds the treasuries">Every game has a treasury wallet of its own, and Coinop keeps its key. It uses that key only for what the rules say, and the creator’s wallet gets nothing from it. In an emergency Coinop can stop payouts or move a treasury by hand, and the page of the game says so.</Choice>
+          <Choice title="Ploot holds the treasuries">Every game has a treasury wallet of its own, and Ploot keeps its key. It uses that key only for what the rules say, and the creator’s wallet gets nothing from it. In an emergency Ploot can stop payouts or move a treasury by hand, and the page of the game says so.</Choice>
           <Choice title="Names can be taken down">Coins and games that use somebody else’s name or characters can be removed.</Choice>
           <Choice title="Code can have holes">Games run in a locked box with no access to your wallet. Read what your wallet shows you before you sign, every time.</Choice>
           {packs !== 'off' && <Choice title="A pack can disappoint">A card can be worth less than its pack. Players must be 18, some countries are left out, and nobody needs a pack to finish a game.</Choice>}

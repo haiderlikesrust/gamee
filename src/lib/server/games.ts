@@ -6,7 +6,7 @@ import {
 import { besideOf, byCalendar, isShort, lengthOf, ruleOpenAt, SHORT, startOfNext } from '../limits'
 import { describePrize } from '../rules'
 import { coverComing } from './ai/cover-orders'
-import { isBuilt, MAX_ATTEMPTS, takenDown } from './ai/jobs'
+import { isBuilt, MAX_ATTEMPTS, MOVED, stepPrice, takenDown } from './ai/jobs'
 import { versionFile } from './ai/versions'
 import { waitingRules } from './ai/wiring'
 import { leaderboard } from './boards'
@@ -14,13 +14,13 @@ import { all, CHANGE, get, type GameRow, type JobRow, type RoundRow } from './db
 import { bestRule, comingFor, eventPrize, mayBePaid, payable, rulePot, waiting, winnersOver } from './earn'
 import { env } from './env'
 import { firstCover } from './first-cover'
-import { budget, done, milestoneCost, pots, treasury } from './ledger'
+import { budget, done, milestoneCost, pots, treasury, type Budget } from './ledger'
 import { COIN_UNIT, coinPriceUsd, dialsOf, economyOf, liveManifest, payoutsOn, payoutsPaused, settingsOf, utcDay, worthUsd } from './lookup'
 import { isPlatform } from './platform'
 import { badgesOf, inventoryOf, standingOf } from './players'
 import { pluginsOf, spotsOf } from './plugins/settings'
 import { DAY, HOUR, MINUTE } from './rate'
-import { bestOf, contestPrizes, minuteOf, rulesOf, taken, titleOf, tooLittle, type EventRules } from './rounds'
+import { bestOf, contestPrizes, minuteOf, restsOf, rivalsNow, rulesOf, taken, titleOf, tooLittle, type EventRules } from './rounds'
 import { coinRulesLeft, rulesLeft } from './rulebook'
 import { shopOf } from './shop'
 import { NO_COINS, percentOf } from './treasury'
@@ -36,9 +36,10 @@ export const coverOf = (row: Pick<GameRow, 'id' | 'cover' | 'version_n'>) => row
 
 // ---- Cards and pages ------------------------------------------------------
 
-function milestoneViews(row: GameRow, earned: number): MilestoneView[] {
-  const jobs = all<{ milestone: string | null; status: string; spent: number }>(
-    'SELECT milestone, status, spent_usd spent FROM jobs WHERE game_id = ? ORDER BY created_at, rowid', row.id)
+function milestoneViews(row: GameRow, b: Budget): MilestoneView[] {
+  const { earned } = b
+  const jobs = all<{ milestone: string | null; status: string; error: string | null; spent: number }>(
+    'SELECT milestone, status, error, spent_usd spent FROM jobs WHERE game_id = ? ORDER BY created_at, rowid', row.id)
   let before = 0
   return MILESTONES.map((m) => {
     const cost = milestoneCost(row.target_usd, m.id)
@@ -46,17 +47,21 @@ function milestoneViews(row: GameRow, earned: number): MilestoneView[] {
     before += cost
     // Upkeep never has a build of its own. It pays for fixes and change requests.
     const mine = jobs.filter((j) => (m.id === 'upkeep' ? j.milestone === null : j.milestone === m.id))
-    const failures = mine.filter((j) => j.status === 'failed').length
+    const failures = mine.filter((j) => j.status === 'failed' && j.error !== MOVED).length
+    const tried = mine.some((j) => j.status === 'failed')
     const passed = mine.some((j) => j.status === 'passed')
+    const built = passed && isBuilt(row.id, m.id)
+    const { missing, needs } = built ? { missing: 0, needs: cost } : stepPrice(row, m.id, b, mine.length > 0)
     let state: MilestoneView['state'] = 'locked'
     if (m.id === 'upkeep') state = funded >= 1 ? 'done' : 'locked'
     // A build whose version was taken down is repaired once, so until then it is not done.
-    else if (passed && isBuilt(row.id, m.id)) state = 'done'
+    else if (built) state = 'done'
     else if (mine.some((j) => j.status === 'running')) state = 'building'
     // The scheduler gives up after this many tries, or when the repair was taken down too. Until then a failed one is waiting for its next.
     else if (failures >= MAX_ATTEMPTS || (passed && takenDown(row.id, m.id).length > 1)) state = 'failed'
-    else if (passed || failures > 0 || funded >= 1 || mine.some((j) => j.status === 'queued')) state = 'queued'
-    return { id: m.id, name: m.name, goal: m.goal, costUsd: cost / USD, funded, state, spentUsd: mine.reduce((s, j) => s + j.spent, 0) / USD }
+    // Without the money for it nothing is next, whatever was earned or tried before.
+    else if (mine.some((j) => j.status === 'queued') || (missing === 0 && (passed || tried || funded >= 1))) state = 'queued'
+    return { id: m.id, name: m.name, goal: m.goal, costUsd: cost / USD, funded, state, spentUsd: mine.reduce((s, j) => s + j.spent, 0) / USD, missingUsd: missing / USD, needsUsd: needs / USD }
   })
 }
 
@@ -122,8 +127,8 @@ function largestPrize(row: GameRow, now: number): GameCard['prize'] {
 }
 
 export function gameCard(row: GameRow): GameCard {
-  const { earned } = budget(row.id)
-  return card(row, milestoneViews(row, earned), earned)
+  const money = budget(row.id)
+  return card(row, milestoneViews(row, money), money.earned)
 }
 
 // ---- Rounds ----------------------------------------------------------------
@@ -151,17 +156,17 @@ function contestViews(row: GameRow, economy: Economy, now: number): ContestView[
     const enough = !tooLittle(row, prize, c.winners)
     return { prizeUsd: worthUsd(row, payable(prize)), dayUsd: worthUsd(row, payable(day)), passed, pays: enough, note: describePrize(enough ? 'pays' : held ? 'limit' : 'little', passed, held) }
   }
-  const boardFor = (r: RoundRow) => bestOf(row, r, BOARD_ROWS)
+  const boardFor = (r: RoundRow): Pick<ContestView, 'board' | 'rivals'> => { const rivals = rivalsNow(row, r); return { board: bestOf(row, r, BOARD_ROWS), ...(rivals !== undefined && { rivals }) } }
   const views = open.map((r): ContestView => {
     if (r.kind === 'contest') {
       const c = rulesOf<Contest>(r)
-      return { ...c, line: '', twist: null, state: 'running', startsAt: r.starts_at, endsAt: r.ends_at, ...prizeOf(r, c), board: boardFor(r) }
+      return { ...c, line: '', twist: null, state: 'running', startsAt: r.starts_at, endsAt: r.ends_at, ...prizeOf(r, c), ...boardFor(r) }
     }
     const e = rulesOf<EventRules>(r)
     const running = r.starts_at <= now
     return {
       ...e, id: r.id, every: 'event', sitOut: 0, state: running ? 'running' : 'waiting', startsAt: r.starts_at, endsAt: r.ends_at,
-      prizeUsd: worthUsd(row, payable(eventPrize(row, r, now))), board: running ? boardFor(r) : [],
+      prizeUsd: worthUsd(row, payable(eventPrize(row, r, now))), ...(running ? boardFor(r) : { board: [] }),
     }
   })
   return [...views, ...next.map((r): ContestView => {
@@ -179,23 +184,43 @@ const counting = (row: GameRow, now: number): GameDetail['counting'] =>
     .filter((r) => r.status === 'paying' || now - r.ends_at < MINUTE || (r.kind === 'event' ? winnersOver(row, r, now) > 0 : waiting(row, now).each.has(r.id))).slice(0, 5)
     .map((r) => ({ id: r.id, name: titleOf(r), endedAt: r.ends_at }))
 
+/** How many payments of rules are listed beside the last twelve rounds. Rules can pay every hour, and must not push the winners out. */
+const RULES_LISTED = 4
+/** How many players of such a payment. There can be hundreds. */
+const PAID_LISTED = 50
+/** Everybody who was paid last, the newest first: the winners of rounds, and players who did what a rule says. */
+const results = (row: GameRow): RoundResult[] => [...roundsWon(row), ...paidByRules(row)].sort((a, b) => b.endedAt - a.endedAt)
+
+type Reward = { wallet: string; rank: number; coin: string; status: string; waits: number; paid_at: number | null; signature: string | null }
+const REWARD = 'SELECT wallet, rank, coin, status, waits, paid_at, signature FROM rewards WHERE game_id = ? AND round = ?'
+const paidAt = (won: Reward[]) => (won.every((w) => w.paid_at) ? Math.max(...won.map((w) => w.paid_at!)) : null)
+const toWinner = (w: Reward): RoundResult['winners'][number] => ({
+  wallet: w.wallet, rank: w.rank, coin: w.coin, paid: w.status === 'paid',
+  ...(w.status === 'pending' && w.waits === NO_COINS && { short: true as const }),
+  ...(w.signature && env().CHAIN_MODE !== 'demo' && { signature: w.signature }),
+})
+
+/** What rules paid the last times. A time in which they paid nobody is not in it. */
+function paidByRules(row: GameRow): RoundResult[] {
+  const last = all<RoundRow>(`SELECT * FROM rounds r WHERE game_id = ? AND kind = 'rules' AND settled_at IS NOT NULL AND EXISTS (SELECT 1 FROM rewards w WHERE w.game_id = r.game_id AND w.round = r.id) ORDER BY settled_at DESC LIMIT ${RULES_LISTED}`, row.id)
+  return last.map((r) => {
+    const won = all<Reward>(REWARD, row.id, r.id).sort((a, b) => Number(BigInt(b.coin) - BigInt(a.coin)) || a.wallet.localeCompare(b.wallet)), waiting = won.filter((w) => w.status !== 'paid').length
+    return {
+      id: r.id, name: titleOf(r), endedAt: r.ends_at, rules: true, paidAt: paidAt(won), winners: won.slice(0, PAID_LISTED).map(toWinner),
+      ...(won.length > PAID_LISTED && { more: won.length - PAID_LISTED }), ...(waiting > 0 && { waiting }),
+    }
+  })
+}
+
 /** The last rounds somebody won. */
-function results(row: GameRow): RoundResult[] {
+function roundsWon(row: GameRow): RoundResult[] {
   // A round has 50 winners at most, so the last 600 are enough for twelve rounds, however many there have been.
   const last = all<{ round: string }>('SELECT round FROM (SELECT round, created_at FROM rewards WHERE game_id = ? AND rank > 0 ORDER BY created_at DESC LIMIT 600) GROUP BY round ORDER BY MAX(created_at) DESC LIMIT 12', row.id)
   return last.map(({ round: id }) => {
     const r = get<RoundRow>('SELECT * FROM rounds WHERE id = ?', id)
-    const won = all<{ wallet: string; rank: number; coin: string; status: string; waits: number; paid_at: number | null; signature: string | null }>('SELECT wallet, rank, coin, status, waits, paid_at, signature FROM rewards WHERE game_id = ? AND round = ? ORDER BY rank', row.id, id)
-    return {
-      paidAt: won.every((w) => w.paid_at) ? Math.max(...won.map((w) => w.paid_at!)) : null,
-      // Before there were rounds, a round was a day.
-      id, name: r ? titleOf(r) : 'Best of the day', endedAt: r?.ends_at ?? Date.parse(id) + DAY,
-      winners: won.map((w) => ({
-        wallet: w.wallet, rank: w.rank, coin: w.coin, paid: w.status === 'paid',
-        ...(w.status === 'pending' && w.waits === NO_COINS && { short: true as const }),
-        ...(w.signature && env().CHAIN_MODE !== 'demo' && { signature: w.signature }),
-      })),
-    }
+    const won = all<Reward>(`${REWARD} ORDER BY rank`, row.id, id)
+    // Before there were rounds, a round was a day.
+    return { id, name: r ? titleOf(r) : 'Best of the day', endedAt: r?.ends_at ?? Date.parse(id) + DAY, paidAt: paidAt(won), winners: won.map(toWinner) }
   })
 }
 
@@ -218,7 +243,7 @@ export function gameDetail(row: GameRow): GameDetail {
   const now = Date.now()
   const money = budget(row.id)
   const economy = economyOf(row)
-  const milestones = milestoneViews(row, money.earned)
+  const milestones = milestoneViews(row, money)
   const manifest = liveManifest(row)
   const job = get<Pick<JobRow, 'id' | 'kind' | 'milestone' | 'status'>>(`SELECT id, kind, milestone, status FROM jobs WHERE game_id = ? AND status IN ('queued','running')`, row.id)
   return {
@@ -280,21 +305,6 @@ export function feed(gameId: string, after?: number): BuildEvent[] {
   return rows.map((e) => ({ ...e }))
 }
 
-const RANGES = { '1h': HOUR, '1d': DAY, '1w': 7 * DAY } as const
-export type PriceRange = keyof typeof RANGES | 'all'
-
-export function priceHistory(row: GameRow, range: PriceRange): [number, number][] {
-  const now = Date.now()
-  const born = row.launched_at ?? row.created_at
-  const from = range === 'all' ? born : Math.max(now - RANGES[range], born)
-  const bucket = Math.max(1, Math.ceil((now - from) / 240))
-  // With MAX(ts), SQLite takes the cap from that same row: the last price in each bucket.
-  const points = all<{ ts: number; cap: number }>(
-    'SELECT MAX(ts) ts, market_cap_usd cap FROM prices WHERE game_id = ? AND ts >= ? GROUP BY ts / ? ORDER BY ts', row.id, from, bucket)
-  // Carry the price into a quiet window so its chart does not start in mid-air.
-  const before = get<{ cap: number }>('SELECT market_cap_usd cap FROM prices WHERE game_id = ? AND ts < ? ORDER BY ts DESC LIMIT 1', row.id, from)
-  return [...(before ? [[from, before.cap] as [number, number]] : []), ...points.map((p): [number, number] => [p.ts, p.cap])]
-}
 
 // ---- Players --------------------------------------------------------------
 
@@ -302,7 +312,9 @@ export function priceHistory(row: GameRow, range: PriceRange): [number, number][
 export async function playerState(row: GameRow, wallet: string | null): Promise<PlayerState> {
   const economy = economyOf(row)
   const who = await standingOf(row, wallet, economy)
+  const rests = wallet ? restsOf(row, wallet) : {}
   return {
+    ...(Object.keys(rests).length > 0 && { rests }),
     wallet, balance: who.balance, tier: who.tier, groups: who.groups.map((g) => g.name),
     inventory: inventoryOf(row, wallet, who.tier.perks, economy),
     ...(wallet ? { badges: badgesOf(row.id, wallet), rules: rulesLeft(row, wallet, who, economy), coinRules: coinRulesLeft(row, wallet), coming: comingFor(row, wallet) } : { badges: [], rules: {}, coming: [] }),

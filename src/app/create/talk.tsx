@@ -1,15 +1,17 @@
 'use client'
 
-import { useEffect, useId, useRef, useState, type Ref } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react'
 import { lineProblem, readOwn, type Meant } from '@/components/brief/check'
 import { AddLine, Line, Lines } from '@/components/brief/lines'
 import { PayoutsPaused } from '@/components/game/bits'
 import { More, TextButton } from '@/components/rules/fields'
+import { LooseLines } from '@/components/rules/loose'
 import { borrowedNames } from '@/components/rules/plugins'
 import { Button, cx, Spinner } from '@/components/ui'
-import { alsoWanted, answer, briefOf, coinLinesOf, ASK_LIMITS, BRIEF_LIMITS, givenTo, isAboutCoins, isLock, linesOf, notesOf, openQuestions, questionsOf, settleSteps, strayEdits, type BuildStep, type Drawn, type Given, type Question, type Talk as State, type Told } from '@/lib/brief'
+import { alsoWanted, answer, briefOf, ASK_LIMITS, BRIEF_LIMITS, givenTo, hear, isAboutCoins, isLock, linesOf, looseOf, notesOf, openQuestions, questionsOf, settleSteps, strayEdits, type BuildStep, type Drawn, type Given, type Loose, type Question, type Talk as State, type Told } from '@/lib/brief'
 import { settledLine } from '@/lib/lock'
-import { MILESTONES, type PublicConfig } from '@/lib/types'
+import { MILESTONES, type Economy, type PublicConfig } from '@/lib/types'
+import { CoinLines, coinsOf } from './coin-lines'
 import type { TalkView } from './use-talk'
 
 // The questions after the description, one at a time, and then the brief: what will be built, in lines the creator
@@ -21,7 +23,10 @@ const word = (n: number) => ['no', 'one', 'two', 'three', 'four', 'five', 'six',
 
 const NO_ANSWER = 'The questions did not load. Try again, or go on. If something has to be settled first, the launch tells you, and it costs nothing.'
 
-export function Talk({ view, config, typed, held }: { view: TalkView; config: PublicConfig | undefined; /** Enough words to read. */ typed: boolean; /** They wanted to go on without having seen the questions. */ held: boolean }) {
+/** The rulebook of this launch, for what can be added to it from here. */
+interface Money { economy: Economy; symbol: string; onEconomy: (next: Economy) => void }
+
+export function Talk({ view, config, typed, held, money, onRule }: { view: TalkView; config: PublicConfig | undefined; /** Enough words to read. */ typed: boolean; /** They wanted to go on without having seen the questions. */ held: boolean; money: Money; /** They want a rule from these words about coins. */ onRule: (words: string) => void }) {
   const { talk, busy, stale, failed, read, set } = view
   /** An answered question that is opened again. */
   const [again, setAgain] = useState<string | null>(null)
@@ -49,16 +54,20 @@ export function Talk({ view, config, typed, held }: { view: TalkView; config: Pu
   const open = openQuestions(talk)
   const now = again ? all.find((q) => q.id === again) : talk.skipped ? open.find(isLock) : open[0]
   const goTo = (id: string | null) => { moved.current = true; setAgain(id) }
+  const loose = { onMake: (l: Loose) => onRule(l.words), onNothing: (words: string) => set(hear(talk, words)) }
+  const said = coinsOf(talk)
+  /** Who earns coins has one place, at the end of the questions. */
+  const coins = said && <Lines title="Coins for players"><CoinLines {...said} {...loose} economy={money.economy} symbol={money.symbol} onChange={money.onEconomy} /><Payouts config={config} className="my-2" /></Lines>
   const give = (g: Given) => { goTo(null); set(answer(talk, g)) }
   return (
     <section aria-label="Questions about your game" className={box}>
       {now
-        ? <Ask key={now.id} talk={talk} view={view} config={config} q={now} at={all.indexOf(now) + 1} of={all.length} others={open.some((q) => !isLock(q)) && !talk.skipped} first={!again && !talk.given.length} held={held} again={!!again} moved={moved.current} onGive={give}
+        ? <Ask key={now.id} loose={<LooseLines className="mt-2" lines={looseOf(talk)} {...loose} />} talk={talk} view={view} config={config} q={now} at={all.indexOf(now) + 1} of={all.length} others={open.some((q) => !isLock(q)) && !talk.skipped} first={!again && !talk.given.length} held={held} again={!!again} moved={moved.current} onGive={give}
             onBack={again ? () => goTo(null) : all.indexOf(now) > 0 ? () => goTo(all[all.indexOf(now) - 1]!.id) : undefined}
             onSkip={() => { goTo(null); set({ ...talk, skipped: true }) }} />
         : talk.skipped && !talk.given.length && !talk.extra.length && !Object.keys(talk.edits).length
-          ? <Skipped talk={talk} open={open.length} moved={moved.current} onAnswer={() => { goTo(null); set({ ...talk, skipped: false }) }} />
-          : <Brief talk={talk} view={view} config={config} open={open.length} moved={moved.current} onAgain={goTo} onAnswer={() => { goTo(null); set({ ...talk, skipped: false }) }} set={set} />}
+          ? <Skipped coins={coins} talk={talk} open={open.length} moved={moved.current} onAnswer={() => { goTo(null); set({ ...talk, skipped: false }) }} />
+          : <Brief coins={coins} talk={talk} view={view} config={config} open={open.length} moved={moved.current} onAgain={goTo} onAnswer={() => { goTo(null); set({ ...talk, skipped: false }) }} set={set} />}
     </section>
   )
 }
@@ -76,12 +85,13 @@ function useArrive(moved: boolean) {
 }
 
 /** What was understood, and what is not possible. Shown before the first question. What a question is about it says itself, and somebody else's name is told about right under the description. */
-function Understood({ talk, notes, head }: { talk: State; notes: Told[]; head?: Ref<HTMLHeadingElement> }) {
+function Understood({ talk, notes, loose, head }: { talk: State; loose?: ReactNode; notes: Told[]; head?: Ref<HTMLHeadingElement> }) {
   return (
     <>
       <h3 ref={head} tabIndex={-1} className="scroll-mt-28 outline-none font-sans! text-[15px] font-semibold tracking-normal! text-ink-2">What the AI understood</h3>
       <p className="mt-1 text-pretty text-lg leading-relaxed [overflow-wrap:anywhere]">{talk.ask.understood}</p>
       <Notes notes={notes} />
+      {loose}
     </>
   )
 }
@@ -113,8 +123,8 @@ const Payouts = ({ config, className }: { config: PublicConfig | undefined; clas
 
 export const tile = 'flex min-h-14 w-full items-center gap-3 rounded-[18px] bg-surface px-5 py-3 text-left font-semibold leading-snug transition hover:bg-line/40 dark:bg-line dark:hover:bg-line/70'
 
-function Ask({ talk, view, config, q, at, of, others, first, held, again, moved, onGive, onBack, onSkip }: {
-  talk: State; view: TalkView; config: PublicConfig | undefined; q: Question; at: number; of: number; /** There are open questions that can be skipped. */ others: boolean; first: boolean; held: boolean; again: boolean; moved: boolean
+function Ask({ talk, loose, view, config, q, at, of, others, first, held, again, moved, onGive, onBack, onSkip }: {
+  talk: State; loose: ReactNode; view: TalkView; config: PublicConfig | undefined; q: Question; at: number; of: number; /** There are open questions that can be skipped. */ others: boolean; first: boolean; held: boolean; again: boolean; moved: boolean
   onGive: (g: Given) => void; onBack?: () => void; onSkip: () => void
 }) {
   const id = useId()
@@ -142,7 +152,7 @@ function Ask({ talk, view, config, q, at, of, others, first, held, again, moved,
     <div>
       {held && first && !view.open.length && <p role="status" className="mb-4 text-pretty font-medium">Before you go on: the AI has {word(of)} {of === 1 ? 'question' : 'short questions'}. Answer what you like, or press the button again to go on without.</p>}
       {!first && <Decided talk={talk} />}
-      {first && <><Understood talk={talk} notes={talk.ask.notes.filter((n) => n.id !== 'brands' || !borrowedNames(talk.prompt).length)} /><hr className="my-5 border-line" /></>}
+      {first && <><Understood loose={loose} talk={talk} notes={talk.ask.notes.filter((n) => n.id !== 'brands' || !borrowedNames(talk.prompt).length)} /><hr className="my-5 border-line" /></>}
       <div className="flex min-h-11 items-center justify-between gap-3">
         <p className="num text-[15px] text-ink-2">{again && was ? 'Change your answer' : `Question ${at} of ${of}`}</p>
         {onBack && <TextButton className="ml-0! mr-0!" onClick={onBack}>{again ? 'Leave it' : 'Back'}</TextButton>}
@@ -176,13 +186,14 @@ function Ask({ talk, view, config, q, at, of, others, first, held, again, moved,
   )
 }
 
-function Skipped({ talk, open, moved, onAnswer }: { talk: State; open: number; moved: boolean; onAnswer: () => void }) {
+function Skipped({ talk, coins, open, moved, onAnswer }: { talk: State; coins: ReactNode; open: number; moved: boolean; onAnswer: () => void }) {
   const head = useArrive(moved)
   return (
     <div>
-      <Understood talk={talk} notes={notesOf(talk)} head={head} />
-      <p className="mt-4 text-pretty text-ink-2">You skipped the questions. The AI decides what your description leaves open. Who earns coins stays up to you, in the next step.</p>
+      <Understood talk={talk} notes={notesOf(talk).filter((n) => n.id !== 'rule')} head={head} />
+      <p className="mt-4 text-pretty text-ink-2">You skipped the questions. The AI decides what your description leaves open. Who earns coins stays up to you{coins ? '' : ', in the next step'}.</p>
       {open > 0 && <Button size="sm" className="mt-3 h-11! bg-surface!" onClick={onAnswer}>Answer {word(open)} {open === 1 ? 'question' : 'questions'}</Button>}
+      {coins}
     </div>
   )
 }
@@ -196,7 +207,7 @@ function saidTo(q: Question, g: Given | undefined) {
   return g.own ?? g.question.answers.find((a) => a.id === g.pick)?.text ?? ''
 }
 
-function Brief({ talk, view, config, open, moved, onAgain, onAnswer, set }: { talk: State; view: TalkView; config: PublicConfig | undefined; open: number; moved: boolean; onAgain: (id: string) => void; onAnswer: () => void; set: (next: State) => void }) {
+function Brief({ talk, coins, view, config, open, moved, onAgain, onAnswer, set }: { talk: State; coins: ReactNode; view: TalkView; config: PublicConfig | undefined; open: number; moved: boolean; onAgain: (id: string) => void; onAnswer: () => void; set: (next: State) => void }) {
   const head = useArrive(moved)
   const lines = linesOf(talk)
   const before = linesOf({ ...talk, edits: {} })
@@ -205,9 +216,8 @@ function Brief({ talk, view, config, open, moved, onAgain, onAnswer, set }: { ta
   const must = settleSteps(lines.filter((l) => l.side === 'must')).slice(0, BRIEF_LIMITS.must)
   const never = lines.filter((l) => l.side === 'never').slice(0, BRIEF_LIMITS.never)
   const [first, later] = [must.filter((l) => l.step === 'playable'), must.filter((l) => l.step !== 'playable')]
-  const notes = notesOf(talk)
+  const notes = notesOf(talk).filter((n) => n.id !== 'rule')
   const asked = questionsOf(talk)
-  const coins = coinLinesOf(talk)
   const strays = strayEdits(talk)
   const check = lineProblem(view.template, undefined, briefOf(talk).not)
 
@@ -255,7 +265,7 @@ function Brief({ talk, view, config, open, moved, onAgain, onAnswer, set }: { ta
           </Lines>
         )}
         {notes.length > 0 && <Lines title="Not in it, and why"><div className="pb-1"><Notes notes={notes} /></div></Lines>}
-        {coins.length > 0 && <Lines title="Coins for players"><p className="pt-0.5 text-pretty text-[15px] text-ink-2"><b className="font-semibold text-ink [overflow-wrap:anywhere]">“{coins.join('”, “')}”</b> {coins.length === 1 ? 'is' : 'are'} not set yet. The next step has what fits, and you say there how much it pays.</p><Payouts config={config} className="my-2" /></Lines>}
+        {coins}
         {asked.length > 0 && (
           <div className="mt-5"><More label="Your answers"><div className="divide-y divide-line">
             {asked.map((q) => (

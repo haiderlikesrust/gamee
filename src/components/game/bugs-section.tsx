@@ -43,8 +43,8 @@ export function Bugs({ game, onReport, getSession, onSent }: { game: GameDetail;
   return (
     <section>
       <SectionHead title={bugs.length ? 'Known bugs' : 'No known bugs'} aside={<Button onClick={onReport}>Report a bug</Button>}>
-        A bot plays the game every hour, and the AI fixes what the game can pay for. What you report gets fixed once a second player has it too, once a day with everything else that was reported.
-        {game.nextAutofixAt && <> Next check <Until ts={game.nextAutofixAt} due="is starting" />.</>}
+        A bot plays the game from time to time, and the AI fixes what the game can pay for. What you report gets fixed once a second player has it too, once a day with everything else that was reported.
+        {game.nextAutofixAt && <> Next check <Until ts={game.nextAutofixAt} due="soon" />.</>}
       </SectionHead>
       {bugs.length > 0 && (
         <ul className="space-y-4">

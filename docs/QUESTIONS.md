@@ -7,9 +7,9 @@ After the description, the AI says what it understood, asks what it still needs 
 1. The creator writes the description and leaves the field. `POST /api/ask` reads it.
 2. One question at a time: two to four answers that belong to this idea, own words, or "You decide". For coins that button says "I set that later", because the AI never decides about money. Five questions at most, and two more that follow from an answer. None when the description says everything. Whoever presses Launch or Next without having seen them is shown them once, and the next press goes on.
 3. The brief: the game in a few sentences, what comes with the first build, what comes later when trading has paid for it, what must never be in it, and what is not possible. Every line can be changed.
-4. What the description and the answers say about coins waits in step 3 as an offer. Nothing is added by itself, and the creator says how much. The words stay with the brief (`coins`), and the studio shows them as long as nobody can earn anything. The builder never reads them.
+4. What the description and the answers say about coins stands under the brief as one list, "Coins for players" (`coinsOf` in `src/app/create/coin-lines.tsx`), and waits in step 3 as an offer. Every sentence is in it once. A contest can be added there with one press, because whoever launches from step 2 never sees step 3 (`contestsOf` finds it with the words that ask for it, `ask.offered`). When it is not quite what was asked for, the same row says how it differs. Words that nothing came from can be made a rule (see "The last net"). For the rest the row says that the next step has it. Nothing is added by itself, and the creator says how much. The words stay with the brief (`coins`), and the studio shows them as long as nobody can earn anything. The builder never reads them.
 
-The browser keeps the conversation (`coinop:questions`). It belongs to the description and to the base game the creator chose, when they came from one. When either changes it is read again, and answers that still fit stay (`keepAnswers`). A line the creator had written over the old text is offered again (`strayEdits`).
+The browser keeps the conversation (`ploot:questions`). It belongs to the description and to the base game the creator chose, when they came from one. When either changes it is read again, and answers that still fit stay (`keepAnswers`). Once a base was chosen, the questions and the brief are about that kind of game, whatever kind the description names (`Start.chosen`). A line the creator had written over the old text is offered again (`strayEdits`).
 
 ## The lock
 
@@ -34,6 +34,8 @@ A wish is settled when the brief has an entry in `not` with `how`:
 - `meant`: "I did not mean it that way". It counts for these words. Other words are a new question. This is the way out when our word lists are wrong.
 - Or the words are not in the description any more.
 
+An answer changes no text. So a promise about money that everybody reads (`promise` in `lock.ts`: the name and the description of the coin, news, names and lines of contests, events, items, badges and rules) is only settled when that text says something else, or with `meant`. The names and lines are read for promises about money and for nothing else. The same is read on every save after the launch (`checkPromises`), and the admin page lists for two weeks the coins whose creator said `meant` about such words.
+
 Skipping settles nothing. The other questions can still be skipped. Next to the Launch button stands what is open, in one line, with a jump to it. The button is never grey: it leads to the question. Nothing the creator wrote is deleted, so they can come back when it is possible.
 
 **With a model.** What a model read in the same text before counts too, and is not paid again. A text no model has read is read once at the launch, within the limits below. A model that is down opens nothing, because the words are read in any case, and it keeps nobody out, because every question has an answer.
@@ -44,7 +46,9 @@ Skipping settles nothing. The other questions can still be skipped. Next to the 
 |---|---|---|
 | Another game | `together`, `price`, `people`, `chat`, `saves`, `making`, `internet`, `platform`, `device`, `adult` | Without it, it is not the game that was asked for |
 | A promise about money | `pot`, `entry`, `luck`, `first`, `self`, `holders`, `othermoney`, `invites` | People would buy or play for something that never comes |
-| A note, stops nobody | `brands` (same game, own names), `look` (same game, drawn in the way of its base), `paying` (possible, as a rule or a contest in the next step) | The AI replaces it, and the page says so |
+| A note, stops nobody | `brands` (same game, own names; a console the game shall run on is no brand but the wish `platform`, see `consoles.ts`), `look` (same game, drawn in the way of its base), `paying` (possible, as a rule or a contest in the next step) | The AI replaces it, and the page says so |
+
+**Earning coins that a rule can pay never stops a launch**, also when a model calls it impossible: `withLocks` gets the words that the rules on offer stand on (`paidIn`). This holds only while the wish asks for nothing beyond them, and only for promises about money. "30 coins a race" is no entry fee then, and "pay 30 coins a race" and "30 coins a race to enter" stay one (`isPaidOut`). The text for buyers, the rules in words and the lines players read are held to the same (`besideOf`).
 
 **After the launch** the same holds in the studio. A new line that is impossible is not saved, and a change request for it is refused before it costs anything. A line from before the lock is put aside with its reason, and does not stop other changes. A new wish for a build step and a new rule in words are refused as well (`checkAdded`). "I mean something else, save it" sends the same again with `?meant=1`. What stood there before stays.
 
@@ -73,6 +77,7 @@ That the finished game itself runs is the other half: see "A game that runs, bef
 | `ask/wishes.ts` | Cuts a description into wishes and finds what it says already |
 | `ask/bank.ts` | Questions written by hand for all 24 kinds of games, and for any other |
 | `ask/coins.ts` | Everything about coins. Never written by a model. Times in words are read by `read/times.ts`, the limits stand in `limits.ts` |
+| `read/earn.ts`, `read/claims.ts` | What a description says about earning: by words, and the check of what a model has found |
 | `ask/model.ts` | The one call to a model, and the checks of its answer |
 | `ask/index.ts` | Puts them together, and keeps each answer (`asks`) |
 | `src/lib/server/brief.ts` | Stores the brief (`briefs`), and what the studio shows |
@@ -111,7 +116,8 @@ Set `can: true` in `can.ts`. The wish is not refused any more, the prompts chang
 
 - Every wish has a number. The model must say for each what became of it, or its answer is refused.
 - What stands in the list is found by words, without a model, in English, Spanish, French, German and Portuguese. "No multiplayer" is not a wish for multiplayer.
-- A line about coins that cannot become a rule, a contest or an event is named as well.
+- A line about coins that cannot become a rule, a contest or an event is named as well, in the creator's own words ("coins for saving the cat"), with the same button as the last net below. Only what has no room there (more than `ASK_LIMITS.loose`) is a note. As a note of its own stands a fixed number of coins for the best player, because a contest pays a part of the prize pot. When the sentence says what to do and how many coins it pays, but the game has no such moment, it becomes a rule with a "when" in words, and the AI builds the moment. An event on a day of the calendar ("saturday 8pm") cannot be set before the launch, and the note says so. "No coins for second place" is about who earns: it is no line for the builder and does not make the whole game one without coins.
+- **The last net, for coins.** Words about coins that no rule, contest, note or question came from are told back in one line: "Nobody earns anything for “10 coins a head” yet." One press makes a rule: the creator taps the moment, the amount and how often, and only the number in their own words is filled in. The other press says that nothing is meant, and the line is gone for good (`heard`). It is in `ask.loose` and comes from `leftOver()` in `read/earn.ts`. It says nothing about a price, a story or a payment that was denied, no launch waits for it, and `openIn()` does not know it. A thing that stands alone with an amount ("neon lights 900 coins") is taken for a price. Tested in `tests/earn-net.test.ts`.
 - Bullets, numbers and headings are only the form of a description. What has no room as a line of its own (12 must, 8 never, minus one for every open question) stays in the text about the game.
 - Two wishes that cannot both be true are a question (`clash`): by words "no enemies" and enemies, or easy and hard. A model may find others. Until it is answered neither is a line.
 - When a line that must never be in names something that also stands in another line, the page says that it counts more.
@@ -123,7 +129,9 @@ One call, only for a signed-in wallet: 8 an hour per wallet, 16 per address, 5 d
 
 What a model writes is refused when it asks for names, prices or the base game, writes about earning, promises something from the list, names somebody else's work, or is longer than it may be. It is told once what is wrong. After that the bad part is left out.
 
-**Cost, calculated and not measured:** about 2,000 tokens in and 1,200 out. At the price of `claude-haiku-5.5` on 2026-12-23 (0.10 and 0.50 dollars per million) that is **0.08 cents per creator**, and twice that when it has to answer again. With a model at 2 and 10 dollars it would be 1.6 cents. There is no price in the code: it is read from OpenRouter before each call. The brief needs no second call, because every answer brings its own line.
+**It also finds what the words miss about earning, and decides nothing.** The same call lists every sentence that pays players for playing (`earn`). `read/claims.ts` takes one only when the sentence stands in the description, the amount stands in that sentence as coins that somebody receives, and the moment is one of this game. How often is read from the words and never from the model. The moment that the model names counts only when the sentence speaks of the same thing and says what makes it harder ("without a scratch"). Otherwise, and when the game has no such moment, the creator's words stay. When the model leaves out a condition ("without damage"), there is no rule, and the sentence is told back. What the words are sure about always counts more. Without a model, or when it fails, the words alone decide.
+
+**Cost, calculated and not measured:** about 3,100 tokens in and 1,300 out. At the price of `claude-haiku-5.5` on 2026-12-23 (0.10 and 0.50 dollars per million) that is **0.1 cents per creator**, and twice that when it has to answer again. With a model at 2 and 10 dollars it would be 1.9 cents. There is no price in the code: it is read from OpenRouter before each call. The brief needs no second call, because every answer brings its own line.
 
 ## What the builder does with it
 

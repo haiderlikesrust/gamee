@@ -1,4 +1,4 @@
-import { THREE, loadTexture, surface } from '@coinop/engine'
+import { THREE, loadTexture, surface } from '@ploot/engine'
 
 // Swaps the painted pictures behind the engine's surface names for photographs.
 // After photos() everything drawn with surface 'rock', 'planks', 'roof' and so on

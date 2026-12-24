@@ -21,7 +21,7 @@ const ARM_MS = 700
 const COIN = 10n ** BigInt(COIN_DECIMALS)
 
 /**
- * Drawn by Coinop, never by the game. The game only says which item. The price
+ * Drawn by Ploot, never by the game. The game only says which item. The price
  * comes from the server and nothing is signed until the player presses Pay here.
  */
 export function PurchaseSheet({ game, item, account, onClose, onTrade }: {

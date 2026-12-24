@@ -1,4 +1,4 @@
-import { THREE } from '@coinop/engine'
+import { THREE } from '@ploot/engine'
 import { makeBench } from './bench.js'
 import { Card } from './card.js'
 import { LAMPLIGHT } from './colors.js'

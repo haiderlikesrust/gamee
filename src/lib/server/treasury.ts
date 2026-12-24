@@ -225,19 +225,23 @@ const later = (id: string, wait: number) => { const n = (tries.get(id)?.n ?? 0) 
 /** At the same time. The chain confirms a payment in about a second, and winners should not wait for each other. */
 const LANES = 8
 
-/** How many payments a game has sent in 24 hours, and with those it still owes. We pay for each of them. */
-export const paymentsOf = (gameId: string, owed = false) => get<{ n: number }>('SELECT COUNT(*) n FROM rewards WHERE game_id = ? AND paid_at > ?', gameId, Date.now() - DAY)!.n
-  + (owed ? get<{ n: number }>(`SELECT COUNT(*) n FROM rewards WHERE status = 'pending' AND game_id = ? AND waits = 0`, gameId)!.n : 0)
+/**
+ * How many payments of coins from rules a game has sent in 24 hours, and with those it still owes. We pay for each of them.
+ * Winners are not counted, because winnersAnHour already says how many there can be, and they must not wait for the crowd.
+ */
+export const paymentsOf = (gameId: string, owed = false) => get<{ n: number }>('SELECT COUNT(*) n FROM rewards WHERE game_id = ? AND rank = 0 AND paid_at > ?', gameId, Date.now() - DAY)!.n
+  + (owed ? get<{ n: number }>(`SELECT COUNT(*) n FROM rewards WHERE status = 'pending' AND game_id = ? AND rank = 0 AND waits = 0`, gameId)!.n : 0)
 
 /** Sends what players are owed. The reward id travels with each payment, so a retry after a crash cannot pay twice. */
 export async function payPending(): Promise<void> {
   if (!payoutsOn() || payoutsHeld()) return
   return oneAtATime('pay-rewards', async () => {
     // The winners of a round come before coins from rules, because there can be thousands of those at midnight.
-    const waiting = all<{ id: string; game_id: string; pot: PotId; wallet: string; coin: string }>(`SELECT id, game_id, pot, wallet, coin FROM rewards WHERE status = 'pending' ORDER BY rank = 0, created_at, rank`)
+    const waiting = all<{ id: string; game_id: string; pot: PotId; wallet: string; coin: string; rank: number }>(`SELECT id, game_id, pot, wallet, coin, rank FROM rewards WHERE status = 'pending' ORDER BY rank = 0, created_at, rank`)
     const left = new Map<string, number>()
     const queue = waiting.filter((r) => {
       if ((tries.get(r.id)?.at ?? 0) > Date.now()) return false
+      if (r.rank > 0) return true
       const n = left.get(r.game_id) ?? PAYMENTS_A_DAY - paymentsOf(r.game_id)
       left.set(r.game_id, n - 1)
       return n > 0
@@ -267,8 +271,8 @@ export async function payPending(): Promise<void> {
         const coin = BigInt(r.coin)
         const has = await look(row)
         if (!has) return later(r.id, 10 * SECOND)
-        // It may just have been found on the chain.
-        if (!get(`SELECT 1 FROM rewards WHERE id = ? AND status = 'pending'`, r.id)) return
+        // It may just have been found on the chain, or its place went to somebody else.
+        if (!get(`SELECT 1 FROM rewards WHERE id = ? AND wallet = ? AND status = 'pending'`, r.id, r.wallet)) return
         const before = get<{ note: string; created_at: number }>(`SELECT note, created_at FROM ledger WHERE kind = 'reward' AND ref = ?`, r.id)
         if (before) return void run(`UPDATE rewards SET status = 'paid', signature = ?, paid_at = ? WHERE id = ?`, before.note, before.created_at, r.id)
         if (least(has.coin, pots(row.id)[r.pot].coin - has.sending[r.pot]) < coin) {

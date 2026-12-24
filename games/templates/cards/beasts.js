@@ -1,4 +1,4 @@
-import { clamp, defineCreature, lerp, mix, smooth } from '@coinop/engine'
+import { clamp, defineCreature, lerp, mix, smooth } from '@ploot/engine'
 
 // Four-legged figures. Each animal is a short list of numbers, one function draws them all,
 // so a new animal is a new entry in BEASTS. Sizes are for an animal about 1 high that looks

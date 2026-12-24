@@ -133,20 +133,30 @@ export const STORIES: Story[] = [
     bugs: [{ at: 98, text: 'The door of the third court stays shut', by: 5 }, { at: 3, text: 'The trader walks through the well sometimes', by: 2 }],
   },
   {
-    slug: 'brass-arena', days: 6, trades: { n: 210, drift: 0.28, size: 0.35 }, crowd: 2600, players: 18, runs: 120, pace: 55, buyers: 5,
+    slug: 'hollow-quarter', days: 6, trades: { n: 210, drift: 0.28, size: 0.35 }, crowd: 2600, players: 18, runs: 120, pace: 60, buyers: 5,
     rulebook: [{ at: 140, economy: {
-      items: [item({ id: 'hot-barrel', name: 'Hot barrel', description: 'A quarter more damage, for good.', price: 200_000, kind: 'unlock', effect: { key: 'damage', value: 1.25 } }), item({ id: 'spare-heart', name: 'Spare heart', description: 'One more life in your next run.', price: 15_000, kind: 'consumable', effect: { key: 'lives', value: 1 } })],
-      rules: [
-        rule({ id: 'clean', when: { on: 'moment', key: 'clean-wave', nth: 1 }, then: [{ do: 'score', times: 2, seconds: 20 }], limit: { times: 3, per: 'run' } }),
-        rule({ id: 'boss', when: { on: 'moment', key: 'boss-beaten', nth: 1 }, then: [{ do: 'life', lives: 1 }, { do: 'say', text: 'Reload. More are coming.' }], limit: { times: 2, per: 'run' } }),
+      tiers: [tier('everyone', 'Everyone', 0), tier('squad', 'Squad', 150_000, { scoreMultiplier: 1.1 }), tier('old-hand', 'Old hand', 1_500_000, { scoreMultiplier: 1.25, extraLives: 1, unlocks: ['gold'] })],
+      items: [
+        item({ id: 'match-barrel', name: 'Match barrel', description: 'Every gun does a quarter more damage, for good.', price: 220_000, kind: 'unlock', effect: { key: 'damage', value: 1.25 } }),
+        item({ id: 'plated-vest', name: 'Plated vest', description: 'Start every run with 25 more health.', price: 160_000, kind: 'unlock', effect: { key: 'health', value: 25 } }),
+        item({ id: 'field-dressing', name: 'Field dressing', description: 'Get back up once more. Works at once when you buy it in a run.', price: 15_000, kind: 'consumable', effect: { key: 'lives', value: 1 } }),
+        item({ id: 'winter-paint', name: 'Winter paint', description: 'Looks only. White paint for your guns.', price: 60_000, kind: 'cosmetic', effect: { key: 'skin', value: 5 } }),
       ],
-      treasury: { fees: { prizes: 0, events: 0, build: 100, burn: 0 }, shop: { prizes: 100, events: 0, burn: 0 }, contests: [contest({ id: 'week', name: 'Best shot', every: 'week', share: 30, winners: 3 })], rulePay: saving },
+      rules: [
+        rule({ id: 'house', when: { on: 'moment', key: 'house-cleared', nth: 1 }, then: [{ do: 'heal', percent: 100 }, { do: 'say', text: 'The house is clear. Take a breath.' }], limit: { times: 1, per: 'run' } }),
+        rule({ id: 'counter', when: { on: 'moment', key: 'counter-attack', nth: 1 }, then: [{ do: 'boost', what: 'damage', times: 1.4, seconds: 25 }], limit: { times: 2, per: 'run' } }),
+        rule({ id: 'gunner', when: { on: 'moment', key: 'boss-beaten', nth: 1 }, then: [{ do: 'coins', coins: 2_500 }], limit: { times: 1, per: 'day' } }),
+        rule({ id: 'heads', when: { on: 'moment', key: 'headshot', nth: 25 }, then: [{ do: 'badge', name: 'Steady hand' }], limit: { times: 1, per: 'ever' } }),
+      ],
+      treasury: { fees: { prizes: 60, events: 0, build: 40, burn: 0 }, shop: { prizes: 100, events: 0, burn: 0 }, contests: [contest({ id: 'week', name: 'Best operation of the week', every: 'week', share: 30, winners: 3 })], rulePay: saving },
     } }],
+    settings: [{ at: 40, set: { dials: { grenades: 4 }, news: 'One more grenade for everybody since this morning. The house is still the hard part.' } }],
     builds: [
-      { at: 138, took: 0.5, milestone: 'playable', cost: 0.9, steps: ['Reading the game and the prompt.', 'Tuning the rifle.'], notes: 'The rifle kicks, the arena is louder and wave one starts sooner.' },
-      { at: 80, took: 1.3, milestone: 'core', cost: 7.7, theme: { time: 'night', weather: 'rain' }, steps: ['Brass lifts that change the arena every third wave.', 'Testing with a bot for ten waves.'], notes: 'Lifts change the arena every third wave.' },
-      { at: 0.6, milestone: 'world', cost: 2.8, steps: ['Drawing the new arena from your words.', 'Placing lights along the lifts.'], notes: '' },
+      { at: 138, took: 0.6, milestone: 'playable', cost: 0.9, steps: ['Reading the game and the prompt.', 'Walking the street from the tent to the yard.'], notes: 'The first men notice you later, so there is time to look around.' },
+      { at: 80, took: 1.6, milestone: 'core', cost: 8.4, steps: ['Planning a second way into the house.', 'Playing the counter attack three times in a real browser.'], notes: 'The counter attack comes from two sides now, and the gunner arrives last.' },
+      { at: 0.6, milestone: 'world', cost: 2.8, steps: ['Drawing the way back at night.', 'Checking that every goal can be reached.'], notes: '' },
     ],
+    bugs: [{ at: 30, text: 'A soldier stood in the doorway of the house and did not move', by: 3 }],
   },
   {
     slug: 'drift-harbour', days: 5, trades: { n: 95, drift: 0.24, size: 0.3 }, crowd: 1000, players: 14, runs: 90, pace: 40, buyers: 3,
@@ -156,7 +166,7 @@ export const STORIES: Story[] = [
       rules: [rule({ id: 'overtake', when: { on: 'moment', key: 'overtake', nth: 3 }, then: [{ do: 'boost', what: 'speed', times: 1.2, seconds: 5 }], limit: { times: 5, per: 'run' } })],
       treasury: { fees: { prizes: 0, events: 100, build: 0, burn: 0 }, shop: { prizes: 0, events: 100, burn: 0 }, contests: [], rulePay: saving },
     } }],
-    settings: [{ at: 20, set: { news: 'Night race tomorrow. The whole pot of the last days is in it.' } }],
+    settings: [{ at: 20, set: { news: 'Night race tomorrow, five hours along the water. Eight drivers win.' } }],
     events: [{ at: 20, starts: -22, hours: 5, event: event({ name: 'Night race', line: 'Lights out along the water. Top speed is up.', winners: 8, twist: { dials: { topSpeed: 40 }, look: { time: 'night', weather: 'clear' } } }) }],
     builds: [{ at: 100, took: 0.6, milestone: 'playable', cost: 0.8, theme: { time: 'dusk' }, steps: ['Reading the game and the prompt.', 'Moving the track to the water.'], notes: 'The track runs along the harbour now, and drifting charges a little faster.' }],
   },
@@ -186,14 +196,6 @@ export const STORIES: Story[] = [
     slug: 'cloud-hopper', days: 4, trades: { n: 42, drift: -0.05, size: 0.25 }, crowd: 260, players: 8, runs: 40, pace: 25,
     rulebook: [{ at: 90, economy: { treasury: { fees: { prizes: 40, events: 0, build: 0, burn: 60 }, shop: { prizes: 0, events: 0, burn: 100 }, contests: [contest({ id: 'day', name: 'Highest of the day', every: 'day', share: 15, winners: 3, minHold: 1_000 })], rulePay: { ...saving, share: 0 } } } }],
     builds: [{ at: 60, took: 0.4, milestone: 'playable', cost: 0.7, steps: ['Reading the game and the prompt.'], notes: 'Softer landings and a glider that carries a second longer.' }],
-  },
-  {
-    slug: 'lantern-mine', days: 3, trades: { n: 26, drift: 0.3, size: 0.4 }, crowd: 160, players: 7, runs: 26, pace: 45,
-    builds: [
-      { at: 60, took: 0.5, milestone: 'playable', cost: 0.8, theme: { time: 'night', weather: 'fog' }, steps: ['Reading the game and the prompt.', 'Turning the lights down.'], notes: 'The mine is dark now. Your lamp is most of the light.' },
-      { at: 0.3, request: null, cost: 0.1, steps: ['Reading the reports.'], notes: '' },
-    ],
-    bugs: [{ at: 1, text: 'The lamp goes out after the second wave and does not come back', by: 3 }],
   },
   {
     slug: 'moth-lantern', days: 2, trades: { last: [40, 31, 6], size: 1.4 }, players: 4, runs: 9, pace: 22,
@@ -272,7 +274,7 @@ export const STORIES: Story[] = [
   { slug: 'paper-harbour', days: 0.05, trades: { last: [], size: 0 }, players: 0, runs: 0, pace: 20 },
   // The site's own coin. It is not the biggest one here, so a list shows whether it is pinned.
   {
-    slug: 'coinop', days: 3.5, trades: { n: 38, drift: 0.15, size: 0.3 }, crowd: 700, players: 9, runs: 34, pace: 25,
+    slug: 'ploot', days: 3.5, trades: { n: 38, drift: 0.15, size: 0.3 }, crowd: 700, players: 9, runs: 34, pace: 25,
     rulebook: [{ at: 80, economy: { treasury: { fees: { prizes: 100, events: 0, build: 0, burn: 0 }, shop: { prizes: 100, events: 0, burn: 0 }, contests: [contest({ id: 'day', name: 'Best of the day', every: 'day', share: 15, winners: 3, minHold: 1_000 })], rulePay: { ...saving, share: 0 } } } }],
     builds: [{ at: 50, took: 0.4, milestone: 'playable', cost: 0.7, steps: ['Reading the game and the prompt.'], notes: 'The first gaps are easier, and coins show the way.' }],
   },

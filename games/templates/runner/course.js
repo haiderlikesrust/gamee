@@ -1,4 +1,4 @@
-import { angleDelta, clamp, lerp, Rng, TAU, THREE } from '@coinop/engine'
+import { angleDelta, clamp, lerp, Rng, TAU, THREE } from '@ploot/engine'
 import { peak, reach, readMoves } from './moves.js'
 import { opening, SECTIONS } from './sections.js'
 

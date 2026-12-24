@@ -1,4 +1,4 @@
-import { PERSON, THREE, TAU, Rng, defineLook, humanoid, noise } from '@coinop/engine'
+import { PERSON, THREE, TAU, Rng, defineLook, humanoid, noise } from '@ploot/engine'
 import { GATE, WAGON, height } from './map.js'
 
 // Everything people have built: the wall with its gate, the town behind it, the bridge,

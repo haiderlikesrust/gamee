@@ -138,7 +138,7 @@ const DX = [1, -1, 0, 0, 1, 1, -1, -1], DZ = [0, 0, 1, -1, 1, -1, 1, -1], BACK =
 
 // ---- Mobs -------------------------------------------------------------------
 
-export interface HitInfo { from?: { x: number; z: number }; point?: THREE.Vector3; crit?: boolean; knock?: number; silent?: boolean }
+export interface HitInfo { from?: { x: number; z: number }; point?: THREE.Vector3; crit?: boolean; knock?: number; silent?: boolean; /** What did it, for a game that tells grenades from bullets. */ cause?: string }
 
 export interface MobOptions {
   body: Character | Creature

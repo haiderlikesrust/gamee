@@ -3,14 +3,13 @@
 import type { ReactNode } from 'react'
 import { TimeLeft } from '@/components/game/bits'
 import { toWin } from '@/components/game/contest-lines'
-import { waysOf } from '@/components/game/earn'
+import { payHoursNow, waysOf } from '@/components/game/earn'
 import { SparkIcon } from '@/components/game/icons'
 import { PotIcon } from '@/components/rules/icons'
 import { MiniBar, POT_FILL } from '@/components/rules/split-bar'
 import { TextButton } from '@/components/rules/fields'
 import { cx } from '@/components/ui'
 import { coins, shortAddress, usd, wholeCents } from '@/lib/client'
-import { payHours } from '@/lib/limits'
 import { POT_IDS, POTS, type ContestView, type GameDetail, type PotId } from '@/lib/types'
 
 /** What the money did so far, one short line for each pot. */
@@ -32,7 +31,7 @@ export function Numbers({ game, locked, onOpen }: { game: GameDetail; /** Treasu
   const next = game.contests.filter((c) => c.state === 'waiting')
   const rules = waysOf(game).filter((w) => w.kind === 'rule')
   const pot = game.rulePot
-  const since = payHours(game.economy.treasury.rulePay) === 24 ? 'today' : 'since the last payment'
+  const since = payHoursNow(game) === 24 ? 'today' : 'since the last payment'
   return (
     <section aria-label="Right now" className="rounded-card bg-surface px-5 pb-7 pt-6 sm:px-8 sm:pb-9 sm:pt-8">
       <div className="flex flex-wrap items-end justify-between gap-x-12 gap-y-5">

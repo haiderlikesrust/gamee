@@ -1,4 +1,4 @@
-import { blockSky, blockWorld, ramp } from '@coinop/engine'
+import { blockSky, blockWorld, ramp } from '@ploot/engine'
 
 // The place: the island, the camp with the old beacon, the four beacon sites, the
 // chests and the trees. Also what stays when a new run starts.

@@ -1,13 +1,15 @@
 import { asSentence, BRIEF_LIMITS, isEmpty, type Ask, type Brief } from '../../brief'
 import { aboutOf, isMeant, openIn, wishText, type About, type Open, type Wish } from '../../lock'
 import { TEMPLATES, type Draft, type GamePlan } from '../../types'
+import { kvGet, kvSet } from '../db'
 import { env } from '../env'
 import { fail } from '../http'
 import { HOUR, hit } from '../rate'
 import { askedBefore, askFor, type Start } from './ask'
 import type { Made } from './ask/can'
+import { paidIn } from './read/prompt'
 import { missingKind } from './ask/kinds'
-import { wishesAbout, wishesOf, withLocks } from './ask/locks'
+import { promisesIn, wishesAbout, wishesOf, withLocks } from './ask/locks'
 import { templateManifest } from './plan'
 
 // The lock of a launch, on the server. It works everything out again from the text itself and believes nothing that a
@@ -19,11 +21,12 @@ export async function askWithLocks(prompt: string, start: Start, o: { mayUseMode
   const missing = await missingKind(prompt)
   // As long as nobody knows what it starts from, the questions of a model would be about the wrong game. It is asked after that.
   const ask = await askFor(prompt, start, { mayUseModel: o.mayUseModel && !(missing && !start.close) })
-  return { ...withLocks(ask, prompt, { asks: askedBefore(prompt), about: o.about, made: templateManifest(start.template) }), ...(missing && { missing }) }
+  const made = templateManifest(start.template)
+  return { ...withLocks(ask, prompt, { asks: askedBefore(prompt), about: o.about, made, paid: paidIn(prompt, made.moments, made.without) }), ...(missing && { missing }) }
 }
 
 /** The base from the plan, as the questions want it. */
-export const startOf = (plan: Pick<GamePlan, 'template' | 'fit' | 'chosen'>): Start => ({ template: plan.template, close: !!plan.chosen || plan.fit === 'good' })
+export const startOf = (plan: Pick<GamePlan, 'template' | 'fit' | 'chosen'>): Start => ({ template: plan.template, close: !!plan.chosen || plan.fit === 'good', ...(plan.chosen && { chosen: true }) })
 
 /** Lines the AI would have to build and cannot. made: the game it builds them in. A line the creator says is meant another way is fine, and so are words of the description (`said`) once they are settled there. */
 export function openLines(brief: Pick<Brief, 'game' | 'must' | 'not'>, lines = [brief.game, ...brief.must.map((m) => m.text)], said = '', made?: Made): Open[] {
@@ -47,6 +50,25 @@ export function checkAdded(before: Pick<About, 'wishes' | 'rules'>, next: Pick<A
   if (w) fail(409, 'open_line', `“${wishText(w.quotes)}” in ${w.where!.includes('wishes') ? 'your wish for a build step' : 'your rule'} cannot be built. ${w.says} Write it another way.`)
 }
 
+/**
+ * What players read beside a game must not promise money that nobody pays. lines: what it is, and its text. before: what
+ * stood there already. meant: the creator says that it is no promise. Returns those words, and the admin page shows them.
+ */
+export function checkPromises(lines: [what: string, text: string][], { before = [], made, meant = false }: { before?: string[]; made?: Made; meant?: boolean } = {}): string[] {
+  return lines.filter(([, text]) => text && !before.includes(text)).flatMap(([what, text]) => promisesIn(text, /^The (?:name|badge)/.test(what), made).flatMap((w) => {
+    if (!meant) fail(409, 'open_line', `${what} does not work. “${wishText(w.quotes)}” is a promise that nobody keeps. ${w.says}`)
+    return w.quotes
+  }))
+}
+
+/** Words about money in the public texts of a coin whose creator said that they are no promise. */
+export interface MeantNote { at: number; quotes: string[] }
+export function noteMeant(gameId: string, quotes: string[]): void {
+  if (quotes.length) kvSet(`meant:${gameId}`, { at: Date.now(), quotes: [...new Set([...quotes, ...(kvGet<MeantNote>(`meant:${gameId}`)?.quotes ?? [])])].slice(0, 10) } satisfies MeantNote)
+}
+/** After checkLock() every promise that is still there is one its creator does not mean as one. */
+export const promisesOf = (draft: Parameters<typeof aboutOf>[0], made?: Made) => wishesAbout(aboutOf(draft), made).flatMap((w) => (w.promise ? w.quotes : []))
+
 /** What took the place of a wish in the creator's own words has to be possible too. */
 const impossible = (n: Brief['not'][number], made: Made) => n.how === 'instead' && n.id !== 'kind' && !!n.instead && wishesOf(n.instead, true, made).length > 0
 
@@ -63,7 +85,7 @@ export async function checkLock(draft: Pick<Draft, 'prompt' | 'start' | 'brief'>
     return ask
   }
   let ask = await verdict(false)
-  refuse(openLines(brief, undefined, [draft.prompt, about.name, about.description, ...about.wishes, ...about.rules].join('\n'), made))
+  refuse(openLines(brief, undefined, [draft.prompt, ...Object.values(about).flat()].join('\n'), made))
   // Nobody has read this text with more than words yet, for example because it was written before they signed in.
   if (env().AI_MODE === 'openrouter' && !askedBefore(draft.prompt).length && hit(`ask-model:wallet:${wallet}`, 8, HOUR) === 0) ask = await verdict(true)
   const { missing } = ask

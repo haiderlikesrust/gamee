@@ -1,4 +1,4 @@
-import { clamp, flatDistance, humanoid, sculpt, shade, THREE } from '@coinop/engine'
+import { clamp, flatDistance, humanoid, sculpt, shade, THREE } from '@ploot/engine'
 
 // The boss. Stone shrugs off most damage, the ice crystals do not. Break one and
 // it falls to its knees, which is when to hit it. Each phase moves the crystals

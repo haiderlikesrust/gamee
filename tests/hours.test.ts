@@ -447,7 +447,7 @@ describe('rules by the hour', () => {
     const open = async () => Object.keys(rulesLeft(k.row(g.id), ann, await standingOf(k.row(g.id), ann))).sort()
     expect(await open()).toEqual(['first', 'told', 'until'])
     k.pass(59.5 * MINUTE)
-    const run = { id: 'run-x', wallet: ann, startedAt: Date.now(), reach: 0 }
+    const run = { id: 'run-x', wallet: ann, startedAt: Date.now(), reach: 0, open: 0 }
     k.pass(MINUTE)
     expect(await open()).toEqual(['until'])
     // A run counts by its start, so what the game promised at its start still holds at its end.
@@ -561,16 +561,17 @@ describe('the work behind it', () => {
   test('a game sends so many payments in 24 hours, winners first, and the rest the day after', async () => {
     const who = three()
     const g = await k.game(paying([half()]), { buyers: who })
-    const owe = (n: number, rank: number) => { for (let i = 0; i < n; i++) k.run(`INSERT INTO rewards(id, game_id, round, wallet, rank, coin, status, created_at, paid_at) VALUES(?,?,?,?,?,'1',?,?,?)`, `${g.id}-x-${rank}-${i}`, g.id, `x-${rank}-${i}`, who[0]!, rank, rank === 2 ? 'paid' : 'pending', Date.now(), rank === 2 ? Date.now() : null) }
-    owe(1998, 2)
+    const owe = (n: number, rank: number, paid = false) => { for (let i = 0; i < n; i++) k.run(`INSERT INTO rewards(id, game_id, round, wallet, rank, coin, status, created_at, paid_at) VALUES(?,?,?,?,?,'1',?,?,?)`, `${g.id}-x-${rank}-${paid}-${i}`, g.id, `x-${rank}-${paid}-${i}`, who[0]!, rank, paid ? 'paid' : 'pending', Date.now(), paid ? Date.now() : null) }
+    owe(1999, 0, true)
     owe(3, 0)
+    // A winner is not one of the 2,000 and never waits for them.
     owe(1, 1)
     vi.spyOn(chain(), 'payReward').mockImplementation(async (_, __, ___, id) => ({ signature: id }))
     // All of it is there, in the books and in the wallet.
     L.post({ gameId: g.id, account: 'treasury', kind: 'purchase', usd: 0, coin: 10n, ref: 'coins', to: 'prizes' })
     vi.spyOn(chain(), 'coinBalance').mockResolvedValue(10n)
     await treasury.payPending()
-    const sent = () => all<{ rank: number }>(`SELECT rank FROM rewards WHERE game_id = ? AND status = 'paid' AND rank < 2`, g.id).map((r) => r.rank)
+    const sent = () => all<{ rank: number }>(`SELECT rank FROM rewards WHERE game_id = ? AND status = 'paid' AND id NOT LIKE '%-true-%'`, g.id).map((r) => r.rank)
     expect(sent().sort()).toEqual([0, 1])
     k.pass(DAY + 1)
     await treasury.payPending()

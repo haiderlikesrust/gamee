@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { BRIEF_LIMITS, BUILD_STEPS, type Brief, type BuildStep } from './brief-shape'
+import { lengthOf } from './limits'
 import { isMeant, wishText } from './lock'
 import { TEMPLATE_IDS, TEMPLATES, type Contest, type Rule, type TemplateId } from './types'
 
@@ -33,7 +34,7 @@ export const settleSteps = <T extends { step: BuildStep }>(lines: T[]): T[] => {
 export const TOPICS = ['together', 'cannot', 'clash', 'play', 'end', 'coins', 'must', 'place', 'mood', 'hard', 'never', 'long'] as const
 export type Topic = (typeof TOPICS)[number]
 
-export const ASK_LIMITS = { questions: 5, more: 2, answers: 4, text: 160, answer: 80, own: 200, understood: 280 } as const
+export const ASK_LIMITS = { questions: 5, more: 2, answers: 4, text: 160, answer: 80, own: 200, understood: 280, loose: 6 } as const
 
 /** What an answer can lead to in step 3. It is only offered there, and the amounts are always the creator's. */
 export type Offer =
@@ -86,6 +87,10 @@ const questionSchema = z.object({
 })
 export type Question = z.infer<typeof questionSchema>
 
+/** Words about coins that nothing was made of. coins: the number in them, when there is exactly one. */
+const looseSchema = z.object({ words: z.string().min(1).max(BRIEF_LIMITS.line), coins: z.number().int().positive().optional() })
+export type Loose = z.infer<typeof looseSchema>
+
 const askSchema = z.object({
   /** The kind of game from types.ts, or "other". */
   kind: z.string().max(24),
@@ -97,17 +102,23 @@ const askSchema = z.object({
   never: z.array(z.string().max(BRIEF_LIMITS.line)).max(BRIEF_LIMITS.never),
   notes: z.array(noteSchema).max(BRIEF_LIMITS.not),
   questions: z.array(questionSchema).max(ASK_LIMITS.questions + BRIEF_LIMITS.not),
-  /** Contests that stand in the description. Rules in it are found by the plan. */
-  offers: z.array(offerSchema).max(4).default([]),
+  /** Contests that stand in the description, and moments that shall pay without a number. Rules in it are found by the plan. */
+  offers: z.array(offerSchema).max(8).default([]),
+  /** The line in `coins` that asks for the contest at the same place in `offers`. Empty when none does by itself. */
+  offered: z.array(z.string().max(BRIEF_LIMITS.line)).max(8).optional(),
+  /** Rules that only a model found in the description, with the words they stand on. Like all others they are offered, and nothing is paid before the creator adds one. */
+  rules: z.array(z.object({ rule: z.unknown(), quote: z.string().max(400), note: z.string().max(400).optional() })).max(8).default([]),
   /** What it says about who earns coins, in the creator's words. That is for step 3, and not part of the brief. */
   coins: z.array(z.string().max(BRIEF_LIMITS.line)).max(BRIEF_LIMITS.coins).default([]),
+  /** What it says about coins, and no rule, contest, note or question came from it. The page says it back and asks, and no launch waits for it. */
+  loose: z.array(looseSchema).max(ASK_LIMITS.loose).default([]),
   /** What the description says already. An older answer to it does not count any more. */
   settled: z.array(z.enum(TOPICS)),
   /** Who wrote the questions: a model that read the description, or we, by the kind of game. */
   by: z.enum(['words', 'model']),
   /** What has to be settled before the launch, see lock.ts. */
-  wishes: z.array(z.object({ id: z.string().max(24), quotes: z.array(z.string().max(BRIEF_LIMITS.line)).min(1).max(20), says: z.string().max(320), where: z.array(z.enum(['name', 'description', 'wishes', 'rules'])).max(4).optional(), both: z.literal(true).optional() })).max(BRIEF_LIMITS.not).optional(),
-  missing: z.object({ why: z.enum(['kind', 'unclear', 'nothing']), wish: z.string().max(BRIEF_LIMITS.line), says: z.string().max(320), close: z.array(z.enum(TEMPLATE_IDS)).max(40) }).optional(),
+  wishes: z.array(z.object({ id: z.string().max(24), quotes: z.array(z.string().max(BRIEF_LIMITS.line)).min(1).max(20), says: z.string().max(320), where: z.array(z.enum(['name', 'description', 'wishes', 'rules', 'names', 'lines'])).max(6).optional(), both: z.literal(true).optional(), promise: z.literal(true).optional() })).max(BRIEF_LIMITS.not).optional(),
+  missing: z.object({ why: z.enum(['kind', 'unclear', 'nothing']), wish: z.string().max(BRIEF_LIMITS.line), says: z.string().max(320), close: z.array(z.enum(TEMPLATE_IDS)).max(40), unread: z.literal(true).optional() }).optional(),
 })
 export type Ask = z.infer<typeof askSchema>
 
@@ -145,8 +156,11 @@ export interface Talk {
   extra: { key: string; side: 'must' | 'never'; text: string }[]
   /** Words in lines of their own that sound like something impossible and are not meant that way. */
   meant?: { id: string; wish: string }[]
+  /** Words about coins that they made a rule of, or said that nothing is meant. */
+  heard?: string[]
 }
 
+const HEARD = 40
 const givenSchema = z.object({
   question: questionSchema, pick: z.string().max(24).optional(), own: z.string().max(ASK_LIMITS.own).optional(), you: z.literal(true).optional(), meant: z.literal(true).optional(), says: z.string().max(400).optional(), cannot: z.string().max(24).optional(),
   offers: z.array(offerSchema).max(4).optional(), rules: z.array(z.unknown()).max(4).optional(),
@@ -156,6 +170,7 @@ const talkSchema = z.object({
   edits: z.record(z.string().max(240), z.object({ of: z.string().max(2000), text: z.string().max(2000).nullable(), side: z.enum(['must', 'never']).optional() })),
   extra: z.array(z.object({ key: z.string().max(40), side: z.enum(['must', 'never']), text: z.string().max(400) })).max(20),
   meant: z.array(z.object({ id: z.string().max(24), wish: z.string().max(BRIEF_LIMITS.line) })).max(BRIEF_LIMITS.not).optional(),
+  heard: z.array(z.string().max(BRIEF_LIMITS.line)).max(HEARD).optional(),
 })
 /** What this browser remembers, or null when it does not fit any more. Rules in it are checked again where they are added. */
 export const readTalk = (raw: unknown): Talk | null => (talkSchema.safeParse(raw).data as Talk | undefined) ?? null
@@ -313,6 +328,24 @@ export function notesOf(t: Talk): Told[] {
   return [...kind, ...asked, ...t.ask.notes, ...own].filter((n, i, all) => all.findIndex((x) => x.says === n.says) === i).slice(0, BRIEF_LIMITS.not)
 }
 
+/** What is still said back to them, see "loose". */
+export const looseOf = (t: Pick<Talk, 'ask' | 'heard'>): Loose[] => t.ask.loose.filter((l) => !t.heard?.includes(l.words))
+/** They made a rule of these words, or nothing is meant. They are not said again, also not when something else in the description changes. */
+export const hear = (t: Talk, words: string): Talk => ({ ...t, heard: [words, ...(t.heard ?? []).filter((w) => w !== words)].slice(0, HEARD) })
+
+/** Every contest that was asked for, once for each length, with the words that ask for it. The description and an answer can both want the best of a day. */
+export function contestsOf(t: Talk): { offer: Extract<Offer, { kind: 'contest' }>; words: string[] }[] {
+  const given = questionsOf(t).flatMap((q) => givenTo(t, q.id) ?? []).flatMap((g) => { const a = g.question.answers.find((x) => x.id === g.pick); return [...(g.offers ?? []), ...(a?.offers ?? [])].map((offer) => ({ offer, words: g.own ?? a?.text ?? '' })) })
+  const out: ReturnType<typeof contestsOf> = []
+  for (const { offer, words } of [...t.ask.offers.map((offer, i) => ({ offer, words: t.ask.offered?.[i] ?? '' })), ...given]) {
+    if (offer.kind !== 'contest') continue
+    const same = out.find((x) => lengthOf(x.offer) === lengthOf(offer))
+    if (same) same.words.push(words)
+    else out.push({ offer, words: [words] })
+  }
+  return out.map((x) => ({ ...x, words: x.words.filter((w, i, all) => w && all.indexOf(w) === i) }))
+}
+
 /** What was said about who earns coins, in the description and in the answers. It is set in step 3, or later in the studio. */
 export function coinLinesOf(t: Talk): string[] {
   const given = questionsOf(t).flatMap((q) => (q.topic === 'coins' ? givenTo(t, q.id) ?? [] : [])).filter((g) => !g.you && !g.meant && g.pick !== 'none')
@@ -320,7 +353,7 @@ export function coinLinesOf(t: Talk): string[] {
   // "Everybody who reaches a goal" says little without the goal.
   const [who, goal] = [said[given.findIndex((g) => !g.question.after)], said[given.findIndex((g) => g.question.after)]]
   const more = t.given.flatMap((g) => { const a = g.question.topic !== 'coins' && isAboutCoins(g.question) ? g.question.answers.find((x) => x.id === g.pick) : undefined; return a?.offers.length ? [a.text] : [] })
-  return [...t.ask.coins, ...(who ? [goal ? `${who}: ${goal.charAt(0).toLowerCase()}${goal.slice(1)}` : who] : []), ...more].filter((s) => s.trim().length > 1).slice(0, BRIEF_LIMITS.coins)
+  return [...t.ask.coins, ...looseOf(t).map((l) => l.words), ...(who ? [goal ? `${who}: ${goal.charAt(0).toLowerCase()}${goal.slice(1)}` : who] : []), ...more].filter((s) => s.trim().length > 1).slice(0, BRIEF_LIMITS.coins)
 }
 
 const cut = (s: string, max: number) => { const t = s.trim(); return t.length <= max ? t : `${t.slice(0, max - 3).replace(/\s+\S*$/, '')}...` }
@@ -344,6 +377,9 @@ export const counts = (t: Talk) => t.given.some(answered) || t.extra.length > 0 
 /** Whether a brief goes with the launch: when it says anything, or records which game they took in place of the one they described. */
 export const hasBrief = (t: Talk) => counts(t) || (!!t.start && t.ask.missing?.why === 'kind')
 
+/** A rule in the description that only a model found, with the words it stands on. */
+export interface Read { rule: Rule; quote: string; note?: string }
+export const readOf = (t: Talk) => t.ask.rules as Read[]
 /** What the answers offer for step 3. */
 export function offersOf(t: Talk): { offers: Offer[]; rules: Rule[] } {
   const given = questionsOf(t).flatMap((q) => givenTo(t, q.id) ?? [])

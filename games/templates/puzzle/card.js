@@ -1,4 +1,4 @@
-import { sculpt, THREE } from '@coinop/engine'
+import { sculpt, THREE } from '@ploot/engine'
 import { ALARM, BRASS, EMPTY, FAINT, FOIL, INK, NOTE, PAPER, RULE } from './colors.js'
 import { count, fit, picture, say, Sheet, star, tick, wrap, write } from './ink.js'
 

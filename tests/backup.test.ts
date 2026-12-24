@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeEach, expect, test } from 'vitest'
 
 // Copies are made while the site runs, only ours are ever deleted, and a copy comes back without losing what is there now.
 
-const ROOT = mkdtempSync(path.join(tmpdir(), 'coinop-backup-'))
+const ROOT = mkdtempSync(path.join(tmpdir(), 'ploot-backup-'))
 const [DATA, PLACE, MIRROR] = [path.join(ROOT, 'data'), path.join(ROOT, 'copies'), path.join(ROOT, 'disk2', 'copies')]
 Object.assign(process.env, { DATA_DIR: DATA, BACKUP_DIR: PLACE, BACKUP_MIRROR: MIRROR, CHAIN_MODE: 'demo', AI_MODE: 'demo', SITE_URL: 'http://localhost:3107' })
 const D = await import('../src/lib/server/db')
@@ -17,8 +17,8 @@ const { payoutsHeld } = await import('../src/lib/server/stops')
 
 const HOUR = 3_600_000
 const T0 = Date.UTC(2027, 0, 13, 11, 30)
-const holder = globalThis as unknown as { __coinopDb?: DatabaseSync }
-const close = () => { holder.__coinopDb?.close(); delete holder.__coinopDb }
+const holder = globalThis as unknown as { __plootDb?: DatabaseSync }
+const close = () => { holder.__plootDb?.close(); delete holder.__plootDb }
 const children: ChildProcess[] = []
 
 function game(id: string, versions: number) {
@@ -45,7 +45,7 @@ async function site(write: boolean): Promise<ChildProcess> {
     let n = 0
     setInterval(() => { if (${write}) d.prepare('INSERT OR REPLACE INTO kv(key, value, updated_at) VALUES(?,?,0)').run('noise' + (n++ % 50), '"' + 'x'.repeat(3000) + '"') }, 2)
     process.send('open')`)
-  const c = fork(file, [path.join(DATA, 'coinop.db')], { execArgv: [] })
+  const c = fork(file, [path.join(DATA, 'ploot.db')], { execArgv: [] })
   children.push(c)
   await new Promise((r) => c.once('message', r))
   return c
@@ -76,13 +76,13 @@ test('a copy is whole, checked and marked, also while the site writes and a buil
 
   const c = await B.makeCopy(PLACE, 'day', T0)
   expect(c.name).toBe('2027-01-13_11-30-00_day')
-  expect(readdirSync(c.dir).sort()).toEqual(['coinop.db', 'copy.json', 'games', 'uploads'])
+  expect(readdirSync(c.dir).sort()).toEqual(['copy.json', 'games', 'ploot.db', 'uploads'])
   expect(readdirSync(path.join(c.dir, 'games', 'one')).sort()).toEqual(['v1', 'v2'])
   expect(readdirSync(path.join(c.dir, 'uploads'))).toEqual(['a.webp'])
   expect(readFileSync(path.join(c.dir, 'games', 'one', 'v2', 'src', 'deep', 'a.js'), 'utf8')).toBe('2')
-  expect(c.paper).toMatchObject({ by: 'coinop', kind: 'day', madeAt: T0, base: null, db: { games: 2 }, files: { count: 10 } })
+  expect(c.paper).toMatchObject({ by: 'ploot', kind: 'day', madeAt: T0, base: null, db: { games: 2 }, files: { count: 10 } })
   // The mark is inside the database, so it is there however the file comes back.
-  const d = new DatabaseSync(path.join(c.dir, 'coinop.db'), { readOnly: true })
+  const d = new DatabaseSync(path.join(c.dir, 'ploot.db'), { readOnly: true })
   expect(d.prepare(`SELECT value FROM kv WHERE key = 'db.copy'`).get()).toEqual({ value: JSON.stringify({ why: 'restored', madeAt: T0 }) })
   d.close()
   // The site itself is no copy.
@@ -187,18 +187,18 @@ test('a copy comes back, the present data moves aside, and payouts wait', async 
   const done = await B.restoreCopy({ copy: hour, now: T0 })
   expect(done).toEqual({ games: 2, madeAt: T0 + HOUR, aside: path.join(DATA, 'before-restore-2027-01-13_11-30-00'), older: [], bare: [] })
   expect(readdirSync(path.join(DATA, 'games', 'one')).sort()).toEqual(['v1', 'v2', 'v3'])
-  expect(readdirSync(done.aside!).filter((n) => n !== 'coinop.db-shm').sort()).toEqual(['coinop.db', 'games', 'uploads'])
+  expect(readdirSync(done.aside!).filter((n) => n !== 'ploot.db-shm').sort()).toEqual(['games', 'ploot.db', 'uploads'])
   expect(existsSync(path.join(done.aside!, 'games', 'one', 'v4', 'main.js'))).toBe(true)
   // The stop switches are not part of a copy and stay as they are.
-  expect(readdirSync(DATA).sort()).toEqual(['before-restore-2027-01-13_11-30-00', 'coinop.db', 'games', 'stop', 'uploads'])
+  expect(readdirSync(DATA).sort()).toEqual(['before-restore-2027-01-13_11-30-00', 'games', 'ploot.db', 'stop', 'uploads'])
 
   expect(D.kvGet('note')).toBe('before the crash')
   expect(D.booksHeld()).toMatchObject({ why: 'restored', madeAt: T0 + HOUR })
   expect(payoutsHeld()).toMatch('put back from a copy')
   // The same when the files are only copied back by hand, and it holds after a restart too.
   close()
-  rmSync(path.join(DATA, 'coinop.db'))
-  writeFileSync(path.join(DATA, 'coinop.db'), readFileSync(path.join(hour.dir, 'coinop.db')))
+  rmSync(path.join(DATA, 'ploot.db'))
+  writeFileSync(path.join(DATA, 'ploot.db'), readFileSync(path.join(hour.dir, 'ploot.db')))
   expect(payoutsHeld()).toMatch('put back from a copy')
   close()
   expect(payoutsHeld()).toMatch('put back from a copy')
@@ -219,7 +219,7 @@ test('a new machine with one copy: what no copy has goes back to the last versio
   rmSync(DATA, { recursive: true })
   const lone = path.join(ROOT, 'usb stick')
   mkdirSync(lone)
-  writeFileSync(path.join(lone, 'coinop.db'), readFileSync(path.join(hour.dir, 'coinop.db')))
+  writeFileSync(path.join(lone, 'ploot.db'), readFileSync(path.join(hour.dir, 'ploot.db')))
   rmSync(hour.dir, { recursive: true })
 
   const done = await B.restoreCopy({ copy: await B.openCopy(lone), others: [PLACE], now: T0 })
@@ -233,7 +233,7 @@ test('a damaged copy is refused and changes nothing', async () => {
   const c = await B.makeCopy(PLACE, 'day', T0)
   close()
   const before = readdirSync(DATA).sort()
-  const file = path.join(c.dir, 'coinop.db')
+  const file = path.join(c.dir, 'ploot.db')
   const good = readFileSync(file)
   const bad = Buffer.from(good)
   bad.fill(7, 5000, 9000)
@@ -250,15 +250,15 @@ test('a damaged copy is refused and changes nothing', async () => {
 
   // Nobody can tell whether a site uses a database that cannot be read, so somebody has to say so.
   close()
-  writeFileSync(path.join(DATA, 'coinop.db'), 'broken'.repeat(999))
-  expect(B.databaseInUse(path.join(DATA, 'coinop.db'))).toBe('unreadable')
+  writeFileSync(path.join(DATA, 'ploot.db'), 'broken'.repeat(999))
+  expect(B.databaseInUse(path.join(DATA, 'ploot.db'))).toBe('unreadable')
   rmSync(`${c.dir}.partial`, { recursive: true })
   const other = path.join(ROOT, 'other')
   mkdirSync(other)
-  writeFileSync(path.join(other, 'coinop.db'), good)
+  writeFileSync(path.join(other, 'ploot.db'), good)
   await expect(B.restoreCopy({ copy: await B.openCopy(other), now: T0 })).rejects.toThrow('cannot be read')
   const done = await B.restoreCopy({ copy: await B.openCopy(other), surelyOff: true, now: T0 })
   expect(done.madeAt).toBe(T0)
-  expect(readFileSync(path.join(done.aside!, 'coinop.db'), 'utf8')).toMatch(/^broken/)
+  expect(readFileSync(path.join(done.aside!, 'ploot.db'), 'utf8')).toMatch(/^broken/)
   expect(D.booksHeld()).toMatchObject({ madeAt: T0 })
 })

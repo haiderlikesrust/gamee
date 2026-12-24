@@ -3,15 +3,17 @@
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
 import { Button, Pill, useToast } from '@/components/ui'
+import { useWallet } from '@/components/wallet'
 import { ago, api, errorText } from '@/lib/client'
 
 /** One switch, with its sentences from stops.ts. */
-export interface Switch { id: string; name: string; stops: string; goesOn: string; since: number | null }
+export interface Switch { id: string; name: string; stops: string; goesOn: string; since: number | null; byPage: boolean }
 export interface StopView { switches: Switch[]; never: string }
 
 /** The owner's hand on the brake. The same as npm run stop, which also works when this page does not. */
 export function StopSection({ view }: { view: StopView }) {
   const toast = useToast()
+  const { signMessage } = useWallet()
   const router = useRouter()
   const [sending, setSending] = useState<string | null>(null)
   // The state comes from the server with the page, so the buttons wait until that is back.
@@ -21,7 +23,9 @@ export function StopSection({ view }: { view: StopView }) {
   const turn = async (key: string, what: string[], on: boolean) => {
     setSending(key)
     try {
-      await api('/api/admin/stops', { body: { what, on } })
+      const { sign } = await api<{ sign?: { message: string; nonce: string } }>('/api/admin/stops', { body: { what, on } })
+      // Being signed in is enough to stop. To go on, the wallet itself has to agree.
+      if (sign) await api('/api/admin/stops', { body: { what, on, nonce: sign.nonce, signature: await signMessage(sign.message) } })
       toast(on ? 'On again.' : 'Stopped. It takes hold with the next thing the site wants to do.', 'good')
       start(() => router.refresh())
     } catch (e) {
@@ -45,8 +49,9 @@ export function StopSection({ view }: { view: StopView }) {
               <h3 className="flex min-h-7 flex-wrap items-center gap-3 text-lg">{s.name}{s.since !== null && <Pill tone="down">Stopped {ago(s.since)}</Pill>}</h3>
               <p className="mt-1 text-[15px]">{s.stops}</p>
               <p className="text-[15px] text-ink-2">{s.goesOn}</p>
+              {!s.byPage && <p className="mt-1 text-[15px] text-ink-2">Stopped on the server, so it goes on only there: npm run go -- {s.id}</p>}
             </div>
-            <Button tone={s.since === null ? 'quiet' : 'ink'} busy={busy(s.id)} className="shrink-0 self-start sm:min-w-28 sm:self-center" aria-label={`${s.since === null ? 'Stop' : 'Go on with'} ${s.name.toLowerCase()}`} onClick={() => void turn(s.id, [s.id], s.since !== null)}>{s.since === null ? 'Stop' : 'Go on'}</Button>
+            {s.byPage && <Button tone={s.since === null ? 'quiet' : 'ink'} busy={busy(s.id)} className="shrink-0 self-start sm:min-w-28 sm:self-center" aria-label={`${s.since === null ? 'Stop' : 'Go on with'} ${s.name.toLowerCase()}`} onClick={() => void turn(s.id, [s.id], s.since !== null)}>{s.since === null ? 'Stop' : 'Go on'}</Button>}
           </li>
         ))}
       </ul>

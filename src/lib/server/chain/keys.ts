@@ -9,7 +9,7 @@ import { env } from '../env'
 // handed to a signer: never log, store or return them from an API.
 // Uses tweetnacl so that addresses are available without loading web3.js.
 
-const DEMO_SEED = 'coinop-demo-mode-only-not-a-secret'
+const DEMO_SEED = 'ploot-demo-mode-only-not-a-secret'
 
 const derive = (seed: string, label: string) => nacl.sign.keyPair.fromSeed(createHmac('sha256', seed).update(label).digest())
 
@@ -19,7 +19,7 @@ const derive = (seed: string, label: string) => nacl.sign.keyPair.fromSeed(creat
  * Nobody can pick an address that leads to somebody else's treasury: the server makes the coin's key, and another
  * address always leads to another wallet.
  */
-export const treasuryPair = (seed: string, mint: string): nacl.SignKeyPair => derive(seed, `coinop-treasury:v2:${mint}`)
+export const treasuryPair = (seed: string, mint: string): nacl.SignKeyPair => derive(seed, `ploot-treasury:v2:${mint}`)
 
 /** Newest first. The second one only exists while games move away from a seed that somebody else has seen. npm run keys asks without the rest of the settings. */
 export function seeds({ TREASURY_SEED, TREASURY_SEED_OLD, CHAIN_MODE }: { TREASURY_SEED?: string; TREASURY_SEED_OLD?: string; CHAIN_MODE?: string } = env()): string[] {
@@ -56,7 +56,7 @@ export function newCoin(): NewCoin {
  * Lowercase only: it is also a folder name, and Windows ignores case.
  */
 export const gameIdOf = (mint: string): string =>
-  BigInt(`0x${createHash('sha256').update(`coinop-game:v1:${mint}`).digest('hex')}`).toString(36).padStart(50, '0').slice(-16)
+  BigInt(`0x${createHash('sha256').update(`ploot-game:v1:${mint}`).digest('hex')}`).toString(36).padStart(50, '0').slice(-16)
 
 export function isAddress(value: string): boolean {
   if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value)) return false
@@ -68,7 +68,7 @@ export function opsAddress(): string {
   const configured = env().OPS_WALLET
   if (!configured) {
     if (env().CHAIN_MODE !== 'demo') throw new Error('OPS_WALLET is not set. It receives the expenses share of every trading fee.')
-    return addressOf(derive(DEMO_SEED, 'coinop-ops:demo'))
+    return addressOf(derive(DEMO_SEED, 'ploot-ops:demo'))
   }
   if (!isAddress(configured)) throw new Error('OPS_WALLET is not a valid Solana address.')
   return configured

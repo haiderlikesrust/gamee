@@ -8,12 +8,12 @@ import type { TemplateId } from '../types'
 
 const IDEAS: Record<TemplateId, readonly string[]> = {
   fps: [
-    'An astronaut shoots her way out of a frozen moon base',
-    'A lighthouse keeper shoots fog monsters with a flare gun',
+    'Shoot your way through a snowed-in harbour, house by house',
+    'A lighthouse keeper shoots smugglers in the fog with a flare gun',
     'Cowboys defend the last train west with revolvers',
-    'A night cleaner with a laser rifle against runaway robots',
-    'A paintball match in an abandoned toy shop',
-    'A shotgun, a snowed-in cabin and wave after wave of wolves',
+    'Hold the old fort in a sandstorm with rifles and sandbags',
+    'A paintball match in an abandoned factory',
+    'A shotgun, a lonely farmhouse and an outlaw at every window',
   ],
   slasher: [
     'A samurai cat fights seven storm demons with two swords',

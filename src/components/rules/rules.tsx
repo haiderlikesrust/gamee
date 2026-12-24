@@ -6,7 +6,8 @@ import { usd } from '@/lib/client'
 import { PAY_HOURS, paidAtOnce, payHours, type PayHours } from '@/lib/limits'
 import { COIN_RULES_A_DAY, COIN_RUN_SECONDS, describeRule } from '@/lib/rules'
 import type { Rule, Then, Treasury, When } from '@/lib/types'
-import { notTaken } from './chapters'
+import { aboutSaid, notTaken } from './chapters'
+import { dryPrizes } from './earn-ways'
 import { useDesk, worth } from './context'
 import { Example, Examples, Part } from './entry'
 import { Choice, NumberField, Slider, TextButton } from './fields'
@@ -48,7 +49,7 @@ export function Rules() {
 
       {said.length > 0 && !full && (
         <div className="mt-6">
-          <Examples title={`From your description. ${said.length === 1 ? 'It counts' : 'They count'} once you add ${said.length === 1 ? 'it' : 'them'}.`}>{said.map((r) => <Example key={r.id} name={describeRule(r, terms)} text={r.when.on === 'words' ? 'The AI builds this moment into the game. Then the rule works.' : 'Works from the first run.'} onTake={() => add({ ...r, id: newRuleId() })} />)}</Examples>
+          <Examples title={`From your description. ${said.length === 1 ? 'It counts' : 'They count'} once you add ${said.length === 1 ? 'it' : 'them'}.`}>{said.map((r) => <Example key={r.id} name={describeRule(r, terms)} text={aboutSaid(r, game.notes)} onTake={() => add({ ...r, id: newRuleId() })} />)}</Examples>
         </div>
       )}
 
@@ -115,7 +116,7 @@ function RulePay() {
   const set = (next: Partial<Treasury['rulePay']>) => change({ treasury: { ...t, rulePay: { ...t.rulePay, ...next } } })
   const pot = game.live?.treasury.pots.prizes.usd ?? 0
   const holds = pot >= 1 ? pot : 100
-  const empty = !t.fees.prizes && !t.shop.prizes
+  const dry = dryPrizes(e, game.live, 'these rules have nothing to pay with')
   const hours = payHours(t.rulePay)
   return (
     <Part title="What your rules may pay" text="Coins come from the prize pot, so there is a limit for all rules together. If players earn more than that, everybody gets the same part.">
@@ -130,9 +131,9 @@ function RulePay() {
       <Choice className="mt-6" label="How often they are paid" value={hours} options={PAY_HOURS.map((h) => ({ id: h as number, name: h === 24 ? 'Once a day' : h === 1 ? 'Every hour' : `${h} hours` }))} onChange={(h) => { const { hours: _old, ...rest } = t.rulePay; change({ treasury: { ...t, rulePay: h === 24 ? rest : { ...rest, hours: h as PayHours } } }) }}
         hint={hours === 24 ? 'When the day is over, at 00:00 UTC. With a shorter time, players see their coins sooner.' : `Paid ${paidWhen(hours)}, counted from 00:00 UTC. Very small amounts wait for the end of the day.`} />
       <p className="num mt-5 text-[15px] text-ink-2">One player gets coins from rules {COIN_RULES_A_DAY} times a day at most. A run has to last {COIN_RUN_SECONDS} seconds before it can pay any.</p>
-      {empty && (
+      {dry && (
         <div role="note" className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[18px] bg-down-soft px-5 py-3 text-down">
-          Nothing goes to prizes yet, so these rules have nothing to pay with.
+          {dry}
           <Button size="sm" className="h-10!" onClick={() => change({ treasury: halfToPrizes(t) })}>Give prizes half</Button>
         </div>
       )}

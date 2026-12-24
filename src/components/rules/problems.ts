@@ -93,6 +93,15 @@ const ORDER: Chapter[] = ['money', 'rules', 'players', 'shop', 'feel', 'notes', 
 /** In the order of the page, so the first one is the topmost. */
 const inOrder = (p: Problems): Problems => Object.fromEntries(Object.entries(p).toSorted(([a], [b]) => ORDER.indexOf(chapterOf(a)) - ORDER.indexOf(chapterOf(b))))
 
+/** The field with a line that players read and that says one of these words. */
+export function fieldWith(words: string[], { economy: e, settings, events = [] }: Book): string | null {
+  const says = (text: string) => words.some((w) => text.toLowerCase().includes(w.toLowerCase()))
+  const rule = e.rules.find((r) => r.then.some((t) => (t.do === 'say' && says(t.text)) || (t.do === 'badge' && says(t.name))))
+  const event = events.find((x) => says(x.name) || says(x.line)), item = e.items.find((i) => says(i.name) || says(i.description)), contest = e.treasury.contests.find((c) => says(c.name))
+  return says(settings.news) ? 'news' : contest ? `contests.${contest.id}.name` : event ? `events.${event.id}.${says(event.name) ? 'name' : 'line'}`
+    : item ? `items.${item.id}.${says(item.name) ? 'name' : 'description'}` : rule ? `rules.${rule.id}.then` : null
+}
+
 /**
  * The server reads every line a player will see, and says no in a sentence that quotes the line.
  * This finds the field with that line, so the sentence can stand where the mistake is.

@@ -1,7 +1,7 @@
 import type { Missing } from '../../../lock'
 import type { TemplateId } from '../../../types'
 import { GENRES } from '../genres'
-import { kindSaid, modelFoundNone, planFor } from '../plan'
+import { isUnread, kindSaid, modelFoundNone, planFor } from '../plan'
 import { folderProblem, templatesOnDisk } from '../templates'
 import { kindFor } from './bank'
 
@@ -26,6 +26,8 @@ function saysLittle(prompt: string): boolean {
 
 const short = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, max - 3).replace(/\s+\S*$/, '')}...`)
 const NOTHING = 'We cannot tell yet what the player does in this game.'
+/** Japanese, Turkish or Polish is no reason to ask for another sentence. */
+const UNREAD = 'We could not tell from single words what the player does in this game.'
 
 /** Null when one of our games is what was described. Reads words, and what a model has said about this text before. Never costs anything. */
 export async function missingKind(prompt: string): Promise<Missing | null> {
@@ -44,10 +46,11 @@ export async function missingKind(prompt: string): Promise<Missing | null> {
     const { noun } = kindFor(said.template, prompt)
     // The files are there and did not run: it was possible before, and will be again.
     const broken = folderProblem(said.template) === null
-    return { why: 'kind', wish: noun, says: broken ? `${noun} is not possible right now, because our starting game for it does not run.` : `${noun} is not possible on Coinop yet.`, close }
+    return { why: 'kind', wish: noun, says: broken ? `${noun} is not possible right now, because our starting game for it does not run.` : `${noun} is not possible on Ploot yet.`, close }
   }
-  if (said.other) return { why: 'kind', wish: said.other, says: `A game like “${said.other}” is not possible on Coinop yet.`, close }
+  if (said.other) return { why: 'kind', wish: said.other, says: `A game like “${said.other}” is not possible on Ploot yet.`, close }
   if (noneOfOurs) return { why: 'kind', wish: short(prompt.replace(/\s+/g, ' ').trim(), 120), says: 'None of the games we can build today plays like this.', close }
-  if (said.found) return { why: 'unclear', wish: '', says: 'We are not sure which of our games this is.', close }
-  return { why: 'nothing', wish: '', says: NOTHING, close }
+  const unread = isUnread(prompt) && { unread: true as const }
+  if (said.found) return { why: 'unclear', wish: '', says: 'We are not sure which of our games this is.', close, ...unread }
+  return { why: 'nothing', wish: '', says: unread ? UNREAD : NOTHING, close, ...unread }
 }

@@ -8,7 +8,7 @@ import { borrowedNames } from '@/components/rules/plugins'
 import type { Problems } from '@/components/rules/problems'
 import { Button, cx, Field, Spinner } from '@/components/ui'
 import { BUILDERS, TEMPLATES, type Builder, type GamePlan, type Plugins, type PublicConfig } from '@/lib/types'
-import { MIN_PROMPT, type Form } from './form'
+import { MAX_PROMPT, MIN_PROMPT, promptParts, type Form } from './form'
 import { EarlierText } from './idea'
 import { BorrowedNote, Section } from './parts'
 import { ChosenBase, type Choice } from './start'
@@ -17,7 +17,7 @@ import { Talk } from './talk'
 import type { TalkView } from './use-talk'
 
 const IDEAS = [
-  { label: 'Lighthouse in the fog', prompt: 'You are the keeper of a lighthouse and shoot fog monsters with a flare gun. Each wave the fog gets thicker, and the lamp needs fuel between rounds.' },
+  { label: 'Lighthouse in the fog', prompt: 'You are the keeper of a lighthouse and hold it with an old rifle against smugglers who come out of the fog. Take back the harbour house by house, then get to the last boat.' },
   { label: 'Night noodle delivery', prompt: 'Drift a noodle cart down a mountain road at night. Do not spill the soup, and beat your own ghost to the harbour.' },
   { label: 'The sleeping giant', prompt: 'A tiny knight climbs and fights a sleeping stone giant. Each blow wakes another part of it, and the last fight is the heart.' },
   { label: 'Bosses that drop card packs', prompt: 'A first-person shooter in an old arcade at night. Every machine hides a boss. After each boss the player can open a pack of Pokemon cards.' },
@@ -28,10 +28,10 @@ const BUILDER_TEXT: Record<Builder, { name: string; by: string }> = {
   chatgpt: { name: 'ChatGPT', by: 'Made by OpenAI' },
 }
 
-export interface PlanView { plan: GamePlan | null; busy: boolean; error: string | null; finalise: () => Promise<GamePlan> }
+export interface PlanView { plan: GamePlan | null; busy: boolean; error: string | null; finalise: (again?: boolean) => Promise<GamePlan> }
 
-export function GameStep({ form, problems, refusedPacks, config, plan, starters, talk, held, led, onChange, onPlugins }: {
-  talk: TalkView; held: boolean; /** How often the page has led here to what is open. */ led: number
+export function GameStep({ form, problems, refusedPacks, config, plan, starters, talk, held, led, onRule, onChange, onPlugins }: {
+  talk: TalkView; held: boolean; /** How often the page has led here to what is open. */ led: number; /** They want a rule from these words. */ onRule: (words: string) => void
   form: Form; problems: Problems; refusedPacks?: string; config: PublicConfig | undefined; plan: PlanView; starters: Choice[]
   onChange: (next: Partial<Form>) => void; onPlugins: (next: Plugins) => void
 }) {
@@ -44,10 +44,11 @@ export function GameStep({ form, problems, refusedPacks, config, plan, starters,
   return (
     <Section id="game">
       <Field label="What is the game?" error={problems.prompt} hint="Setting, what the player does, and what ends a run. The AI reads this first at every build.">
-        {(p) => <textarea {...p} ref={box} className={cx(p.className, 'block resize-y py-3 text-lg leading-relaxed')} rows={5} maxLength={2000} value={form.prompt}
-          placeholder="A first-person shooter on a mining moon, where low gravity makes every jump a gamble."
+        {(p) => <textarea {...p} ref={box} className={cx(p.className, 'block resize-y py-3 text-lg leading-relaxed')} rows={5} value={form.prompt}
+          placeholder="A first-person shooter in a harbour in the snow. Take it house by house, and hold the pier until the boat comes."
           onChange={(e) => onChange({ prompt: e.target.value })} onBlur={() => { void plan.finalise().catch(() => {}); talk.read() }} />}
       </Field>
+      <Length text={form.prompt} />
       {form.before && <EarlierText text={form.before} onBack={() => { onChange({ prompt: form.before, before: undefined }); box.current?.focus() }} />}
       <div role="group" aria-labelledby="ideas" className="-mx-3 mt-2 flex flex-wrap items-center">
         <span id="ideas" className="w-full px-3 text-sm text-ink-3 sm:w-auto">Or start from</span>
@@ -64,18 +65,18 @@ export function GameStep({ form, problems, refusedPacks, config, plan, starters,
       {/* Everything that has to be settled before the launch is in here, and the line beside the launch button leads to it. */}
       <div id="questions" className="scroll-mt-6 scroll-mb-40">
         {asks && missing
-          ? <KindQuestion missing={missing} understood={talk.talk!.ask.understood} starters={starters} onStart={(id) => onChange({ start: id })} onWrite={() => box.current?.focus()} />
+          ? <KindQuestion missing={missing} understood={talk.talk!.ask.understood} starters={starters} signIn={talk.signIn} onRead={talk.retry} onStart={(id) => onChange({ start: id })} onWrite={() => box.current?.focus()} />
           : (
             <>
               {start ? <ChosenBase start={start} starters={starters} plan={plan} missing={missing} onStart={(id) => onChange({ start: id })} /> : <Base typed={typed} plan={plan} sure={!!plan.plan?.ours || (!!talk.talk && !talk.stale)} />}
               {problems.brief && <p role="alert" className="mt-3 max-w-[62ch] text-pretty text-[15px] font-medium text-down">{problems.brief}</p>}
-              <Talk key={led} view={talk} config={config} typed={typed} held={held} />
+              <Talk key={led} onRule={onRule} view={talk} config={config} typed={typed} held={held} money={{ economy: form.economy, symbol: form.symbol || 'coins', onEconomy: (economy) => onChange({ economy }) }} />
             </>
           )}
       </div>
 
       {(plan.plan?.packs || form.plugins['collector-crypt'] || refusedPacks) && (
-        <PacksLine value={form.plugins} onChange={onPlugins} config={config} prompt={form.prompt} words={[form.name, form.symbol, form.description]} refused={refusedPacks} />
+        <PacksLine value={form.plugins} onChange={onPlugins} config={config} prompt={promptParts(form.prompt).used} words={[form.name, form.symbol, form.description]} refused={refusedPacks} />
       )}
 
       <fieldset className="mt-9">
@@ -94,6 +95,14 @@ export function GameStep({ form, problems, refusedPacks, config, plan, starters,
       <Higgsfield on={form.higgsfield} config={config} onChange={(higgsfield) => onChange({ higgsfield })} />
     </Section>
   )
+}
+
+/** How much of a long description counts. Nothing is cut in silence. */
+function Length({ text }: { text: string }) {
+  const { used, rest } = promptParts(text)
+  if (used.length < MAX_PROMPT * 0.85) return null
+  if (!rest) return <p className="mt-2 text-[15px] tabular-nums text-ink-3">{used.length.toLocaleString('en-US')} of {MAX_PROMPT.toLocaleString('en-US')} characters</p>
+  return <p role="status" className="mt-2 max-w-[62ch] text-pretty text-[15px] font-medium [overflow-wrap:anywhere]">The AI reads the first {MAX_PROMPT.toLocaleString('en-US')} characters. This part does not count: “{rest.length > 160 ? `${rest.slice(0, 150).trimEnd()}...` : rest}” Shorten the text to bring it in.</p>
 }
 
 /** Which game of the library it starts from. The prompt decides that, so it is shown and not asked, unless none of them is the one it describes. */

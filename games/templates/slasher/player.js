@@ -1,4 +1,4 @@
-import { angleDelta, clamp, damp, disposeTree, flatDistance, glowMaterial, sculpt, THREE } from '@coinop/engine'
+import { angleDelta, clamp, damp, disposeTree, flatDistance, glowMaterial, sculpt, THREE } from '@ploot/engine'
 import { createHero, MOVES } from './hero.js'
 
 // The player: chains of attacks, soft aim, roll, parry, axe throw and rage.

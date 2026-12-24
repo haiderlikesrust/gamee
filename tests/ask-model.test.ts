@@ -212,8 +212,9 @@ describe('the route', () => {
     expect((await ask({ prompt: vague, template: 'racer', start: 'racer' })).kind).toBe('racer')
     // The plan has the same base, so nothing but the choice tells that it was one.
     expect((await ask({ prompt: vague, template: 'runner', start: 'runner' })).kind).toBe('runner')
-    // Clear words still count, and the page says that another base is closer.
-    expect((await ask({ prompt: 'a drift racing game', template: 'fps', start: 'fps' })).kind).toBe('racer')
+    // Also over clear words: the page says that another base is closer, and whoever keeps this one is asked about this one.
+    expect((await ask({ prompt: 'a drift racing game', template: 'fps', start: 'fps' })).kind).toBe('fps')
+    expect((await ask({ prompt: 'a drift racing game', template: 'fps' })).kind).toBe('racer')
     expect((await post(POST, { prompt: vague, start: 'golf' })).status).toBe(409)
   })
 
@@ -239,6 +240,35 @@ describe('the route', () => {
       expect(router.chats).toHaveLength(2)
       expect(text(router.chats[1]!, 'system')).toMatch(/drawn like a photo[^"]*It has no weather/)
     } finally { writeFileSync(at, before) }
+  })
+
+  test('how often somebody gets coins is no saved game, whatever the model says', async () => {
+    const wish = 'the final boss drops 2000 coins, only the first time', typed = `a viking climbs a mountain. ${wish}`
+    const wishes = wishesIn(typed)
+    expect(wishes).toHaveLength(2)
+    const answer = { understood: 'A viking climbs a mountain.', game: 'A game about a viking who climbs a mountain.', wishes: [{ n: 1, as: 'game', id: '', line: '' }, { n: 2, as: 'cannot', id: 'saves', line: '' }], questions: [] }
+    router.replies = [say(answer)]
+    const a = await askFor(typed, start, model)
+    expect(a.by).toBe('model')
+    expect(a.notes.some((n) => n.id === 'saves')).toBe(false)
+    // Something that really has to be saved is still told.
+    const other = 'a viking climbs a mountain. he starts again at the camp he reached yesterday'
+    router.replies = [say(answer)]
+    expect((await askFor(other, start, model)).notes.some((n) => n.id === 'saves')).toBe(true)
+  })
+
+  test('a second answer with one text that cannot be shown keeps its questions', async () => {
+    const bad = { ...GOOD, understood: 'A shooter where the last one alive wins the fee pot.' }
+    router.replies = [say(bad), say(bad)]
+    const a = await askFor(OWNER, start, model)
+    expect(router.chats).toHaveLength(2)
+    expect(a).toMatchObject({ by: 'model', understood: 'A first-person shooter.', game: GOOD.game })
+    expect(first(a)).toContain('place')
+  })
+
+  test('"only the first time" stays with what happens only the first time', () => {
+    for (const s of ['final boss drops 2k coins, but only first time', 'final boss drops 2k coins, max 3 times a day', 'final boss drops 2k coins, once per player']) expect(wishesIn(s), s).toHaveLength(1)
+    expect(wishesIn('kill the boss, once upon a time in the west')).toHaveLength(2)
   })
 
   test('who asks too often gets our own questions and no error', async () => {

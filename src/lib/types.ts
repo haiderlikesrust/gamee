@@ -7,7 +7,7 @@ import { contestProblem, eventNeeds, KEPT_A_DAY, lasting, LIMIT_WINDOW, limitWin
 // Quote (SOL) and coin amounts are always base-unit integers as decimal strings.
 
 export const BRAND = {
-  name: 'Coinop',
+  name: 'Ploot',
   tagline: 'Launch a game. Players earn its coin.',
   description: 'Describe any kind of game, and an AI builds it in 3D for the browser. Every game has its own coin as its money, and players can earn it by playing.',
 } as const
@@ -20,7 +20,7 @@ export const USD = 1_000_000
 
 /** The library. What the server knows about each one is in server/ai/genres.ts. Not all of them have to exist on disk yet. */
 export const TEMPLATES = {
-  fps: { name: 'Arena shooter', blurb: 'First-person waves, weapons and headshots.', cover: '/brand/covers/fps.png' },
+  fps: { name: 'Modern shooter', blurb: 'Take a town at war, street by street and room by room.', cover: '/brand/covers/fps.png' },
   slasher: { name: 'Myth slasher', blurb: 'Third-person combos, dodges and big bosses.', cover: '/brand/covers/slasher.png' },
   racer: { name: 'Drift racer', blurb: 'Boost, drift and beat the lap ghost.', cover: '/brand/covers/racer.png' },
   runner: { name: 'Sky runner', blurb: 'Jump between islands, grab coins, do not fall.', cover: '/brand/covers/runner.png' },
@@ -178,7 +178,7 @@ const contestRules = {
   name: z.string().trim().min(1).max(32),
   /** best: the best single run. total: all runs of the round added up. */
   measure: z.enum(['best', 'total']).default('best'),
-  /** Whether score boosts from tiers, groups and items count. Off means everybody is ranked by the plain score. */
+  /** Whether score boosts from tiers, groups and items count. Off means everybody is ranked by the plain score. What hand-picked wallets get never counts. */
   boosts: z.boolean().default(false),
   winners: z.number().int().min(1).max(50).default(10),
   split: z.enum(['ladder', 'steep', 'even']).default('ladder'),
@@ -342,10 +342,10 @@ export type Economy = z.infer<typeof economySchema>
 
 export const TIMES = ['dawn', 'day', 'dusk', 'night'] as const
 export const WEATHERS = ['clear', 'fog', 'rain', 'snow', 'embers'] as const
-/** The looks a game can have. Each is a finished engine of its own, and games of all three import '@coinop/engine'. */
+/** The looks a game can have. Each is a finished engine of its own, and games of all three import '@ploot/engine'. */
 export const LOOKS = ['soft', 'real', 'blocky'] as const
 export type GameLook = (typeof LOOKS)[number]
-/** The engine of a look, a file in public/engine/v1. The game page decides with it what '@coinop/engine' is. */
+/** The engine of a look, a file in public/engine/v1. The game page decides with it what '@ploot/engine' is. */
 export const ENGINE_FILES: Record<GameLook, string> = { soft: 'engine.js', real: 'engine-real.js', blocky: 'engine-blocky.js' }
 export const RUN_MINUTES = [0, 2, 3, 5, 10, 15] as const
 /**
@@ -375,6 +375,8 @@ export const momentSchema = z.object({
   key: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
   /** Ends the sentence "When ...", for example "a boss is beaten". */
   label: z.string().trim().min(1).max(48),
+  /** Other ways to say it, as creators type it: "win the duel", "beat the last guy". Nobody sees them. They are how a wish in a description finds its moment. */
+  also: z.array(z.string().trim().min(1).max(48)).max(12).optional(),
 })
 export type Moment = z.infer<typeof momentSchema>
 
@@ -469,7 +471,7 @@ const PUSHY = [
   'win|wins|won|winn\\w*|jackpots?|guarante\\w*|promis\\w*|profit\\w*|invest\\w*|rich\\w*|free|risk\\w*|sure|certain\\w*|luck\\w*|chances?|odds|prizes?|money|cash|double\\w*|triple\\w*|back|worth\\w*|valu\\w*|earn\\w*|bonus\\w*|rewards?|gifts?|giveaways?|airdrops?|claims?|refunds?',
   'last|hurry|today|tonight|now|soon|limited|only|ends?|ending|again|more|once|miss|missing|need\\w*|must|beat\\w*|unlock\\w*|boost\\w*|power\\w*|stronger|better|best|big|bigger|biggest|huge|hits?|easy|easily|everyone|everybody|always|never|every time|one in|[0-9]+ in [0-9]+|[0-9]+x|x[0-9]+',
   'cheap\\w*|price\\w*|deals?|sale|discount\\w*|bucks?|dollars?|euros?|usdc?|usdt|sol|solana|percent|psa|bgs|cgc|graded|rare\\w*|epic|legendary|mythic|grails?|bets?|betting|gambl\\w*|casino|slots?|spins?|roulette',
-  'coinop|collector\\W*crypt|collectorcrypt|jupiter|phantom|solflare|official\\w*|support|help|verif\\w*|confirm\\w*|wallets?|error|seed|www|https?',
+  'ploot|collector\\W*crypt|collectorcrypt|jupiter|phantom|solflare|official\\w*|support|help|verif\\w*|confirm\\w*|wallets?|error|seed|www|https?',
 ].join('|')
 /** Figures that decorate the cards of other companies and are not in the lists of famous games. */
 const CARD_NAMES = 'bulbasaur|ivysaur|venusaur|charmander|charmeleon|charizard|squirtle|wartortle|blastoise|caterpie|butterfree|beedrill|pidgey|pidgeot|rattata|arbok|pikachu|raichu|sandshrew|nidoking|nidoqueen|clefairy|clefable|vulpix|ninetales|jigglypuff|zubat|golbat|oddish|vileplume|venomoth|diglett|dugtrio|meowth|psyduck|golduck|mankey|primeape|growlithe|arcanine|poliwag|poliwrath|abra|kadabra|alakazam|machop|machoke|machamp|bellsprout|victreebel|tentacool|geodude|graveler|ponyta|rapidash|slowpoke|slowbro|magnemite|magneton|doduo|dodrio|dewgong|grimer|muk|shellder|cloyster|gastly|haunter|gengar|onix|drowzee|hypno|krabby|kingler|voltorb|electrode|exeggutor|cubone|marowak|hitmonlee|hitmonchan|lickitung|koffing|weezing|rhyhorn|rhydon|chansey|tangela|kangaskhan|horsea|seadra|goldeen|staryu|starmie|scyther|jynx|electabuzz|magmar|pinsir|tauros|magikarp|gyarados|lapras|ditto|eevee|vaporeon|jolteon|flareon|porygon|omanyte|omastar|kabuto|kabutops|aerodactyl|snorlax|articuno|zapdos|moltres|dratini|dragonair|dragonite|mewtwo|mew|chikorita|typhlosion|feraligatr|togepi|ampharos|espeon|umbreon|steelix|scizor|houndoom|tyranitar|lugia|ho-oh|celebi|gardevoir|metagross|rayquaza|kyogre|groudon|jirachi|deoxys|lucario|garchomp|leafeon|glaceon|sylveon|dialga|palkia|giratina|arceus|zoroark|reshiram|zekrom|greninja|mimikyu|pokemons?|pokeballs?|trainer gallery|luffy|zoro|nami|sanji|chopper|goku|vegeta|frieza|broly|gohan|naruto|yugioh|yu-gi-oh|exodia|blue-eyes|lorcana|riftbound|stitch|elsa'
@@ -628,6 +630,10 @@ export interface GamePlan {
   packs: boolean
   /** Rules that stand in the prompt. They are only offered, because a creator says what is paid. */
   said: Rule[]
+  /** What the site can only do in part, in a sentence, by the id of a rule in "said". */
+  notes?: Record<string, string>
+  /** Moments that shall pay coins, and the prompt does not say how many. */
+  open?: Moment[]
   /** Contests and events that stand in the prompt with a time, offered the same way. */
   timed?: { contests: Contest[]; events: LaunchCup[] }
 }
@@ -712,6 +718,10 @@ export interface MilestoneView {
   funded: number
   state: 'locked' | 'queued' | 'building' | 'done' | 'failed'
   spentUsd: number
+  /** Trading fees that still have to come in before the next try at it can start. The scheduler counts the same. */
+  missingUsd: number
+  /** What has to be there for that try. Less than costUsd for the first build, for a repair, and for work that goes on. */
+  needsUsd: number
 }
 
 export interface BuildEvent { id: number; ts: number; level: EventLevel; type: string; message: string; jobId: string | null }
@@ -737,6 +747,8 @@ export interface ContestView extends Omit<Contest, 'every' | 'sitOut'> {
   line: string
   twist: CupInput['twist'] | null
   state: 'waiting' | 'running' | 'paying' | 'done' | 'called_off'
+  /** A round that needs three players only: how many are there, with those who sit it out and up to a few more than it needs. */
+  rivals?: number
   startsAt: number
   endsAt: number
   /** What the winners share. An estimate until the round has ended, or until an event has started. */
@@ -755,11 +767,20 @@ export interface RulePot {
   /** What a player has to hold, now and when the day ends. */
   minHold: number
   endsAt: number
+  /** How long the payment that runs now collects. It was fixed when it began, so a change of the creator counts from the next one. */
+  hours?: number
+  /** The rulebook says something else already, and it counts from the next payment. */
+  older?: true
 }
 export interface RoundResult {
   id: string
   name: string
   endedAt: number
+  /** Coins that rules paid. Nobody won against anybody: rank is 0, and whoever got the most stands first. */
+  rules?: true
+  /** So many more were paid than are listed. waiting: how many of all of them do not have their coins yet. */
+  more?: number
+  waiting?: number
   /** When the last of these coins was sent. Null while some are on their way. */
   paidAt?: number | null
   winners: {
@@ -847,6 +868,8 @@ export interface PlayerState {
   coming: Coming[]
   /** How often rules can still pay this player coins today, over all rules together. */
   coinRules?: number
+  /** Contests this player sits out because of a recent win: their id, and when they can win again. */
+  rests?: Record<string, number>
 }
 
 export interface Coming {

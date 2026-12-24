@@ -68,7 +68,9 @@ function ItemRow({ item: i }: { item: Item }) {
     const without = <T extends { perks: { items: string[] } }>(rows: T[]) => rows.map((r) => ({ ...r, perks: { ...r.perks, items: r.perks.items.filter((x) => x !== i.id) } }))
     change({ items: e.items.filter((x) => x.id !== i.id), tiers: without(e.tiers), groups: without(e.groups) })
   }
-  const left = game.live?.shop.find((x) => x.id === i.id)?.left
+  const live = game.live?.shop.find((x) => x.id === i.id), left = live?.left
+  /** How many are gone of those that were for sale. Then their number can only get smaller. */
+  const gone = live?.stock && typeof left === 'number' ? live.stock - left : 0
   const text = [`${says(key, i.effect.value).replace(/\bNaN\b/g, '...')}.`, ...(i.stock || i.from || i.until || i.tier ? [describeItem({ ...i, stock: i.stock || undefined }, terms).split('. ')[0]!.split(', ').slice(1).join(', ')] : [])].filter(Boolean).join(' ')
   return (
     <Entry id={i.id} at={at} name={i.name} text={text} onRemove={remove} removeLabel="Remove this item"
@@ -96,9 +98,9 @@ function ItemRow({ item: i }: { item: Item }) {
         <More label="Limits" open={i.stock !== undefined || !!i.from || !!i.until || !!i.tier}>
           <div className="grid gap-x-8 gap-y-6 lg:grid-cols-2">
             <div>
-              <Choice label="How many there are" value={i.stock === undefined ? 'all' : 'some'} options={[{ id: 'all', name: 'As many as wanted' }, { id: 'some', name: 'A limited number' }]} onChange={(v) => patch({ stock: v === 'some' ? 100 : undefined })} />
-              {i.stock !== undefined && <Stepper label="How many there are" value={i.stock} min={1} max={1_000_000} step={10} onChange={(stock) => patch({ stock: Math.max(1, Math.round(stock)) })} className="mt-2 w-full" />}
-              {typeof left === 'number' && i.stock !== undefined && <p className="num mt-1.5 text-[13px] text-ink-3">{coins(left)} left to sell.</p>}
+              {gone > 0 && i.stock !== undefined ? <p className="text-sm font-semibold">How many there are</p> : <Choice label="How many there are" value={i.stock === undefined ? 'all' : 'some'} options={[{ id: 'all', name: 'As many as wanted' }, { id: 'some', name: 'A limited number' }]} onChange={(v) => patch({ stock: v === 'some' ? 100 : undefined })} />}
+              {i.stock !== undefined && <Stepper label="How many there are" value={i.stock} min={Math.max(gone, 1)} max={gone ? live!.stock! : 1_000_000} step={gone ? 1 : 10} onChange={(stock) => patch({ stock: Math.max(1, Math.round(stock)) })} className="mt-2 w-full" />}
+              {typeof left === 'number' && i.stock !== undefined && <p className="num mt-1.5 text-[13px] text-ink-3">{coins(left)} left to sell.{gone > 0 && ' Some are sold, so there can only be fewer in all.'}</p>}
             </div>
             <Field label="Who can buy it" error={problem(`${at}.tier`)}>
               {(p) => (

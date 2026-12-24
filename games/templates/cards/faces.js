@@ -1,4 +1,4 @@
-import { THREE } from '@coinop/engine'
+import { THREE } from '@ploot/engine'
 import { describe, meaning, printed, TEMPERS, WORDS } from './words.js'
 
 // Everything that is printed on the front: card faces and the small board face with the big

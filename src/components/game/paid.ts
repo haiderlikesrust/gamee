@@ -15,11 +15,11 @@ export function tookText(ms: number): string {
 }
 
 /** How long it took until the last winner had their coins. Null while some are on their way, and for old rounds without a time. */
-export const paidIn = (r: RoundResult): number | null => (r.paidAt && r.winners.every((w) => w.paid) ? Math.max(0, r.paidAt - r.endedAt) : null)
+export const paidIn = (r: RoundResult): number | null => (r.paidAt && !r.waiting && r.winners.every((w) => w.paid) ? Math.max(0, r.paidAt - r.endedAt) : null)
 
 /** "All of the last 6 rounds with winners were paid within 40 seconds." Only from three rounds on, and only when it is true for every one of them: not while somebody still waits. */
 export function trackRecord(results: RoundResult[]): string | null {
-  const done = results.filter((r) => r.winners.length > 0).map(paidIn)
+  const done = results.filter((r) => r.winners.length > 0 && !r.rules).map(paidIn)
   if (done.length < 3 || done.some((ms) => ms === null)) return null
   return `All of the last ${done.length} rounds with winners were paid within ${tookText(Math.max(...(done as number[])))}.`
 }
@@ -46,4 +46,4 @@ export function nextEdge(contests: GameDetail['contests'], now: number): number 
 
 /** Winners are being worked out or paid at this moment. Something that takes longer than a few minutes is not worth asking for every few seconds. */
 export const isPaying = (g: Pick<GameDetail, 'counting' | 'results'>, now: number) =>
-  [...(g.counting ?? []), ...g.results.slice(0, 2).filter((r) => r.winners.some((w) => !w.paid))].some((r) => now - r.endedAt < 3 * 60_000)
+  [...(g.counting ?? []), ...g.results.slice(0, 2).filter((r) => r.waiting || r.winners.some((w) => !w.paid))].some((r) => now - r.endedAt < 3 * 60_000)

@@ -135,9 +135,13 @@ function load(): Promise<FullAdapter> {
 const lazy: FullAdapter = {
   get mode() { return env().CHAIN_MODE },
   solUsd,
+  time: async () => (await load()).time(),
   treasuryAddress: keys.treasuryAddress,
   opsAddress: keys.opsAddress,
   prepareLaunch: async (...a) => (await load()).prepareLaunch(...a),
+  openLaunch: async (...a) => (await load()).openLaunch(...a),
+  keeper: async () => (await load()).keeper(),
+  readyToLaunch: async () => (await load()).readyToLaunch(),
   pool: async (...a) => (await load()).pool(...a),
   quote: async (...a) => (await load()).quote(...a),
   prepareSwap: async (...a) => (await load()).prepareSwap(...a),

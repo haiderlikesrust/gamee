@@ -1,4 +1,4 @@
-import { angleDelta, clamp, lerp, smooth, THREE } from '@coinop/engine'
+import { angleDelta, clamp, lerp, smooth, THREE } from '@ploot/engine'
 
 // The course: a banked ribbon through a list of points, short cuts that leave
 // and rejoin it, a bridge with a gap, boost pads and item rows. Everything here

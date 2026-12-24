@@ -14,7 +14,8 @@ export interface Board extends Partial<Pick<Contest, 'measure' | 'boosts' | 'min
 
 /** Best first. Whoever got there first wins a tie. A total was reached with its last run. */
 export function ranking(row: GameRow, b: Board, limit: number): ScoreRow[] {
-  const points = b.boosts === false ? 'COALESCE(r.plain, r.score)' : 'r.score'
+  // Where boosts count, those of wallets that the creator picked by hand still do not: they would choose who wins.
+  const points = b.boosts === undefined ? 'r.score' : b.boosts ? 'COALESCE(r.fair, r.score)' : 'COALESCE(r.plain, r.score)'
   const runs = `FROM runs r JOIN sessions s ON s.id = r.session_id
     WHERE r.game_id = ? AND r.accepted = 1 AND r.wallet IS NOT NULL AND ${points} > 0 AND r.ended_at >= ? AND r.ended_at < ?${b.event ? ' AND r.round_id = ?' : ''}`
   const each = b.measure === 'total'

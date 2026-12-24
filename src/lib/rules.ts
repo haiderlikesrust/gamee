@@ -113,7 +113,13 @@ export function describeWhen(w: When, g: Terms, limit?: Rule['limit']): string {
     case 'streak': return `When somebody has played ${w.days} days in a row`
     case 'buy': return `When somebody buys ${w.item ? itemName(g.economy.items, w.item) : 'something in the shop'}`
     case 'pack': return 'When somebody opens a card pack'
-    case 'words': return `When ${said(w.text).replace(/^(?:when|whenever|if|every time|each time)\s+/i, '')}`
+    case 'words': {
+      const text = said(w.text).replace(/^(?:when|whenever|if|every time|each time)\s+/i, '')
+      // "For every cleared line" and "for a perfect dance", but "when every lamp is lit" and "when a ghost dies".
+      const part = text.replace(/\s(?:with|without|under|over|of|in|for|from)\s.*$/i, '')
+      const thing = /^(?:every|each|cada|chaque|jede[rsn]?|ogni|har)\s(?!\d+\s(?:second|minute|hour))/i.test(text) ? !/\s(?:is|are|was|were|gets?|goes|dies|falls)(?:\s|$)/i.test(text) : /^an?(?:\s[a-z]+){1,3}$/i.test(part) && !/(?<!s)s$|\s(?:is|are|was)\s|ed$|\s[a-z]+(?<!s)s\s/i.test(part)
+      return `${thing ? 'For' : 'When'} ${text}`
+    }
   }
 }
 
@@ -266,7 +272,7 @@ export function describeContest(c: Omit<Contest, 'every' | 'id'> & { every: Cont
     `${when ? `${when} ${who}` : upper(who)}.`,
     c.measure === 'total' ? 'All runs of a player are added up.' : 'The best run of each player counts.',
     ...(c.winners === 1 ? [] : [{ ladder: 'First place gets the most.', steep: 'Every place gets half of the one above.', even: 'Everybody gets the same.' }[c.split]]),
-    c.boosts ? 'Score boosts from tiers, groups and items count.' : 'Score boosts from tiers, groups and items do not count.',
+    c.boosts ? 'Score boosts from tiers, groups and items count, but never those of wallets the creator picked by hand.' : 'Score boosts from tiers, groups and items do not count.',
     ...(c.minScore ? [`Only a score of ${num(c.minScore)} or more can win.`] : []),
     ...(c.minHold ? [`Winners must hold ${num(c.minHold)} ${symbol}.`] : []),
     ...(c.sitOut ? [`A winner sits out the next ${c.sitOut === 1 ? '' : `${c.sitOut} `}${round}${c.sitOut === 1 ? '' : 's'}.`] : []),
@@ -312,6 +318,19 @@ export function describeRulePay(t: Treasury, symbol: string): string | null {
   return `${most} If they add up to more, everybody gets the same fraction. ${t.rulePay.minHold ? `A player must hold ${num(t.rulePay.minHold)} ${symbol}.` : 'No holding is needed.'}`
 }
 
+/** What becomes different about it. ends: when the payment ends that runs now. It keeps its plan, only a higher holding and the end of all of it count at once. */
+function diffRulePay(before: Treasury, after: Treasury, symbol: string, ends?: number): string[] {
+  const [a, b] = [before.rulePay, after.rulePay], line = describeRulePay(after, symbol)
+  if (same(a, b)) return []
+  if (!line) return ['Rules no longer pay coins.']
+  if (ends === undefined) return [line]
+  const later = a.share !== b.share || payHours(a) !== payHours(b) || b.minHold < a.minHold
+  return [
+    ...(b.minHold > a.minHold ? [`To be paid by rules, a player must hold ${num(b.minHold)} ${symbol} from now on.`] : []),
+    ...(later ? [`From the next payment, at ${new Date(ends).toISOString().slice(11, 16)} UTC: ${line}`] : []),
+  ]
+}
+
 // ---- What changed ----------------------------------------------------------------------
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
@@ -329,8 +348,8 @@ function compare<T extends { id: string }>(before: T[], after: T[], said: { adde
   ]
 }
 
-/** Every difference between two economies as a sentence. The texts may name things that are gone, so both sides are needed. */
-export function diffEconomy(before: Economy, after: Economy, g: Pick<Terms, 'symbol' | 'moments'>): string[] {
+/** Every difference between two economies as a sentence. The texts may name things that are gone, so both sides are needed. payEnds: when the payment of coins from rules ends that runs now. */
+export function diffEconomy(before: Economy, after: Economy, g: Pick<Terms, 'symbol' | 'moments'> & { payEnds?: number }): string[] {
   const was: Terms = { ...g, economy: before }
   const now: Terms = { ...g, economy: after }
   const out: string[] = []
@@ -342,7 +361,7 @@ export function diffEconomy(before: Economy, after: Economy, g: Pick<Terms, 'sym
     removed: (c) => `The contest ${quoted(c.name)} ends after its current round.`,
     changed: (c, o) => (same({ ...o, name: '' }, { ...c, name: '' }) ? [`The contest ${quoted(o.name)} is now called ${quoted(c.name)}.`] : [`The contest ${quoted(c.name)} changes from its next round. ${describeContest(c, g.symbol)}`]),
   }))
-  if (!same(before.treasury.rulePay, after.treasury.rulePay)) out.push(describeRulePay(after.treasury, g.symbol) ?? 'Rules no longer pay coins.')
+  out.push(...diffRulePay(before.treasury, after.treasury, g.symbol, g.payEnds))
   out.push(...compare(before.rules, after.rules, {
     added: (r) => `New rule${r.on ? '' : ', still switched off'}: ${describeRule(r, now)}`,
     removed: (r) => `Rule removed: ${describeRule(r, was)}`,

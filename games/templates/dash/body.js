@@ -1,4 +1,4 @@
-import { Sculpt, THREE } from '@coinop/engine'
+import { Sculpt, THREE } from '@ploot/engine'
 import { JACKET } from './colors.js'
 import { bake, photoMaterial } from './paint.js'
 

@@ -1,4 +1,4 @@
-import { loadTexture, THREE } from '@coinop/engine'
+import { loadTexture, THREE } from '@ploot/engine'
 
 // Photographs for every model. All pictures live in one texture array, so a model
 // may mix brick, steel and planks and still costs one draw call. In looks files

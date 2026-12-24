@@ -1,27 +1,31 @@
 import { createHash } from 'node:crypto'
-import { asSentence, ASK_LIMITS, BRIEF_LIMITS, stepFor, TOPICS, type Ask, type Note, type Question, type Topic } from '../../../brief'
+import { asSentence, ASK_LIMITS, BRIEF_LIMITS, stepFor, TOPICS, type Ask, type Loose, type Note, type Offer, type Question, type Topic } from '../../../brief'
+import { lengthOf } from '../../../limits'
 import type { Moment, TemplateId } from '../../../types'
 import { get, run } from '../../db'
 import { env } from '../../env'
 import { oneAtATime } from '../../rate'
-import { rulesInPrompt } from '../read/prompt'
-import { shortRhythm } from '../read/times'
+import { earningsIn, type Spoken } from '../read/earn'
+import { paysCoins, readPrompt } from '../read/prompt'
+import { isDatedEvent, shortRhythm } from '../read/times'
 import { kindInWords, templateFromWords, templateManifest } from '../plan'
 import { templatesOnDisk } from '../templates'
 import { build, HARD, kindFor, LENGTH, moodFor, NEVER, NEVER_CALM, type Kind as About } from './bank'
-import { CAN, CAN_IDS, cannotIn, PLAIN, withoutLook, type Found, type Made } from './can'
-import { coinQuestions, contestsIn, heldToLimits, PRIZES } from './coins'
+import { CAN, CAN_IDS, cannotIn, isMoney, PLAIN, withoutLook, type Found, type Made } from './can'
+import { coinQuestions, contestsIn, heldToLimits, payFor, PRIZES } from './coins'
+import { isPaidOut } from './locks'
 import { questionsFromModel } from './model'
-import { coinLines, coinWishes, earningIn, isForFun, levelWishes, linesIn, readDescription, sayAgain, type Kind, type Lines, type Reading } from './wishes'
+import { coinLines, coinWishes, earningsLeft, isForFun, levelWishes, linesIn, overlaps, prizesLeft, readDescription, sayAgain, saysNoMore, within, type Kind, type Lines, type Reading } from './wishes'
 
 // The questions before a launch. What the site cannot do and everything about money comes from us. A model that has
 // read the description writes the rest, and without one the questions for this kind of game do. See docs/QUESTIONS.md.
 
-/** The base a game starts from. close: it plays like what was described, as far as the plan can tell. */
-export interface Start { template: TemplateId; close: boolean }
+/** The base a game starts from. close: it plays like what was described, as far as the plan can tell. chosen: the creator picked it, for example in place of a kind we do not have. */
+export interface Start { template: TemplateId; close: boolean; chosen?: true }
 
-/** The kind of game somebody described. The base can be another one, when nothing closer is ready. */
+/** The kind of game somebody described, or the one they chose instead. The base can be another one, when nothing closer is ready. */
 export function kindOf(prompt: string, start: Start): Kind {
+  if (start.chosen) return start.template
   const { template, clear } = templateFromWords(prompt)
   return clear ? template : start.close ? start.template : kindInWords(prompt) ?? 'other'
 }
@@ -38,6 +42,10 @@ export interface Desk {
   /** Questions that only we ask, because they are about what cannot be done or about coins. */
   ours: Question[]
   notes: Note[]
+  /** What the page offers from the description by words alone, and the words it stands on. */
+  offered: string[]
+  /** What it says about coins and nothing above has a word for. */
+  loose: Spoken[]
 }
 
 /** Other people as somebody to beat, or as somebody to play with. */
@@ -77,6 +85,8 @@ export function deskFor(prompt: string, start: Start, moments: Moment[], made: M
   const base = start.template
   // A wish for another look leaves the question about the mood open.
   const read = readDescription(withoutLook(prompt, made.look), kind, moments, made.without)
+  const book = readPrompt(prompt, moments, made.without), offered = [...book.said.filter((s) => paysCoins(s.rule)), ...book.open].map((s) => s.quote)
+  read.cannot = read.cannot.filter((f) => !isPaidOut(f.id, f.quote, offered, prompt))
   read.cannot.push(...cannotIn(prompt, false, made.look).filter((f) => f.id === 'look'))
   const each = read.cannot.filter((f, i, all) => all.findIndex((x) => x.id === f.id && (f.id !== 'brands' || x.quote.toLowerCase() === f.quote.toLowerCase())) === i)
   const together = each.find((f) => f.id === 'together')
@@ -92,11 +102,55 @@ export function deskFor(prompt: string, start: Start, moments: Moment[], made: M
   const people = CAN.together.can && !read.said.has('together') ? [peopleQuestion()] : []
   const ours = [...(others ? [others] : people), ...clashes(read), ...alone, ...coins]
   // Somebody said who earns coins, and neither the plan nor we could make an offer for step 3 from it.
-  const paid = !isForFun(prompt) && !rulesInPrompt(prompt, moments, made.without).length && !contestsIn(prompt).length && read.said.has('coins') ? earningIn(prompt) : null
-  const notes = [...notesFor(each.filter((f) => f !== together && f !== prize)), ...(paid ? [{ wish: short(paid, BRIEF_LIMITS.line), says: 'This is a rule. Write it down in the next step, where you also say how many coins it pays.', id: 'rule' }] : []),
-    ...heldToLimits(prompt).map((n) => ({ wish: short(n.wish, BRIEF_LIMITS.line), says: n.says, id: 'rule' }))]
-  return { prompt, kind, about, base, moments, made, read, ours, notes: notes.slice(0, BRIEF_LIMITS.not) }
+  const left = isForFun(prompt) || (!offered.length && contestsIn(prompt).length) ? [] : [...book.unclear.filter((s) => !contestsIn(s).length && !cannotIn(s).some((f) => isMoney(f.id))), ...earningsLeft(prompt, [...offered, ...book.unclear])]
+  const contests = contestNotes(prompt, offered)
+  // All of it is said back with a button that makes a rule of it. What has no room there is a note.
+  const all = [...left.filter((w) => !contests.some((n) => overlaps(n.wish, w))).map((w) => saidBack(w, moments)), ...book.loose].filter((l) => !FUN.test(l.words))
+  const loose = all.slice(0, ASK_LIMITS.loose), rule = [...ruleNote(all.slice(ASK_LIMITS.loose).map((l) => l.words)), ...contests].slice(0, 8)
+  return { prompt, kind, about, base, moments, made, read, ours, notes: [...notesFor(each.filter((f) => f !== together && f !== prize)).slice(0, BRIEF_LIMITS.not - rule.length), ...rule], offered, loose }
 }
+
+/** A payment we could not make a rule of, with its number when there is only one. */
+function saidBack(words: string, moments: Moment[]): Loose {
+  const { found, refused } = earningsIn(words, moments), [one, more] = refused
+  return { words, ...(one && !more && !found.length && { coins: one.coins }) }
+}
+
+const FUN = /\b(?:just|only) for fun\b/i
+/**
+ * The last net. Nothing about coins is dropped without a word: what no rule, contest, note or question came from is said
+ * back, and the creator makes a rule of it with a press or says that nothing is meant. It holds up no launch.
+ */
+function looseIn({ loose, prompt }: Pick<Desk, 'loose' | 'prompt'>, { notes, questions }: Pick<Ask, 'notes' | 'questions'>, offered: string[] = []): Loose[] {
+  // A question about a headset says nothing about the coins in the same sentence. Only one about money does.
+  const told = [...notes.map((n) => n.wish), ...questions.flatMap((q) => (q.cannot && isMoney(q.cannot) && q.quote ? [q.quote] : [])), ...offered]
+  const asked = offered.length > 0 || contestsIn(prompt).length > 0 || questions.some((q) => q.topic === 'coins')
+  return loose.filter(({ words, vague }) => !(vague && asked) && !told.some((t) => overlaps(t, words)) && !isOfContest(sentenceWith(prompt, words), words))
+    .slice(0, ASK_LIMITS.loose).map(({ words, coins }) => ({ words: short(words, BRIEF_LIMITS.line), ...(coins !== undefined && { coins }) }))
+}
+/** The contest itself, or one of its places. "Every guest pays 8 coins and the best cook of the week gets 3000 coins": the guests are not part of it. */
+function isOfContest(sentence: string, words: string): boolean {
+  if (!contestsIn(sentence).length) return false
+  const at = sentence.toLowerCase().indexOf(words.toLowerCase())
+  return at < 0 || contestsIn(words).length > 0 || !contestsIn(sentence.slice(at + words.length)).length || !/(?:^|[^\p{L}])(?:every|each|per|cada|chaque|jede[nrsm]?|ogni|har|if|when|whoever|si|wenn|quand|se|jo) /iu.test(words)
+}
+/** What is said back stands in no second place. */
+const without = (lines: string[], loose: Loose[]) => lines.filter((l) => !loose.some((x) => within(l, x.words)))
+
+/** A prize for the best that has no time we can read, and a contest that cannot be quite what was promised. */
+function contestNotes(prompt: string, offered: string[]): Note[] {
+  const fun = isForFun(prompt)
+  const wish = (of: string[]) => short(of.join('. '), BRIEF_LIMITS.line), dated = prompt.split(/(?<=[.!?;])\s+|\n+/).filter(isDatedEvent), best = fun ? [] : prizesLeft(prompt).filter((s) => !contestsIn(sentenceWith(prompt, s)).length && !dated.some((d) => d.includes(s)))
+  return [
+    ...(best.length ? [{ wish: wish(best), says: 'Prizes for the best players are a contest or an event. Add one in the next step, where you also say when it runs.', id: 'rule' }] : []),
+    ...(dated.length ? [{ wish: wish(dated), says: 'An event on a day of the calendar can be added once the coin is out. In the next step you can add one that starts some time after the launch.', id: 'rule' }] : []),
+    ...heldToLimits(prompt, (s) => !fun && !offered.some((o) => overlaps(o, s))).map((n) => ({ wish: wish([n.wish]), says: n.says, id: 'rule' })),
+  ]
+}
+
+export const RULE = 'We could not make a rule from this. Write it down in the next step, where you also say what players do for it and how many coins it pays.'
+/** What pays coins and could not be turned into an offer. It is never dropped without a word. */
+export const ruleNote = (wishes: string[]): Note[] => (wishes.length ? [{ wish: short(wishes.join('. '), BRIEF_LIMITS.line), says: RULE, id: 'rule' }] : [])
 
 /** What they wrote around a wish. */
 const sentenceWith = (prompt: string, quote: string) => prompt.split(/(?<=[.!?;])\s+|\n+/).find((s) => s.includes(quote)) ?? quote
@@ -169,7 +223,24 @@ export const roomFor = (questions: Question[]) => ({
   never: BRIEF_LIMITS.never - questions.filter((q) => ['clash', 'never'].includes(q.topic)).length,
 })
 
-const coinsIn = (prompt: string) => (isForFun(prompt) ? [] : coinLines(prompt).filter((w) => !cannotIn(w).length).slice(0, BRIEF_LIMITS.coins).map((w) => short(w.replace(/^(?:and|but|also|y|e|et|und|o)\s+/i, ''), BRIEF_LIMITS.line)))
+/** "Beat the boss, win 500": a wish ends at a comma, and what a rule was read from says what the coins are for. It stands for the wish when no word is missing in it. */
+function withItsDeed(lines: string[], quotes: string[]): string[] {
+  const edge = (q: string, line: string) => { const w = q.split(/\s+/); return within(w.slice(0, 3).join(' '), line) || within(w.slice(-2).join(' '), line) }
+  return [...new Set(lines.flatMap((line) => {
+    const its = quotes.filter((q) => overlaps(q, line)), more = quotes.filter((q) => its.includes(q) || edge(q, line))
+    return [its, more].find((some) => saysNoMore(line, some)) ?? [line]
+  }))]
+}
+
+/** offered: the words that rules on offer stand on. "30 coins a race" is one of them and no entry fee. */
+const coinsIn = (prompt: string, moments: Moment[], offered: string[]) => (isForFun(prompt) ? [] : withItsDeed(coinLines(prompt, moments), earningsIn(prompt, moments).found.map((f) => f.quote)).filter((w) => cannotIn(w).every((c) => isPaidOut(c.id, c.quote, offered, prompt))).slice(0, BRIEF_LIMITS.coins).map((w) => short(w.replace(/^(?:and|but|also|y|e|et|und|o)\s+/i, ''), BRIEF_LIMITS.line)))
+
+/** The offers of a description, and the line about coins that each contest among them stands on, so the page says both in one place. */
+function offersWith(offers: Offer[], coins: string[]): Pick<Ask, 'offers' | 'offered'> {
+  const asks = coins.map((line) => contestsIn(line).flatMap((o) => (o.kind === 'contest' ? [lengthOf(o)] : [])))
+  const offered = offers.map((o) => (o.kind === 'contest' ? coins[asks.findIndex((all) => all.includes(lengthOf(o)))] ?? '' : ''))
+  return { offers, ...(offered.some(Boolean) && { offered }) }
+}
 
 export function askFromWords(typed: string, start: Start, moments: Moment[], made: Made = PLAIN): Ask {
   const d = deskFor(typed, start, moments, made)
@@ -182,18 +253,19 @@ export function askFromWords(typed: string, start: Start, moments: Moment[], mad
   const lines: Lines = { must: all.must.slice(0, room.must), never: all.never.filter((l) => !clashing(l)).slice(0, room.never), from: all.from }
   const kept = [...lines.must, ...lines.never]
   // What has no room as a line stays in the text about the game.
-  const coins = coinWishes(prompt)
+  const coins = coinWishes(prompt, moments)
   const fits = (w: string) => { const own = linesIn(w); return [...own.must, ...own.never].every((l) => kept.includes(l) || clashing(l)) }
   const elsewhere = [...coins, ...all.from.filter(fits), ...(d.read.both?.wishes ?? []), ...(d.read.easyAndHard ? levelWishes(prompt) : [])]
   const said = inShort(d, sayAgain(prompt))
   const game = inShort(d, sayAgain(prompt, elsewhere) || sayAgain(prompt))
+  const loose = looseIn(d, { notes: d.notes, questions }), earn = without(coinsIn(prompt, moments, d.offered), loose)
   return {
     kind: d.kind,
     understood: whole(said, ASK_LIMITS.understood),
     game: whole(game, BRIEF_LIMITS.game),
     must: lines.must.map((text) => ({ text: short(text, BRIEF_LIMITS.line), step: stepFor(text) })),
     never: lines.never.map((text) => short(asSentence(text), BRIEF_LIMITS.line)),
-    notes: d.notes, questions, offers: contestsIn(prompt), coins: coinsIn(prompt), settled: [...d.read.said], by: 'words',
+    notes: d.notes, questions, ...offersWith(contestsIn(prompt), earn), rules: [], coins: earn, loose, settled: [...d.read.said], by: 'words',
   }
 }
 
@@ -202,7 +274,7 @@ export function askFromWords(typed: string, start: Start, moments: Moment[], mad
 const madeOf = (base: TemplateId): Made => { const { look, without } = templateManifest(base); return { look, without } }
 const normal = (prompt: string) => prompt.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}%]+/gu, ' ').trim()
 /** Another base, another list of what can be done, or a new way of asking gives a description new questions. */
-const hashOf = (prompt: string, start: Start, { look, without } = madeOf(start.template)) => createHash('sha256').update(`ask:v5:${start.template}:${start.close}:${look}:${without}:${CAN_IDS.filter((id) => CAN[id].can)}:${normal(prompt)}`).digest('hex')
+const hashOf = (prompt: string, start: Start, { look, without } = madeOf(start.template)) => createHash('sha256').update(`ask:v11:${start.template}:${start.chosen ? 'chosen' : start.close}:${look}:${without}:${CAN_IDS.filter((id) => CAN[id].can)}:${normal(prompt)}`).digest('hex')
 /** Our own questions in place of an answer that was paid for and could not be used. The model gets another chance a day later. */
 const GIVEN_UP_MS = 24 * 3_600_000
 function known(hash: string): Ask | null {
@@ -215,7 +287,7 @@ function known(hash: string): Ask | null {
 export const askIsFree = (prompt: string, start: Start) => env().AI_MODE !== 'openrouter' || known(hashOf(prompt, start)) !== null
 
 /** Everything a model has said about these words, whichever of our games it was asked for. Empty when it was never asked. */
-export const askedBefore = (prompt: string): Ask[] => (env().AI_MODE !== 'openrouter' ? [] : templatesOnDisk().flatMap((template) => [true, false].flatMap((close) => known(hashOf(prompt, { template, close })) ?? [])))
+export const askedBefore = (prompt: string): Ask[] => (env().AI_MODE !== 'openrouter' ? [] : templatesOnDisk().flatMap((template) => [{ close: true }, { close: false }, { close: true, chosen: true as const }].flatMap((s) => known(hashOf(prompt, { template, ...s })) ?? [])))
 
 export async function askFor(prompt: string, start: Start, { mayUseModel }: { mayUseModel: boolean }): Promise<Ask> {
   const { moments } = templateManifest(start.template), made = madeOf(start.template)
@@ -229,9 +301,14 @@ export async function askFor(prompt: string, start: Start, { mayUseModel }: { ma
     const already = known(hash)
     if (already) return already
     const d = deskFor(prompt, start, moments, made)
-    const { answer, paid } = await questionsFromModel(d, d.ours.some((q) => q.topic === 'clash') ? openTopics(d) : ['clash', ...openTopics(d)])
+    const { answer, paid } = await questionsFromModel(d, d.ours.some((q) => q.topic === 'clash') ? openTopics(d) : ['clash', ...openTopics(d)], words)
     if (!answer && !paid) return words()
-    const ask: Ask = answer ? { kind: d.kind, ...answer, offers: contestsIn(prompt), coins: coinsIn(prompt), settled: [...d.read.said], by: 'model' } : words()
+    const { earned, ...written } = answer ?? { earned: null }, loose = answer && earned ? looseIn(d, answer, earned.said.map((s) => s.quote)) : []
+    const earn = without(coinsIn(prompt, moments, d.offered), loose)
+    const ask: Ask = answer && earned ? {
+      kind: d.kind, ...(written as Omit<typeof answer, 'earned'>), ...offersWith([...contestsIn(prompt), ...earned.open.map(payFor)].slice(0, 8), earn), rules: earned.said.map(({ rule, quote, notes }) => ({ rule, quote, ...(notes.length && { note: notes.join(' ') }) })),
+      coins: earn, loose, settled: [...new Set([...d.read.said, ...(earned.said.length + earned.open.length ? ['coins' as const] : [])])], by: 'model',
+    } : words()
     run('INSERT OR REPLACE INTO asks(hash, ask, created_at) VALUES(?,?,?)', hash, JSON.stringify(ask), Date.now())
     return ask
   })

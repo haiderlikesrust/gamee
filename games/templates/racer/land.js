@@ -1,4 +1,4 @@
-import { clamp, fbm, lerp, mix, noise, shade, smooth, THREE, toColor } from '@coinop/engine'
+import { clamp, fbm, lerp, mix, noise, shade, smooth, THREE, toColor } from '@ploot/engine'
 
 // The island under the course: hills inside the loop, cliffs down to the sea
 // outside it, flat heads of land for the landmarks and the gorge under the jump.

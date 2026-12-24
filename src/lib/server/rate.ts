@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto'
 import { get, run } from './db'
-import { sessionSecret } from './env'
 import { HttpError } from './http'
+import { sessionSecret } from './secret'
 
 export const SECOND = 1000
 export const MINUTE = 60 * SECOND
@@ -17,11 +17,13 @@ export function hit(key: string, max: number, windowMs: number, now = Date.now()
     run('DELETE FROM rate_limits WHERE reset_at <= ?', now)
     run('DELETE FROM nonces WHERE expires_at <= ?', now)
   }
+  // An end that lies further away than the window was written while the clock was wrong.
+  const over = `reset_at <= ?3 OR reset_at > ?2 + ${MINUTE}`
   const row = get<{ count: number; reset_at: number }>(
     `INSERT INTO rate_limits(key, count, reset_at) VALUES(?1, 1, ?2)
      ON CONFLICT(key) DO UPDATE SET
-       count = CASE WHEN reset_at <= ?3 THEN 1 ELSE count + 1 END,
-       reset_at = CASE WHEN reset_at <= ?3 THEN ?2 ELSE reset_at END
+       count = CASE WHEN ${over} THEN 1 ELSE count + 1 END,
+       reset_at = CASE WHEN ${over} THEN ?2 ELSE reset_at END
      RETURNING count, reset_at`, createHmac('sha256', sessionSecret()).update(key).digest('base64url'), now + windowMs, now)!
   return row.count > max ? row.reset_at - now : 0
 }
@@ -39,8 +41,8 @@ export function limit(key: string, max: number, windowMs: number, what = 'That i
   if (left > 0) throw new HttpError(429, 'rate_limited', `${what} Try again in ${wait(left)}.`, { 'Retry-After': String(Math.ceil(left / SECOND)) })
 }
 
-const holder = globalThis as unknown as { __coinopLocks?: Map<string, Promise<unknown>> }
-const locks = (holder.__coinopLocks ??= new Map())
+const holder = globalThis as unknown as { __plootLocks?: Map<string, Promise<unknown>> }
+const locks = (holder.__plootLocks ??= new Map())
 
 /** Runs work for the same key one after the other. Two clicks on one button must not settle twice. */
 export async function oneAtATime<T>(key: string, fn: () => Promise<T>): Promise<T> {

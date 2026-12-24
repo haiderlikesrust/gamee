@@ -18,7 +18,7 @@ import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest'
 // 2026-12-22: Jupiter's from GET https://api.jup.ag/swap/v2/order, the packs
 // from the devnet pack API for a throwaway wallet. None was signed or sent.
 
-const DATA = mkdtempSync(path.join(tmpdir(), 'coinop-foreign-'))
+const DATA = mkdtempSync(path.join(tmpdir(), 'ploot-foreign-'))
 Object.assign(process.env, { DATA_DIR: DATA, CHAIN_MODE: 'demo', AI_MODE: 'demo', SITE_URL: 'http://localhost:3104', TREASURY_SEED: '', OPS_WALLET: '' })
 
 const { db, get, run } = await import('../src/lib/server/db')

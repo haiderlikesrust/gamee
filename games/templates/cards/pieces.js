@@ -1,4 +1,4 @@
-import { damp, sculpt, THREE } from '@coinop/engine'
+import { damp, sculpt, THREE } from '@ploot/engine'
 import { TALL } from './layout.js'
 
 // The things that lie on the table and are made of paper, wax and light: a card's body, the

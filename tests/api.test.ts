@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { blankEconomy } from '../src/lib/rules'
 import type { Draft, Item, PublicConfig } from '../src/lib/types'
 
-const DATA = mkdtempSync(path.join(tmpdir(), 'coinop-api-'))
+const DATA = mkdtempSync(path.join(tmpdir(), 'ploot-api-'))
 Object.assign(process.env, { DATA_DIR: DATA, CHAIN_MODE: 'demo', AI_MODE: 'demo', SITE_URL: 'http://localhost:3101', STARTER_BUDGET_USD: '0.5' })
 
 const { all, db, get, run } = await import('../src/lib/server/db')
@@ -81,7 +81,10 @@ async function withEnv<T>(vars: Record<string, string>, fn: () => Promise<T>): P
 }
 const sig = (intent: string) => `demo:${intent}`
 
+/** The same draft twice within an hour is one coin. These tests want a new one each time. */
+const hourLater = () => run(`UPDATE intents SET created_at = 1 WHERE kind = 'launch'`)
 async function launchGame(d: Draft = draft) {
+  hourLater()
   const p = await launch.prepareLaunch(d, creator.wallet, 0n)
   await launch.settleIntent(p.signable.intent, sig(p.signable.intent), creator.wallet)
   return games.gameById(p.gameId)!
@@ -128,10 +131,10 @@ describe('sign-in', () => {
     const cookie = auth.sessionCookie(player.wallet).split(';')[0]!
     const read = (value: string) => auth.sessionWallet({ headers: new Headers({ cookie: value }) })
     expect(read(cookie)).toBe(player.wallet)
-    const [payload, mac] = cookie.slice('coinop_session='.length).split('.')
+    const [payload, mac] = cookie.slice('ploot_session='.length).split('.')
     const forged = Buffer.from(JSON.stringify({ w: stranger.wallet, e: Date.now() + 1e9 })).toString('base64url')
-    expect(read(`coinop_session=${forged}.${mac}`)).toBeNull()
-    expect(read(`coinop_session=${payload}`)).toBeNull()
+    expect(read(`ploot_session=${forged}.${mac}`)).toBeNull()
+    expect(read(`ploot_session=${payload}`)).toBeNull()
     expect(auth.sessionCookie(player.wallet)).toMatch(/HttpOnly; SameSite=Lax/)
   })
 })
@@ -154,7 +157,7 @@ describe('launch', () => {
 
   test('the platform picks the base, says so once, and ignores one sent by the page', async () => {
     expect(game.template).toBe('fps')
-    expect(all<{ message: string }>(`SELECT message FROM events WHERE game_id = ? AND type = 'base'`, game.id).map((e) => e.message)).toEqual(['This game starts from the Arena shooter base, the closest match to its prompt.'])
+    expect(all<{ message: string }>(`SELECT message FROM events WHERE game_id = ? AND type = 'base'`, game.id).map((e) => e.message)).toEqual(['This game starts from the Modern shooter base, the closest match to its prompt.'])
     const sly = await launch.prepareLaunch({ ...draft, prompt: 'Drift racing in the rain', template: 'fps' }, creator.wallet, 0n)
     expect(games.gameById(sly.gameId)).toMatchObject({ template: 'racer', cover: null, higgsfield: 1 })
     // None of ours plays like that, so nothing is picked before the creator says which one it should start from.
@@ -167,6 +170,7 @@ describe('launch', () => {
     const before = get<{ n: number }>('SELECT COUNT(*) n FROM games')!.n
     await withEnv(REAL_AI, async () => {
       const fresh = await import('../src/lib/server/launch')
+      hourLater()
       expect(await failure(() => fresh.prepareLaunch(draft, creator.wallet, 0n))).toMatchObject({ status: 409, code: 'no_higgsfield', message: expect.stringContaining('Untick') })
     })
     expect(get<{ n: number }>('SELECT COUNT(*) n FROM games')!.n).toBe(before)
@@ -181,15 +185,17 @@ describe('launch', () => {
   })
 
   test('only the wallet that prepared a launch can finish it', async () => {
+    hourLater()
     const p = await launch.prepareLaunch(draft, creator.wallet, 0n)
     expect(await failure(() => launch.settleIntent(p.signable.intent, sig(p.signable.intent), stranger.wallet))).toMatchObject({ status: 403 })
     expect(games.gameById(p.gameId)?.status).toBe('launching')
   })
 
   test('a paid launch that was cut off is finished, an unsigned one is removed', async () => {
+    hourLater()
     const paid = await launch.prepareLaunch(draft, creator.wallet, 0n)
     const done = await chain().settle(paid.signable.intent, sig(paid.signable.intent))
-    const idle = await launch.prepareLaunch(draft, creator.wallet, 0n)
+    const idle = await launch.prepareLaunch({ ...draft, description: 'Another coin.' }, creator.wallet, 0n)
     run('UPDATE games SET created_at = created_at - 7200000 WHERE id IN (?, ?)', paid.gameId, idle.gameId)
     await launch.sweepLaunches()
     expect(games.gameById(paid.gameId)?.status).toBe('launching')
@@ -202,7 +208,7 @@ describe('launch', () => {
   })
 
   test('the treasury and the id of a game follow from the coin, and every try has a coin of its own', async () => {
-    const [one, two] = [await launch.prepareLaunch(draft, creator.wallet, 0n), await launch.prepareLaunch(draft, creator.wallet, 0n)]
+    const [one, two] = [await launch.prepareLaunch({ ...draft, description: 'One.' }, creator.wallet, 0n), await launch.prepareLaunch({ ...draft, description: 'Two.' }, creator.wallet, 0n)]
     expect(new Set([one.mint, two.mint]).size).toBe(2)
     for (const p of [one, two]) {
       const row = games.gameById(p.gameId)!
@@ -246,7 +252,7 @@ describe('pictures', () => {
 
   test('only our own folders can be read', () => {
     expect(imageFile('/brand/covers/fps.png')).toBe(path.join(process.cwd(), 'public', 'brand', 'covers', 'fps.png'))
-    for (const bad of ['/brand/../../package.json', '/uploads/../../.env.example', '/uploads/..\\coinop.db', '/uploads/a/b.webp', '/uploads/x.png', '/uploads/', 'https://evil.example/a.webp', '/etc/passwd']) {
+    for (const bad of ['/brand/../../package.json', '/uploads/../../.env.example', '/uploads/..\\ploot.db', '/uploads/a/b.webp', '/uploads/x.png', '/uploads/', 'https://evil.example/a.webp', '/etc/passwd']) {
       expect(imageFile(bad), bad).toBeNull()
     }
   })
@@ -714,7 +720,7 @@ describe('game files', () => {
     expect(await file('main.js')).toBeTruthy()
     expect(await file('assets', 'ok.png')).toBeTruthy()
     for (const parts of [
-      ['..', 'src', 'main.js'], ['assets', '..', '..', 'src', 'main.js'], ['assets', '../../../../coinop.db'], ['..\\..\\coinop.db'], ['assets', '..\\main.js'],
+      ['..', 'src', 'main.js'], ['assets', '..', '..', 'src', 'main.js'], ['assets', '../../../../ploot.db'], ['..\\..\\ploot.db'], ['assets', '..\\main.js'],
       ['src', 'main.js'], ['assets', 'page.html'], ['assets', '.env'], ['main.js::$DATA'], ['main.js.'], ['C:', 'Windows', 'win.ini'], ['assets'], ['%2e%2e', 'main.js'], ['assets', ''], [],
     ]) expect(await file(...parts), parts.join('/')).toBeNull()
     expect(await play.resolveGameFile('../' + game.id, 1, ['main.js'])).toBeNull()
@@ -730,28 +736,28 @@ describe('game files', () => {
   })
 
   test('every response is sandboxed and every page gets its own nonce', async () => {
-    const page = await play.servePlay('https://coinop.test', game.id, '1', ['index.html'])
+    const page = await play.servePlay('https://ploot.test', game.id, '1', ['index.html'])
     const csp = page.headers.get('content-security-policy')!
     const nonce = /'nonce-([^']+)'/.exec(csp)?.[1]
     expect(csp).toContain('sandbox allow-scripts allow-pointer-lock;')
     expect(csp).toContain("default-src 'none'")
-    expect(csp).toContain('frame-ancestors https://coinop.test')
+    expect(csp).toContain('frame-ancestors https://ploot.test')
     expect(csp).not.toContain('allow-same-origin')
     const html = await page.text()
     expect(html).toContain(`nonce="${nonce}"`)
     // Browsers keep main.js for a year. After a restore the same number can be another version, so the time is in its address.
     expect(html).toContain(`import('./main.js?${get<{ at: number }>('SELECT created_at at FROM versions WHERE game_id = ? AND n = 1', game.id)!.at}')`)
     expect(page.headers.get('cache-control')).toBe('no-store')
-    const again = await play.servePlay('https://coinop.test', game.id, '1', ['index.html'])
+    const again = await play.servePlay('https://ploot.test', game.id, '1', ['index.html'])
     expect(again.headers.get('content-security-policy')).not.toContain(nonce)
 
-    const code = await play.servePlay('https://coinop.test', game.id, '1', ['main.js'])
+    const code = await play.servePlay('https://ploot.test', game.id, '1', ['main.js'])
     expect(code.headers.get('content-type')).toMatch(/javascript/)
     expect(code.headers.get('cache-control')).toMatch(/immutable/)
     expect(code.headers.get('access-control-allow-origin')).toBe('*')
     expect(code.headers.get('content-security-policy')).toContain('sandbox')
-    expect(await failure(() => play.servePlay('https://coinop.test', game.id, '9', ['index.html']))).toMatchObject({ status: 404 })
-    expect(await failure(() => play.servePlay('https://coinop.test', game.id, '1', ['..', 'main.js']))).toMatchObject({ status: 404 })
+    expect(await failure(() => play.servePlay('https://ploot.test', game.id, '9', ['index.html']))).toMatchObject({ status: 404 })
+    expect(await failure(() => play.servePlay('https://ploot.test', game.id, '1', ['..', 'main.js']))).toMatchObject({ status: 404 })
   })
 
   test('the look in the manifest picks the engine, and a damaged manifest still opens the page', async () => {
@@ -760,7 +766,7 @@ describe('game files', () => {
       mkdirSync(path.join(DATA, 'games', game.id, `v${n}`), { recursive: true })
       writeFileSync(path.join(DATA, 'games', game.id, `v${n}`, 'manifest.json'), JSON.stringify(manifest))
       run(`INSERT INTO versions(game_id, n, status, notes, created_at) VALUES(?,?,'rolled_back','',1)`, game.id, n)
-      const html = await (await play.servePlay('https://coinop.test', game.id, String(n), ['index.html'])).text()
+      const html = await (await play.servePlay('https://ploot.test', game.id, String(n), ['index.html'])).text()
       return /engine\/v1\/([\w-]+\.js)/.exec(html)?.[1]
     }
     expect(await engineOf(901, { ...old, look: undefined })).toBe('engine.js')
@@ -787,14 +793,14 @@ describe('game files', () => {
         let playing = false
         addEventListener('message', (e) => { playing = true; menu.remove(); document.body.tabIndex = -1; document.body.focus() })
       }`
-    const origin = 'https://coinop.test', dir = `${origin}/api/play/${game.id}/1/`
+    const origin = 'https://ploot.test', dir = `${origin}/api/play/${game.id}/1/`
     const browser = await chromium.launch({ channel: 'chrome', headless: true })
     try {
       const page = await browser.newPage()
       await page.route('**/*', async (route) => {
         const url = route.request().url()
         if (url === `${origin}/`) return route.fulfill({ contentType: 'text/html', body: `<button>Before</button><iframe sandbox="allow-scripts" src="${dir}index.html"></iframe><button>After</button>` })
-        if (url.endsWith('/engine.js')) return route.fulfill({ contentType: 'text/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: engine })
+        if (/\/engine(-\w+)?\.js$/.test(url)) return route.fulfill({ contentType: 'text/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: engine })
         if (!url.startsWith(dir)) return route.fulfill({ status: 404 })
         const r = await play.servePlay(origin, game.id, '1', [new URL(url).pathname.slice(new URL(dir).pathname.length)])
         await route.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: Buffer.from(await r.arrayBuffer()) })
@@ -855,7 +861,7 @@ describe('routes', () => {
     vi.stubGlobal('fetch', async (url: string) => Response.json(url.includes('coinbase') ? { data: { amount: '150' } } : url.includes('binance') ? { price: '150' } : {}))
     // As the server does it: register() once at the start, then the visits. Only the start may say anything.
     const config = (vars: Record<string, string>) => withEnv({ ...vars, NEXT_RUNTIME: 'nodejs' }, async () => {
-      delete (globalThis as { __coinopRpcSaid?: true }).__coinopRpcSaid
+      delete (globalThis as { __plootRpcSaid?: true }).__plootRpcSaid
       warn.mockClear()
       const { register } = await import('../src/instrumentation')
       await register()

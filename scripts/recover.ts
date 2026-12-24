@@ -24,7 +24,7 @@ async function main() {
   if (!ours.length) return console.log('No coin of this site was found. If there should be some, check TREASURY_SEED, CHAIN_MODE and the keeper in .env.local.')
 
   // A list must not create a database.
-  const known = existsSync(dataPath('coinop.db')) ? new Set((await import('../src/lib/server/db')).all<{ mint: string }>('SELECT mint FROM games WHERE mint IS NOT NULL').map((g) => g.mint)) : new Set<string>()
+  const known = existsSync(dataPath('ploot.db')) ? new Set((await import('../src/lib/server/db')).all<{ mint: string }>('SELECT mint FROM games WHERE mint IS NOT NULL').map((g) => g.mint)) : new Set<string>()
   for (const { coin, treasury: t } of ours) {
     console.log(`
 ${coin.symbol ?? '?'}  ${coin.name ?? 'no name on the chain'}${known.has(coin.mint) ? '' : '   (missing in the database)'}
@@ -33,7 +33,7 @@ ${coin.symbol ?? '?'}  ${coin.name ?? 'no name on the chain'}${known.has(coin.mi
   holds     ${sol(t.quote)} SOL and ${(Number(t.coin) / 1e6).toLocaleString('en-US')} coins, and ${sol(t.unclaimed)} SOL of fees are waiting in the pool`)
   }
   const missing = ours.filter((g) => !known.has(g.coin.mint)).length
-  console.log(`\n${ours.length} coins, ${missing} of them missing in ${dataPath('coinop.db')}.`)
+  console.log(`\n${ours.length} coins, ${missing} of them missing in ${dataPath('ploot.db')}.`)
   if (!missing) return
   if (!o.write) return console.log('Nothing was changed. To put them back: npm run recover -- --write')
 

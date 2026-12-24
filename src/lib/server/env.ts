@@ -93,6 +93,8 @@ const schema = z.object({
   STARTER_BUDGET_USD: num(0.5, 0, 50),
   OPS_HAIRCUT_BPS: num(1000, 0, 9000),
   AUTOFIX_INTERVAL_MINUTES: num(60, 1, 10080),
+  /** Browsers that the worker has open at the same time to test games. Without a graphics card each one takes all the processor it gets. */
+  BROWSERS_AT_ONCE: int(2, 1, 8),
   DATA_DIR: z.preprocess(blankAsUndefined, z.string().default('./data')),
   // Where the worker puts its copies of DATA_DIR, and a second place on another disk. See backups.ts.
   BACKUP_DIR: str(),
@@ -138,7 +140,7 @@ function load() {
       }
     }
   }
-  if (problems.length) throw new Error(`Coinop is not configured correctly:\n- ${problems.join('\n- ')}`)
+  if (problems.length) throw new Error(`Ploot is not configured correctly:\n- ${problems.join('\n- ')}`)
   return env
 }
 
@@ -152,11 +154,6 @@ export function env(): Env {
 
 export function dataPath(...parts: string[]) {
   return path.resolve(/* turbopackIgnore: true */ process.cwd(), env().DATA_DIR, ...parts)
-}
-
-/** Demo mode signs sessions with a fixed key. Real modes refuse to start without a real one. */
-export function sessionSecret() {
-  return env().SESSION_SECRET ?? 'coinop-demo-mode-only-not-a-secret'
 }
 
 /**

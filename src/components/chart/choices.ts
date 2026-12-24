@@ -6,7 +6,7 @@ import type { Of, Unit } from './series'
 /** How somebody likes to look at charts. Kept on the device and the same for every coin. */
 export interface Choices { kind: Kind; unit: Unit; of: Of; log: boolean; /** Null: the one that suits the age of the coin. */ step: Step | null }
 
-const KEY = 'coinop:chart'
+const KEY = 'ploot:chart'
 export const USUAL: Choices = { kind: 'candles', unit: 'usd', of: 'cap', log: false, step: null }
 
 /** What was kept, as far as it still makes sense. */

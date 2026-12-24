@@ -9,6 +9,7 @@ import { ENGINE_FILES, type GameLook, type Manifest } from '../../types'
 import { childEnv } from '../env'
 import { readManifest } from './policy'
 import { CONNECTIONS, gameCsp, SANDBOX } from './shell'
+import { browserReason, browsersAtOnce, noteBrowser } from './browser-state'
 
 // Opens a build in a real browser, with the same page, policy and sandbox as
 // production and no way out to the network. What happens in it is up to
@@ -41,16 +42,21 @@ async function openBrowser(): Promise<{ browser: Browser; name: string }> {
       // Playwright would otherwise exit the whole worker on Ctrl+C, before jobs are put back.
       const browser = await chromium.launch({ channel: c.channel, headless: true, chromiumSandbox: true, args: ARGS, env: childEnv(), timeout: 30_000, handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false })
       preferred = c
+      noteBrowser(null)
       return { browser, name: `${c.name} ${browser.version()}` }
     } catch (e) {
-      errors.push(`${c.name}: ${(e as Error).message.split('\n')[0]}`)
+      errors.push(`${c.name}: ${browserReason(e)}`)
     }
   }
+  if (!preferred) noteBrowser(errors.join('; '))
   const wasWorking = preferred
   preferred = undefined
   if (wasWorking) return openBrowser()
   throw new PlaytestUnavailable(`No browser could be started for playtests. Install Google Chrome, or run "npx playwright-core install chromium". On Linux do not run the worker as root. (${errors.join('; ')})`)
 }
+
+/** For deploy/check-browser.ts. */
+export { openBrowser }
 
 /** Throws PlaytestUnavailable when builds could never be tested here. Cheap to call often. */
 export async function requirePlaytest() {
@@ -65,17 +71,17 @@ function requireEngine(look: GameLook = 'soft') {
   if (!existsSync(path.join(publicDir(), 'engine/v1', ENGINE_FILES[look]))) throw new PlaytestUnavailable(`The game engine bundle ${ENGINE_FILES[look]} is missing. Run "npm run engine" once, then restart the worker.`)
 }
 
-// Browsers are heavy. Two at a time matches the two builds the worker runs.
-let slots = 2
+// Browsers are heavy. Two at a time matches the two builds the worker runs. A small server is better off with one.
+let taken = 0
 const waiting: (() => void)[] = []
 async function takeSlot() {
-  if (slots > 0) slots--
+  if (taken < browsersAtOnce()) taken++
   else await new Promise<void>((r) => waiting.push(r))
 }
 function freeSlot() {
   const next = waiting.shift()
   if (next) next()
-  else slots++
+  else taken--
 }
 
 // ---- Local server -------------------------------------------------------------
@@ -119,7 +125,7 @@ async function serve(gameId: string, dir: string, manifest: Manifest) {
   })
 }
 
-/** Stands in for the Coinop page: keeps what the game posts, answers only when told to. */
+/** Stands in for the Ploot page: keeps what the game posts, answers only when told to. */
 const hostHtml = (play: string) => `<!doctype html><meta charset="utf-8">
 <style>html,body{margin:0;height:100%;background:#fff;overflow:hidden}iframe{border:0;width:100vw;height:100vh;display:block}</style>
 <iframe id="game" sandbox="${SANDBOX}" allow="autoplay; fullscreen; gamepad"></iframe>

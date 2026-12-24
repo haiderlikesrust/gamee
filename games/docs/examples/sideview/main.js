@@ -1,4 +1,4 @@
-import { defineGame, humanoid } from '@coinop/engine'
+import { defineGame, humanoid } from '@ploot/engine'
 import manifest from './manifest.json'
 
 let p, safe

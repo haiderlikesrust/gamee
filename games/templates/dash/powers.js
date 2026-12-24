@@ -1,4 +1,4 @@
-import { clamp } from '@coinop/engine'
+import { clamp } from '@ploot/engine'
 import { POWERS } from './gear.js'
 
 // Picks things up and runs the four power-ups. Fresh batteries (the damage key

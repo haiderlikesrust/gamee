@@ -1,4 +1,4 @@
-import { clamp, defineGame, hex, mix, smooth, THREE } from '@coinop/engine'
+import { clamp, defineGame, hex, mix, smooth, THREE } from '@ploot/engine'
 import manifest from './manifest.json'
 import { createTrack } from './track.js'
 import { buildRoad, gridSlot } from './roadwork.js'

@@ -1,4 +1,4 @@
-import { Sculpt, THREE } from '@coinop/engine'
+import { Sculpt, THREE } from '@ploot/engine'
 import { bake, photoMaterial } from './paint.js'
 
 // Draws many copies of a few models, one draw call per model. All models are

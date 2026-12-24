@@ -22,7 +22,7 @@ import { plainCode, unwired } from './wiring'
 export const LIMITS = { files: 40, sourceBytes: 400 * 1024, assetBytes: 6 * 1024 * 1024 } as const
 export const SOURCE_EXT = ['.js', '.json']
 export const ASSET_EXT = ['.webp', '.png', '.jpg', '.jpeg']
-const ENGINE = '@coinop/engine'
+const ENGINE = '@ploot/engine'
 
 /** Globals a game may not touch, with the reason shown to the builder. */
 const NET = 'games have no network access'
@@ -58,7 +58,7 @@ const PROPS: Record<string, string> = {
   onMessage: HOST,
 }
 
-const MARK = '__coinop_forbidden_'
+const MARK = '__ploot_forbidden_'
 const defines: Record<string, string> = {}
 for (const g of Object.keys(GLOBALS)) defines[g] = MARK + g
 for (const r of ROOTS) { defines[r] = MARK + r; for (const ok of WINDOW_OK) defines[`${r}.${ok}`] = ok }
@@ -187,7 +187,7 @@ export async function bundle(dir: string): Promise<{ code: string; map: string }
   const root = path.resolve(dir)
   const errors: Violation[] = []
   const confine: esbuild.Plugin = {
-    name: 'coinop-confine',
+    name: 'ploot-confine',
     setup(b) {
       b.onResolve({ filter: /.*/ }, (args) => {
         if (args.kind === 'entry-point') return undefined

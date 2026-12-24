@@ -6,7 +6,7 @@ import { Keypair, SystemProgram, TransactionInstruction, TransactionMessage, Pub
 import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { blankEconomy } from '../src/lib/rules'
 
-const DATA = mkdtempSync(path.join(tmpdir(), 'coinop-chain-'))
+const DATA = mkdtempSync(path.join(tmpdir(), 'ploot-chain-'))
 Object.assign(process.env, { DATA_DIR: DATA, CHAIN_MODE: 'demo', AI_MODE: 'demo', SITE_URL: 'http://localhost:3102', TRADE_FEE_BPS: '300', START_CAP_USD: '2000', BOND_CAP_USD: '30000', TREASURY_SEED: '', OPS_WALLET: '' })
 
 const { db, get, kvGet, run } = await import('../src/lib/server/db')
@@ -319,7 +319,7 @@ describe('checking a confirmed transaction', () => {
   const intent = { id: 'abc123', kind: 'purchase' as const, wallet: player.publicKey.toBase58(), data: { mint, treasury, coin: '500' } }
 
   /** A confirmed transfer in the shape the RPC returns it. */
-  function response({ amount = 500n, to = treasury, coin = mint, memo = 'coinop:abc123', signer = player, err = null as unknown } = {}): VersionedTransactionResponse {
+  function response({ amount = 500n, to = treasury, coin = mint, memo = 'ploot:abc123', signer = player, err = null as unknown } = {}): VersionedTransactionResponse {
     const message = new TransactionMessage({
       payerKey: signer.publicKey, recentBlockhash: wallet(),
       instructions: [
@@ -343,7 +343,7 @@ describe('checking a confirmed transaction', () => {
   test('the right payment passes', () => expect(verify(response())).not.toThrow())
   test.each([
     ['too little', { amount: 499n }], ['too much', { amount: 501n }], ['another coin', { coin: otherMint }], ['another destination', { to: thief }],
-    ['another request', { memo: 'coinop:abc124' }], ['a memo that only contains the id', { memo: 'x coinop:abc123' }], ['another wallet', { signer: Keypair.generate() }],
+    ['another request', { memo: 'ploot:abc124' }], ['a memo that only contains the id', { memo: 'x ploot:abc123' }], ['another wallet', { signer: Keypair.generate() }],
   ])('%s is refused', (_, change) => expect(verify(response(change))).toThrow(/does not match/))
   test('a failed transaction is refused, with a reason people can read', () => {
     expect(verify(response({ err: { InstructionError: [1, { Custom: 1 }] } }))).toThrow('There is not enough balance in the wallet for this.')

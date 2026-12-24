@@ -1,4 +1,4 @@
-import { clamp, mix, noise, Rng, shade, smooth, TAU, THREE, toColor } from '@coinop/engine'
+import { clamp, mix, noise, Rng, shade, smooth, TAU, THREE, toColor } from '@ploot/engine'
 import { windmill, lighthouse, observatory, house, balloon, boat, seaArch, sunRing, gantry, stand } from './landmarks.js'
 
 // Puts the landmarks, plants and moving bits around the course. Every corner has

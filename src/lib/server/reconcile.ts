@@ -1,17 +1,20 @@
 import { lengthOf, payHours } from '../limits'
-import { POT_IDS, type Contest, type PotId } from '../types'
+import { POT_IDS, USD, type Contest, type PotId } from '../types'
 import { chain } from './chain'
 import { offerOf, type Seen, type TreasuryTx } from './chain/history'
 import { closeIntent, getIntent } from './chain/intents'
 import { treasuryAddresses } from './chain/keys'
 import { addEvent, all, booksHeld, get, holdBooks, kvGet, kvSet, releaseBooks, run, tx, type BooksHeld, type GameRow, type MoveRow, type RoundRow } from './db'
+import { credits, KEY_USED, siteSpendUsd, type KeyUsed } from './ai/openrouter'
+import { backupPlaces } from './backup-state'
 import { env } from './env'
-import { budget, creditFees, divide, isBooked, post, pots, takenByHand, treasury, type Money, type Parts } from './ledger'
+import { budget, creditFees, divide, isBooked, post, pots, recordSpend, takenByHand, treasury, type Money, type Parts } from './ledger'
 import { coinValueMicros, economyOf, gameById, gameRef, worthUsd } from './lookup'
 import { DAY, HOUR, MINUTE, oneAtATime, SECOND } from './rate'
 import type { Recovered } from './recover'
-import { bookRound, finished, titleOf, type Plan } from './rounds'
+import { bookRound, finished, freePlace, titleOf, type Plan } from './rounds'
 import { recordPurchase } from './shop'
+import { gatherSpent, spentLines } from './spent-file'
 import { atLeastZero, bookMove, DUST, free, least, MIN_PRIZE, NO_COINS, potOf, wholeCoins } from './treasury'
 
 // Puts the books right from the chain. Every transaction that touches a treasury is either in the ledger already or is
@@ -113,19 +116,29 @@ const valueOf = (row: GameRow, m: Money) => Math.round(worthUsd(row, m) * 1e6)
 const abs = (m: Money): Money => ({ quote: atLeastZero(m.quote), coin: atLeastZero(m.coin) })
 const minus = (m: Money): Money => ({ quote: -m.quote, coin: -m.coin })
 
+/** The winners as they were paid: somebody who won this place in another order than here has it, and the others move on by one. What a place is worth stays. */
+function inOrder(to: Plan['to'], wallet: string, place: number): Plan['to'] {
+  if (place < 1 || place > to.length || !to.some((w) => w.wallet === wallet)) return to
+  const who = to.map((w) => w.wallet).filter((w) => w !== wallet)
+  who.splice(place - 1, 0, wallet)
+  return to.map((w, i) => ({ ...w, wallet: who[i]! }))
+}
+
 /** The other winners of a round of which one was paid. When the copy knows who they are, they get their part too. */
-function closeRound(row: GameRow, id: string, wallet: string, coin: bigint, at: number, found: Found) {
+function closeRound(row: GameRow, id: string, place: number, wallet: string, coin: bigint, at: number, found: Found) {
   const r = get<RoundRow>('SELECT * FROM rounds WHERE id = ?', id)
   if (!r) return addRound(row, id, at)
   if (r.status === 'done' || r.status === 'called_off') return
   // A purchase for it that never arrived is finished later, and then its coins stay in the pot.
   run('UPDATE moves SET round_id = NULL WHERE round_id = ?', id)
-  const to = r.plan ? (JSON.parse(r.plan) as Plan).to : []
+  const plan = r.plan ? (JSON.parse(r.plan) as Plan) : null
+  // Coins from rules belong to whoever earned them, and those of a contest to the place.
+  const to = !plan ? [] : r.kind === 'rules' ? plan.to : inOrder(plan.to, wallet, place)
   const mine = to.find((w) => w.wallet === wallet)
   if (mine) {
     // One part and its weight give the whole prize, to the last unit.
     const [sum, weight] = [to.reduce((n, w) => n + BigInt(w.weight), 0n), BigInt(mine.weight)]
-    return bookRound(row, { ...r, coin: String((coin * sum + weight - 1n) / weight) })
+    return bookRound(row, { ...r, plan: JSON.stringify({ ...plan!, to }), coin: String((coin * sum + weight - 1n) / weight) })
   }
   finished(row, r, null)
   found.notes.push(`${row.name}: “${titleOf(r)}” was paid after the copy was made. Only winners who had their coins already are known.`)
@@ -175,20 +188,45 @@ function paid(row: GameRow, id: string, pot: PotId, coin: bigint, signature: str
   return true
 }
 
+/**
+ * The name of a payment has its round and a place in it. After a restore a round can end a second time, with its winners in
+ * another order. When a copy from the first time is used after that, somebody else has this place. Whoever got the coins is
+ * paid, and the other one is still owed, with a place that nobody was paid for. In a contest the coins belong to the place, so
+ * the two change places and no more is owed than was set aside. Coins from rules belong to whoever earned them.
+ */
+function atItsPlace(row: GameRow, id: string, round: string, wallet: string, coin: bigint) {
+  const there = get<{ wallet: string; rank: number }>('SELECT wallet, rank FROM rewards WHERE id = ?', id)
+  // One that is in the books under this name already is there twice, see record().
+  if (!wallet || there?.wallet === wallet || get(`SELECT 1 FROM ledger WHERE kind = 'reward' AND ref = ?`, id)) return
+  const mine = get<{ id: string }>(`SELECT id FROM rewards WHERE game_id = ? AND round = ? AND wallet = ? AND status = 'pending'`, row.id, round, wallet)
+  if (there && mine && there.rank > 0) {
+    // Nobody can stand in a round twice, not even for a moment.
+    run('UPDATE rewards SET wallet = ? WHERE id = ?', `${wallet}~`, mine.id)
+    run('UPDATE rewards SET wallet = ?, coin = ? WHERE id = ?', wallet, String(coin), id)
+    return void run('UPDATE rewards SET wallet = ? WHERE id = ?', there.wallet, mine.id)
+  }
+  const free = mine?.id ?? freePlace(row.id, round)
+  if (there) run('UPDATE rewards SET id = ? WHERE id = ?', mine ? `${id}~` : free, id)
+  if (!mine) return
+  run('UPDATE rewards SET id = ?, coin = ? WHERE id = ?', id, String(coin), mine.id)
+  if (there) run('UPDATE rewards SET id = ? WHERE id = ?', free, `${id}~`)
+}
+
 function prize(row: GameRow, t: TreasuryTx, id: string, at: number, found: Found): boolean {
   const wallet = t.others.find((o) => o.coin > 0n)?.wallet ?? ''
+  const [, round, place] = /^(.*)-(\d+)$/.exec(id) ?? [id, id, '0']
+  atItsPlace(row, id, round!, wallet, -t.coin)
   const known = get<{ round: string; pot: PotId }>('SELECT round, pot FROM rewards WHERE id = ?', id)
   const pot = known?.pot ?? (id.startsWith(`${row.id}-e-`) ? 'events' : 'prizes')
   if (!paid(row, id, pot, -t.coin, t.signature, at)) return false
   found.prizes++
   if (known) return true
-  const [, round, place] = /^(.*)-(\d+)$/.exec(id) ?? [id, id, '0']
   run(`INSERT OR IGNORE INTO rewards(id, game_id, round, pot, wallet, rank, coin, status, signature, created_at, paid_at) VALUES(?,?,?,?,?,?,?,'paid',?,?,?)`,
     id, row.id, round!, pot, wallet, id.startsWith(`${row.id}-r-`) ? 0 : Number(place), String(-t.coin), t.signature, at, at)
   // While it is being paid, the books have what it took already.
   const settled = get(`SELECT 1 FROM rounds WHERE id = ? AND status = 'paying'`, round!) !== undefined
   if (id.startsWith(`${row.id}-r-`)) claimed(row, round!, wallet)
-  closeRound(row, round!, wallet, -t.coin, at, found)
+  closeRound(row, round!, Number(place), wallet, -t.coin, at, found)
   if (!settled) countTaken(round!, -t.coin, at, found)
   return true
 }
@@ -354,12 +392,34 @@ const GIVE_UP_AFTER = HOUR
 const lastWords = () => (env().CHAIN_MODE === 'demo' ? 0 : 3 * MINUTE)
 
 /** What came out after a restore. The admin page shows the last one. */
-export interface Report extends BooksHeld { doneAt: number | null; games: number; found: Found; without: string[] }
+export interface Report extends BooksHeld {
+  doneAt: number | null; games: number; found: Found; without: string[]
+  /** Dollars the AI had cost since the copy was made. unknown: what its key was charged beyond that, null when nobody can tell. */
+  ai?: { found: number; unknown: number | null }
+}
 const REPORT = 'books.report'
 type Trouble = Record<string, { since: number; message: string }>
 const TROUBLE = 'books.trouble'
 
 const liveGames = () => all<GameRow>(`SELECT * FROM games WHERE status = 'live' AND mint IS NOT NULL ORDER BY launched_at`)
+
+/** Books every charge of the AI that this database does not know, from the file beside it, and says how many dollars that was. A second time changes nothing. */
+export function replaySpent(): number {
+  const to = backupPlaces()
+  gatherSpent(to ? [to.dir, ...(to.mirror ? [to.mirror] : [])] : [])
+  return tx(() => spentLines().reduce((n, s) => {
+    // A game that came back from the chain alone counts all it ever earned as spent, see level().
+    if (!gameById(s.gameId) || kvGet(`recovered:${s.gameId}`)) return n
+    return recordSpend(s.gameId, s.jobId, s.ref, s.micros / USD, s.note, s.at) ? n + s.micros : n
+  }, 0)) / USD
+}
+
+async function aiSince(): Promise<Report['ai']> {
+  const then = kvGet<KeyUsed>(KEY_USED)
+  const found = replaySpent()
+  const used = then ? (await credits().catch(() => null))?.usedUsd ?? null : null
+  return { found, unknown: used === null ? null : Math.max(0, used - then!.usd - (siteSpendUsd() - then!.booked)) }
+}
 
 /** The worker calls it every minute. Compares the games it has not looked at for longest, and lets payouts go on when all are done after a restore. Returns a line for its log. */
 export async function comparePass(signal?: AbortSignal): Promise<string | null> {
@@ -397,8 +457,10 @@ export async function comparePass(signal?: AbortSignal): Promise<string | null> 
   const left = open()
   const hopeless = left.length > 0 && report.games > 0 && Date.now() - before > GIVE_UP_AFTER && left.every((g) => trouble[g.id] && Date.now() - trouble[g.id]!.since > GIVE_UP_AFTER)
   const done = left.length === 0 || hopeless
+  // Before anything is built again.
+  const ai = done ? await aiSince() : undefined
   tx(() => {
-    kvSet(REPORT, { ...report, doneAt: done ? Date.now() : null, without: left.map((g) => g.name) } satisfies Report)
+    kvSet(REPORT, { ...report, ai, doneAt: done ? Date.now() : null, without: left.map((g) => g.name) } satisfies Report)
     if (done) releaseBooks()
   })
   return done ? `compared ${report.games} games with the chain and booked ${countOf(report.found)} transactions. Payouts go on.` : `compared ${report.games} games, ${left.length} to go. Payouts wait.`

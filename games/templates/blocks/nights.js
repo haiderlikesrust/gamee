@@ -1,4 +1,4 @@
-import { blockHerd } from '@coinop/engine'
+import { blockHerd } from '@ploot/engine'
 import { POINTS } from './points.js'
 
 // Day and night, the creatures, and the last fight. When the creator of the game

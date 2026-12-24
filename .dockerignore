@@ -1,0 +1,21 @@
+# What must not get into an image, or only makes it slow to build.
+.git
+node_modules
+.next*
+**/.env*
+data
+backups
+keys
+**/*.pem
+**/*.log
+**/*.tsbuildinfo
+# Made anew inside.
+public/engine*
+# Nobody needs these to run the site.
+assets-source
+tests
+docs
+/*.md
+Dockerfile
+.dockerignore
+compose*.yml

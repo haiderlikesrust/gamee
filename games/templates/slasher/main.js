@@ -1,4 +1,4 @@
-import { clamp, defineGame, flatDistance, openWorld } from '@coinop/engine'
+import { clamp, defineGame, flatDistance, openWorld } from '@ploot/engine'
 import { createFoes } from './foes.js'
 import { buildLevel, COURTS, createWorks, SPAWN } from './level.js'
 import manifest from './manifest.json'

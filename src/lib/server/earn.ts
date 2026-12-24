@@ -1,4 +1,4 @@
-import { isShort, ruleOpenAt } from '../limits'
+import { closesAt, isShort, payHours, ruleOpenAt } from '../limits'
 import { USD, type Coming, type Contest, type Earned, type EarnedIn, type Economy, type GameCard, type RulePot, type Treasury } from '../types'
 import { waitingRules } from './ai/wiring'
 import { all, booksHeld, get, type GameRow, type RoundRow } from './db'
@@ -160,7 +160,8 @@ export function rulePot(row: GameRow, economy: Economy = economyOf(row), now = D
     .reduce((n, w) => n + (coins >= 1 ? Math.min(w.sum / Number(COIN_UNIT), coins) : w.sum / Number(COIN_UNIT)), 0)
   return {
     rules, coins, usd: worthUsd(row, part), promised: Math.floor(promised),
-    minHold: Math.max(pay.minHold, economy.treasury.rulePay.minHold), endsAt: round.ends_at,
+    minHold: Math.max(pay.minHold, economy.treasury.rulePay.minHold), endsAt: round.ends_at, hours: payHours(pay),
+    ...((pay.share !== economy.treasury.rulePay.share || payHours(pay) !== payHours(economy.treasury.rulePay) || pay.minHold > economy.treasury.rulePay.minHold) && { older: true }),
   }
 }
 
@@ -169,9 +170,9 @@ export function bestRule(row: GameRow, now = Date.now()): GameCard['rulePay'] {
   const economy = economyOf(row)
   const pot = rulePot(row, economy, now)
   if (!pot) return null
-  const best = Math.max(...economy.rules.filter((r) => pot.rules.includes(r.id)).map((r) => r.then.reduce((n, t) => n + (t.do === 'coins' ? t.coins : 0), 0)))
-  const coins = Math.min(best, pot.coins)
-  return { coins, usd: coins * coinPriceUsd(row), endsAt: pot.endsAt }
+  const [best] = economy.rules.filter((r) => pot.rules.includes(r.id)).map((r) => ({ coins: r.then.reduce((n, t) => n + (t.do === 'coins' ? t.coins : 0), 0), closes: closesAt(r.time, row.launched_at) })).sort((a, b) => b.coins - a.coins || b.closes - a.closes)
+  const coins = Math.min(best!.coins, pot.coins)
+  return { coins, usd: coins * coinPriceUsd(row), endsAt: Math.min(pot.endsAt, best!.closes) }
 }
 
 /**

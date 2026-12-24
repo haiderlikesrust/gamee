@@ -3,11 +3,10 @@
 import Link from 'next/link'
 import { cx } from '@/components/ui'
 import { coins, usd } from '@/lib/client'
-import { payHours } from '@/lib/limits'
 import type { GameDetail, PlayerState } from '@/lib/types'
 import { TimeLeft } from './bits'
-import { notYet, toWin } from './contest-lines'
-import { CENT, cents, pays, placeUsd, shareLine, waysOf, winningIn, type RunResult } from './earn'
+import { notYet, restLine, toWin } from './contest-lines'
+import { CENT, cents, payHoursNow, pays, placeUsd, shareLine, waysOf, winningIn, type RunResult } from './earn'
 import { Needs, NothingOn, WayLine } from './earn-here'
 import { PrizesList } from './prizes-section'
 import { Coming } from './you-card'
@@ -22,7 +21,7 @@ export function EarnSheet({ game, wallet, player, payouts, last, onGet }: {
   const coming = player?.coming ?? []
   return (
     <div className="space-y-7">
-      {last && ways.some(pays) && <LastRun game={game} wallet={wallet} last={last} />}
+      {last && ways.some(pays) && <LastRun game={game} wallet={wallet} rests={player?.rests} last={last} />}
       {ways.length === 0 ? <p className="num text-ink-2"><NothingOn game={game} payouts={payouts} /></p> : (
         <section aria-label="What is on now">
           <ul className="grid gap-x-10 gap-y-4 sm:grid-cols-2">{ways.map((w) => <li key={`${w.kind}-${w.id}`}><WayLine way={w} game={game} player={player} /></li>)}</ul>
@@ -38,9 +37,10 @@ export function EarnSheet({ game, wallet, player, payouts, last, onGet }: {
 }
 
 /** What the last run is worth right now, what that still depends on, and when it is paid. */
-function LastRun({ game, wallet, last }: { game: GameDetail; wallet: string | null; last: RunResult }) {
+function LastRun({ game, wallet, rests = {}, last }: { game: GameDetail; wallet: string | null; rests?: PlayerState['rests']; last: RunResult }) {
   const { rulePot: pot, symbol, payoutsPaused: paused } = game
-  const hours = payHours(game.economy.treasury.rulePay)
+  const hours = payHoursNow(game)
+  const out = Object.values(rests)
   const places = last.counted ? winningIn(game, wallet) : []
   const fromRules = Math.min(last.coins, pot?.coins ?? last.coins)
   // Green only when it really brings something.
@@ -56,7 +56,7 @@ function LastRun({ game, wallet, last }: { game: GameDetail; wallet: string | nu
             ))}
             {last.coins > 0 && (fromRules < 1 ? <p>It fulfilled a rule that pays {symbol}, but the pot {hours === 24 && 'for today '}is still empty.</p>
               : <p><b className="font-semibold">Up to {coins(fromRules)} {symbol} from rules.</b> {paused ? 'It is paid when payouts run again. ' : pot && <>It is paid {hours === 24 && 'when the day ends, '}in <TimeLeft ts={pot.endsAt} />. </>}It gets less if all players together earn more than rules can pay {hours === 24 ? 'today' : 'at one time'}.</p>)}
-            {places.length === 0 && last.coins === 0 && <p>No coins from this one. {needed(game) ?? 'The next run can change that.'}</p>}
+            {places.length === 0 && last.coins === 0 && <p>No coins from this one. {needed(game, rests) ?? (out.length ? restLine(Math.min(...out)) : 'The next run can change that.')}</p>}
           </>
         )}
       </div>
@@ -64,9 +64,9 @@ function LastRun({ game, wallet, last }: { game: GameDetail; wallet: string | nu
   )
 }
 
-/** The score that is in the last winning place now, in the contest where that is the least. */
-function needed(game: GameDetail): string | null {
-  const last = game.contests.filter((c) => c.state === 'running' && toWin(c) >= 0.01 && c.board.length >= c.winners)
+/** The score that is in the last winning place now, in the contest where that is the least. Not in one that this player sits out. */
+function needed(game: GameDetail, rests: Record<string, number>): string | null {
+  const last = game.contests.filter((c) => c.state === 'running' && !rests[c.id] && toWin(c) >= 0.01 && c.board.length >= c.winners)
     .map((c) => ({ c, score: c.board[c.winners - 1]!.score })).sort((a, b) => a.score - b.score)[0]
   return last ? `To win something in ${last.c.name} you need more than ${coins(last.score)} points.` : null
 }

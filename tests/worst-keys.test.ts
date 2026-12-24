@@ -44,7 +44,7 @@ const draft = (name: string, more: object = {}): Draft => ({
   settings: { dials: {}, look: {}, minutes: 0, news: '', wishes: {}, never: '' }, economy: { ...blankEconomy(), treasury: plan({ fees: fees({ prizes: 100 }) }) }, ...more,
 })
 const settle = (p: { gameId: string; signable: { intent: string } }, who: string) => k.launch.settleIntent(p.signable.intent, `demo:${p.signable.intent}`, who)
-const TMP = mkdtempSync(path.join(tmpdir(), 'coinop-worst-keys-'))
+const TMP = mkdtempSync(path.join(tmpdir(), 'ploot-worst-keys-'))
 afterAll(() => rmSync(TMP, { recursive: true, force: true }))
 
 const said: string[] = []
@@ -57,7 +57,8 @@ describe('which treasury a coin gets', () => {
     await settle(victim, ann)
     const theirs = k.row(victim.gameId)
     const evil = { id: theirs.id, gameId: theirs.id, mint: theirs.mint, coin: { mint: theirs.mint, secretKey: [1] }, treasury: theirs.treasury, slug: theirs.slug, status: 'live', creator: ann }
-    const made = await Promise.all(Array.from({ length: 12 }, (_, i) => k.launch.prepareLaunch(draft('Victim', i % 2 ? evil : {}), eve, 0n)))
+    // The same draft again would be the same coin, see between-launch. These only share the name.
+    const made = await Promise.all(Array.from({ length: 12 }, (_, i) => k.launch.prepareLaunch(draft('Victim', { ...(i % 2 && evil), description: `Number ${i + 1}` }), eve, 0n)))
     const rows = [theirs, ...made.map((m) => k.row(m.gameId))]
     for (const what of ['id', 'mint', 'treasury', 'slug'] as const) expect(new Set(rows.map((r) => r[what])).size).toBe(rows.length)
     for (const r of rows) expect([r.treasury, r.id]).toEqual([keys.treasuryAddress(r.mint!), keys.gameIdOf(r.mint!)])
@@ -139,7 +140,7 @@ describe('the way back to every treasury', () => {
     const { seed, coins } = JSON.parse(require('node:fs').readFileSync(0, 'utf8'))
     const base58 = (bytes) => { const A = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'; let n = BigInt('0x' + bytes.toString('hex')), s = ''; while (n) { s = A[Number(n % 58n)] + s; n /= 58n } for (const b of bytes) { if (b) break; s = '1' + s } return s }
     process.stdout.write(JSON.stringify(coins.map((coin) => {
-      const secret = createHmac('sha256', seed).update('coinop-treasury:v2:' + coin).digest()
+      const secret = createHmac('sha256', seed).update('ploot-treasury:v2:' + coin).digest()
       const key = createPrivateKey({ key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), secret]), format: 'der', type: 'pkcs8' })
       const open = createPublicKey(key).export({ format: 'der', type: 'spki' }).subarray(-32)
       return { coin, treasury: base58(open), key: base58(Buffer.concat([secret, open])) }
@@ -163,7 +164,7 @@ describe('the way back to every treasury', () => {
 test('the switches and the keys work while the database is locked, broken or gone', { timeout: 60_000 }, () => {
   const data = path.join(TMP, 'dead site')
   mkdirSync(data)
-  const file = path.join(data, 'coinop.db')
+  const file = path.join(data, 'ploot.db')
   const mint = keys.newCoin().mint
   const type = (...words: string[]) => {
     const r = child.spawnSync(process.execPath, ['--import', 'tsx', ...words], { encoding: 'utf8', env: { ...E.childEnv(), DATA_DIR: data, CHAIN_MODE: 'demo' } as unknown as NodeJS.ProcessEnv })

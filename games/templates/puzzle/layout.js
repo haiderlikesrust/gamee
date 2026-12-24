@@ -1,4 +1,4 @@
-import { THREE } from '@coinop/engine'
+import { THREE } from '@ploot/engine'
 
 // Fits the tray and its card into a screen of any shape. The card lies beside the tray on wide
 // screens and above it on tall ones. The camera then steps back just far enough.

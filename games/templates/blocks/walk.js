@@ -1,4 +1,4 @@
-import { THREE } from '@coinop/engine'
+import { THREE } from '@ploot/engine'
 import { NEEDS, tierOf } from './make.js'
 
 // How the test player gets around: along a way that may lead through rock. It digs

@@ -7,7 +7,7 @@ import { blankForm, readSaved } from '../src/app/create/form'
 import { GET } from '../src/app/api/play/try/[kind]/[build]/[...path]/route'
 import { buy, earned, earnLine, fillFor, firstPurse, playerOf, PRACTICE, priceFor, suggestedRules, tierOf, use, type TryGame } from '../src/lib/try'
 import { blankEconomy } from '../src/lib/rules'
-import { TEMPLATES, TEMPLATE_IDS, type TemplateId } from '../src/lib/types'
+import { ENGINE_FILES, TEMPLATES, TEMPLATE_IDS, type TemplateId } from '../src/lib/types'
 import { kit, wallet } from './kit'
 
 // The base games as something to play: the list, the files of /try/<kind>, its practice coins and the clips.
@@ -19,10 +19,12 @@ const { baseGame, serveTry, tryGame } = await import('../src/lib/server/try')
 const { templatesOnDisk } = await import('../src/lib/server/ai/templates')
 const { gameHeaders } = await import('../src/lib/server/play')
 
-const O = 'https://coinop.example'
+const O = 'https://ploot.example'
 const repo = process.cwd(), kinds = templatesOnDisk()
 const games = Object.fromEntries(await Promise.all(kinds.map(async (id) => [id, (await tryGame(id))!]))) as Partial<Record<TemplateId, TryGame>>
 const parts = (g: TryGame) => g.src.split('/').slice(4) as [kind: string, hash: string, file: string]
+/** A game is only offered when the engine of its look was built, and no engine runs here. */
+const engines = (root: string) => { mkdirSync(path.join(root, 'public/engine/v1'), { recursive: true }); for (const f of Object.values(ENGINE_FILES)) writeFileSync(path.join(root, 'public/engine/v1', f), '') }
 /** The headers of a response, with a nonce that can be compared. */
 const plain = (h: Headers | Record<string, string>) => Object.fromEntries([...new Headers(h)].map(([key, v]) => [key, v.replace(/nonce-[^']+/g, 'nonce-N')]))
 
@@ -42,9 +44,9 @@ describe('the list of base games', () => {
   })
 
   test('has a clip only when all three files are there', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'coinop-starters-')), id = kinds[0]!, files = Object.values(clipFiles(id)) as string[]
+    const root = mkdtempSync(path.join(tmpdir(), 'ploot-starters-')), id = kinds[0]!, files = Object.values(clipFiles(id)) as string[]
     cpSync(path.join(repo, 'games/templates', id), path.join(root, 'games/templates', id), { recursive: true })
-    mkdirSync(path.join(root, 'public/brand/clips'), { recursive: true })
+    mkdirSync(path.join(root, 'public/brand/clips'), { recursive: true }); engines(root)
     try {
       process.chdir(root)
       const clip = () => starters().find((s) => s.id === id)!.clip
@@ -93,8 +95,8 @@ describe('the files of /try', () => {
   })
 
   test('a changed folder gets a new address by itself, and a broken game says so without breaking anything else', async () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'coinop-try-')), id = kinds[0]!, dir = path.join(root, 'games/templates', id)
-    cpSync(path.join(repo, 'games'), path.join(root, 'games'), { recursive: true })
+    const root = mkdtempSync(path.join(tmpdir(), 'ploot-try-')), id = kinds[0]!, dir = path.join(root, 'games/templates', id)
+    cpSync(path.join(repo, 'games'), path.join(root, 'games'), { recursive: true }); engines(root)
     try {
       process.chdir(root)
       const before = (await tryGame(id))!.src

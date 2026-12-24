@@ -64,7 +64,7 @@ export function readChoice(get: (name: string) => string | null | undefined): Ch
 /** How the list looks. It is remembered on the device, and it only stands in the address once somebody has switched. */
 export const LOOKS = ['pictures', 'list'] as const
 export type Look = (typeof LOOKS)[number]
-export const LOOK_COOKIE = 'coinop-explore'
+export const LOOK_COOKIE = 'ploot-explore'
 export const readLook = (value: string | null | undefined) => one(LOOKS, value)
 
 /** The same choice always becomes the same text, and the usual one becomes none. */

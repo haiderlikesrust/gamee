@@ -1,4 +1,4 @@
-import { angleDelta, clamp, lerp } from '@coinop/engine'
+import { angleDelta, clamp, lerp } from '@ploot/engine'
 import { buildGhost } from './racers.js'
 
 // Your best lap drives with you as a see-through kart. It lasts while the page is

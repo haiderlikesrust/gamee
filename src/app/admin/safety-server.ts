@@ -1,5 +1,10 @@
+import { browserTrouble } from '@/lib/server/ai/browser-state'
 import { backupPlaces, backupState, GB, LOW_SPACE, type BackupState, type Place } from '@/lib/server/backup-state'
+import { clockOff } from '@/lib/server/clock'
+import type { MeantNote } from '@/lib/server/ai/lock'
+import { all } from '@/lib/server/db'
 import { env } from '@/lib/server/env'
+import { keeperState, LOW_KEEPER } from '@/lib/server/keeper'
 import { sameSeed } from '@/lib/server/launch'
 import { HOUR } from '@/lib/server/rate'
 import { booksView } from '@/lib/server/reconcile'
@@ -30,6 +35,10 @@ export function backupAlerts(s: BackupState, to: NonNullable<ReturnType<typeof b
   return out
 }
 
+/** Coins of the last two weeks whose creator said about such words that they are no promise. */
+const meantLately = () => all<{ name: string; value: string }>(`SELECT g.name, k.value FROM kv k JOIN games g ON k.key = 'meant:' || g.id WHERE g.status = 'live' AND k.updated_at > ? ORDER BY k.updated_at DESC`, Date.now() - 336 * HOUR)
+  .map((r) => ({ name: r.name, quotes: (JSON.parse(r.value) as MeantNote).quotes }))
+
 /** Only runs for admins. The page re-renders on a timer, so this stays current. */
 export function safetyView(): SafetyView {
   const [books, to] = [booksView(), backupPlaces()]
@@ -42,15 +51,23 @@ export function safetyView(): SafetyView {
       text: `${why === 'restored' ? `This site was put back from a copy${madeAt ? ` of ${day(madeAt)}` : ''}.` : 'This site was made again from the chain.'} The worker looks up what every treasury has paid since then, so that nobody is paid twice. ${books.compared} of ${books.games} games are done. After that payouts go on by themselves.`,
     })
   }
+  const clock = clockOff()
+  if (clock) alerts.push({ bad: true, title: 'No round starts or ends, because the clock may be wrong', text: `${clock} Set the clock of the computer right, or see whether the worker runs and reaches Solana. Rounds go on by themselves after that.` })
   if (books.trouble.length) alerts.push({ bad: true, title: `${books.trouble.length === 1 ? 'One treasury' : `${books.trouble.length} treasuries`} cannot be compared with the chain`, text: `${books.trouble.slice(0, 3).map((t) => t.name).join(', ')}: ${books.trouble[0]!.message} These pay nothing until it works again. It is tried every minute.` })
   const waiting = books.short.reduce((n, g) => n + g.prizes, 0)
   if (waiting) alerts.push({ bad: true, title: waiting === 1 ? 'A prize waits because its treasury is too empty' : `${waiting} prizes wait because their treasury is too empty`, text: 'The games are listed below. Send coins or SOL to the treasury and the winners are paid by themselves.' })
   const real = env().CHAIN_MODE !== 'demo'
+  const keeper = real ? keeperState() : null
+  if (keeper && keeper.sol < LOW_KEEPER) alerts.push({ bad: true, title: `The keeper wallet has only ${keeper.sol.toFixed(3)} SOL left`, text: `It pays the network fees of every prize and claim, and the curves of new coins. When it is empty nobody can launch and nobody is paid. Send some SOL to ${keeper.address}.` })
   if (!sameSeed()) alerts.push({ bad: true, title: 'The website and the worker have different seeds', text: 'Nobody can launch until this is right. Stop both, check TREASURY_SEED in .env.local and start them again with npm start.' })
   const names = (list: string[]) => list.slice(0, 5).join(', ') + (list.length > 5 ? ` and ${list.length - 5} more` : '')
+  const browser = browserTrouble()
+  if (browser) alerts.push({ bad: true, title: 'The worker cannot open a browser', text: `The site runs and coins can launch, but no game can be tested, so nothing is built or changed since ${day(browser.at)}. It is tried again every few minutes. On a server see "The browser" in docs/SERVER.md. ${browser.why}` })
   // The demo chain asks for no keys, and older demo data has wallets that no seed makes.
   if (real && books.noSeed.length) alerts.push({ bad: true, title: `TREASURY_SEED does not open ${books.noSeed.length === 1 ? 'one treasury' : `${books.noSeed.length} treasuries`}`, text: `${names(books.noSeed)}. Nothing can leave these wallets with this seed. Put the right one back into .env.local and start the site again.` })
   if (books.oldSeed.length) alerts.push({ bad: true, title: `${books.oldSeed.length === 1 ? 'One treasury is' : `${books.oldSeed.length} treasuries are`} still in a wallet of the old seed`, text: `${names(books.oldSeed)}. Stop the worker and run npm run move-treasuries. After putting back a copy from before a move, run it once more too.` })
+  const said = meantLately()
+  if (said.length) alerts.push({ bad: false, title: said.length === 1 ? 'One coin has words that sound like a promise of money' : `${said.length} coins have words that sound like a promise of money`, text: `Their creators say that they mean something else. Read what the pages of these coins say. ${said.slice(0, 8).map((g) => `${g.name}: “${g.quotes.join('”, “')}”`).join('. ')}.` })
   if (to) alerts.push(...backupAlerts(s, to))
-  return { alerts, books, real, backups: to && { ...to, state: s } }
+  return { alerts, books, real, keeper, backups: to && { ...to, state: s } }
 }

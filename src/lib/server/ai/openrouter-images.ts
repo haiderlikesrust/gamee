@@ -158,11 +158,14 @@ const refused = (f: ApiFailure | null | undefined) => f?.code === 'moderation_bl
 
 interface Usage { cost?: number | null }
 /** lost: OpenRouter had the request, and then nothing more was heard. */
-interface Answer { id: string; picture?: Buffer; usage?: Usage; status?: number; failure?: ApiFailure | null; retryAfter?: number; lost?: boolean }
+/** unseen: lost, and not even its id is known. */
+interface Answer { id: string; unseen?: boolean; picture?: Buffer; usage?: Usage; status?: number; failure?: ApiFailure | null; retryAfter?: number; lost?: boolean }
 
 async function book(a: Answer, worst: number, { onCharge, onSent }: Order) {
   if (typeof a.usage?.cost === 'number') return a.usage.cost > 0 ? reportCharge(onCharge, a.id, a.usage.cost, 'usage') : undefined
   if (!a.picture && !a.lost) return // Failed, and that is not billed.
+  // Nobody can look it up, so it counts as made.
+  if (a.unseen) return reportCharge(onCharge, a.id, worst, 'unknown')
   // The caller has the id and looks it up himself, also after a crash.
   if (a.lost && onSent) return
   const cost = await generationCost(a.id)
@@ -170,6 +173,9 @@ async function book(a: Answer, worst: number, { onCharge, onSent }: Order) {
   // A lost request without a record was not billed. Otherwise there is a picture, or nobody could be asked.
   else if (a.picture || cost === 'unknown') reportCharge(onCharge, a.id, worst, a.picture ? 'estimate' : 'unknown')
 }
+
+/** The connection was there and broke. Without one, nothing was asked for. */
+const BROKE = new Set(['ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'UND_ERR_SOCKET', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT'])
 
 async function ask(input: Order, m: PictureModel): Promise<Answer> {
   const answer: Answer = { id: '' }
@@ -180,13 +186,15 @@ async function ask(input: Order, m: PictureModel): Promise<Answer> {
   const total = setTimeout(stop, TOTAL_MS)
   let idle: NodeJS.Timeout | undefined
   const alive = () => { clearTimeout(idle); idle = setTimeout(stop, idleMs) }
+  // OpenAI does not stream a picture that goes by another one and refuses the request, whatever the list of the model says.
+  const streams = m.streams && !input.reference
   const takes = (name: string, value: string) => (m.can[name] && (m.can[name].values?.includes(value) ?? true) ? { [name]: value } : {})
   try {
-    if (m.streams) alive()
+    if (streams) alive()
     const res = await fetch(address('/images'), {
       method: 'POST', headers: headers(), signal: abort.signal,
       body: JSON.stringify({
-        model: input.model, prompt: input.prompt, ...(m.streams ? { stream: true } : {}),
+        model: input.model, prompt: input.prompt, ...(streams ? { stream: true } : {}),
         ...takes('aspect_ratio', input.aspect), ...takes('quality', input.quality), ...takes('resolution', '1K'), ...takes('output_format', 'png'),
         ...(input.reference ? { input_references: [{ type: 'image_url', image_url: { url: dataUrl(input.reference) } }] } : {}),
       }),
@@ -207,8 +215,10 @@ async function ask(input: Order, m: PictureModel): Promise<Answer> {
     }
     throw new Error('It ended without a picture')
   } catch (e) {
-    // Without an id the request was never accepted: refused, not found, or no answer at all. Nothing ran.
-    return { ...answer, failure: { message: abort.signal.aborted ? 'timed out' : (e as Error).message } }
+    // Without an id a streamed request was never accepted: refused, not found, or no answer at all. Nothing ran.
+    // One that is not streamed says nothing until the picture is there. Once it was on its way, it may have been made and billed.
+    const unseen = !streams && !answer.id && (abort.signal.aborted || BROKE.has(String((e as { cause?: { code?: string } }).cause?.code)))
+    return { ...answer, ...(unseen ? { id: `unknown-${nanoid()}`, lost: true, unseen } : {}), failure: { message: abort.signal.aborted ? 'timed out' : (e as Error).message } }
   } finally {
     clearTimeout(total)
     clearTimeout(idle)

@@ -26,7 +26,7 @@ interface Context<W, B, Q> {
 }
 
 /** Chain answers that may still turn out fine. A 5xx tells the page to ask again instead of starting a second payment. */
-const UNDECIDED = new Set(['pending', 'busy', 'no_price'])
+const UNDECIDED = new Set(['pending', 'busy', 'no_price', 'not_ready'])
 
 /** Wraps every route: origin check, rate limits, sign-in, validation, and errors as `{error, code}`. */
 export function route<W extends 'wallet' | 'admin' | undefined = undefined, B = undefined, Q = undefined>(
@@ -46,7 +46,7 @@ export function route<W extends 'wallet' | 'admin' | undefined = undefined, B = 
       spend('ip', clientIp(req))
       const wallet = sessionWallet(req)
       if (options.auth && !wallet) fail(401, 'signed_out', 'Connect your wallet and sign in first.')
-      if (options.auth === 'admin' && !isAdmin(wallet)) fail(403, 'not_admin', 'This page is only for Coinop admins.')
+      if (options.auth === 'admin' && !isAdmin(wallet)) fail(403, 'not_admin', 'This page is only for Ploot admins.')
       if (wallet) spend('wallet', wallet)
       const query = options.query ? parse(options.query, Object.fromEntries(new URL(req.url).searchParams)) : undefined
       const body = options.body ? parse(options.body, await readJson(req)) : undefined

@@ -6,7 +6,7 @@ import type { DialView, Economy, Moment, Plugins, Rule } from '@/lib/types'
 
 export interface Work extends Book { plugins: Plugins }
 export interface Changes { when: string; lines: string[] }
-interface Known { symbol: string; moments: Moment[]; dials: DialView[]; /** Whether a game can already do this rule. */ works: (r: Rule) => boolean }
+interface Known { symbol: string; moments: Moment[]; dials: DialView[]; /** When the payment of coins from rules ends that runs now. */ payEnds?: number; /** Whether a game can already do this rule. */ works: (r: Rule) => boolean }
 
 /** The parts of an economy in the order diffEconomy goes through them. */
 const PARTS = ['money', 'contests', 'rulePay', 'rules', 'tiers', 'groups', 'items'] as const
@@ -34,6 +34,8 @@ function byPart(before: Economy, after: Economy, g: Known): Record<EconomyPart, 
 const NEXT_BUILD = /^(?:The AI has (?:a new wish|new words)|The wish for|The creator changed the list|The list of things)/
 /** A contest that does not wait for the next midnight. */
 const AT_ONCE = /^New contest, “.*?”, from now on\. /
+/** The payment that runs keeps its plan. */
+const NEXT_PAYMENT = /^(From the next payment, at .*? UTC): /
 const NEWS = /^(?:News from the creator|The creator took the news)/
 
 export function changesOf(before: Work, after: Work, g: Known): Changes[] {
@@ -45,7 +47,8 @@ export function changesOf(before: Work, after: Work, g: Known): Changes[] {
   const settings = diffSettings(before.settings, after.settings, g.dials)
   const packs = diffPlugins(before.plugins, after.plugins)
   return [
-    { when: 'Right away', lines: [...e.contests.filter((x) => AT_ONCE.test(x)), ...e.rulePay, ...e.rules.filter((x) => !waitingLines.has(x)), ...e.tiers, ...e.groups, ...e.items, ...settings.filter((x) => NEWS.test(x)), ...packs.filter((x) => !NEXT_BUILD.test(x))] },
+    { when: 'Right away', lines: [...e.contests.filter((x) => AT_ONCE.test(x)), ...e.rulePay.filter((x) => !NEXT_PAYMENT.test(x)), ...e.rules.filter((x) => !waitingLines.has(x)), ...e.tiers, ...e.groups, ...e.items, ...settings.filter((x) => NEWS.test(x)), ...packs.filter((x) => !NEXT_BUILD.test(x))] },
+    ...e.rulePay.filter((x) => NEXT_PAYMENT.test(x)).map((x) => ({ when: NEXT_PAYMENT.exec(x)![1]!, lines: [x.replace(NEXT_PAYMENT, '')] })),
     { when: 'From the next trade and the next purchase', lines: e.money },
     { when: 'From the next round', lines: e.contests.filter((x) => !AT_ONCE.test(x)) },
     { when: 'The next time somebody opens the game', lines: settings.filter((x) => !NEWS.test(x) && !NEXT_BUILD.test(x)) },

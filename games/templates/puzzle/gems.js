@@ -1,4 +1,4 @@
-import { THREE } from '@coinop/engine'
+import { THREE } from '@ploot/engine'
 import { CUTS, facetMesh, MOST } from './cuts.js'
 
 // The stones. Light is followed through each cut from facet to facet, so a stone sparkles because

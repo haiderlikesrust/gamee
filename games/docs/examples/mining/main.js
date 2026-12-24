@@ -1,4 +1,4 @@
-import { defineGame, THREE } from '@coinop/engine'
+import { defineGame, THREE } from '@ploot/engine'
 import manifest from './manifest.json'
 
 const VALUE = { ore: 30, ruby: 90, azure: 160, star: 400 }

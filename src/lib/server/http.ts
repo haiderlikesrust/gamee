@@ -106,7 +106,7 @@ export function checkOrigin(req: Request) {
   if (origin === siteUrl().origin) return
   const url = origin ? URL.parse(origin) : null
   if (url && env().CHAIN_MODE === 'demo' && isLocal(url.hostname)) return
-  throw new HttpError(403, 'bad_origin', `Open Coinop at ${siteUrl().origin} and try again from there.`)
+  throw new HttpError(403, 'bad_origin', `Open Ploot at ${siteUrl().origin} and try again from there.`)
 }
 
 /**

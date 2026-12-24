@@ -1,7 +1,10 @@
+import { existsSync } from 'node:fs'
 import { nanoid } from 'nanoid'
-import { MILESTONES, type JobKind, type MilestoneId } from '../../types'
-import { addEvent, all, get, run, tx, type JobRow } from '../db'
+import { MILESTONES, USD, type JobKind, type MilestoneId } from '../../types'
+import { addEvent, all, get, kvGet, run, tx, type GameRow, type JobRow } from '../db'
+import { budget, milestoneCost, milestoneThreshold, type Budget } from '../ledger'
 import { publicText } from './tools'
+import { jobDir } from './versions'
 
 // Life of a job: queued -> running (held by a lease) -> passed | failed.
 // Money is reserved while a job is queued or running and freed when it ends.
@@ -11,8 +14,16 @@ export const MAX_ATTEMPTS = 3
 /** A smaller job could pay for reading the game, but not for changing it. tests/builder-cost.test.ts does the sum. */
 export const MIN_JOB_USD = 250_000
 
+/** Most that a bug fix or a repair may cost. */
+export const FIX_BUDGET = 3 * USD
+/** Why a job ended whose version was taken down under it. That was not its fault, so it is no failed try. */
+export const MOVED = 'The live version changed during the build'
+
 export const jobById = (id: string) => get<JobRow>('SELECT * FROM jobs WHERE id = ?', id)
 export const milestoneName = (id: string | null) => MILESTONES.find((m) => m.id === id)?.name ?? 'This build'
+
+/** The last version the bot itself saw a bug in. Browsers report crashes under the same name, and anybody can send such a report. */
+export const seenByBot = (bugId: string) => `bug.bot.${bugId}`
 
 /** Bug ids an autofix job was created for. */
 export function jobBugs(job: JobRow): string[] {
@@ -61,7 +72,46 @@ export function requeueExpired(everything = false) {
 }
 
 export const failedTries = (gameId: string, milestone: string) =>
-  get<{ n: number }>(`SELECT COUNT(*) n FROM jobs WHERE game_id = ? AND milestone = ? AND status = 'failed'`, gameId, milestone)!.n
+  get<{ n: number }>(`SELECT COUNT(*) n FROM jobs WHERE game_id = ? AND milestone = ? AND status = 'failed' AND COALESCE(error, '') <> ?`, gameId, milestone, MOVED)!.n
+
+/** Under this name stands which version a job began with, as long as its files are there. */
+export const baseKey = (jobId: string) => `job.base.${jobId}`
+/** Work on a milestone that ended because the version under it was taken down: the job with the files, and what was paid for them. */
+export function carried(gameId: string, milestone: string): { job: string; base: number; spent: number } | null {
+  const last = all<{ id: string; status: string; error: string | null; spent: number }>('SELECT id, status, error, spent_usd spent FROM jobs WHERE game_id = ? AND milestone = ? AND finished_at IS NOT NULL ORDER BY created_at DESC, rowid DESC', gameId, milestone)
+  const end = last.findIndex((j) => j.status !== 'failed' || j.error !== MOVED)
+  const moved = end < 0 ? last : last.slice(0, end)
+  const base = moved[0] && kvGet<number>(baseKey(moved[0].id))
+  if (!moved[0] || !base || !existsSync(jobDir(gameId, moved[0].id))) return null
+  return { job: moved[0].id, base, spent: moved.reduce((s, j) => s + j.spent, 0) }
+}
+
+/**
+ * The milestone whose version was taken down and waits for its one repair. The repair goes on with the files of that version,
+ * so it has to come before anything else is published, or the whole milestone would be paid for again.
+ */
+export function openRepair(g: Pick<GameRow, 'id' | 'version_n'>): MilestoneId | null {
+  return MILESTONES.find((m) => {
+    if (m.id === 'upkeep' || isBuilt(g.id, m.id)) return false
+    const lost = takenDown(g.id, m.id)
+    return lost.length === 1 && lost[0]! > (g.version_n ?? 0) && failedTries(g.id, m.id) < MAX_ATTEMPTS
+  })?.id ?? null
+}
+
+/** What the next try at a milestone may cost, and what has to be there before it starts. The scheduler and every page ask here. tried: it had a job before. */
+export function stepPrice(g: Pick<GameRow, 'id' | 'version_n' | 'target_usd'>, id: MilestoneId, b: Budget = budget(g.id), tried = true): { budget: number; needs: number; missing: number; lost?: number } {
+  const cost = milestoneCost(g.target_usd, id)
+  // Pays for fixes and requests as they come, so it is only about what was earned.
+  if (id === 'upkeep') return { budget: 0, needs: cost, missing: Math.max(0, milestoneThreshold(g.target_usd, id) - b.earned) }
+  const [lost] = tried ? takenDown(g.id, id) : []
+  const price = (most: number, needs: number, threshold = 0) => ({ budget: Math.min(most, Math.max(b.available, 0)), needs, missing: Math.max(0, needs - b.available, threshold - b.earned), ...(lost !== undefined && { lost }) })
+  // The files are still there, so this is a repair and not a second build.
+  if (lost !== undefined && lost > (g.version_n ?? 0)) return price(Math.min(cost, FIX_BUDGET), Math.min(cost, MIN_JOB_USD))
+  // The starter credit pays for this one, so it runs with whatever is there.
+  if (id === 'playable') return price(cost, MIN_JOB_USD)
+  const rest = Math.max(cost - ((tried && carried(g.id, id)?.spent) || 0), Math.min(cost, MIN_JOB_USD))
+  return price(rest, rest, milestoneThreshold(g.target_usd, id))
+}
 
 /** Versions that finished this milestone and had to be taken down again, newest first. */
 export const takenDown = (gameId: string, milestone: string) =>
@@ -84,9 +134,14 @@ export function failJob(job: JobRow, error: string, reason: string) {
       addEvent(job.game_id, 'warn', 'fix_failed', `A bug fix did not work out. ${reason} ${kept}`.trim(), job.id)
     } else if (job.kind === 'request') {
       addEvent(job.game_id, 'warn', 'request_failed', `The requested change did not work out. ${reason} ${kept} Unspent budget is back in the game's fund.`, job.id)
+    } else if (error === MOVED) {
+      addEvent(job.game_id, 'warn', 'build_waits', `${milestoneName(job.milestone)} stopped, because another version is live now than the one it was built on. What it has so far is kept, and it goes on from there.`, job.id)
     } else {
       const left = MAX_ATTEMPTS - failedTries(job.game_id, job.milestone ?? '')
-      const next = left > 0 ? `It will try again, ${left} ${left === 1 ? 'try' : 'tries'} left.` : 'That was the last try, so building moves on to the next milestone.'
+      const game = get<GameRow>('SELECT * FROM games WHERE id = ?', job.game_id)
+      const missing = game && job.milestone ? stepPrice(game, job.milestone as MilestoneId).missing : 0
+      const again = missing > 0 ? `It tries again when $${(Math.ceil(missing / 10_000) / 100).toFixed(2)} more in trading fees has come in` : 'It will try again'
+      const next = left > 0 ? `${again}, ${left} ${left === 1 ? 'try' : 'tries'} left.` : 'That was the last try, so building moves on to the next milestone.'
       addEvent(job.game_id, left > 0 ? 'warn' : 'bad', 'build_failed', `${milestoneName(job.milestone)} did not pass. ${reason} ${kept} ${next}`, job.id)
     }
   })

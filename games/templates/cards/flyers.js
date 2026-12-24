@@ -1,4 +1,4 @@
-import { clamp, defineCreature, lerp } from '@coinop/engine'
+import { clamp, defineCreature, lerp } from '@ploot/engine'
 
 // Everything that hovers above its card: birds, bats, the moth, the drake's small cousins and
 // the whale. The origin is the middle of the body. They look along +Z.

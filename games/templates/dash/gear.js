@@ -1,4 +1,4 @@
-import { Sculpt, THREE } from '@coinop/engine'
+import { Sculpt, THREE } from '@ploot/engine'
 import { LAMP } from './colors.js'
 import { coneGeometry, coneMaterial, haloMaterial } from './lights.js'
 import { DARK } from './looks-roof.js'

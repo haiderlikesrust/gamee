@@ -240,7 +240,7 @@ function LookSwitch({ look, onChange }: { look: Look; onChange: (l: Look) => voi
 
 /** Says what was asked for, and offers the ways that lead to something. */
 function NothingFits({ choice, found, onGo, onClear }: { choice: Choice; found: Found; onGo: (c: Partial<Choice>) => void; onClear: () => void }) {
-  if (found.address === null) return <Nothing title="No coin here has this address" text="Every coin that was launched on Coinop is in this list. Look for a missing letter, or for the name." action={<Button tone="ink" onClick={onClear}>Show all coins</Button>} />
+  if (found.address === null) return <Nothing title="No coin here has this address" text="Every coin that was launched on Ploot is in this list. Look for a missing letter, or for the name." action={<Button tone="ink" onClick={onClear}>Show all coins</Button>} />
   const without = (limit: Limit): Partial<Choice> => (limit === 'q' ? { q: '' } : limit === 'kind' ? { kind: null } : { is: choice.is.filter((m) => m !== limit && !(limit === 'bonded' && m === 'unbonded')) })
   const names: Record<Limit, string> = {
     q: `“${choice.q}”`, kind: choice.kind ? TEMPLATES[choice.kind].name : '', bonded: '', earn: '', event: '', building: '',

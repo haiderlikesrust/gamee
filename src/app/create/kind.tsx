@@ -20,9 +20,10 @@ const TEXT: Record<Missing['why'], string> = {
 }
 const FIRST = 3
 
-export function KindQuestion({ missing, understood, starters, onStart, onWrite }: { missing: Missing; understood?: string; starters: Choice[]; onStart: (id: TemplateId) => void; /** Back into the description. */ onWrite: () => void }) {
+/** signIn: they are not signed in, and the AI only reads for somebody who is. onRead: it was asked and did not answer. */
+export function KindQuestion({ missing, understood, starters, signIn, onRead, onStart, onWrite }: { missing: Missing; understood?: string; starters: Choice[]; signIn: (() => Promise<unknown>) | null; onRead: () => void; onStart: (id: TemplateId) => void; /** Back into the description. */ onWrite: () => void }) {
   const [all, setAll] = useState(false)
-  const { why } = missing
+  const { why, unread } = missing
   const close = missing.close.flatMap((id) => starters.find((s) => s.id === id) ?? [])
   // Games that came in since the text was read are at the end.
   const games = [...close, ...starters.filter((s) => !close.includes(s))]
@@ -37,8 +38,9 @@ export function KindQuestion({ missing, understood, starters, onStart, onWrite }
       )}
       <p className="max-w-[62ch] text-pretty text-[17px] leading-relaxed text-ink-2 [overflow-wrap:anywhere]">{missing.says}</p>
       <h3 id="kind-question" tabIndex={-1} className="mt-1 scroll-mt-28 text-balance text-2xl leading-tight outline-none">{HEAD[why]}</h3>
-      <p className="mt-1.5 max-w-[62ch] text-pretty text-ink-2">{TEXT[why]}</p>
-      {why === 'nothing' && <Button tone="ink" className="mt-4" onClick={onWrite}>Write a sentence</Button>}
+      <p className="mt-1.5 max-w-[62ch] text-pretty text-ink-2">{!unread ? TEXT[why] : signIn ? 'The AI reads every language, as soon as you are signed in. Or start from one of these.' : 'The AI could not read your text right now. Try again in a moment, or start from one of these.'}</p>
+      {unread ? <Button tone="ink" className="mt-4" onClick={() => { if (signIn) void signIn().catch(() => {}); else onRead() }}>{signIn ? 'Sign in and the AI reads it' : 'Try again'}</Button>
+        : why === 'nothing' && <Button tone="ink" className="mt-4" onClick={onWrite}>Write a sentence</Button>}
       <ul className="mt-4 grid gap-2">
         {(all ? games : games.slice(0, FIRST)).map((g) => (
           <li key={g.id}>

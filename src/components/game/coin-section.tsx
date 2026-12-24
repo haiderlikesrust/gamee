@@ -44,7 +44,7 @@ export function CoinSection({ game, config, onRules, onBuy }: { game: GameDetail
           ) : (
             <dl className="num divide-y divide-line">
               <Line label={`For the pots of this game, of ${HUNDRED} traded`}>{usd(of.game)}</Line>
-              <Line label="For the AI that builds it" note={budget.earnedUsd >= 0.01 ? `Coinop has put in ${usd(budget.earnedUsd)}, so that it can start` : undefined}>{usd(of.ai)}</Line>
+              <Line label="For the AI that builds it" note={budget.earnedUsd >= 0.01 ? `Ploot has put in ${usd(budget.earnedUsd)}, so that it can start` : undefined}>{usd(of.ai)}</Line>
               <Line label="For Meteora">{usd(of.meteora)}</Line>
             </dl>
           )}
@@ -59,7 +59,7 @@ export function CoinSection({ game, config, onRules, onBuy }: { game: GameDetail
           {(pool.dammPool ?? pool.address) && <Address label={pool.dammPool ? 'Meteora pool' : 'Meteora curve'} value={(pool.dammPool ?? pool.address)!} />}
         </dl>
         {game.platform && <p className="mt-6 text-[15px] text-ink-2">This is the coin of {BRAND.name} itself. It works like every other coin here, and its price can fall like every other.</p>}
-        <p className="mt-6 max-w-[70ch] text-[15px] text-ink-2">Coinop keeps the key of the treasury and uses it only for what the rules say. The creator’s wallet gets nothing from it.</p>
+        <p className="mt-6 max-w-[70ch] text-[15px] text-ink-2">Ploot keeps the key of the treasury and uses it only for what the rules say. The creator’s wallet gets nothing from it.</p>
         <p className="mt-3 text-[15px] text-ink-3">Launched <Ago ts={game.createdAt} />. A coin can lose all its value. Only spend what you can afford to lose.</p>
       </section>
     </div>

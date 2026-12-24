@@ -3,7 +3,7 @@
 Box people, beasts, day and night, drops and a bag with a workbench. They go with `blockWorld` (blocky-world.md) and work without options.
 
 ```js
-import { blockDrops, blockHerd, blockSky, blockTool, blockWorld, boxBody, defineGame, inventory } from '@coinop/engine'
+import { blockDrops, blockHerd, blockSky, blockTool, blockWorld, boxBody, defineGame, inventory } from '@ploot/engine'
 import manifest from './manifest.json'
 
 let world, sky, p, body, bag, drops, herd, held, next

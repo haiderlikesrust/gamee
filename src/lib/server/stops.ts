@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 // Loads .env.local, where DATA_DIR stands.
 import './env'
@@ -53,12 +53,19 @@ export function stoppedSince(id: StopId): number | null {
 }
 export const stopped = (id: StopId): boolean => stoppedSince(id) !== null
 
-export interface StopState { id: StopId; since: number | null }
-export const stopStates = (): StopState[] => STOPS.map((id) => ({ id, since: stoppedSince(id) }))
+export interface StopState { id: StopId; since: number | null; /** Whether the admin page may let it go on. */ byPage: boolean }
+export const stopStates = (): StopState[] => STOPS.map((id) => ({ id, since: stoppedSince(id), byPage: !stopped(id) || stoppedByPage(id) }))
 
-/** who: written into the file for whoever finds it. Nothing reads it back. */
+/** How the admin page signs a file. What somebody stopped at the server, by a command or with a file made by hand, only goes on there. */
+export const BY_PAGE = 'the admin page'
+export function stoppedByPage(id: StopId): boolean {
+  try { return readFileSync(/* turbopackIgnore: true */ fileOf(id), 'utf8').startsWith(`${STOP_INFO[id].name} stopped by ${BY_PAGE},`) } catch { return false }
+}
+
+/** who: written into the file for whoever finds it. */
 export function stop(id: StopId, who: string): void {
-  if (stopped(id)) return
+  // Somebody at the server takes a stop over that the page made, and never the other way round.
+  if (stopped(id) && (who.startsWith(BY_PAGE) || !stoppedByPage(id))) return
   mkdirSync(stopFolder(), { recursive: true })
   writeFileSync(fileOf(id), `${STOP_INFO[id].name} stopped by ${who} on ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC.\n${STOP_INFO[id].stops}\nTo go on: npm run go -- ${id}\nDeleting this file does the same.\n`)
 }

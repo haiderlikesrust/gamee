@@ -265,7 +265,7 @@ describe('money when things go wrong', () => {
     const [r, t, c] = [await import('../src/lib/server/rounds'), await import('../src/lib/server/treasury'), await import('../src/lib/server/chain')]
     return { finishRounds: r.finishRounds, payPending: t.payPending, chain: c.chain }
   }
-  const forgetLocks = () => (globalThis as unknown as { __coinopLocks: Map<string, unknown> }).__coinopLocks.clear()
+  const forgetLocks = () => (globalThis as unknown as { __plootLocks: Map<string, unknown> }).__plootLocks.clear()
 
   test.each(['spendable', 'quote', 'buyback'] as const)('a worker that fell asleep at %s and wakes up after another one has done its work pays nothing twice', async (step) => {
     const who = three()

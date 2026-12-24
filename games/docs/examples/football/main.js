@@ -1,4 +1,4 @@
-import { clamp, defineGame, humanoid } from '@coinop/engine'
+import { clamp, defineGame, humanoid } from '@ploot/engine'
 import manifest from './manifest.json'
 
 const KITS = [{ main: '#2f7fd0', trim: '#ffffff' }, { main: '#ffc02e', trim: '#26324a' }, { main: '#2a2d38', trim: '#ff5aa0' }, { main: '#3aa76d', trim: '#ffffff' }]

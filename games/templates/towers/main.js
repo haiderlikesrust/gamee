@@ -1,4 +1,4 @@
-import { THREE, defineGame } from '@coinop/engine'
+import { THREE, defineGame } from '@ploot/engine'
 import manifest from './manifest.json'
 import { BOARD, GATE, ROADS, ROAD_WIDTH, SKY, WAGON, block, height, standAt } from './map.js'
 import { photos } from './photo.js'

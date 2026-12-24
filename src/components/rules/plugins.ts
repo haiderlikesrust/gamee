@@ -1,3 +1,4 @@
+import { withoutConsoles } from '@/lib/consoles'
 import { GAMES_SHOW_SPOTS, NO_SPOTS_YET, packIdSchema, type PluginId, type Plugins, type PluginState, type PublicConfig } from '@/lib/types'
 
 // Card packs, as the create page and the studio both see them.
@@ -53,6 +54,6 @@ const KNOWN_RE = new RegExp(`(?<![\\p{L}\\p{N}])(?:${KNOWN.join('|')})(?![\\p{L}
 /** Well known names in these texts, as the creator typed them. */
 export function borrowedNames(...texts: string[]): string[] {
   const found = new Map<string, string>()
-  for (const text of texts) for (const m of text.matchAll(KNOWN_RE)) found.set(m[0].toLowerCase(), found.get(m[0].toLowerCase()) ?? m[0])
+  for (const text of texts) for (const m of withoutConsoles(text).matchAll(KNOWN_RE)) found.set(m[0].toLowerCase(), found.get(m[0].toLowerCase()) ?? m[0])
   return [...found.values()].slice(0, 3)
 }

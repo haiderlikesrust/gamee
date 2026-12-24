@@ -17,11 +17,11 @@ export function Games({ fresh, kinds, total, few }: { /** The newest ones, or al
   return (
     <section aria-labelledby="games" className="scroll-mt-6">
       <h2 id="games" className="text-4xl sm:text-5xl">Games</h2>
-      <p className="mb-6 mt-3 max-w-xl text-lg text-ink-2">{few ? 'Each one has a coin of its own. Playing is free.' : <>{kinds.length === 1 ? 'One kind of game is' : `${kinds.length} kinds of games are`} ready to build on. Describe yours, and Coinop starts from the closest one.</>}</p>
+      <p className="mb-6 mt-3 max-w-xl text-lg text-ink-2">{few ? 'Each one has a coin of its own. Playing is free.' : <>{kinds.length === 1 ? 'One kind of game is' : `${kinds.length} kinds of games are`} ready to build on. Describe yours, and Ploot starts from the closest one.</>}</p>
 
       <ul aria-label="Kinds of games" hidden={few} className="swipe -mx-5 gap-2.5 scroll-px-5 px-5 py-1 sm:-mx-8 sm:scroll-px-8 sm:px-8 lg:mx-0 lg:flex-wrap lg:px-0">
         {shown.map((k) => (
-          <li key={k.id} className="shrink-0 lg:min-w-[220px] lg:flex-1">
+          <li key={k.id} className="shrink-0 lg:min-w-[220px] lg:flex-auto">
             <Link href={k.games ? `/explore?kind=${k.id}` : `/create?start=${k.id}`} className="flex items-center gap-3 rounded-[20px] bg-surface p-1.5 pr-5 transition duration-200 ease-soft hover:bg-sunken active:scale-[0.985]">
               <Image src={k.cover} alt="" width={160} height={120} sizes="80px" className="h-[60px] w-20 rounded-[15px] bg-sunken object-cover" />
               <span className="min-w-0">

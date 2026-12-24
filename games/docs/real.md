@@ -4,8 +4,9 @@
 
 ## A complete shooter
 
+<!-- part complete-shooter: a complete small realistic shooter -->
 ```js
-import { air, burning, defineGame, loadout, prepareGuns, prepareSquad, smokeColumn, squad, townLamps, warStreet } from '@coinop/engine'
+import { air, burning, defineGame, loadout, prepareGuns, prepareSquad, smokeColumn, squad, townLamps, warStreet } from '@ploot/engine'
 import manifest from './manifest.json'
 
 const GUNS = ['rifle', 'shotgun', 'marksman']
@@ -46,6 +47,7 @@ export default defineGame({
 })
 ```
 
+<!-- end -->
 `loadout` brings aiming, recoil, reloading, ammo on screen, touch buttons and keys 1, 2, 3. `squad` men take cover, move up in turns and shoot back. The run ends when the player is dead.
 
 ## Light
@@ -58,28 +60,10 @@ export default defineGame({
 | --- | --- |
 | `warStreet(ctx, { seed, length: 84, enter: 6 })` | damaged street with rooms, wrecks and cover |
 | `cityBlock(ctx, { style: 'estate' })` | square: `oldtown`, `estate`, `downtown`, `depot` |
-| `city(ctx, { blocks: [2, 2], seed })` | living city with parked cars, trees, shops |
+| `city(ctx, { blocks: [2, 2], seed })` | living city with parked cars, trees, shops, see real-city.md |
 | `terrain(ctx, …)` | open land, see real-nature.md |
 
 All towns return `spawn { at, turn }`, `spawns`, `cover`, `posts` (windows), `spots.wrecks`, `spots.parked`, `nav`, `roads`. Put your own things on these spots, or ask `town.free(x, z, radius)` first. A guessed place is often inside a car or a wall.
-
-## A living city
-
-```js
-setup(ctx) {
-  town = city(ctx, { seed: 3 })
-  cars = traffic(ctx, { roads: town.roads, stop: town.stop, count: 24, speed: 10 })
-  townLamps(ctx, town); air(ctx, { city: 0.8 }); prepareCars(ctx, ['saloon']); preparePedestrians(ctx)
-},
-startRun(ctx) {
-  ctx.thirdPerson({ body: person({ style: 'leather', seed: 5 }), at: town.spawn.at, turn: town.spawn.turn })
-  pedestrians(ctx, { walks: town.walks, count: 40, traffic: cars })
-  ctx.vehicle({ model: car('saloon', { color: '#7b1f1c' }), at: [1.7, 0, 24], yaw: Math.PI, player: false })
-},
-update(dt, ctx) { ctx.drive.update(dt) }   // E gets in and out
-```
-
-`city`, `traffic` and `townLamps` belong in `setup`, `pedestrians` and vehicles in `startRun`.
 
 ## Single pieces
 
@@ -91,7 +75,9 @@ update(dt, ctx) { ctx.drive.update(dt) }   // E gets in and out
 - `blastFx(ctx, { at, size: 'grenade' })`, `smoke(ctx, { at, look: 'black' })`, `impact(ctx, { at, normal, on })`, `decal(ctx, { kind: 'scorch', at })`
 - `sound(ctx, 'blast-far', { at })`; `ctx.audio.play('gun-rifle')` works too
 
-More: real-light, real-surface, real-town, real-nature, real-soldier, real-guns, real-effects.
+- Angle of view: first person shows 85 degrees from left to right on a wide screen and adapts to phones. `look: { view: 95 }` makes it wider for a fast game, `ctx.firstPerson({ fov })` sets it from top to bottom, and `ctx.player.fov = 70` changes it during play, for a settings menu.
+
+More: real-city (traffic, people on the pavements), real-combat (player guns, thinking soldiers, places from data), real-light, real-surface, real-town, real-nature, real-soldier, real-guns, real-effects.
 
 ## What keeps it looking real
 

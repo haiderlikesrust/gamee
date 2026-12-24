@@ -13,8 +13,8 @@ const k = await kit('attack')
 const { CAN } = await import('../src/lib/server/ai/ask/can')
 const { wishesAbout, wishesOf } = await import('../src/lib/server/ai/ask/locks')
 const { ABROAD, FINE, MORE } = await import('../src/lib/server/ai/ask/more-words')
-const { askWithLocks, startOf } = await import('../src/lib/server/ai/lock')
-const { planFor } = await import('../src/lib/server/ai/plan')
+const { askWithLocks, checkPromises, startOf } = await import('../src/lib/server/ai/lock')
+const { planFor, templateManifest } = await import('../src/lib/server/ai/plan')
 const { templatesOnDisk } = await import('../src/lib/server/ai/templates')
 const { updateEconomy, updateSettings } = await import('../src/lib/server/creator')
 const { settingsOf, economyOf } = await import('../src/lib/server/lookup')
@@ -72,25 +72,52 @@ describe('texts', () => {
 describe('everywhere else in a launch', () => {
   const rule = (when: string, then: string) => ({ id: 'r1', on: true, when: { on: 'words', text: when }, then: [{ do: 'words', text: then }] }) as unknown as Rule
   test('the parts are found', () => {
-    expect(aboutOf({ name: 'N', description: 'D', settings: { dials: {}, look: {}, minutes: 0, news: 'no', wishes: { core: 'W' }, never: 'no' }, economy: { ...blankEconomy(), rules: [rule('somebody jumps', 'it rains')] } })).toEqual({ name: 'N', description: 'D', wishes: ['W'], rules: ['somebody jumps', 'it rains'] })
+    expect(aboutOf({ name: 'N', description: 'D', settings: { dials: {}, look: {}, minutes: 0, news: 'no', wishes: { core: 'W' }, never: 'no' }, economy: { ...blankEconomy(), rules: [rule('somebody jumps', 'it rains')] } })).toEqual({ name: 'N', description: 'D', wishes: ['W'], rules: ['somebody jumps', 'it rains'], lines: ['no'] })
     expect(aboutOf({})).toEqual(nowhere)
+    const read = aboutOf({ settings: { dials: {}, look: {}, minutes: 0, news: 'N1', wishes: {}, never: '' }, events: [{ name: 'E1', line: 'E2' }], economy: { ...blankEconomy(), items: [{ name: 'I1', description: 'I2' }], rules: [{ id: 'r', on: true, when: { on: 'end' }, then: [{ do: 'say', text: 'S1' }, { do: 'badge', name: 'B1' }] }], treasury: { ...blankEconomy().treasury, contests: [{ name: 'C1' }] } } as never })
+    expect(read).toEqual({ ...nowhere, names: ['C1', 'E1', 'I1', 'B1'], lines: ['N1', 'E2', 'I2', 'S1'] })
   })
   test.each<[Partial<About>, string, string]>([
     [{ description: 'Play with your friends and win' }, 'together', 'This stands in the description of your coin. Buyers read that, so change it there too.'],
     [{ name: 'PvP Mall' }, 'together', 'This stands in the name of your coin. Buyers read that, so change it there too.'],
     [{ wishes: ['Three areas.', 'Players join over the internet'] }, 'together', 'This stands in a wish for a build step.'],
     [{ rules: ['a player beats another player', 'it rains'] }, 'together', 'This stands in a rule in your words.'],
-    [{ description: 'All holders get paid daily', wishes: ['pay all holders daily'] }, 'holders', 'This stands in the description of your coin and a wish for a build step. Buyers read that, so change it there too.'],
+    [{ description: 'All holders get paid daily', wishes: ['pay all holders daily'] }, 'holders', 'This stands in the description of your coin and a wish for a build step. Everybody reads that as a promise, so it has to say something else there before the launch.'],
+    [{ lines: ['The best of the day wins 50 SOL'] }, 'othermoney', 'This stands in the news or a line about an event, an item or a rule. Everybody reads that as a promise, so it has to say something else there before the launch.'],
   ])('%o', async (more, id, where) => {
     const a = await read(MALL, undefined, { ...nowhere, ...more })
     expect(openIn(a, {})).toMatchObject([{ code: 'open_wish', id, text: expect.stringContaining(where) }])
     const t = moveOn(null, MALL, a), q = openQuestions(t).find(isLock)!
     expect(q).toMatchObject({ cannot: id, where })
-    // It survives a reload of the page, and every answer settles it.
+    // It survives a reload of the page, and every answer settles it. A promise about money that everybody reads stays one until the text is changed, or was not meant.
     expect(readTalk(JSON.parse(JSON.stringify(t)))).toEqual(t)
-    for (const g of [{ pick: q.answers[0]!.id }, { pick: 'out' }, { meant: true as const }]) expect(openIn(a, { not: briefOf(answer(t, { question: q, ...g })).not })).toEqual([])
+    const promise = ['holders', 'othermoney'].includes(id)
+    for (const g of [{ pick: q.answers[0]!.id }, { pick: 'out' }, { you: true as const }, { meant: true as const }]) {
+      const left = openIn(a, { not: briefOf(answer(t, { question: q, ...g })).not })
+      expect(left).toEqual(promise && !('meant' in g) ? [expect.objectContaining({ code: 'open_wish', id, at: more.lines ? 'lines' : 'description', short: expect.stringMatching(/still stands in (?:the description of your coin|your rulebook)\.$/) })] : [])
+    }
     // Once it is gone from there, the answer is gone too.
     expect(moveOn(answer(t, { question: q, meant: true }), MALL, await read(MALL, undefined, nowhere)).given).toEqual([])
+  })
+  test('coins that players get for a race are no entry fee in the text buyers read or in a rule either, and a fee stays one', () => {
+    const { moments, look, without } = templateManifest('racer'), at = (text: string) => wishesAbout({ ...nowhere, description: text, rules: [text] }, { moments, look, without }).map((w) => w.id)
+    for (const text of ['30 coins a race', 'Earn 30 coins a race']) expect([text, at(text)]).toEqual([text, []])
+    const fees = ['pay 30 coins a race', 'Entry is 30 coins a race', 'Bet 30 coins a race', '30 coins a race to enter', '30 coins a race to play', '30 coins a race, that is the entry', '30 coins each race as entry', '30 coins a race from every player', '30 coins a race. And later 30 coins a race to enter']
+    for (const text of fees) expect([text, at(text)]).toEqual([text, ['entry']])
+  })
+  test('what is paid out in the description is no fee, and what has to be paid to get in is one, also when a rule was read from it', async () => {
+    const ids = async (text: string) => (await read(`A race on ice. ${text}.`)).wishes!.map((w) => w.id)
+    for (const text of ['30 coins a race', '30 coins a race for whoever wins', '30 coins a race. Entry is free', '30 coins a race, no entry fee', 'Everybody gets 30 coins a race']) expect([text, await ids(text)]).toEqual([text, []])
+    for (const text of ['30 coins a race to enter', '30 coins a race to join', '30 coins each race as entry', '30 coins a race from every player']) {
+      expect([text, await ids(text)]).toEqual([text, ['entry']])
+      // And no rule is offered that would pay it to players.
+      expect([text, (await planFor(`A race on ice. ${text}.`, { mayUseModel: false })).said]).toEqual([text, []])
+    }
+  })
+  test('news about coins for a race are no broken promise', () => {
+    const { moments, look, without } = templateManifest('racer')
+    expect(() => checkPromises([['The news', 'Earn 30 coins a race']], { made: { moments, look, without } })).not.toThrow()
+    expect(() => checkPromises([['The news', 'Pay 30 coins a race']], { made: { moments, look, without } })).toThrow(/is a promise that nobody keeps/)
   })
   test('one answer counts for all places, and "not meant" only for the words it was said about', async () => {
     const text = 'A shooter in an old mall, played with my friends'

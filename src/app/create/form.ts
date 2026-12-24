@@ -27,8 +27,18 @@ export interface Saved {
   packsSet: boolean
 }
 
-const KEY = 'coinop:draft'
+const KEY = 'ploot:draft'
 export const MIN_PROMPT = 8
+/** The server takes that much of a description. */
+export const MAX_PROMPT = 2000
+/** What counts of a description, up to its last whole word, and what is too much. */
+export function promptParts(text: string): { used: string; rest: string } {
+  const all = text.trim()
+  if (all.length <= MAX_PROMPT) return { used: all, rest: '' }
+  const cut = all.slice(0, MAX_PROMPT + 1), word = cut.slice(0, cut.search(/\s\S*$/))
+  const used = (word.length > MAX_PROMPT * 0.9 ? word : cut.slice(0, MAX_PROMPT)).trim()
+  return { used, rest: all.slice(used.length).trim() }
+}
 
 /** Nothing is decided for anybody: no shop, no tiers, no rules, and the treasury saves what comes in. */
 export function blankForm(name = '', symbol = '', start?: TemplateId): Form {
@@ -139,6 +149,7 @@ export function finish(form: Form, config: PublicConfig, dials: DialView[]): Rea
   const { firstBuy, ...rest } = form
   const parsed = draftSchema.safeParse({
     ...rest,
+    prompt: promptParts(form.prompt).used,
     higgsfield: form.higgsfield && config.higgsfield,
     plugins: usablePlugins(form.plugins, config),
     settings: knownDials(form.settings, dials),

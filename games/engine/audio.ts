@@ -177,8 +177,8 @@ export class AudioEngine {
     s.start()
   }
 
-  /** Adds your own sound. make receives the sample rate and returns a function of time giving -1 to 1. */
-  define(name: string, seconds: number, make: (sampleRate: number) => (t: number) => number, volume = 0.4) { this.custom.set(name, { seconds, make, volume }); this.buffers.delete(name); if (this.making?.key === name) this.making = null; this.queue(name) }
+  /** Adds your own sound. make receives the sample rate and returns a function of time giving -1 to 1. ahead: false when make itself takes long: call prepare([name]) once it is quick. */
+  define(name: string, seconds: number, make: (sampleRate: number) => (t: number) => number, volume = 0.4, ahead = true) { this.custom.set(name, { seconds, make, volume }); this.buffers.delete(name); if (this.making?.key === name) this.making = null; if (ahead) this.queue(name) }
 
   /** The sound of a growing streak: each step is one note higher, up to 14. */
   combo(step: number, volume = 1) { const n = clamp(Math.floor(step), 0, 14); this.play('combo', { pitch: 2 ** ((STEPS[n % 5]! + 12 * Math.floor(n / 5)) / 12), vary: 0, volume }) }

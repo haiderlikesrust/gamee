@@ -1,4 +1,4 @@
-import { mix, toColor } from '@coinop/engine'
+import { mix, toColor } from '@ploot/engine'
 import manifest from './manifest.json'
 
 // The materials of the room, worked out from the theme in manifest.json. Change the theme and the

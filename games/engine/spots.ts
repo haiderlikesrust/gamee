@@ -163,8 +163,10 @@ export class Spots {
 
   private build() {
     const { palette } = this.ctx.world, glow = palette.glow, body = shade(palette.main, -0.08), dark = '#23262e'
+    // Realistic light is dim in places, and paint there is dull. So the sign shines by itself, light on dark, and the box is sheet metal.
+    const lit = this.ctx.manifest.look === 'real'
     const backs = [palette.trim, glow, palette.main]
-    const object = sculpt({ surface: 'plain', rough: 0.48, metal: 0.15 })
+    const object = sculpt({ surface: lit ? 'panel' : 'plain', rough: 0.48, metal: 0.15 })
       .box([W, 0.14, D], { at: [0, 0.07, 0], color: dark })
       .box([W - 0.08, 1.86, D - 0.2], { at: [0, 1.05, -0.08], color: body, round: 0.05 })
       // Window with a frame around it, so the cards sit inside.
@@ -187,13 +189,13 @@ export class Spots {
           })
         })
       })
-      .box([W, 0.36, 0.24], { at: [0, 2.1, 0.14], color: glow, round: 0.05 })
+      .box([W, 0.36, 0.24], { at: [0, 2.1, 0.14], color: lit ? dark : glow, round: 0.05 })
       .mesh()
     const canvas = document.createElement('canvas'); canvas.width = 1024; canvas.height = 256
     const sign = new THREE.CanvasTexture(canvas); sign.colorSpace = THREE.SRGBColorSpace; sign.anisotropy = 8
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.1, (W - 0.1) / 4), new THREE.MeshStandardMaterial({ map: sign, transparent: true, roughness: 0.6 }))
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.1, (W - 0.1) / 4), new THREE.MeshStandardMaterial({ map: sign, transparent: true, roughness: 0.6, ...(lit && { emissive: '#ffffff', emissiveMap: sign, emissiveIntensity: 0.7 }) }))
     face.position.set(0, 2.1, 0.264); object.add(face)
-    const c = toColor(glow), ink = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b > 0.22 ? '#1d1a14' : '#ffffff'
+    const c = toColor(glow), ink = lit ? '#ffdfa0' : 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b > 0.22 ? '#1d1a14' : '#ffffff'
     const write = (title: string) => {
       const g = canvas.getContext('2d')!
       g.clearRect(0, 0, 1024, 256); g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle'

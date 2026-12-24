@@ -10,7 +10,7 @@ export type { GamePlayer, Item, Tier }
 
 const V = 1 as const
 const OPEN_TIER: Tier = { id: 'player', name: 'Player', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [], items: [] } }
-/** Shown only when no Coinop page is around the game. */
+/** Shown only when no Ploot page is around the game. */
 const SAMPLES: Item[] = [
   { id: 'practice-power', name: 'Sample power', description: 'Practice item. Hits 25% harder.', price: 2500, kind: 'unlock', effect: { key: 'damage', value: 1.25 } },
   { id: 'practice-heart', name: 'Sample health', description: 'Practice item. 25 more health.', price: 2000, kind: 'unlock', effect: { key: 'health', value: 25 } },
@@ -54,7 +54,7 @@ export class Stock {
 }
 
 /**
- * Asks the Coinop page to show a pack spot. For the engine's menu and stands only, after a real press. Games cannot
+ * Asks the Ploot page to show a pack spot. For the engine's menu and stands only, after a real press. Games cannot
  * import this file and the coin they get has no such function, so none can open a pack for the player.
  */
 export let askSpot: (coin: Coin, spotId: string) => void
@@ -72,7 +72,7 @@ export class Coin {
   groups: string[] = []
   /** Where card packs are offered. The engine shows them. A game places the ones for the world with ctx.spot, and brings up the others with ctx.offerPack. */
   spots: SpotInfo[] = []
-  /** True when runs do not count: signed out, or opened outside Coinop. */
+  /** True when runs do not count: signed out, or opened outside Ploot. */
   practice = true
   /** False when the game was opened on its own. */
   readonly hosted = window.parent !== window
@@ -104,7 +104,7 @@ export class Coin {
     })
   }
 
-  /** Talks to the Coinop page. The game's own code does not need this. */
+  /** Talks to the Ploot page. The game's own code does not need this. */
   send(m: Exclude<GameToHost, { t: 'spot' }>) {
     if ((m as GameToHost).t === 'spot') throw new Error('Only a player at a stand or in the menu opens a pack spot. Place the stand with ctx.spot(id, { at }).')
     if (this.hosted) window.parent.postMessage(m, '*')
@@ -168,12 +168,12 @@ export class Coin {
   /** Price after the tier discount. The page always checks it again. */
   price(item: Item) { return Math.max(1, Math.ceil((item.price * (100 - clamp(this.tier.perks.discount, 0, 90))) / 100)) }
 
-  /** Asks the Coinop page to sell an item. The player confirms there. */
+  /** Asks the Ploot page to sell an item. The player confirms there. */
   buy(itemId: string): Promise<BuyResult> {
     const item = this.items.find((i) => i.id === itemId)
     if (!item) return Promise.resolve({ ok: false, reason: 'That item is not for sale in this game.' })
     if (!this.hosted) { if (item.kind === 'consumable' || !this.has(itemId)) this.stock.add(itemId, 1); this.emit(); return Promise.resolve({ ok: true, reason: 'Practice item. No coins were spent.' }) }
-    if (!this.connected) return Promise.resolve({ ok: false, reason: 'The game is still connecting to Coinop. Try again in a moment.' })
+    if (!this.connected) return Promise.resolve({ ok: false, reason: 'The game is still connecting to Ploot. Try again in a moment.' })
     const requestId = `b${Date.now().toString(36)}${++this.n}`
     return new Promise((done) => {
       const timer = setTimeout(() => { if (this.waiting.delete(requestId)) done({ ok: false, reason: 'The purchase was not finished in time. Nothing more will happen, try again if you still want it.' }) }, 300_000)
@@ -184,7 +184,7 @@ export class Coin {
   /** Spots for the title menu, or for the shop. The others are in the shop too, so a stand nobody can reach never hides one. */
   spotsIn(place: 'menu' | 'shop') { return this.spots.filter((s) => (s.place === 'menu') === (place === 'menu')) }
   #ask(spotId: string) { if (this.hosted && this.spots.some((s) => s.id === spotId)) window.parent.postMessage({ t: 'spot', spotId } satisfies GameToHost, '*') }
-  /** Opens the trade panel or the leaderboard on the Coinop page. */
+  /** Opens the trade panel or the leaderboard on the Ploot page. */
   open(what: 'trade' | 'leaderboard') { this.send({ t: 'open', what }) }
   static readonly version = V
 }

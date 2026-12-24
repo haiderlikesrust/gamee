@@ -1,4 +1,4 @@
-import { clamp, damp, easeOut, THREE } from '@coinop/engine'
+import { clamp, damp, easeOut, THREE } from '@ploot/engine'
 import { card } from './cards.js'
 import { canvas, drawTile, texture, TILE } from './faces.js'
 import { figure } from './figures.js'

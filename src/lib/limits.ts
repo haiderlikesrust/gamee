@@ -165,6 +165,9 @@ export const PAY_HOURS = [1, 2, 3, 4, 6, 8, 12, 24] as const
 export type PayHours = (typeof PAY_HOURS)[number]
 export const payHours = (pay: Treasury['rulePay']): number => pay.hours ?? 24
 
+/** When the payment ends that collects at this moment. They are counted from midnight UTC. */
+export const paymentEnds = (pay: Treasury['rulePay'], now: number) => { const length = payHours(pay) * HOUR; return (Math.floor(now / length) + 1) * length }
+
 /** Less than this for one player, 0.0002 SOL, waits for the next payment and is sent at the end of the day at the latest. Lamports. */
 export const RULE_WORTH = 200_000
 
@@ -184,8 +187,9 @@ export function rulesTake(pay: Treasury['rulePay'], pot: Sum, taken: Taken, { la
 // ---- What it costs us --------------------------------------------------------------
 
 /**
- * We pay the network for every payment. A game sends this many in 24 hours at most, and the rest goes out the day after:
- * about 0.03 SOL a day at normal fees, and 0.26 SOL when the network is as full as our limit for a fee allows.
+ * We pay the network for every payment. A game sends this many of coins from rules in 24 hours at most, and the rest goes
+ * out the day after: about 0.03 SOL a day at normal fees, and 0.26 SOL when the network is as full as our limit for a fee
+ * allows. Winners of contests come on top. SHORT.winnersAnHour holds them down, and they never wait for the others.
  */
 export const PAYMENTS_A_DAY = 2000
 

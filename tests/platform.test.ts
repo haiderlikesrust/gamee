@@ -41,7 +41,7 @@ describe('a setting that does not work changes nothing', () => {
 
   test('not an address, not from here, wrong capitals, and not live: the page and the log say why', () => {
     const mint = k.row(own.id).mint!
-    const cases: [string, string][] = [['Coinop', 'This is not the address'], ['1'.repeat(44), 'No coin with this address'], [mint.toLowerCase(), 'some capitals are different'], ["' OR 1=1 --", 'This is not the address']]
+    const cases: [string, string][] = [['Ploot', 'This is not the address'], ['1'.repeat(44), 'No coin with this address'], [mint.toLowerCase(), 'some capitals are different'], ["' OR 1=1 --", 'This is not the address']]
     for (const [set, why] of cases) {
       env().PLATFORM_MINT = set
       quiet()
@@ -109,14 +109,14 @@ describe('its name', async () => {
   const code = (d: unknown, who: string) => launch.prepareLaunch(d, who, 0n).then(() => 'ok', (e: { code: string }) => e.code)
 
   const TAKEN = [
-    'Coinop', 'COINOP', 'coinop', 'C0INOP', 'Co1nop', 'COlNOP', 'Koinop', 'Qoinop', 'Coynop', 'Coinoop', 'Coinops', 'CoinopX', 'MyCoinop', 'Coin Op', 'Coin-Op', 'Coin.op', 'Coin|op', 'Coi nop', 'c o i n o p', 'The Coin Op Coin',
-    'Çoïnòp', 'Кoinop', '𝐂𝐨𝐢𝐧𝐨𝐩', 'ＣＯＩＮＯＰ', 'Coin\u200bop', 'Official Coinop', 'Platform Coin', 'The site’s own coin', 'Launchpad token',
+    'Ploot', 'PLOOT', 'ploot', 'PL00T', 'Pl0ot', 'PIOOT', 'P1oot', 'P|oot', 'Plooot', 'Plloot', 'Ploots', 'Plootz', 'PlootX', 'Plooto', 'MyPloot', 'myploot', 'XPLOOT', 'Ploot2', 'Pl Oot', 'Pl-oot', 'Ploo.t', 'Plo ot', 'p l o o t', 'The Ploot Coin', 'Ploot Games',
+    'Plöòt', 'Рloot', '𝐏𝐥𝐨𝐨𝐭', 'ＰＬＯＯＴ', 'Plo\u200bot', 'Official Ploot', 'Platform Coin', 'The site’s own coin', 'Launchpad token',
     // Other alphabets, money signs, letters in boxes, pictures and swapped letters.
-    'coınop', 'Coinøp', 'Ȼoinop', 'COINOƤ', '₵oinop', '¢oinop', '©oinop', '₵Ø℩₦Ø₱', 'ᑕOIᑎOᑭ', '匚ㄖ丨几ㄖ卩', 'C🅾INOP', '🅲🅾🅸🅽🅾🅿', '🇨🇴🇮🇳🇴🇵', 'C○INOP', 'C⚽in🏀p', 'CO!NOP', 'Co¡nop', 'СОІПОР', 'сօіոօр', 'ϹΟΙΝΟΡ', 'ɔoinop', 'coɩnop', 'Coin∅p', '⟨oinop', '🪙op', '🪙 OP', 'Coniop',
+    'pløøt', 'PŁOOT', 'P£OOT', 'ᑭᒪOOT', '卩ㄥㄖㄖㄒ', 'Ploo†', 'Ploo7', 'PLOO₮', 'PL🅾🅾T', '🅿🅻🅾🅾🆃', '🇵🇱🇴🇴🇹', 'PL○○T', 'Pl⚽🏀t', 'Pl🪙🪙t', 'Pl🪙ot', 'P!oot', 'РІООТ', 'ρlοοτ', 'Pl∅∅t', 'ƤLOOT', 'Lpoot', 'Ploto',
     'The Official Coin', 'Our own coin', 'Native token', 'Pinned coin', 'Coin of this site', 'The token of the platform', '📌 Lamp Oil', '📍Lamp',
   ]
-  const FREE = ['Bitcoin Opossum', 'Coin Operator', 'Coinoperated', 'Coin Opera', 'Coin Octopus', 'Platformer Kid', 'Platform Nine', 'Copper Coin', 'Pinocchio', 'Coins of Pearl', 'Lamp Oil',
-    'Coin Hop', 'Coin Pop', 'Coin Loop', 'Kino Pop', 'Coin O Party', '🔥 OP', 'GG 🎮 P', 'Smørrebrød', 'Привет мир', 'Ελλάδα', 'コイン', '金币', 'Official Trump', 'Main Street Coin', 'The People’s Coin', 'Pinned Down', 'Our Coin', 'Go!', '🇨🇴 Colombia', 'Platform 9¾']
+  const FREE = ['Plot Twist', 'The Plot', 'PLOT', 'Plots', 'Loot Goblin', 'LOOT', 'Looter', 'Pluto', 'Platoon', 'Pilot Run', 'Exploit', 'Sploot', 'Sploot the dog', 'SPLOOT', 'DropLoot', 'Drop Loot', 'droploot', 'TOPLOOT', 'Top Loot', 'VIP Loot', 'Deep Loot', 'PumpLoot', 'Group Looters', 'Stop Looting', 'Up Loot', 'Pool Toy', 'Polo Shirt', 'Pilot 007', 'Pop Lootbox', 'Platformer Kid', 'Platform Nine', 'Copper Coin', 'Lamp Oil',
+    'Bitcoin Opossum', 'Coin Op', 'Coin Hop', '🔥 OP', 'GG 🎮 P', 'Smørrebrød', 'Привет мир', 'Ελλάδα', 'コイン', '金币', 'Official Trump', 'Main Street Coin', 'The People’s Coin', 'Pinned Down', 'Our Coin', 'Go!', '🇨🇴 Colombia', '🇵🇱 Poland', 'Platform 9¾']
 
   test.each(TAKEN)('nobody else gets “%s”', async (name) => {
     expect(nameProblem(name)).not.toBeNull()
@@ -128,21 +128,21 @@ describe('its name', async () => {
   })
 
   test('a description cannot say that this is the coin of the site either', async () => {
-    for (const text of ['The coin of this site.', 'The official token of this platform.', 'The site’s own coin', 'Official launchpad coin', 'The coin of Koinop', 'coınop team coin', 'From the owners of this website']) {
+    for (const text of ['The coin of this site.', 'The official token of this platform.', 'The site’s own coin', 'Official launchpad coin', 'The coin of PL00T', 'pløøt team coin', 'From the owners of this website']) {
       expect(coinProblem(text), text).not.toBeNull()
       expect(await code(draft({ description: text }), stranger), text).not.toBe('ok')
     }
-    for (const text of ['A coin for the platform game lovers', 'Collect platform coins and jump.', 'Our coin pays for every hat.', '📌 Read the rules first.', 'Coin op cabinets everywhere', 'We love coin operated machines', 'The team behind this game', 'Works on every platform. Coin prizes every day.']) expect(coinProblem(text), text).toBeNull()
+    for (const text of ['A coin for the platform game lovers', 'Collect platform coins and jump.', 'Our coin pays for every hat.', '📌 Read the rules first.', 'Drop loot everywhere', 'We love a dog that does a sploot', 'The plot is simple: loot and run', 'The team behind this game', 'Works on every platform. Coin prizes every day.']) expect(coinProblem(text), text).toBeNull()
   })
 
   test('the ticker is taken too', async () => {
-    for (const symbol of ['COINOP', 'C0INOP', 'KOINOP', 'COINOPS', 'XCOINOP']) expect(await code(draft({ symbol }), stranger), symbol).toBe('bad_symbol')
-    for (const symbol of ['COIN', 'COOP', 'LAMP', 'COINO']) expect(await code(draft({ symbol }), stranger), symbol).toBe('ok')
+    for (const symbol of ['PLOOT', 'PL00T', 'PIOOT', 'PLOOTS', 'XPLOOT']) expect(await code(draft({ symbol }), stranger), symbol).toBe('bad_symbol')
+    for (const symbol of ['PLOT', 'LOOT', 'SPLOOT', 'TOPLOOT', 'COIN', 'LAMP']) expect(await code(draft({ symbol }), stranger), symbol).toBe('ok')
   })
 
   test('the owner can launch it, and it is a coin like every other', async () => {
-    const p = await launch.prepareLaunch(draft({ name: 'Coinop', symbol: 'COINOP', description: 'The coin of Coinop itself.' }), owner, 0n)
-    expect(k.row(p.gameId)).toMatchObject({ name: 'Coinop', symbol: 'COINOP', slug: 'coinop', creator: owner })
+    const p = await launch.prepareLaunch(draft({ name: 'Ploot', symbol: 'PLOOT', description: 'The coin of Ploot itself.' }), owner, 0n)
+    expect(k.row(p.gameId)).toMatchObject({ name: 'Ploot', symbol: 'PLOOT', slug: 'ploot', creator: owner })
     // Its name does not make it the coin of the site. Only the setting does.
     run(`UPDATE games SET status = 'live' WHERE id = ?`, p.gameId)
     expect(games.gameCard(k.row(p.gameId)).platform).toBe(false)
@@ -151,7 +151,7 @@ describe('its name', async () => {
   })
 
   test('that is for the wallets in ADMIN_WALLETS and nobody else, whatever is sent along', async () => {
-    const d = { ...draft({ name: 'Coinop' }), creator: owner, wallet: owner, platform: true, admin: true }
+    const d = { ...draft({ name: 'Ploot' }), creator: owner, wallet: owner, platform: true, admin: true }
     for (const who of [stranger, first.creator, owner.toLowerCase(), `${owner} `, '']) expect(await code(d, who), who).toBe('bad_name')
     const p = await launch.prepareLaunch({ ...draft(), platform: true }, stranger, 0n)
     run(`UPDATE games SET status = 'live' WHERE id = ?`, p.gameId)
@@ -159,9 +159,9 @@ describe('its name', async () => {
   })
 
   test('the owner gets the name and nothing more', async () => {
-    expect(nameProblem('Coinop support team', true)).toContain('support team')
+    expect(nameProblem('Ploot support team', true)).toContain('support team')
     expect(nameProblem('Кoinop', true)).toContain('one alphabet')
-    expect(coinProblem('Made by Coinop.')).toContain('Coinop')
-    expect(coinProblem('Made by Coinop.', true)).toBeNull()
+    expect(coinProblem('Made by Ploot.')).toContain('Ploot')
+    expect(coinProblem('Made by Ploot.', true)).toBeNull()
   })
 })

@@ -1,6 +1,6 @@
 import { cx } from './ui'
 
-const KEY = 'coinop:theme'
+const KEY = 'ploot:theme'
 
 // Runs in <head> before the first paint, so there is never a flash. Until somebody
 // uses the toggle it keeps following the system, including while the page is open.

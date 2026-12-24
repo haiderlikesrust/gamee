@@ -7,7 +7,7 @@ A hundred and sixty objects and eleven places, each made with one call. They use
 `ctx.world.place(name, { size, seed, at, ...options })` builds ground, scenery and horizon, and returns where everything is. Call it once in `setup`, without `world.ground()`.
 
 ```js game
-import { creature, defineGame, humanoid } from '@coinop/engine'
+import { creature, defineGame, humanoid } from '@ploot/engine'
 import manifest from './manifest.json'
 
 let site, player, chests

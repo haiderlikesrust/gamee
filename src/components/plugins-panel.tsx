@@ -18,7 +18,7 @@ const MEANS: Record<Exclude<PluginMode, 'off'>, string> = {
   link: 'Players buy on the official site, which opens in a new tab.',
   live: 'Players pay in USDC from their own wallet and see their card right here.',
 }
-const FAIR = 'Packs cost USDC, never your coin, and nobody needs one to finish your game. The money goes to Collector Crypt. You and Coinop get no share of it.'
+const FAIR = 'Packs cost USDC, never your coin, and nobody needs one to finish your game. The money goes to Collector Crypt. You and Ploot get no share of it.'
 
 interface Props {
   value: Plugins

@@ -34,7 +34,7 @@ function restart(before: () => void) {
 }
 function open() {
   k.db().close()
-  delete (globalThis as { __coinopDb?: unknown }).__coinopDb
+  delete (globalThis as { __plootDb?: unknown }).__plootDb
   k.db()
 }
 

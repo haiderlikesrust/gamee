@@ -345,8 +345,8 @@ export const close = (id: string): Promise<Order> => oneAtATime(`order:${id}`, a
 // ---- Moving an order forward --------------------------------------------------------------
 
 /** Next bundles every route on its own, so this has to live outside the module. */
-const holder = globalThis as unknown as { __coinopOrders?: Set<string> }
-const working = (holder.__coinopOrders ??= new Set())
+const holder = globalThis as unknown as { __plootOrders?: Set<string> }
+const working = (holder.__plootOrders ??= new Set())
 
 /** The order for the page. Moves it on when nobody else is doing that, at most once a second. */
 export async function look(id: string): Promise<Order> {

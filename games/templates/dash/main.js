@@ -1,4 +1,4 @@
-import { clamp, defineGame, Rng, toColor } from '@coinop/engine'
+import { clamp, defineGame, Rng, toColor } from '@ploot/engine'
 import { createBot } from './bot.js'
 import { createChaser } from './chaser.js'
 import { createCity } from './city.js'

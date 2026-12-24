@@ -28,7 +28,7 @@ export function Lately({ initial }: { initial: { latest: Activity[]; pulse: Puls
   return (
     <section aria-labelledby="lately">
       <div className="mb-5 flex flex-wrap items-baseline justify-between gap-x-8 gap-y-1.5">
-        <h2 id="lately" className="text-2xl">Lately on Coinop</h2>
+        <h2 id="lately" className="text-2xl">Lately on Ploot</h2>
         <p className="num text-[15px] text-ink-2">{pulseLine(data.pulse)}</p>
       </div>
       <ul className="swipe -mx-5 gap-2.5 scroll-px-5 px-5 sm:-mx-8 sm:scroll-px-8 sm:px-8 lg:mx-0 lg:grid lg:grid-cols-4 lg:gap-x-8 lg:gap-y-6 lg:overflow-visible lg:px-0">

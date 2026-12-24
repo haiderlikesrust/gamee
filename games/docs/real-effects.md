@@ -37,7 +37,7 @@ impact(ctx, { at: [0, 1.5, -5.7], normal: [0, 0, 1], on: 'plaster' })
 impact(ctx, { at: [1, 0, 0], kind: 'dirt', size: 1.6 })   // 0.7 pistol, 1 rifle, 1.6 sniper
 ```
 
-Set `mark: false` on things that move.
+Set `mark: false` on things that move. A burst into one spot raises less dust with every round, so the target stays in sight.
 
 ## Explosions
 
@@ -86,6 +86,7 @@ sound(ctx, 'reload-rifle', { volume: 0.8 })
 - hit-: concrete, metal, wood, dirt, glass, fabric, body, water, snow
 - blast-: grenade, vehicle, building, far. Then debris-fall
 - step-: concrete, metal, wood, dirt, gravel, grass, sand, snow, mud, water, glass, fabric. Then land
+- shout-: contact, flank, suppress, grenade, reload, push, retreat, down, pain, heavy. Made-up voices without words, `fighter` uses them by itself
 - loops for `soundLoop(ctx, name, volume)`, which returns `{ volume(), pitch(), stop() }`: air-wind, air-city, air-battle, air-birds, air-radio, air-fire, air-rain
 
 ## Own debris and sparks
@@ -104,5 +105,5 @@ Bits: chip, brick, splinter, shard, scrap, brass, hull.
 - `blastFx` without `ctx.mobs.blast`: a big bang that hurts nobody.
 - Bright dust colours. Take the colour of the ground, a little lighter.
 - More than about four fires in one view. Far smoke does the same job.
-- Colliders without a tag count as concrete. Tag them `metal`, `wood`, `dirt` or with a surface name.
+- Colliders without a tag count as concrete. Tag them `metal`, `wood`, `dirt` or with a surface name. `car`, `rail`, `tree` and `rubber` work too.
 - `ctx.fx.explosion` and `ctx.fx.smoke` belong to the cartoon look. Do not mix.

@@ -42,17 +42,19 @@ export const GAMES: DemoGame[] = [
     </svg>`,
   },
   {
-    slug: 'brass-arena', name: 'Brass Arena', symbol: 'BRASS',
-    description: 'Waves of brass robots, one very large gun and nowhere to sit down.',
-    prompt: 'An arena shooter with waves of brass robots and a big gun. Every third wave a walking boiler comes through the gate.',
-    // A robot that looks back.
+    slug: 'hollow-quarter', name: 'Hollow Quarter', symbol: 'HOLLOW',
+    description: 'A street, a yard and a house, taken room by room. Then hold them until the pickup comes.',
+    prompt: 'A realistic military shooter. A small squad takes a ruined town street by street, clears a house room by room, holds it against a counter attack with an armoured gunner and gets out at night.',
+    // Two empty windows, one of them lit.
     logo: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-      <rect width="512" height="512" fill="#2b1f3a"/>
-      <path d="M256 84V130" stroke="#e8b04a" stroke-width="16"/><circle cx="256" cy="76" r="20" fill="#ff5b4a"/>
-      <rect x="116" y="130" width="280" height="230" rx="46" fill="#d79a3a"/><rect x="116" y="130" width="280" height="96" rx="46" fill="#f0bd5c"/>
-      <rect x="156" y="190" width="200" height="74" rx="37" fill="#2b1f3a"/><circle cx="214" cy="227" r="21" fill="#7ff0e0"/><circle cx="298" cy="227" r="21" fill="#7ff0e0"/>
-      <path d="M182 312H330" stroke="#7a4f16" stroke-width="18" stroke-dasharray="20 14"/>
-      <path d="M176 360H336L364 436H148Z" fill="#a8701f"/>
+      <rect width="512" height="512" fill="#d9a55c"/>
+      <circle cx="372" cy="150" r="58" fill="#f6dfae"/>
+      <path d="M0 330 92 262V330H150V214L214 178V330H512V512H0Z" fill="#a9743d"/>
+      <path d="M96 512V196L150 168 176 118 236 142 262 96 322 128 344 180 416 208V512Z" fill="#2c2a27"/>
+      <path d="M96 196 150 168 176 118 236 142 262 96 322 128 344 180 416 208V232L340 206 318 158 266 130 240 172 184 150 158 194 96 222Z" fill="#453f37"/>
+      <path d="M150 262H214V356H150Z" fill="#12110f"/><path d="M290 262H354V356H290Z" fill="#ffcf70"/><path d="M322 262V356M290 309H354" stroke="#2c2a27" stroke-width="9"/>
+      <path d="M214 512V408H292V512Z" fill="#12110f"/>
+      <path d="M40 512 108 452 196 482 300 450 402 486 470 456 512 480V512Z" fill="#6f5434"/>
     </svg>`,
   },
   {
@@ -78,19 +80,6 @@ export const GAMES: DemoGame[] = [
       <path d="M110 262H402C392 336 330 402 262 440 196 402 128 340 110 262Z" fill="#8a5b43"/><path d="M96 226H416C424 226 426 262 402 272 340 292 170 292 110 272 88 262 88 226 96 226Z" fill="#6fd07c"/>
       <path d="M250 226V150" stroke="#5a3a28" stroke-width="16" stroke-linecap="round"/><circle cx="250" cy="132" r="48" fill="#3fa85c"/>
       <path d="M40 366C40 338 84 334 94 356 118 344 142 366 128 388H48C36 388 34 372 40 366Z" fill="#fff" fill-opacity="0.85"/>
-    </svg>`,
-  },
-  {
-    slug: 'lantern-mine', name: 'Lantern Mine', symbol: 'LAMPT',
-    description: 'The robots stayed when the miners left. Bring your own light.',
-    prompt: 'First person shooter in an old mine full of robots, waves of enemies and a boss at the end of the last shaft.',
-    // A lamp that still burns.
-    logo: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-      <rect width="512" height="512" fill="#24160f"/>
-      <circle cx="256" cy="284" r="190" fill="#4a2a14"/><circle cx="256" cy="284" r="132" fill="#7c4314"/>
-      <path d="M200 150C200 78 312 78 312 150" fill="none" stroke="#c9b9a6" stroke-width="18"/>
-      <rect x="176" y="150" width="160" height="40" rx="14" fill="#c9b9a6"/><rect x="192" y="190" width="128" height="176" fill="#ffd56b"/><path d="M256 222C290 262 296 300 256 338 216 300 222 262 256 222Z" fill="#ff8a2b"/>
-      <path d="M192 190V366M320 190V366" stroke="#a5937f" stroke-width="14"/><rect x="168" y="366" width="176" height="46" rx="14" fill="#c9b9a6"/>
     </svg>`,
   },
   {

@@ -19,7 +19,7 @@ export function buildLine(game: Pick<Game, 'milestone' | 'status'>): string {
   if (game.status === 'failed') return 'Launch failed'
   const { state, name } = game.milestone
   if (state === 'building') return `Being built: ${name}`
-  if (state === 'done') return 'Fully built, checked for bugs every hour'
+  if (state === 'done') return 'Fully built, checked for bugs regularly'
   return `Saving up for: ${name}`
 }
 

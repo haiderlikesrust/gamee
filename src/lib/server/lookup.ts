@@ -70,9 +70,9 @@ export const settingsOf = (row: Pick<GameRow, 'settings'>): Settings => settings
 
 // ---- Versions -------------------------------------------------------------
 
-const holder = globalThis as unknown as { __coinopManifests?: Map<string, Manifest>; __coinopBalances?: Map<string, { until: number; value: Promise<bigint> }> }
-const manifests = (holder.__coinopManifests ??= new Map())
-const balances = (holder.__coinopBalances ??= new Map())
+const holder = globalThis as unknown as { __plootManifests?: Map<string, Manifest>; __plootBalances?: Map<string, { until: number; value: Promise<bigint> }> }
+const manifests = (holder.__plootManifests ??= new Map())
+const balances = (holder.__plootBalances ??= new Map())
 
 /** The manifest of a published version. Published files never change, so one read is enough. */
 export function publishedManifest(gameId: string, n: number): Manifest {

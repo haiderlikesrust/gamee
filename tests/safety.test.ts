@@ -69,6 +69,9 @@ test('the page says that payouts wait after a restore, and what was moved by han
   expect(safetyView().alerts).toEqual([])
   const demo = env()
   Object.assign(demo, { CHAIN_MODE: 'devnet', TREASURY_SEED: 't'.repeat(32) })
+  // The worker compares the clock with the chain. As long as it has not, the page says so.
+  expect(safetyView().alerts[0]!.title).toBe('No round starts or ends, because the clock may be wrong')
+  k.kvSet('clock', { at: Date.now(), ahead: 0 })
   try { expect(safetyView().alerts.map((a) => a.title)).toEqual(['TREASURY_SEED does not open one treasury', 'There is no backup yet']) } finally { Object.assign(demo, { CHAIN_MODE: 'demo', TREASURY_SEED: undefined }) }
 })
 

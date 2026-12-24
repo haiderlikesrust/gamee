@@ -5,7 +5,7 @@ import * as esbuild from 'esbuild'
 import { ENGINE_FILES, LOOKS, type GameLook } from '../src/lib/types'
 
 // Bundles the game engine with three.js into one file per look. Every game
-// imports '@coinop/engine', and the look in its manifest decides which file that is.
+// imports '@ploot/engine', and the look in its manifest decides which file that is.
 //
 //   npm run engine               every look that is there, side by side
 //   npm run engine -- blocky     only this one
@@ -29,7 +29,7 @@ export async function buildEngine(look: GameLook = 'soft') {
   const r = await esbuild.build({
     entryPoints: [path.join(root, SOURCES[look], 'index.ts')], outfile, bundle: true, format: 'esm', target: 'es2022', platform: 'browser',
     minify: true, keepNames: false, sourcemap: false, legalComments: 'none', charset: 'utf8', treeShaking: true, metafile: true, logLevel: 'warning', tsconfig: path.join(root, 'tsconfig.json'),
-    banner: { js: `/*! Coinop engine v1, ${look} look. Includes three.js (MIT), https://threejs.org */` },
+    banner: { js: `/*! Ploot engine v1, ${look} look. Includes three.js (MIT), https://threejs.org */` },
     define: { 'process.env.NODE_ENV': '"production"' },
   })
   const info = Object.values(r.metafile!.outputs)[0]!

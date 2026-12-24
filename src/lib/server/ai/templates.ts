@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
-import { ENGINE_FILES, TEMPLATE_IDS, type GameLook, type TemplateId } from '../../types'
+import { ENGINE_FILES, TEMPLATE_IDS, type GameLook, type Moment, type TemplateId } from '../../types'
 import { failedBefore, filesChanged } from './base-state'
 import { GENRES } from './genres'
 import { readManifest } from './policy'
@@ -51,6 +51,12 @@ export function folderProblem(id: TemplateId): string | null {
   complete.set(dir, seen)
   looks.set(dir, look)
   return null
+}
+
+/** The moments of a template with their everyday words, for a game that was made from it. Empty when it is gone. */
+export function templateMoments(id: string | null): Moment[] {
+  const known = TEMPLATE_IDS.find((t) => t === id), read = known && readManifest(templateDir(known))
+  return read && 'manifest' in read ? read.manifest.moments : []
 }
 
 /** Templates a game can start from right now. Asked every time, so a new one counts without a restart. */

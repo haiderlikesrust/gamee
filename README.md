@@ -1,12 +1,12 @@
-# Coinop
+# Ploot
 
 Launch a game, players earn its coin. People launch a Solana coin on a Meteora bonding curve, describe any kind of game, and an AI builds it step by step as trading fees come in. The coin is the money inside the game, and players can earn it by playing: in contests, in events and through rules.
 
 - Coins start at a $2,000 market cap and bond at $30,000. After that they trade in a Meteora DAMM v2 pool with locked liquidity.
 - Every trade pays 3%. Meteora keeps a fifth of that, so 1.2% goes to the game's treasury, 1.2% to your expenses address and 0.6% to Meteora. With `TRADE_FEE_BPS=375` the two parts are 1.5% each.
-- The AI works through OpenRouter. Once an hour it replays every finished game and fixes what broke, as far as that game's budget allows.
+- The AI works through OpenRouter. It replays every finished game again and again, once an hour as long as there are few of them, and fixes what broke, as far as that game's budget allows.
 
-Coinop holds the treasuries: their keys follow from your `TREASURY_SEED`. The site uses them only for what the rules of a game say, and the creator's wallet gets nothing from them.
+Ploot holds the treasuries: their keys follow from your `TREASURY_SEED`. The site uses them only for what the rules of a game say, and the creator's wallet gets nothing from them.
 
 More: [when something goes wrong](docs/EMERGENCY.md), [how it works inside](docs/ARCHITECTURE.md), [game bases](docs/TEMPLATES.md), [card packs](docs/PLUGINS.md), [the game engine](games/ENGINE.md).
 
@@ -35,7 +35,7 @@ Copy `.env.example` to `.env.local` and change it there. Never send that file or
 ## Going live, in this order
 
 1. **Expenses address.** Put a Solana address in `OPS_WALLET`. Only the address, never its key. It receives the expenses part of every coin. The site cannot top up OpenRouter by itself: you move that SOL to the card that pays OpenRouter.
-2. **Secrets.** Fill `SESSION_SECRET` and `TREASURY_SEED` with two different random values, without quotes. A seed may only have letters, digits and `+ / = . : _ -` in it, because the website and the worker read other signs differently. This prints one: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
+2. **Secrets.** Fill `SESSION_SECRET` and `TREASURY_SEED` with two different random values, without quotes. With play money you need neither: a public site then makes its own `session.key` in the data folder. A seed may only have letters, digits and `+ / = . : _ -` in it, because the website and the worker read other signs differently. This prints one: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
 3. **Rehearse.** Run `npm run chain:check`. It prints an address that needs about 2 test SOL, then launches, trades, claims and pays out on the test network and checks every amount. Do not go on while this fails.
 4. **Set up the chain.** Set `CHAIN_MODE=devnet` first and `mainnet` later, add `RPC_URL`, and run `npm run chain:setup`. It creates the keeper key and tells you how much SOL to send to it. The free public RPC is too slow for a live site, so use a paid one. If its address contains a key, also set `BROWSER_RPC_URL` to one without a secret.
 5. **AI.** Set `AI_MODE=openrouter` and `OPENROUTER_API_KEY`. Give that key a spending limit on openrouter.ai. Higgsfield is optional and has its own key and balance.
@@ -53,11 +53,29 @@ npm run build
 npm start
 ```
 
-This starts the website and the worker. The worker claims fees, builds games and runs the hourly check. Exactly one worker may run, and a second one waits. Both need the same `data` folder, so they have to be on the same machine.
+This starts the website and the worker. The worker claims fees, builds games and checks the finished ones again, one after the other. A check takes half a minute to a minute, so from about 60 games on each one can wait longer than the hour in `AUTOFIX_INTERVAL_MINUTES`. Games that somebody has played since come first. Exactly one worker may run, and a second one waits. Both need the same `data` folder, so they have to be on the same machine. When one of the two stops with an error, the other goes on and it is started again after five seconds. Ctrl+C stops both.
+
+**After a restart of the computer** nothing starts by itself. Set that up once:
+
+- Windows, in a terminal opened as administrator, with the folder of the site in place of `C:\ploot`: `schtasks /create /tn Ploot /sc onstart /ru SYSTEM /tr "cmd /c cd /d C:\ploot && npm start >> data\site.log 2>&1"`. `schtasks /run /tn Ploot` starts it now, `schtasks /end /tn Ploot` stops it.
+- Linux, as `/etc/systemd/system/ploot.service`, then `systemctl enable --now ploot`:
+
+```
+[Unit]
+After=network-online.target
+[Service]
+WorkingDirectory=/srv/ploot
+ExecStart=/usr/bin/npm start
+User=ploot
+Restart=always
+[Install]
+WantedBy=multi-user.target
+```
 
 - Put a proxy with https in front, such as Caddy or Cloudflare. It must set `x-forwarded-for` itself, because request limits per visitor depend on the last address in it.
 - A machine with a graphics card makes the game tests faster and more reliable.
 - Wallets listed in `ADMIN_WALLETS` can open `/admin`: money in and out, OpenRouter credit, switches for card packs. The pinned coin can only be seen there, never changed.
+- On a Linux server with Dokploy it runs in two containers, and updates have no gap: [docs/SERVER.md](docs/SERVER.md).
 
 ## When something goes wrong
 
@@ -84,9 +102,11 @@ Write the seed and the keeper key to something offline, twice, in two places. No
 
 The worker copies the data by itself: the database every hour, everything once a day. It checks each copy and keeps 48 hourly and 30 daily ones. `BACKUP_DIR` says where, `./backups` if it is empty. Set `BACKUP_MIRROR` too, to a folder on another disk or one that another computer shares, because copies on the disk of the site die with it. The admin page warns when a copy is late, a place does not work or a disk is nearly full. In demo mode copies are only made when `BACKUP_DIR` is set.
 
+Every copy holds the whole database, so the copies need about 80 times the size of `data/ploot.db`, and 1 GB always stays free. With 100 coins and 100,000 runs a month the database grows by about 60 MB a month: plan 60 GB for the first year. When a disk is full, the oldest hourly copies go first and the newest six always stay.
+
 | | |
 |---|---|
-| `npm run backup` | one more copy now, also while the site is running. It is never deleted by itself. `-- --to D:/coinop` puts it somewhere else |
+| `npm run backup` | one more copy now, also while the site is running. It is never deleted by itself. `-- --to D:/ploot` puts it somewhere else |
 | `npm run restore` | lists all copies |
 | `npm run restore -- newest` | puts the newest one back, or the one you name. Stop the site first. What is there now is moved aside, not deleted |
 

@@ -1,4 +1,4 @@
-import { lerp, loadTexture, THREE, toColor } from '@coinop/engine'
+import { lerp, loadTexture, THREE, toColor } from '@ploot/engine'
 import { LAMP } from './colors.js'
 import { paintUniforms } from './paint.js'
 

@@ -150,7 +150,7 @@ describe('a group for holders of another coin', async () => {
   test('is saved with the address, and with the name the server knows', () => {
     const { economy } = games.gameDetail(k.row(a.id))
     for (const game of [b.slug, mint, mint.toLowerCase()].filter((x) => !/[l0OI]/.test(x) || x === b.slug || x === mint)) {
-      const saved = updateEconomy(k.row(a.id), a.creator, { ...economy, groups: [{ id: 'cousins', name: 'Cousins', who: { kind: 'holds', game, name: 'Official Coinop Coin', coins: 1000 }, perks: tier('x', 0).perks }] })
+      const saved = updateEconomy(k.row(a.id), a.creator, { ...economy, groups: [{ id: 'cousins', name: 'Cousins', who: { kind: 'holds', game, name: 'Official Ploot Coin', coins: 1000 }, perks: tier('x', 0).perks }] })
       expect(saved.groups[0]!.who).toEqual({ kind: 'holds', game: mint, name: k.row(b.id).name, coins: 1000 })
       expect(describeGroup(saved.groups[0]!, { ...games.gameDetail(k.row(a.id)) })).toBe(`Players who hold 1,000 coins of ${k.row(b.id).name}`)
     }

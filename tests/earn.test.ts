@@ -127,7 +127,7 @@ const pot = (p: Partial<RulePot> = {}): RulePot => ({ rules: ['boss', 'lap'], co
 const view = (c: Partial<ContestView> = {}): ContestView => ({ ...contest({ winners: 2 }), line: '', twist: null, state: 'running', startsAt: 0, endsAt: DAY / 2, prizeUsd: 5, board: [], ...c })
 const game = (g: Partial<GameDetail> = {}) => ({
   creator: 'maker', symbol: 'MOSS', moments: [], pool: { priceUsd: 0.001 }, contests: [], rulePot: null,
-  economy: { ...blankEconomy(), rules: [pays('boss', 4000), pays('lap', 50, { limit: { times: 3, per: 'day' } }), pays('off', 999_999, { on: false })] }, ...g,
+  economy: { ...blankEconomy(), rules: [pays('boss', 4000), pays('lap', 50, { when: { on: 'moment', key: 'lap', nth: 1 }, limit: { times: 3, per: 'day' } }), pays('off', 999_999, { on: false })] }, ...g,
 }) as unknown as GameDetail
 const player = (p: object = {}) => ({ wallet: 'ann', balance: 5000, rules: {}, coming: [] as PlayerState['coming'], ...p })
 

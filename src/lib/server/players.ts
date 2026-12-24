@@ -19,9 +19,9 @@ export function mergePerks(list: Perks[]): Perks {
   return { scoreMultiplier: most((p) => p.scoreMultiplier), extraLives: most((p) => p.extraLives), discount: most((p) => p.discount), unlocks: every((p) => p.unlocks), items: every((p) => p.items) }
 }
 
-const holder = globalThis as unknown as { __coinopEarly?: Map<string, number> }
+const holder = globalThis as unknown as { __plootEarly?: Map<string, number> }
 /** When the last early place was taken. That never changes any more, so it is asked once per process. */
-const early = (holder.__coinopEarly ??= new Map())
+const early = (holder.__plootEarly ??= new Map())
 
 function earlyUntil(gameId: string, places: number): number {
   const key = `${gameId}/${places}`
@@ -68,6 +68,10 @@ async function belongs(row: GameRow, { who: w }: Group, wallet: string): Promise
 }
 
 export interface Standing { balance: number; /** The holder tier with the perks of the groups merged in. */ tier: Tier; groups: Group[] }
+
+/** The score boost without the groups whose wallets the creator picked by hand. */
+export const fairBoost = (who: Standing, economy: Economy): number =>
+  mergePerks([tierFor(economy, who.balance).perks, ...who.groups.filter((g) => g.who.kind !== 'wallets').map((g) => g.perks)]).scoreMultiplier
 
 export async function standingOf(row: GameRow, wallet: string | null, economy = economyOf(row)): Promise<Standing> {
   if (!wallet || !row.mint) return { balance: 0, tier: economy.tiers[0]!, groups: [] }

@@ -3,9 +3,9 @@ import { lookIn } from '../bridge'
 import { slotProblem, type Slot } from '../limits'
 import { describeContest, describeRule, diffEconomy, diffSettings, NOT_IN_GAME, ruleNotInGame } from '../rules'
 import { CUP_LIMITS, cupSchema, economySchema, settingsSchema, type CupInput, type DialView, type Economy, type Group, type LaunchCup, type Rule, type Settings, type Without } from '../types'
-import { createJob } from './ai/jobs'
+import { createJob, milestoneName, openRepair } from './ai/jobs'
 import { aboutOf } from '../lock'
-import { checkAdded, openRequest } from './ai/lock'
+import { checkAdded, checkPromises, noteMeant, openRequest } from './ai/lock'
 import { effectProblems } from './ai/plan'
 import { wantsPacks } from './ai/plan-packs'
 import { waitingRules } from './ai/wiring'
@@ -15,9 +15,9 @@ import { fail, parse } from './http'
 import { budget, usdMicros } from './ledger'
 import { dialsOf, economyOf, findGame, gameById, liveManifest, mustOwn, payoutsOn, settingsOf } from './lookup'
 import { DAY, MINUTE } from './rate'
-import { openRounds, rulesOf, type EventRules } from './rounds'
+import { openRounds, ruleRound, rulesOf, type EventRules } from './rounds'
 import { keepSold } from './shop'
-import { checkEconomyWords, checkWords, textProblem } from './wording'
+import { checkEconomyWords, checkWords, linesOf, textProblem } from './wording'
 
 // Everything a creator can change after the launch. Each change that players should know about is written to the
 // public list in the same sentences the pages use, together with the change itself.
@@ -32,6 +32,11 @@ export function checkEconomy(economy: Economy): void {
   // The schema knows this for the ready part "somebody opens a card pack". The same can be said in words.
   const luck = economy.rules.find((r) => r.when.on === 'words' && wantsPacks(r.when.text) && r.then.some((t) => !['say', 'look', 'words', 'badge'].includes(t.do)))
   if (luck) fail(400, 'bad_words', `The rule “${(luck.when as { text: string }).text}” does not work. Opening a pack can change how things look, but never the score, the strength or a prize.`)
+  // The schema knows this for the group that is chosen for a rule. The AI could build the same from words.
+  for (const g of economy.groups.filter((x) => x.who.kind === 'wallets')) {
+    const named = economy.rules.find((r) => r.when.on === 'words' && r.then.some((t) => t.do === 'coins') && ` ${wordsIn(r.when.text)} `.includes(` ${wordsIn(g.name)} `))
+    if (named) fail(400, 'bad_words', `The rule “${(named.when as { text: string }).text}” is about ${g.name}. Coins cannot go to wallets you picked by hand.`)
+  }
   for (const { name, who } of economy.groups) {
     if (who.kind !== 'holds') continue
     const other = findGame(who.game)
@@ -40,6 +45,8 @@ export function checkEconomy(economy: Economy): void {
     who.name = other.name
   }
 }
+
+const wordsIn = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 
 /** A rule that cannot do anything in this game is not taken. One that was there before the game changed may stay, and the page says that it does nothing. */
 export function checkRulesFit(next: Economy, without: readonly Without[] | undefined, symbol: string, before?: Economy): void {
@@ -91,10 +98,12 @@ export function updateEconomy(row: GameRow, wallet: string, input: unknown, mean
     const next = renewed(now, before, parse(economySchema, withWallets(input, before)))
     checkEconomy(next)
     if (!meant) checkAdded(aboutOf({ economy: before }), aboutOf({ economy: next }), liveManifest(now) ?? undefined)
+    noteMeant(row.id, checkPromises(linesOf(next), { before: linesOf(before).map(([, text]) => text), meant }))
     checkRulesFit(next, liveManifest(now)?.without, row.symbol, before)
     keepSold(now, next)
     run('UPDATE games SET economy = ?, next_round = 0 WHERE id = ?', JSON.stringify(next), row.id)
-    publishChanges(row.id, diffEconomy(before, next, { symbol: row.symbol, moments: liveManifest(now)?.moments ?? [] }))
+    const pay = ruleRound(row.id, Date.now(), before.treasury.rulePay)
+    publishChanges(row.id, diffEconomy(before, next, { symbol: row.symbol, moments: liveManifest(now)?.moments ?? [], ...(pay.id && { payEnds: pay.ends_at }) }))
     // A contest of minutes or hours starts right now.
     openRounds(row.id)
     return next
@@ -132,8 +141,13 @@ export function updateSettings(row: GameRow, wallet: string, input: unknown, mea
     const manifest = liveManifest(now), dials = dialsOf(manifest)
     const next = checkSettings(parse(settingsSchema, typeof input === 'object' && !Array.isArray(input) ? { ...before, ...input } : input), dials, manifest?.without)
     if (!meant) checkAdded(aboutOf({ settings: before }), aboutOf({ settings: next }), manifest ?? undefined)
+    noteMeant(row.id, checkPromises([['The news', next.news]], { before: [before.news], meant }))
     run('UPDATE games SET settings = ? WHERE id = ?', JSON.stringify(next), row.id)
-    publishChanges(row.id, diffSettings(before, next, dials))
+    const said = diffSettings(before, next, dials)
+    // A round that is going has players who were measured by the old game.
+    const plays = JSON.stringify([before.dials, before.look, before.minutes]) !== JSON.stringify([next.dials, next.look, next.minutes])
+    if (plays && get(`SELECT 1 FROM rounds WHERE game_id = ? AND kind <> 'rules' AND status = 'running' AND ends_at > ?`, row.id, Date.now())) said.push('That holds from the next run on, also in contests that are running now.')
+    publishChanges(row.id, said)
     return next
   })
 }
@@ -179,7 +193,8 @@ export function startLaunchEvents(gameId: string): void {
   for (const c of JSON.parse(row.launch_events) as LaunchCup[]) addPlanned(row, atLaunch(c, row.launched_at))
 }
 
-export function planEvent(row: GameRow, wallet: string, input: unknown): { id: string } {
+/** meant: as above. */
+export function planEvent(row: GameRow, wallet: string, input: unknown, meant = false): { id: string } {
   mustOwn(row, wallet)
   if (!payoutsOn()) fail(409, 'payouts_off', 'Payouts are switched off on this site right now, so there is no prize to plan with.')
   const { startsAt, endsAt, ...rules }: CupInput = parse(cupSchema, input)
@@ -187,6 +202,7 @@ export function planEvent(row: GameRow, wallet: string, input: unknown): { id: s
   if (startsAt > now + CUP_LIMITS.aheadDays * DAY) fail(400, 'too_far', `An event can start in ${CUP_LIMITS.aheadDays} days at most.`)
   if (endsAt - startsAt > CUP_LIMITS.maxDays * DAY) fail(400, 'bad_length', `An event lasts ${CUP_LIMITS.maxDays} days at most.`)
   checkWords([['The name', rules.name], ['The line', rules.line]])
+  const said = checkPromises([['The name', rules.name], ['The line', rules.line]], { meant })
   const manifest = liveManifest(row)
   const twist = { ...rules.twist, dials: checkDials(rules.twist.dials, dialsOf(manifest)), look: lookIn(rules.twist.look, manifest?.without) }
   return tx(() => {
@@ -194,6 +210,7 @@ export function planEvent(row: GameRow, wallet: string, input: unknown): { id: s
     const wrong = slotProblem({ name: rules.name, startsAt, endsAt, share: rules.share }, others.map(slotOf), startsAt - now)
     if (wrong) fail(wrong.code === 'overlap' || wrong.code === 'too_much' ? 409 : 400, wrong.code, wrong.text)
     if (others.filter((r) => r.status === 'waiting').length >= CUP_LIMITS.waiting) fail(409, 'too_many', `You can plan ${CUP_LIMITS.waiting} events ahead.`)
+    noteMeant(row.id, said)
     return { id: addPlanned(row, { ...rules, twist, startsAt, endsAt }) }
   })
 }
@@ -224,6 +241,8 @@ export function requestChange(row: GameRow, wallet: string, instructions: string
   const busy = () => fail(409, 'builder_busy', 'The AI is already working on this game. Ask again when it is done.')
   return tx(() => {
     if (get(`SELECT 1 FROM jobs WHERE game_id = ? AND status IN ('queued','running')`, row.id)) busy()
+    const first = openRepair(gameById(row.id)!)
+    if (first) fail(409, 'repair_first', `${milestoneName(first)} was taken down because it crashed, and the AI repairs that first. Ask again when it is back.`)
     const { available } = budget(row.id)
     if (available < micros) {
       fail(409, 'no_budget', `This game has $${(Math.max(0, Math.floor(available / 10_000)) / 100).toFixed(2)} ready to spend. Trading fees add more.`)

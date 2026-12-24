@@ -52,7 +52,7 @@ export function Events() {
 function Planner({ live }: { live: GameDetail }) {
   const { game, eventWanted, eventStarted } = useDesk()
   const planned = live.contests.filter((c) => c.every === 'event')
-  const key = `coinop:event:${live.mint}`
+  const key = `ploot:event:${live.mint}`
   const [draft, setDraft] = useKept(key, reviveCup)
   const locked = !live.contests.length && !game.config?.payoutsEnabled
   const waiting = planned.filter((e) => e.state === 'waiting').length
@@ -91,7 +91,7 @@ function Planned({ event: e, live }: { event: ContestView; live: GameDetail }) {
   const { reload } = useDesk()
   const [busy, setBusy] = useState(false)
   const [asking, setAsking] = useState(false)
-  const twist = twistLine(e, live.dials)
+  const twist = twistLine(e, live.dials, live.settings)
   const callOff = async () => {
     setBusy(true)
     try {
@@ -129,20 +129,23 @@ function NewEvent({ fresh, value: e, onChange, others, live, onDone }: { fresh: 
   const [checked, setChecked] = useState(false)
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<string | null>(null)
+  /** It was refused for words they may mean another way. */
+  const [canMean, setCanMean] = useState(false)
   const problems = eventProblems(e, others)
-  const patch = (next: Partial<CupInput>) => { setSaid(null); onChange({ ...e, ...next }) }
+  const patch = (next: Partial<CupInput>) => { setSaid(null); setCanMean(false); onChange({ ...e, ...next }) }
   const at = (k: string) => problems[k]
-  const plan = async () => {
+  const plan = async (meant = false) => {
     setChecked(true)
     if (Object.keys(problems).length) return void requestAnimationFrame(() => showProblem('[data-new-event]'))
     setBusy(true)
     try {
-      await api(`/api/games/${live.mint}/events`, { body: e })
+      await api(`/api/games/${live.mint}/events${meant ? '?meant=1' : ''}`, { body: e })
       toast(`“${e.name.trim()}” is planned. Players see it on the game page now.`, 'good')
       onDone(true)
       await reload()
     } catch (x) {
       setSaid(x instanceof ApiFailure ? x.message : errorText(x))
+      setCanMean(x instanceof ApiFailure && x.code === 'open_line')
     } finally {
       setBusy(false)
     }
@@ -166,6 +169,7 @@ function NewEvent({ fresh, value: e, onChange, others, live, onDone }: { fresh: 
       {said && <p role="alert" className="mt-3 font-medium text-down">{said}</p>}
       <div className="mt-5 flex flex-wrap items-center gap-2">
         <Button tone="ink" busy={busy} onClick={() => void plan()}>Plan this event</Button>
+        {canMean && <Button disabled={busy} onClick={() => void plan(true)}>I mean something else</Button>}
         <TextButton className="ml-2" onClick={() => onDone(false)}>Leave it</TextButton>
       </div>
       <p className="mt-4 text-[13px] text-ink-3">It is announced right away on the page of your game. You can call it off until it starts.</p>

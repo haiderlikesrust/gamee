@@ -1,0 +1,119 @@
+import { execFile } from 'node:child_process'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { createServer, type RequestListener } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { afterAll, describe, expect, test } from 'vitest'
+
+// The files for a server: Dockerfile, compose.worker.yml and deploy/. No Docker is needed for this.
+
+const TMP = mkdtempSync(path.join(tmpdir(), 'ploot-deploy-'))
+afterAll(() => rmSync(TMP, { recursive: true, force: true }))
+const read = (file: string) => readFileSync(file, 'utf8')
+const run = (file: string, args: string[] = [], env: Record<string, string> = {}) => new Promise<{ code: number; said: string }>((done) => {
+  execFile(process.execPath, [file, ...args], { env: { ...process.env, TEMP: TMP, TMP, TMPDIR: TMP, ...env } }, (e, out) => done({ code: e ? Number(e.code) : 0, said: out.trim() }))
+})
+
+describe('Dockerfile', () => {
+  const file = read('Dockerfile')
+  const stages = Object.fromEntries(file.split(/^FROM /m).slice(1).map((s) => [/ AS (\S+)/.exec(s)![1]!, s]))
+  const filesOf = (dir: string): string[] => readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && /\.(ts|tsx|mjs)$/.test(f.name)).map((f) => path.join(f.parentPath, f.name))
+
+  test('the worker gets every folder that its code comes from', () => {
+    const has = [...stages.worker!.matchAll(/^COPY (?:--from=\S+ )?(\S+) \.\/(\S+)$/gm)].map((m) => m[2]!)
+    const wanted = new Set<string>()
+    for (const dir of has.filter((d) => existsSync(d) && d !== 'public' && d !== 'games')) {
+      for (const f of filesOf(dir)) for (const m of read(f).matchAll(/(?:from|import)\s*\(?'(\.\.?\/[^']+)'/g)) wanted.add(path.relative('.', path.resolve(path.dirname(f), m[1]!)).split(path.sep)[0]!)
+    }
+    expect(wanted).toContain('src')
+    expect([...wanted].filter((d) => !has.includes(d))).toEqual([])
+  })
+
+  test('the web server is what comes out without a target, nobody runs as root, and the worker can start without the tools of the build', () => {
+    expect(Object.keys(stages).at(-1)).toBe('web')
+    for (const s of ['web', 'worker']) expect(stages[s]).toMatch(/^USER node$/m)
+    const p = JSON.parse(read('package.json')) as { dependencies: Record<string, string> }
+    for (const name of ['tsx', 'esbuild', 'playwright-core', 'next']) expect(p.dependencies).toHaveProperty(name)
+  })
+
+  test('no settings, keys or data get into an image', () => {
+    const lines = read('.dockerignore').split('\n')
+    for (const l of ['.git', '**/.env*', 'data', 'backups', 'keys', 'node_modules']) expect(lines).toContain(l)
+    expect(lines.filter((l) => l.startsWith('!'))).toEqual([])
+  })
+})
+
+describe('the rights of the worker', () => {
+  interface Rule { names: string[]; action: string; args?: { index: number; value: number; op: string }[]; comment?: string; includes?: { caps?: string[]; arches?: string[] } }
+  const profile = JSON.parse(read('deploy/chrome-seccomp.json')) as { defaultAction: string; syscalls: Rule[] }
+  const compose = read('compose.worker.yml')
+  /** Whether a container without any capability may do this. */
+  const allowed = (name: string, flags = 0) => profile.syscalls.some((r) => r.action === 'SCMP_ACT_ALLOW' && r.names.includes(name) && !r.includes?.caps && !r.includes?.arches?.includes('s390')
+    && (r.args ?? []).every((a) => a.index !== 0 || a.op !== 'SCMP_CMP_MASKED_EQ' || (flags & a.value) === 0))
+  const [MOUNTS, CGROUP, UTS, IPC, USER, PID, NET] = [0x20000, 0x2000000, 0x4000000, 0x8000000, 0x10000000, 0x20000000, 0x40000000]
+
+  test('the browser can make its sandbox, and nothing else is open that Docker keeps closed', () => {
+    expect(profile.defaultAction).toBe('SCMP_ACT_ERRNO')
+    expect(profile.syscalls.filter((r) => r.comment?.startsWith('Ours')).map((r) => r.names)).toEqual([['clone'], ['unshare'], ['chroot']])
+    expect(allowed('clone', USER | PID | NET | 17)).toBe(true)
+    expect(allowed('unshare', USER)).toBe(true)
+    for (const f of [MOUNTS, CGROUP, UTS, IPC]) expect([allowed('clone', f), allowed('unshare', f), allowed('clone', USER | f), allowed('unshare', USER | f)]).toEqual([false, false, false, false])
+    for (const name of ['mount', 'umount2', 'setns', 'pivot_root', 'bpf', 'open_by_handle_at', 'init_module', 'keyctl', 'userfaultfd', 'clone3', 'io_uring_setup', 'move_mount', 'fsopen']) expect(allowed(name), name).toBe(false)
+  })
+
+  test('the browser never runs without its sandbox, and the worker has time to put its work away', () => {
+    expect(compose).not.toMatch(/privileged: true|unconfined|cap_add|no-sandbox/)
+    for (const l of ['seccomp=./deploy/chrome-seccomp.json', 'no-new-privileges:true', 'external: true', 'restart: unless-stopped']) expect(compose).toContain(l)
+    expect(Number(/stop_grace_period: (\d+)s/.exec(compose)![1])).toBeGreaterThan(Number(/(\d+) \* SECOND\)\.unref/.exec(read('worker/index.ts'))![1]) + 5)
+    expect(read('src/lib/server/ai/stage.ts')).toContain('chromiumSandbox: true')
+  })
+})
+
+describe('health checks', () => {
+  const site = async (answer: RequestListener) => {
+    const s = createServer(answer)
+    await new Promise<void>((r) => s.listen(0, '127.0.0.1', r))
+    return { port: String((s.address() as AddressInfo).port), close: () => { s.closeAllConnections(); s.close() } }
+  }
+
+  test('the first yes needs the home page and a script of it, and later ones only the health route', async () => {
+    const asked: string[] = [], state = { ready: 503, home: 200, script: 404 }
+    const s = await site((req, res) => {
+      asked.push(req.url!)
+      if (req.url === '/api/health') return res.writeHead(state.ready).end('{"ready":false,"why":"data"}')
+      if (req.url === '/') return res.writeHead(state.home).end('<script src="/_next/static/chunks/a-1.js?dpl=1"></script>')
+      res.writeHead(state.script).end()
+    })
+    try {
+      const check = () => run('deploy/healthcheck.mjs', [s.port])
+      expect(await check()).toEqual({ code: 1, said: 'not ready: /api/health says 503 {"ready":false,"why":"data"}' })
+      state.ready = 200
+      state.home = 500
+      expect(await check()).toEqual({ code: 1, said: 'not ready: The home page answers with 500' })
+      state.home = 200
+      expect(await check()).toMatchObject({ code: 1, said: expect.stringContaining('A script of the home page is missing: /_next/static/chunks/a-1.js') })
+      state.script = 200
+      expect(await check()).toEqual({ code: 0, said: 'ready' })
+      asked.length = 0
+      expect((await check()).code).toBe(0)
+      expect(asked).toEqual(['/api/health'])
+    } finally { s.close() }
+    expect(await run('deploy/healthcheck.mjs', [s.port])).toMatchObject({ code: 1, said: expect.stringContaining('ECONNREFUSED') })
+  })
+
+  test('a worker is fine while somebody holds the lease', async () => {
+    const check = () => run('deploy/worker-health.mjs', [], { DATA_DIR: TMP })
+    expect((await check()).code).toBe(1)
+    const db = new DatabaseSync(path.join(TMP, 'ploot.db'))
+    db.exec('PRAGMA journal_mode = WAL; CREATE TABLE kv(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER)')
+    expect(await check()).toEqual({ code: 1, said: 'not at work: no worker is running' })
+    const lease = (until: number) => db.prepare(`INSERT INTO kv VALUES('worker.lease', ?, 0) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(JSON.stringify({ until }))
+    lease(Date.now() + 15_000)
+    expect(await check()).toEqual({ code: 0, said: 'a worker is at work' })
+    lease(Date.now() - 40_000)
+    expect(await check()).toMatchObject({ code: 1, said: expect.stringMatching(/not been heard of for 6\d seconds/) })
+    db.close()
+  })
+})

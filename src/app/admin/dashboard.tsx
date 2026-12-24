@@ -64,7 +64,7 @@ export function Dashboard({ server }: { server: FromServer | null }) {
       <div className="max-w-xl py-12">
         <h1 className="text-5xl tracking-[-0.025em]">Admins only</h1>
         <p className="mt-4 text-lg text-ink-2">
-          {session ? 'This wallet is not on the admin list. Add its address to ADMIN_WALLETS and restart Coinop, or switch to a wallet that is.' : 'Log in with a wallet from the ADMIN_WALLETS setting.'}
+          {session ? 'This wallet is not on the admin list. Add its address to ADMIN_WALLETS and restart Ploot, or switch to a wallet that is.' : 'Log in with a wallet from the ADMIN_WALLETS setting.'}
         </p>
         {session && address && <p className="num mt-4 break-all rounded-control bg-sunken px-4 py-3 text-[15px]">{address}</p>}
         {!session && <Button tone="ink" busy={busy} className="mt-6" onClick={() => void logIn()}>Log in</Button>}

@@ -1,4 +1,4 @@
-import { cpSync } from 'node:fs'
+import { cpSync, mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
@@ -12,6 +12,8 @@ import { ECONOMY, FakeRouter, PRICE, sandbox, type Seen } from './builder-helper
 const project = process.cwd()
 const root = sandbox({ DEMO_AI_LIMIT_USD: '1000' })
 for (const p of ['games/ENGINE.md', 'games/docs', 'games/templates/fps']) cpSync(path.join(project, p), path.join(root, p), { recursive: true })
+// Nothing is played here, so an empty engine for its look is enough.
+mkdirSync(path.join(root, 'public/engine/v1'), { recursive: true }); writeFileSync(path.join(root, 'public/engine/v1/engine-real.js'), '')
 const pt = vi.hoisted(() => ({ shot: Buffer.alloc(0) }))
 vi.mock('../src/lib/server/ai/stage', async (original) => ({ ...(await original<typeof import('../src/lib/server/ai/stage')>()), requirePlaytest: async () => {} }))
 vi.mock('../src/lib/server/ai/playtest', async (original) => ({
@@ -27,6 +29,8 @@ const O = await import('../src/lib/server/ai/openrouter')
 const V = await import('../src/lib/server/ai/versions')
 const B = await import('../src/lib/server/brief')
 const J = await import('../src/lib/server/ai/jobs')
+const S = await import('../src/lib/server/ai/scheduler')
+const { orderCover } = await import('../src/lib/server/ai/cover-orders')
 const { runJob } = await import('../src/lib/server/ai/builder')
 
 const OPUS = { prompt: '0.000004', completion: '0.00002', input_cache_write: '0.000005', input_cache_read: '0.0000002' }
@@ -42,13 +46,14 @@ beforeAll(async () => {
 })
 afterAll(() => router.stop())
 
-/** Bytes of code and prose per token. Lower is the careful assumption. */
-const PER_TOKEN = Number(process.env.COST_BYTES ?? 3)
+/** Bytes of code and prose per token. Lower is the careful assumption. One test below uses what a real build showed. */
+const USUAL = Number(process.env.COST_BYTES ?? 3), MEASURED = 2.15
+let perToken = USUAL
 const LONG = 272_000 // OpenAI doubles the price of a prompt this long
 const PICTURE = 442 // 768 x 432 divided by 750
 const pictures = (v: unknown) => JSON.stringify(v).split('data:image/jpeg').length - 1
 const textOf = (v: unknown) => JSON.stringify(v, (key, value: unknown) => (key === 'url' ? '' : value))
-const tokensOf = (v: unknown) => Math.ceil(Buffer.byteLength(textOf(v)) / PER_TOKEN) + pictures(v) * PICTURE
+const tokensOf = (v: unknown) => Math.ceil(Buffer.byteLength(textOf(v)) / perToken) + pictures(v) * PICTURE
 
 /** What the owner's own sentence becomes after the questions, with two lines more. */
 const BRIEF: Brief = {
@@ -61,13 +66,14 @@ interface Work { bytes: number; reasoning: number }
 interface Result { status: string; usd: number; turns: number; written: number; firstUsd: number; prompt: number; trims: number }
 
 /** Works until the builder stops it: one new file per turn, a file read back on every second, a playtest on every third. */
-async function simulate(o: { builder: string; milestone: 'playable' | 'core'; budget: number; work: Work; brief?: Brief }): Promise<Result> {
-  const id = `cost-${o.builder}-${o.budget}${o.brief ? '-brief' : ''}`
+async function simulate(o: { builder: string; milestone: 'playable' | 'core'; /** starter: what a launch leaves for the first build, worked out by the site itself. */ budget: number | 'starter'; work: Work; brief?: Brief }): Promise<Result> {
+  const id = `cost-${o.builder}-${o.budget}${o.brief ? '-brief' : ''}-${perToken}`.replace('.', '-')
   D.run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, cover, economy, creator, treasury, target_usd, created_at, launched_at)
-         VALUES(?,?,'live',?,'fps',?,'Frost Line','FROST','Hold the line in the snow.','/x.webp','/x.webp',?,'c','t',100000000,1,1)`,
+         VALUES(?,?,'live',?,'fps',?,'Frost Line','FROST','Hold the line in the snow.','/x.webp',NULL,?,'c','t',100000000,1,1)`,
     id, id, 'A wave shooter in a frozen harbour. '.repeat(20), o.builder, JSON.stringify(ECONOMY))
   await V.publishTemplate(D.get('SELECT * FROM games WHERE id = ?', id)!)
-  L.post({ gameId: id, account: 'ops', kind: 'ops_fee', usd: 60_000_000, ref: id })
+  if (o.budget === 'starter') { L.creditStarter(id); orderCover(id) }
+  else L.post({ gameId: id, account: 'ops', kind: 'ops_fee', usd: 60_000_000, ref: id })
   if (o.brief) B.saveBrief(id, o.brief)
   router.chats = []
   let sent: string[] = []
@@ -97,9 +103,13 @@ async function simulate(o: { builder: string; milestone: 'playable' | 'core'; bu
     return router.tools(calls, { cost: usd, tokens: [r.prompt, out] })
   }
   router.replies = Array.from({ length: 80 }, () => answer)
-  const job = J.createJob({ gameId: id, kind: 'milestone', milestone: o.milestone, budget: o.budget })!
+  if (o.budget === 'starter') S.scheduleBuilds()
+  else J.createJob({ gameId: id, kind: 'milestone', milestone: o.milestone, budget: o.budget })
+  const job = D.get<{ id: string }>('SELECT id FROM jobs WHERE game_id = ? AND milestone = ?', id, o.milestone)!.id
   await runJob(job)
   const done = J.jobById(job)!
+  // The cover is paid from the same half dollar, and it is ordered first.
+  if (o.budget === 'starter') expect(done.budget_usd).toBe(420_000)
   return { ...r, status: done.status, usd: done.spent_usd / 1e6, turns: router.chats.length }
 }
 
@@ -108,26 +118,40 @@ const report = (name: string, r: Result) => {
 }
 
 test('the starter credit pays for a real first build', async () => {
-  const r = await simulate({ builder: 'claude', milestone: 'playable', budget: 500_000, work: { bytes: 2_400, reasoning: 400 } })
-  report('starter, $0.50, Sonnet', r)
+  const r = await simulate({ builder: 'claude', milestone: 'playable', budget: 'starter', work: { bytes: 2_400, reasoning: 400 } })
+  report('starter, $0.42 of $0.50, Sonnet', r)
   expect(r.status).toBe('passed')
-  expect(r.usd).toBeLessThanOrEqual(0.5)
-  expect(r.turns).toBeGreaterThanOrEqual(11)
+  expect(r.usd).toBeLessThanOrEqual(0.42)
+  expect(r.turns).toBeGreaterThanOrEqual(9)
 })
 
 test('and it does with a brief, which stands in every request', async () => {
-  const r = await simulate({ builder: 'claude', milestone: 'playable', budget: 500_000, work: { bytes: 2_400, reasoning: 400 }, brief: BRIEF })
-  report('starter with a brief, $0.50, Sonnet', r)
+  const r = await simulate({ builder: 'claude', milestone: 'playable', budget: 'starter', work: { bytes: 2_400, reasoning: 400 }, brief: BRIEF })
+  report('starter with a brief, $0.42 of $0.50, Sonnet', r)
   expect(r.status).toBe('passed')
-  expect(r.usd).toBeLessThanOrEqual(0.5)
-  expect(r.turns).toBeGreaterThanOrEqual(10)
+  expect(r.usd).toBeLessThanOrEqual(0.42)
+  expect(r.turns).toBeGreaterThanOrEqual(8)
+})
+
+test('and it does with as many tokens as a real build had', async () => {
+  // Sonnet 5.6, 24 December 2026: 54,800 tokens in the first request, $0.137 for them, and done after four requests and $0.31.
+  // That was before a small job got only the pages and files it needs.
+  perToken = MEASURED
+  try {
+    const r = await simulate({ builder: 'claude', milestone: 'playable', budget: 'starter', work: { bytes: 2_400, reasoning: 400 }, brief: BRIEF })
+    report('starter with a brief and the tokens of a real build', r)
+    expect(r.status).toBe('passed')
+    expect(r.usd).toBeLessThanOrEqual(0.42)
+    expect(r.firstUsd).toBeLessThan(0.125)
+    expect(r.turns).toBeGreaterThanOrEqual(6)
+  } finally { perToken = USUAL }
 })
 
 test('the smallest job can still change something', async () => {
   const r = await simulate({ builder: 'claude', milestone: 'playable', budget: J.MIN_JOB_USD, work: { bytes: 1_200, reasoning: 300 } })
   report('smallest', r)
   expect(r.status).toBe('passed')
-  expect(r.turns).toBeGreaterThanOrEqual(3)
+  expect(r.turns).toBeGreaterThanOrEqual(4)
 })
 
 test.each([['claude', 'Opus'], ['chatgpt', 'GPT']])('the core milestone has room for a whole game: %s', async (builder, name) => {

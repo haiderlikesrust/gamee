@@ -15,9 +15,9 @@ import { payoutsOn, payoutsPaused } from '@/lib/server/games'
 import { ideasToday, PLACES, stage, worthTelling } from '@/lib/server/home'
 import { starters } from '@/lib/server/starters'
 
-export default function Home() {
+export default async function Home() {
   const payouts = payoutsOn(), paused = payoutsPaused()
-  const starts = starters(), top = featured(PLACES), total = liveCards().length, news = lately()
+  const starts = starters(), top = featured(PLACES), total = liveCards().length, news = await lately()
   /** Not enough coins for the stage, so games to start from fill it and stand under the coins as well. */
   const few = top.length < PLACES
   return (
@@ -53,7 +53,7 @@ export default function Home() {
         <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="max-w-xl">
             <h2 className="text-4xl sm:text-5xl">Every trade pays for the game</h2>
-            <p className="mt-4 text-lg text-ink-2">Coinop takes no launch fee and no subscription. A game is only built as far as its own coin has earned.</p>
+            <p className="mt-4 text-lg text-ink-2">Ploot takes no launch fee and no subscription. A game is only built as far as its own coin has earned.</p>
           </div>
           <ButtonLink href="/how" className="self-start sm:self-auto">See how it works</ButtonLink>
         </div>

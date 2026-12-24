@@ -1,8 +1,8 @@
 import { places } from '@/components/rules/split'
 import { coins, usd } from '@/lib/client'
 import { CENT, earningOf } from '@/lib/explore'
-import { limitWindow, payHours } from '@/lib/limits'
-import { COIN_RULES_A_DAY, describeLimit, describeWhen, describeWho } from '@/lib/rules'
+import { closesAt, limitWindow, payHours } from '@/lib/limits'
+import { COIN_RULES_A_DAY, describeLimit, describeTime, describeWhen, describeWho } from '@/lib/rules'
 import { notYet, toWin } from './contest-lines'
 import type { ContestView, GameCard, GameDetail, PlayerState, Rule, RuleHit } from '@/lib/types'
 
@@ -27,6 +27,7 @@ export interface Way {
   coins: number | null
   /** Whole coins a player has to hold to be paid. */
   minHold: number
+  /** When it is over. Of a rule: when it closes, or when what is there now is paid. */
   endsAt: number
   /** A contest only: there is something in it, but too little to send. */
   small?: boolean
@@ -44,7 +45,9 @@ function sharing(c: ContestView): string {
 }
 
 const coinsOf = (r: Rule) => r.then.reduce((n, t) => n + (t.do === 'coins' ? t.coins : 0), 0)
-type WayGame = Pick<GameDetail, 'contests' | 'rulePot' | 'economy' | 'moments' | 'symbol' | 'pool'>
+type WayGame = Pick<GameDetail, 'contests' | 'rulePot' | 'economy' | 'moments' | 'symbol' | 'pool' | 'createdAt'>
+/** How often rules pay, as it is for the payment that runs now. The creator may have changed it for the next one. */
+export const payHoursNow = ({ rulePot, economy }: Pick<GameDetail, 'rulePot'> & Partial<Pick<GameDetail, 'economy'>>) => rulePot?.hours ?? (economy ? payHours(economy.treasury.rulePay) : 24)
 
 /** Everything that is on: an event that pays something first, then the largest prizes, then rules. */
 export function waysOf(game: WayGame): Way[] {
@@ -59,8 +62,8 @@ export function waysOf(game: WayGame): Way[] {
     // Being in a tier takes more coins than being paid does.
     const tier = r.who.tier ? game.economy.tiers.find((t) => t.id === r.who.tier)?.minHold ?? 0 : 0
     return {
-      id: r.id, kind: 'rule', name: describeWhen(r.when, game, r.limit), usd: most * game.pool.priceUsd, coins: most, minHold: Math.max(pot.minHold, tier), endsAt: pot.endsAt,
-      who: upper([who, describeLimit(r)].filter(Boolean).join(', ') || 'Every time'),
+      id: r.id, kind: 'rule', name: describeWhen(r.when, game, r.limit), usd: most * game.pool.priceUsd, coins: most, minHold: Math.max(pot.minHold, tier), endsAt: Math.min(pot.endsAt, closesAt(r.time, game.createdAt)),
+      who: upper([who, describeLimit(r), describeTime(r)].filter(Boolean).join(', ') || 'Every time'),
     }
   }).sort((a, b) => b.coins! - a.coins!)
   return [...contests, ...rules]
@@ -81,18 +84,24 @@ export const pays = (w: Way) => (w.coins === null ? w.usd >= CENT : w.coins >= 1
 export const ruleIsComing = (game: Pick<GameDetail, 'economy' | 'waitingRules'>) => game.economy.rules.some((r) => r.on && coinsOf(r) > 0 && game.waitingRules.includes(r.id))
 
 /** How a player stands: what is missing before a run can pay. */
-export type Standing = { is: 'nobody' } | { is: 'creator' } | { is: 'short'; need: number; more: number } | { is: 'ready'; need: number }
+export type Standing = { is: 'nobody' } | { is: 'creator' } | { is: 'short'; need: number; more: number } | { is: 'ready'; need: number } | { is: 'rests'; from: number }
 
-export function standingIn(game: Pick<GameDetail, 'creator'>, ways: Way[], player: Pick<PlayerState, 'wallet' | 'balance'> | null): Standing {
+/** When a player can win a contest again that they sit out because of a recent win. */
+export const restOf = (w: Pick<Way, 'id' | 'kind'>, player: Pick<PlayerState, 'rests'> | null): number | undefined => (w.kind === 'contest' ? player?.rests?.[w.id] : undefined)
+
+export function standingIn(game: Pick<GameDetail, 'creator'>, all: Way[], player: Pick<PlayerState, 'wallet' | 'balance' | 'rests'> | null): Standing {
   if (!player?.wallet) return { is: 'nobody' }
   if (player.wallet === game.creator) return { is: 'creator' }
+  const ways = all.filter((w) => !restOf(w, player))
+  if (all.length > 0 && ways.length === 0) return { is: 'rests', from: Math.min(...all.map((w) => restOf(w, player)!)) }
   const least = Math.min(...ways.map((w) => w.minHold), Infinity)
   const most = Math.max(...ways.map((w) => w.minHold).filter((n) => n <= player.balance), 0)
   return Number.isFinite(least) && player.balance < least ? { is: 'short', need: least, more: least - player.balance } : { is: 'ready', need: most }
 }
 
-/** A rule that this player has used up. Null as long as it can still pay, or when something else keeps it from paying. */
-export function hadIt(game: Pick<GameDetail, 'economy' | 'creator'>, w: Way, player: Pick<PlayerState, 'wallet' | 'balance' | 'rules' | 'groups'> | null): string | null {
+/** A rule that this player has used up, or a contest they sit out. Null as long as it can still pay, or when something else keeps it from paying. */
+export function hadIt(game: Pick<GameDetail, 'economy' | 'creator'>, w: Way, player: Pick<PlayerState, 'wallet' | 'balance' | 'rules' | 'groups' | 'rests'> | null): string | null {
+  if (restOf(w, player)) return 'You won a recent round, so you sit this one out.'
   const rule = w.kind === 'rule' && game.economy.rules.find((r) => r.id === w.id)
   if (!rule || !player?.wallet || player.wallet === game.creator || player.balance < w.minHold || player.rules[w.id]) return null
   const group = rule.who.group && game.economy.groups.find((g) => g.id === rule.who.group)?.name
@@ -112,19 +121,21 @@ export function holdLine(ways: Way[], symbol: string): { text: string; most: num
 
 /**
  * What the next run of this player can bring. usd: the one prize that a card of the game shows too, for all of its winners
- * together. Contests share one pot, so their prizes are never added up. coins: what rules still pay this player today.
+ * together. Contests share one pot, so their prizes are never added up. coins: what rules can still pay this player for
+ * one run. A run starts, ends and reaches a score once.
  */
 export interface NextRun { usd: number; coins: number; endsAt: number }
+const ONCE_A_RUN: readonly Rule['when']['on'][] = ['start', 'end', 'score', 'seconds', 'streak']
 
-export function nextRun(game: WayGame & Pick<GameDetail, 'creator'>, player: Pick<PlayerState, 'wallet' | 'balance' | 'rules' | 'coming' | 'coinRules'> | null): NextRun | null {
+export function nextRun(game: WayGame & Pick<GameDetail, 'creator'>, player: Pick<PlayerState, 'wallet' | 'balance' | 'rules' | 'coming' | 'coinRules' | 'rests'> | null): NextRun | null {
   if (player?.wallet === game.creator) return null
-  const all = waysOf(game).filter(pays)
+  const all = waysOf(game).filter((w) => pays(w) && !restOf(w, player))
   // Somebody who holds too little sees everything, because the page also says how much is missing.
   const enough = player?.wallet ? all.filter((w) => w.minHold <= player.balance) : []
   const ways = enough.length ? enough : all
   const left = (id: string) => {
     const rule = game.economy.rules.find((r) => r.id === id)!
-    return player?.wallet ? player.rules[id] ?? 0 : rule.limit.times
+    return Math.min(player?.wallet ? player.rules[id] ?? 0 : rule.limit.times, ONCE_A_RUN.includes(rule.when.on) ? 1 : Infinity)
   }
   // Over all rules together a player is paid only so many times a day. What was paid this morning counts too, and only the server knows it.
   const free = !player?.wallet ? COIN_RULES_A_DAY : player.coinRules ?? COIN_RULES_A_DAY - player.coming.filter((c) => c.upTo && c.at === game.rulePot?.endsAt).length
@@ -132,7 +143,7 @@ export function nextRun(game: WayGame & Pick<GameDetail, 'creator'>, player: Pic
   const prize = ways.find((w) => w.coins === null)
   const sum = Math.min(claims.reduce((n, c) => n + c, 0), game.rulePot?.coins ?? 0)
   if (!prize && sum < 1) return null
-  return { usd: prize?.usd ?? 0, coins: sum, endsAt: prize?.endsAt ?? game.rulePot!.endsAt }
+  return { usd: prize?.usd ?? 0, coins: sum, endsAt: prize?.endsAt ?? Math.min(...ways.filter((w) => w.coins !== null && left(w.id) > 0).map((w) => w.endsAt)) }
 }
 
 /** The best that a card can say about a game, from the little that a card knows. */
@@ -169,7 +180,7 @@ export const coinsIn = (hits: RuleHit[]) => hits.reduce((n, h) => n + h.given.re
 export function shareLine({ rulePot: pot, symbol, economy }: Pick<GameDetail, 'rulePot' | 'symbol'> & Partial<Pick<GameDetail, 'economy'>>): string | null {
   if (!pot) return null
   if (pot.coins < 1) return 'There is nothing in the prize pot for rules yet. It fills with trading.'
-  const daily = !economy || payHours(economy.treasury.rulePay) === 24
+  const daily = payHoursNow({ rulePot: pot, economy }) === 24
   const all = `All rules together can pay about ${coins(pot.coins)} ${symbol} ${daily ? 'today' : 'with the next payment'}`
   if (pot.promised < 1) return `${all}, and nobody has earned any of it yet.`
   if (pot.promised <= pot.coins) return `${all}, and players have earned ${coins(pot.promised)} of it so far. That is enough for everybody. If it becomes more than there is, everybody gets the same part.`

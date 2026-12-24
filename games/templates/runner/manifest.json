@@ -89,15 +89,15 @@
     { "key": "comboSeconds", "label": "Time to keep a chain going", "hint": "In seconds. More makes high scores easier.", "min": 1.6, "max": 8, "step": 0.2 }
   ],
   "moments": [
-    { "key": "camp-reached", "label": "a camp is reached" },
-    { "key": "camp-five", "label": "the fifth camp is reached" },
+    { "key": "camp-reached", "label": "a camp is reached", "also": ["a camp", "arrive at a camp", "rest at a camp", "a checkpoint is reached", "a checkpoint"] },
+    { "key": "camp-five", "label": "the fifth camp is reached", "also": ["reach camp 5", "camp 5"] },
     { "key": "ten-metres", "label": "a player climbs ten more metres" },
-    { "key": "coin-taken", "label": "a coin is picked up" },
-    { "key": "gem-found", "label": "a gem is found" },
-    { "key": "critter-bopped", "label": "a critter is bopped" },
-    { "key": "chain-ten", "label": "a chain grows by ten" },
-    { "key": "flower-bounce", "label": "a player bounces off a flower" },
-    { "key": "wall-kick", "label": "a player kicks off a wall" },
-    { "key": "fall", "label": "a player falls off" }
+    { "key": "coin-taken", "label": "a coin is picked up", "also": ["a coin you pick up"] },
+    { "key": "gem-found", "label": "a gem is found", "also": ["a gem", "get a gem"] },
+    { "key": "critter-bopped", "label": "a critter is bopped", "also": ["jump on a critter", "jump on the head of a critter", "jump on an enemy", "jump on the head of an enemy", "stomp a critter", "bounce on a critter", "land on a critter", "stomp an enemy", "a critter", "an enemy is beaten"] },
+    { "key": "chain-ten", "label": "a chain grows by ten", "also": ["10 more on your chain", "a chain of ten", "ten in a chain"] },
+    { "key": "flower-bounce", "label": "a player bounces off a flower", "also": ["bounce on a flower", "jump on a flower", "a flower bounce"] },
+    { "key": "wall-kick", "label": "a player kicks off a wall", "also": ["a wall jump", "jump off a wall", "kick a wall"] },
+    { "key": "fall", "label": "a player falls off", "also": ["fall down", "fall into the storm"] }
   ]
 }

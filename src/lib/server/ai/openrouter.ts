@@ -1,6 +1,6 @@
 import { nanoid } from 'nanoid'
 import { USD } from '../../types'
-import { addEvent, all, get, kvGet, kvSet, run, tx } from '../db'
+import { addEvent, all, booksHeld, get, kvGet, kvSet, run, tx } from '../db'
 import { env } from '../env'
 import { stoppedSince } from '../stops'
 
@@ -94,7 +94,7 @@ export const address = (path: string) => base + path
 export function headers() {
   const key = env().OPENROUTER_API_KEY
   if (!key) throw new RequestError('OPENROUTER_API_KEY is not set. Add it to .env.local and restart the worker.')
-  return { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-Title': 'Coinop' }
+  return { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-Title': 'Ploot' }
 }
 
 export const sleep = (ms: number, signal?: AbortSignal) =>
@@ -177,7 +177,7 @@ function tierFor(info: ModelInfo, promptTokens: number) {
 
 export const priceOf = async (model: string, promptTokens: number) => tierFor(await modelInfo(model), promptTokens)
 
-const PARTS_PER_TOKEN = 2.6 // Code averages above 3 characters per token. Lower counts more tokens.
+const PARTS_PER_TOKEN = 2 // Lower counts more tokens. A real first build with Sonnet 5.6 (24 Dec 2026) had 54,800 tokens in about 120 KB of code and prose, so 2.2 bytes each.
 const IMAGE_TOKENS = 1600 // The screenshots sent are about 450.
 
 function measure(messages: Message[]) {
@@ -212,8 +212,9 @@ const RETRY_MS = 5 * 60_000
  * floor: our own $2 reserve. Only a higher balance ends it, because requests still work.
  * limit: DEMO_AI_LIMIT_USD is used up. Only a different limit ends it.
  * owner: the stop switch, see stops.ts. It is never stored here, and only "go" ends it.
+ * books: the database came back from a copy, and what was spent since then is not in it yet. Not stored either.
  */
-type PauseCause = 'provider' | 'floor' | 'limit' | 'owner'
+type PauseCause = 'provider' | 'floor' | 'limit' | 'owner' | 'books'
 export interface PauseState { reason: string; since: number; retryAt: number; games: string[]; cause: PauseCause; limitUsd: number | null }
 
 const limitChanged = (p: PauseState) => p.cause === 'limit' && p.limitUsd !== siteLimit()
@@ -222,6 +223,8 @@ const limitChanged = (p: PauseState) => p.cause === 'limit' && p.limitUsd !== si
 export function aiPaused(): PauseState | null {
   const since = stoppedSince('building')
   if (since !== null) return { reason: 'The owner of this site has paused building.', since, retryAt: Infinity, games: [], cause: 'owner', limitUsd: null }
+  const books = booksHeld()
+  if (books) return { reason: 'This site was put back from a copy, and what the AI has cost since then is counted first.', since: books.foundAt, retryAt: Infinity, games: [], cause: 'books', limitUsd: null }
   const p = kvGet<PauseState>(PAUSE_KEY)
   return p && Date.now() < p.retryAt && !limitChanged(p) ? p : null
 }
@@ -311,17 +314,23 @@ export function limitReached(): never {
 
 // ---- Credit -------------------------------------------------------------------
 
-let creditCache: { at: number; usd: number | null } | undefined
+let creditCache: { at: number; usd: number | null; used: number | null } | undefined
 
-/** What the API key may still spend. null means the key has no limit of its own. */
-export async function credits(): Promise<{ remainingUsd: number | null }> {
-  if (env().AI_MODE === 'demo') return { remainingUsd: null }
+/** What the key was charged in all, and what the books of this site knew of at that moment. In the database, so every copy has both. */
+export const KEY_USED = 'ai.key.used'
+export interface KeyUsed { usd: number; booked: number }
+
+/** What the API key may still spend, where null means that it has no limit of its own, and what it was charged so far. */
+export async function credits(): Promise<{ remainingUsd: number | null; usedUsd: number | null }> {
+  if (env().AI_MODE === 'demo') return { remainingUsd: null, usedUsd: null }
   if (!creditCache || Date.now() - creditCache.at > 60_000) {
-    const body = (await getJson('/key')) as { data?: { limit_remaining?: number | null } }
-    const left = body.data?.limit_remaining
-    creditCache = { at: Date.now(), usd: typeof left === 'number' ? left : null }
+    const body = (await getJson('/key')) as { data?: { limit_remaining?: number | null; usage?: number } }
+    const { limit_remaining: left, usage } = body.data ?? {}
+    creditCache = { at: Date.now(), usd: typeof left === 'number' ? left : null, used: typeof usage === 'number' ? usage : null }
+    // Not while the books are held: a restore is compared with the number in the copy.
+    if (creditCache.used !== null && !booksHeld()) kvSet(KEY_USED, { usd: creditCache.used, booked: siteSpendUsd() } satisfies KeyUsed)
   }
-  return { remainingUsd: creditCache.usd }
+  return { remainingUsd: creditCache.usd, usedUsd: creditCache.used }
 }
 
 /** Call before starting paid work. Pauses everything when the shared credit is nearly gone. */

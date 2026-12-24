@@ -1,4 +1,4 @@
-import { THREE, clamp } from '@coinop/engine'
+import { THREE, clamp } from '@ploot/engine'
 
 // The colours of the valley are chosen for its photographs, so the theme is not painted over them.
 // It moves them: as far as a theme colour is from the one this game came with, so far goes the valley.

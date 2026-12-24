@@ -1,4 +1,4 @@
-import { humanoid, THREE, weapon } from '@coinop/engine'
+import { humanoid, THREE, weapon } from '@ploot/engine'
 import { createHero } from './hero.js'
 
 /** Characters that pose on the title screen only. */

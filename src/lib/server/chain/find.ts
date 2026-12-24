@@ -70,7 +70,7 @@ export async function finder(where: Where = {}): Promise<Finder> {
 
 /** The pretend chain lives in the site's own database. */
 function demoFinder(): Finder {
-  if (!existsSync(dataPath('coinop.db'))) throw new Error(`The demo chain is part of the database, and there is none at ${dataPath('coinop.db')}.`)
+  if (!existsSync(dataPath('ploot.db'))) throw new Error(`The demo chain is part of the database, and there is none at ${dataPath('ploot.db')}.`)
   const stored = (mint: string) => {
     const s = get<{ state: string }>('SELECT state FROM demo_pools WHERE mint = ?', mint)?.state
     return s ? (JSON.parse(s) as DemoPool) : null

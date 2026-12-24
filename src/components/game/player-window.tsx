@@ -7,7 +7,7 @@ import { useWallet } from '@/components/wallet'
 import { coins, compact, gamePath, useConfig, usd } from '@/lib/client'
 import type { GameDetail } from '@/lib/types'
 import { CoinLogo, IconButton, PayoutsPaused, ShareGame, StillLeft, TimeLeft } from './bits'
-import { notYet } from './contest-lines'
+import { notYet, restLine } from './contest-lines'
 import { CENT, cents, earnTitle, nextRun, standingIn, waysOf, winningIn, type NextRun, type RunResult, type Standing } from './earn'
 import { EarnSheet } from './earn-sheet'
 import { GameHost, useCanFullscreen, useFullscreen, useMuted, type GameHostHandle, type Strip } from './game-host'
@@ -44,7 +44,7 @@ export const useSideways = () => useSyncExternalStore(onTurn, () => window.match
 
 // ---- Real fullscreen -------------------------------------------------------
 
-const STAY = 'coinop:no-fullscreen'
+const STAY = 'ploot:no-fullscreen'
 const wantsWindow = () => { try { return localStorage.getItem(STAY) === '1' } catch { return false } }
 const rememberWindow = (on: boolean) => { try { if (on) localStorage.setItem(STAY, '1'); else localStorage.removeItem(STAY) } catch { /* storage is blocked, so this is asked again next time */ } }
 
@@ -146,7 +146,7 @@ export function PlayerWindow({ initial, behind, payouts: known }: { initial: Gam
   const player = account?.player ?? null
   const ways = waysOf(game)
   /** What the run that is about to start can bring. Null when nothing here pays this player. */
-  const next = nextRun(game, player)
+  const next = nextRun(game, player), stands = standingIn(game, ways, player)
   const lead = leading(game)
   const soon = !next && lead?.state === 'waiting' && lead.every === 'event' ? lead : null
   /** Something is on or about to start, so the bar has a line about it. */
@@ -154,8 +154,9 @@ export function PlayerWindow({ initial, behind, payouts: known }: { initial: Gam
   const onOffer = (
     <button type="button" onClick={() => setPanel('prizes')} className="num flex h-9 min-w-0 max-w-full items-center gap-2 rounded-full px-3 text-[14px] hover:bg-sunken sm:text-[15px] dark:hover:bg-line/60">
       {prize && <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-pot-prizes text-white"><TrophyIcon className="size-3.5" /></span>}
-      <span className="min-w-0 truncate text-ink-2">{last && next ? <Brought game={game} wallet={session} last={last} /> : next ? <CanBring game={game} next={next} at={standingIn(game, ways, player)} />
+      <span className="min-w-0 truncate text-ink-2">{last && next ? <Brought game={game} wallet={session} last={last} /> : next ? <CanBring game={game} next={next} at={stands} />
         : soon ? <><b className="font-semibold text-ink">{soon.name}</b>{soon.prizeUsd >= CENT && `, ${usd(cents(soon.prizeUsd))} in prizes`}, starts in <TimeLeft ts={soon.startsAt} /></>
+        : stands.is === 'rests' ? restLine(stands.from)
         : player?.wallet === game.creator && ways.length > 0 ? 'Your own game cannot pay you' : `No ${game.symbol} to earn here right now`}</span>
     </button>
   )

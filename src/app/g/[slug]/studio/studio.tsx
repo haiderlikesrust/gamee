@@ -15,6 +15,8 @@ import { Page } from '@/components/shell'
 import { Button, ButtonLink, useToast } from '@/components/ui'
 import { useWallet } from '@/components/wallet'
 import { api, gamePath, shortAddress, useConfig } from '@/lib/client'
+import { serverNow } from '@/lib/clock'
+import { paymentEnds, paysCoins } from '@/lib/limits'
 import type { GameDetail, GamePlan } from '@/lib/types'
 import { Ask } from './ask'
 import { Brief } from './brief'
@@ -23,6 +25,7 @@ import { Waiting } from './loading'
 import { Numbers } from './numbers'
 import { LeaveSheet, SaveBar, SaveSheet } from './save-bar'
 import { useLeave } from './use-leave'
+import { useWords } from './use-words'
 import { useWork } from './use-work'
 
 export function Studio({ initial }: { initial: GameDetail }) {
@@ -71,7 +74,7 @@ function Desk({ game, changed }: { game: GameDetail; changed: () => void }) {
   const [target, setTarget] = useState<{ key: string } | null>(null)
   const [checked, setChecked] = useState(false)
   const [reading, setReading] = useState(false)
-  const [wish, setWish] = useKept(`coinop:ask:${game.mint}`, asText)
+  const [wish, setWish] = useKept(`ploot:ask:${game.mint}`, asText)
   const book = useRef<HTMLDivElement>(null)
   const leave = useLeave(w.dirty)
 
@@ -83,9 +86,10 @@ function Desk({ game, changed }: { game: GameDetail; changed: () => void }) {
     return asked.current
   }
 
+  const words = useWords(game.prompt, game.moments)
   const { ready, saved } = w
   const changes = useMemo(() => (ready && saved ? changesOf(saved, ready, {
-    symbol: game.symbol, moments: game.moments, dials: game.dials, works: (r) => ruleStatus(r, { moments: game.moments, without: game.without, live: game }, !!ready.plugins['collector-crypt'], true).is !== 'waits',
+    symbol: game.symbol, moments: game.moments, dials: game.dials, ...(paysCoins(saved.economy.rules) && { payEnds: game.rulePot?.endsAt ?? paymentEnds(saved.economy.treasury.rulePay, serverNow()) }), works: (r) => ruleStatus(r, { moments: game.moments, without: game.without, live: game }, !!ready.plugins['collector-crypt'], true).is !== 'waits',
   }) : []), [ready, saved, game])
   const bad = Object.keys(w.problems)
 
@@ -119,7 +123,7 @@ function Desk({ game, changed }: { game: GameDetail; changed: () => void }) {
           </div>
           {w.work ? (
             <Rulebook book={w.work} onChange={w.change} checked={checked} problems={w.problems} suggested={w.suggested} onSuggested={w.setSuggested} open={open} onOpen={setOpen} target={target}
-              game={{ symbol: game.symbol, prompt: game.prompt, price: game.pool.priceUsd, dials: game.dials, moments: game.moments, without: game.without, said: [], config, template: game.template, live: game }}
+              game={{ symbol: game.symbol, prompt: game.prompt, price: game.pool.priceUsd, dials: game.dials, moments: game.moments, without: game.without, ...words, config, template: game.template, live: game }}
               plan={plan} reload={async () => changed()} plugins={w.work.plugins} onPlugins={(plugins) => w.change({ plugins })} />
           ) : w.read.error ? (
             <div className="px-4 sm:px-8"><p className="text-down">Your rules did not load. {w.read.error.message}</p><Button tone="ink" className="mt-4" onClick={() => void w.read.refresh()}>Try again</Button></div>
@@ -127,7 +131,7 @@ function Desk({ game, changed }: { game: GameDetail; changed: () => void }) {
         </div>
         <aside aria-label="AI, players and changes" className="grid items-start gap-x-10 gap-y-9 md:grid-cols-2 xl:grid-cols-1">
           <Ask game={game} text={wish ?? ''} onText={(t) => setWish(t || null)} onSent={changed} />
-          <Brief game={game} />
+          <Brief game={game} words={words} />
           <div className="space-y-9 px-1 sm:px-2"><Who game={game} /><Told game={game} /></div>
         </aside>
       </div>

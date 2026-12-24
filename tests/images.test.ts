@@ -202,11 +202,16 @@ test('OpenRouter paints from words and a picture, always with a quality, and is 
   const r = await paint({ prompt: (has) => `A harbour, with a picture: ${has}`, reference: await jpeg(), quality: 'high' })
   expect(await sharp(r.data).metadata()).toMatchObject({ format: 'png', width: 90, height: 60 })
   const { body } = router.pictures[0]!
-  expect(body).toMatchObject({ model: 'openai/gpt-image-2.6-sunburst', prompt: 'A harbour, with a picture: true', aspect_ratio: '16:9', quality: 'high', stream: true })
+  expect(body).toMatchObject({ model: 'openai/gpt-image-2.6-sunburst', prompt: 'A harbour, with a picture: true', aspect_ratio: '16:9', quality: 'high' })
   const [, base64] = body.input_references![0]!.image_url.url.split('data:image/jpeg;base64,')
   expect(await sharp(Buffer.from(base64!, 'base64')).metadata()).toMatchObject({ width: 1024, height: 576 })
   expect(charges).toEqual([['gen-1', 0.0487, 'usage']])
   expect(D.kvGet('ai.holds')).toEqual({})
+  // The real one refuses to stream a picture that goes by another one. From words alone it streams.
+  expect(body).not.toHaveProperty('stream')
+  router.replies = [pictureReply(png)]
+  await paint()
+  expect(router.pictures[1]!.body).toMatchObject({ stream: true })
 })
 
 test('a picture is not asked for unless its worst case fits the budget, in every quality', async () => {
@@ -276,6 +281,19 @@ test('a lost line is never answered with a second picture: its price is looked u
   router.lookups = 0
   await expect(paint({ onSent: (id) => { sent.push(id) } })).rejects.toBeInstanceOf(PictureLost)
   expect([sent, charges, router.lookups]).toEqual([['gen-lost'], [], 0])
+})
+
+test('a picture that goes by another one has no id before it is there: when the line breaks, it is booked once at the most it can have cost', async () => {
+  // Nothing at all is heard, not even the headers.
+  router.replies = [{ silent: true }]
+  await expect(paint({ reference: await jpeg() })).rejects.toBeInstanceOf(PictureLost)
+  expect(router.pictures).toHaveLength(1)
+  expect(charges).toEqual([[expect.stringMatching(/^unknown-/), expect.any(Number), 'unknown']])
+  // Nobody was there to hear it, so there is nothing to pay.
+  O.useFakeOpenRouter('http://127.0.0.1:9')
+  await expect(paint({ reference: await jpeg() })).rejects.toThrow(/did not answer/)
+  expect(charges).toEqual([])
+  O.useFakeOpenRouter(router.url)
 })
 
 test('no sign of life ends the wait', async () => {

@@ -14,11 +14,11 @@ export const MANIFEST = {
   theme: { primary: '#336699', secondary: '#99aabb', accent: '#ffaa33', sky: '#88bbee', ground: '#556644', fog: '#aabbcc', time: 'day', weather: 'clear' },
   params: { enemySpeed: 3, waveSize: 6, showTips: true },
 }
-export const MAIN = `import { defineGame } from '@coinop/engine'\nimport { speed } from './rules.js'\nexport default defineGame({ speed })\n`
+export const MAIN = `import { defineGame } from '@ploot/engine'\nimport { speed } from './rules.js'\nexport default defineGame({ speed })\n`
 
 /** Call before importing any server module: they read the environment and the working folder. */
 export function sandbox(env: Record<string, string> = {}) {
-  const root = mkdtempSync(path.join(tmpdir(), 'coinop-builder-'))
+  const root = mkdtempSync(path.join(tmpdir(), 'ploot-builder-'))
   const template = path.join(root, 'games/templates/fps')
   mkdirSync(template, { recursive: true })
   writeFileSync(path.join(root, 'games/ENGINE.md'), '# Engine\nUse defineGame.')
@@ -40,7 +40,7 @@ export const ECONOMY: Economy = {
   tiers: [{ id: 'player', name: 'Player', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [], items: [] } }],
 }
 
-export type Reply = { status?: number; headers?: Record<string, string>; body?: unknown; sse?: unknown[]; /** Breaks the line instead of ending it. */ cut?: boolean; /** Says nothing more and keeps the line open. */ hang?: boolean }
+export type Reply = { status?: number; headers?: Record<string, string>; body?: unknown; sse?: unknown[]; /** Breaks the line instead of ending it. */ cut?: boolean; /** Breaks the line before anything is said. */ silent?: boolean; /** Says nothing more and keeps the line open. */ hang?: boolean }
 export interface Seen { headers: IncomingMessage['headers']; body: { model: string; messages: { role: string; content: unknown }[]; max_tokens: number; tools?: unknown[]; cache_control?: unknown; prompt_cache_key?: string; session_id?: string; prompt: string; stream?: boolean; quality?: string; aspect_ratio?: string; input_references?: { image_url: { url: string } }[] } }
 
 /** Dollars per token, as strings like the real list. */
@@ -96,6 +96,7 @@ export class FakeRouter {
         const next = this.replies.shift() ?? (forPicture ? this.paint : undefined)
         const r = typeof next === 'function' ? next(seen) : next
         if (!r) return send(500, { error: { code: 500, message: 'The test has no reply left' } })
+        if (r.silent) return void res.destroy()
         if (!r.sse) return send(r.status ?? 200, r.body, r.headers)
         res.writeHead(200, { 'content-type': 'text/event-stream', ...r.headers })
         res.write(': OPENROUTER PROCESSING\n\n')

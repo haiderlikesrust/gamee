@@ -1,4 +1,4 @@
-import { approach, clamp, damp, lerp, Player, smooth, THREE } from '@coinop/engine'
+import { approach, clamp, damp, lerp, Player, smooth, THREE } from '@ploot/engine'
 import { dress } from './body.js'
 import { createJet } from './gear.js'
 import { DECK, LANE, LANES, laneX, WALL_IN } from './lanes.js'

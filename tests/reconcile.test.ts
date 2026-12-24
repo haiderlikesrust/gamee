@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { contest, DAY, event, fees, HOUR, kit, plan, SOL, UNIT, wallet } from './kit'
+import { contest, DAY, event, fees, HOUR, kit, plan, rule, SOL, UNIT, wallet } from './kit'
 
 // What happens to a treasury past the site: its owner uses the key, somebody sends something, or an answer never arrived.
 
@@ -183,4 +183,34 @@ test('nothing is paid while the chain does not answer', async () => {
   await treasury.payPending()
   expect(rewards(g.id).filter((r) => r.status === 'paid').length).toBeGreaterThanOrEqual(2)
   await k.walletFits(g.id)
+})
+
+test('rules hear of a purchase that only the comparison found, or whose page closed too early, once each', async () => {
+  const { noticePurchases } = await import('../src/lib/server/rulebook')
+  const { economyOf } = await import('../src/lib/server/lookup')
+  const ann = wallet()
+  const thanks = rule({ id: 'thanks', when: { on: 'buy' }, then: [{ do: 'badge', name: 'Customer' }], limit: { times: 5, per: 'ever' } })
+  const g = await k.game({ items: [hat], rules: [thanks] }, { buyers: [ann] })
+  const row = () => k.row(g.id)
+  const buy = async () => { const { signable, price } = await preparePurchase(row(), ann, 'hat'); await chain().settle(signable.intent, `demo:${signable.intent}`); return { id: signable.intent, price } }
+  const badges = () => get<{ n: number }>(`SELECT COUNT(*) n FROM rule_hits WHERE game_id = ? AND wallet = ? AND ref LIKE 'buy:%' AND status IN ('counted','closed')`, g.id, ann)!.n
+
+  await buy()
+  await compareBooks(g.id, true)
+  await noticePurchases()
+  await noticePurchases()
+  expect(badges()).toBe(1)
+  // The page did it itself, so the worker has nothing to do.
+  const { signable } = await preparePurchase(row(), ann, 'hat')
+  await k.launch.settleIntent(signable.intent, `demo:${signable.intent}`, ann)
+  await noticePurchases()
+  expect(badges()).toBe(2)
+  // A purchase from before there was such a rule brings nothing later on.
+  k.run('UPDATE games SET economy = ? WHERE id = ?', JSON.stringify({ ...economyOf(row()), rules: [] }), g.id)
+  await buy()
+  await compareBooks(g.id, true)
+  await noticePurchases()
+  k.run('UPDATE games SET economy = ? WHERE id = ?', JSON.stringify({ ...economyOf(row()), rules: [thanks] }), g.id)
+  await noticePurchases()
+  expect(badges()).toBe(2)
 })

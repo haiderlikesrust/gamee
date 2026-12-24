@@ -4,7 +4,7 @@ import type { BrowserContext, Frame, Page } from 'playwright-core'
 import sharp from 'sharp'
 import { BRIDGE_VERSION, gameRule, parseGameMessage, spotInfo, widestScore, type GameRule, type HostToGame } from '../../bridge'
 import { blankEconomy } from '../../rules'
-import type { Economy, GamePlayer, Manifest, PlaySettings, SpotInfo } from '../../types'
+import type { Economy, GameLook, GamePlayer, Manifest, PlaySettings, SpotInfo } from '../../types'
 import { get, type GameRow } from '../db'
 import { economyOf, settingsOf } from '../lookup'
 import { spotsWith } from '../plugins/settings'
@@ -30,6 +30,7 @@ export interface PlaytestReport {
   fps: { average: number; low: number } | null
   /** Drawn without a graphics card, so the frame rate is far below what players get. */
   software: boolean
+  look?: GameLook
   drawCalls: number
   triangles: number
   /** Moments of the manifest that happened, and rules that were carried out, however they were started. */
@@ -54,9 +55,16 @@ export interface PlaytestOptions {
   signal?: AbortSignal
 }
 
-const READY_MS = 15_000
+/** The realistic look loads photos and bodies first, and that takes longer. */
+export const readyMsOf = (look?: GameLook) => (look === 'real' ? 45_000 : 15_000)
 const PLAY_SECONDS = 20
 const MIN_FPS = 5
+/** Without a graphics card everything takes longer: getting ready gets this many times as long. A realistic game draws two or three pictures a second there, players get about fifty times as many. */
+const SLOW = 3
+/** A game that reported a frame rate this short a time ago is not frozen, only slow. */
+const ALIVE_MS = 30_000
+/** Drawn without a graphics card and slow. That is about this machine, so it is no fault of the game by itself. */
+export const slowHere = (r: PlaytestReport) => r.software && r.fps !== null && r.fps.average < MIN_FPS
 const VIEW = { width: 960, height: 540 }
 
 // ---- The test -----------------------------------------------------------------
@@ -68,7 +76,7 @@ function settingsFor(gameId: string, manifest: Manifest, code: string, o: Playte
   const { dials, look, minutes } = o.settings ?? (row ? settingsOf(row) : { dials: {}, look: {}, minutes: 0 })
   const lacks = lackingFor(economy.rules, manifest.moments, hooksOf(code))
   return {
-    economy, symbol: o.symbol ?? row?.symbol ?? 'TEST', scoring: manifest.scoring, setup: { dials, look, minutes },
+    economy, look: manifest.look, symbol: o.symbol ?? row?.symbol ?? 'TEST', scoring: manifest.scoring, setup: { dials, look, minutes },
     spots: (o.spots ?? (row ? spotsWith(gameId, manifest) : [])).map(spotInfo),
     rules: economy.rules.filter((r) => r.on && !lacks.has(r.id)).map((r) => gameRule(r)), waiting: economy.rules.filter((r) => r.on && lacks.has(r.id)).map((r) => r.id),
   }
@@ -82,9 +90,18 @@ export async function playtest(gameId: string, dir: string, opts: PlaytestOption
     const t = new Tester(stage.blocked, settingsFor(gameId, stage.manifest, readFileSync(path.join(dir, 'main.js'), 'utf8'), opts))
     // A game stuck in an endless loop would block every call into the page.
     const seconds = opts.seconds ?? PLAY_SECONDS
-    const limit = READY_MS + seconds * 1000 + 15_000
+    const limit = readyMsOf(stage.manifest.look) + seconds * 1000 + 15_000
     let timer: NodeJS.Timeout | undefined
-    const frozen = new Promise<'frozen'>((r) => { timer = setTimeout(() => r('frozen'), limit) })
+    const frozen = new Promise<'frozen' | void>((r) => {
+      const look = () => {
+        const left = Math.max(t.alive + ALIVE_MS, t.readyMs === null ? started + t.readyIn + 5000 : 0) - Date.now()
+        if (left <= 0) r('frozen')
+        // Long enough. What was seen until now is the answer.
+        else if (Date.now() - started > limit * SLOW) r()
+        else timer = setTimeout(look, left)
+      }
+      timer = setTimeout(look, limit)
+    })
     const work = t.play(stage.context, stage.url(true), seconds)
     work.catch(() => {})
     try {
@@ -101,9 +118,13 @@ export async function playtest(gameId: string, dir: string, opts: PlaytestOption
 
 class Tester {
   reasons: string[] = []
+  /** When the game last reported that it is ready, or a frame rate. */
+  alive = 0
+  /** How long it took until it was ready, and how long it may take. */
+  readyMs: number | null = null
+  readyIn: number
   shot: Buffer | null = null
   private errors = new Map<string, PlaytestError>()
-  private readyMs: number | null = null
   private runStarted = false
   private runsEnded = 0
   private bestScore = 0
@@ -118,6 +139,7 @@ class Tester {
   private happened = { moments: [] as string[], rules: [] as string[] }
 
   constructor(private blocked: Set<string>, private game: Played) {
+    this.readyIn = readyMsOf(game.look)
     this.player = { balance: 0, tier: game.economy.tiers[0]!, groups: [], badges: [], inventory: {} }
   }
 
@@ -143,16 +165,17 @@ class Tester {
 
     const start = Date.now()
     await page.goto(url, { waitUntil: 'commit' })
-    while (this.readyMs === null && Date.now() - start < READY_MS) { await this.read(page, start); await sleep(100) }
-    if (this.readyMs === null) { await this.snapshot(page); return }
-
-    const { economy, symbol, spots, rules } = this.game
-    await this.post(page, { t: 'init', v: BRIDGE_VERSION, symbol, player: this.player, items: economy.items, tiers: economy.tiers, muted: true, practice: true, spots, rules })
     this.software = await page.evaluate(() => {
       const gl = document.createElement('canvas').getContext('webgl')
       const info = gl?.getExtension('WEBGL_debug_renderer_info')
       return /swiftshader|llvmpipe|basic render/i.test(String(info && gl?.getParameter(info.UNMASKED_RENDERER_WEBGL)))
     })
+    if (this.software) this.readyIn *= SLOW
+    while (this.readyMs === null && Date.now() - start < this.readyIn) { await this.read(page, start); await sleep(100) }
+    if (this.readyMs === null) { await this.snapshot(page); return }
+
+    const { economy, symbol, spots, rules } = this.game
+    await this.post(page, { t: 'init', v: BRIDGE_VERSION, symbol, player: this.player, items: economy.items, tiers: economy.tiers, muted: true, practice: true, spots, rules })
     await this.useHands(page, start, seconds * 1000)
     await this.read(page, start)
     await this.snapshot(page)
@@ -212,7 +235,7 @@ class Tester {
       const m = parseGameMessage(data)
       if (!m) continue
       if (m.t === 'hello') await this.post(page, { t: 'setup', ...this.game.setup })
-      else if (m.t === 'ready') this.readyMs ??= Date.now() - start
+      else if (m.t === 'ready') { this.alive = Date.now(); this.readyMs ??= this.alive - start }
       else if (m.t === 'runStart') this.runStarted = true
       else if (m.t === 'runEnd') {
         this.runsEnded++
@@ -223,7 +246,7 @@ class Tester {
         if (m.score > widestScore(scoring, rules, seconds)) this.fail(`A run scored ${m.score} in ${Math.round(seconds)} seconds, above the scoring limits in manifest.json (${maxPerSecond} per second, ${maxPerRun} per run). The server would reject it.`, '', 'scoring')
       }
       else if (m.t === 'error') this.fail(m.message, m.stack, m.phase)
-      else if (m.t === 'perf') { this.fps.push({ fps: m.fps, low: m.low }); this.drawCalls = Math.max(this.drawCalls, m.drawCalls); this.triangles = Math.max(this.triangles, m.triangles) }
+      else if (m.t === 'perf') { this.alive = Date.now(); this.fps.push({ fps: m.fps, low: m.low }); this.drawCalls = Math.max(this.drawCalls, m.drawCalls); this.triangles = Math.max(this.triangles, m.triangles) }
       else if (m.t === 'spot') {
         // The menu may ask while the hands click around. During a run only a player at a stand can, and there is none here.
         if (!this.game.spots.some((s) => s.id === m.spotId)) this.fail(`The game asked for a pack spot that does not exist: ${m.spotId}`, '', 'event')
@@ -243,7 +266,7 @@ class Tester {
 
   private async snapshot(page: Page) {
     const frame = page.frames().find((f) => f !== page.mainFrame())
-    const variance = frame ? await canvasVariance(frame).catch(() => -1) : -1
+    const variance = frame ? await canvasVariance(frame, this.software ? 5000 * SLOW : 5000).catch(() => -1) : -1
     const shot = await page.screenshot({ type: 'jpeg', quality: 72, timeout: 8000 }).catch(() => null)
     // Keep the most interesting picture. A fade to black at the end is not a blank game.
     if (shot && (!this.shot || variance >= this.variance)) this.shot = shot
@@ -257,22 +280,22 @@ class Tester {
     const low = this.fps.length ? Math.min(...this.fps.map((f) => f.low)) : null
     const blank = this.variance < 4
     for (const e of errors.slice(0, 5)) reasons.push(`Error (${e.phase}${e.count > 1 ? `, ${e.count} times` : ''}): ${e.message}`)
-    if (this.readyMs === null) reasons.push(`The game did not become ready within ${READY_MS / 1000} seconds.`)
+    if (this.readyMs === null) reasons.push(`The game did not become ready within ${this.readyIn / 1000} seconds.`)
     else {
       if (!this.runStarted) reasons.push('No run ever started. The game must start a run when the player presses play, and in bot mode.')
       if (blank && this.finished) reasons.push('The screen is blank or one flat colour.')
-      if (average !== null && average < MIN_FPS) reasons.push(`The game runs at ${average.toFixed(1)} frames per second. It needs at least ${MIN_FPS} even without a graphics card.`)
+      if (average !== null && average < MIN_FPS && !this.software) reasons.push(`The game runs at ${average.toFixed(1)} frames per second. It needs at least ${MIN_FPS}.`)
     }
     return {
       ok: reasons.length === 0, reasons, readyMs: this.readyMs, runStarted: this.runStarted, runsEnded: this.runsEnded, bestScore: this.bestScore, errors,
       blocked: [...this.blocked].slice(0, 10), blank, fps: average === null ? null : { average: Math.round(average * 10) / 10, low: Math.round(low! * 10) / 10 },
-      software: this.software, drawCalls: this.drawCalls, triangles: this.triangles, stands: this.stands, ...this.happened, waiting: this.game.waiting, browser, durationMs,
+      software: this.software, look: this.game.look, drawCalls: this.drawCalls, triangles: this.triangles, stands: this.stands, ...this.happened, waiting: this.game.waiting, browser, durationMs,
     }
   }
 }
 
 /** Copies the largest canvas right after the game drew it, so overlays do not count as a picture. */
-async function canvasVariance(frame: Frame): Promise<number> {
+async function canvasVariance(frame: Frame, ms: number): Promise<number> {
   const png = await Promise.race([
     frame.evaluate(() => new Promise<string>((resolve) => {
       requestAnimationFrame(() => {
@@ -286,7 +309,7 @@ async function canvasVariance(frame: Frame): Promise<number> {
         resolve(to.toDataURL('image/png'))
       })
     })),
-    sleep(5000).then(() => ''),
+    sleep(ms).then(() => ''),
   ])
   if (typeof png !== 'string' || !png.startsWith('data:image/png;base64,')) return -1
   const { channels } = await sharp(Buffer.from(png.slice(22), 'base64'), { limitInputPixels: 96 * 54 }).flatten({ background: '#000' }).stats()
@@ -308,7 +331,7 @@ export function describeReport(r: PlaytestReport): string {
   const lines = [
     r.ok ? 'PASSED' : `FAILED\n${r.reasons.map((x) => `- ${x}`).join('\n')}`,
     `ready: ${r.readyMs === null ? 'never' : `${r.readyMs} ms`}, run started: ${r.runStarted ? 'yes' : 'no'}, runs ended: ${r.runsEnded}, best bot score: ${r.bestScore}`,
-    r.fps ? `fps${r.software ? ' (no graphics card on this machine, players get 5 to 20 times more)' : ''}: average ${r.fps.average}, low ${r.fps.low}` : 'fps: not reported',
+    r.fps ? `fps${r.software ? ` (no graphics card on this machine, players get ${r.look === 'real' ? 'about 50' : '5 to 20'} times more)` : ''}: average ${r.fps.average}, low ${r.fps.low}` : 'fps: not reported',
     `draw calls: ${r.drawCalls}, triangles: ${r.triangles}`,
   ]
   for (const s of r.stands) lines.push(`pack spot ${s.id}: ${STAND[s.state] ?? 'has a stand, but no run was long enough to try it'}`)

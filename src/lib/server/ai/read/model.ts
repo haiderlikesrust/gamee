@@ -4,7 +4,9 @@ import { env } from '../../env'
 import { oneAtATime } from '../../rate'
 import { askSmall, object } from '../small-model'
 import { finished, newId, type RuleRead, whoNames } from './index'
+import { MOST_OFTEN } from './often'
 import type { Clock } from './times'
+import { Clause, numbersIn, writtenOut } from './words'
 
 // The second try at a sentence that the words did not settle, by a small model. Its
 // answer goes through the same schema, and names nothing the game does not have.
@@ -40,6 +42,13 @@ interface Answer {
   only?: { first_minutes: number; next_minutes: number }
 }
 
+/** "Every headshot" is no limit at all for a model, and it says 0 times or once a minute. The sentence under the rule says what became of it, so that is no reason to throw away the rest. */
+function limitFrom({ times, per, step }: Answer['limit'], kept: boolean): Answer['limit'] {
+  const minutes = (step || 1) * (per === 'hour' ? 60 : 1), timed = per === 'minute' || per === 'hour'
+  if (times >= 1 && !(timed && (minutes < 10 || minutes > 1440))) return { times, per, step }
+  return kept ? MOST_OFTEN : { times: 100, per: 'run' }
+}
+
 /** The flat answer of the model as a rule, or what is wrong with it. */
 export function ruleFrom(raw: unknown, g: Terms, id: string, clock?: Clock): { ok: Rule | null } | { problems: string } {
   const a = raw as Answer
@@ -55,8 +64,9 @@ export function ruleFrom(raw: unknown, g: Terms, id: string, clock?: Clock): { o
       if (t.do === 'look') { const has = (xs: string[]) => xs.find((x) => new RegExp(`\\b${x}\\b`).test(t.text)); return { do: 'look', time: has(['dawn', 'day', 'dusk', 'night']), weather: has(['clear', 'fog', 'rain', 'snow', 'embers']) } }
       return { do: t.do, points: t.number, times: t.number, seconds: t.seconds, lives: t.number, percent: t.number, coins: t.number, text: t.text, item: t.text, name: t.text }
     })
+    const limit = limitFrom(a.limit, a.then.some((t) => ['coins', 'item', 'badge', 'pack'].includes(t.do)))
     const rule = ruleSchema.safeParse({ id, when: when.data, who: { ...(a.tier ? { tier: a.tier } : {}), ...(a.group ? { group: a.group } : {}) }, then,
-      limit: { times: a.limit.times, per: a.limit.per, ...(a.limit.step && ['minute', 'hour'].includes(a.limit.per) ? { step: a.limit.step } : {}) }, ...openFrom(a.only, clock) })
+      limit: { times: limit.times, per: limit.per, ...(limit.step && ['minute', 'hour'].includes(limit.per) ? { step: limit.step } : {}) }, ...openFrom(a.only, clock) })
     if (!rule.success) return { problems: rule.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('\n') }
     const r = rule.data, { items, tiers, groups } = g.economy, known = (list: { id: string }[], x?: string) => x === undefined || list.some((y) => y.id === x)
     if (r.when.on === 'moment' && !g.moments.some((m) => m.key === (r.when as { key: string }).key)) return { problems: `There is no moment "${r.when.key}". Use one from the list, or words.` }
@@ -95,7 +105,13 @@ export async function readWithModel(sentence: string, g: Terms, first: RuleRead,
         list('Tiers and groups', whoNames(g)), `Coin: ${g.symbol}`, `<sentence>\n${sentence.replace(/<\/?sentence>/gi, '')}\n</sentence>`,
       ].join('\n\n'),
       responseFormat: { type: 'json_schema', json_schema: { name: 'rule', strict: true, schema: FORMAT } },
-      check: (raw) => { const r = ruleFrom(raw, g, 'new', clock); return 'ok' in r ? { ok: { rule: r.ok } } : r },
+      check: (raw) => {
+        const r = ruleFrom(raw, g, 'new', clock)
+        if (!('ok' in r)) return r
+        // How many coins somebody gets is never for a model to say.
+        const said = numbersIn(Clause.of(writtenOut(sentence.normalize('NFC'))).low).map((x) => x.n)
+        return r.ok?.then.some((t) => t.do === 'coins' && !said.includes(t.coins)) ? { problems: 'The number of coins has to stand in the sentence. When it says none, is_rule is false.' } : { ok: { rule: r.ok } }
+      },
     })
     if (!answer?.rule) return first
     if (kept.size > 500) kept.clear()

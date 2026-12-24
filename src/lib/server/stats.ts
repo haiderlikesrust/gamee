@@ -365,8 +365,8 @@ async function workOut(t: Tally, now: number): Promise<Record<Span, SiteStats>> 
 // ---- Once a minute ------------------------------------------------------------------------
 
 interface Kept { at: number; spans: Record<Span, SiteStats> }
-const holder = globalThis as unknown as { __coinopStats?: { tally: Tally; working?: Promise<Kept>; kept?: Kept; looked: number } }
-const mine = () => (holder.__coinopStats ??= { tally: blank(), looked: 0 })
+const holder = globalThis as unknown as { __plootStats?: { tally: Tally; working?: Promise<Kept>; kept?: Kept; looked: number } }
+const mine = () => (holder.__plootStats ??= { tally: blank(), looked: 0 })
 
 /** Works everything out and leaves the answer for all processes. The worker calls it once a minute. */
 export function prepareStats(): Promise<Kept> {
@@ -406,4 +406,4 @@ export async function siteStats(span: Span): Promise<SiteStats> {
 }
 
 /** For tests: read everything again. */
-export const forgetStats = () => { holder.__coinopStats = undefined }
+export const forgetStats = () => { holder.__plootStats = undefined }

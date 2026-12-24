@@ -1,4 +1,4 @@
-import { clamp, damp, defineGame, lerp, THREE } from '@coinop/engine'
+import { clamp, damp, defineGame, lerp, THREE } from '@ploot/engine'
 import { createBot } from './bot.js'
 import { createCourse } from './course.js'
 import { createCritters } from './critters.js'

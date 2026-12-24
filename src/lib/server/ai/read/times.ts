@@ -1,13 +1,13 @@
 import { contestProblem, everyText, eventNeeds, EVENT_STEPS, isShort, lengthOf, LIMIT_WINDOW, mostShare, mostWinners, ROUND_LENGTH, SHORT, slotProblem, UNITS, usualShare, winnersAnHour, type Rhythm } from '../../../limits'
 import { contestSchema, launchCupSchema, type Contest, type LaunchCup, type Rule } from '../../../types'
-import { Clause, NUM, toNumber } from './words'
+import { Clause, NUM, NUM_AT, toNumber } from './words'
 
 // Times in a sentence: "every 30 minutes", "3 times in half an hour", "in the first hour after the launch", "for the next
 // 2 hours", and the contests and events people describe with them.
 
 const MINUTE = 60_000
 /** A number that can stand right in front of its unit, as in "30min". */
-const N = NUM.replace('(?![a-z0-9])', '')
+const N = NUM_AT
 const HALF = 'half an? hour|half hour|media hora|(?:une |la )?demi[- ]?heure|(?:eine[r]? |der )?halben? stunde|meia hora'
 const MIN = 'minutes?|mins?|minutos?|minuten?', HOUR = 'hours?|hrs?|horas?|heures?|stunden?|std', DAY = 'days?|dias?|jours?|tage?n?', WEEK = 'weeks?|semanas?|semaines?|wochen?'
 type Unit = keyof typeof UNITS
@@ -65,7 +65,7 @@ export function takeOften(c: Clause): Limit | null {
   return null
 }
 
-const EACH = '(?:every|each|per|cada|a cada|chaque|tou(?:s|tes) les|alle|jede[nrs]?)'
+const EACH = '(?:every|each|per|cada|a cada|tod[ao]s?(?: [ao]s| l[ao]s)?|chaque|tou(?:s|tes) les|alle|jede[nrs]?)'
 /** Takes "every 30 minutes" and "hourly" out. It says how often something can be got, when the sentence has another "when". */
 export function takeEvery(c: Clause): Limit | null {
   if (c.take('hourly|stundlich|(?:toutes les heures)')) return { times: 1, per: 'hour' }
@@ -132,20 +132,38 @@ const BEST = '(?:top|best|highest|mejores|meilleurs|besten|melhores)'
 /** "A top speed of 200 miles per hour" has no winner. */
 const WINNERS = [`${BEST} ${NUM}`, `first ${NUM} (?:places?|players?)`, `${NUM} (?:winners?|ganadores|gagnants|gewinner|vencedores|places?|platze)`, `(?!(?:an?|une?|una|eine?|uma?) )${NUM} ${BEST}`, `(?:los|die|les|os) ${NUM} (?:mejores|besten|meilleurs|melhores)`]
 const ONE = `(?:the |one |single )?(?:best|top) (?:player|score|scorer|run)(?![a-z])|one winner|winner takes (?:it )?all|el mejor(?: jugador)?|le meilleur(?: joueur)?|der beste(?: spieler)?|o melhor(?: jogador)?|un ganador|un gagnant|ein gewinner|um vencedor`
+/** "Whoever climbs the highest this week wins 20k", "most waves today = 5000 coins", "#1 at midnight gets coins". Only next to a prize, because "the fastest cars" are in many games. */
+const FIRST_OF_ALL = '(?<!(?:own|your|their|his|her|my|personal|last|old|previous) )(?:the )?(?:fastest|quickest|highest|longest|furthest|farthest|biggest|best|(?<!at )most(?! of)|number one|last (?:one|man|player) standing|schnellste[nr]?|hochste[nr]?|(?:langst|grosst|groest|weitest)e[nr]?|meisten|plus (?!de(?![a-z]))[a-z]+|mas (?!de(?![a-z]))[a-z]+|mais (?!de(?![a-z]))[a-z]+|(?:el|la|o|a) (?:mayor|mejor|maior|melhor)|(?:le|la) meilleure?)'
+const PRIZE = '(?:gets?|wins?|takes?|earns?|receives?|(?:is|are|get|gets) paid|splits?|shares?|crowned|bekommt|gewinnt|kriegt|gana|gagne|ganha|leva|coins?|prize|reward|pot)'
 const PARTS_OF = { half: 50, third: 33, quarter: 25 }
 const SHARE = `${NUM} ?(?:%|percent|prozent|por ciento|pour cent|por cento)|(half|third|quarter) (?:of )?(?:the |their |our )?(?:pot|savings|prize pot|treasury)`
 const BY_NAME: [string, Rhythm][] = [
   ['half[- ]hourly', { every: 'minute', step: 30 }], ['hourly|stundlich\\w*', { every: 'hour' }], ['daily|taglich\\w*|diari[ao]s?|quotidien(?:ne)?s?', { every: 'day' }], ['weekly|wochentlich\\w*|semanal(?:es)?|semanais|hebdomadaires?', { every: 'week' }],
 ]
 
+/** "Every sunday", "on fridays": once a week. When its first round starts is said in the next step. */
+const WEEKDAY = '(?:mon|tues|wednes|thurs|fri|satur|sun)days?|weekends?|domingos?|lunes|martes|miercoles|jueves|viernes|sabados?|dimanches?|samedis?|vendredis?|lundis?|(?:sonn|mon|diens|donners|frei|sams)tage?|mittwochs?|(?:segunda|terca|quarta|quinta|sexta)s?(?:[ -]feiras?)?'
 function rhythmOf(c: Clause): Rhythm | null {
+  if (c.take(`${EACH} (?:single )?(?:${WEEKDAY})(?: (?:night|evening|morning))?|(?:on )?(?:mon|tues|wednes|thurs|fri|satur|sun)days(?![a-z])`)) return { every: 'week' }
   for (const [name, r] of BY_NAME) if (c.take(name)) return r
-  const m = c.take(`(?:${EACH}|once an?|best of(?: the| an?| each| every)?|of(?: the| each| every| an?)|del?(?: la)?|de la|du|der|des|d[ao]) ${ANY_SPAN}`) ?? c.take(`(?:a |an )?${N}[- ]?()()(${MIN}|${HOUR})(?=[ -]${CUP})`)
-  if (!m) return null
+  // "Whoever has the highest score when the day ends", "at the end of the week".
+  const ends = c.take(`(?:at|by|until|till|every|each) (?:mid ?night)()|(?:um|jede) mitternacht()|a (?:la )?media ?noche()|a minuit()|(?:when|once|as soon as|before|until|till|by the time) (?:the|a|every|each) (day|week) (?:ends?|is over|is done|closes|finishes)|(?:at|by|on)? ?(?:the )?end of (?:the |every |each |a )?(day|week)|(?:am|zum) ende (?:des|der|jede[rs]) (tages|woche)|al final (?:del?|de cada|de la) (dia|semana)|(?:a la )?fin (?:de la |du |de chaque )(jour|journee|semaine)|no (?:fim|final) d[oae] (?:cada )?(dia|semana)`)
+  if (ends) return { every: /^(?:w|s)/.test(ends.slice(1).find(Boolean) ?? 'day') ? 'week' : 'day' }
+  const m = c.take(`(?:${EACH}|once an?|(?<=best )of(?: the| an?| each| every)?|of(?: the| each| every| an?)|del?(?: la)?|de la|du|der|des|d[ao]) ${ANY_SPAN}`) ?? c.take(`(?:a |an )?${N}[- ]?()()(${MIN}|${HOUR})(?=[ -]${CUP})`)
+  if (!m) {
+    // The round that is going on: "whoever wins the most duels today".
+    if (c.take('today|tonight|at midnight|am tag|pro tag|al dia|por dia|par jour|heute|hoy|hoje')) return { every: 'day' }
+    return c.take('this week|esta semana|cette semaine|diese woche|pro woche') ? { every: 'week' } : null
+  }
   const s = m.length > 4 ? spanOf([undefined, m[1], m[4]]) : spanOf(m.slice(1))
   return s && rhythm(s.minutes)
 }
+/** "5000 for the best, 3000 for second and 1000 for third": as many win as places are named. */
+export const placesNamed = (low: string) => (/(?<![a-z0-9])(?:3rd|third(?! (?:person|party|floor|level|wave|time))|dritte[rnsm]?|tercer[oa]?|troisieme|terceir[oa])(?![a-z0-9])/.test(low) && /(?<![a-z0-9])(?:2nd|second|zweite[rnsm]?|segund[oa]|deuxieme|second[oe]?)(?![a-z0-9])/.test(low) ? 3 : /(?<![a-z0-9])(?:2nd|second) (?:place|gets?|wins?|best)(?![a-z0-9])/.test(low) ? 2 : 0)
 function winnersOf(c: Clause, otherwise: number): number {
+  // "The three guards who lasted the longest"
+  const who = c.take(`(?:the|die|los|las|les|os|as) ${N} (?!(?:hours?|days?|minutes?|weeks?)(?![a-z]))[a-z]+ (?:who|that|with|which|die|que|qui)`), places = placesNamed(c.low)
+  if (who || places) return Math.min(Math.max(1, who ? Math.round(toNumber(who[1])) : 0, places), 50)
   for (const p of WINNERS) { const m = c.take(p); if (m) return Math.min(Math.max(1, Math.round(toNumber(m[1]))), 50) }
   return c.take(ONE) ? 1 : otherwise
 }
@@ -157,17 +175,21 @@ export function shortRhythm(text: string): Rhythm | null {
   return r && isShort(r) ? rhythm(Math.max(lengthOf(r), ROUND_LENGTH.min) / MINUTE) : null
 }
 
+export const FIXED = 'A contest pays a part of the prize pot, and not a fixed number of coins.'
 /** A contest that somebody described, or null. "Every 30 minutes the best 3 players share 5% of the pot." Nothing is saved: a page shows it, and the creator decides. */
 export function readContest(text: string, id = 'said'): { contest: Contest; notes: string[] } | null {
-  const c = Clause.of(text), often = rhythmOf(c)
-  if (!often || !c.has(`${CUP}|${WINNERS.join('|')}|${ONE}|(?:best|top) ${PEOPLE}`) || lengthOf(often) < UNITS.minute) return null
+  const c = Clause.of(text), often = rhythmOf(c), one = (c.has(FIRST_OF_ALL) || /#\s?1(?!\d)/.test(c.low)) && (c.has(PRIZE) || /=/.test(c.low))
+  if (!often || !(one || c.has(`${CUP}|${WINNERS.join('|')}|${ONE}|(?:best|top) ${PEOPLE}`)) || lengthOf(often) < UNITS.minute) return null
   const notes: string[] = []
   // A round has a shortest and a longest length, and "every 5 minutes" is worth an answer.
   const minutes = lengthOf(often) / MINUTE, r = rhythm(Math.min(Math.max(minutes, ROUND_LENGTH.min / MINUTE), ROUND_LENGTH.max / MINUTE))
   if (lengthOf(r) !== lengthOf(often)) notes.push(`A round lasts at least 10 minutes and at most 4 weeks, so this one is ${everyText(r)}.`)
   const said = shareOf(c), share = Math.min(Math.max(said ?? usualShare(r), 0.5), mostShare(r))
   if (said !== null && said !== share) notes.push(`A contest ${everyText(r)} can pay ${mostShare(r)}% of the prize pot at most.`)
-  const wanted = winnersOf(c, 3), room = mostWinners(r)
+  // "The three fastest", and "the fastest" is one.
+  const few = one ? c.take(`${N} (?:fastest|quickest|highest|longest|best|top)(?= )`) : null
+  const wanted = few ? Math.min(Math.max(1, Math.round(toNumber(few[1]))), 50) : winnersOf(c, one && !c.has(CUP) ? 1 : 3), room = mostWinners(r)
+  if (c.has(`${NUM} ?\\$?(?:coins?|tokens?|monedas?|munzen|pieces|moedas?)|(?:wins?|gets?|takes?(?: home)?|earns?|receives?) \\d[\\d.,]*k?(?![\\d.,k]| ?(?:dollars?|euros?|usdc?|usdt|eur|sol|bucks|points?|percent|%))`) || /\$[a-z]/.test(c.low)) notes.push(FIXED)
   if (wanted > room) notes.push(`A contest ${everyText(r)} can have ${room} winners at most.`)
   const contest = contestSchema.safeParse({ id, name: contestName(r), ...r, share, winners: Math.min(wanted, room) })
   return contest.success && !contestProblem(contest.data) ? { contest: contest.data, notes } : null
@@ -188,13 +210,24 @@ export function without(c: Clause, was: string): Clause {
   return new Clause([...Array(c.raw.length).keys()].map((i) => (c.low[i] === ' ' && was[i] !== ' ' ? ' ' : c.raw[i])).join(''), c.low)
 }
 
+/** "Friday 8pm", "this sunday", "on new years eve": a day of the calendar. An event before the launch can only count from the launch. */
+export const DATED = `(?:(?:this|next|on|coming|the) )?(?:${WEEKDAY})(?![a-z])|(?:new year'?s?(?: (?:eve|day))?|christmas|halloween|easter|valentine'?s?(?: day)?|black friday|tomorrow|this weekend|silvester|weihnachten|navidad|noel|natal)|\\d{1,2}(?::\\d\\d)? ?(?:am|pm|uhr|utc|gmt|est|pst|cet)|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]* \\d{1,2}(?:st|nd|rd|th)?|\\d{1,2}(?:st|nd|rd|th)? (?:of )?(?:january|february|march|april|may|june|july|august|september|october|november|december)`
+/** An event on a day of the calendar, which the site cannot offer before there is a launch. */
+export function isDatedEvent(text: string): boolean {
+  const c = Clause.of(text)
+  return c.has(DATED) && !readContest(text) && !readLaunchEvent(text) && (c.has(`${WINNERS.join('|')}|${ONE}|${SHARE}`) || (c.has(EVENT) && (c.has(PRIZE) || c.has(`${N} ?(?:${HOUR}|h)`))))
+}
+
 /** An event that somebody described with its time after the launch, or null. "30 minutes after the launch, a tournament for an hour." */
 export function readLaunchEvent(text: string): LaunchCup | null {
   const c = Clause.of(text)
-  const m = c.take(`(?:starting |starts? |begin(?:s|ning)? )?${span(TIMED)} (?:right )?${SINCE}`), after = m && spanOf(m.slice(1))
-  if (!after || !c.take(EVENT)) return null
+  const m = c.take(`(?:starting |starts? |begin(?:s|ning)? )?${span(TIMED)} (?:right )?${SINCE}`), at = m ? spanOf(m.slice(1)) : null
+  // "Opening event right at launch, 1 hour": as early as its prize allows.
+  const soon = !at && !!c.take(`(?:(?:right |directly |straight |immediately |exactly )?(?:at|on|with|when we|after|from) ${LAUNCH}(?: day)?|(?:launch|opening|release|grand opening)(?: day| night| party)?(?= (?:\\w+ )?${EVENT}))`)
+  if ((!at && !soon) || !c.take(EVENT)) return null
   const long = c.take(`(?:for|lasting|lasts|that lasts|durante|que dura|por|pendant|qui dure|fur|lang) ${span(TIMED)}`) ?? c.take(span(TIMED)), lasts = long && spanOf(long.slice(1))
   if (!lasts) return null
+  const after = at ?? { minutes: (() => { const wants = shareOf(c.copy()) ?? 5; return Math.min(lasts.minutes, eventNeeds(Math.min(Math.max(wants, 1), EVENT_STEPS.at(-1)!.share))) })() }
   const time = Math.min(after.minutes, lasts.minutes), room = [...EVENT_STEPS].reverse().find((s) => s.minutes <= time)
   if (!room) return null
   const said = shareOf(c), share = Math.round(Math.min(Math.max(said ?? room.share, 1), room.share))

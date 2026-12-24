@@ -3,7 +3,8 @@ import path from 'node:path'
 import sharp from 'sharp'
 import { manifestSchema, type Manifest } from '../../types'
 import { placeProblem } from './flavor'
-import { pretence } from '../wording'
+import { guidePage } from './guides'
+import { coinProblem, pretence, textProblem } from '../wording'
 import type { ToolDef } from './openrouter'
 import { fixedInManifest, LIMITS, listFiles, scanCode, SOURCE_EXT } from './policy'
 
@@ -49,6 +50,7 @@ export const TOOLS: ToolDef[] = [
   tool('edit_file', 'Replace one piece of a file. old must appear exactly once, character for character, so include enough of the lines around it.', { path: str('File path'), old: str('Exact text to replace'), new: str('Text to put in its place'), progress: PROGRESS }, ['path', 'old', 'new']),
   tool('delete_file', 'Delete a file that is no longer used.', { path: str('File path') }, ['path']),
   tool('search', 'Find text in all code files. Returns matching lines with file and line number.', { text: str('Plain text to look for, not a pattern') }, ['text']),
+  tool('read_guide', 'Read a page about the engine that you were not given. The names are in your instructions.', { name: str('Name of the page, for example "physics"') }, ['name']),
   tool('generate_texture', 'Create an image with AI and save it as a 512x512 webp in assets/. Load it with ctx.texture("assets/<name>.webp"). Costs budget, at most 6 per job. The engine already draws concrete, grass, sand, rock, metal and wood, so ask only for what those cannot show.', { name: str('File name without extension, for example "rune-stone"'), prompt: str('What the image shows. Say "seamless tileable texture" for surfaces.') }, ['name', 'prompt']),
   tool('playtest', 'Bundle the game and play it in a real browser for about 20 seconds. Returns errors, frame rate and a screenshot. Look at the screenshot critically.', {}, []),
   tool('finish', 'Say the work is complete. Only accepted when the current files pass a playtest.', {
@@ -69,6 +71,25 @@ export interface Workspace {
   lockScoring: boolean
   /** The first build turns a working template into this game. Writing its files again would eat the whole starter budget. */
   editOnly: boolean
+  /** Characters a first build may still read. A real one read 100,000 at once, and then there was no money left to change anything. */
+  readRoom?: number
+}
+
+/** Everything in a manifest that stands on a page of this site, next to a wallet button. It keeps to the same words as what a creator writes there. What stood there before is not the fault of this build. */
+function manifestWords(m: Manifest, before: Manifest): string | null {
+  const lines = (x: Manifest) => [
+    ['The tagline', x.tagline], ...x.controls.flatMap((c) => [['The keys of a control', c.keys], ['What a control does', c.action]]), ['The label of the score', x.scoring.label],
+    ...x.dials.flatMap((d) => [['The label of a dial', d.label], ['The hint of a dial', d.hint]]), ...x.moments.map((e) => ['The label of a moment', e.label]),
+  ] as [string, string][]
+  const old = new Set([before.title, ...lines(before).map(([, text]) => text)])
+  // The title is often the name of the coin, so it may say what such a name may.
+  const wrong = old.has(m.title) ? null : coinProblem(m.title)
+  if (wrong) return `The title “${m.title}” does not work. ${wrong}`
+  for (const [what, text] of lines(m)) {
+    const problem = text && !old.has(text) ? textProblem(text) : null
+    if (problem) return `${what}, “${text}”, does not work. ${problem}`
+  }
+  return null
 }
 
 /** Checks a new manifest before it is saved. */
@@ -85,6 +106,8 @@ export function checkManifest(ws: Workspace, content: string): string {
   if (ws.lockScoring && (m.scoring.maxPerSecond > ws.original.scoring.maxPerSecond || m.scoring.maxPerRun > ws.original.scoring.maxPerRun)) {
     throw new ToolError(`manifest.json was not saved. A bug fix may not raise the scoring limits (maxPerSecond ${ws.original.scoring.maxPerSecond}, maxPerRun ${ws.original.scoring.maxPerRun}).`)
   }
+  const wrong = manifestWords(m, ws.original)
+  if (wrong) throw new ToolError(`manifest.json was not saved. ${wrong}`)
   for (const p of m.packs) { const wrong = placeProblem(p); if (wrong) throw new ToolError(`manifest.json was not saved. packs, "${p.id}": ${wrong}`) }
   return JSON.stringify(m, null, 2)
 }
@@ -126,6 +149,8 @@ export async function fileTool(ws: Workspace, name: string, args: Record<string,
       const from = typeof args.from === 'number' ? Math.max(1, Math.floor(args.from)) : 1
       const to = typeof args.to === 'number' ? Math.floor(args.to) : lines.length
       const part = lines.slice(from - 1, to).join('\n')
+      if (ws.readRoom !== undefined && part.length > ws.readRoom) throw new ToolError(`Not read. These are ${part.length} characters, and this first build has the money to read ${ws.readRoom} more. Find the lines you need with search and read only those with from and to, or work with the files the task shows.`)
+      if (ws.readRoom !== undefined) ws.readRoom -= part.length
       return part.length > 60_000 ? `${part.slice(0, 60_000)}\n[cut at 60000 characters. The file has ${lines.length} lines. Ask for the rest with from and to.]` : part || '[empty]'
     }
     case 'write_file': {
@@ -163,6 +188,14 @@ export async function fileTool(ws: Workspace, name: string, args: Record<string,
         })
       }
       return hits.length ? hits.join('\n') : 'No matches.'
+    }
+    case 'read_guide': {
+      const page = guidePage(args.name, ws.original.look)
+      if ('names' in page) throw new ToolError(`There is no page with that name. There are: ${page.names.join(', ')}.`)
+      // A page costs the same as lines of the game, so a first build pays for both out of one room.
+      if (ws.readRoom !== undefined && page.text.length > ws.readRoom) throw new ToolError(`Not read. This page has ${page.text.length} characters, and this first build has the money to read ${ws.readRoom} more. Use only calls you know from your instructions and the files the task shows.`)
+      if (ws.readRoom !== undefined) ws.readRoom -= page.text.length
+      return page.text
     }
     default:
       throw new ToolError(`There is no tool called "${name}".`)

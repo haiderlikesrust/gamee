@@ -1,10 +1,10 @@
 import { MILESTONES, TEMPLATES, type GameCard, type TemplateId } from '../types'
 import { templatesOnDisk } from './ai/templates'
-import { all, get, type GameRow } from './db'
+import { all, get } from './db'
 import { earningOf } from '../explore'
 import { listGames, liveCards } from './explore'
-import { coinValueMicros } from './lookup'
 import { DAY } from './rate'
+import { siteStats } from './stats'
 
 // What happens on the whole site, for the home page. Everything here is read from what
 // games already wrote down. Nothing is made up for a quiet day.
@@ -73,22 +73,22 @@ export function latest(limit = 10): Activity[] {
 /** The site in numbers. prizesUsd is what players have been paid so far, at the price of today. */
 export interface Pulse { games: number; players: number; building: number; prizesUsd: number }
 
-export function pulse(): Pulse {
-  const paid = all<GameRow & { sum: number }>(`SELECT g.*, SUM(CAST(r.coin AS REAL)) sum FROM rewards r JOIN games g ON g.id = r.game_id WHERE r.status = 'paid' GROUP BY g.id`)
+export async function pulse(): Promise<Pulse> {
   return {
     games: get<{ n: number }>(`SELECT COUNT(*) n FROM games WHERE status = 'live'`)!.n,
     players: get<{ n: number }>('SELECT COUNT(DISTINCT COALESCE(wallet, visitor, id)) n FROM sessions WHERE started_at > ? AND runs > 0', Date.now() - DAY)!.n,
     building: get<{ n: number }>(`SELECT COUNT(*) n FROM jobs WHERE status = 'running'`)!.n,
-    prizesUsd: paid.reduce((n, g) => n + coinValueMicros(g, BigInt(Math.round(g.sum))) / 1e6, 0),
+    // The worker adds this up once a minute. Over every prize there ever was it would keep the site busy for a second.
+    prizesUsd: (await siteStats('all')).earned.total,
   }
 }
 
 let kept: { until: number; what: { latest: Activity[]; pulse: Pulse } } | undefined
 /** Both for the home page. On a large site they take a while, and then everybody gets the same ones for ten seconds. */
-export function lately(): { latest: Activity[]; pulse: Pulse } {
+export async function lately(): Promise<{ latest: Activity[]; pulse: Pulse }> {
   if (kept && Date.now() < kept.until) return kept.what
   const from = performance.now()
-  const what = { latest: latest(), pulse: pulse() }
+  const what = { latest: latest(), pulse: await pulse() }
   kept = performance.now() - from > 50 ? { until: Date.now() + 10_000, what } : undefined
   return what
 }

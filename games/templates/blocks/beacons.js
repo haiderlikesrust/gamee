@@ -1,4 +1,4 @@
-import { clamp, THREE } from '@coinop/engine'
+import { clamp, THREE } from '@ploot/engine'
 import { LANDS } from './land.js'
 
 // The beacons: what they need, their fire, and what happens when one is lit.

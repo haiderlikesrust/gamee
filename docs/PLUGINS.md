@@ -7,7 +7,7 @@ Facts checked 2026-12-22. **OPEN** means not proven. No real pack or swap was ru
 - `off`: no packs anywhere.
 - `demo`: play money, invented cards.
 - `link`: no agreement needed. A link to the official site, then the cards in the player's wallet.
-- `live`: swap, payment and reveal in Coinop. Needs written approval.
+- `live`: swap, payment and reveal in Ploot. Needs written approval.
 
 `collector-crypt` lets a game offer packs. `jupiter` turns SOL into the missing USDC, and it follows packs by itself wherever it works on this site. Packs are priced in USDC, public ones from 25. No source says SOL is accepted.
 
@@ -195,5 +195,5 @@ New intent kinds: `plugin_swap`, `plugin_pay`. `forget()` in `launch.ts` also de
 1. Answered on 2026-12-22: Collector Crypt approved, see the top. Still open: does it say in writing that many creators may use it in their games, and with card pictures? And a written answer from Jupiter.
 2. Do you accept a written exception to our "no gambling" and coin-only price rules?
 3. Who is your lawyer, and may we start without US players?
-4. Should Coinop earn on packs? A fee up to 10% is possible, but players get less. Suggestion: no.
+4. Should Ploot earn on packs? A fee up to 10% is possible, but players get less. Suggestion: no.
 5. Are 25 and 50 USDC packs, at most 3 and 100 USDC a day, right?

@@ -1,7 +1,7 @@
 import type { Economy, GamePlayer, Item, Manifest, PlayerState, Rule, Spot, SpotInfo, Then, Tier, When, Without } from './types'
 
 // Messages between a game (sandboxed iframe, opaque origin, no network) and the
-// Coinop page around it. The game is untrusted: it was written by an AI from a
+// Ploot page around it. The game is untrusted: it was written by an AI from a
 // stranger's prompt. The host must treat every field below as hostile input.
 //
 // Rules the host enforces:

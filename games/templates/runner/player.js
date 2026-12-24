@@ -1,4 +1,4 @@
-import { angleDelta, clamp, damp, dampAngle, humanoid, lerp, Player, sculpt, shade, TAU, THREE } from '@coinop/engine'
+import { angleDelta, clamp, damp, dampAngle, humanoid, lerp, Player, sculpt, shade, TAU, THREE } from '@ploot/engine'
 import { colors, flyingCap } from './looks.js'
 import { CUT, FALL, readMoves } from './moves.js'
 

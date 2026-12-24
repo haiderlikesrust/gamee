@@ -19,8 +19,6 @@ export const STEP_TEXT: Record<MilestoneId, string> = {
   upkeep: 'Kept for bug fixes and the changes the creator asks for.',
 }
 
-/** The first build runs on the starter credit, however small it is by then. */
-const STARTER_MIN = 0.1
 
 type Step = MilestoneView & {
   /** Dollars in fees it still needs. */
@@ -31,19 +29,13 @@ type Step = MilestoneView & {
   retry: boolean
 }
 
-/**
- * The milestones with the fees each one still needs. Same rule as the scheduler:
- * enough earned in total, and enough left after fixes and creator requests.
- */
+/** The milestones with the fees each one still needs, which the server has worked out with the rule of the scheduler. */
 function plan(g: GameDetail): Step[] {
-  const { earnedUsd, availableUsd } = g.budget
-  let total = 0
   return g.milestones.map((m) => {
-    total += m.costUsd
-    const first = m.id === 'playable'
-    const toGo = Math.max(0, first ? STARTER_MIN - availableUsd : Math.max(total - earnedUsd, m.id === 'upkeep' ? 0 : m.costUsd - availableUsd))
-    const retry = m.state === 'queued' && m.spentUsd > 0 && g.activeJob?.milestone !== m.id
-    return { ...m, state: first && m.state === 'locked' && toGo === 0 ? 'queued' : m.state, toGo, paid: 1 - toGo / (first ? STARTER_MIN : m.costUsd), retry }
+    const toGo = m.missingUsd
+    const retry = (m.state === 'queued' || m.state === 'locked') && m.spentUsd > 0 && m.id !== 'upkeep' && g.activeJob?.milestone !== m.id
+    // The starter credit pays for the first build, so it can start before any fee has come in.
+    return { ...m, state: m.id === 'playable' && m.state === 'locked' && toGo === 0 ? 'queued' : m.state, toGo, paid: 1 - toGo / Math.max(m.needsUsd, toGo, 0.01), retry }
   })
 }
 
@@ -65,7 +57,7 @@ function stateText(m: Step): string {
     case 'building': return spent ? `Building now, ${spent} spent` : 'Building now'
     case 'queued': return m.retry ? 'Will be tried again' : 'Next in line'
     case 'failed': return 'Did not work out'
-    case 'locked': return `Unlocks with ${usd(m.costUsd)}`
+    case 'locked': return m.retry ? 'Waits for its next try' : `Unlocks with ${usd(m.costUsd)}`
   }
 }
 

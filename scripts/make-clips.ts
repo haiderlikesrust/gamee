@@ -204,13 +204,13 @@ async function sheet(r: Recording, to: string): Promise<void> {
 // ---- One game after the other --------------------------------------------------------
 
 /** Where --sheet leaves a recording. It is a few hundred megabytes, and the next --sheet replaces it. */
-const keptIn = (kind: TemplateId) => path.join(tmpdir(), `coinop-clip-${kind}`)
+const keptIn = (kind: TemplateId) => path.join(tmpdir(), `ploot-clip-${kind}`)
 
 async function make(kind: TemplateId, o: { at?: number; skip?: number; sheet: boolean }): Promise<void> {
   const skip = o.skip ?? readNotes()[kind]?.skip ?? 0, kept = keptIn(kind), old = path.join(kept, 'recording.json')
   if (o.at !== undefined && !existsSync(old)) throw new Error(`Record it first: npm run clips -- ${kind} --sheet`)
   if (o.sheet) { rmSync(kept, { recursive: true, force: true, maxRetries: 6, retryDelay: 200 }); mkdirSync(kept) }
-  const dir = o.sheet ? kept : mkdtempSync(path.join(tmpdir(), `coinop-clip-${kind}-`))
+  const dir = o.sheet ? kept : mkdtempSync(path.join(tmpdir(), `ploot-clip-${kind}-`))
   try {
     if (o.at === undefined) console.log(`${kind}: the bot plays ${skip + PLAY} seconds of ${TEMPLATES[kind].name}`)
     const r = o.at === undefined ? await record(kind, dir, hashSource(templateDir(kind)).slice(0, 16), skip) : JSON.parse(readFileSync(old, 'utf8')) as Recording

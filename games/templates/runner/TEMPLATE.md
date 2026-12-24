@@ -5,6 +5,7 @@ Third person platformer without an end. The explorer climbs from island to islan
 Good for: platformers, parkour, obby courses, climbing games, runners, sky and space islands, candy or toy worlds, lava below instead of clouds. Works without changes, so keep it running after every edit.
 
 Guides: models, props
+Engine: world-pieces, sculpt, bodies, players, third-person, physics, enemies
 
 ## Files
 

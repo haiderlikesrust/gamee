@@ -11,7 +11,7 @@ import type { SpotInfo } from '../src/lib/types'
 // this test plays. Needs public/engine/v1/engine.js: npm run engine.
 
 const ENGINE = path.resolve('public/engine/v1/engine.js')
-const O = 'https://coinop.test', GAME = `${O}/api/play/g/1/`
+const O = 'https://ploot.test', GAME = `${O}/api/play/g/1/`
 const spot = (id: string, place: SpotInfo['place'], title: string): SpotInfo => ({ id, place, title, line: place === 'menu' ? 'Packs cost USDC, not coins.' : '' })
 const SPOTS = [spot('menu-stand', 'menu', 'Card corner'), spot('shop-stand', 'shop', 'Card shelf'), spot('stand', 'world', 'Card stand')]
 const TIER = { id: 'player', name: 'Player', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [], items: [] } }
@@ -19,7 +19,7 @@ const ITEM = { id: 'dmg', name: 'Hot rounds', description: 'More damage.', price
 
 /** A walker who starts in front of the stand, and a door that also listens to E. */
 const main = `
-import { defineGame, humanoid } from '@coinop/engine'
+import { defineGame, humanoid } from '@ploot/engine'
 const manifest = ${JSON.stringify({ title: 'Stand test', tagline: 'Walk up to the cards.', template: 'runner', engine: 1, controls: [{ action: 'Move', keys: 'WASD' }, { action: 'Open', keys: 'E' }], theme: { primary: '#48566a', secondary: '#d9cfc0', accent: '#ffb347', sky: '#9cc4e8', fog: '#cfe0ee', ground: '#8f9a7c', time: 'day', weather: 'clear', mood: 'calm' }, scoring: { label: 'Points', maxPerSecond: 10, maxPerRun: 1000 }, params: {} })}
 let player
 export default defineGame({
@@ -218,6 +218,83 @@ describe('pack spots in the engine', () => {
       expect(await g.asked()).toEqual([])
       expect(await frame.evaluate(() => (globalThis as unknown as { no: string[] }).no)).toEqual([expect.stringContaining('Only a player at a stand'), expect.stringContaining('is not a function'), expect.stringContaining('Unknown input action')])
       expect(await frame.evaluate(() => (globalThis as unknown as { seen: string }).seen)).toBe('spotsIn,spots')
+    } finally { await g.close() }
+  }, 60_000)
+
+  test('an offer waits until the fight is over, and hides again when one starts', async () => {
+    const code = main.replace('  update(dt, ctx) {', `  calm: () => !window.fight,
+  update(dt, ctx) {
+      if (window.ask) { window.ask = false; window.got = ctx.offerPack('boss') }`)
+    const g = await open([spot('boss', 'moment', 'Trophy pack')], {}, code)
+    try {
+      const { page, frame } = g, card = frame.locator('.cg-offer')
+      const set = (o: { fight?: boolean; ask?: boolean }) => frame.evaluate((x) => { Object.assign(window, x) }, o)
+      await frame.locator('[data-a=play]').click()
+      await set({ fight: true, ask: true })
+      await page.waitForTimeout(700)
+      // It is on its way, but nobody is asked in the middle of a fight.
+      expect([await frame.evaluate(() => (window as unknown as { got: boolean }).got), await card.isVisible()]).toEqual([true, false])
+      await set({ fight: false }); await card.waitFor()
+      await set({ fight: true }); await card.waitFor({ state: 'hidden' })
+      await set({ fight: false }); await card.waitFor()
+      await page.waitForTimeout(700)
+      await card.locator('[data-a=no]').click()
+      await page.waitForTimeout(300)
+      expect(await card.isVisible()).toBe(false)
+      expect(g.problems).toEqual([])
+    } finally { await g.close() }
+  }, 60_000)
+
+  test('an offer that waited for the end of the run leaves the heading of the end screen free', async () => {
+    const code = main.replace('  update(dt, ctx) {', `  calm: () => false,
+  update(dt, ctx) {
+      if (window.ask) { window.ask = false; ctx.offerPack('boss') }
+      if (window.end) { window.end = false; ctx.run.end({ title: 'Time limit', hold: 0, facts: { Precision: '26%', Headshots: 3, Streak: 'x5', Positions: 0 } }) }`)
+    const g = await open([spot('boss', 'moment', 'Trophy pack')], {}, code)
+    try {
+      const { page, frame } = g, card = frame.locator('.cg-offer')
+      await page.setViewportSize({ width: 1280, height: 720 })
+      await frame.locator('[data-a=play]').click()
+      await frame.evaluate(() => { Object.assign(window, { ask: true }) })
+      await page.waitForTimeout(500)
+      expect(await card.isVisible()).toBe(false)
+      await frame.evaluate(() => { Object.assign(window, { end: true }) })
+      await card.waitFor()
+      await page.waitForTimeout(900)
+      const box = async (s: string) => (await frame.locator(s).boundingBox())!
+      const offer = await box('.cg-offer'), end = await box('.cg-screen .cg-card')
+      expect(offer.y).toBeGreaterThanOrEqual(0)
+      expect(offer.y + offer.height).toBeLessThanOrEqual(end.y)
+      expect(g.problems).toEqual([])
+    } finally { await g.close() }
+  }, 60_000)
+
+  test('lives and a score item bought in the middle of a run work at once, the score item once a run', async () => {
+    const code = main.replace('update(dt, ctx) {', `update(dt, ctx) {
+      if (window.add) { ctx.run.add(window.add); window.add = 0 }
+      window.lives = ctx.run.lives`)
+    const items = [{ id: 'life', name: 'Second chance', description: '', price: 5, kind: 'consumable' as const, effect: { key: 'lives', value: 1 } }, { id: 'double', name: 'Double', description: '', price: 5, kind: 'consumable' as const, effect: { key: 'score', value: 1.5 } }]
+    const g = await open([], {}, code)
+    try {
+      const { page, frame } = g, points = () => frame.locator('.cg-pts .num').textContent()
+      const player = (inventory: Record<string, number>) => ({ balance: 900, tier: TIER, groups: [], badges: [], inventory })
+      await g.send({ t: 'init', v: 1, symbol: 'TEST', player: player({}), items, tiers: [TIER], muted: false, practice: false, spots: [], rules: [] })
+      await frame.locator('[data-a=play]').click()
+      await frame.evaluate(() => { Object.assign(window, { add: 100 }) })
+      await g.waitFor('the points', async () => (await points()) === '100')
+      const lives = () => frame.evaluate(() => (window as unknown as { lives: number }).lives), before = await lives()
+      await g.send({ t: 'player', player: player({ life: 1 }) })
+      await g.waitFor('the life', async () => (await lives()) === before + 1)
+      await g.send({ t: 'player', player: player({ double: 1 }) })
+      await g.waitFor('the whole run to count more', async () => (await points()) === '150')
+      await frame.evaluate(() => { Object.assign(window, { add: 100 }) })
+      await g.waitFor('new points to count more', async () => (await points()) === '300')
+      // The second one stays for the next run. The server would not count it twice either.
+      await g.send({ t: 'player', player: player({ double: 1 }) })
+      await page.waitForTimeout(400)
+      expect(await points()).toBe('300')
+      expect((await g.said()).filter((m) => m.t === 'use').map((m) => (m as unknown as { itemId: string }).itemId)).toEqual(['life', 'double'])
+      expect(g.problems).toEqual([])
     } finally { await g.close() }
   }, 60_000)
 

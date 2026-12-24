@@ -1,14 +1,15 @@
+import { createHash } from 'node:crypto'
 import { customAlphabet } from 'nanoid'
 import { draftSchema, TEMPLATES, type Draft, type GamePlan, type RuleHit, type Signable } from '../types'
 import { orderCover } from './ai/cover-orders'
 import { planFor } from './ai/plan'
 import { lookAgain } from './ai/base-state'
-import { checkLock } from './ai/lock'
+import { checkLock, noteMeant, promisesOf } from './ai/lock'
 import { publishTemplate, removeGameFiles } from './ai/versions'
 import { saveBrief } from './brief'
 import { chain } from './chain'
 import { gameIdOf, newCoin, treasuryAddress } from './chain/keys'
-import { closeIntent, getIntent, type Intent } from './chain/intents'
+import { closeIntent, extendIntent, getIntent, type Intent } from './chain/intents'
 import { syncGame } from './chain/sync'
 import { checkEconomy, checkLaunchEvents, checkRulesFit, checkSettings, startLaunchEvents } from './creator'
 import { addEvent, all, get, kvGet, kvSet, run, tx, type GameRow } from './db'
@@ -67,7 +68,8 @@ export function freeSlug(name: string, symbol: string): string {
 
 // ---- Launch ---------------------------------------------------------------
 
-export interface PreparedLaunch { gameId: string; slug: string; mint: string; signable: Signable }
+/** live: this coin is on the chain already, so there is nothing left to sign. */
+export interface PreparedLaunch { gameId: string; slug: string; mint: string; signable: Signable; live?: true }
 
 const baseNote = ({ template, chosen }: GamePlan) => `This game starts from the ${TEMPLATES[template].name} base, ${chosen ? 'which its creator chose' : 'the closest match to its prompt'}.`
 
@@ -107,10 +109,52 @@ const mayLaunch = () => {
   if (other || stopped('launches')) fail(503, 'launches_stopped', 'New launches are paused on this site right now. Nothing was charged. Keep this page open and try again later.')
 }
 
-export async function prepareLaunch(input: unknown, wallet: string, firstBuy: bigint): Promise<PreparedLaunch> {
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * The launch of exactly this draft that this wallet has begun in the last hour. Its transaction may be signed and on its way
+ * without anybody here having heard of it, and a second one beside it would make a second coin. So they get the same one to
+ * sign, or the coin itself. Null when it never happened and never will.
+ */
+async function sameLaunch(wallet: string, of: string): Promise<PreparedLaunch | null> {
+  const known = get<{ id: string; game_id: string }>(`SELECT id, game_id FROM intents WHERE wallet = ? AND kind = 'launch' AND created_at > ? AND json_extract(data, '$.of') = ? ORDER BY created_at DESC LIMIT 1`, wallet, Date.now() - HOUR, of)
+  if (!known) return null
+  return oneAtATime(`launch:${known.game_id}`, async () => {
+    const row = gameById(known.game_id)
+    if (!row?.mint) return null
+    const same = { gameId: row.id, slug: row.slug, mint: row.mint }
+    const live = { ...same, signable: { kind: 'demo' as const, intent: known.id }, live: true as const }
+    if (row.status === 'live') return live
+    let open = await chain().openLaunch(known.id)
+    if (await chain().pool(gameRef(row))) {
+      await goLive(row.id, getIntent(known.id)?.signature ?? null)
+      return live
+    }
+    if (open?.fresh) return { ...same, signable: open.signable }
+    for (let i = 0; open && i < 12; i++) {
+      await wait(2000)
+      open = await chain().openLaunch(known.id)
+    }
+    if (open) fail(503, 'pending', 'Your last try can still arrive on Solana for a few seconds. Try again in half a minute.')
+    if (await chain().pool(gameRef(row))) {
+      await goLive(row.id, null)
+      return live
+    }
+    forget(row.id)
+    return null
+  })
+}
+
+/** One after the other for a wallet, so that two tabs cannot prepare the same coin twice. */
+export const prepareLaunch = (input: unknown, wallet: string, firstBuy: bigint): Promise<PreparedLaunch> => oneAtATime(`prepare:${wallet}`, () => prepare(input, wallet, firstBuy))
+
+async function prepare(input: unknown, wallet: string, firstBuy: bigint): Promise<PreparedLaunch> {
   mayLaunch()
   const draft = parse(draftSchema, input)
   if (firstBuy < 0n) fail(400, 'invalid', 'The first buy cannot be negative.')
+  const of = createHash('sha256').update(JSON.stringify([draft, String(firstBuy)])).digest('hex')
+  const same = await sameLaunch(wallet, of)
+  if (same) return same
   if (!imageFile(draft.logo)) fail(400, 'no_logo', 'The logo is missing. Upload it again.')
   const links = cleanLinks(draft.links)
   // Only a wallet from ADMIN_WALLETS may launch the coin of the site itself. The wallet is the one that signed in.
@@ -151,6 +195,7 @@ export async function prepareLaunch(input: unknown, wallet: string, firstBuy: bi
       JSON.stringify(links), JSON.stringify(draft.economy), JSON.stringify(settings), events.length ? JSON.stringify(events) : null, wallet, treasury, usdMicros(env().TARGET_BUDGET_USD), Date.now())
     savePlugins(id, plugins)
     saveBrief(id, brief)
+    noteMeant(id, promisesOf(draft))
     return free
   })
   try {
@@ -160,6 +205,7 @@ export async function prepareLaunch(input: unknown, wallet: string, firstBuy: bi
     // Fees go to the wallet the signed launch names, so a page that shows another one would be a lie about money.
     if (p.mint !== coin.mint || p.treasury !== treasury) throw new Error('The launch was prepared for another coin or another treasury.')
     tx(() => {
+      extendIntent(p.signable.intent, { of })
       run('UPDATE games SET mint = ?, pool = ?, config = ?, quote_target = ? WHERE id = ?', p.mint, p.pool, p.config, String(p.quoteTarget), id)
       addEvent(id, 'info', 'base', baseNote(plan))
     })
@@ -207,11 +253,12 @@ async function goLive(gameId: string, signature: string | null): Promise<void> {
     if (version) run('UPDATE games SET version_n = COALESCE(version_n, ?) WHERE id = ?', version, gameId)
     const first = run(`UPDATE games SET status = 'live', launched_at = ?, launch_signature = COALESCE(launch_signature, ?), error = NULL WHERE id = ? AND status = 'launching'`,
       Date.now(), signature, gameId).changes === 1
-    creditStarter(gameId)
+    // One that came back from the chain alone has had its own long ago.
+    if (!kvGet(`recovered:${gameId}`)) creditStarter(gameId)
     // Only now, because a launch that nobody paid for must not cost a picture.
     orderCover(gameId)
     if (first) addEvent(gameId, 'good', 'launch', `${row.symbol} is live. Trading fees now pay for the game.`)
-    if (first && broken) addEvent(gameId, 'bad', 'launch', 'The starter version did not publish. Coinop will keep trying.')
+    if (first && broken) addEvent(gameId, 'bad', 'launch', 'The starter version did not publish. Ploot will keep trying.')
     // The first rounds start together with the coin.
     if (first) {
       startLaunchEvents(gameId)
@@ -227,7 +274,8 @@ async function refresh(gameId: string) {
   await syncGame(gameId).catch((e: unknown) => logError(`sync ${gameId}`, e))
 }
 
-export async function confirmLaunch(gameId: string, signature: string): Promise<{ slug: string; mint: string }> {
+/** Without a signature: the wallet never said whether it signed, so only the chain knows. */
+export async function confirmLaunch(gameId: string, signature?: string): Promise<{ slug: string; mint: string }> {
   return oneAtATime(`launch:${gameId}`, async () => {
     const row = gameById(gameId)
     if (!row) fail(404, 'not_found', 'This launch has expired. Start it again. No coins were created.')
@@ -236,7 +284,17 @@ export async function confirmLaunch(gameId: string, signature: string): Promise<
     if (row.status === 'live') await goLive(gameId, intent?.signature ?? null)
     else {
       if (!intent) fail(409, 'no_intent', 'This launch was never prepared. Start it again.')
-      await goLive(gameId, await settleOnChain(intent, signature))
+      if (signature || intent.signature) await goLive(gameId, await settleOnChain(intent, signature ?? ''))
+      else {
+        // On the demo chain nothing happens before the page has said so.
+        const open = chain().mode === 'demo' ? null : await chain().openLaunch(intent.id)
+        if (await chain().pool(gameRef(row))) await goLive(gameId, null)
+        else if (open) fail(503, 'pending', 'This launch is not on Solana yet. If you signed it, it can still arrive for about a minute. Check again then.')
+        else {
+          forget(gameId)
+          fail(404, 'not_found', 'That launch never reached Solana. No coin was made and nothing was spent. You can launch again.')
+        }
+      }
       forgetBalance(row.creator, row.mint)
     }
     return { slug: row.slug, mint: row.mint! }

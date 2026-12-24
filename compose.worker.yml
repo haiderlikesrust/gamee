@@ -1,0 +1,50 @@
+# The worker: it pays prizes, claims fees, builds games and opens them in a browser. One of it may run, and it does not
+# have to swap without a gap: a second one waits until the first is gone. For a "Compose" service in Dokploy, see
+# docs/SERVER.md. It stands here and not in deploy/, so that its paths mean the same everywhere.
+
+services:
+  worker:
+    build:
+      context: .
+      target: worker
+    # Dokploy writes the settings from its Environment tab into this file. It has to be there: without it nothing starts.
+    env_file: .env
+    environment:
+      BROWSERS_AT_ONCE: "1"
+    volumes:
+      - data:/data
+      - keys:/keys
+      - backups:/backups
+    restart: unless-stopped
+    # It puts running builds back into the queue and finishes a payment that is on its way. After 25 seconds it leaves anyway.
+    stop_grace_period: 40s
+
+    # Games are written by a model, so the browser that plays them keeps its own sandbox. Docker forbids what that needs.
+    # The file is Docker's own list plus three lines at its end. Everything else is taken away. Never use privileged here.
+    security_opt:
+      - seccomp=./deploy/chrome-seccomp.json
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    shm_size: 1gb
+
+    # Other sites run on the same server. Without a graphics card the browser would take every core it can get.
+    mem_limit: 3g
+    cpus: 2
+    pids_limit: 1000
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+
+volumes:
+  # The web server is set up first and makes these two. "external" also means that they never go away with the worker.
+  data:
+    name: ploot-data
+    external: true
+  keys:
+    name: ploot-keys
+    external: true
+  backups:
+    name: ploot-backups

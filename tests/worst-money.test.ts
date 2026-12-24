@@ -49,7 +49,7 @@ async function launched(name: string) {
 /** What the chain remembers of payments. */
 const paidOut = () => all<{ treasury: string; tx: string }>('SELECT treasury, tx FROM demo_txs ORDER BY id').map((t) => ({ treasury: t.treasury, ...(JSON.parse(t.tx) as { memo: string | null; signed: boolean; others: { wallet: string; coin: string }[] }) })).filter((t) => t.signed && t.memo?.startsWith('reward:'))
 
-const close = () => { const h = globalThis as { __coinopDb?: DatabaseSync }; h.__coinopDb?.close(); delete h.__coinopDb }
+const close = () => { const h = globalThis as { __plootDb?: DatabaseSync }; h.__plootDb?.close(); delete h.__plootDb }
 const TABLES = ['demo_pools', 'demo_balances', 'demo_txs']
 async function disaster(back: () => Promise<unknown>) {
   const kept = TABLES.map((t) => all<Record<string, string | number>>(`SELECT * FROM ${t}`))
@@ -290,6 +290,92 @@ test('an older copy still has a payment for building open, which another one has
   expect(inPot(id, 'prizes').quote).toBe(prizes)
   expect(inPot(id, 'build').quote).toBe(0n)
   await k.walletFits(id)
+})
+
+/**
+ * A round that ended twice. First Ann won it before Bob, and a copy was made then. Before that an older copy came back, the
+ * round ended once more with Bob in front, and only he was paid. Then the disk dies again and the copy with Ann in front is used.
+ */
+async function endedTwice(keep: (id: string) => Promise<unknown>) {
+  close()
+  for (const n of readdirSync(k.DATA)) if (n !== 'uploads') rmSync(path.join(k.DATA, n), { recursive: true, maxRetries: 5 })
+  const id = await launched('Ended twice')
+  const [ann, bob] = [wallet(), wallet()]
+  for (const p of [ann, bob]) await k.trade(id, p, 'buy', 5n * SOL)
+  await k.syncGame(id)
+  await k.claimGameFees(id, { force: true })
+  k.played(id, ann, 900)
+  k.played(id, bob, 500)
+  const during = Date.now()
+  await B.makeCopy(PLACE, 'hand')
+  k.nextDay()
+  await keep(id)
+  k.pass(2000)
+  await B.makeCopy(PLACE, 'hand')
+  const back = async (n: number) => { await disaster(async () => { await B.restoreCopy({ copy: (await B.listCopies(PLACE)).toSorted((a, b) => a.paper.madeAt - b.paper.madeAt)[n]! }) }); await comparePass(); expect(payoutsHeld()).toBeNull() }
+  await back(0)
+  k.played(id, bob, 2000, { at: during })
+  await rounds.finishRounds(id)
+  const c = chain(), real = c.payReward.bind(c)
+  const cut = vi.spyOn(c, 'payReward').mockImplementation(async (...a) => { if (a[1] !== bob) throw new Error('no answer, and nothing was sent'); return real(...a) })
+  await treasury.payPending()
+  cut.mockRestore()
+  expect(paidOut().map((t) => [t.memo!.slice(-2), t.others[0]!.wallet])).toEqual([['-1', bob]])
+  await back(1)
+  return { id, ann, bob }
+}
+/** Each of them has one payment, with a name of its own, and the books have the same. */
+async function eachOnce(id: string, who: string[]) {
+  for (let i = 0; i < 3; i++) { k.pass(2 * HOUR); await rounds.finishRounds(id); await treasury.payPending() }
+  const sent = paidOut()
+  expect(sent.map((t) => t.others[0]!.wallet).sort()).toEqual([...who].sort())
+  expect(new Set(sent.map((t) => t.memo)).size).toBe(who.length)
+  return sent.map((t) => BigInt(t.others[0]!.coin))
+}
+async function booksFit(id: string) {
+  const sent = paidOut()
+  expect(all(`SELECT wallet FROM rewards WHERE status = 'pending'`)).toEqual([])
+  expect(all<{ wallet: string; id: string }>('SELECT wallet, id FROM rewards').map((r) => `${r.wallet} reward:${r.id}`).sort()).toEqual(sent.map((t) => `${t.others[0]!.wallet} ${t.memo}`).sort())
+  await k.walletFits(id)
+}
+
+test('a round that ended twice, before and after a restore, with its winners in another order: whoever has the coins is paid, and the other is still owed', async () => {
+  let earned: { coin: string }[] = []
+  const { id, ann, bob } = await endedTwice(async (g) => { await rounds.finishRounds(g); earned = all('SELECT coin FROM rewards') })
+  expect(all('SELECT wallet, status FROM rewards ORDER BY status')).toEqual([{ wallet: bob, status: 'paid' }, { wallet: ann, status: 'pending' }])
+  // He had the first place when he was paid, so she gets what the list had for the second one.
+  const second = all<{ coin: string }>(`SELECT coin FROM rewards WHERE status = 'pending'`)[0]!.coin
+  expect(earned.map((e) => BigInt(e.coin)).sort((a, b) => Number(a - b))[0]).toBe(BigInt(second))
+  expect((await eachOnce(id, [ann, bob]))[1]).toBe(BigInt(second))
+  await booksFit(id)
+})
+
+test('the same, and the copy was made while the coins for the prize were still being bought', async () => {
+  const { id, ann, bob } = await endedTwice(async (g) => {
+    const cut = vi.spyOn(chain(), 'buyback').mockRejectedValue(new Error('no answer, and nothing was sent'))
+    await rounds.finishRounds(g).catch(() => {})
+    cut.mockRestore()
+    expect(all(`SELECT 1 FROM rounds WHERE status = 'paying'`)).toHaveLength(1)
+    expect(all('SELECT 1 FROM rewards')).toHaveLength(0)
+  })
+  expect(all('SELECT wallet, status FROM rewards ORDER BY status')).toEqual([{ wallet: bob, status: 'paid' }, { wallet: ann, status: 'pending' }])
+  // He had the first place when he was paid, so she has the second one, and both together get the prize and no more.
+  const [first, second] = await eachOnce(id, [ann, bob])
+  expect([first! / second!, first! % second! < 3n]).toEqual([2n, true])
+  await booksFit(id)
+})
+
+test('the same with coins from rules, which belong to whoever earned them, however they are sorted', async () => {
+  let earned: { wallet: string; coin: string }[] = []
+  const { id, ann, bob } = await endedTwice(async (g) => {
+    await rounds.finishRounds(g)
+    // Rank 0 is how coins from rules stand in the list.
+    k.run('UPDATE rewards SET rank = 0')
+    earned = all('SELECT wallet, coin FROM rewards')
+  })
+  expect(all(`SELECT wallet, coin FROM rewards WHERE status = 'pending'`)).toEqual(earned.filter((e) => e.wallet === ann))
+  await eachOnce(id, [ann, bob])
+  await booksFit(id)
 })
 
 test('the owner empties a treasury in the seconds in which a payment is on its way: no pot goes below zero', async () => {

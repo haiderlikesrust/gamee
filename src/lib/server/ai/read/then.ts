@@ -16,8 +16,8 @@ const TIMES = `(double[sd]?|twice|2 ?x|x ?2|triple[sd]?|\\d+(?:[.,]\\d+)? ?(?:x|
 
 const UNLOCKS = 'for free|unlocks?|desbloquea|debloque|schaltet frei|freischalten|desbloqueia'
 /** Words that never belong to the name of a badge. */
-const GOES_ON = 'to|for|and|plus|with|when|whenever|if|once|as|after|every|each|only|then|at|on|in|para|por|y|con|cuando|si|cada|pour|et|avec|quand|und|fur|für|mit|wenn|wer|e|com|quando|se'
-const GIVES = setOf(PEOPLE, SMALL, 'give gives giving given get gets getting receive receives award awards awarded grant grants add adds reward rewards rewarded win wins earn earns gain gains gift gifts hand hands extra bonus free offer offers offered let lets another more plus some reward prize as well immediately instantly now worth put puts back own again only offer can may could will drop drops each winner winners killer ganador gagnant gewinner vencedor te llevas lleva llevan '
+const GOES_ON = 'next|beside|under|behind|just|to|for|and|plus|with|when|whenever|if|once|as|after|every|each|only|then|at|on|in|para|por|y|con|cuando|si|cada|pour|et|avec|quand|und|fur|für|mit|wenn|wer|e|com|quando|se'
+const GIVES = setOf(PEOPLE, SMALL, 'pay pays bring brings yield yields net nets out give gives giving given get gets getting receive receives award awards awarded grant grants add adds reward rewards rewarded win wins earn earns gain gains gift gifts hand hands extra bonus free offer offers offered let lets another more plus some reward prize as well immediately instantly now worth put puts back own again only offer can may could will drop drops each winner winners killer ganador gagnant gewinner vencedor te llevas lleva llevan '
   + 'da dan dar dale dales darles darle recibe reciben recibir obtiene obtienen gana ganan ganar regala regalar otorga entrega ofrece ofrecer deja dejar premio gratis adicional adicionales mas otra otro pueden puede podran donne donner donnez recoit recoivent obtient obtiennent gagne gagnent offre offrir offrez laisse supplementaire supplementaires bonus gratuit gratuite recompense encore peut peuvent peux '
   + 'gib gibt geben bekommt bekommen bekommst erhalt erhalten kriegt kriegen schenk schenke schenkt biete bietet anbieten lass lasst zusatzlich zusatzliche extra kostenlos gratis belohnung belohne gutschreiben kann konnen darf durfen ganha ganham recebe recebem dar de oferece oferecer deixa deixe premio gratis extra mais outra outro pode podem')
 const LOOKS = setOf(PEOPLE, SMALL, 'make makes making turn turns turning change changes switch switches set sets it becomes become starts start begin begins starting to go goes get gets let bring brings sky weather everything sky world map outside suddenly time all light sun comes come up down in fill fills fall falls falling air '
@@ -39,6 +39,9 @@ export function readThen(clause: Clause, g: Terms, name: string): Read | null {
   let looks = false
 
   // ---- What the player keeps
+  // "A VIP badge": the name can stand in front.
+  const named = /(?:^|\s)(?:an?|the|your|their)\s+(\p{Lu}[\p{L}\p{N}'-]*(?:\s+\p{Lu}[\p{L}\p{N}'-]*){0,2})\s+(?=(?:badge|title|medal)(?![\p{L}\p{N}]))/u.exec(c.raw)
+  if (named) c.low = c.low.slice(0, named.index) + ' '.repeat(named[0].length) + c.low.slice(named.index + named[0].length)
   const badge = c.take("(?:(?:a|an|the|un|una|el|la|une|le|ein|eine|das|die|um|uma|o) )?(?:badge|title|medal|insignia|medalla|titulo|medaille|abzeichen|titel|distintivo|medalha|emblema?)(?: (?:called|named|saying|that says|of|llamad[oa]|que se llama|que dice|appelee?|nommee?|namens|mit dem namen|chamad[oa]))?")
   if (badge) {
     const quote = c.quoted()
@@ -46,7 +49,8 @@ export function readThen(clause: Clause, g: Terms, name: string): Read | null {
     const after = c.raw.slice(badge.index + badge[0].length), called_ = /(?:called|named|says|llamad[oa]|llama|dice|appelee?|nommee?|namens|namen|chamad[oa])$/.test(badge[0])
     const capital = new RegExp(`^[\\s:]*(${called_ ? '[\\p{L}\\p{N}]' : '\\p{Lu}'}[\\p{L}\\p{N}'-]*(?:\\s+(?!(?:${GOES_ON})(?![\\p{L}\\p{N}]))[\\p{L}\\p{N}'-]+){0,3})`, 'u').exec(after)
     if (!quote && capital) { const at = badge.index + badge[0].length; c.low = c.low.slice(0, at) + ' '.repeat(capital[0].length) + c.low.slice(at + capital[0].length) }
-    const called = quote ?? capital?.[1]
+    const called = quote ?? capital?.[1] ?? named?.[1]
+    c.take('(?:next to|beside|under|over|behind) (?:the |your |their )?(?:name|profile|nickname|username|wallet)s?')
     if (!called) notes.push('The badge needs a name. Change this one if you like.')
     add(badge.index, { do: 'badge', name: (called ?? name).slice(0, 24).trim() })
     c.drop(UNLOCKS)
@@ -135,6 +139,8 @@ export function readThen(clause: Clause, g: Terms, name: string): Read | null {
     ['weather', 'snow', 'snow(?:s|ing|y|fall)?|nieve|nieva|nevar|neige|neiger|schnee|schneit|schneien|neve|neva'], ['weather', 'rain', 'rain(?:s|ing|y)?|lluvia|llueva|llueve|llover|pluie|pleut|pleuvoir|pleuve|regen|regnet|regnen|chuva|chove|chova|chover'],
     ['weather', 'fog', 'fog(?:gy)?|mist|niebla|brouillard|brume|nebel|neblina|nevoeiro|nevoa'], ['weather', 'embers', 'embers?|sparks|brasas|braises|glut|funken'], ['weather', 'clear', 'clears?(?: up| sky| skies)?|sunny|despejado|ciel degage|klar(?:er himmel)?|ceu limpo'],
   ] as const
+  // "The last rival of the night" is about the rival.
+  c.drop('(?:of|for|in) the (?:night|evening|morning)')
   const before2 = c.copy()
   let at = -1
   for (const [part_, value, said] of sky) { const m = look[part_] ? null : c.take(said); if (m) { at = at < 0 ? m.index : Math.min(at, m.index); (look as Record<string, string>)[part_] = value } }

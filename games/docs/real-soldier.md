@@ -12,7 +12,7 @@ prepareBodies(ctx, [body, body, ...])                                     // in 
 ## A whole game
 
 ```js game
-import { defineGame, gun, person, prepareBodies, realLight, soldier } from '@coinop/engine'
+import { defineGame, gun, person, prepareBodies, realLight, soldier } from '@ploot/engine'
 import manifest from './manifest.json'
 
 const ROLES = ['rifleman', 'scout', 'heavy']
@@ -118,6 +118,15 @@ hero.play('throw', { onHit: () => ctx.mobs.blast(spot, 4, 80, { knock: 8 }) })
 ```
 
 `death` lets the body fall in the direction it was moving or pushed. `stop()` puts it back on its feet.
+
+Tell the body where a bullet went in, right before `hurt`. It then gives way at that spot, turns with the push and falls differently every time. `loadout`, `squad` and grenades do this for you.
+
+```js
+m.body.wound(hit.point, player.forward, 1)   // 0.7 pistol, 1 rifle, 1.9 shotgun up close, over 2.2 throws him
+m.hurt(30, { from: player.position, point: hit.point })
+```
+
+`wound` belongs to `soldier`, `person` and `skinModel` only.
 
 ## Your own model
 

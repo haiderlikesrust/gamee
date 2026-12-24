@@ -28,7 +28,7 @@
       "@/*": [
         "./src/*"
       ],
-      "@coinop/engine": [
+      "@ploot/engine": [
         "./games/engine/index.ts"
       ]
     }

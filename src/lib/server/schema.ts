@@ -268,6 +268,10 @@ CREATE TABLE IF NOT EXISTS sessions (
   round_id TEXT,
   -- The longest run the game was told to allow. 0 is no limit.
   minutes INTEGER NOT NULL DEFAULT 0,
+  -- boost without groups that the creator picked by hand. Null when it is the same.
+  fair REAL,
+  -- Dials, look, length and what the items do, as JSON: how the game was opened. See toldOf() in play.ts.
+  told TEXT,
   started_at INTEGER NOT NULL,
   last_seen INTEGER NOT NULL,
   runs INTEGER NOT NULL DEFAULT 0,
@@ -286,6 +290,11 @@ CREATE TABLE IF NOT EXISTS runs (
   -- The score without the boosts of tiers, groups, items and rules that are not open to everybody. Null for old runs.
   plain INTEGER,
   boost REAL NOT NULL DEFAULT 1,
+  -- The longest this run may count for, in minutes, by the settings at its start. 0 is no limit. Null for old runs.
+  minutes INTEGER,
+  -- boost without groups that the creator picked by hand, and the score without what those groups got. Null when it is the same.
+  fair_boost REAL,
+  fair INTEGER,
   -- The event this run counts for. The game was played with its twist.
   round_id TEXT,
   -- The rules that could raise the score of this run, as JSON. The creator may change them while it is going.
@@ -304,7 +313,9 @@ CREATE TABLE IF NOT EXISTS purchases (
   item_id TEXT NOT NULL,
   coin TEXT NOT NULL,
   signature TEXT NOT NULL UNIQUE,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  -- 0 until the rules for buying have been looked at. The page does it right away, the worker does it when no page did.
+  noticed INTEGER NOT NULL DEFAULT 1
 ) STRICT;
 CREATE INDEX IF NOT EXISTS purchases_wallet ON purchases(game_id, wallet);
 
@@ -315,6 +326,8 @@ CREATE TABLE IF NOT EXISTS item_uses (
   game_id TEXT NOT NULL,
   wallet TEXT NOT NULL,
   item_id TEXT NOT NULL,
+  -- How strong it was in the game that used it. The creator may change the shop while a run is going. Null for old ones.
+  value REAL,
   created_at INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX IF NOT EXISTS item_uses_wallet ON item_uses(game_id, wallet);
@@ -559,6 +572,9 @@ export function migrate(d: DatabaseSync) {
     CREATE INDEX IF NOT EXISTS games_next ON games(next_round) WHERE next_round IS NOT NULL;
     CREATE INDEX IF NOT EXISTS rewards_paid ON rewards(game_id, paid_at) WHERE paid_at IS NOT NULL;
     CREATE INDEX IF NOT EXISTS rewards_won ON rewards(game_id, created_at) WHERE rank > 0;
+    CREATE INDEX IF NOT EXISTS purchases_new ON purchases(created_at) WHERE noticed = 0;
+    -- What rules paid last, for the list of everybody who earned something.
+    CREATE INDEX IF NOT EXISTS rounds_rules ON rounds(game_id, settled_at) WHERE kind = 'rules' AND settled_at IS NOT NULL;
   `)
   // Which wallets signed in from where.
   d.exec('CREATE INDEX IF NOT EXISTS sessions_visitor ON sessions(visitor, wallet) WHERE wallet IS NOT NULL')
@@ -575,6 +591,9 @@ const RULEBOOK: [table: string, column: string][] = [
   ['rounds', 'passed INTEGER NOT NULL DEFAULT 0'], ['rounds', 'capped INTEGER NOT NULL DEFAULT 0'], ['rounds', 'settled_at INTEGER'],
   ['rounds', "took_quote TEXT NOT NULL DEFAULT '0'"], ['rounds', "took_coin TEXT NOT NULL DEFAULT '0'"],
   ['rewards', 'paid_at INTEGER'], ['rounds', 'beside REAL NOT NULL DEFAULT 0'],
+  // What a run is measured by, fixed when it starts.
+  ['sessions', 'fair REAL'], ['sessions', 'told TEXT'], ['runs', 'minutes INTEGER'], ['runs', 'fair_boost REAL'], ['runs', 'fair INTEGER'], ['item_uses', 'value REAL'],
+  ['purchases', 'noticed INTEGER NOT NULL DEFAULT 1'],
 ]
 
 /**

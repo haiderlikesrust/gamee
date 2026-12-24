@@ -67,12 +67,23 @@ export interface ChainAdapter {
   readonly mode: 'demo' | 'devnet' | 'mainnet'
 
   solUsd(): Promise<number>
+  /** What time it is on the chain, in milliseconds. */
+  time(): Promise<number>
   /** Where the treasury of a coin is that launches now. A coin that exists has it in its GameRef. */
   treasuryAddress(mint: string): string
   /** On-chain address that receives the expenses share. */
   opsAddress(): string
 
   prepareLaunch(input: LaunchInput): Promise<LaunchPrepared>
+  /**
+   * The same launch to sign once more, as long as its transaction can still land, otherwise null for good. fresh: there is
+   * enough time left to sign it. Look for the pool only after null, then nothing can appear later.
+   */
+  openLaunch(intentId: string): Promise<{ signable: Signable; fresh: boolean } | null>
+  /** The wallet that pays network fees and the curves of new coins, and what is in it. Null when there is none. */
+  keeper(): Promise<{ address: string; lamports: bigint } | null>
+  /** Makes the curve that the next launch needs, so that nobody has to wait for it. */
+  readyToLaunch(): Promise<void>
   pool(ref: GameRef): Promise<PoolState | null>
 
   quote(ref: GameRef, side: 'buy' | 'sell', amountIn: bigint, slippageBps: number): Promise<QuoteView>

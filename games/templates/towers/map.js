@@ -1,4 +1,4 @@
-import { clamp, noise, smooth } from '@coinop/engine'
+import { clamp, noise, smooth } from '@ploot/engine'
 
 // The valley as numbers: where the road runs, how the land lies, where a post may stand.
 // Metres, +X toward the gate, +Z toward the camera. Everything else reads from here.

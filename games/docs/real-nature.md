@@ -3,7 +3,7 @@
 For open worlds and driving. Call the first block in `setup`, in this order: light, land, then what stands on it.
 
 ```js
-import { defineGame, realLight, terrain, forest, rocks, foliage, water, prepareCars, car, traffic, parked } from '@coinop/engine'
+import { defineGame, realLight, terrain, forest, rocks, foliage, water, prepareCars, car, traffic, parked } from '@ploot/engine'
 // setup(ctx)
 realLight(ctx, { mood: 'overcast' })
 g.land = terrain(ctx, {

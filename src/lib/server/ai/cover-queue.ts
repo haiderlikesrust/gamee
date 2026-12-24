@@ -79,7 +79,10 @@ export async function paintNext(signal: AbortSignal): Promise<boolean> {
   if (!c) return false
   const lost = new AbortController()
   const renew = setInterval(() => {
-    if (run('UPDATE covers SET lease_until = ? WHERE game_id = ? AND owner = ?', Date.now() + LEASE, c.game_id, c.owner).changes !== 1) lost.abort()
+    // A database that is busy or a full disk is no reason to stop the whole worker. The lease lasts for three more tries.
+    try {
+      if (run('UPDATE covers SET lease_until = ? WHERE game_id = ? AND owner = ?', Date.now() + LEASE, c.game_id, c.owner).changes !== 1) lost.abort()
+    } catch (e) { console.error(`[cover] ${c.game_id}: ${(e as Error).message}`) }
   }, LEASE / 4)
   try {
     leave(c, await attempt(c, AbortSignal.any([signal, lost.signal])))

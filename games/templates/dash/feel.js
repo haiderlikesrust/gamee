@@ -1,4 +1,4 @@
-import { clamp, THREE } from '@coinop/engine'
+import { clamp, THREE } from '@ploot/engine'
 import { LAMP } from './colors.js'
 import { POWERS } from './gear.js'
 import { laneX } from './lanes.js'

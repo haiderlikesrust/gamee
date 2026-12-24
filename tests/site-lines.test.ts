@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { ticks } from '../src/components/game/chart-math'
-import { placeLine, spanLine, twistLine } from '../src/components/game/contest-lines'
+import { neverFills, placeLine, spanLine, twistLine } from '../src/components/game/contest-lines'
 import { goalsOf, priceIn } from '../src/components/game/prices'
 import { needsAi, next, OPTIONS, PARTS, pieces, put, ruleAt, SAMPLE_TERMS, type Picked } from '../src/components/rule-options'
 import { blankEconomy, describeRule } from '../src/lib/rules'
@@ -79,6 +79,12 @@ describe('what a contest says to one player', () => {
     expect(placeLine(view(), game, 'ann', null)).not.toContain('more RAIN')
     expect(placeLine(view(), game, 'maker', 99_999)).toBe('The wallet that launched the game cannot win.')
   })
+  test('a pot that trades do not fill is not said to fill', () => {
+    const plan = (prizes: number, shop = 0) => ({ ...blankEconomy().treasury, fees: { prizes, events: 100 - prizes, build: 0, burn: 0 }, shop: { prizes: shop, events: 100 - shop, burn: 0 }, contests: [] })
+    expect([neverFills(view({ prizeUsd: 0 }), plan(0)), neverFills(view({ prizeUsd: 0 }), plan(50)), neverFills(view({ prizeUsd: 0 }), plan(0, 50)), neverFills(view({ prizeUsd: 3 }), plan(0)), neverFills(view({ prizeUsd: 0, every: 'event' }), plan(0))]).toEqual([true, false, false, false, false])
+    // Half of a shop that sells nothing is nothing.
+    expect([neverFills(view({ prizeUsd: 0 }), plan(0, 50), false), neverFills(view({ prizeUsd: 0 }), plan(50), false)]).toEqual([true, false])
+  })
   test('when it is on, with the date, because an event can be weeks away', () => {
     const at = new Date(2026, 11, 26, 18).getTime()
     expect(spanLine(at, at + 3 * HOUR)).toBe('Saturday 26 December at 18:00 to 21:00')
@@ -87,6 +93,10 @@ describe('what a contest says to one player', () => {
   test('what is different while an event is on', () => {
     const dials: GameDetail['dials'] = [{ key: 'gravity', label: 'Gravity', hint: '', min: 0, max: 2, step: 0.1, start: 1 }]
     expect(twistLine(view({ twist: { dials: { gravity: 0.5, gone: 3 }, look: { time: 'night', weather: 'fog' } } }), dials)).toBe('Played at night and in fog. Gravity: 0.5 instead of 1.')
+    // Compared with how the creator has set the game, and not with how it once came.
+    const twist = { dials: { gravity: 0.5 }, look: { time: 'night' as const } }
+    expect(twistLine(view({ twist }), dials, { dials: { gravity: 1.8 }, look: { time: 'dusk' } })).toBe('Played at night. Gravity: 0.5 instead of 1.8.')
+    expect(twistLine(view({ twist }), dials, { dials: { gravity: 0.5 }, look: { time: 'night' } })).toBeNull()
     expect(twistLine(view({ twist: { dials: {}, look: {} } }), dials)).toBeNull()
     expect(twistLine(view(), dials)).toBeNull()
   })

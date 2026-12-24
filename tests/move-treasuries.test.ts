@@ -138,7 +138,7 @@ describe('the seed has leaked', () => {
     // The disk is gone and the chain is not, which is a part of the database in the demo.
     const chainTables = ['demo_pools', 'demo_balances', 'demo_txs'].map((t) => [t, k.all<Record<string, string | number>>(`SELECT * FROM ${t}`)] as const)
     k.db().close()
-    delete (globalThis as { __coinopDb?: unknown }).__coinopDb
+    delete (globalThis as { __plootDb?: unknown }).__plootDb
     for (const n of readdirSync(k.DATA)) if (n !== 'elsewhere') rmSync(path.join(k.DATA, n), { recursive: true })
     await B.restoreCopy({ copy: (await B.listCopies(place))[0]! })
     for (const [t, rows] of chainTables) {

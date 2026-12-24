@@ -5,6 +5,7 @@ First person block world, 160 by 160 blocks, with forest, desert, snow, a lake, 
 Good for: mining and building, survival, crafting, exploring, islands, space colonies, farms, peaceful builders, anything with a world the player can change. Works without changes, so keep it running after every edit.
 
 Guides: blocky
+Engine: players, first-person, third-person, enemies
 
 ## Files
 

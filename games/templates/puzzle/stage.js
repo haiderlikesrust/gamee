@@ -1,4 +1,4 @@
-import { clamp, easeOut, smooth, THREE } from '@coinop/engine'
+import { clamp, easeOut, smooth, THREE } from '@ploot/engine'
 import { LAMPLIGHT } from './colors.js'
 import { colOf, rowOf } from './grid.js'
 import { sparkColor } from './gems.js'

@@ -97,18 +97,18 @@
   ],
   "moments": [
     { "key": "enemy-beaten", "label": "an enemy is beaten" },
-    { "key": "axe-kill", "label": "a thrown axe beats an enemy" },
-    { "key": "axe-caught", "label": "the axe is caught again" },
-    { "key": "parry", "label": "a blow is parried" },
-    { "key": "close-call", "label": "a player rolls away from a blow" },
-    { "key": "chain-twenty", "label": "twenty blows land in a row" },
-    { "key": "rage", "label": "the rage is let loose" },
+    { "key": "axe-kill", "label": "a thrown axe beats an enemy", "also": ["throw your axe and kill someone", "throw your axe at someone and kill him", "kill with a thrown axe", "kill someone with an axe throw", "an axe kill"] },
+    { "key": "axe-caught", "label": "the axe is caught again", "also": ["catch the axe"] },
+    { "key": "parry", "label": "a blow is parried", "also": ["a perfect parry", "block a hit"] },
+    { "key": "close-call", "label": "a player rolls away from a blow", "also": ["dodge a blow at the last moment", "dodge a hit at the last second", "roll away from a hit at the last second", "roll away at the last moment", "dodge an attack at the last moment", "dodge an attack at the last second", "dodge a blow", "dodge an attack", "roll out of the way of a hit", "roll out of the way"] },
+    { "key": "chain-twenty", "label": "twenty blows land in a row", "also": ["20 hits in a row", "a combo of 20 hits", "a 20 hit combo"] },
+    { "key": "rage", "label": "the rage is let loose", "also": ["the rage bar is full and you let it rip", "use the rage", "go into rage", "rage mode", "unleash the rage", "start the rage"] },
     { "key": "shield-broken", "label": "a shield is broken" },
     { "key": "beast-beaten", "label": "the beast is beaten" },
     { "key": "crystal-broken", "label": "a crystal of the golem breaks" },
-    { "key": "golem-beaten", "label": "the golem is beaten" },
-    { "key": "court-cleared", "label": "a court is cleared" },
-    { "key": "winter", "label": "the next winter begins" },
-    { "key": "won", "label": "the long winter is over" }
+    { "key": "golem-beaten", "label": "the golem is beaten", "also": ["the boss is beaten"] },
+    { "key": "court-cleared", "label": "a court is cleared", "also": ["clear an arena", "clear a room", "an arena", "a court"] },
+    { "key": "winter", "label": "the next winter begins", "also": ["a winter is over", "survive a winter", "reach the next winter", "make it to the next winter"] },
+    { "key": "won", "label": "the long winter is over", "also": ["win the game", "win", "make it to the end", "survive all winters", "the last winter is over", "win the run"] }
   ]
 }

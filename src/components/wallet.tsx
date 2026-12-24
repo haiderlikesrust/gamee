@@ -31,6 +31,8 @@ export interface WalletState {
   send: (signable: Signable) => Promise<string>
   /** Signs without sending and returns the signed bytes as base64. Our server checks, stores and sends them. Demo intents return `demo:<intent>`. */
   sign: (signable: Signable) => Promise<string>
+  /** Signs a text of our server, which costs nothing and sends nothing. The signature in base58. */
+  signMessage: (text: string) => Promise<string>
   /** False until the saved wallet has been looked up. Avoids a flash of "Connect". */
   ready: boolean
   /** The wallet the server has signed in, if it is this one. */
@@ -54,13 +56,13 @@ export function useWallet(): WalletState {
   return w
 }
 
-const DEMO_KEY = 'coinop:demo-wallet'
-const DEMO_ON = 'coinop:demo-connected'
-const REAL_KEY = 'coinop:wallet-name'
+const DEMO_KEY = 'ploot:demo-wallet'
+const DEMO_ON = 'ploot:demo-connected'
+const REAL_KEY = 'ploot:wallet-name'
 
 const store = {
   get(key: string) { try { return localStorage.getItem(key) } catch { return null } },
-  set(key: string, value: string) { try { localStorage.setItem(key, value) } catch { throw new Error('This browser blocks saved data, so a wallet cannot be kept here. Allow site data for Coinop and try again.') } },
+  set(key: string, value: string) { try { localStorage.setItem(key, value) } catch { throw new Error('This browser blocks saved data, so a wallet cannot be kept here. Allow site data for Ploot and try again.') } },
   drop(key: string) { try { localStorage.removeItem(key) } catch { /* nothing was saved */ } },
 }
 
@@ -122,11 +124,13 @@ function endpointFor(mode: ChainMode, rpcUrl: string | null) {
   return mode === 'devnet' && !/\bdevnet\b/i.test(rpcUrl) ? `${rpcUrl}#devnet` : rpcUrl
 }
 
-function walletError(e: unknown): Error {
+/** sending: the wallet sends it by itself, so a window that was closed does not say whether that has happened. */
+export function walletError(e: unknown, sending = false): Error {
   if (e instanceof WalletCancelled) return e
   const err = e as { name?: string; message?: string; error?: { code?: number; message?: string } }
   const text = `${err?.message ?? ''} ${err?.error?.message ?? ''}`
-  if (err?.error?.code === 4001 || /reject|declin|denied|cancel|closed/i.test(text)) return new WalletCancelled()
+  if (err?.error?.code === 4001 || /reject|declin|denied/i.test(text)) return new WalletCancelled()
+  if (/cancel|closed/i.test(text)) return sending ? new Error('Your wallet was closed before it answered, so we do not know whether you signed. Look into your wallet first.') : new WalletCancelled()
   if (/insufficient|no record of a prior credit|0x1\b/i.test(text)) return new Error('This wallet does not have enough SOL. Add some and try again.')
   if (/blockhash|expired|block height exceeded/i.test(text)) return new Error('That took too long and the transaction expired. Nothing was sent. Try again.')
   if (err?.name === 'WalletNotReadyError') return new Error('That wallet is not ready. Unlock it and try again.')
@@ -288,7 +292,7 @@ export function WalletProvider({ mode, children }: { mode: ChainMode; children: 
       return bs58.encode(nacl.sign.detached(bytes, bs58.decode(key.secret)))
     }
     const sign = adapter.current?.ctx.signMessage
-    if (!sign) throw new Error('This wallet cannot sign messages, which Coinop needs to log you in. Try Phantom, Solflare or Backpack.')
+    if (!sign) throw new Error('This wallet cannot sign messages, which Ploot needs to log you in. Try Phantom, Solflare or Backpack.')
     try {
       const signature = await sign(bytes)
       const { default: bs58 } = await import('bs58')
@@ -306,7 +310,7 @@ export function WalletProvider({ mode, children }: { mode: ChainMode; children: 
       const signature = await signMessage(message)
       await api('/api/auth/verify', { body: { wallet, nonce, signature } })
       const now = await refreshSession()
-      if (now.wallet !== wallet) throw new Error('Sign-in did not stick. Allow cookies for Coinop and try again.')
+      if (now.wallet !== wallet) throw new Error('Sign-in did not stick. Allow cookies for Ploot and try again.')
       return wallet
     })().finally(() => { signingIn.current = null })
     return signingIn.current
@@ -324,25 +328,25 @@ export function WalletProvider({ mode, children }: { mode: ChainMode; children: 
   }, [isDemo, connect])
 
   const demoIntent = useCallback((intent: string) => {
-    if (!isDemo) throw new Error('Coinop sent a demo action while real wallets are on. Reload the page and try again.')
+    if (!isDemo) throw new Error('Ploot sent a demo action while real wallets are on. Reload the page and try again.')
     return `demo:${intent}`
   }, [isDemo])
 
   const send = useCallback(async (signable: Signable): Promise<string> => {
     if (signable.kind === 'demo') return demoIntent(signable.intent)
     // Our server sends these itself, after it has checked and stored them. A wallet that sends one would skip that.
-    if (signable.kind === 'sign') throw new Error('Coinop asked your wallet the wrong way, so nothing was sent. Reload the page and try again.')
+    if (signable.kind === 'sign') throw new Error('Ploot asked your wallet the wrong way, so nothing was sent. Reload the page and try again.')
     const { a, tx } = await open(signable)
     try {
       return await a.ctx.sendTransaction(tx, a.connection, { preflightCommitment: 'confirmed', maxRetries: 5 })
     } catch (e) {
-      throw walletError(e)
+      throw walletError(e, true)
     }
   }, [demoIntent, open])
 
   const sign = useCallback(async (signable: Signable): Promise<string> => {
     if (signable.kind === 'demo') return demoIntent(signable.intent)
-    if (signable.kind !== 'sign') throw new Error('Coinop asked your wallet the wrong way, so nothing was signed. Reload the page and try again.')
+    if (signable.kind !== 'sign') throw new Error('Ploot asked your wallet the wrong way, so nothing was signed. Reload the page and try again.')
     const { a, tx } = await open(signable)
     if (!a.ctx.signTransaction) throw new Error('This wallet cannot sign without sending, which is needed here. Try Phantom, Solflare or Backpack.')
     try {
@@ -354,8 +358,8 @@ export function WalletProvider({ mode, children }: { mode: ChainMode; children: 
 
   const session = address !== null && me.wallet === address ? me.wallet : null
   const value = useMemo<WalletState>(
-    () => ({ address, connecting, isDemo, wallets, connect, disconnect, signIn, send, sign, ready, session, admin: session !== null && me.admin }),
-    [address, connecting, isDemo, wallets, connect, disconnect, signIn, send, sign, ready, session, me.admin],
+    () => ({ address, connecting, isDemo, wallets, connect, disconnect, signIn, send, sign, signMessage, ready, session, admin: session !== null && me.admin }),
+    [address, connecting, isDemo, wallets, connect, disconnect, signIn, send, sign, signMessage, ready, session, me.admin],
   )
 
   const closePicker = () => {
@@ -406,7 +410,7 @@ function Picker({ loading, wallets, connecting, error, onPick }: { loading: bool
           </button>
         ))}
         {error && <p role="alert" className="pt-2 text-sm font-medium text-down">{error}</p>}
-        <p className="pt-2 text-sm text-ink-3">Connecting only shares your address. Coinop can never move anything out of your wallet without a signature from you.</p>
+        <p className="pt-2 text-sm text-ink-3">Connecting only shares your address. Ploot can never move anything out of your wallet without a signature from you.</p>
       </div>
     )
   }
@@ -415,7 +419,7 @@ function Picker({ loading, wallets, connecting, error, onPick }: { loading: bool
   const origin = encodeURIComponent(location.origin)
   return (
     <div className="space-y-2">
-      <p className="pb-2 text-ink-2">{phone ? 'Open Coinop inside your wallet app to connect.' : 'No Solana wallet found in this browser. Install one, then reload this page.'}</p>
+      <p className="pb-2 text-ink-2">{phone ? 'Open Ploot inside your wallet app to connect.' : 'No Solana wallet found in this browser. Install one, then reload this page.'}</p>
       {GET_WALLETS.filter((w) => !phone || w.open).map((w) => (
         <a key={w.name} className={rowClass} href={phone && w.open ? w.open(here, origin) : w.url} target={phone ? undefined : '_blank'} rel="noreferrer">
           <span className="flex-1">{phone ? `Open in ${w.name}` : `Get ${w.name}`}</span>

@@ -6,6 +6,8 @@ import { FakeRouter, MANIFEST, sandbox } from './builder-helpers'
 
 const shooter = manifestSchema.parse(JSON.parse(readFileSync('games/templates/fps/manifest.json', 'utf8')))
 const root = sandbox()
+// The shooter runs on the realistic engine. Nothing is played here, so an empty file is enough.
+mkdirSync(path.join(root, 'public/engine/v1'), { recursive: true }); writeFileSync(path.join(root, 'public/engine/v1/engine-real.js'), '')
 const D = await import('../src/lib/server/db')
 const O = await import('../src/lib/server/ai/openrouter')
 const { effectProblems, planFor, planIsFree, templateFromWords } = await import('../src/lib/server/ai/plan')
@@ -568,4 +570,12 @@ test('a plan brings the dials and moments of its template, says whether packs we
     for (const r of e.rules) if (r.when.on === 'moment') expect(p.moments.map((m) => m.key)).toContain(r.when.key)
     expect(Object.values(e.treasury.fees).reduce((a, b) => a + b, 0)).toBe(100)
   }
+})
+
+test('the last noun says what a game is, and a kind in front of it that we do not have is only its look', () => {
+  library('fps', 'racer', 'towers', 'cards', 'runner', 'puzzle', 'blocks', 'slasher', 'dash')
+  for (const [idea, kind] of [['a cozy farming tower defense where chickens defend the barn', 'towers'], ['farm themed tower defence', 'towers'], ['a fishing card game', 'cards'], ['a golf racer with tiny cars', 'racer']] as const)
+    expect(templateFromWords(idea).template, idea).toBe(kind)
+  // The kind alone is still the kind.
+  for (const [idea, kind] of [['a cozy farming game', 'towers'], ['a farming simulator', 'towers']] as const) expect(templateFromWords(idea).clear && templateFromWords(idea).template === kind, idea).toBe(false)
 })

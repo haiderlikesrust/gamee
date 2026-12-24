@@ -1,10 +1,12 @@
 import { asSentence, type Topic } from '../../../brief'
+import { oneConsole } from '../../../consoles'
 import { lengthOf, UNITS } from '../../../limits'
 import type { Moment, TemplateId, Without } from '../../../types'
-import { rulesInPrompt } from '../read/prompt'
-import { timedInPrompt } from '../read/times'
+import { earningsIn, noPayment } from '../read/earn'
+import { paysCoins, readPrompt } from '../read/prompt'
+import { isDatedEvent, timedInPrompt } from '../read/times'
 import { writtenOut } from '../read/words'
-import { cannotIn, evenly, type Found } from './can'
+import { cannotIn, evenly, isMoney, type Found } from './can'
 
 // What a description says already, and what it leaves open. By words, in English, Spanish, French, German and
 // Portuguese. A topic that is said is never asked. When in doubt it counts as open: one tap answers it, and
@@ -46,13 +48,15 @@ const IN_TURN = any('at first', 'first', 'then', 'later', 'gets?', 'getting', 'b
 const LONG = any('\\d+ ?(?:minutes?|mins?|seconds?|secs?|minutos|segundos|minuten|sekunden)', '(?:one|two|three|five|ten|a few|fifteen) (?:minutes?|seconds?)', 'quick(?: \\w+)?', 'short(?: \\w+)?', 'long runs?', 'endless(?:ly)?', 'as long as', '\\d+ (?:laps|waves|holes|levels|rounds|nights?)', 'nine holes', 'infinit\\w+', 'corta?s?', 'kurze?', 'courtes?')
 const NEVER = any("(?:no|without|never|nothing|not? any|don'?t (?:want|add|use|put)) (?!one\\b|body\\b|limit|end\\b|idea)(?:\\w+ ?){1,4}", 'sin \\w+', 'nada de \\w+', 'sans \\w+', 'pas de \\w+', 'ohne \\w+', 'keine? \\w+', 'sem \\w+')
 /** The best players, in Spanish, French, German and Portuguese. */
-export const BEST_ABROAD = 'mejor(?:es)?|mas rapid[oa]s?|ganador(?:es)?|meilleure?s?|plus rapides?|gagnants?|beste[nr]?|schnellste[nr]?|gewinner|melhor(?:es)?|mais rapid[oa]s?|vencedor(?:es)?'
-const FOR_FUN = any('just for fun', 'only for fun', 'no (?:coins?|prizes?|rewards?|earning)', 'nobody (?:earns?|wins?) (?:\\w+ )?coins?')
+export const BEST_ABROAD = 'mayor(?:es)?|mas (?:alt|larg|grand)[oae]s?|maior(?:es)?|mais (?:alt|long)[oa]s?|(?:hochst|langst|grosst|groest|weitest)e[nr]?|plus (?:haut|long|grand)(?:ue)?e?s?|mejor(?:es)?|mas rapid[oa]s?|ganador(?:es)?|meilleure?s?|plus rapides?|gagnants?|beste[nr]?|schnellste[nr]?|gewinner|melhor(?:es)?|mais rapid[oa]s?|vencedor(?:es)?'
+const FOR_FUN = any('just for fun', 'only for fun', 'no (?:coins?|prizes?|rewards?|earning)(?! (?:for|to|when|if|after|per|at|on|in|behind|under) (?!(?:any(?:one|body)?|players?|playing|winning|it|this|now|the players?)(?![a-z])))', 'nobody (?:earns?|wins?) (?:\\w+ )?coins?')
 const EARNS = any(
   `(?:${BEST_ABROAD}) (?:\\w+ ){0,3}(?:cada|del?|por|todos los|chaque|par|du|jede[nrsm]?|pro|des|der|todo|do|da) (?:\\w+ )?(?:dias?|semanas?|jours?|semaines?|tag(?:es)?|woche)`, '(?:gan(?:a|an|e|en)|recib\\w+|gagn\\w+|recoi\\w+|bekomm\\w+|gewinn\\w+|kriegt?|ganh\\w+|receb\\w+) (?:\\w+ ){0,3}(?:monedas?|munzen|moedas?|pieces|jetons|coins?|tokens?)',
   '(?:daily|weekly|monthly|hourly) (?:\\w+ ){0,2}(?:contests?|tournaments?|prizes?|cups?|competitions?|rewards?|leaderboards?)', '(?:contests?|tournaments?|competitions?) (?:every|each) \\w+', '(?:best|top|highest) (?:\\w+ ){0,4}(?:every|each|of the|a|per) (?:day|week|month|hour)', '(?:best|top \\w+|highest) (?:\\w+ ){0,3}(?:wins?|gets?|earns?|share) (?:\\w+ ){0,3}(?:coins?|tokens?|prizes?)',
   '(?:when|if|for|every|each|everyone who|everybody who|whoever|who|players? (?:who|that)) (?:\\w+ ){1,9}(?:gets?|earns?|wins?|gives?|pays?|drops?|receives?) (?:\\w+ ){0,3}(?:coins?|tokens?)', '(?:earns?|gets?|wins?|gives?|pays?|drops?|receives?) (?:\\w+ ){0,3}(?:coins?|tokens?) (?:for|when|if|every|each) \\w+', '(?:every|each) \\w+ (?:\\w+ )?(?:drops?|gives?|pays?) (?:\\w+ ){0,2}(?:coins?|tokens?)',
 )
+
+const FOR_BEST = any('(?:best|top|fastest|highest|last) (?:\\w+ ){0,3}(?:splits?|shares?|wins?|gets?|takes?) (?:\\w+ ){0,4}(?:pot|prizes?|coins?|tokens?|paid)')
 
 /** What is special about each kind of game. When one of these stands in the description, the question about it is not asked. */
 const SPECIAL: Record<TemplateId, RegExp> = {
@@ -104,9 +108,34 @@ const PAID = any('(?:wins?|gets?|earns?|gan(?:a|an|e|en)|gewinn\\w*|bekomm\\w*|g
 /** A contest or an event with its time: "every 30 minutes the best 3". It is offered in step 3, and nothing the AI could build. */
 const isTimed = (text: string) => { const { contests, events } = timedInPrompt(text); return contests.length + events.length > 0 }
 
-/** The sentence that says who earns coins, when it says so. */
-export const earningIn = (prompt: string) => [...wishesIn(prompt), ...prompt.split(PARTS).map((s) => s.trim())].find((s) => has(evenly(s), EARNS)) ?? null
-export const isForFun = (prompt: string) => has(evenly(prompt), FOR_FUN)
+const bare = (s: string) => evenly(writtenOut(s)).replace(/[^a-z0-9]+/g, ' ').trim()
+/** Whether two texts are about the same words of a description. */
+export function overlaps(a: string, b: string): boolean {
+  const [x, y] = [bare(a), bare(b)], words = x.split(' ')
+  return x.length > 0 && y.length > 0 && (x.includes(y) || y.includes(x) || words.some((_, i) => i + 4 <= words.length && ` ${y} `.includes(` ${words.slice(i, i + 4).join(' ')} `)))
+}
+const FILLS = new Set('a an the and but so then also ok please pls you they we i it is are be will get gets getting to for of my your their our this that with players player everyone everybody somebody someone'.split(' '))
+/** Whether a wish asks for nothing beyond these words, only said a little longer. "The first player who beats the boss" asks for more than "beats the boss". */
+export const saysNoMore = (wish: string, words: string[]) => { const known = new Set(words.flatMap((x) => bare(x).split(' '))), own = bare(wish).split(' ').filter(Boolean); return own.length > 0 && words.some((x) => overlaps(x, wish)) && own.every((w) => known.has(w) || FILLS.has(w)) }
+/** Whether all of the first text stands in the second one. */
+export const within = (a: string, b: string) => ` ${bare(b)} `.includes(` ${bare(a)} `)
+/** A prize for the best without a time the site can read, like "best 3 split half the event pot" on a weekend. */
+export const prizesLeft = (prompt: string) => wishesIn(prompt).filter((s) => has(evenly(s), FOR_BEST) && !isTimed(s) && !cannotIn(s, true).length)
+/** Everything in it that says who earns coins and that nothing on the page offers yet. offered: the words that offers stand on. */
+export function earningsLeft(prompt: string, offered: string[]): string[] {
+  const whole = prompt.split(PARTS).map((s) => s?.trim() ?? ''), seen: string[] = []
+  for (const s of [...wishesIn(prompt), ...whole]) if (has(evenly(s), EARNS) && !/(?<![a-z])(?:no|not|dont|never|nobody|nothing|without)(?![a-z])/.test(bare(s)) && !isTimed(s) && !noPayment(s) && ![...offered, ...seen].some((o) => overlaps(o, s)) && !cannotIn(s).some((f) => isMoney(f.id))) seen.push(s)
+  return seen
+}
+/** Nobody shall earn anything. "Headshots pay 5 coins, the parrot is just for fun" is about the parrot. */
+export function isForFun(prompt: string): boolean {
+  if (!has(evenly(prompt), FOR_FUN)) return false
+  const rest = wishesIn(prompt, Infinity).filter((w) => !has(evenly(w), FOR_FUN)).join('. ')
+  return !earningsIn(rest, []).found.length
+}
+
+/** It says what players get coins for, with or without a number. */
+const paysIn = (prompt: string, moments: Moment[], without: readonly Without[]) => { const book = readPrompt(prompt, moments, without); return book.said.some((s) => paysCoins(s.rule)) || book.open.length + book.unclear.length > 0 }
 
 export function readDescription(prompt: string, kind: Kind, moments: Moment[], without: readonly Without[] = []): Reading {
   const cannot = cannotIn(prompt)
@@ -127,7 +156,7 @@ export function readDescription(prompt: string, kind: Kind, moments: Moment[], w
   // Runs of half an hour do not fit into a round of ten minutes. The builder hears how long the rounds are, see contestsPart() in prompts.ts.
   if (has(low, LONG) || timedInPrompt(prompt).contests.some((c) => lengthOf(c) < UNITS.hour)) said.add('long')
   if (has(low, NEVER)) said.add('never')
-  if (has(low, FOR_FUN) || has(rest, EARNS) || isTimed(rest) || rulesInPrompt(prompt, moments, without).some((r) => r.then.some((t) => t.do === 'coins'))) said.add('coins')
+  if (has(low, FOR_FUN) || has(rest, EARNS) || isTimed(rest) || paysIn(prompt, moments, without)) said.add('coins')
   return { words, said, cannot, easyAndHard: has(low, EASY) && has(low, TOUGH) && !has(low, IN_TURN), both: wantedAndNot(prompt) }
 }
 
@@ -144,6 +173,12 @@ const EMPTY = new Set('a an the me us my your of like type kind style game games
 /** In front of a name that somebody plays, or plays against. Elsewhere a borrowed name is just left out. */
 const SOMEBODY = /(?:^|\s)(?:vs\.?|versus|against|as|fights?|beats?|play(?:s|ing)?|kills?|chas(?:e|es|ing)|saves?)\s+$/i
 
+/** "A shooter where 100 players fight each other in the streets": without the fight, "where" has nothing to say any more. */
+const LEADS_IN = /(?<![\p{L}])(?:where|in which|who|that)(?:\s+(?:you|i|we|they|everybody|everyone|(?:the )?players?))?\s*$/iu
+const SOMEWHERE_ELSE = /^\s*(?:in|on|at|inside|under|over|above|below|through|across|along|near|between|behind|around|during|with)(?![\p{L}])/iu
+/** In front of a store or a console, where it only says to bring the game there. */
+const PUT_IT_ON = /(^|[\s,;.!?])(?:(?:and|also|then|please|pls|plz|i (?:want|need|d like) (?:you )?to|can (?:you|u|we)|lets|let's|so)\s+)*(?:(?:put|release|publish|launch|bring|get|ship|upload|make|port|drop|have|sell)(?:ed|s|ing)?\s+(?:it|this|that|the game|my game)(?:\s+(?:out|up|available|work|run|playable))?(?:\s+(?:on|for|to|in|onto))?|for|on|to|in|onto)(?:\s+(?:the|an?|my|your))?\s*$/i
+
 /** A line without what cannot be done and without borrowed names, or nothing when only filler is left. */
 export function withoutHits(text: string, hits: Found[]): string {
   if (!hits.length) return text
@@ -155,17 +190,21 @@ export function withoutHits(text: string, hits: Found[]): string {
     const between = text.slice(from, h.at)
     // "Pikachu runs slot machines": without both, what stands between them says nothing any more.
     const stranded = last?.id === 'brands' && h.id !== 'together' && h.id !== 'brands' && !/[,;.]/.test(between) && between.trim().split(/\s+/).length < 3
-    out += stranded ? ' ' : between
+    // "Put it on the app store and on playstation": without the two of them nothing of it is left to say.
+    const shop = last?.id === 'platform' && h.id === 'platform' && /^[\s,&/]*(?:and|or|y|und|et|e|o)?\s*$/i.test(between)
+    out += stranded || shop ? ' ' : between
+    if (h.id === 'platform') out = out.replace(PUT_IT_ON, '$1') + (/^ (?:games?|shooters?|racers?|runners?|puzzles?|adventures?|worlds?)(?![a-z])/i.test(text.slice(h.end)) ? /^(?:an?|the) /i.exec(text.slice(h.at, h.end))?.[0].trim() ?? '' : '')
     // "The pikachu is in a cave": without the name somebody still is.
     const does = h.id === 'brands' && /^\s+(?:is|are|was|has|have|can|must|will|\w+(?<!s)s)\b/i.test(text.slice(h.end)) && /(?:^|[\s.])(?:the|a|an)\s+$/i.test(out)
     if (does) out = out.replace(/(?:the|a|an)\s+$/i, '')
     if (does || h.id === 'people' || (h.id === 'brands' && SOMEBODY.test(out))) out += 'somebody'
-    from = h.end
+    else if (SOMEWHERE_ELSE.test(text.slice(h.end))) out = out.replace(LEADS_IN, '')
+    from = h.end + (h.id === 'platform' ? /^\s*(?:headsets?|glasses|goggles|stores?|consoles?|versions?|too|as well|also)(?![\p{L}\p{N}])/iu.exec(text.slice(h.end))?.[0].length ?? 0 : 0)
     last = h
   }
   out = (out + text.slice(from)).replace(/\b(?:like|as|similar to|based on|inspired by|in the style of)\b(?=\s*(?:$|[,.]|(?:game|type|style|and|but|with)\b))/gi, ' ')
     // What stood between two words is gone, and with it the reason for one of them: "with slot machines and roulette where".
-    .replace(/\b(?:with|and|or|of|from|for)(?=\s+(?:and|or|with|where|but|to|for|of)\b)/gi, ' ').replace(/\b(?:with|and|or|of|from|for)(?=\s+(?:and|or|with|where|but|to|for|of)\b)/gi, ' ').replace(/^\s*(?:style|type|like|clone)\b/i, ' ').replace(/^\s*(?:but|and|or)\s+/i, '').replace(/\s+/g, ' ').replace(/\s(?=[,;.])/g, '').replace(/^[\s,;:.]+|[\s,;:]+$/g, '')
+    .replace(/\b(?:with|and|or|of|from|for)(?=\s+(?:and|or|with|where|but|to|for|of)\b)/gi, ' ').replace(/\b(?:with|and|or|of|from|for)(?=\s+(?:and|or|with|where|but|to|for|of)\b)/gi, ' ').replace(/^\s*(?:style|type|like|clone)\b/i, ' ').replace(/^\s*(?:but|and|or)\s+/i, '').replace(/\s+/g, ' ').replace(/\s(?=[,;.])/g, '').replace(/,\s*(?=[,;.])/g, '').replace(/^[\s,;:.]+|[\s,;:]+$/g, '')
   for (let last = ''; last !== out;) { last = out; out = out.replace(/\s(?:and|or|but|with|where|who|that|for|against|from|of|to|a|an|the|some|real)$/i, '').replace(/\s(?:where|that|so) (?:you|they|players?|we|i|everybody|everyone)(?: can| could| will)?$/i, '').replace(/[\s,;:]+$/, '') }
   return (evenly(out).match(/[a-z0-9']+/g) ?? []).some((w) => !EMPTY.has(w)) ? out : ''
 }
@@ -177,18 +216,20 @@ const BULLET = /^(?:[-–—*•·>#]+(?:\s+|(?=\p{L}))|\d{1,2}[.)]\s+)+/u
 /** "How it plays:" announces something and wishes for nothing. */
 const HEADING = /^\S+(?:\s+\S+){0,4}\s*:$/
 const hasWords = (x: string | undefined) => /[\p{L}\p{N}]/u.test(x ?? '')
+/** Nobody lists more than that. What comes after stays together as one part. */
+const MOST_PARTS = 60
 
 function sentencesIn(prompt: string): string[] {
   const all = prompt.split(PARTS).map((s) => s?.trim().replace(BULLET, '') ?? '').filter(hasWords)
-  const some = all.filter((s) => !HEADING.test(s))
-  return some.length ? some : all
+  const some = all.filter((s) => !HEADING.test(s)), out = some.length ? some : all
+  return out.length <= MOST_PARTS ? out : [...out.slice(0, MOST_PARTS - 1), out.slice(MOST_PARTS - 1).join('. ')]
 }
 /** The parts of one sentence, as they were written. Two words are not a wish of their own, they belong to the one in front: "with fog, rain and mud". */
 function partsOf(sentence: string): string[] {
   const parts: [from: number, to: number][] = []
   const text = ([from, to]: [number, number]) => sentence.slice(from, to).trim()
   let at = 0
-  for (const m of [...sentence.matchAll(new RegExp(LIST.source, 'gi')), null]) {
+  for (const m of [...[...sentence.matchAll(new RegExp(LIST.source, 'gi'))].slice(0, MOST_PARTS - 1), null]) {
     const part: [number, number] = [at, m ? m.index : sentence.length]
     at = m ? m.index + m[0].length : at
     const p = text(part)
@@ -201,10 +242,14 @@ function partsOf(sentence: string): string[] {
   return parts.map(text)
 }
 
+/** "But only first time" says how often what stands before it happens. Alone it reads like a wish for something that is remembered from run to run. */
+const HOW_OFTEN = /^(?:(?:but|and|only|just|thats|that['’]?s|its|it['’]?s|max|maximum|at most|up to|not more than|no more than)\s+)*(?:(?:for\s+)?(?:the\s+|their\s+|your\s+)?(?:very\s+)?first time|once|one time|twice|(?:\d{1,3}|two|three|five|ten)\s?(?:x|times?))(?:\s+(?:only|ever|max|in total|(?:a|an|per|each|every)\s+(?:hour|day|week|month|run|round|game|player|person|user|wallet|one)))*$/i
+const withHowOften = (parts: string[]) => parts.reduce<string[]>((all, part) => (all.length && HOW_OFTEN.test(part.trim().replace(/[.!]+$/, '')) ? [...all.slice(0, -1), `${all.at(-1)}, ${part}`] : [...all, part]), [])
+
 /** The description cut into single wishes: sentences, and their parts when there are few. Every word is in one of them. */
 export function wishesIn(prompt: string, most = 40): string[] {
   const sentences = sentencesIn(prompt)
-  const parts = sentences.flatMap(partsOf)
+  const parts = sentences.flatMap((s) => withHowOften(partsOf(s)))
   const fit = parts.length <= most ? parts : sentences
   return fit.length <= most ? fit : [...fit.slice(0, most - 1), fit.slice(most - 1).join('. ')]
 }
@@ -219,7 +264,7 @@ const clean = (part: string) => { const asked = quiet(part).replace(HELLO, '').r
 /** The description without what cannot be done, as sentences. Whole sentences stay as they were written. without: wishes that stand somewhere else in the brief, so that a line can be changed without the text saying the opposite. */
 export function sayAgain(prompt: string, without: string[] = []): string {
   const gone = new Set(without)
-  return sentencesIn(prompt).flatMap((s) => {
+  return sentencesIn(oneConsole(prompt)).flatMap((s) => {
     const parts = partsOf(s)
     const some = parts.some((w) => gone.has(w) || (gone.size > 0 && endsWithout(w)))
     if (!some && !cannotIn(s).length) return [asSentence(clean(s))]
@@ -238,6 +283,8 @@ function endsWithout(wish: string): { at: number; what: string } | null {
   const m = WITHOUT.exec(wish.replace(POLITE, blank).trimEnd())
   return m && !cannotIn(wish).length && !NO.test(wish) ? { at: m.index, what: m[1]! } : null
 }
+/** "No coins for second place" is about who earns, and nothing a build could leave out. */
+const NOBODY_EARNS = /^(?:any )?(?:(?:free|extra) )?(?:coins?|tokens?|\$\w+|rewards?|prizes?|payouts?|money) (?:for|to|when|if|after|per)(?!\p{L})/iu
 export interface Lines { must: string[]; never: string[]; /** The wishes they stand in. */ from: string[] }
 /** most: how many of each there is room for. What has no room stays in the text about the game. */
 export function linesIn(prompt: string, most = Infinity): Lines {
@@ -247,7 +294,7 @@ export function linesIn(prompt: string, most = Infinity): Lines {
     const clear = withoutHits(w, cannotIn(w)).replace(POLITE, '')
     // Who earns coins is a rule or a contest, and never something the AI has to build.
     if (!clear || cannotIn(w, true).some((f) => f.id === 'paying') || isTimed(w)) continue
-    if (NO.test(clear)) { const what = clear.replace(NO, '').trim(); if (!cannotIn(what).length) add(never, what, w) } else if (MUST.test(clear)) add(must, clear.replace(ASKING, ''), w)
+    if (NO.test(clear)) { const what = clear.replace(NO, '').trim(); if (!cannotIn(what).length && !NOBODY_EARNS.test(what) && !/^(?:wait|sorry|actually|i mean|scratch that|just|but|or rather)(?!\p{L})/iu.test(what)) add(never, what, w) } else if (MUST.test(clear)) add(must, clear.replace(ASKING, ''), w)
     else { const end = endsWithout(w); if (end) add(never, end.what) }
   }
   return { must, never, from }
@@ -257,18 +304,20 @@ const stems = (text: string) => (evenly(text).match(/[a-z]{3,}/g) ?? []).map((w)
 /** The wishes that say easy and hard at once, and little else. */
 export const levelWishes = (prompt: string) => wishesIn(prompt, Infinity).filter((w) => w.split(/\s+/).length < 9 && has(evenly(w), EASY) && has(evenly(w), TOUGH))
 
-/** Wishes that say a time and a contest or an event together: "30 minutes after the launch, a race for an hour" is one, in two parts. */
-export const timedWishes = (prompt: string) => sentencesIn(prompt).filter(isTimed).flatMap((s) => { const parts = partsOf(s), own = parts.filter(isTimed); return own.length ? own : parts })
+/** Wishes that say a time and a contest or an event together: "30 minutes after the launch, a race for an hour" is one, in two parts. A day of the calendar is a time as well. */
+export const timedWishes = (prompt: string) => sentencesIn(prompt).filter((s) => isTimed(s) || isDatedEvent(s)).flatMap((s) => { const parts = partsOf(s), own = parts.filter((p) => isTimed(p) || isDatedEvent(p)); return own.length ? own : parts })
 /** The same as a creator reads them: "30 minutes after the launch, a race for an hour" says it only as a whole. */
-export const coinLines = (prompt: string) => {
+export const coinLines = (prompt: string, moments: Moment[] = []) => {
   const whole = sentencesIn(prompt).filter((s) => isTimed(s) && !partsOf(s).some(isTimed))
   const parts = new Set(whole.flatMap(partsOf))
-  return [...coinWishes(prompt).filter((w) => !parts.has(w)), ...whole]
+  return [...coinWishes(prompt, moments).filter((w) => !parts.has(w)), ...whole]
 }
 /** The wishes that say who earns coins. */
-export function coinWishes(prompt: string): string[] {
-  const timed = new Set(timedWishes(prompt))
-  return wishesIn(prompt, Infinity).filter((w) => timed.has(w) || has(evenly(w), EARNS) || cannotIn(w, true).some((f) => f.id === 'paying'))
+export function coinWishes(prompt: string, moments: Moment[] = []): string[] {
+  const timed = new Set(timedWishes(prompt)), { found, unclear } = earningsIn(prompt, moments), paid = [...found.map((f) => f.quote), ...unclear]
+  // "Nobody gets coins for dying" is nothing that still has to be set.
+  const denied = (w: string) => /^(?:(?:and|but|also|so) )?(?:nobody|no one|noone|nothing|never|no|u dont|you dont|you do not|players? (?:dont|do not)) /.test(bare(w)) && !paid.some((p) => overlaps(p, w))
+  return wishesIn(prompt, Infinity).filter((w) => timed.has(w) || (has(evenly(w), EARNS) && !denied(w)) || has(evenly(w), FOR_BEST) || (/\d|coin|token|\$/i.test(w) && paid.some((p) => overlaps(p, w))) || (cannotIn(w, true).some((f) => f.id === 'paying') && !denied(w)))
 }
 
 /** What the description does not want and speaks about all the same, or null. "No enemies, and you kill as many enemies as you can." */

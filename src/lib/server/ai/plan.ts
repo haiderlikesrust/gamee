@@ -16,7 +16,7 @@ import { ELSEWHERE, GENRES, MISREAD, negatedIn, ORDINARY, REAL_WORDS } from './g
 import { shopFromWords, suggested } from './plan-economy'
 import { wantsPacks, withoutBrands, withoutPacks } from './plan-packs'
 import { readManifest } from './policy'
-import { rulesInPrompt } from './read/prompt'
+import { readPrompt } from './read/prompt'
 import { canPay, timedInPrompt } from './read/times'
 import { CHAT as SHORT } from './read/words'
 import { askSmall, object } from './small-model'
@@ -40,7 +40,7 @@ type Ready = TemplateId[]
  * version number drops what older word lists got wrong.
  */
 const hashOf = (text: string, fit: GamePlan['fit'], ready: Ready) =>
-  createHash('sha256').update(`plan:v8:${fit === 'good' ? '' : ready.join()}:${text}`).digest('hex')
+  createHash('sha256').update(`plan:v12:${fit === 'good' ? '' : ready.join()}:${text}`).digest('hex')
 
 /** What is kept. The rest of a plan comes from the template and the words, and those are always there. */
 type Kept = Pick<GamePlan, 'template' | 'fit' | 'economy'>
@@ -72,7 +72,11 @@ export async function planFor(prompt: string, { mayUseModel, start }: { mayUseMo
   const said = draftSchema.shape.prompt.parse(prompt)
   const kept = start ? chosenPlan(said, start) : await keptPlan(said, mayUseModel)
   const m = templateManifest(kept.template)
-  return { ...kept, dials: dialsOf(m), moments: m.moments, without: m.without, packs: wantsPacks(said), said: rulesInPrompt(said, m.moments, m.without), timed: timedInPrompt(said) }
+  const book = readPrompt(said, m.moments, m.without), notes = book.said.filter((s) => s.notes.length).map((s) => [s.rule.id, s.notes.join(' ')])
+  return {
+    ...kept, dials: dialsOf(m), moments: m.moments, without: m.without, packs: wantsPacks(said), said: book.said.map((s) => s.rule), timed: timedInPrompt(said),
+    ...(notes.length && { notes: Object.fromEntries(notes) }), ...(book.open.length && { open: book.open.map((o) => o.moment) }),
+  }
 }
 
 /** The base somebody chose, and a word about it when their description clearly means another kind of game. */
@@ -112,6 +116,9 @@ async function keptPlan(said: string, mayUseModel: boolean): Promise<Kept> {
 
 /** True when asking for this plan again cannot cost anything. */
 export const planIsFree = (prompt: string) => env().AI_MODE !== 'openrouter' || stored(normal(prompt), templatesOnDisk()) !== null || templateFromWords(prompt).clear
+
+/** A model could say more about these words than we can, and none has read them yet. */
+export const isUnread = (prompt: string) => !planIsFree(prompt)
 
 /** A model read these words before, and none of the games that are ready plays like them. */
 export const modelFoundNone = (prompt: string) => !templateFromWords(prompt).clear && stored(normal(prompt), templatesOnDisk())?.fit === 'loose'
@@ -232,7 +239,12 @@ function matched(text: string): Matched {
   const kept = hits.filter((h) => !hits.some((k) => k.at < h.end && h.at < k.end && longer(k, h) > 0))
 
   const isNegated = negatedIn(text, kept)
-  const [wanted, unwanted] = [kept.filter((k) => !isNegated(k)), kept.filter(isNegated)]
+  // The last noun says what a thing is: a "farming tower defence" is tower defence, and "farming" is only what it looks like.
+  // This counts where we have the second kind and not the first, so it never takes a game of ours away from anybody.
+  const ready = templatesOnDisk()
+  const isLook = (h: Hit) => h.rule.points === NAME && TEMPLATE_IDS.some((t) => t === h.rule.side && !ready.includes(t)) && !/ (?:games?|sim(?:ulator)?s?)$/.test(text.slice(h.at, h.end))
+    && kept.some((k) => k.rule.points === NAME && ready.some((t) => t === k.rule.side) && k.at > h.at && !isNegated(k) && /^ (?:(?:themed?|styled?|inspired|based) )?$/.test(text.slice(h.end, k.at)))
+  const [wanted, unwanted] = [kept.filter((k) => !isNegated(k) && !isLook(k)), kept.filter(isNegated)]
   const ideas = new Map<string, { rule: Rule; points: number }>()
   for (const { rule, words, at } of wanted) {
     // What stands first breaks a tie. "Chess with tanks" is chess.

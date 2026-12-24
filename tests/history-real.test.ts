@@ -12,7 +12,7 @@ import { blankEconomy } from '../src/lib/rules'
 // The history of a treasury as an RPC tells it: in pages, newest first, in two lists. The RPC here answers from a list
 // that the test writes, on this computer only.
 
-const DATA = mkdtempSync(path.join(tmpdir(), 'coinop-history-'))
+const DATA = mkdtempSync(path.join(tmpdir(), 'ploot-history-'))
 const key = () => Keypair.generate().publicKey.toBase58()
 const [keeper, ops, mint] = [Keypair.generate(), key(), key()]
 const MEMO_PROGRAM = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr'
@@ -125,11 +125,11 @@ test('prizes, purchases, gifts and what the owner moved are told apart by who si
   const [ann, stranger] = [key(), key()]
   const k = keeper.publicKey.toBase58()
   const offer = { id: 'offer1', mint, wallet: ann, item: 'hat', coin: 5_000_000n }
-  const bought = landed({ signers: [ann], memo: `coinop:${offerMemo(offer)}`, coin: { [ann]: -5_000_000n, [wallet]: 5_000_000n } })
+  const bought = landed({ signers: [ann], memo: `ploot:${offerMemo(offer)}`, coin: { [ann]: -5_000_000n, [wallet]: 5_000_000n } })
   const gift = landed({ in: ['coins'], signers: [stranger], coin: { [stranger]: -90_000_000n, [wallet]: 90_000_000n } })
-  const won = landed({ signers: [k, wallet], memo: 'coinop:reward:g-c-day-2027-01-13-2', coin: { [wallet]: -70_000_000n, [ann]: 70_000_000n } })
+  const won = landed({ signers: [k, wallet], memo: 'ploot:reward:g-c-day-2027-01-13-2', coin: { [wallet]: -70_000_000n, [ann]: 70_000_000n } })
   // Whoever writes our words without the treasury's key gets nothing for it.
-  landed({ signers: [stranger], memo: 'coinop:reward:g-c-day-2027-01-13-1', coin: { [stranger]: -1n, [wallet]: 1n } })
+  landed({ signers: [stranger], memo: 'ploot:reward:g-c-day-2027-01-13-1', coin: { [stranger]: -1n, [wallet]: 1n } })
   const hand = landed({ signers: [wallet], sol: { [wallet]: -2_005_000 }, coin: { [wallet]: -4_000_000n, [stranger]: 4_000_000n } })
   post({ gameId: 'g', account: 'treasury', kind: 'treasury_fee', usd: 1, quote: 5_000_000n, ref: 'earlier', to: 'events' })
 
@@ -147,9 +147,9 @@ test('prizes, purchases, gifts and what the owner moved are told apart by who si
 
 test('one that can still be undone is booked, and looked at again', async () => {
   const k = keeper.publicKey.toBase58()
-  const first = landed({ signers: [k, wallet], memo: 'coinop:reward:g-r-2027-01-13-1', coin: { [wallet]: 0n, [key()]: 0n } })
-  const young = landed({ signers: [k, wallet], memo: 'coinop:burn:burn.abc', coin: { [wallet]: -1_000_000n }, status: 'confirmed' })
-  landed({ signers: [k, wallet], memo: 'coinop:burn:burn.def', coin: { [wallet]: -1_000_000n } })
+  const first = landed({ signers: [k, wallet], memo: 'ploot:reward:g-r-2027-01-13-1', coin: { [wallet]: 0n, [key()]: 0n } })
+  const young = landed({ signers: [k, wallet], memo: 'ploot:burn:burn.abc', coin: { [wallet]: -1_000_000n }, status: 'confirmed' })
+  landed({ signers: [k, wallet], memo: 'ploot:burn:burn.def', coin: { [wallet]: -1_000_000n } })
   await compareBooks('g', true)
   expect(JSON.parse(all<{ value: string }>(`SELECT value FROM kv WHERE key = ?`, `chain.seen:${wallet}`)[0]!.value)).toMatchObject({ wallet: first, coins: first })
   lists.get(wallet)!.find((l) => l.signature === young)!.confirmationStatus = 'finalized'

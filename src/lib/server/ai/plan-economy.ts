@@ -10,7 +10,7 @@ import { GENRES } from './genres'
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
 /** Which moment of a game fits an idea, the best one first. Every game names its own. */
-const BIG = [/^(?:boss|golem|beast|final|king|dragon).*(?:beaten|down|won)$/, /^(?:race-)?won$/, /^(?:match|level|game|floor|run|duel)-(?:won|cleared|done)$/, /^(?:wave|court|camp|lap|night|day|round|level|floor|puzzle|goal|city|tray)-/]
+const BIG = [/^(?:boss|golem|beast|final|king|dragon).*(?:beaten|down|won)$/, /^(?:race-)?won$/, /^(?:match|level|game|floor|run|duel|mission)-(?:won|cleared|done)$/, /^(?:wave|court|camp|house|position|lap|night|day|round|level|floor|puzzle|goal|city|tray)-/]
 const SKILL = [/^perfect-/, /^headshot/, /^parry/, /^(?:chain|combo|streak)-/, /^clean-/, /^(?:quick|drift|trick|overtake|close-call|gem-found|four|double)/]
 const pick = (moments: readonly Moment[], order: RegExp[], not?: string) => order.flatMap((re) => moments.filter((m) => re.test(m.key) && m.key !== not))[0]?.key
 

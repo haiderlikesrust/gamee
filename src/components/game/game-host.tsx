@@ -53,7 +53,7 @@ const BUY_COOLDOWN_MS = 1500
 
 // ---- Sound preference, shared by every host on the page --------------------
 
-const MUTE_KEY = 'coinop:muted'
+const MUTE_KEY = 'ploot:muted'
 const muteListeners = new Set<() => void>()
 const readMuted = () => { try { return localStorage.getItem(MUTE_KEY) === '1' } catch { return false } }
 let mutedNow: boolean | undefined

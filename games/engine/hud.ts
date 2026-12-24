@@ -64,7 +64,7 @@ export class Hud extends Pieces {
 <div class="cg-br"><div class="cg-slots" hidden></div><div class="cg-panel cg-am" hidden><small></small><div class="cg-ammo"><span class="num"></span><span class="num"></span></div></div></div>
 <div class="cg-cross" hidden><b></b><b></b><b></b><b></b><b></b></div><div class="cg-hit"><b></b><b></b><b></b><b></b></div><div class="cg-hurt"><i></i><i></i><i></i></div>
 <div class="cg-prompt" hidden></div><div class="cg-banner" role="status"><b></b><span></span></div><div class="cg-practice" hidden></div><div class="cg-lock" hidden>Click to look around</div></div>
-<div class="cg-screen" role="dialog" aria-modal="true"></div><div class="cg-toasts" aria-live="polite"></div><div class="cg-load"><div></div></div>`
+<div class="cg-screen" role="dialog" aria-modal="true"></div><div class="cg-toasts" aria-live="polite"></div><div class="cg-load"><div></div><p role="status"></p><i hidden></i></div>`
     parent.appendChild(root)
     const q = (s: string) => root.querySelector(s) as HTMLElement
     for (const [k, s] of Object.entries({ hud: '.cg-hud', screen: '.cg-screen', toasts: '.cg-toasts', load: '.cg-load', wave: '.cg-wave', boss: '.cg-boss', pts: '.cg-pts', combo: '.cg-combo', hp: '.cg-main', sh: '.cg-sh', lives: '.cg-lives', more: '.cg-more', am: '.cg-am', slots: '.cg-slots', cross: '.cg-cross', hit: '.cg-hit', prompt: '.cg-prompt', banner: '.cg-banner', practice: '.cg-practice', lock: '.cg-lock', nums: '.cg-nums', marks: '.cg-marks', stats: '.cg-stats', map: '.cg-map', tl: '.cg-tl', tr: '.cg-tr', clock: '.cg-clock', fx: '.cg-fx' })) this.el[k] = q(s)
@@ -89,6 +89,8 @@ export class Hud extends Pieces {
     if (input.touch) this.root.classList.add('touch')
     fx.onNumber = (at, text, o) => this.number(at, text, o)
   }
+  /** Says on the loading screen what is being made. share is how much of it is done, 0 to 1. */
+  loading(text: string, share?: number) { const [p, i] = [this.el.load!.querySelector('p')!, this.el.load!.querySelector('i')!]; p.textContent = text; i.hidden = share === undefined; if (share !== undefined) i.style.setProperty('--k', String(clamp(share))) }
   loaded() { this.el.load!.classList.add('off'); setTimeout(() => this.el.load!.remove(), 700) }
 
   // ---- Screens --------------------------------------------------------------
@@ -289,7 +291,7 @@ export class Hud extends Pieces {
   banner(title: string, sub = '', seconds = 2.2) { const e = this.el.banner!; e.querySelector('b')!.textContent = title; e.querySelector('span')!.textContent = sub; e.style.setProperty('--t', `${seconds}s`); e.classList.remove('on'); void e.offsetWidth; e.classList.add('on')
     // On phones messages stand below the banner for as long as it is there.
     const s = this.root.style; s.setProperty('--bn', `${e.offsetTop + e.offsetHeight + 12}px`); e.onanimationend = () => { e.classList.remove('on'); s.removeProperty('--bn') } }
-  toast(text: string, o: { tone?: 'plain' | 'good' | 'bad'; seconds?: number } = {}) { const d = document.createElement('div'); d.className = o.tone ?? 'plain'; d.textContent = text; const t = this.el.toasts!; while (t.children.length > 2) t.firstChild!.remove(); t.appendChild(d); setTimeout(() => d.remove(), (o.seconds ?? 3.2) * 1000) }
+  toast(text: string, o: { tone?: 'plain' | 'good' | 'bad'; seconds?: number } = {}) { const d = document.createElement('div'); d.className = o.tone ?? 'plain'; d.textContent = text; const t = this.el.toasts!; while (t.children.length > 3) t.firstChild!.remove(); t.appendChild(d); setTimeout(() => d.remove(), (o.seconds ?? 3.2) * 1000) }
   /** Floating marker over a place in the world. Call every update to keep it. Off-screen markers stick to the edge. icon shows a badge, bar a small bar from 0 to 1. */
   marker(id: string, at: PointLike | null, o: { label?: string; color?: string; edge?: boolean; icon?: string; bar?: number } = {}) {
     if (!at) return

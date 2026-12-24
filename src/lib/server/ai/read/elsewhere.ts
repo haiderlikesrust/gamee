@@ -32,15 +32,19 @@ export function elsewhere(c: Clause, g: Terms): string | null {
   if (c.has(`(?:everybody |everyone |anybody |anyone )?holders|(?:holds?|holding|owns?|owning|has|have|having) (?:(?:at least|more than|over|a minimum of) )?${NUM} ?(?:of )?${unit}`)) return `What somebody gets for holding ${g.symbol} is in Players, as a step on the ladder. After that, a rule can be just for them.`
   if (c.has(CONTEST)) return IS_CONTEST
   if (c.has(EVENT)) return IS_EVENT
-  if (c.has(FIRST_ONE) && !g.moments.some((m) => /\bwin\b|won/.test(m.key))) return 'A rule counts for every player on their own, so nobody can be the first. In Players you can make a group of the first players who finished a run.'
+  // In a race the first one is the winner, and that can be a rule. A mission that is won is no race.
+  if (c.has(FIRST_ONE) && !g.moments.some((m) => /\brace\b/.test(m.key))) return 'A rule counts for every player on their own, so nobody can be the first. In Players you can make a group of the first players who finished a run.'
   if (c.has(LOGIN) && !c.has('in a row|streak|for (?:a|one|\\d+) (?:week|days?)')) return `Opening the page is not enough to get something. Write what they have to do, for example "when a run ends, give them 100 ${g.symbol} once a day".`
   return null
 }
 
 const GIVE = '(?:gives?|gets?|getting|pays?|earns?|wins?|receives?|rewards?|awards?|sends?|gain?s?|da|dale|dar|recibe|gana|donne|recoit|gagne|gib|gibt|bekommt|erhalt|recebe|ganha)'
+const SECOND = 'Put the rest into a second rule.', HOW_MANY = 'Say how many coins'
+/** The sentence is about coins, and it was cut in the wrong place or says no number. Another way of reading it can still find one. */
+export const isUnpaid = (problem: string | null) => !!problem && (problem.endsWith(SECOND) || problem.startsWith(HOW_MANY))
 /** Coins that would stand in words. The AI builds those, and it can never pay anything. */
 export function unpaid(c: Clause, g: Terms): string | null {
   const symbol = g.symbol.toLowerCase().replace(/[^a-z0-9]/g, '') || 'coins', unit = `(?:\\$?${symbol}|${COINS})`
-  if (c.has(`${NUM} (?:\\w+ )?${unit}`)) return `Only the prize pot can pay coins, so they need a rule of their own, for example "give them 500 ${g.symbol}". Put the rest into a second rule.`
-  return c.has(`${GIVE} (?:\\w+ ){0,3}${unit}`) ? `Say how many coins, for example "give them 500 ${g.symbol}".` : null
+  if (c.has(`${NUM} (?:\\w+ )?${unit}`)) return `Only the prize pot can pay coins, so they need a rule of their own, for example "give them 500 ${g.symbol}". ${SECOND}`
+  return c.has(`${GIVE} (?:\\w+ ){0,3}${unit}`) ? `${HOW_MANY}, for example "give them 500 ${g.symbol}".` : null
 }

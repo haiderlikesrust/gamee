@@ -1,15 +1,16 @@
-# Coinop engine v1
+# Ploot engine v1
 
 A small 3D game engine for browser games. It gives you the renderer, sky, world pieces, animated characters, controllers, physics, enemies, effects, sound, menus and the coin shop. You write only what makes this game different.
 
 ```js
-import { defineGame, humanoid, weapon } from '@coinop/engine'
+import { defineGame, humanoid, weapon } from '@ploot/engine'
 ```
 
 That is the only package. `THREE` (three.js 0.188) is exported from it too.
 
-This file is what every game needs. More is in five guides. You get the ones your genre uses:
+This file is what every game needs. More is in guides: you get the ones your genre uses, and `read_guide` gives you any other one.
 
+<!-- part guide-list -->
 | Guide | Holds |
 |---|---|
 | `docs/movers.md` | hero under a high camera, planes and spaceships, tanks and boats, one-on-one fights, traffic, getting in and out of vehicles |
@@ -18,14 +19,16 @@ This file is what every game needs. More is in five guides. You get the ones you
 | `docs/props.md` | 160 ready objects such as doors, houses, traps and crops, eleven complete places, more surfaces |
 | `docs/screens.md` | build bars, card hands, choices, dialogue, bags, turns, teams, meters, rhythm songs, icons, more sounds and moods |
 
+<!-- end -->
 Short examples show lines to add. `// top` is the top of the file, `// setup`, `// startRun` and `// update` are the functions. Import what you use.
 
 ## 1. A complete game
 
 `main.js` default-exports `defineGame({ ... })`. `manifest.json` holds the name, theme and tuning. The page that loads them already exists. Never write HTML, and never call `boot` yourself.
 
+<!-- part example: a complete small game in one file -->
 ```js game
-import { creature, defineGame, humanoid, weapon } from '@coinop/engine'
+import { creature, defineGame, humanoid, weapon } from '@ploot/engine'
 import manifest from './manifest.json'
 
 let player, hero, waves, combo
@@ -100,8 +103,11 @@ function hound(ctx) {
 }
 ```
 
-One more function is optional: `idle(dt, ctx)` runs on the title and behind the result card, so walkers, water and lamps you move yourself do not stand still there.
+Two more functions are optional: `idle(dt, ctx)` runs on the title and behind the result card, so walkers, water and lamps you move yourself do not stand still there. `calm(ctx)` is false in the middle of a fight: offers of card packs wait for it.
 
+`setup` may be `async`. If it takes longer than a second, `await ctx.loading('Building the town', 0.4)` between the steps shows the words and how far it is.
+
+<!-- end -->
 ## 2. Rules of the space
 
 - Metres, seconds, radians. Y is up. A person is 1.8 m tall. A door is 2.4 m.
@@ -112,6 +118,7 @@ One more function is optional: `idle(dt, ctx)` runs on the title and behind the 
 
 ## 3. manifest.json
 
+<!-- part example: a complete small game in one file -->
 ```json
 {
   "engine": 1, "template": "fps", "title": "Red Canyon Salvo", "tagline": "Hold the canyon.",
@@ -125,6 +132,7 @@ One more function is optional: `idle(dt, ctx)` runs on the title and behind the 
 }
 ```
 
+<!-- end -->
 Keep the `template` and `look` values the game came with. `look` is `soft`, `real` or `blocky` and says which build of this engine the page loads: a `blocky` or `real` game uses parts that only its own build has. `time`: dawn, day, dusk, night. `weather`: clear, fog, rain, snow, embers. The theme colours the sky, light, fog, world pieces and menus. `primary` is main objects, `secondary` is walls and trim, `accent` glows and marks what matters, so keep it bright. Put every tuning number in `params` and read it with `ctx.num('playerHealth')`. Up to 12 controls. Keep `keys` short, separate keys with spaces for a group or commas for several.
 
 `scoring.maxPerSecond` and `maxPerRun` are limits. The server refuses a score above them, multipliers included, so leave room for a great run. Points from rules come on top and need no room.
@@ -158,6 +166,7 @@ Every callback gets the same `ctx`:
 
 ## 5. World
 
+<!-- part world-pieces: ground, boxes, walls, trees, scatter, terrain, water, roads, moving pieces -->
 Static pieces are merged into a few meshes, so use as many as you like. They collide unless `collide: false`. Common options: `at, turn, scale, color, trim, collide, dynamic, seed`.
 
 ```js
@@ -225,8 +234,10 @@ Shapes for colliders: `{ size: [w, h, d] }`, `{ kind: 'ramp', size }`, `{ kind: 
 
 **Roads.** `world.road({ points, width, closed, curbs, rails, line })` draws a track you can drive on and returns `{ length, width, point(u, side), heading(u), nearest(x, z) }`. `u` runs 0 to 1. `nearest` gives `{ progress, side, distance, y }`: `distance > width / 2` means off the road.
 
+<!-- end -->
 **Sky.** `ctx.sky.set({ time, weather, sky, horizon, fog, sunHeight, sunTurn, clouds })`, every field optional. `fog: 0.005` is clear, `0.02` is thick. `drops: false` when you draw rain and snow yourself. `ctx.renderer.post` has `bloom` (0.55), `outline` (0, try 0.6 for a cartoon look), `vignette`, `exposure`, `saturation`, `contrast`, `ao`.
 
+<!-- part sculpt: models made from shapes -->
 ## 6. Shapes: Sculpt
 
 `sculpt()` starts a model. Chain shapes, then `.mesh()` returns a `THREE.Group` with one draw call per surface. Shape options: `at, rot, scale, color, surface, rough (0-1), metal (0-1), glow (above 1.5 it blooms), shade`.
@@ -248,6 +259,8 @@ gem.rotation.y += dt
 
 `loft` is the tool for bodies, blades and car shells: a smooth skin over rings `{ at, w, d, n }`, where `w` and `d` are half sizes and `n` is the outline (1 diamond, 2 round, 4 soft square). Round everything. Avoid bare boxes as heroes or enemies.
 
+<!-- end -->
+<!-- part bodies: people, creatures, held things and vehicles made in code, their clips -->
 ## 7. Characters, weapons, vehicles
 
 **People:** `humanoid({ look, height, heads, bulk, colors, cape, scarf, head, hair, beard, pack })`. Looks: `trooper, mech, warrior, knight, adventurer, racer, raider, golem, skeleton`, and 19 more such as `farmer, soldier, wizard, zombie`. Colors: `main, trim, dark, skin, hair, glow, metal, cloth`. Heads: `robot, face, helmet, knight, horned, skull, golem`.
@@ -289,8 +302,10 @@ h.play('salute')
 
 For a horde, a herd or an audience use `ctx.crowd('zombie', 200)` from docs/models.md: hundreds in one draw call. With `enemy: true` everything that hits mobs hits them too: `fx.shoot`, rays, `mobs.nearest`, `inArc`, `blast`.
 
+<!-- end -->
 ## 8. Controllers
 
+<!-- part players: what every hero and vehicle shares -->
 Create one in `startRun`. It becomes `ctx.player`, reads the input, moves the camera, collides, shows health and hides itself when the run is over. All share: `position` (feet), `velocity`, `forward`, `eye`, `yaw`, `pitch`, `grounded`, `health`, `maxHealth`, `shield`, `speedScale`, `enabled`, `safe` (seconds without damage), `dead`.
 
 Shared options: `at, yaw, health, regen (per second after 5 quiet seconds), grace (seconds safe after a hit), radius, height`. `health: 1` shows no health bar.
@@ -299,7 +314,12 @@ Shared options: `at, yaw, health, regen (per second after 5 quiet seconds), grac
 - `heal(n)`, `die()`, `teleport(at, yaw)`, `push(x, y, z)`.
 - Hooks: `onHurt(amount, info)` (return false to ignore), `onDeath` (replaces the default end of run), `onRevive`, `onLand(speed)`, `onJump`, `onStep`.
 
-**First person:** `ctx.firstPerson({ walk: 5.4, sprint: 8.2, jump: 7.6, slide: true, airJumps: 0, fov: 74 })`. Read `speed, sprinting, sliding, crouching, turned`. Set `aim` (0-1) and `aimFov` for aiming down sights. `recoil(up, side)` in radians, 0.013 for a rifle. Show a gun with `ctx.viewModel('rifle', { main, trim, glow, sleeve })`:
+<!-- end -->
+<!-- part first-person: a hero who sees through his own eyes -->
+**First person:** `ctx.firstPerson({ walk: 5.4, sprint: 8.2, jump: 7.6, slide: true, airJumps: 0, fov: 74 })`. Read `speed, sprinting, sliding, crouching, turned`. Set `aim` (0-1) and `aimFov` for aiming down sights. `recoil(up, side)` in radians, 0.013 for a rifle.
+<!-- end -->
+<!-- part first-person-gun: a gun in the hands of a first person hero, made by hand -->
+Show a gun with `ctx.viewModel('rifle', { main, trim, glow, sleeve })`:
 
 ```js
 // top
@@ -328,8 +348,12 @@ if (ctx.input.down('fire') && wait <= 0) {
 gun.update(dt, { speed: p.speed, grounded: p.grounded, aim: p.aim, lookX: p.turned.x, lookY: p.turned.y, sprinting: p.sprinting, sliding: p.sliding })
 ```
 
+<!-- end -->
+<!-- part third-person: a hero seen from behind -->
 **Third person:** `ctx.thirdPerson({ body, walk: 5.2, run: 7.6, jump: 8.4, distance: 5.6, shoulder: 0, strafe: false, dodge: true })`. The camera avoids walls. `facing` is the body's yaw, `yaw` is the camera's. `lunge(speed, seconds)`, `face(point)`, `rooted = seconds` (no walking), `dodging`, `target = { x, y, z }` (lock the camera on a boss), `punch()` (camera jolt). A dodge makes the player safe for its first half. With `jump: 0`, Space dodges too. Thin posts and trunks (up to 0.75 m) between camera and hero open up and do not pull the camera in. If you create the hero in another file than `setup` and `startRun`, call `openWorld()` (an export) first in `setup`, or posts count as walls.
 
+<!-- end -->
+<!-- part vehicle: a car to drive, and rivals -->
 **Vehicle:** `ctx.vehicle({ model: vehicle('kart'), at, yaw, topSpeed: 30, acceleration: 17, steer: 1.75, grip: 8.5 })`. Holding drift charges a boost. `speed, drifting, charge, boosting, boost(seconds)`, `surface = 0.55` slows it on grass, `onBump(strength, other)`, `onBoost`. Rivals: `player: false` and `control(throttle, turn, drift)` each update, where turn to the right is positive:
 
 ```js
@@ -346,8 +370,11 @@ car.control(1, clamp(-angleDelta(car.yaw, yawTo(car.position, track.point(now.pr
 car.surface = now.distance > track.width / 2 ? 0.55 : 1
 ```
 
+<!-- end -->
+<!-- part runner: a hero who runs by himself or seen from the side -->
 **Runner:** `ctx.runner({ body, mode, speed, jump, airJumps: 1 })`. `mode: 'side'` is a side view platformer along X on `baseZ`. `mode: 'lanes'` runs along +Z by itself, with `lanes: 3, laneWidth: 2.4`. Right lanes are at -X: lane centre is `startX - lane * laneWidth`. `lane`, `sliding`, `dashing`, `blocked`. For an endless run build pieces with `dynamic: true` about 90 m ahead in `update` and `remove()` them behind the player.
 
+<!-- end -->
 ## 9. Input
 
 Ask about actions, never about keys: `input.down(a)`, `pressed(a)` (one update), `released(a)`, `input.move` (x right, y forward). Keyboard, mouse, gamepad and touch all work.
@@ -358,6 +385,7 @@ Phones show a stick and only the buttons that have a `touch` label, so label wha
 
 No figure to walk with? `input.thumbStick = false` takes the stick away. `input.swipes({ left: 'left', right: 'right', up: 'jump', down: 'crouch', tap: 'fire' })` lets swipes press actions and hides the stick too. Say it on the Controls page with `hud.touchHelp = [['Swipe', 'Change lane, jump, slide']]` (or one sentence). Without it the page speaks of a stick and of looking around. All three belong in `setup`.
 
+<!-- part physics: rays, floors, colliders, zones -->
 ## 10. Physics
 
 ```js
@@ -372,6 +400,8 @@ for (const c of physics.overlap(player.position, 3, 'enemy')) c.owner.stun(0.5)
 
 `physics.sees(a, b)` is a clear line. `physics.add({ kind, at, size, radius, height, layer, solid, owner, tag })` makes a collider with `move(x, y, z, turn)` and `remove()`. Trigger zones: `solid: false` and `overlap`. Layers: `world, prop, enemy, player, pickup`. `moveBall(pos, vel, radius, dt, bounce)` is for grenades. Set `collider.velocity` on moving platforms and `collider.spin` (radians per second) on turning ones, so riders are carried.
 
+<!-- end -->
+<!-- part enemies: mobs, walking grid, waves, shots, pickups -->
 ## 11. Enemies, waves, pickups
 
 `ctx.nav({ area: 30 })` or `[xMin, zMin, xMax, zMax]` in `setup`, after the level. It finds floors, ramps and bridges.
@@ -420,6 +450,7 @@ ctx.pickups.add({ kind: 'health', at: [2, 0, 4], respawn: 20, onTake: () => { if
 for (let i = 0; i < 6; i++) ctx.pickups.add({ kind: 'coin', at: [0, 0, 6 + i * 2], magnet: 2, onTake: () => ctx.run.add(10) })
 ```
 
+<!-- end -->
 ## 12. Effects
 
 All pooled. Call them freely.
@@ -507,8 +538,8 @@ The effect keys that items sell:
 | `speed` | 1.05 to 1.3 | `player.speedScale = coin.effect('speed')` |
 | `health` | 10 to 100 points | `health: base + coin.bonus('health')` |
 | `skin` | 1 to 9 | `coin.bonus('skin')` picks a colour set |
-| `lives` | 1 to 3, used up at the start of a run | done by the engine |
-| `score` | 1.05 to 1.5, used up at the start of a run | done by the engine |
+| `lives` | 1 to 3, used up at the start of a run, or at once when bought in one | done by the engine |
+| `score` | 1.05 to 1.5, used up at the start of a run, or at once for the whole run | done by the engine |
 
 Read all of the first four. The shop gives these keys their own pictures. The engine also applies the holder tier's score multiplier and extra lives. Unknown keys are harmless. Read items in `startRun`, so a purchase counts from the next run.
 
@@ -528,6 +559,7 @@ if (bomb && ctx.input.pressed('special') && ctx.coin.use(bomb.id)) {
 
 Also: `coin.symbol, balance, tier, items, practice, hosted, has(id), price(item), buy(id), open('trade'), on('change', fn)`. Never require a purchase to play or finish.
 
+<!-- part card-packs: places for card packs -->
 **Card packs.** Only when the task has a section about them. A pack holds real collectible cards. The page sells it, and the game only has a place for it in `manifest.packs`: `{ "id": "camp-stand", "place": "world", "title": "Card stand", "line": "" }`. The line comes from a short list in the task or stays empty.
 
 | place | What you do |
@@ -549,6 +581,7 @@ if (ctx.run.seconds > 60) ctx.offerPack()
 
 `ctx.onPack` hears the `name` and `rarity` of a card the player has opened. It may change how things look and what is said. It never gives points, health, strength or items, and never makes a run longer. Points and moments called from inside it do nothing. Write no price, chance or brand anywhere. Players who may not buy packs never see any of this, so a game must be complete without it.
 
+<!-- end -->
 ## 16. Moments and rules
 
 A creator writes rules such as "when a boss is beaten, the player gets 500 points" or "every third perfect drift gives 20% more speed for 10 seconds". The engine watches and carries them out in every game: points, a higher score for a while, lives, health, more damage or speed for a while, a line of text, light and weather, card packs. You never write a rule. You say what happens:

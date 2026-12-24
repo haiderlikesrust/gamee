@@ -1,4 +1,4 @@
-import { THREE, TAU } from '@coinop/engine'
+import { THREE, TAU } from '@ploot/engine'
 
 // The two active powers. Both get stronger or longer with gifts (see gifts.js).
 //  rockfall: loose stones come down on a stretch of road

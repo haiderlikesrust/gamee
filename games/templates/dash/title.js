@@ -1,4 +1,4 @@
-import { THREE } from '@coinop/engine'
+import { THREE } from '@ploot/engine'
 import { dress } from './body.js'
 import { LAMP } from './colors.js'
 import { DARK } from './looks-roof.js'

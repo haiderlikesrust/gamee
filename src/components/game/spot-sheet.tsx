@@ -9,7 +9,7 @@ import { CardReveal } from './card-reveal'
 import { closeOrder, codeOf, consent, forgetOrder, handOver, isLocked, isTemporary, markSeen, offeredPacks, openOrder, orderFirst, otherPacks, ownedCards, prepare, readOrder, remember, remembered, type OwnedCard, type PackOrder } from './spot-api'
 import { PackArt } from './spot-cards'
 
-// The place where a player opens a card pack. Drawn by Coinop, never by the game,
+// The place where a player opens a card pack. Drawn by Ploot, never by the game,
 // which only says which spot. Every number comes from the server.
 //
 // The rules for this screen: price, odds and the warning are read before the button.
@@ -418,7 +418,7 @@ function Quote({ order, said, step, unsure, act, reread, close }: {
                 </Button>
               )}
           </div>
-          {mode === 'live' && <p className="mt-3 text-center text-[13px] text-ink-3">{next === 'swap' && swap ? 'Swap powered by Jupiter. Coinop takes no fee.' : 'Sold by Collector Crypt. Coinop takes no fee.'}</p>}
+          {mode === 'live' && <p className="mt-3 text-center text-[13px] text-ink-3">{next === 'swap' && swap ? 'Swap powered by Jupiter. Ploot takes no fee.' : 'Sold by Collector Crypt. Ploot takes no fee.'}</p>}
         </div>
       </div>
     </div>

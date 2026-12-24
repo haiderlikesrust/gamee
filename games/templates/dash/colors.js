@@ -1,4 +1,4 @@
-import { toColor } from '@coinop/engine'
+import { toColor } from '@ploot/engine'
 import manifest from './manifest.json'
 
 // The colours of the theme, ready for lamps, cloth, steel and floors. Everything

@@ -1,4 +1,4 @@
-import { sculpt, THREE } from '@coinop/engine'
+import { sculpt, THREE } from '@ploot/engine'
 import { BRIGHT } from './colors.js'
 import { beside, cell, colOf, inside, rowOf } from './grid.js'
 import { at } from './tray.js'

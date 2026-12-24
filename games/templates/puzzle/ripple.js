@@ -1,4 +1,4 @@
-import { easeOut, THREE, toColor } from '@coinop/engine'
+import { easeOut, THREE, toColor } from '@ploot/engine'
 
 // Rings of light that run over the stones when a special one is made or goes off. They only add
 // light, so what lies under them stays visible.

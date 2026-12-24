@@ -1,4 +1,4 @@
-import { angleDelta, clamp, THREE } from '@coinop/engine'
+import { angleDelta, clamp, THREE } from '@ploot/engine'
 import { FALL, peak, reach } from './moves.js'
 
 // Plays the game by itself for tests. It only uses the controls a person has:

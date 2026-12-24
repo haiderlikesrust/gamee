@@ -47,7 +47,7 @@ export function Overview({ game, config, events, wallet, player, payouts, onGo, 
         <About game={game} />
         {lead && (
           <section className="order-1">
-            <ContestPanel c={lead} game={game} wallet={wallet} balance={player?.balance ?? null} rows={5} brief />
+            <ContestPanel c={lead} game={game} wallet={wallet} balance={player?.balance ?? null} rests={player?.rests} rows={5} brief />
             <div className="mt-2 px-2"><GoTo onClick={() => onGo('prizes')}>{others > 0 ? `${others} more ${others === 1 ? 'thing' : 'things'} to win, and who earned before` : 'The rules, and who earned before'}</GoTo></div>
           </section>
         )}

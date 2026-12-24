@@ -33,7 +33,7 @@ const NOW: Record<PluginId, Record<Exclude<PluginMode, 'off'>, string>> = {
 const WHY: Partial<Record<OrderStatus, string>> = {
   swapping: 'The swap has not been confirmed. Nobody has to pay again.',
   paying: 'The payment has not been confirmed. Nobody has to pay again.',
-  paid: 'Paid, but the pack is not open yet. Coinop keeps trying.',
+  paid: 'Paid, but the pack is not open yet. Ploot keeps trying.',
   refund_due: 'Paid and never opened. Ask Collector Crypt about this memo.',
   opened: 'The seller says it sent the card, but it is not in the wallet. Ask Collector Crypt about this memo.',
 }

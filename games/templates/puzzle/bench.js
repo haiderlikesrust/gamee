@@ -1,4 +1,4 @@
-import { sculpt, THREE } from '@coinop/engine'
+import { sculpt, THREE } from '@ploot/engine'
 import { BRASS, DRAWER, EBONY, LAMPLIGHT, LEATHER, STEEL, WALL, WINDOW } from './colors.js'
 
 // The jeweller's bench at night: green leather, a brass lamp, a cabinet of small drawers in the dark

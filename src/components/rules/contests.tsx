@@ -6,6 +6,7 @@ import { contestSchema, type Contest } from '@/lib/types'
 import { ContestFields } from './contest-fields'
 import { ContestTime } from './contest-time'
 import { useDesk } from './context'
+import { dryPrizes } from './earn-ways'
 import { AddButton, Entry, Example, Examples, Part } from './entry'
 import { Stepper, TextButton, TextField } from './fields'
 import { PotIcon } from './icons'
@@ -46,7 +47,7 @@ export function Contests() {
   const set = (contests: Contest[]) => change({ treasury: { ...t, contests } })
   const patch = (id: string, next: Partial<Contest>) => set(t.contests.map((c) => (c.id === id ? { ...c, ...next } : c)))
   const add = (c: Contest) => { set([...t.contests, c]); showNew(c.id) }
-  const empty = !t.fees.prizes && !t.shop.prizes
+  const dry = dryPrizes(book.economy, game.live, 'there is nothing to win')
   // Said inside the contest while it is open. Otherwise here, because no field of a closed one could show it.
   const crowded = t.contests.findLast((c) => crowdStop(c, t.contests.filter((x) => x !== c)))
   return (
@@ -75,9 +76,9 @@ export function Contests() {
           {[HALF_HOUR(), DAY(), WEEK()].map((c) => <Example key={c.name} name={c.name} text={contestLine(c, game.symbol)} mark={<Cup c={c} />} onTake={() => add({ ...c, id: newId() })} />)}
         </Examples>
       )}
-      {t.contests.length > 0 && empty && (
+      {t.contests.length > 0 && dry && (
         <p role="note" className="mt-3 flex flex-wrap items-center gap-x-4 rounded-[18px] bg-down-soft px-5 py-2.5 text-down">
-          Nothing goes to prizes yet, so there is nothing to win.
+          {dry}
           <TextButton className="text-down! decoration-current!" onClick={() => change({ treasury: halfToPrizes(t) })}>Give prizes half</TextButton>
         </p>
       )}

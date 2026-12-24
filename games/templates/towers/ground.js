@@ -1,4 +1,4 @@
-import { THREE, clamp, noise, smooth } from '@coinop/engine'
+import { THREE, clamp, noise, smooth } from '@ploot/engine'
 import { height, toRoad, toStream, slopeAt, STREAM, WATER } from './map.js'
 import { picture } from './photo.js'
 import { toned } from './tone.js'

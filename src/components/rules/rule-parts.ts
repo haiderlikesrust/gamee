@@ -1,4 +1,4 @@
-import { ruleOpenAt } from '@/lib/limits'
+import { KEPT_A_DAY, ruleOpenAt } from '@/lib/limits'
 import { describeLimit, describeThen, describeWhen, describeWho, NOT_IN_GAME, ruleNotInGame, type Terms } from '@/lib/rules'
 import { KEPT_ACTIONS, type Economy, type Rule, type Then, type When, type Without } from '@/lib/types'
 import type { Game } from './context'
@@ -15,7 +15,8 @@ const low = (s: string) => (/^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + 
 export function whenPart(w: When, g: Terms): { lead: string; text: string } {
   if (w.on === 'words' && !w.text.trim()) return { lead: 'When', text: 'something you describe' }
   const said = dots(describeWhen(w, g))
-  return said.startsWith('When ') ? { lead: 'When', text: said.slice(5) } : { lead: '', text: said }
+  const lead = /^(?:When|For)(?= )/.exec(said)?.[0] ?? ''
+  return { lead, text: lead ? said.slice(lead.length + 1) : said }
 }
 export const whoPart = (who: Rule['who'], g: Terms) => describeWho(who, g)
 export function thenPart(t: Then, g: Terms): string {
@@ -33,6 +34,8 @@ export interface Option { id: string; name: string; group: string; /** Why it ca
 
 const isKept = (t: Then) => (KEPT_ACTIONS as readonly string[]).includes(t.do)
 export const keeps = (r: Pick<Rule, 'then'>) => r.then.some(isKept)
+/** Said under a rule that is as generous as one can be, so that "5 times a day" is no riddle for somebody who wrote "every time". */
+export const atMost = (r: Rule) => (keeps(r) && r.limit.per === 'day' && r.limit.times === KEPT_A_DAY ? `${KEPT_A_DAY} times a day is the most for coins, items and badges.` : null)
 
 export const whenId = (w: When | undefined) => (!w ? null : w.on === 'moment' ? `moment:${w.key}` : w.on)
 

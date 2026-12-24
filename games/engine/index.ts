@@ -1,4 +1,4 @@
-// Everything a game may import from '@coinop/engine'. Documented in games/ENGINE.md.
+// Everything a game may import from '@ploot/engine'. Documented in games/ENGINE.md.
 export * as THREE from 'three'
 export { boot, defineGame } from './boot'
 export type { Bot, Ctx, Game, Manifest, Run, Time } from './types'

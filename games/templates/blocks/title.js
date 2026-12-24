@@ -1,4 +1,4 @@
-import { blockTool, boxBeast, boxBody, THREE } from '@coinop/engine'
+import { blockTool, boxBeast, boxBody, THREE } from '@ploot/engine'
 
 // The picture behind the menu: the camp in the last light, with somebody who waits
 // at the old beacon. The camera is set from the start of the land, so it fits every seed.

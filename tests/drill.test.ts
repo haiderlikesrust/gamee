@@ -77,7 +77,7 @@ const TABLES = ['demo_pools', 'demo_balances', 'demo_txs']
 async function disaster(back: () => Promise<unknown>) {
   const kept = TABLES.map((t) => all<Record<string, string | number>>(`SELECT * FROM ${t}`))
   k.db().close()
-  delete (globalThis as { __coinopDb?: DatabaseSync }).__coinopDb
+  delete (globalThis as { __plootDb?: DatabaseSync }).__plootDb
   for (const n of readdirSync(k.DATA)) if (n !== 'elsewhere') rmSync(path.join(k.DATA, n), { recursive: true })
   await back()
   TABLES.forEach((t, i) => {
@@ -217,7 +217,7 @@ test('no copy at all: the seed and the chain bring back the games, their books a
   await disaster(async () => {
     // Older copies are gone as well.
     rmSync(PLACE, { recursive: true, force: true })
-    expect(existsSync(path.join(k.DATA, 'coinop.db'))).toBe(false)
+    expect(existsSync(path.join(k.DATA, 'ploot.db'))).toBe(false)
   })
   const chainNow = await finder()
   const look = await lookOnChain(chainNow)

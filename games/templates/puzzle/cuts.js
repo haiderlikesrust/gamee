@@ -1,4 +1,4 @@
-import { TAU, THREE } from '@coinop/engine'
+import { TAU, THREE } from '@ploot/engine'
 
 // The six cuts. A cut is a list of flat facets: a direction and how far that facet lies from the
 // middle. The shader in gems.js follows light through exactly these facets, and facetMesh() builds

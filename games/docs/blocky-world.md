@@ -3,7 +3,7 @@
 `blockWorld(ctx)` makes an island of one metre blocks that looks good without options: plains, forest, desert, snow, a mountain with a mine, a lake, three ruins. The engine draws, lights and updates it. Player, mobs, balls and rays collide with it.
 
 ```js
-import { blockHand, blockSky, blockWorld, defineGame } from '@coinop/engine'
+import { blockHand, blockSky, blockWorld, defineGame } from '@ploot/engine'
 import manifest from './manifest.json'
 
 const VALUE = { coal: 10, copper: 20, iron: 35, gold: 80, opal: 150 }

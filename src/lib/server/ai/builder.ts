@@ -1,19 +1,19 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import sharp from 'sharp'
 import { USD, type TemplateId } from '../../types'
 import { addEvent, all, get, kvGet, kvSet, run, type GameRow, type JobRow } from '../db'
 import { env } from '../env'
-import { noteBuilt } from '../brief'
+import { moveBuilt, noteBuilt } from '../brief'
 import { recordSpend } from '../ledger'
 import { checkBrief, freshCheck, strayIn, type Checked } from './brief-part'
 import { demoBuild } from './demo-builder'
-import { claimJob, failJob, jobBugs, jobById, milestoneName, postpone, releaseBugs, takenDown } from './jobs'
+import { baseKey, carried, claimJob, failJob, jobBugs, jobById, milestoneName, MOVED, openRepair, postpone, releaseBugs, seenByBot, takenDown } from './jobs'
 import { AiPausedError, BudgetError, chat, priceOf, requireCredit, StoppedError, type ChargeSource, type ContentPart, type Message, type PriceTier, type ToolCall } from './openrouter'
 import { chargeNote, makeTexture } from './pictures'
-import { describeReport, playtest } from './playtest'
-import { mapStack, readManifest } from './policy'
-import { MAX_IDLE, systemPrompt, taskPrompt } from './prompts'
+import { describeReport, playtest, slowHere } from './playtest'
+import { listFiles, mapStack, readManifest } from './policy'
+import { MAX_IDLE, READ_ROOM, systemPrompt, taskPrompt } from './prompts'
 import { PlaytestUnavailable, requirePlaytest } from './stage'
 import { checkManifest, fileTool, publicText, texturePath, ToolError, TOOLS, type Workspace } from './tools'
 import { build, copySource, hashSource, jobDir, publish, removeDir, versionDir, type Tested } from './versions'
@@ -43,6 +43,8 @@ export interface BuildContext {
   /** An earlier version of this same milestone that had to be taken down. */
   redo: number | null
   resumed: boolean
+  /** Files with work of an earlier job that were changed in the version below as well, so that they are not in the folder. */
+  left?: string[]
   signal: AbortSignal
   /** Adds a line to the public build feed. */
   say(level: 'info' | 'good' | 'warn', message: string): void
@@ -54,6 +56,10 @@ export interface BuildContext {
 /** The job ended without a publishable build. publicReason is safe to show on the site. */
 class BuildFailed extends Error {
   constructor(message: string, readonly publicReason: string) { super(message) }
+}
+/** Another version is live than the one this work began with, or a version waits for its repair first. */
+class Moved extends BuildFailed {
+  constructor() { super(MOVED, 'The live version changed while it was being built.') }
 }
 
 let pace = 1
@@ -82,14 +88,25 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
 
     // Work on a copy of what players have. Continue a copy only if it started from the same version.
     const base = game.version_n
+    const repair = openRepair(game)
+    if (repair && repair !== job.milestone) throw new Moved()
     const redo = job.kind === 'milestone' && job.milestone ? takenDown(game.id, job.milestone)[0] ?? null : null
     // Work that crashed was still paid for, so repair it. Unless players have something newer by now.
     const from = redo !== null && redo > base ? redo : base
-    const baseKey = `job.base.${job.id}`
-    const resumed = existsSync(path.join(work, 'main.js')) && kvGet<number>(baseKey) === base
+    const began = existsSync(path.join(work, 'main.js')) ? kvGet<number>(baseKey(job.id)) : undefined
+    if (began !== undefined && began !== base && job.kind === 'milestone' && job.spent_usd > 0) throw new Moved()
+    let resumed = began === base
+    let left: string[] = []
     if (!resumed) {
       copySource(path.join(versionDir(game.id, from), 'src'), work)
-      kvSet(baseKey, base)
+      // Paid for by a job that had to stop when its version was taken down.
+      const before = from === base && job.kind === 'milestone' ? carried(game.id, job.milestone!) : null
+      if (before) {
+        left = carryOver(jobDir(game.id, before.job), path.join(versionDir(game.id, before.base), 'src'), work)
+        resumed = true
+      }
+      kvSet(baseKey(job.id), base)
+      if (before) forget(game.id, before.job)
     }
     const start = readManifest(path.join(versionDir(game.id, from), 'src'))
     if ('error' in start) throw new BuildFailed(start.error, 'The current version could not be read.')
@@ -97,9 +114,11 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
     const bugs = jobBugs(job).flatMap((id) => all<BugInfo>('SELECT id, source, message, detail, count, version_n FROM bugs WHERE id = ? AND game_id = ?', id, game.id))
     if (bugs.length) run(`UPDATE bugs SET status = 'fixing' WHERE game_id = ? AND status = 'open' AND id IN (${bugs.map(() => '?').join(',')})`, game.id, ...bugs.map((b) => b.id))
 
+    // How fast the version it began from runs on this machine. Without a graphics card nothing else tells whether a build is slow.
+    let before: Promise<number | null> | undefined
     const context: BuildContext = {
-      job, game, bugs, from, redo, resumed, signal,
-      ws: { root: work, original: start.manifest, lockScoring: job.kind === 'autofix', editOnly: job.milestone === 'playable' },
+      job, game, bugs, from, redo, resumed, left, signal,
+      ws: { root: work, original: start.manifest, lockScoring: job.kind === 'autofix', editOnly: job.milestone === 'playable', ...(job.milestone === 'playable' && { readRoom: READ_ROOM }) },
       say: (level, message) => addEvent(game.id, level, 'progress', message, job.id),
       wait: (ms) => new Promise((resolve, reject) => {
         if (signal.aborted) return reject(new StoppedError('Stopped'))
@@ -112,6 +131,12 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
         if ('problems' in built) return { ok: false, text: `FAILED before playing. Fix this first:\n${built.problems}` }
         const hash = hashSource(work)
         const result = await playtest(game.id, out, { signal })
+        const { report } = result
+        if (slowHere(report)) {
+          before ??= playtest(game.id, versionDir(game.id, from), { signal, seconds: 10 }).then((r) => r.report.fps?.average ?? null, (e) => { if (signal.aborted) throw e; return null })
+          const was = await before, now = report.fps!.average
+          if (was !== null && now < was / 2) Object.assign(report, { ok: false, reasons: [...report.reasons, `The game runs at ${now.toFixed(1)} frames per second here, and the version it began from at ${was.toFixed(1)}. Make it lighter.`] })
+        }
         return { ok: result.report.ok, text: mapStack(describeReport(result.report), out), tested: { hash, ...result } }
       },
     }
@@ -126,10 +151,13 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
     await publish({
       gameId: game.id, src: work, jobId: job.id, notes: result.notes, tested: result.tested,
       onLive(n) {
+        // It can also happen while this is being published.
+        if (get(`SELECT 1 FROM versions WHERE game_id = ? AND n = ? AND status = 'rolled_back'`, game.id, base)) throw new Moved()
         const done = run(`UPDATE jobs SET status = 'passed', finished_at = ?, lease_until = NULL, error = NULL WHERE id = ? AND status = 'running'`, Date.now(), job.id)
         if (done.changes !== 1) throw new Error('This job was handed to another builder')
         for (const b of bugs) if (fixed.has(b.id)) run(`UPDATE bugs SET status = 'fixed', fixed_in = ? WHERE id = ? AND status = 'fixing'`, n, b.id)
         releaseBugs(job, bugs.filter((b) => !fixed.has(b.id)).map((b) => b.id))
+        if (redo !== null && from === redo) moveBuilt(game.id, redo, n)
         noteBuilt(game.id, n, result.brief ?? [])
         if (redo !== null) run(`UPDATE bugs SET status = 'fixed', fixed_in = ? WHERE game_id = ? AND version_n = ? AND source = 'auto' AND status = 'open'`, n, game.id, redo)
         addEvent(game.id, 'good', 'published', `Version ${n} is live. ${result.notes}`, job.id)
@@ -140,18 +168,30 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
     keepWork = settleFailure(job, e, signal)
   } finally {
     removeDir(out)
-    if (!keepWork) {
-      removeDir(work)
-      run('DELETE FROM kv WHERE key = ?', `job.base.${job.id}`)
-    }
+    if (!keepWork) forget(job.game_id, job.id)
   }
+}
+
+const forget = (gameId: string, jobId: string) => { removeDir(jobDir(gameId, jobId)); run('DELETE FROM kv WHERE key = ?', baseKey(jobId)) }
+
+/** Puts the files that a stopped job had changed into the new folder. What the version below has changed too stays as it is there, and is named. */
+function carryOver(stopped: string, began: string, work: string): string[] {
+  const read = (dir: string, file: string) => { const at = path.join(dir, file); return existsSync(at) ? readFileSync(at) : null }
+  const same = (a: Buffer | null, b: Buffer | null) => (a === null || b === null ? a === b : a.equals(b))
+  const left: string[] = []
+  for (const { path: file } of listFiles(stopped)) {
+    const was = read(began, file)
+    if (same(was, read(stopped, file))) continue
+    if (!same(was, read(work, file))) { left.push(file); continue }
+    mkdirSync(path.dirname(path.join(work, file)), { recursive: true })
+    cpSync(path.join(stopped, file), path.join(work, file))
+  }
+  return left
 }
 
 /** After a rollback the work rests on a version nobody plays any more. */
 function requireSameVersion(game: GameRow) {
-  if (get<{ n: number | null }>('SELECT version_n n FROM games WHERE id = ?', game.id)?.n !== game.version_n) {
-    throw new BuildFailed('The live version changed during the build', 'The live version changed while it was being built.')
-  }
+  if (get<{ n: number | null }>('SELECT version_n n FROM games WHERE id = ?', game.id)?.n !== game.version_n) throw new Moved()
 }
 
 /** Returns true when the job will continue later with the same files. */
@@ -168,7 +208,8 @@ function settleFailure(job: JobRow, e: unknown, signal: AbortSignal): boolean {
   const reason = e instanceof BuildFailed ? e.publicReason : 'Something went wrong on our side.'
   console.error(`[builder] ${job.id} failed: ${message.split('\n')[0]}`)
   failJob(job, message, reason)
-  return false
+  // The next try at this milestone goes on with these files.
+  return e instanceof Moved && job.kind === 'milestone' && kvGet(baseKey(job.id)) !== undefined
 }
 
 const startLine = (job: JobRow, bugs: number, redo: number | null) =>
@@ -242,12 +283,12 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
   const model = modelFor(c)
   const small = isSmall(job) || isRepair(c)
   const left = () => { const j = jobById(job.id)!; return j.budget_usd - j.spent_usd }
-  const system = systemPrompt(game.template as TemplateId, small)
+  const system = systemPrompt(game.template as TemplateId, small, ws.original.look)
   const messages: Message[] = [
     // Two marks: what every build of this template starts with, and the task, which outlives a trim.
     // OpenRouter translates them for OpenAI models.
     { role: 'system', content: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] },
-    { role: 'user', content: [{ type: 'text', text: taskPrompt(c), cache_control: { type: 'ephemeral' } }] },
+    { role: 'user', content: [{ type: 'text', text: taskPrompt(c, small), cache_control: { type: 'ephemeral' } }] },
   ]
   const startHash = hashSource(path.join(versionDir(game.id, c.from), 'src'))
   const charge = (what: string) => (id: string, usd: number, source: ChargeSource) => recordSpend(game.id, job.id, id, usd, chargeNote(what, source))
@@ -371,13 +412,15 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
   async function lastChance(why: string): Promise<BuildResult> {
     const hash = hashSource(ws.root)
     if (hash === startHash) throw new BuildFailed(`${why} with no changes`, `${why} before anything was ready.`)
-    // Nothing says which bugs were fixed, so a fix job that never finished does not count.
-    if (job.kind === 'autofix') throw new BuildFailed(`${why} before finishing the fix`, `${why} before the fix was ready.`)
+    // The bot met these in the version this job started from. When it plays the same way and they are gone, they are fixed, also if the
+    // money ran out one step before the job could say so. Nobody can say that of the others.
+    const gone = job.kind === 'autofix' ? c.bugs.filter((b) => (kvGet<number>(seenByBot(b.id)) ?? 0) >= c.from).map((b) => b.id) : []
+    if (job.kind === 'autofix' && !gone.length) throw new BuildFailed(`${why} before finishing the fix`, `${why} before the fix was ready.`)
     const tested = lastPass?.hash === hash ? lastPass : (await test()).tested
     if (!tested?.report.ok) throw new BuildFailed(`${why}. ${tested ? describeReport(tested.report) : 'The code did not bundle.'}`, `${why} before it passed the playtest.`)
     const stray = strayIn(c, briefState)
     if (stray) throw new BuildFailed(`${why}, and this must never be in the game: ${stray}`, `${why}, and there was something in it that the creator never wants.`)
-    return { tested, notes: fallbackNotes(job, highlights), fixedBugs: [] }
+    return { tested, notes: fallbackNotes(job, highlights), fixedBugs: gone }
   }
 }
 

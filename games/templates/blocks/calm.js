@@ -1,4 +1,4 @@
-import { inventory } from '@coinop/engine'
+import { inventory } from '@ploot/engine'
 import { createHero } from './hero.js'
 
 // Building in peace: every block, nobody around, no points. What is built here is

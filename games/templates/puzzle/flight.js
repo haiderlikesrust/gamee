@@ -1,4 +1,4 @@
-import { smooth, THREE } from '@coinop/engine'
+import { smooth, THREE } from '@ploot/engine'
 import { at } from './tray.js'
 
 // What the order counts does not just vanish: a small copy of the stone, or a chip of ice or rock,

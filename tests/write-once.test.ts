@@ -5,7 +5,7 @@ import path from 'node:path'
 import { afterAll, expect, test } from 'vitest'
 import { writeOnce } from '../src/lib/server/uploads'
 
-const dir = mkdtempSync(path.join(tmpdir(), 'coinop-once-'))
+const dir = mkdtempSync(path.join(tmpdir(), 'ploot-once-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
 test('many ask for the same new picture at once: each one gets it, whole, and nothing is left over', async () => {

@@ -21,7 +21,7 @@ export function bothSeeds(): [now: string, old: string] {
 }
 
 /** Looking for treasuries must not make a new, empty database. */
-const noDatabase = () => !existsSync(dataPath('coinop.db'))
+const noDatabase = () => !existsSync(dataPath('ploot.db'))
 const inDatabase = (coin: Coin) => (noDatabase() ? undefined : get<{ id: string; name: string; treasury: string }>('SELECT id, name, treasury FROM games WHERE mint = ?', coin.mint))
 
 async function taskOf(f: Finder, coin: Coin): Promise<Task | null> {
@@ -73,7 +73,7 @@ export async function moveOne(f: Finder, mover: Mover, t: Task): Promise<Outcome
     tx(() => {
       run('UPDATE games SET treasury = ? WHERE id = ?', m.to, row.id)
       out.task = { ...after, done: after.old.quote === 0n && after.old.coin === 0n }
-      if (row.treasury === m.from) addEvent(t.id, 'info', 'treasury_moved', `Coinop moved the treasury of this game to a new wallet, ${m.to}. Everything in it went along, and it pays the same prizes as before.`)
+      if (row.treasury === m.from) addEvent(t.id, 'info', 'treasury_moved', `Ploot moved the treasury of this game to a new wallet, ${m.to}. Everything in it went along, and it pays the same prizes as before.`)
     })
   } catch (e) {
     logError(`the books of ${t.name}`, e)

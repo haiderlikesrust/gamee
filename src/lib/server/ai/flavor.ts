@@ -27,7 +27,7 @@ const FRANCHISES = [
   ...NAMES.flatMap(([, ...names]) => names),
   'league of legends', 'dota', 'flappy bird', 'angry birds', 'pac\\W?man', 'metroid', 'mega ?man', 'cuphead', 'among us', 'clash royale', 'clash of clans', 'tamagotchi', 'wordle', 'nintendo', 'playstation', 'xbox', 'steam',
   'overwatch', 'atreus', 'dante', 'bowser', 'link\'?s awakening', 'wow', 'formula (?:1|one)', 'ferrari', 'lamborghini', 'porsche', 'mustang', 'tesla',
-  'jedi', 'sith', 'darth vader', 'lightsaber', 'star trek', 'marvel', 'avengers', 'spider-?man', 'iron ?man', 'hulk', 'thanos', 'batman', 'superman', 'joker', 'dc comics', 'gandalf', 'hobbit', 'john wick', 'james bond', '007', 'terminator', 'matrix', 'predator', 'jurassic park', 'ninja turtles', 'tmnt', 'sasuke', 'goku', 'one piece', 'luffy', 'attack on titan', 'bleach', 'evangelion', 'roblox', 'disney', 'pixar', 'mickey', 'elsa', 'shrek', 'minions?', 'spongebob', 'simpsons', 'rick and morty', 'barbie', 'lego', 'stranger things', 'pepe',
+  'jedi', 'sith', 'darth vader', 'lightsaber', 'star trek', 'marvel', 'avengers', 'spider-?man', 'iron ?man', 'hulk', 'thanos', 'batman', 'superman', 'joker', 'dc comics', 'gandalf', 'hobbit', 'john wick', 'james bond', '007', 'terminator', 'matrix', 'predator', 'jurassic park', 'ninja turtles', 'tmnt', 'sasuke', 'goku', '(?<!in |as )one piece', 'luffy', 'attack on titan', 'bleach', 'evangelion', 'roblox', 'disney', 'pixar', 'mickey', 'elsa', 'shrek', 'minions?', 'spongebob', 'simpsons', 'rick and morty', 'barbie', 'lego', 'stranger things', 'pepe',
 ]
 const wholeWords = (names: string[], flags: string) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${names.join('|')})(?:'s)?(?![\\p{L}\\p{N}])`, flags)
 const FRANCHISE = wholeWords(FRANCHISES, 'giu')

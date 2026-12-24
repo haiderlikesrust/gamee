@@ -73,7 +73,7 @@ export const isLocked = (o: PackOrder | null) => o !== null && (o.status === 'sw
 // ---- What this browser remembers --------------------------------------------
 // Only a shortcut back to an order. The server and its worker finish it without this.
 
-const ORDER_KEY = 'coinop:pack-order'
+const ORDER_KEY = 'ploot:pack-order'
 export interface Remembered { id: string; mint: string; spotId: string; wallet: string }
 
 const read = () => { try { return JSON.parse(localStorage.getItem(ORDER_KEY) ?? 'null') as Remembered | null } catch { return null } }

@@ -24,6 +24,9 @@ export function checkManifest(input: unknown): Manifest {
   const words = (name: string, of: string[]) => { const v = m[name]; if (v === undefined) return []; if (!Array.isArray(v) || v.length > of.length) { wrong.push(`${name}: must be a list of at most ${of.length}`); return [] } return v.map((x, i) => one(x, `${name}.${i}`, of)) }
   const one = (v: unknown, at: string, of: string[]) => { if (!of.includes(v as string)) wrong.push(`${at}: must be one of ${of.join(', ')}`); return v as string }
 
+  /** Other ways to say a moment. */
+  const phrases = (v: unknown, at: string) => { if (!Array.isArray(v) || v.length > 12) { wrong.push(`${at}: must be a list of at most 12`); return [] } return v.map((x, i) => text(trimmed(x), `${at}.${i}`, 48, 1)) }
+
   const m = bag(input, 'file'), scoring = bag(m.scoring, 'scoring'), theme = bag(m.theme, 'theme'), params = bag(m.params, 'params')
   if (m.engine !== 1) wrong.push('engine: must be 1')
   if (typeof m.template !== 'string') wrong.push('template: must be a text')
@@ -37,7 +40,7 @@ export function checkManifest(input: unknown): Manifest {
     theme: { ...Object.fromEntries(COLORS.map((k) => [k, theme[k]])), time: one(theme.time, 'theme.time', TIMES), weather: one(theme.weather, 'theme.weather', WEATHERS) },
     params: { ...params },
     dials: rows('dials', 16).map((d, i) => { const at = `dials.${i}`; return { key: key(d.key, `${at}.key`, DIAL), label: text(trimmed(d.label), `${at}.label`, 32, 1), hint: d.hint === undefined ? '' : text(trimmed(d.hint), `${at}.hint`, 80), min: real(d.min, `${at}.min`), max: real(d.max, `${at}.max`), step: real(d.step, `${at}.step`, 0) } }),
-    moments: rows('moments', 24).map((o, i) => ({ key: key(o.key, `moments.${i}.key`, MOMENT), label: text(trimmed(o.label), `moments.${i}.label`, 48, 1) })),
+    moments: rows('moments', 24).map((o, i) => ({ key: key(o.key, `moments.${i}.key`, MOMENT), label: text(trimmed(o.label), `moments.${i}.label`, 48, 1), ...(o.also === undefined ? {} : { also: phrases(o.also, `moments.${i}.also`) }) })),
     packs: rows('packs', 4).map((p, i) => { const at = `packs.${i}`; return { id: key(p.id, `${at}.id`, ID), place: one(p.place, `${at}.place`, PLACES), title: text(trimmed(p.title), `${at}.title`, 24, 1), line: text(trimmed(p.line), `${at}.line`, 80) } }),
     without: words('without', WITHOUT),
   }

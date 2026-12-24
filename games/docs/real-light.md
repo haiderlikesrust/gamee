@@ -3,7 +3,7 @@
 One call gives a game the light of a modern shooter: a photographed sky, a sun with soft shadows, light that bounces off walls, haze, sun beams and a camera that adapts like an eye.
 
 ```js
-import { defineGame, realLight } from '@coinop/engine'
+import { defineGame, realLight } from '@ploot/engine'
 let light
 export default defineGame({
   manifest,
@@ -85,6 +85,7 @@ light.refresh()   // only when added after loading
 | `contrast`, `saturation` | 0, 1 | Added to the mood's grade |
 | `adapt` | 1 | 0 is a fixed exposure |
 | `grain`, `vignette` | .016, .22 | |
+| `wound` | 0 | How badly hurt the picture looks, 0 to 1: colour goes, the rim closes in red. A first person player below half his health adds to it by himself |
 | `bloom`, `shafts` | .55, 1 | Glow of real highlights, sun beams |
 | `ao`, `contact` | .95, .8 | Darkening in corners, thin shadows at feet |
 | `blur`, `focus` | 0, 12 | Depth of field, metres to the sharp point |
@@ -101,7 +102,7 @@ light.set({ post: { blur: 0 } })
 
 ## Speed
 
-Quality falls by itself on slow machines: level 2 (computers), 1 (phones: smaller probes, fewer shadow samples, no contact shadows), 0 (weak: no corner shading, beams or glow). One sky is 23 to 58 KB, and only the mood in use is loaded.
+Quality falls by itself on slow machines: level 2 (computers), 1 (phones: smaller probes, sharper shadows from fewer samples, no contact shadows, simpler trees and rubble), 0 (weak: no corner shading, beams or glow, no smooth edges, small shadow maps, plainest models, 80 % of the resolution). Level 0 takes less than half the time of level 2. A settings menu can call `ctx.renderer.setQuality(0 | 1 | 2)`. One sky is 23 to 58 KB, and only the mood in use is loaded.
 
 ## Common mistakes
 
@@ -112,5 +113,5 @@ Quality falls by itself on slow machines: level 2 (computers), 1 (phones: smalle
 - Forgetting `castShadow` and `receiveShadow` on own meshes. Without a shadow they float.
 - Walls thinner than half a metre are fine, but a roof with holes is not dark inside.
 - Night without lamps. Place one every 15 m, and let windows glow.
-- Raising `exposure` because a room is dark. The eye adapts within a second. Open a window or add a lamp.
+- Raising `exposure` because a room is dark. The eye adapts within a second, and even a room without windows stays readable. Rooms should be darker than the street: that is what makes the window bright. For more light open a window or add a lamp.
 - Calling `light.set({ mood })` or `light.refresh()` every frame.

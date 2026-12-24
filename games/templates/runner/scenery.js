@@ -1,4 +1,4 @@
-import { clamp, clayMaterial, damp, lerp, mix, Rng, Sculpt, shade, smooth, TAU, THREE } from '@coinop/engine'
+import { clamp, clayMaterial, damp, lerp, mix, Rng, Sculpt, shade, smooth, TAU, THREE } from '@ploot/engine'
 import { colors } from './looks.js'
 
 // The sky around the course: a sea of clouds that rises and turns into the

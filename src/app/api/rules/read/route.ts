@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { templateManifest } from '@/lib/server/ai/plan'
 import { readRule } from '@/lib/server/ai/read'
 import { readIsFree, readWithModel } from '@/lib/server/ai/read/model'
+import { withWords } from '@/lib/server/ai/read/moments'
+import { templateMoments } from '@/lib/server/ai/templates'
 import { clientIp } from '@/lib/server/http'
 import { liveGame } from '@/lib/server/lookup'
 import { DAY, HOUR, limit, MINUTE } from '@/lib/server/rate'
@@ -24,7 +26,6 @@ export const POST = route({
     { per: 'ip', max: 60, every: MINUTE },
     { per: 'ip', max: 1000, every: DAY },
     { per: 'wallet', max: 40, every: MINUTE },
-    { per: 'site', max: 20_000, every: DAY },
   ],
   body: z.object({
     text: z.string().trim().min(3).max(300),
@@ -36,7 +37,8 @@ export const POST = route({
 }, async ({ req, wallet, body }) => {
   const game = body.slug ? liveGame(body.slug) : null
   const base = game ? null : templateManifest(body.template!)
-  const saved: Terms = game ? termsOf(game) : { symbol: body.symbol ?? 'coins', economy: blankEconomy(), moments: base!.moments, without: base!.without }
+  const live = game && termsOf(game)
+  const saved: Terms = live ? { ...live, moments: withWords(live.moments, templateMoments(game.template)) } : { symbol: body.symbol ?? 'coins', economy: blankEconomy(), moments: base!.moments, without: base!.without }
   // Reading and describing a rule only takes the names.
   const terms: Terms = { ...saved, economy: (body.economy as Terms['economy'] | undefined) ?? saved.economy }
   const clock = { now: Date.now(), launched: game?.launched_at ?? null }

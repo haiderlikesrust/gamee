@@ -1,4 +1,4 @@
-import { THREE } from '@coinop/engine'
+import { THREE } from '@ploot/engine'
 import { TEMPERS } from './words.js'
 import { model } from './figures.js'
 

@@ -1,4 +1,4 @@
-import { Sculpt, surface, THREE } from '@coinop/engine'
+import { Sculpt, surface, THREE } from '@ploot/engine'
 
 // Draws many copies of a few models. All copies of one model share a draw call
 // per surface, so a long course stays cheap. Take a copy, move it, free it.

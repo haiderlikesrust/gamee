@@ -1,4 +1,4 @@
-import { clamp, sculpt, THREE } from '@coinop/engine'
+import { clamp, sculpt, THREE } from '@ploot/engine'
 import { badge, canvas, fit, flame, number, PAPER, round, SERIF, texture } from './faces.js'
 
 // Things with writing on them: the two name plates with health and candles, the plate that ends

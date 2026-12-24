@@ -3,7 +3,7 @@
 One call builds a war-torn place that already plays well: rooms, stairs, cover, flanks and spawn points.
 
 ```js
-import { defineGame, humanoid, realLight, warStreet } from '@coinop/engine'
+import { defineGame, humanoid, realLight, warStreet } from '@ploot/engine'
 import manifest from './manifest.json'
 let town
 export default defineGame({
@@ -27,7 +27,9 @@ export default defineGame({
 - `warStreet(ctx, { seed, length = 84, at, damage = .55, enter = 6, skyline = true })`: a long street, alleys behind both rows, a broken bell tower at the end.
 - `cityBlock(ctx, { seed, style, at, damage = .5, enter = 4, skyline })`: a square with houses around it. Styles: `'oldtown'` market with bell tower, `'estate'` concrete flats, `'downtown'` with high-rises, `'depot'` warehouses and a crane.
 
-`enter` is how many houses have rooms. Both return:
+- `quarter(ctx, { streets, rows, houses, yards, walls, props, … })`: a place of your own from plain data, see real-combat.
+
+`enter` is how many houses have rooms. All return:
 
 | Field | What it is |
 |---|---|
@@ -55,7 +57,7 @@ const town = cityBlock(ctx, { style: 'estate', seed: 3 })
 const lights = townLamps(ctx, town, { count: 6, indoor: 3, color: '#ffb46e', power: 1 })
 ```
 
-Without it rooms are pitch dark at night. Use 8 or fewer.
+Without it rooms are very dim at night. Use 8 or fewer.
 
 ## building(ctx, options): House
 
@@ -69,6 +71,8 @@ ctx.pickups.add({ kind: 'health', at: house.rooms[0].at, onTake: () => ctx.playe
 - `enter`: storeys with rooms, 0 to 2. Two brings stairs. 0 is solid and much cheaper. Offices are always solid.
 - `damage` 0 to 1: broken panes, holes, soot. `collapse: 'left' | 'right'`: a front corner that fell down.
 - `closed: { left, right, back }`: sides against a neighbour, without windows.
+
+Rooms furnish themselves by house and size: living room, bedroom, kitchen, office, shop, workshop, store. Each kind has its own walls, floor, furniture and lamp, with doors, curtains and pictures. `damage` decides how many are wrecked, below 0.3 hardly any. A shop with `shops` on has large panes to look and shoot through.
 
 Returns `{ at, turn, size, doors, windows, rooms, roof, lamps }`.
 
@@ -106,7 +110,7 @@ Options: `turn, scale, seed, tint, length, height, bend, count, open, area: [hal
 
 ## Speed
 
-`warStreet` (25 to 30 houses): 200 to 235 draw calls, 1.3 to 1.4 million triangles. `cityBlock`: less. Phones get less rubble and simpler shadows. To save more, reduce `enter`, then `length`.
+`warStreet` (25 to 30 houses) with cars and soldiers: 240 to 375 draw calls, 1 to 1.8 million triangles. On the lowest quality level 225 to 255 draw calls, 0.65 to 0.8 million. `cityBlock`: less. Phones get less rubble and simpler shadows. To save more, reduce `enter`, then `length`.
 
 ## Common mistakes
 

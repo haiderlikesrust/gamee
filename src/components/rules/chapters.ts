@@ -1,6 +1,7 @@
 import { lookIn } from '@/lib/bridge'
+import type { Read } from '@/lib/brief'
 import { describeRule, listed, type Terms } from '@/lib/rules'
-import { MILESTONES, POT_IDS, POTS, type DialView, type Economy, type Plugins, type Rule } from '@/lib/types'
+import { MILESTONES, POT_IDS, POTS, ruleSchema, type DialView, type Economy, type GamePlan, type Plugins, type Rule } from '@/lib/types'
 import type { Book, Chapter } from './problems'
 
 // What each chapter is for, and what is set in it, in one sentence.
@@ -80,8 +81,31 @@ export function chapterLine(id: Chapter, { economy: e, settings: s, events = [] 
 }
 
 const same = (a: Rule, b: Rule) => JSON.stringify([a.when, a.then]) === JSON.stringify([b.when, b.then])
-/** Rules from the description that are not in the rulebook yet. */
-export const notTaken = (said: Rule[], rules: Rule[]) => said.filter((r) => !rules.some((x) => same(x, r)))
+/** The same, but for another number of coins: whoever took a rule and changed what it pays has it. */
+const free = (r: Rule): Rule => ({ ...r, then: r.then.map((t) => (t.do === 'coins' ? { ...t, coins: 0 } : t)) })
+/** Rules from the description that are not in the rulebook yet. also: others that are offered already. */
+export const notTaken = (said: Rule[], rules: Rule[], also: Rule[] = []) => said.filter((r) => !rules.some((x) => same(free(x), free(r))) && !also.some((x) => same(x, r)))
+
+/** Everything the description says, found by its words and by a model. notes: what has to be said about a rule, by its id. */
+export function inDescription(plan: Pick<GamePlan, 'said' | 'notes' | 'moments'> | null, read: Read[]): { said: Rule[]; notes: Record<string, string> } {
+  if (!plan) return { said: [], notes: {} }
+  const notes = { ...plan.notes }
+  const more = read.flatMap((r): Rule[] => {
+    const rule = ruleSchema.safeParse(r.rule).data
+    // This browser may remember it from another base game.
+    if (!rule || (rule.when.on === 'moment' && !plan.moments.some((m) => m.key === (rule.when as { key: string }).key))) return []
+    notes[rule.id] = [r.note, `You wrote “${r.quote}”.`].filter(Boolean).join(' ')
+    return [rule]
+  })
+  // A rule that would wait for the AI gives way to the same one with a moment of the game.
+  const coins = (r: Rule) => r.then.find((t) => t.do === 'coins')?.coins
+  const better = (r: Rule) => r.when.on === 'words' && read.some((x) => more.some((m) => m.id === x.rule.id && m.when.on !== 'words' && coins(m) === coins(r)) && x.quote.toLowerCase().includes((r.when as { text: string }).text.toLowerCase()))
+  const words = plan.said.filter((r) => !better(r))
+  return { said: [...words, ...notTaken(more, [], words)], notes }
+}
+
+/** What stands under a rule from the description. */
+export const aboutSaid = (r: Rule, notes: Record<string, string> = {}) => [r.when.on === 'words' ? 'The AI builds this moment into the game. Then the rule works.' : 'Works from the first run.', notes[r.id]].filter(Boolean).join(' ')
 
 /** A sentence for a rule, also while a number in it is missing. */
 export const ruleLine = (r: Economy['rules'][number], g: Terms) => describeRule(r, g).replace(/\bNaN\b/g, '...')

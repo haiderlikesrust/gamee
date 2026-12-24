@@ -20,7 +20,7 @@ export function usePlayer(mint: string) {
 /** The wallet already sent it, so trying again from scratch could pay twice. */
 export class SentButUnconfirmed extends Error {
   constructor(signature: string, why: string) {
-    super(`Your wallet sent this, but Coinop could not confirm it yet. ${why} Look at your wallet's activity before you try again. Signature ${signature}`)
+    super(`Your wallet sent this, but Ploot could not confirm it yet. ${why} Look at your wallet's activity before you try again. Signature ${signature}`)
     this.name = 'SentButUnconfirmed'
   }
 }

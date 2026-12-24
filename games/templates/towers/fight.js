@@ -1,4 +1,4 @@
-import { THREE, TAU, clamp } from '@coinop/engine'
+import { THREE, TAU, clamp } from '@ploot/engine'
 
 // What each kind of post does when it is ready. posts: see posts.js, army: see foes.js.
 // A shot that flies is a small object in Shots, everything else hits at once.

@@ -8,7 +8,7 @@ export interface Book { made: string; entries: Entry[] }
 
 /** Every try takes 128 MB of memory and a good part of a second, so guessing a password of some length takes for ever. */
 const COST = { N: 2 ** 17, r: 8, p: 1 }
-const FORMAT = 'coinop-keys'
+const FORMAT = 'ploot-keys'
 export const MIN_PASSWORD = 12
 
 interface Sealed { format: string; version: 1; howto: string; scrypt: typeof COST; salt: string; iv: string; tag: string; locked: string }

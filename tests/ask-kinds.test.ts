@@ -101,7 +101,8 @@ describe('how a game is drawn', () => {
   ])('another look is named and stands in no line: %s', (prompt, quote, left) => {
     expect(cannotIn(prompt, false, 'soft').filter((f) => f.id === 'look').map((f) => f.quote)).toEqual([quote])
     expect(withoutLook(prompt, 'soft')).toBe(left)
-    const a = askAbout(prompt, 'fps')
+    // The shooter is realistic now, so a soft one is asked about here.
+    const a = askAbout(prompt, 'fps', base('soft'))
     expect(a.notes).toContainEqual({ id: 'look', wish: quote, says: CAN.look.says })
     expect(JSON.stringify([a.game, a.understood, a.must, briefOf(moveOn(null, prompt, a)).must])).not.toMatch(/realist|voxel|next-gen|real life/i)
     expect(briefOf(moveOn(null, prompt, a)).not).toContainEqual({ wish: quote, id: 'look' })
@@ -109,6 +110,12 @@ describe('how a game is drawn', () => {
   test.each(['a racer with realistic physics', 'realistic driving in the rain', 'not realistic, more like a cartoon', 'a runner with 8 bit music', 'a comic hero in a clay pit'])('nothing wrong with: %s', (s) => {
     expect(cannotIn(s, false, 'soft')).toEqual([])
     expect(withoutLook(s, 'soft')).toBe(s)
+  })
+  test('a realistic shooter is what the shooter is, so nothing is refused and the line says so', () => {
+    expect(templateManifest('fps').look).toBe('real')
+    const a = askAbout('make me a realistic shooter in an old mall', 'fps')
+    expect(a.notes.filter((n) => n.id === 'look')).toEqual([])
+    expect(JSON.stringify(askAbout('a voxel shooter in an old mall', 'fps').notes)).toContain('"look"')
   })
   test('what a base is drawn like may be asked for', () => {
     expect(cannotIn('a realistic shooter', false, 'real')).toEqual([])
@@ -136,4 +143,15 @@ test('the browser remembers which base the questions were about', () => {
   const t = { ...moveOn(null, 'a drift racing game', askAbout('a drift racing game', 'racer')), start: 'racer' as const }
   expect(readTalk(JSON.parse(JSON.stringify(t)))!.start).toBe('racer')
   expect(moveOn(t, 'a drift racing game', askAbout('a drift racing game', 'racer')).given).toEqual([])
+})
+
+test('after another kind was chosen, the questions and the brief are about that one', () => {
+  const chess = 'chess but the pieces fight', towers = templateManifest('towers')
+  const [said, chosen] = [{}, { chosen: true as const }].map((more) => askFromWords(chess, { template: 'towers', close: true, ...more }, towers.moments, towers))
+  expect(said!.kind).toBe('tactics')
+  expect(chosen!.kind).toBe('towers')
+  const texts = (a: typeof chosen) => a!.questions.flatMap((q) => [q.text, ...q.answers.map((x) => x.text)])
+  expect([texts(chosen), texts(said)].map((t) => t.includes('Who is marching?'))).toEqual([true, false])
+  const talk: Talk = { prompt: chess, start: 'towers', ask: chosen!, given: [], skipped: false, extra: [], edits: {} }
+  expect(briefOf(talk).game).toBe('A tower defence game. Chess but the pieces fight.')
 })

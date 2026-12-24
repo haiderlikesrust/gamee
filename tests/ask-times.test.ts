@@ -106,3 +106,28 @@ describe('the question about coins', () => {
     expect(CAN.first.says).toContain(`from ${lasting(ROUND_LENGTH.min)} to ${lasting(ROUND_LENGTH.max)}`)
   })
 })
+
+describe('a day of the calendar, and who does not earn', () => {
+  const notes = (prompt: string) => ask(prompt).notes.map((n) => n.says)
+  test('an event on a date cannot be set before the launch, and that is said', () => {
+    for (const text of ['zombies in a mall. saturday 8pm utc big shootout tournament for 2 hours, top 10 split half of the pot', 'zombies in a mall. on friday 9pm one time event, 3 hours, the best 8 win']) expect(notes(text).join(' '), text).toContain('An event on a day of the calendar can be added once the coin is out.')
+    expect(contestsIn('a dark town. saturday night fever music')).toEqual([])
+  })
+  test('at the launch itself it is as early as an event can be', () => {
+    expect(contestsIn('opening event right at launch, 1 hour, one winner, gets 10% of the event savings')).toMatchObject([{ kind: 'event', lasts: 60, share: 10, winners: 1 }])
+  })
+  test('"no coins for second place" is nothing that a build could leave out', () => {
+    const never = (prompt: string) => linesIn(prompt).never
+    expect(never('kart race on the moon, win a race = 200 coins, no coins for second place')).toEqual([])
+    expect(never('a boss gives 500 coins, no wait, 300 coins')).toEqual([])
+    expect(never('kart race on the moon, no blood').join()).toMatch(/blood/i)
+  })
+  test('one thing without coins does not silence the others', () => {
+    const said = (prompt: string) => ask(prompt).coins
+    expect(said('zombies. a boss = 500 coins, no coins for headshots')).toEqual(['a boss = 500 coins'])
+    expect(said('zombies with a parrot, the parrot is just for fun, beat the boss and get 50 coins')).toEqual(['beat the boss and get 50 coins'])
+    expect(said('zombies, no coins, just for fun')).toEqual([])
+    // What is denied does not have to be set.
+    expect([...said('zombies in a mall, nobody gets coins for dying'), ...notes('zombies in a mall, nobody gets coins for dying')]).toEqual([])
+  })
+})

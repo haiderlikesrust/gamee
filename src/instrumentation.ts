@@ -12,5 +12,12 @@ export async function register() {
     if (platform) console.warn(platform)
     // With thousands of coins the first list takes seconds to work out, and nobody should have to wait for it.
     ;(await import('@/lib/server/explore')).warmUp()
+    if (process.env.NODE_ENV === 'production') {
+      const { keepFiles } = await import('@/lib/server/old-files')
+      const { logError } = await import('@/lib/server/http')
+      // Without them the site still runs. Only pages that were open during an update have to be loaded again.
+      await keepFiles(process.env.NEXT_DIST_DIR || '.next').catch((e: unknown) => logError('old files', e))
+      ;(await import('@/lib/server/ready')).closeGently()
+    }
   }
 }

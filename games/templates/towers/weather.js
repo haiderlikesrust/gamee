@@ -1,4 +1,4 @@
-import { THREE, approach } from '@coinop/engine'
+import { THREE, approach } from '@ploot/engine'
 
 // Rain, snow and embers over the whole valley. The engine lets them fall around the camera,
 // and up there hardly any would be seen. How the ground looks then is in ground.js.

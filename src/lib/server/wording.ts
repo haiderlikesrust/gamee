@@ -25,7 +25,7 @@ const EMOJI = new RegExp('\\p{RGI_Emoji}', 'gv')
 
 /** "Support drone" and "wallet inspector" are fine in a game. These are not. */
 const PRETENDS = words(
-  'coinop', 'collector\\W?crypt', 'solflare', 'metamask', 'official(?:ly)?', 'admins?', 'administrators?', 'moderators?',
+  'ploot', 'collector\\W?crypt', 'solflare', 'metamask', 'official(?:ly)?', 'admins?', 'administrators?', 'moderators?',
   '(?:contact|ask|message|email|call|customer|live|tech(?:nical)?|our) support', 'support (?:team|staff|chat|desk|ticket|agent|line)', 'help ?desk',
   '(?:team|staff|owners?|founders?|makers?|dev(?:eloper)?s?) (?:of|behind) (?:this|our) (?:site|web ?site|platform|launch ?pad)',
 )
@@ -95,6 +95,7 @@ export function textProblem(raw: string): string | null {
 
 /** Letters and signs that pass for one of the letters of this site's name and that nothing above turns into it. The first of each pair is the letter. */
 const SHAPES = new Map([
+  'tтτ†ƭʈŧ₮ⲧҭㄒㅜ丅⊤⟙✝☨☂7', 'lʟ£₤ㄥ乚ㄴ∟⅃ᒪᏞⅬ',
   'c¢₵©ȼƈɔↄсϹϲⲥᑕ匚⊂⟨〈ҫ', 'oøɵσοоօ๏ㄖ〇口ロㅇ○◯●◉◎☉⊙⊚⊛⦿◌∅⍟⏣°ᓍⲟ', 'iıɩɨɪ¡!łιіӏاǀ∣│┃ㅣ丨℩ᓰⲓ', 'nɲŋƞηΝпռոɳ₦几∩ᑎᘉⲛ', 'pρрքƥꝑ₱℘卩þᑭᕵⲣ',
 ].flatMap(([letter, ...shapes]) => shapes.map((s): [string, string] => [s, letter!])))
 /** Letters in a box or a circle, and those that flags are made of. */
@@ -102,12 +103,14 @@ const BOXES = [0x1f150, 0x1f170, 0x1f1e6]
 const shape = (s: string) => { const c = s.codePointAt(0)!, box = BOXES.find((b) => c >= b && c < b + 26); return box === undefined ? SHAPES.get(s) ?? SHAPES.get(s.toLowerCase()) ?? s : String.fromCharCode(97 + c - box) }
 /** A text the way it looks from far away. picture: what an emoji stands for. The letters are read before and after they are made plain, because some change their shape in between. */
 const shapes = (raw: string, picture: string) => [...bare([...raw].map(shape).join('').replace(EMOJI, picture).normalize('NFKC')).toLowerCase()].map(shape).join('')
-/** The name of this site in other letters: C0INOP, Koinop, Coinoop. */
+/** The name of this site in other letters: PL00T, PIOOT, Plooot. */
 const LOOKS: Record<string, string> = { a: '[a4]', c: '[ckq]', e: '[e3]', i: '[i1ly|]', l: '[l1i|]', o: '[o0]', s: '[s5z]', t: '[t7]' }
 const US = [...BRAND.name.toLowerCase()].map((c) => `${LOOKS[c] ?? c}+`).join('')
-/** Coin-operated machines were here first. */
-const OUR_NAME = new RegExp(`${US}(?!erat)`), ONLY_OUR_NAME = new RegExp(`^${US}[sz]?$`)
-/** The same with two letters that changed places: Coniop. */
+/** Words that end in p, without it: "DropLoot" and "TopLoot" speak of loot. */
+const BEFORE_LOOT = 'dro|to|po|sto|sho|cro|ho|co|mo|dee|kee|slee|shee|swee|cree|jee|pum|jum|dum|bum|cam|lam|ram|stam|swam|tram|shi|chi|cli|fli|tri|gri|sli|whi|zi|ri|ti|vi|ma|ca|ra|tra|sna|swa|wra|cla|sla|za|loo|hoo|scoo|troo|coo|u|cu|sou|grou|ste|re|pre|hel|shar|war|har|cor|scal|gul'
+/** A dog that lies flat does a sploot. */
+const OUR_NAME = new RegExp(`(?<!s|(?:^|[^a-z])(?:${BEFORE_LOOT}))${US}`), ONLY_OUR_NAME = new RegExp(`^${US}[sz]?$`)
+/** The same with two letters that changed places: Lpoot, Ploto. */
 const SWAPPED = new Set([...BRAND.name.slice(1)].map((c, i) => (BRAND.name.slice(0, i) + c + BRAND.name[i] + BRAND.name.slice(i + 2)).toLowerCase()))
 const OUR_COIN = /(?<![\p{L}\p{N}])(?:(?:plat+form|site|web ?site|launch ?pad)(?:['’]?s)? (?:(?:own|official|native|main) )?(?:coin|token)s?|(?:coin|token) (?:of|for|by|from) (?:this|our|the(?! \p{L}+ \p{L})) (?:whole |entire )?(?:plat+form|site|web ?site|launch ?pad))(?![\p{L}\p{N}])/iu
 /** A name that is nothing but this. */
@@ -119,10 +122,10 @@ const wordsOfName = (text: string) => text.split(/[^\p{L}\p{N}|]+/u).filter(Bool
 /** Whether a name or a ticker could be taken for the coin of this site, also with other letters or cut into pieces. */
 export function soundsLikeUs(raw: string): boolean {
   const plain = bare(readable(raw)).toLowerCase()
-  // A picture can be nothing or a round letter, and one of them is the first half: 🪙op.
-  return OUR_COIN.test(plain) || JUST_OURS.test(plain) || [plain, shapes(raw, ' '), shapes(raw, 'o'), shapes(raw.replaceAll('🪙', 'coin'), ' ')].some((text) => {
+  // A picture can be nothing or a round letter: Pl🪙🪙t.
+  return OUR_COIN.test(plain) || JUST_OURS.test(plain) || [plain, shapes(raw, ' '), shapes(raw, 'o'), shapes(raw.replace(/(?<=\p{Ll})(?=\p{Lu})/gu, ' '), ' ')].some((text) => {
     const parts = wordsOfName(text)
-    // "Coin Op" and "c o i n o p", but not the end of one word and the start of the next, like in "Bitcoin Opossum".
+    // "Pl Oot" and "p l o o t", but not the end of one word and the start of the next, like in "Deep Loot".
     const pieces = parts.flatMap((_, i) => [2, 3, 4, 5, 6].map((n) => parts.slice(i, i + n).join('')))
     return parts.some((w) => OUR_NAME.test(w) || SWAPPED.has(w)) || pieces.some((w) => ONLY_OUR_NAME.test(w))
   })
@@ -168,7 +171,7 @@ export function checkWords(lines: [what: string, text: string][], find = textPro
 }
 
 /** Everything in an economy that players read. */
-const linesOf = (e: Economy): [string, string][] => [
+export const linesOf = (e: Economy): [string, string][] => [
   ...e.items.flatMap((i): [string, string][] => [[`The name of the item “${i.name}”`, i.name], [`The description of “${i.name}”`, i.description]]),
   ...e.tiers.map((t): [string, string] => [`The name of the tier “${t.name}”`, t.name]),
   ...e.groups.map((g): [string, string] => [`The name of the group “${g.name}”`, g.name]),

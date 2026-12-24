@@ -7,7 +7,7 @@ import { BRAND } from '@/lib/types'
 import { holdPlace } from './hold-place'
 import { ThemeToggle } from './theme'
 import { WIDE } from './game/wide'
-import { CoinMark, cx, Sheet, ToastProvider } from './ui'
+import { cx, Sheet, ToastProvider, Wordmark } from './ui'
 import { useWallet, WalletButton, WalletProvider, type ChainMode } from './wallet'
 
 const pageClass = 'mx-auto w-full max-w-[1280px] px-5 sm:px-8'
@@ -85,9 +85,8 @@ function Header() {
 
   return (
     <header className={cx(pageClass, wide(path), 'flex h-[72px] items-center gap-2')}>
-      <Link href="/" className="-ml-1 flex h-11 items-center gap-2.5 rounded-control px-1" aria-label={`${BRAND.name} home`}>
-        <CoinMark className="size-7" />
-        <span className="font-display text-2xl font-semibold tracking-[-0.02em]">{BRAND.name}</span>
+      <Link href="/" className="group -ml-1 flex h-11 items-center rounded-control px-1" aria-label={`${BRAND.name} home`}>
+        <Wordmark className="h-9 w-auto" />
       </Link>
       <nav aria-label="Main" className={cx('hidden items-center md:flex lg:ml-6 lg:gap-1', !tight && 'ml-2')}>
         {nav.map((n) => (
@@ -127,7 +126,7 @@ function Footer() {
     <footer className={cx(pageClass, wide(path), 'mt-24 pb-[calc(2.5rem+var(--dock,0px))]')}>
       <div className="flex flex-col gap-6 pt-8 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <div className="flex items-center gap-2.5"><CoinMark className="size-6" /><span className="font-display text-xl font-semibold">{BRAND.name}</span></div>
+          <Wordmark className="h-8 w-auto" />
           <p className="mt-3 max-w-md text-sm text-ink-3">Coins can lose all their value, and games are written by AI and can break. Only spend what you can afford to lose.</p>
         </div>
         <nav aria-label="Footer" className="-mx-3 flex flex-wrap">

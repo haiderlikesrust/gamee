@@ -1,7 +1,7 @@
 'use client'
 
 import { createContext, useContext } from 'react'
-import type { Offer } from '@/lib/brief'
+import type { Loose, Offer } from '@/lib/brief'
 import type { Terms } from '@/lib/rules'
 import type { DialView, Economy, GameDetail, GamePlan, Moment, Plugins, PublicConfig, Rule, Settings, TemplateId, Without } from '@/lib/types'
 import type { Book, Chapter } from './problems'
@@ -19,6 +19,10 @@ export interface Game {
   without: readonly Without[]
   /** Rules that stand in the description and could be taken from there. */
   said: Rule[]
+  /** What has to be said about one of them, by its id. */
+  notes?: Record<string, string>
+  /** Moments that shall pay coins, and the description does not say how many. */
+  open?: Moment[]
   /** Contests and events that stand in the description with a time, offered the same way. */
   timed?: GamePlan['timed']
   config: PublicConfig | undefined
@@ -27,6 +31,8 @@ export interface Game {
   live: GameDetail | null
   /** What the answers to the questions about the game lead to. Only offered. */
   answers?: { offers: Offer[]; rules: Rule[] }
+  /** Words about coins that nothing came from. start: they pressed "Make a rule" beside these before the step opened. */
+  loose?: { lines: Loose[]; start: string | null; /** A rule was made of them, or nothing is meant. */ onHeard: (words: string) => void; /** The first press was handled. */ onStarted: () => void }
 }
 
 export interface Desk {

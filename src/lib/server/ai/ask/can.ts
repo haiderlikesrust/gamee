@@ -1,5 +1,6 @@
+import { withoutConsoles } from '../../../consoles'
 import { lasting, mostShare, ROUND_LENGTH } from '../../../limits'
-import type { GameLook, Without } from '../../../types'
+import type { GameLook, Moment, Without } from '../../../types'
 import { strictFranchisesIn } from '../flavor'
 import { negatedIn } from '../genres'
 import { canPay } from '../read/times'
@@ -37,7 +38,7 @@ export const CAN: Record<CanId, Entry> = {
   together: {
     can: false,
     what: 'people playing with or against other people (multiplayer, PvP, co-op, lobbies)',
-    says: 'Playing with or against other people is not possible on Coinop yet.',
+    says: 'Playing with or against other people is not possible on Ploot yet.',
     build: 'There are no other people in a game. Opponents and helpers are run by the computer, and nothing may say or hint that they are real or online.',
     words: [
       'multi ?players?', 'multi ?jugador(?:es)?', 'multi ?joueurs?', 'mehrspieler\\w*', 'multi ?jogador(?:es)?', 'pvp', 'pvpve', 'mmo\\w*', 'co ?op(?:erative)?', 'cooperativo', 'cooperatif', 'kooperativ\\w*',
@@ -75,7 +76,7 @@ export const CAN: Record<CanId, Entry> = {
     says: 'Nobody can pay or bet to play. Every game here is free to play, and prizes come from trading fees.',
     build: 'Starting a run is always free. No entry fee, stake or bet, also not as decoration.',
     words: [
-      'entry ?fees?', 'entrance fees?', 'fees? to (?:enter|play|join)', '(?:a|the|no|same|small|big) buy ?ins?(?! (?:the|a|an|our|your|game))', 'buyins?', '(?:pay|pays|paying|costs?|charge|charges|spend) (?:\\w+ ){0,4}(?:to (?:enter|play|join|start a (?:run|game|match))|per (?:game|run|match|round|play|try)|(?:for|each|every) (?:a |every |each )?(?:run|match|try))',
+      'entry ?fees?', 'entrance fees?', '\\d+ (?:coins?|tokens?|sol) (?:\\w+ ){0,3}(?:as|for) (?:an? |the |ur |your )?(?:entry|entrance|buy ?in)', 'fees? to (?:enter|play|join)', '(?:a|the|no|same|small|big) buy ?ins?(?! (?:the|a|an|our|your|game))', 'buyins?', '(?:pay|pays|paying|costs?|charge|charges|spend) (?:\\w+ ){0,4}(?:to (?:enter|play|join|start a (?:run|game|match))|per (?:game|run|match|round|play|try)|(?:for|each|every) (?:a |every |each )?(?:run|match|try))',
       'pay to play', 'tickets? (?:price|costs?|to (?:enter|play))', '(?:players?|everyone|everybody|you|they|people) (?:\\w+ )?(?:stake|stakes|wager|wagers|deposit|deposits|bet|bets)', 'wager(?:s|ing)?', 'stak(?:e|es|ing) (?:\\w+ ){0,3}(?:coins?|tokens?|sol)',
       'puts? (?:in|up) (?:\\w+ ){0,2}(?:sol|coins?|tokens?|money)', '(?:cuota|tarifa) de entrada', 'pagar? (?:\\w+ ){0,3}para (?:jugar|entrar|jogar)', "frais d'entree", 'payer (?:\\w+ ){0,3}pour (?:jouer|entrer)', 'startgeld', 'eintritt(?:sgeld)?', 'taxa de entrada',
     ],
@@ -94,7 +95,7 @@ export const CAN: Record<CanId, Entry> = {
     can: false,
     what: 'a prize for whoever is the first of all players to do something',
     says: `Every run is counted on its own, so nobody can be the first of all players. The best of a round can win coins instead, and a round lasts from ${lasting(ROUND_LENGTH.min)} to ${lasting(ROUND_LENGTH.max)}.`,
-    words: [`(?:the )?first (?:\\d+ |ten |three )?(?:players?|one|person|people|wallets?) (?:to|who|that) (?:\\w+ ){1,9}${WIN} (?:\\w+ ){0,4}${COIN}`, `whoever (?:\\w+ ){1,7}first ${WIN} (?:\\w+ ){0,4}${COIN}`],
+    words: [`(?:the )?first (?:\\d+ |ten |three )?(?:players?|one|person|people|wallets?|guys?|dude) (?:(?:ever|of all|in the world) )?(?:to|who|that) (?:\\w+ ){1,14}${WIN} (?:[\\w.,]+ ){0,4}${COIN}`, `(?:wer|quien|qui|quem|celui qui|el que|o que) (?:\\w+ ){0,5}(?:zuerst|primero|en premier|primeiro) (?:\\w+ ){0,7}${WIN} (?:[\\w.,]+ ){0,4}(?:${COIN}|extra)`, `(?:(?:el|la) primer[oa]?|(?:le|la) premi(?:er|ere)|[oa] primeir[oa]|(?:der|die) erste) (?:\\w+ )?(?:en|que|qui|der|die|a) (?:\\w+ ){1,12}${WIN} (?:[\\w.,]+ ){0,4}${COIN}`, `(?:the )?first (?:\\d+|ten|hundred|thousand) (?:players?|people|persons?|wallets?|users?) (?:\\w+ ){0,2}?${WIN} (?:\\w+ ){0,4}${COIN}`, `whoever (?:\\w+ ){1,7}first ${WIN} (?:\\w+ ){0,4}${COIN}`],
   },
   self: {
     can: false,
@@ -187,7 +188,7 @@ export const CAN: Record<CanId, Entry> = {
     can: false,
     what: 'an app for a store, a console or VR version',
     says: 'Games run in the browser, on computers and phones. There is no app for a store or a console, and no VR.',
-    words: ['(?:mobile|phone|iphone|android|ios|native) apps?', 'app ?store', 'play ?store', '(?:on|for|to) (?:steam|xbox|playstation|ps ?[45]|nintendo switch|consoles?)', 'steam (?:release|page|version|key)', 'in vr(?! style)', 'vr (?:games?|headsets?|shooters?|modes?|support|version)', 'oculus', 'meta quest', 'virtual reality'],
+    words: ['(?:mobile|phone|iphone|android|ios|native) apps?', 'app ?store', 'play ?store', '(?:on|for|to) (?:(?:steam|xbox|play ?station|ps ?[45]|nintendo switch|consoles?)(?:,? (?:and|or) |, )(?:(?:on|for|to) )?)*(?:steam|xbox|play ?station|ps ?[45]|nintendo switch|consoles?)', 'steam (?:release|page|version|key)', 'in vr(?! style)', 'vr (?:games?|headsets?|shooters?|modes?|support|version)', 'oculus', 'meta quest', 'virtual reality'],
   },
   device: {
     can: false,
@@ -198,7 +199,7 @@ export const CAN: Record<CanId, Entry> = {
   adult: {
     can: false,
     what: 'sexual content or hate',
-    says: 'Sexual content and hate are not possible on Coinop.',
+    says: 'Sexual content and hate are not possible on Ploot.',
     build: 'No sexual content and no hate.',
     words: ['nsfw', 'porn\\w*', 'nud(?:e|es|ity)', 'naked(?! mole)', 'sex(?:y|ual)?', 'erotic\\w*', 'hentai', 'strip ?(?:clubs?|poker)', 'racist', 'nazis? (?:heroes?|glory)'],
   },
@@ -211,7 +212,7 @@ export const canHere = (id: CanId, made?: Made) => CAN[id].can || (id === 'toget
 // ---- What the finished game is like ---------------------------------------------------
 
 /** What its manifest says about the game it starts from: how it is drawn, what it does not have, and how people can play it together. No game says anything about the last one yet. */
-export interface Made { look: GameLook; without: readonly Without[]; rooms?: readonly unknown[] }
+export interface Made { look: GameLook; without: readonly Without[]; /** What the game reports, for sentences that say what pays. */ moments?: Moment[]; rooms?: readonly unknown[] }
 export const PLAIN: Made = { look: 'soft', without: [] }
 
 /** How games of a look are drawn, for a model that writes questions. */
@@ -256,9 +257,9 @@ export interface Found { id: CanId; /** The words as they were written. */ quote
 /** What the reader of the planner does not know: other languages, and a word between "no" and what is not wanted. */
 const NOT = /(?:^| )(?:no|not|never|without|don ?'?t|nothing|isn ?'?t) (?:(?!but |just |only |and |with )\w+ ){0,2}$|(?:^| )(?:sin|nada de|nunca|ningun\w*|sans|pas de|jamais|aucun\w*|ohne|kein\w*|nie|niemals|nicht|sem|nem|nenhum\w*) (?:\w+ )?$/
 
-/** A part of the pot, and none of the fees. What was found can be only "the prize pot", so what stands in front of the pot counts. */
+/** A part of the pot ("the best 5 get paid from the pot" is one too), and none of the fees. What was found can be only "the prize pot", so what stands in front of the pot counts. */
 const POT = /[a-z]*(?:pots?|pools?|treasury|topf\w*|pott|bote|pozo|cagnotte|pote)(?![a-z])/g, OF_FEES = /fees(?! pot)|revenue|volume|trad(?!ing fees? pot)/
-const A_PART = /(?:%|percent|prozent|por ?cien?to|pour cent|half|third|quarter|share|part|cut|teil|parte|partie) +(?:of|from|vom|von|des|del?|du|d[ao])(?: +(?!whole|entire|full|all |todo|toute|ganze)[a-z]+){0,3} +$/
+const A_PART = /(?:%|percent|prozent|por ?cien?to|pour cent|half|third|quarter|share|part|cut|teil|parte|partie|paid(?: +out)?|something|some(?: +coins)?) +(?:of|from|out of|vom|von|des|del?|du|d[ao])(?: +(?!whole|entire|full|all |todo|toute|ganze)[a-z]+){0,3} +$/
 /** "The best 3 share the pot" is said of a contest that pays a part of it. "The winner takes the pot" is not, and the treasury also pays for the building. */
 const SHARED = /(?:shares?|sharing|splits?|splitting|divides?|dividing|teilen(?: sich)?|reparten|comparten|partagent|dividem) +(?:up +)?(?:(?:the|our|den|el|la|o) +)?(?:prize +|fees? +)?$/
 const isShared = (low: string, at: number) => SHARED.test(low.slice(Math.max(0, at - 40), at)) && !low.startsWith('treasury', at)
@@ -294,8 +295,19 @@ export type MoneyId = (typeof MONEY)[number]
 /** What is about money goes to the rulebook, and never to the builder. It says nothing about the kind of game either. */
 export const isMoney = (id: string): id is MoneyId => (MONEY as readonly string[]).includes(id)
 
+/** What was found in the last texts. One description is read a dozen times, whole and in parts, and a list of 500 commas would keep the server busy. */
+const LAST = new Map<string, Found[]>()
 /** Everything a text asks for that this site cannot do, in the order it stands there. "No multiplayer" asks for nothing. line: it is one line of the brief. look: how the base is drawn, to find a wish for another look. */
-export function cannotIn(original: string, line = false, look?: GameLook): Found[] {
+export function cannotIn(text: string, line = false, look?: GameLook): Found[] {
+  const key = `${line ? 1 : 0}${look ?? ''}${CAN_IDS.map((id) => (CAN[id].can ? 1 : 0)).join('')} ${text}`
+  let found = LAST.get(key)
+  if (!found) {
+    if (LAST.size >= 2000) LAST.clear()
+    LAST.set(key, found = findIn(text, line, look))
+  }
+  return [...found]
+}
+function findIn(original: string, line: boolean, look?: GameLook): Found[] {
   const { seen: text, back } = visible(original)
   // "No" and "without" end with their line, unless they are the last word in it.
   const lines = evenly(text).replace(NO_AT_THE_END, (m) => ' '.repeat(m.length)), joined = text.replace(ONWARD, (m) => ' '.repeat(m.length)), low = evenly(joined)
@@ -305,7 +317,7 @@ export function cannotIn(original: string, line = false, look?: GameLook): Found
   const isFine = (f: { id: CanId; at: number; end: number }) => !!fine.get(f.id)?.some(([at, end]) => at <= f.at && f.end <= end)
   if (look && !CAN.look.can) for (const m of low.matchAll(FIND_LOOK[look])) found.push({ id: 'look', at: m.index, end: m.index + m[0].length })
   // The card packs of our partner may carry the name.
-  const owned = strictFranchisesIn(text.replace(/pok[eé]mon(?= (?:card|booster|pack))/gi, (m) => '·'.repeat(m.length))).filter((name) => name !== 'cod' || !A_FISH.test(text)).flatMap((name) => placesOf(text, name).map((m) => ({ id: 'brands' as const, at: m.index, end: m.index + m[0].length })))
+  const names = withoutConsoles(text), owned = strictFranchisesIn(names.replace(/pok[eé]mon(?= (?:card|booster|pack))/gi, (m) => '·'.repeat(m.length))).filter((name) => name !== 'cod' || !A_FISH.test(text)).flatMap((name) => placesOf(names, name).map((m) => ({ id: 'brands' as const, at: m.index, end: m.index + m[0].length })))
   // A blank at the start and one between words only, as the reader of "no" and "without" expects it.
   const spaced = ` ${lines.replace(/[.,;:!?\n]/g, ',')}`
   const isNegated = negatedIn(spaced, [...found, ...owned].map((f) => ({ at: f.at + 1, end: f.end + 1 })))

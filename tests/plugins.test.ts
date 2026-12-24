@@ -15,7 +15,7 @@ import type { Manifest, Plugins, Signable } from '../src/lib/types'
 // Jupiter that can lose requests, lose answers, hang or lie. Only the network
 // is pretend: the database, the intents and every rule are the real ones.
 
-const DATA = mkdtempSync(path.join(tmpdir(), 'coinop-plugins-'))
+const DATA = mkdtempSync(path.join(tmpdir(), 'ploot-plugins-'))
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const SHOP = 'https://gacha.collectorcrypt.com'
@@ -254,8 +254,8 @@ async function fakeChain(): Promise<FullAdapter> {
 async function boot(vars: Record<string, string> = LIVE) {
   for (const k of [...Object.keys(LIVE), 'BLOCKED_COUNTRIES', 'ADMIN_WALLETS']) delete process.env[k]
   Object.assign(process.env, vars)
-  delete g.__coinopLocks
-  delete g.__coinopOrders
+  delete g.__plootLocks
+  delete g.__plootOrders
   vi.resetModules()
   const [plugins, orders, settings, db, chain, packs, auth, packOrders] = await Promise.all([
     import('../src/lib/server/plugins'), import('../src/lib/server/plugins/orders'), import('../src/lib/server/plugins/settings'), import('../src/lib/server/db'),
@@ -1635,7 +1635,7 @@ describe('where packs are', () => {
 describe('the page', () => {
   test.each([
     'Feeling lucky?', 'Last chance today', 'Double your money', 'Get your money back', 'Big prizes inside', 'Hit the big one', 'Almost everyone gets a rare card', 'Worth more than you pay',
-    'Easy money', 'One more and you get it', 'Limited time only, hurry', 'You need this to beat the boss', 'one in four is rare', '1 in 4', '25 bucks', '10x cards', 'PSA 10 cards', 'Collector Crypt cards', 'Official Coinop packs',
+    'Easy money', 'One more and you get it', 'Limited time only, hurry', 'You need this to beat the boss', 'one in four is rare', '1 in 4', '25 bucks', '10x cards', 'PSA 10 cards', 'Collector Crypt cards', 'Official Ploot packs',
     // Somebody else's figures.
     'Gengar inside', 'Pikachu packs', 'CHARIZARD', 'G3ngar inside', 'Gengár inside',
     // Hidden behind digits, accents, spaces, look-alikes, turned text and marks nobody sees.

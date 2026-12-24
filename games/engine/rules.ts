@@ -110,6 +110,8 @@ export class Score {
     if (boost && p > 0) { this.extra += Math.round(p * (boost.times - 1)); this.note(boost.rule, Math.min(points, p) * (boost.times - 1)) }
     return this.total - was
   }
+  /** A score item bought in the middle of a run counts for the whole of it, the same as for the server. Returns the points that came on top. */
+  raise(times: number) { const was = this.total; this.own = Math.min(this.limits.maxPerRun, Math.round(this.own * times)); this.extra = Math.round(this.extra * times); return this.total - was }
   /** Points of a rule. Nothing multiplies them. */
   give(points: number, rule: string) { this.given += points; this.note(rule, points) }
   private note(rule: string, points: number) { this.byRule.set(rule, (this.byRule.get(rule) ?? 0) + points) }

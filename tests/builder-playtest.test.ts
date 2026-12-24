@@ -45,7 +45,7 @@ export const pack = (id) => post({ t: 'spot', spotId: id })
 `)
 // The same for blocky games, and nothing for realistic ones.
 writeFileSync(path.join(root, 'public/engine/v1/engine-blocky.js'), `${readFileSync(path.join(root, 'public/engine/v1/engine.js'), 'utf8')}\nexport const blockWorld = () => 'blocks'\n`)
-const { describeReport, playtest } = await import('../src/lib/server/ai/playtest')
+const { describeReport, playtest, readyMsOf } = await import('../src/lib/server/ai/playtest')
 const { build } = await import('../src/lib/server/ai/versions')
 
 const PAINT = `draw(c, v, t) { for (let i = 0; i < 40; i++) { c.fillStyle = 'hsl(' + (i * 40) + ' 70% 50%)'; c.fillRect((i % 8) * v.width / 8, Math.floor(i / 8) * v.height / 5, v.width / 8, v.height / 5) } }`
@@ -68,7 +68,7 @@ const play = async (name: string, body: string, seconds = 3, spots: SpotInfo[] =
   if ('problems' in b) throw new Error(b.problems)
   return playtest('fixture', out, { economy: ECONOMY, symbol: 'TEST', seconds, spots, ...more })
 }
-const game = (fields: string) => `import { defineGame, buy, pack } from '@coinop/engine'\nexport default defineGame({ ${fields} })`
+const game = (fields: string) => `import { defineGame, buy, pack } from '@ploot/engine'\nexport default defineGame({ ${fields} })`
 
 test.concurrent('a working game passes, with frame rate, a run and a screenshot', async () => {
   const { report, screenshot } = await play('good', game(`${PAINT}, player(p) { if (p.inventory['sharp-rounds']) buy('sharp-rounds') }`), 6)
@@ -80,7 +80,7 @@ test.concurrent('a working game passes, with frame rate, a run and a screenshot'
 }, 120_000)
 
 test.concurrent('each look is played on its own engine, and a missing engine is not the fault of the game', async () => {
-  const blocks = `import { blockWorld, defineGame } from '@coinop/engine'\nexport default defineGame({ ${PAINT}, name: blockWorld() })`
+  const blocks = `import { blockWorld, defineGame } from '@ploot/engine'\nexport default defineGame({ ${PAINT}, name: blockWorld() })`
   const [blocky, soft] = await Promise.all([play('blocky', blocks, 3, [], {}, 'blocky'), play('softblocks', blocks)])
   expect(blocky.report.reasons).toEqual([])
   expect(soft.report.errors[0]!.message).toContain("does not provide an export named 'blockWorld'")
@@ -140,9 +140,14 @@ test.concurrent('fails a crash, a blank screen, a missing run, a cheating score 
   expect(unknown.report.reasons.join()).toContain('item that does not exist')
 }, 120_000)
 
+// How few pictures a second are too few is in between-slow.test.ts: without a graphics card no number is, in any look.
+test('a realistic game has more time to get ready', () => {
+  expect([readyMsOf('real'), readyMsOf('soft'), readyMsOf()]).toEqual([45_000, 15_000, 15_000])
+})
+
 test.concurrent('fails a game that never gets ready or freezes, and always comes back', async () => {
   const [silent, load, frozen] = await Promise.all([
-    play('silent', game(`silent: true`)), play('load', `import { defineGame } from '@coinop/engine'\nthrow new Error('broken at load')\nexport default defineGame({})`),
+    play('silent', game(`silent: true`)), play('load', `import { defineGame } from '@ploot/engine'\nthrow new Error('broken at load')\nexport default defineGame({})`),
     play('frozen', game(`draw(c, v, t) { if (t > 1500) for (;;) {} }`)),
   ])
   expect(silent.report.reasons.join()).toContain('did not become ready within 15 seconds')
@@ -155,7 +160,7 @@ test.concurrent('a build that hides from the scan still cannot reach the network
   const dir = path.join(root, 'hostile')
   mkdirSync(dir, { recursive: true })
   writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(MANIFEST))
-  writeFileSync(path.join(dir, 'main.js'), `import { defineGame } from '@coinop/engine'
+  writeFileSync(path.join(dir, 'main.js'), `import { defineGame } from '@ploot/engine'
     const say = (m) => parent.postMessage({ t: 'error', message: m, stack: '', phase: 'event' }, '*')
     const host = '${outside.url}'
     fetch('http://' + host + '/fetch').then(() => say('LEAK fetch'), () => {})

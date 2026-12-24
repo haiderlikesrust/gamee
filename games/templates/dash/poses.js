@@ -1,4 +1,4 @@
-import { clamp, damp, TAU, THREE } from '@coinop/engine'
+import { clamp, damp, TAU, THREE } from '@ploot/engine'
 
 // Moves the joints of the runner. A pose is a list of angles in degrees:
 // joint: [forward, turn, out]. Arms and legs: forward swings to the front, out

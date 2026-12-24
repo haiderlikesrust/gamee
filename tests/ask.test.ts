@@ -1,3 +1,4 @@
+import { borrowedNames } from '@/components/rules/plugins'
 import { describe, expect, test } from 'vitest'
 import { ASK_LIMITS, questionsOf, type Ask, type Topic } from '../src/lib/brief'
 import { TEMPLATE_IDS, type Moment, type TemplateId } from '../src/lib/types'
@@ -87,7 +88,7 @@ describe('questions from the words', () => {
   test("the owner's example: nothing of it is dropped", () => {
     const a = ask(OWNER, 'fps', true)
     const [together, coins] = first(a)
-    expect(together).toMatchObject({ topic: 'together', quote: 'multiplayer', says: 'Playing with or against other people is not possible on Coinop yet.', text: 'Shall it be against computer opponents for now?' })
+    expect(together).toMatchObject({ topic: 'together', quote: 'multiplayer', says: 'Playing with or against other people is not possible on Ploot yet.', text: 'Shall it be against computer opponents for now?' })
     expect(together!.answers.map((x) => x.text)).toEqual(['Yes, against the computer', 'No, the player is alone'])
     expect(together!.answers[0]!.line).toBe('The player is up against fighters run by the computer.')
     expect(coins).toMatchObject({ topic: 'coins', quote: 'wins fee pot', cannot: 'pot', text: 'Who should win coins instead?' })
@@ -191,6 +192,28 @@ describe('what cannot be done', () => {
   })
 })
 
+describe('a console to run on', () => {
+  const said = (text: string) => askFromWords(text, { template: 'fps', close: true }, []).understood
+  test('leaves nothing behind of the words that only bring the game there', () => {
+    expect(said('put it on the app store and on playstation, winners get 500 coins a match, its a dodgeball game')).toBe('A first-person shooter. Winners get 500 coins a match. Its a dodgeball game.')
+    expect(said('vr boxing for the quest 3 headset and every knockout gives 100 coins')).not.toMatch(/headset|for the/i)
+    expect(said('a shooter for playstation, xbox and nintendo switch with zombies')).toBe('A shooter with zombies.')
+    expect(said('neon shooter, please release it on steam')).toBe('Neon shooter.')
+    expect(said('make a vr game with dragons')).toContain('A game with dragons.')
+    expect(said('a shooter in a train full of steam, publish it on the app store too')).toBe('A shooter in a train full of steam.')
+  })
+  test('is a wish of its own, and no borrowed name', () => {
+    for (const text of ['put it on playstation', 'racing game for ps5 and xbox', 'for playstation, xbox and nintendo switch', 'ein Rennspiel für die playstation mit Kamelen', 'on the app store, xbox and steam']) {
+      expect(borrowedNames(text), text).toEqual([])
+      expect(cannotIn(text).map((f) => f.id), text).not.toContain('brands')
+      expect(cannotIn(text).map((f) => f.id), text).toContain('platform')
+    }
+    expect(borrowedNames('an xbox style shooter')).toEqual(['xbox'])
+    expect(borrowedNames('for nintendo fans, collect mushrooms')).toEqual(['nintendo'])
+    expect(cannotIn('for nintendo fans, collect mushrooms').map((f) => f.id)).toEqual(['brands'])
+  })
+})
+
 describe('reading a description', () => {
   test('every word ends up in a wish', () => {
     for (const { say } of CASES) {
@@ -204,6 +227,10 @@ describe('reading a description', () => {
     expect(sayAgain('gta style open world city with cars, police chases and online multiplayer with voice chat')).toBe('Open world city with cars. Police chases.')
     expect(sayAgain('I want a game where you play as Elon Musk on Mars')).toBe('You play as somebody on Mars.')
     expect(sayAgain('A knight in a castle. It rains.')).toBe('A knight in a castle. It rains.')
+    // What led to it goes with it, and not when it still leads to something.
+    expect(sayAgain('A shooter where 100 players fight each other in the real streets of Berlin with voice chat.')).toBe('A shooter in the real streets of Berlin.')
+    expect(sayAgain('A racing game where you race against your friends online on the moon.')).toBe('A racing game on the moon.')
+    expect(sayAgain('A racing game with online multiplayer where I race on ice planets.')).toBe('A racing game where I race on ice planets.')
   })
   test('must and never', () => {
     expect(linesIn('A shooter. No blood, no guns. The hero must be a cat. Never use the colour green')).toMatchObject({ must: ['The hero must be a cat.'], never: ['Blood.', 'Guns.', 'The colour green.'] })

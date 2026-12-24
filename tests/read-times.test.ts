@@ -11,7 +11,9 @@ import { contestSchema, launchCupSchema, manifestSchema, ruleSchema, treasurySch
 const { moments } = manifestSchema.parse(JSON.parse(readFileSync('games/templates/fps/manifest.json', 'utf8')))
 const terms: Terms = { symbol: 'MOSS', economy: blankEconomy(), moments }
 const read = (s: string, clock?: { now: number; launched: number | null }) => readRule(s, terms, clock)
-const [HEAD, COINS] = ['When a boss is beaten, the player gets up to 500 MOSS', ' and 5 times a day at most.']
+/** What the shooter calls it: creators say "boss", and the sentence names who that is. */
+const BOSS = moments.find((m) => m.key === 'boss-beaten')!.label
+const [HEAD, COINS] = [`When ${BOSS}, the player gets up to 500 MOSS`, ' and 5 times a day at most.']
 
 describe('how often', () => {
   test.each([
@@ -36,7 +38,7 @@ describe('how often', () => {
     ['every 2 minutes it turns to night', 'When every 2 minutes, it turns to night, up to 100 times a run.'],
     ['Every 30 minutes a storm comes and gives 50 points', 'When every 30 minutes a storm comes, the player gets 50 points, up to 100 times a run.'],
     ['after 3 minutes give 100 points', 'When a run has lasted 3 minutes, the player gets 100 points, once a run.'],
-    ['when the boss is beaten, double score for 2 minutes', 'When a boss is beaten, the player gets double score for 2 minutes, up to 20 times a run.'],
+    ['when the boss is beaten, double score for 2 minutes', `When ${BOSS}, the player gets double score for 2 minutes, up to 20 times a run.`],
   ])('%s', (s, sentence) => expect(read(s).sentence).toBe(sentence))
 
   test('what is filled in or left out is said', () => {
@@ -48,7 +50,7 @@ describe('how often', () => {
 })
 
 describe('how long', () => {
-  const FIRST = 'In the first hour after the launch, when a boss is beaten, the player gets up to 200 MOSS, once a day.'
+  const FIRST = `In the first hour after the launch, when ${BOSS}, the player gets up to 200 MOSS, once a day.`
   test.each([
     ['in the first hour after launch, every boss gives 200 MOSS', FIRST],
     ['within an hour of the launch, bosses give 200 MOSS', FIRST],
@@ -57,9 +59,9 @@ describe('how long', () => {
     ['pendant la première heure après le lancement, chaque boss donne 200 MOSS', FIRST],
     ['in der ersten Stunde nach dem Launch gibt jeder Boss 200 MOSS', FIRST],
     ['na primeira hora após o lançamento, cada chefe dá 200 MOSS', FIRST],
-    ['only in the first 2 days: beating the boss gives the badge "OG"', 'In the first 2 days after the launch, when a boss is beaten, the player gets the badge “OG”, only once.'],
-    ['In the first 30 minutes after the launch, when a boss is beaten, 100 points, 3 times an hour', 'In the first 30 minutes after the launch, when a boss is beaten, the player gets 100 points, up to 3 times an hour.'],
-    ['players get double score for the next 2 minutes when they beat the boss', 'When a boss is beaten, the player gets double score for 2 minutes, up to 20 times a run.'],
+    ['only in the first 2 days: beating the boss gives the badge "OG"', `In the first 2 days after the launch, when ${BOSS}, the player gets the badge “OG”, only once.`],
+    ['In the first 30 minutes after the launch, when a boss is beaten, 100 points, 3 times an hour', `In the first 30 minutes after the launch, when ${BOSS}, the player gets 100 points, up to 3 times an hour.`],
+    ['players get double score for the next 2 minutes when they beat the boss', `When ${BOSS}, the player gets double score for 2 minutes, up to 20 times a run.`],
   ])('%s', (s, sentence) => expect(read(s).sentence).toBe(sentence))
 
   const launched = Date.UTC(2027, 0, 13, 10), now = launched + 90 * 60_000 + 5

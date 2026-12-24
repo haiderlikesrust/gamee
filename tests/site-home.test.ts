@@ -17,9 +17,9 @@ const { templatesOnDisk } = await import('../src/lib/server/ai/templates')
 const paying = { treasury: plan({ fees: fees({ prizes: 50, events: 50 }), contests: [contest({ share: 10 }), contest({ id: 'week', name: 'The long hunt', every: 'week', share: 40 })] }) }
 const say = (id: string, type: string, message: string, level = 'info') => run('INSERT INTO events(game_id, ts, type, level, message) VALUES(?,?,?,?,?)', id, Date.now(), type, level, message)
 
-test('a site without games is quiet, and shows only kinds that can be built', () => {
+test('a site without games is quiet, and shows only kinds that can be built', async () => {
   expect(latest()).toEqual([])
-  expect(pulse()).toEqual({ games: 0, players: 0, building: 0, prizesUsd: 0 })
+  expect(await pulse()).toEqual({ games: 0, players: 0, building: 0, prizesUsd: 0 })
   expect(featured()).toEqual([])
   expect(kinds().map((x) => x.id)).toEqual(templatesOnDisk())
   expect(kinds().every((x) => x.games === 0)).toBe(true)
@@ -75,9 +75,9 @@ describe('lately on the site', () => {
     expect(latest(50).find((n) => n.game.slug === g.slug && n.kind === 'score')!.text).toBe('Best score of the day: 7.')
   })
   test('the numbers count players once', async () => {
-    const g = await k.game(); const ann = wallet(); const before = pulse().players
+    const g = await k.game(); const ann = wallet(); const before = (await pulse()).players
     k.played(g.id, ann, 10); k.played(g.id, ann, 20); k.played(g.id, wallet(), 5)
-    expect(pulse().players).toBe(before + 2)
+    expect((await pulse()).players).toBe(before + 2)
     expect(listGames({ sort: 'played' })[0]!.players24h).toBeGreaterThanOrEqual(2)
   })
 })

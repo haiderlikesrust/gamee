@@ -1,4 +1,4 @@
-import { defineGame, fbm, vehicle } from '@coinop/engine'
+import { defineGame, fbm, vehicle } from '@ploot/engine'
 import manifest from './manifest.json'
 
 const SIZE = 74

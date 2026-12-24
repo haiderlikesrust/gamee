@@ -8,7 +8,7 @@ import { api, compact, playPath, useConfig, usd } from '@/lib/client'
 import type { GameDetail, Item, PlaySession } from '@/lib/types'
 import { CoinChart } from '../chart/coin-chart'
 import { StageSwitch, useStageView } from '../chart/stage-view'
-import { fetchAhead, lookAgain } from '../chart/use-candles'
+import { fetchAhead, lookAgain, useMarketCap } from '../chart/use-candles'
 import { CoinLogo, CopyAddress, IconButton, PayoutsPaused, PlayFullScreen, ShareGame } from './bits'
 import { ReportSheet } from './bugs-section'
 import { BuildSection } from './build-section'
@@ -79,7 +79,7 @@ export function GamePage({ initial, payouts: known }: { initial: GameDetail; /**
     setTimeout(look, 2500)
   }, [changed, game.mint])
 
-  const player = account?.player ?? null
+  const player = account?.player ?? null, marketCap = useMarketCap(game)
   const payouts = config?.payoutsEnabled ?? known
   // Until the first version is out there is nothing to open.
   const playable = game.versionN !== null
@@ -97,7 +97,7 @@ export function GamePage({ initial, payouts: known }: { initial: GameDetail; /**
           <h1 className="truncate pb-0.5 text-[28px] sm:text-[34px]">{game.name}</h1>
           <p className="num flex flex-wrap items-baseline gap-x-2.5 text-[15px] text-ink-2">
             <span className="font-semibold text-ink">${game.symbol}</span>
-            <span>{usd(game.marketCapUsd)} market cap</span>
+            <span>{usd(marketCap)} market cap</span>
             {game.change24h !== null && Math.abs(game.change24h) >= 0.05 && <span className={game.change24h >= 0 ? 'text-up' : 'text-down'}><span className="sr-only">{inADay(game.createdAt)} </span>{game.change24h >= 0 ? '+' : ''}{game.change24h.toFixed(1)}%</span>}
             {game.players24h > 0 && <span className="max-sm:hidden">{compact(game.players24h)} {game.players24h === 1 ? 'player' : 'players'} today</span>}
           </p>

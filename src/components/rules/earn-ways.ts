@@ -1,5 +1,7 @@
 import { usd } from '@/lib/client'
-import type { ContestView, Economy, GameDetail } from '@/lib/types'
+import type { ContestView, Economy, GameDetail, GamePlan, Moment, Rule } from '@/lib/types'
+import { notTaken } from './chapters'
+import { stillSaid } from './evening'
 import type { PlannedCup } from './lengths'
 import { ofTrades } from './split'
 
@@ -29,6 +31,21 @@ export function earnPlan({ treasury: t, rules: all, items }: Economy, live: Live
       : events.length + launch.length > 0 && !comes('events') && events.every((c) => c.prizeUsd < 0.01) ? 'savings'
         : rules.length > 0 && t.rulePay.share === 0 ? 'limit' : null
   return { contests: t.contests, rules, events, launch, missing }
+}
+
+/** "Players earn coins for kills": moments that shall pay, and only the number is missing. */
+export const noNumberYet = (open: Moment[], rules: Rule[]) => open.filter((m) => !rules.some((r) => r.when.on === 'moment' && r.when.key === m.key && r.then.some((t) => t.do === 'coins')))
+
+/** Something that the description says about earning is not in the rulebook. */
+export const promisesOpen = (economy: Economy, { said, open = [], timed }: Pick<GamePlan, 'said' | 'open' | 'timed'>): boolean =>
+  noNumberYet(open, economy.rules).length > 0 || stillSaid(timed, { economy }).contests.length > 0 || notTaken(said.filter((r) => r.then.some((x) => x.do === 'coins')), economy.rules).length > 0
+
+/** What a chapter says when nothing new comes into the prize pot. so: "there is nothing to win". Null as long as something does. */
+export function dryPrizes({ treasury: t, items }: Pick<Economy, 'treasury' | 'items'>, live: Pick<Live, 'treasury'> | null, so: string): string | null {
+  // A shop that sells nothing brings nothing.
+  if (t.fees.prizes > 0 || (t.shop.prizes > 0 && items.length > 0)) return null
+  const left = live?.treasury.pots.prizes.usd ?? 0
+  return left >= 0.01 ? `Nothing new goes to prizes. The ${usd(left)} in the pot is paid out bit by bit, and then ${so}.` : `Nothing goes to prizes yet, so ${so}.`
 }
 
 /** "2 contests, 1 rule", or what is missing for them. Null when there is no way at all. */

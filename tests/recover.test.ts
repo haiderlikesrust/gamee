@@ -35,8 +35,8 @@ function loseTheDatabase() {
   const pools = k.all<{ mint: string; state: string }>('SELECT * FROM demo_pools')
   const balances = k.all<{ owner: string; mint: string; amount: string }>('SELECT * FROM demo_balances')
   k.db().close()
-  delete (globalThis as { __coinopDb?: DatabaseSync }).__coinopDb
-  for (const f of ['', '-wal', '-shm']) rmSync(path.join(k.DATA, `coinop.db${f}`), { force: true })
+  delete (globalThis as { __plootDb?: DatabaseSync }).__plootDb
+  for (const f of ['', '-wal', '-shm']) rmSync(path.join(k.DATA, `ploot.db${f}`), { force: true })
   for (const p of pools) k.run('INSERT INTO demo_pools(mint, state) VALUES(?,?)', p.mint, p.state)
   for (const b of balances) k.run('INSERT INTO demo_balances(owner, mint, amount) VALUES(?,?,?)', b.owner, b.mint, b.amount)
 }

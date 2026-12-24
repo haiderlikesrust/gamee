@@ -125,6 +125,17 @@ test('hourly check: only when due, files bugs once, fixes within 3 dollars', asy
   expect(jobs(fresh)).toEqual([])
 })
 
+test('with many games, those that somebody has played since come first, and then the one that waits longest', async () => {
+  const [young, old, seen] = [2, 9, 3].map((h) => newGame({ earned: 0, launched: Date.now() - h * HOUR }))
+  const session = (g: string, at: number) => D.run('INSERT INTO sessions(id, game_id, version_n, tier, started_at, last_seen) VALUES(?,?,1,?,?,?)', `s-${g}-${at}`, g, 'everyone', at, at)
+  session(seen!, Date.now() - HOUR)
+  // Before it was checked the last time, so that check has seen it already.
+  D.run('UPDATE games SET last_autofix_at = ? WHERE id = ?', Date.now() - 2 * HOUR, young!)
+  session(young!, Date.now() - 3 * HOUR)
+  await S.autofixSweep()
+  expect(pt.played).toEqual([seen, old, young])
+})
+
 test('a healthy game with no reports costs nothing', async () => {
   const g = newGame({ earned: 20_000_000, launched: 1 })
   await S.autofixSweep()

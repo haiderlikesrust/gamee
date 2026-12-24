@@ -17,7 +17,7 @@ export const wallet = () => bs58.encode(nacl.sign.keyPair().publicKey)
 
 /** Call it once, at the top of a file: the server modules read the environment when they are imported. */
 export async function kit(name: string, more: Record<string, string> = {}) {
-  const DATA = mkdtempSync(path.join(tmpdir(), `coinop-${name}-`))
+  const DATA = mkdtempSync(path.join(tmpdir(), `ploot-${name}-`))
   Object.assign(process.env, { DATA_DIR: DATA, CHAIN_MODE: 'demo', AI_MODE: 'demo', SITE_URL: 'http://localhost:3101', OPS_HAIRCUT_BPS: '1000', ...more })
   // Only the clock stands still. A Wednesday, half past eleven UTC.
   beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2027, 0, 13, 11, 30) }) })

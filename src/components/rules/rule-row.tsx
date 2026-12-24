@@ -8,7 +8,7 @@ import { useDesk } from './context'
 import { ruleLine } from './chapters'
 import { Chevron, Switch } from './fields'
 import { BinIcon, CloseIcon, CopyIcon, PlusIcon, TickIcon, WaitIcon } from './icons'
-import { limitPart, ruleStatus, thenPart, whenPart, whoPart, withLimit, type PartId } from './rule-parts'
+import { atMost, limitPart, ruleStatus, thenPart, whenPart, whoPart, withLimit, type PartId } from './rule-parts'
 import { ThenPicker, WhenPicker, WhoPicker } from './rule-pickers'
 import { LimitPicker, TimePicker } from './rule-time'
 
@@ -57,6 +57,7 @@ export function RuleRow({ rule: r, fresh, brief, onChange, onCopy, onRemove }: {
         {r.time && <>{' Only '}<Chip {...chip('time')} label="From when to when" bad={badTime} after=".">{describeTime(r)?.replace(/\bNaN\b/g, '...')}</Chip></>}
       </p>
       {wrong.some(Boolean) && <p className="mt-1 text-[15px] font-medium text-down">{[...new Set(wrong.filter(Boolean))].join(' ')}</p>}
+      {atMost(r) && !badLimit && <p className="num mt-1 text-[15px] text-ink-2">{atMost(r)}</p>}
       <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <p className={cx('flex min-w-0 flex-1 basis-60 items-start gap-2 text-[15px]', status.is === 'works' ? 'text-up' : status.is === 'never' ? 'text-down' : 'text-ink-2')}>
           {status.is === 'works' ? <TickIcon className="mt-0.5 size-5 shrink-0" /> : status.is === 'waits' ? <WaitIcon className="mt-0.5 size-5 shrink-0" /> : null}

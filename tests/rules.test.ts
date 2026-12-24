@@ -382,6 +382,23 @@ describe('the shop', () => {
     expect(detail(id).shop[0]!.left).toBe(0)
   })
 
+  test('one of five stays one of five at most, once somebody has bought it or is paying for it', async () => {
+    const [ann, bob] = [wallet(), wallet()]
+    const { id } = await k.game({ treasury: prizes, items: [item({ id: 'board', name: 'Gold board', stock: 5 })] }, { buyers: [ann, bob] })
+    const set = (stock?: number) => refused(async () => creator.updateEconomy(k.row(id), k.row(id).creator, { ...games.economyOf(k.row(id)), items: [item({ id: 'board', name: 'Gold board', ...(stock && { stock }) })] }))
+    // Nobody has one yet, so nobody was told anything.
+    expect([await set(50), await set(5)]).toEqual(['accepted', 'accepted'])
+    const { signable } = await shop.preparePurchase(k.row(id), ann, 'board')
+    expect(await set(500)).toBe('stock_promised')
+    await k.launch.settleIntent(signable.intent, `demo:${signable.intent}`, ann)
+    const second = await shop.preparePurchase(k.row(id), bob, 'board')
+    await k.launch.settleIntent(second.signable.intent, `demo:${second.signable.intent}`, bob)
+    expect([await set(500), await set(), await set(1)]).toEqual(['stock_promised', 'stock_promised', 'stock_sold'])
+    expect(detail(id).shop[0]).toMatchObject({ stock: 5, left: 3 })
+    expect(await set(2)).toBe('accepted')
+    expect(detail(id).shop[0]).toMatchObject({ stock: 2, left: 0, closed: 'Sold out.' })
+  })
+
   test('a price in dollars follows the coin, and a request keeps its price', async () => {
     const [ann, whale] = [wallet(), wallet()]
     const { id } = await k.game({ treasury: prizes, items: [item({ id: 'hat', price: 77, usd: 1 })] }, { buyers: [ann] })

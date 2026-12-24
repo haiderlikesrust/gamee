@@ -15,6 +15,7 @@ const { isStop, wishesAbout, wishesOf, withLocks } = await import('../src/lib/se
 const { checkAnswer } = await import('../src/lib/server/ai/ask/model')
 const { deskFor } = await import('../src/lib/server/ai/ask')
 const { askWithLocks, checkAdded, openLines, openRequest, startOf } = await import('../src/lib/server/ai/lock')
+const { paidIn } = await import('../src/lib/server/ai/read/prompt')
 const { kindSaid, planFor, templateFromWords, templateManifest } = await import('../src/lib/server/ai/plan')
 const { POST: planRoute } = await import('../src/app/api/plan/route')
 const { saveImage } = await import('../src/lib/server/uploads')
@@ -25,6 +26,7 @@ const OWNER = 'make me a multiplayer cod like pvp game and last one to survive w
 const read = async (prompt: string) => askWithLocks(prompt, startOf(await planFor(prompt, { mayUseModel: false })), { mayUseModel: false })
 
 const POSSIBLE = [
+  'Weekly leaderboard, top 5 get paid from the pot, sunday reset.', 'Bosses pay 500 coins and on top the 3 best of the day split 10% of the pot.', 'Every day the best 3 get something from the pot.',
   'Every 10 minutes the best 3 share 5% of the prize pot.', 'Every 10 minutes the best 3 players share 5% of the pot.', 'Every hour the top 3 win 5% of the prize pot.', '5% of the pot goes to the best 3 every hour.', 'Every 30 min the best 3 get a part of the prize pot.', 'Every hour the best 3 get 5% of the fee pot.',
   'Top 3 players per hour win coins.', 'The top 10 players in each round win coins.', 'An hourly tournament between all players.', 'A contest every hour where all players compete for 5% of the pot.', 'Every 10 minutes 5 winners share 4% of the prize pot.', 'Every week the best 3 share a third of the pot.',
   '30 minutes after the launch, a tournament for one hour, the top 5 players win 15% of the prize pot.', '2 hours after launch a contest for 30 minutes, best 3 players share 10%.',
@@ -65,10 +67,29 @@ describe('a contest or an event with a time', () => {
     const d = deskFor(prompt, { template: 'fps', close: true }, moments, { look, without })
     const say = (id: string, n: number) => ({ understood: 'A shooter in an old mall, with waves of robots.', game: 'A shooter in an old mall against waves of robots.', questions: [], wishes: [1, 2].map((i) => ({ n: i, as: i === n ? 'cannot' : 'game', id: i === n ? id : '', line: '' })) })
     const [first, contest] = [SHOOTER.slice(0, -1), 'Every 10 minutes the best 3 share 5% of the prize pot']
-    const told = (id: string, n: number) => { const r = checkAnswer(say(id, n), d, [first, contest], [], false); if (!('ok' in r)) throw new Error(r.problems); return withLocks({ ...(r.ok as unknown as Ask), kind: 'fps', offers: [], coins: [], settled: [], by: 'model' }, prompt).wishes!.map((w) => [w.id, w.quotes]) }
+    const told = (id: string, n: number) => { const r = checkAnswer(say(id, n), d, [first, contest], [], false); if (!('ok' in r)) throw new Error(r.problems); return withLocks({ ...(r.ok as unknown as Ask), kind: 'fps', offers: [], coins: [], loose: [], settled: [], by: 'model' }, prompt).wishes!.map((w) => [w.id, w.quotes]) }
     expect(told('pot', 2)).toEqual([])
     // What it finds elsewhere counts as before.
     expect(told('saves', 1)).toEqual([['saves', [first]]])
+  })
+  test('nor does one that calls a rule on the page impossible, as long as nothing more is asked for', () => {
+    const { moments, look, without } = templateManifest('fps'), made = { look, without }
+    const told = (paid: string, id: string) => {
+      const prompt = `${SHOOTER} ${paid}`, d = deskFor(prompt, { template: 'fps', close: true }, moments, made)
+      const raw = { understood: 'A shooter in an old mall, with waves of robots.', game: 'A shooter in an old mall against waves of robots.', questions: [], wishes: [1, 2].map((n) => ({ n, as: n === 2 ? 'cannot' : 'game', id: n === 2 ? id : '', line: '' })) }
+      const r = checkAnswer(raw, d, [SHOOTER.slice(0, -1), paid.replace(/\.$/, '')], [], false)
+      if (!('ok' in r)) throw new Error(r.problems)
+      return withLocks({ ...(r.ok as unknown as Ask), kind: 'fps', offers: [], coins: [], loose: [], settled: [], by: 'model' }, prompt, { made, paid: paidIn(prompt, moments, without) }).wishes!.map((w) => w.id)
+    }
+    for (const id of ['luck', 'othermoney', 'entry', 'pot']) expect(told('Every headshot pays 5 coins.', id), id).toEqual([])
+    // The first one to do it is a promise that nobody can win, and other people are no money.
+    expect(told('The first player ever who beats the boss gets 5000 coins.', 'first')).toEqual(['first'])
+    expect(told('Every headshot pays 5 coins.', 'saves')).toEqual(['saves'])
+  })
+  test('coins that are paid for a race are no entry fee, and an entry fee still is one', async () => {
+    const text = 'mario kart but with shopping carts in a parking garage. 30 coins a race, 150 if u win', a = await askWithLocks(text, { template: 'racer', close: true }, { mayUseModel: false })
+    expect([a.wishes!.map((w) => w.id), openIn(a, {})]).toEqual([[], []])
+    for (const fee of ['It costs 30 coins a race to enter.', 'Pay 30 coins a race and win 100 coins.']) expect(openIn(await askWithLocks(`A kart race in a garage. ${fee}`, { template: 'racer', close: true }, { mayUseModel: false }), {}).map((o) => o.id), fee).toEqual(['entry'])
   })
   test('the sentence of the owner: two questions, and what they wrote about 10 minutes is on offer', async () => {
     const a = await read(OWNER)

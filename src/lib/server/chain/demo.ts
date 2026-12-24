@@ -187,7 +187,7 @@ function remember(treasury: string, t: Pick<TreasuryTx, 'signature' | 'signed' |
 
 /**
  * Somebody sends play money from one wallet to another with a wallet app, past this site. Both ends may be treasuries.
- * memo: only for our own tools, without the "coinop:" in front.
+ * memo: only for our own tools, without the "ploot:" in front.
  */
 export function demoSend(mint: string, from: string, to: string, what: { quote?: bigint; coin?: bigint }, memo: string | null = null): string {
   const [quote, coin] = [what.quote ?? 0n, what.coin ?? 0n]
@@ -283,6 +283,7 @@ export function demoAdapter(): FullAdapter {
   return {
     mode: 'demo',
     solUsd,
+    time: async () => Date.now(),
     treasuryAddress,
     opsAddress,
     quote,
@@ -360,6 +361,12 @@ export function demoAdapter(): FullAdapter {
       })
       return { ...prepared, signable: { kind: 'demo', intent }, quoteTarget: BigInt(state.curve.quoteTarget) }
     },
+    async openLaunch(id) {
+      const i = getIntent(id)
+      return i?.status === 'open' && i.expiresAt > Date.now() ? { signable: { kind: 'demo', intent: id }, fresh: true } : null
+    },
+    async keeper() { return null },
+    async readyToLaunch() {},
 
     async pool(ref) {
       const p = stored(ref.mint)

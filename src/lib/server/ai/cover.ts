@@ -11,6 +11,7 @@ import { imageFile, saveImage } from '../uploads'
 import { isOrdered, mayPaint, shotKey, type Shot } from './cover-orders'
 import { seeded } from './flavor'
 import { onStage, PlaytestUnavailable, sleep } from './stage'
+import { readyMsOf } from './playtest'
 import { versionDir } from './versions'
 
 // The picture of a game that nobody has painted one for: its own title view,
@@ -23,7 +24,6 @@ import { versionDir } from './versions'
 // AI is about to paint a picture for it, there is no second look.
 
 const SIZE = { width: 1280, height: 720 }
-const READY_MS = 20_000
 /** The camera of a title view moves. The first seconds are still loading textures. */
 const MOMENTS = [1800, 1400, 1400]
 
@@ -62,12 +62,12 @@ export async function hasTwin(g: GameRow, png: Buffer): Promise<boolean> {
  * `playFor` seconds. Returns the one with the most to see.
  */
 export function pictureOf(g: GameRow, n: number, playFor: number, signal?: AbortSignal): Promise<Buffer> {
-  return onStage(g.id, versionDir(g.id, n), { viewport: SIZE, deviceScaleFactor: 1.5 }, signal, async ({ context, url }) => {
+  return onStage(g.id, versionDir(g.id, n), { viewport: SIZE, deviceScaleFactor: 1.5 }, signal, async ({ context, url, manifest }) => {
     const { dials, look, minutes } = settingsOf(g)
     const page = await context.newPage()
     const post = (m: HostToGame) => page.evaluate((x) => (window as unknown as { send(m: unknown): void }).send(x), m as unknown)
     await page.goto(url(playFor > 0), { waitUntil: 'commit' })
-    for (let ready = false, end = Date.now() + READY_MS; !ready; await sleep(60)) {
+    for (let ready = false, end = Date.now() + readyMsOf(manifest.look) + 5000; !ready; await sleep(60)) {
       if (Date.now() > end) throw new Error('The game did not start.')
       for (const raw of JSON.parse(await page.evaluate(() => (window as unknown as { take(): string }).take())) as unknown[]) {
         const m = parseGameMessage(raw)
@@ -80,7 +80,7 @@ export function pictureOf(g: GameRow, n: number, playFor: number, signal?: Abort
     let best: { png: Buffer; detail: number } | null = null
     for (const ms of MOMENTS) {
       await sleep(ms)
-      const png = await page.screenshot({ type: 'png', timeout: 10_000 })
+      const png = await page.screenshot({ type: 'png', timeout: 40_000 })
       const seen = await detail(png)
       if (!best || seen > best.detail) best = { png, detail: seen }
     }

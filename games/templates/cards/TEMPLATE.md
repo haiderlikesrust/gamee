@@ -5,6 +5,7 @@ A card duel at a heavy oak table in an old inn, by the light of an oil lamp. You
 Good for: card games, deck builders, trading card games, creature and monster duels, wizard duels, turn based battles, board games with a figure per piece, anything where two sides take turns at a table. Works without changes, so keep it running after every edit.
 
 Guides: models
+Engine: sculpt, bodies
 
 ## Files
 

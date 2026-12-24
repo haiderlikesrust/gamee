@@ -4,19 +4,20 @@ import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { nanoid } from 'nanoid'
 import { MAX_SCORE, widestScore } from '../bridge'
-import { ENGINE_FILES, type GameLook, type Manifest, type PlayerState, type PlaySession, type RoundNews, type RuleHit } from '../types'
+import { ENGINE_FILES, type GameLook, type Manifest, type PlayerState, type PlaySession, type RoundNews, type RuleHit, type Settings } from '../types'
 import { CONNECTIONS, gameCsp } from './ai/shell'
 import { versionDir, versionFile } from './ai/versions'
 import { all, get, kvGet, kvSet, run, tx, type GameRow, type RoundRow } from './db'
-import { dataPath, sessionSecret } from './env'
+import { dataPath } from './env'
 import { leaderboard } from './boards'
 import { playerState } from './games'
 import { fail, HttpError, logError } from './http'
 import { economyOf, publishedManifest, settingsOf, utcDay } from './lookup'
-import { inventoryOf, ownedBy, standingOf, streakOf, type Standing } from './players'
+import { fairBoost, inventoryOf, ownedBy, standingOf, streakOf } from './players'
 import { DAY, limit, MINUTE, SECOND } from './rate'
 import { activeEvent, COUNTED_AFTER, openRounds, rulesOf, titleOf, type EventRules } from './rounds'
-import { dropHits, noticed, reportRule, scoringRules, settleHits, type RunRule } from './rulebook'
+import { dropHits, noticed, reportRule, scoringRules, settleHits, type Known, type RunRule } from './rulebook'
+import { sessionSecret } from './secret'
 import { imageFile } from './uploads'
 import { checkWords, reportProblem } from './wording'
 
@@ -65,15 +66,17 @@ export const hasEngine = (look: GameLook) => existsSync(/* turbopackIgnore: true
 
 /**
  * The page a game runs in. main.js default-exports what defineGame() returned.
- * Every game imports '@coinop/engine'. The look in its manifest decides here which engine file that is.
+ * Every game imports '@ploot/engine'. The look in its manifest decides here which engine file that is.
  * boot() reports problems in the game by itself, so only a missing engine is handled here: `has` tells
  * apart a file that this site never had from one that got lost on the way.
  * The playtest uses the same page. made: when this version was published. Browsers keep main.js for a year, and after a
  * restore from a copy the same number can stand for another version.
+ * home: where somebody goes who opens this page by itself. The code of a game must only run inside our page: with the
+ * address of this site above it, it could pass for the site and ask for things.
  */
-export function gameHtml(origin: string, title: string, background: string, nonce: string, look: GameLook = 'soft', has = true, made?: number): string {
+export function gameHtml(origin: string, title: string, background: string, nonce: string, look: GameLook = 'soft', has = true, made?: number, home?: string): string {
   const file = ENGINE_FILES[look]
-  const imports = JSON.stringify({ imports: { '@coinop/engine': `${origin}/engine/v1/${file}` } }).replace(/</g, '\\u003c')
+  const imports = JSON.stringify({ imports: { '@ploot/engine': `${origin}/engine/v1/${file}` } }).replace(/</g, '\\u003c')
   // game-host.tsx knows these two by their words.
   const [report, note] = has
     ? ['The game engine did not load.', 'The game could not be loaded. Check your connection and reload the page.']
@@ -95,8 +98,8 @@ canvas { display: block; }
 </head>
 <body>
 <script type="module" nonce="${nonce}">
-try {
-  const { boot } = await import('@coinop/engine')
+${home ? `if (window.top === window) location.replace('${home}')\nelse ` : ''}try {
+  const { boot } = await import('@ploot/engine')
   boot(() => import('./main.js${made ? `?${made}` : ''}')).catch(() => {})
 } catch (e) {
   parent.postMessage({ t: 'error', phase: 'load', message: '${report} ' + (e?.message ?? e), stack: String(e?.stack ?? '') }, '*')
@@ -129,19 +132,22 @@ export async function resolveGameFile(gameId: string, n: number, parts: string[]
   }
 }
 
-export async function servePlay(origin: string, gameId: string, version: string, parts: string[]): Promise<Response> {
+/** dest: what the browser wants it for, from Sec-Fetch-Dest. Older ones do not say. */
+export async function servePlay(origin: string, gameId: string, version: string, parts: string[], dest?: string | null): Promise<Response> {
   const n = Number(/^v?(\d{1,6})$/.exec(version)?.[1] ?? 0)
-  const v = get<{ name: string; made: number }>(`SELECT g.name, v.created_at made FROM versions v JOIN games g ON g.id = v.game_id WHERE v.game_id = ? AND v.n = ? AND v.status != 'rejected'`, gameId, n)
+  const v = get<{ name: string; made: number; mint: string | null }>(`SELECT g.name, g.mint, v.created_at made FROM versions v JOIN games g ON g.id = v.game_id WHERE v.game_id = ? AND v.n = ? AND v.status != 'rejected'`, gameId, n)
   if (!v) throw missing()
   if (parts.length === 1 && parts[0] === 'index.html') {
+    const home = `${origin}/${v.mint ? `play/${v.mint}` : ''}`
+    if (dest === 'document') return new Response(null, { status: 302, headers: { Location: home, 'Cache-Control': 'no-store', Vary: 'Sec-Fetch-Dest' } })
     const nonce = newNonce()
     // With a damaged manifest the engine still opens and says in the game's own window what is wrong.
     let m: Manifest | null = null
     try { m = publishedManifest(gameId, n) } catch (e) { logError(`manifest ${gameId} v${n}`, e) }
     const look = m?.look ?? 'soft', has = hasEngine(look)
     if (!has) logError(`play ${gameId} v${n}`, `public/engine/v1/${ENGINE_FILES[look]} is missing. Run "npm run engine".`)
-    const html = gameHtml(origin, v.name, m?.theme.fog ?? '#121419', nonce, look, has, v.made)
-    return new Response(html, { headers: { ...gameHeaders(origin, nonce), 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } })
+    const html = gameHtml(origin, v.name, m?.theme.fog ?? '#121419', nonce, look, has, v.made, home)
+    return new Response(html, { headers: { ...gameHeaders(origin, nonce), 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', Vary: 'Sec-Fetch-Dest' } })
   }
   const file = await resolveGameFile(gameId, n, parts)
   if (!file) throw missing()
@@ -212,23 +218,38 @@ export async function startSession(row: GameRow, wallet: string | null, address:
   const version = row.version_n
   if (!version) fail(409, 'no_version', 'The first version of this game is still being published. Try again in a minute.')
   const player = await playerState(row, wallet)
+  const fair = fairBoost(await standingOf(row, wallet), economyOf(row))
   const id = nanoid(24)
   const now = Date.now()
   const event = activeEvent(row.id, now)
-  const { dials, look, minutes } = settingsOf(row)
+  const told = toldOf(row, event)
   tx(() => {
-    run('INSERT INTO sessions(id, game_id, version_n, wallet, visitor, tier, boost, round_id, minutes, started_at, last_seen) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-      id, row.id, version, wallet, address === null ? null : visitorOf(address), player.tier.id, player.tier.perks.scoreMultiplier, event?.id ?? null, minutes, now, now)
+    run('INSERT INTO sessions(id, game_id, version_n, wallet, visitor, tier, boost, fair, round_id, minutes, told, started_at, last_seen) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      id, row.id, version, wallet, address === null ? null : visitorOf(address), player.tier.id, player.tier.perks.scoreMultiplier, fair, event?.id ?? null, told.minutes, JSON.stringify(told), now, now)
     run('UPDATE versions SET sessions = sessions + 1 WHERE game_id = ? AND n = ?', row.id, version)
   })
-  const twist = event && twistOf(event)
-  return { sessionId: id, version, player, settings: { dials: { ...dials, ...twist?.dials }, look: { ...look, ...twist?.look }, minutes } }
+  return { sessionId: id, version, player, settings: { dials: told.dials, look: told.look, minutes: told.minutes } }
 }
+
+/** How a game is opened right now. A tab can stay open for a day, and an old one must not play by easier rules than the others. */
+interface Told { dials: Settings['dials']; look: Settings['look']; minutes: Settings['minutes']; items: Record<string, string> }
+function toldOf(row: GameRow, event: RoundRow | undefined): Told {
+  const { dials, look, minutes } = settingsOf(row)
+  const twist = event && twistOf(event)
+  return {
+    dials: { ...dials, ...twist?.dials }, look: { ...look, ...twist?.look }, minutes,
+    items: Object.fromEntries(economyOf(row).items.map((i) => [i.id, `${i.effect.key} ${i.effect.value}`])),
+  }
+}
+const sorted = (o: object) => JSON.stringify(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)))
+/** Whether a game that was opened like this has to be opened again. An item that is new or gone is no reason. */
+const isOutdated = (was: Told, is: Told) => was.minutes !== is.minutes || sorted(was.dials) !== sorted(is.dials) || sorted(was.look) !== sorted(is.look)
+  || Object.entries(is.items).some(([id, does]) => was.items[id] !== undefined && was.items[id] !== does)
 
 const twistOf = (event: RoundRow) => rulesOf<EventRules>(event).twist
 const changesGame = (event: RoundRow | undefined) => event !== undefined && Object.keys({ ...twistOf(event).dials, ...twistOf(event).look }).length > 0
 
-interface SessionRow { id: string; game_id: string; version_n: number; wallet: string | null; visitor: string | null; tier: string | null; boost: number; round_id: string | null; minutes: number; started_at: number; last_seen: number; crashed: number }
+interface SessionRow { id: string; game_id: string; version_n: number; wallet: string | null; visitor: string | null; tier: string | null; boost: number; fair: number | null; round_id: string | null; minutes: number; told: string | null; started_at: number; last_seen: number; crashed: number }
 
 function sessionOf(row: GameRow, sessionId: string): SessionRow {
   const s = get<SessionRow>('SELECT * FROM sessions WHERE id = ? AND game_id = ?', sessionId, row.id)
@@ -237,7 +258,7 @@ function sessionOf(row: GameRow, sessionId: string): SessionRow {
 }
 
 /** Who somebody is right now, or without coins and groups when Solana does not answer. A run must not get lost over that. */
-async function standing(row: GameRow, wallet: string | null): Promise<Standing & { sure: boolean }> {
+async function standing(row: GameRow, wallet: string | null): Promise<Known & { sure: boolean }> {
   try {
     return { ...await standingOf(row, wallet), sure: true }
   } catch (e) {
@@ -246,7 +267,7 @@ async function standing(row: GameRow, wallet: string | null): Promise<Standing &
   }
 }
 
-/** reload: an event has started or ended since the game was opened, and the game plays differently now. */
+/** reload: the game plays differently now than when it was opened, because of an event or because the creator changed something. */
 export interface RunStarted { runId: string; reload: boolean }
 
 export async function startRun(row: GameRow, sessionId: string, signedIn: string | null): Promise<RunStarted> {
@@ -260,7 +281,8 @@ export async function startRun(row: GameRow, sessionId: string, signedIn: string
   return tx(() => {
     const event = activeEvent(row.id, now)
     const before = session.round_id === (event?.id ?? null) ? undefined : session.round_id ? get<RoundRow>('SELECT * FROM rounds WHERE id = ?', session.round_id) : undefined
-    const reload = session.round_id !== (event?.id ?? null) && (changesGame(event) || changesGame(before))
+    const told = toldOf(row, event)
+    const reload = (session.round_id !== (event?.id ?? null) && (changesGame(event) || changesGame(before))) || (session.told !== null && isOutdated(JSON.parse(session.told) as Told, told))
     // One run at a time, over all windows of this player. Otherwise spare ones could be left open to collect playing time.
     run('UPDATE runs SET ended_at = ?, reason = ? WHERE session_id = ? AND ended_at IS NULL', now, REPLACED, sessionId)
     if (wallet) {
@@ -268,11 +290,11 @@ export async function startRun(row: GameRow, sessionId: string, signedIn: string
       dropHits('game_id = ? AND wallet = ?', row.id, wallet)
     }
     // The game may have heard of a higher tier since it was opened, or not yet of a lower one.
-    const held = wallet && who.sure ? who.tier.perks.scoreMultiplier : session.boost
-    const boost = session.last_seen < now - TOLD_WITHIN ? held : Math.max(held, session.boost)
-    run('INSERT INTO runs(id, session_id, game_id, wallet, boost, round_id, rules, started_at) VALUES(?,?,?,?,?,?,?,?)',
-      id, sessionId, row.id, wallet, boost, reload ? null : event?.id ?? null, JSON.stringify(scoringRules(row, wallet, who)), now)
-    run('UPDATE sessions SET runs = runs + 1, last_seen = ?, boost = ? WHERE id = ?', now, held, sessionId)
+    const [held, fair] = wallet && who.sure ? [who.tier.perks.scoreMultiplier, fairBoost(who, economyOf(row))] : [session.boost, session.fair ?? session.boost]
+    const late = session.last_seen < now - TOLD_WITHIN
+    run('INSERT INTO runs(id, session_id, game_id, wallet, boost, fair_boost, minutes, round_id, rules, started_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
+      id, sessionId, row.id, wallet, late ? held : Math.max(held, session.boost), late ? fair : Math.max(fair, session.fair ?? session.boost), told.minutes, reload ? null : event?.id ?? null, JSON.stringify(scoringRules(row, wallet, who)), now)
+    run('UPDATE sessions SET runs = runs + 1, last_seen = ?, boost = ?, fair = ? WHERE id = ?', now, held, fair, sessionId)
     return { runId: id, reload }
   })
 }
@@ -281,7 +303,8 @@ export async function startRun(row: GameRow, sessionId: string, signedIn: string
 const TOLD_WITHIN = 5 * MINUTE
 const REPLACED = 'You started another run after this one, so this one does not count.'
 
-interface RunRow { id: string; wallet: string | null; boost: number; rules: string; started_at: number; ended_at: number | null; reason: string | null }
+interface RunRow { id: string; wallet: string | null; boost: number; fair_boost: number | null; minutes: number | null; rules: string; started_at: number; ended_at: number | null; reason: string | null }
+const rulesIn = (r: Pick<RunRow, 'rules'>) => JSON.parse(r.rules) as RunRule[]
 
 function openRun(sessionId: string, runId: string): RunRow {
   const r = get<RunRow>('SELECT * FROM runs WHERE id = ? AND session_id = ?', runId, sessionId)
@@ -290,18 +313,18 @@ function openRun(sessionId: string, runId: string): RunRow {
   return r
 }
 /** The highest score a run can have reached by now. The game ends it by itself when the creator has set a length. */
-const reachOf = (row: GameRow, session: SessionRow, r: RunRow, now: number) =>
-  widestScore(publishedManifest(row.id, session.version_n).scoring, JSON.parse(r.rules) as RunRule[], (Math.min(now - r.started_at, session.minutes ? session.minutes * MINUTE : Infinity) + NETWORK_SLACK) / 1000)
+const reachOf = (row: GameRow, session: SessionRow, r: RunRow, now: number, rules = rulesIn(r)) =>
+  widestScore(publishedManifest(row.id, session.version_n).scoring, rules, (Math.min(now - r.started_at, (r.minutes ?? session.minutes) * MINUTE || Infinity) + NETWORK_SLACK) / 1000)
 
 /** The game says that a rule came true in this run. See rulebook.ts for what that is worth. */
 export async function ruleInRun(row: GameRow, sessionId: string, runId: string, ruleId: string): Promise<{ hits: RuleHit[] }> {
   const session = sessionOf(row, sessionId)
   const now = Date.now()
-  const who = await standingOf(row, session.wallet)
+  const who = await standing(row, session.wallet)
   return tx(() => {
     const r = openRun(sessionId, runId)
     if (!r.wallet) fail(401, 'signed_out', 'Sign in before the run starts to keep what rules give you.')
-    return { hits: reportRule(row, { id: r.id, wallet: r.wallet, startedAt: r.started_at, reach: reachOf(row, session, r, now) }, ruleId, who) }
+    return { hits: reportRule(row, { id: r.id, wallet: r.wallet, startedAt: r.started_at, reach: reachOf(row, session, r, now), open: reachOf(row, session, r, now, rulesIn(r).filter((x) => x.open)) }, ruleId, who) }
   })
 }
 
@@ -321,7 +344,9 @@ export async function consumeItem(row: GameRow, sessionId: string, runId: string
     if (item.kind !== 'consumable') fail(409, 'not_consumable', `${item.name} is yours for good and is never used up.`)
     if (!ownedBy(row, r.wallet)[item.id]) fail(409, 'none_left', `You have no ${item.name} left.`)
     if (get<{ n: number }>('SELECT COUNT(*) n FROM item_uses WHERE run_id = ?', runId)!.n >= MAX_USES) fail(429, 'too_many_uses', `You can use up to ${MAX_USES} items in one run.`)
-    run('INSERT INTO item_uses(run_id, game_id, wallet, item_id, created_at) VALUES(?,?,?,?,?)', runId, row.id, r.wallet, item.id, Date.now())
+    // As strong as it is in the game that used it. That one was told when it was opened.
+    const told = session.told === null ? undefined : (JSON.parse(session.told) as Told).items[item.id]?.split(' ')
+    run('INSERT INTO item_uses(run_id, game_id, wallet, item_id, value, created_at) VALUES(?,?,?,?,?,?)', runId, row.id, r.wallet, item.id, told?.[0] === item.effect.key ? Number(told[1]) : item.effect.value, Date.now())
     return { player: { ...player, inventory: inventoryOf(row, r.wallet, player.tier.perks) } }
   })
 }
@@ -360,12 +385,27 @@ export function plainScore({ score, plain, rules = {} }: RunReport, boost: numbe
   return Math.min(Math.min(plain, Math.floor(own / leastBoost(boost))) + open, given + Math.floor((score - given) / leastBoost(boost)))
 }
 
-/** What score items did to this run, by today's shop. */
+/**
+ * The score without what only wallets got that the creator picked by hand: their boost, and the points of rules for them.
+ * Contests rank by it, also where boosts count. most: what this run could have reached without those rules.
+ */
+export function fairScore({ score, rules = {} }: RunReport, boost: number, fair: number, items: number, runRules: RunRule[], most: number): number {
+  if (fair >= boost && !runRules.some((r) => r.picked)) return score
+  const said = (r: RunRule) => Math.max(rules[r.id] ?? 0, 0)
+  // Points that a rule gives are never boosted. What it added by making the score count more is.
+  const points = (r: RunRule) => Math.min(said(r), r.then.reduce((n, t) => n + (t.do === 'points' ? t.points * r.times : 0), 0))
+  const sum = (list: RunRule[], of: (r: RunRule) => number) => list.reduce((n, r) => n + of(r), 0)
+  const picked = runRules.filter((r) => r.picked)
+  const own = Math.max(score - sum(runRules, points) - sum(picked, (r) => said(r) - points(r)) * boost * items, 0)
+  return Math.min(Math.floor(own * Math.min(fair / boost, 1)) + sum(runRules.filter((r) => !r.picked), points), most, score)
+}
+
+/** What score items did to this run. */
 function itemBoost(row: GameRow, runId: string): number {
   const items = economyOf(row).items
-  return all<{ item_id: string }>('SELECT item_id FROM item_uses WHERE run_id = ?', runId).reduce((n, u) => {
+  return all<{ item_id: string; value: number | null }>('SELECT item_id, value FROM item_uses WHERE run_id = ?', runId).reduce((n, u) => {
     const item = items.find((i) => i.id === u.item_id)
-    return item?.effect.key === 'score' ? n * Math.min(Math.max(item.effect.value, 1), 3) : n
+    return item?.effect.key === 'score' ? n * Math.min(Math.max(u.value ?? item.effect.value, 1), 3) : n
   }, 1)
 }
 
@@ -393,8 +433,9 @@ export async function endRun(row: GameRow, sessionId: string, runId: string, sai
       : score > MAX_SCORE || score > reachOf(row, session, r, now) ? 'That score is higher than this game allows.'
         : r.wallet === null ? 'Sign in to get on the leaderboard.'
           : null
-    run('UPDATE runs SET ended_at = ?, score = ?, plain = ?, accepted = ?, reason = ? WHERE id = ?',
-      now, score, plainScore(said, r.boost * itemBoost(row, runId), JSON.parse(r.rules) as RunRule[]), reason ? 0 : 1, reason, runId)
+    const [items, rules] = [itemBoost(row, runId), rulesIn(r)]
+    run('UPDATE runs SET ended_at = ?, score = ?, plain = ?, fair = ?, accepted = ?, reason = ? WHERE id = ?',
+      now, score, plainScore(said, r.boost * items, rules), fairScore(said, r.boost, r.fair_boost ?? r.boost, items, rules, reachOf(row, session, r, now, rules.filter((x) => !x.picked))), reason ? 0 : 1, reason, runId)
     run('UPDATE sessions SET last_seen = ? WHERE id = ?', now, sessionId)
     const given = settleHits(row, runId, !reason, ms)
     if (reason || !r.wallet) return { accepted: false, reason: reason! }

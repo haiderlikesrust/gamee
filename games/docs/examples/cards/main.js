@@ -1,4 +1,4 @@
-import { creature, defineGame, humanoid, THREE, weapon } from '@coinop/engine'
+import { creature, defineGame, humanoid, THREE, weapon } from '@ploot/engine'
 import manifest from './manifest.json'
 
 const card = (name, icon, cost, text, o) => ({ name, icon, cost, text, ...o })

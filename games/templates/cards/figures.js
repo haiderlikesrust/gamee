@@ -1,4 +1,4 @@
-import { creature, sculpt, TAU } from '@coinop/engine'
+import { creature, sculpt, TAU } from '@ploot/engine'
 import { defineBeasts } from './beasts.js'
 import { defineCrawlers } from './crawlers.js'
 import { defineFlyers } from './flyers.js'

@@ -1,4 +1,4 @@
-import { THREE } from '@coinop/engine'
+import { THREE } from '@ploot/engine'
 import { GROUND, touched } from './colors.js'
 import { EDGE } from './lanes.js'
 import { layerOf, paintUniforms, PHOTO_HEAD } from './paint.js'

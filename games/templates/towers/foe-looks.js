@@ -1,4 +1,4 @@
-import { PERSON, TAU, defineCreature, defineLook, shade } from '@coinop/engine'
+import { PERSON, TAU, defineCreature, defineLook, shade } from '@ploot/engine'
 
 // How the army looks: old armour with nobody in it, held up by a pale light.
 // People are drawn with the tailor k (see defineLook), the kite with joints.

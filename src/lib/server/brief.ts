@@ -90,6 +90,16 @@ export function noteBuilt(gameId: string, n: number, lines: { id: string; ok: bo
   })
 }
 
+/** A repair goes on with the files of a version that was taken down, so everything that version had is in the new one. */
+export function moveBuilt(gameId: string, from: number, to: number) {
+  tx(() => {
+    const row = rowOf(gameId)
+    if (!row) return
+    const built = Object.fromEntries(Object.entries(JSON.parse(row.built) as Record<string, Done>).map(([id, d]) => [id, d.ok && d.n === from ? { ...d, n: to } : d]))
+    run('UPDATE briefs SET built = ? WHERE game_id = ?', JSON.stringify(built), gameId)
+  })
+}
+
 export interface PutAside extends Note { possible: boolean; /** What the creator said should become of it. */ settled?: string }
 /** Wishes that cannot be done, each with its sentence. One that became possible since then says so, unless it was never meant that way. */
 const putAside = (not: Brief['not']): PutAside[] => not.flatMap(({ wish, id, how, instead }) => {
@@ -144,7 +154,7 @@ export function briefView(row: GameRow): BriefView {
 function fromPrompt(row: GameRow): Brief {
   const made = madeOf(row)
   const ask = askFromWords(row.prompt, { template: row.template as TemplateId, close: true }, made.moments, made)
-  return settleBrief({ game: ask.game, must: ask.must.map((m, i) => ({ id: `m${i + 1}`, ...m })), never: ask.never, not: [...ask.questions.flatMap((q) => (q.cannot && q.quote ? [{ wish: q.quote, id: q.cannot }] : [])), ...ask.notes.filter((n) => n.id !== 'rule')], coins: ask.coins }, undefined, made.look)
+  return settleBrief({ game: ask.game, must: ask.must.map((m, i) => ({ id: `m${i + 1}`, ...m })), never: ask.never, not: [...ask.questions.flatMap((q) => (q.cannot && q.quote ? [{ wish: q.quote, id: q.cannot }] : [])), ...ask.notes.filter((n) => n.id !== 'rule')], coins: [...ask.coins, ...ask.loose.map((l) => l.words)].slice(0, BRIEF_LIMITS.coins) }, undefined, made.look)
 }
 
 export function updateBrief(row: GameRow, wallet: string, input: unknown): BriefView {

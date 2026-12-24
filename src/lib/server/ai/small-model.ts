@@ -38,18 +38,21 @@ export async function askSmall<T>(q: Question<T>): Promise<T | null> {
   const messages: Message[] = [{ role: 'system', content: q.system }, { role: 'user', content: q.user }]
   // Somebody is looking at a spinner.
   const signal = AbortSignal.timeout(30_000)
+  // What the first request really was. The second one repeats it, so only what came after it has to be guessed.
+  let known: { tokens: number; messages: number } | undefined
   asking++
   try {
     for (let round = 0; round < 2; round++) {
       const reply = await chat({
         model: env().MODEL_PLANNER, messages, maxTokens: q.maxTokens, minTokens: Math.min(1200, q.maxTokens), effort: 'low', responseFormat: q.responseFormat, signal,
-        budgetUsd: () => PER_ANSWER_USD - spent,
+        budgetUsd: () => PER_ANSWER_USD - spent, ...(known && { known }),
         onCharge: (_id, usd) => {
           spent += usd
           q.paid?.()
           tx(() => { const d = kvGet<DayTotal>(key) ?? { count: 0, usd: 0 }; kvSet(key, { count: d.count + 1, usd: d.usd + usd }) })
         },
       })
+      if (reply.usage) known = { tokens: reply.usage.promptTokens, messages: messages.length }
       const answer = reply.message.content ?? ''
       let raw: unknown
       try { raw = JSON.parse(answer.replace(/^\s*```(?:json)?|```\s*$/g, '')) } catch { raw = undefined }

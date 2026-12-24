@@ -122,7 +122,12 @@ export interface Ctx extends BoardCtx, CastCtx, Movers {
   onRule(id: string, fn: (h: Happening) => void): void
   /** For a game without a player who has health: what a rule does that gives health back. share is 0.1 to 1. */
   onHeal(fn: (share: number) => void): void
-  /** Offers a card pack from manifest.packs at a good moment. The engine asks the player, at most once a minute and five times per run. True when it did. */
+  /**
+   * Says on the loading screen what is being made: await ctx.loading('Building the town', 0.2). share is how much is done, 0 to 1.
+   * The page draws it before setup goes on, and the graphics card starts on what is in the level so far. For a setup that takes longer than a second.
+   */
+  loading(text: string, share?: number): Promise<void>
+  /** Offers a card pack from manifest.packs at a good moment. The engine asks the player, at most once a minute and five times per run. True when it did, or will as soon as calm() allows. */
   offerPack(id?: string): boolean
   /** The player opened a card pack. Show the card in the world if it fits. It may change how things look, never the score or the strength. */
   onPack(fn: (card: OpenedCard) => void): void
@@ -156,10 +161,12 @@ export interface Game {
   endRun?(ctx: Ctx): Record<string, string | number> | void
   /** Runs instead of update() on the title, while a run comes to its end and behind the result. ctx.run.active is false. */
   idle?(dt: number, ctx: Ctx): void
+  /** False while a card over the game would be in the way, in a fight for example. Offers of card packs, also those of rules, wait until it is true. */
+  calm?(ctx: Ctx): boolean
   /** Plays the game by itself in tests. Called before each update. */
   bot?(ctx: Ctx): void
   /** Camera for the title screen. */
   view?: TitleView & { /** Used instead when the screen is taller than wide. */ phone?: TitleView }
-  /** Shop items shown when the game is opened outside Coinop. */
+  /** Shop items shown when the game is opened outside Ploot. */
   practiceItems?: Item[]
 }

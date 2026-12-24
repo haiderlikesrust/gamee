@@ -18,13 +18,13 @@ import type { Signable } from '../src/lib/types'
 //   npm run chain:check -- --graduate        also fills the curve and trades after bonding (needs $8,000 worth of test SOL)
 
 const { values: args } = parseArgs({ options: { rpc: { type: 'string', default: 'https://api.devnet.solana.com' }, graduate: { type: 'boolean', default: false } } })
-const dir = mkdtempSync(path.join(tmpdir(), 'coinop-chain-check-'))
+const dir = mkdtempSync(path.join(tmpdir(), 'ploot-chain-check-'))
 const opsWallet = Keypair.generate().publicKey
 const keeper = Keypair.generate()
 writeFileSync(path.join(dir, 'keeper.json'), JSON.stringify([...keeper.secretKey]), { mode: 0o600 })
 // Set before anything reads the settings, so a real .env.local can never be used here.
 Object.assign(process.env, {
-  CHAIN_MODE: 'devnet', AI_MODE: 'demo', RPC_URL: args.rpc, SITE_URL: 'https://coinop.example', DATA_DIR: dir, KEEPER_KEYPAIR_PATH: path.join(dir, 'keeper.json'),
+  CHAIN_MODE: 'devnet', AI_MODE: 'demo', RPC_URL: args.rpc, SITE_URL: 'https://ploot.example', DATA_DIR: dir, KEEPER_KEYPAIR_PATH: path.join(dir, 'keeper.json'),
   OPS_WALLET: opsWallet.toBase58(), TREASURY_SEED: randomBytes(32).toString('hex'), SESSION_SECRET: randomBytes(32).toString('hex'), PAYOUTS_ENABLED: 'true',
   TRADE_FEE_BPS: '300', START_CAP_USD: '2000', BOND_CAP_USD: '30000', OPS_HAIRCUT_BPS: '1000',
 })
@@ -122,7 +122,7 @@ async function main() {
   }
 
   const gameId = `check${randomBytes(6).toString('hex')}`
-  const p = await c.prepareLaunch({ gameId, creator: creator.publicKey.toBase58(), name: 'Coinop Check Longest Name 32 chr', symbol: 'CHECKCOIN1', metadataUri: `https://coinop.example/api/metadata/${gameId}`, firstBuy: SOL / 10n })
+  const p = await c.prepareLaunch({ gameId, creator: creator.publicKey.toBase58(), name: 'Ploot Check Longest Name 32 chr', symbol: 'CHECKCOIN1', metadataUri: `https://ploot.example/api/metadata/${gameId}`, firstBuy: SOL / 10n })
   let treasury = p.treasury
   check(treasury === c.treasuryAddress(p.mint), 'the treasury follows from the seed and the coin alone')
   run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, economy, creator, treasury, mint, pool, config, target_usd, created_at)
@@ -262,7 +262,7 @@ async function main() {
 
 main().finally(async () => {
   // Windows cannot delete a database that is still open.
-  const { __coinopDb: open } = globalThis as unknown as { __coinopDb?: { isOpen: boolean; close(): void } }
+  const { __plootDb: open } = globalThis as unknown as { __plootDb?: { isOpen: boolean; close(): void } }
   if (open?.isOpen) open.close()
   rmSync(dir, { recursive: true, force: true })
 }).then(() => {

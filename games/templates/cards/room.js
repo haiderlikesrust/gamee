@@ -1,4 +1,4 @@
-import { sculpt, THREE } from '@coinop/engine'
+import { sculpt, THREE } from '@ploot/engine'
 import { ROWS } from './layout.js'
 import { makeLight } from './light.js'
 
