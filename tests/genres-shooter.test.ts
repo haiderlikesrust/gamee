@@ -44,7 +44,7 @@ const SHOOTER = [
 
 /** The kind each of these should be, or nothing when only the shooter would be wrong. */
 const OTHERS: [other: string, prompt: string][] = [
-  ['tanks', 'tank battle in a ruined city'], ['striker', 'shoot hoops with my dog'], ['tactics', 'turn based soldiers on tiles, cover gives a bonus'],
+  ['tanks', 'tank battle in a ruined city'], ['football', 'shoot hoops with my dog'], ['tactics', 'turn based soldiers on tiles, cover gives a bonus'],
   ['royale', '100 players drop on an island with guns, last one standing wins'], ['towers', 'i place gun turrets along the road and they shoot the goblins'],
   ['skies', 'space ship dogfight with lasers'], ['survivors', 'my wizard shoots by himself, thousands of bats, i pick upgrades'], ['slasher', 'fight with swords, no guns allowed'],
   ['horror', 'hide from a killer in an empty school, you have no weapon'], ['cards', 'a card game about world war 2, each card is a soldier'], ['puzzle', 'bubble shooter with my logo on the bubbles'],

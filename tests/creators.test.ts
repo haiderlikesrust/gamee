@@ -50,7 +50,7 @@ describe('in a hurry', () => {
   })
   test.each([
     ['among us game', 'other'], ['a love story', 'other'], ['snowboard down a volcano', 'other'], ['piratas que buscan tesoros', 'other'],
-    ['pirate ship battles', 'tanks'], ['basketball', 'striker'], ['escape room', 'horror'],
+    ['pirate ship battles', 'tanks'], ['basketball', 'other'], ['escape room', 'horror'],
   ])('no kind of game is claimed that was not meant: %s', (prompt, kind) => {
     const a = ask(prompt)
     expect(a.kind).toBe(kind)

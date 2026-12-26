@@ -258,7 +258,7 @@ const KINDS: Record<TemplateId, Kind> = {
     ],
     mind: 'At most four units on each side, and the two sides can be told apart by colour.',
   },
-  striker: {
+  football: {
     name: 'fast ball game', from: ['low', 'side', 'front'],
     plays: 'a fast ball game between two small teams in a tight arena, seen from beside the pitch',
     moments: [

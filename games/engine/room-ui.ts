@@ -126,8 +126,8 @@ export class RoomUi {
     const { hud } = this
     for (const s of room.seats) {
       const p = s.player, mate = room.way === 'team' || (room.format !== null && s.side === room.me.side)
-      // Who is watched stands in the line above.
-      if (s.me || !p || s.gone || s === room.watched || (s.out && room.fights && (room.as === 'last' || room.format)) || (p.dead && room.fights && !(mate && room.mends && s.down >= 0))) continue
+      // Who is watched stands in the line above. unnamed: a computer that steers a whole team stands nowhere himself.
+      if (s.me || !p || s.gone || (p as { unnamed?: boolean }).unnamed || s === room.watched || (s.out && room.fights && (room.as === 'last' || room.format)) || (p.dead && room.fights && !(mate && room.mends && s.down >= 0))) continue
       // A friend behind the back is shown only when he needs help or is far away, or the edge of the picture is full of names.
       const lost = mate && (s.down >= 0 || p.position.distanceToSquared(room.ctx.camera.position) > 200)
       const o = (p as { model?: { object: { position: { x: number; y: number; z: number } } } }).model?.object.position ?? p.position, foe = room.fights && s.side !== room.me.side

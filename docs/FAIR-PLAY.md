@@ -2,7 +2,7 @@
 
 A score comes from the player's browser, and he can change his browser. So a place that pays belongs to a run that came out the same on our side.
 
-**The answer in short.** Our side can play a run again and see the same score. It works for all ten templates we have. A made-up score is worth nothing. A program that really plays well still wins, and nothing here stops it.
+**The answer in short.** Our side can play a run again and see the same score. It works for all eleven templates we have. A made-up score is worth nothing. A program that really plays well still wins, and nothing here stops it.
 
 ## What happens, step by step
 
@@ -151,8 +151,9 @@ Everybody gets another course, so a course must not decide who wins. `npx tsx sc
 | blocks | 1.44 | 1.00 | 0% |
 | carball | 37.75 | 1.00 | 0% |
 | royale | 2.19 | 1.00 | 0% |
+| football | 1.79 | 1.00 | 0% |
 
-In "carball" the best tenth is so far from the worst because two minutes without a goal are worth next to nothing. The pitch and the rivals are the same for everybody, and none of the difference came from the course. It was measured with 24 runs.
+In "carball" the best tenth is so far from the worst because two minutes without a goal are worth next to nothing. The pitch and the rivals are the same for everybody, and none of the difference came from the course. It was measured with 24 runs, and so was "football".
 
 "Of that luck alone" is what stays when the differences of his own play are taken away. In "towers" nearly nothing differs, so the little that does comes from the course. "Puzzle" and "dash" were played six times on each course. "Royale" was played on 16 courses, whole matches of up to five minutes. There a run is won or it ends early, so two runs on one course differ by half.
 
@@ -177,7 +178,7 @@ In "carball" the best tenth is so far from the worst because two minutes without
 - **Tried in Chrome** with a real game and a pretend server, also one that answers after 1.5 seconds, refuses a tape once, or is left by a link: every tape came, and all five we played again gave the same score.
 - **A bad connection.** The end of a run is sent again until somebody answers, for ten minutes. So are bought things and rules, and nothing is counted twice. The page tells us how long it could not reach us or the phone slept, and that time is taken off our clock, three times a day for one wallet in one game.
 - **A change in the middle.** When a creator changes the settings of the game, a page that is still open loads it again before the next run. The same for a new version, when the page is older than an hour. Without that somebody could keep an easy old version open and win with it. The run that was going on still counts.
-- **Every new version** is played twice in its playtest. All ten templates come out the same.
+- **Every new version** is played twice in its playtest. All eleven templates come out the same.
 
 ## Honest winners whose run differs
 

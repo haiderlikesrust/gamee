@@ -29,7 +29,7 @@ Who can hit it: every vehicle or figure that belongs to a seat (`room.bind`, `ct
 
 To read, never to write: `ball.position, velocity, spin, speed`, `ball.held` (lies still before a kick-off), `ball.last` (the seat that hit it last), `ball.touchedBy(step)`, `ball.ahead(0.8)` (where it will be in 0.8 seconds if nobody touches it, for computers and for a mark on the floor).
 
-- `ball.kick([vx, vy, vz], { by: seat, spin })`: a shot by hand, for somebody on foot or a special move. Only the screen of `by` may do it. Ask first whether he stands close enough. A game where the ball is only ever driven into says `kicks: false`: then a changed browser cannot shoot it either.
+- `ball.kick([vx, vy, vz], { by: seat, spin })`: a shot by hand, for somebody on foot or a special move. Only the screen of `by` may do it. Ask first whether he stands close enough. A game where the ball is only ever driven into says `kicks: false`: then a changed browser cannot shoot it either. Without that, a kick of somebody else counts from about 4 metres away. For people on foot give `kicks: (by, at, from, late) => Math.hypot(at[0] - from.x, at[2] - from.z) < 2.6 + late * 0.17`: `by` is the seat, `at` where the ball was, `from` where he stood on this screen, `late` up to 12 steps by which that is a guess. Too strict, and honest kicks on a slow line are lost.
 - `ball.place([x, y, z], until)`: it lies here until so many seconds of `ctx.time.now`. In startRun or `room.on` only, on every screen. With goals the engine does it.
 
 ## The match, once in startRun
@@ -122,7 +122,7 @@ export default defineGame({
 })
 ```
 
-Cars that jump, fly and drive up walls, a goal shown once more, a pitch and computers that play well: the `carball` template has them.
+Cars that jump, fly and drive up walls, a goal shown once more, a pitch and computers that play well: the `carball` template has them. People who pass, dribble and shoot, keepers with gloves, and a side of five steered by one person or by five: the `football` template.
 
 ## Mistakes
 

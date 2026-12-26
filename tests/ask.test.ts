@@ -47,7 +47,7 @@ const CASES: Case[] = [
   // Wishes that cannot be done
   { say: OWNER, kind: 'fps', asks: ['together', 'coins', 'must', 'place'], not: ['play', 'end'], cannot: ['together', 'pot', 'brands'] },
   { say: 'co-op dungeon crawler with friends, loot, a boss on every floor, top 3 every day win coins', kind: 'dungeon', asks: ['together'], not: ['coins', 'must'], cannot: ['together'] },
-  { say: '3v3 football with power ups', kind: 'striker', asks: ['together', 'end', 'coins', 'place'], not: ['must'], cannot: ['together'] },
+  { say: '3v3 football with power ups', kind: 'football', asks: ['together', 'end', 'coins', 'place'], not: ['must'], cannot: ['together'] },
   { say: 'battle royale 100 players real money entry fee winner takes all', kind: 'royale', asks: ['together', 'coins'], not: [], cannot: ['together', 'pot', 'othermoney', 'entry'] },
   { say: 'gta style open world city with cars, police chases and online multiplayer with voice chat', kind: 'city', asks: ['together', 'coins', 'end'], not: ['place', 'must'], cannot: ['together', 'brands', 'chat'] },
   { say: 'a casino with slot machines and roulette where you can win SOL', asks: ['coins'], not: ['place'], cannot: ['luck', 'othermoney'] },

@@ -25,7 +25,7 @@ export interface Wish {
 }
 
 const COUNT: Record<string, number> = {
-  two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, ten: 10,
+  two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, ten: 10, eleven: 11,
   dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, ocho: 8, deux: 2, trois: 3, quatre: 4, cinq: 5, huit: 8,
   zwei: 2, drei: 3, vier: 4, funf: 5, sechs: 6, acht: 8, dois: 2, duas: 2, quatro: 4, oito: 8,
 }
@@ -48,7 +48,7 @@ const TEAM = [
   `(?:teams?|squads?) of (?:${N} )?${PLAYERS}`,
 ]
 /** "2 against 2", "three versus three". Only with the same number on both sides: "2 against 20" is mostly a hero and his enemies. */
-const EVEN_SIDES = [['1', 'one'], ['2', 'two'], ['3', 'three'], ['4', 'four'], ['5', 'five'], ['6', 'six'], ['8', 'eight'], ['10', 'ten'], ['12', 'twelve']].map(([n, word]) => `(?:${n}|${word}) (?:against|versus) (?:${n}|${word})`)
+const EVEN_SIDES = [['1', 'one'], ['2', 'two'], ['3', 'three'], ['4', 'four'], ['5', 'five'], ['6', 'six'], ['7', 'seven'], ['8', 'eight'], ['10', 'ten'], ['11', 'eleven'], ['12', 'twelve']].map(([n, word]) => `(?:${n}|${word}) (?:against|versus) (?:${n}|${word})`)
 const VERSUS = [
   ...EVEN_SIDES,
   '\\d ?(?:v|vs|gegen|contra|contre|on) ?\\d', 'one (?:vs?|versus|on) one', 'uno contra uno', 'un contre un', 'eins gegen eins', 'um contra um',

@@ -109,3 +109,16 @@ test('a site without a program: nobody plays together, whatever the game could d
     expect(JSON.stringify(await read(WHOLE[0]!))).not.toContain('wins a match')
   } finally { program.there = true }
 })
+
+describe('sides larger than a game has places for', () => {
+  test.each([['a football match, eleven against eleven', '5 v 5'], ['7v7 football online', '5 v 5'], ['cars play football 6 against 6', '4 v 4']])('%s: what comes closest is offered, and nobody is told it is what they wrote', async (prompt, name) => {
+    const ask = await read(prompt)
+    expect(ask.wishes!.map((w) => w.id)).toEqual(['format'])
+    await expect(launch(draft(prompt))).rejects.toMatchObject({ code: 'open_wish' })
+    const part = (await plan(prompt)).together!.parts.find((p) => p.take === 'format')!
+    expect(part).toMatchObject({ near: true, format: { name } })
+  })
+  test('five against five football is simply played', async () => {
+    expect((await read('football, five against five, with my friends')).wishes).toEqual([])
+  })
+})

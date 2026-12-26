@@ -169,7 +169,7 @@ function lampBanks(oval: Oval, y: number, every: number) {
 export interface WetFloorOptions {
   /** Flat, at height 0. */ geometry: THREE.BufferGeometry
   surface?: RealSurface; look?: SurfaceOptions
-  /** 0 damp, 1 water stands on it. Default 0.5. */ wet?: number
+  /** 0 dry, so that nothing is drawn twice, 1 water stands on it. Default 0.5. */ wet?: number
   /** GLSL that paints on it. It has `vec2 at` (metres, x and z), and may change `vec3 c` (colour), `float shiny` (0 to 1, how much it mirrors) and `vec3 glow` (light of its own). */ paint?: string
   /** The same in a few cheap lines, for computers without a graphics card: `vec2 at`, `vec3 c`, `vec3 glow`. */ simple?: string
   /** GLSL of `vec3 around(vec3 at, vec3 ray)`: what the floor mirrors where drawing everything twice is too much. */ seen?: string
@@ -177,7 +177,7 @@ export interface WetFloorOptions {
 }
 /** A floor after the rain. On fast machines everything is drawn a second time upside down, on others `seen` says what is mirrored. */
 export function wetFloor(ctx: Ctx, o: WetFloorOptions): THREE.Mesh {
-  const m = surface(o.surface ?? 'asphalt', { ...o.look, own: true }), before = m.onBeforeCompile, mirror = ctx.renderer.quality === 2 ? new Mirror(ctx, () => 0, 0.5, true) : null
+  const m = surface(o.surface ?? 'asphalt', { ...o.look, own: true }), before = m.onBeforeCompile, mirror = ctx.renderer.quality === 2 && o.wet !== 0 ? new Mirror(ctx, () => 0, 0.5, true) : null
   const u: Record<string, THREE.IUniform> = { ...o.uniforms, tFloor: { value: mirror?.target.texture ?? null }, uFloorM: { value: mirror?.matrix ?? new THREE.Matrix4() }, uFloor: { value: new THREE.Vector4(mirror ? 1 : 0, o.wet ?? 0.5, 0, 0) } }
   const paint = `{ vec2 at = vRP.xz; vec3 c = diffuseColor.rgb, glow = vec3(0.); float shiny = 1.;\n${o.paint ?? ''}\n diffuseColor.rgb = c; fShiny = shiny; fGlow = glow; }`
   m.onBeforeCompile = (s, r) => {

@@ -1,0 +1,90 @@
+{
+  "engine": 1,
+  "template": "football",
+  "look": "real",
+  "title": "Night Match",
+  "tagline": "Five against five under the floodlights. Pass, run, tackle and put it in the net.",
+  "rooms": [
+    { "way": "versus", "as": "fight", "most": 8, "line": "Up to {n} players on two sides. Most goals win.", "bots": true }
+  ],
+  "match": {
+    "most": 10,
+    "side": 5,
+    "goals": [{ "is": "most" }, { "is": "first" }],
+    "beaten": ["back"],
+    "has": ["bots", "goals"]
+  },
+  "controls": [
+    { "keys": "W A S D", "action": "run" },
+    { "keys": "Shift", "action": "sprint" },
+    { "keys": "Space", "action": "pass, or go for the ball" },
+    { "keys": "Left click or K", "action": "hold to shoot, or slide" },
+    { "keys": "Right click or L", "action": "long ball" },
+    { "keys": "E", "action": "change to another figure" },
+    { "keys": "Gamepad", "action": "A pass, X shoot, Y long, RB sprint" }
+  ],
+  "scoring": { "label": "Points", "maxPerSecond": 8000, "maxPerRun": 200000 },
+  "theme": {
+    "primary": "#c8202f",
+    "secondary": "#2458b8",
+    "accent": "#ffd23e",
+    "sky": "#6f7d9c",
+    "ground": "#3f6a2a",
+    "fog": "#6a7284",
+    "time": "dusk",
+    "weather": "clear"
+  },
+  "params": {
+    "matches": 3,
+    "halfMinutes": 2,
+    "figures": 5,
+    "rivalSkill": 0.1,
+    "skillStep": 0.22,
+    "mateSkill": 0.6,
+    "roomSkill": 0.5,
+    "keeperSkill": 0.55,
+    "runSpeed": 6,
+    "sprintBoost": 1.35,
+    "tiring": 1,
+    "shotPower": 1,
+    "passHelp": 0.85,
+    "slides": 1,
+    "ballSize": 0.13,
+    "ballBounce": 0.55,
+    "gravity": 1,
+    "pitchSize": 1
+  },
+  "dials": [
+    { "key": "matches", "label": "Matches in a cup", "hint": "Alone. The other side gets better with every match.", "min": 1, "max": 6, "step": 1 },
+    { "key": "halfMinutes", "label": "Minutes a half lasts", "hint": "Alone. With others your match format decides.", "min": 0.5, "max": 5, "step": 0.5 },
+    { "key": "figures", "label": "Figures on each side", "hint": "The keeper is one of them.", "min": 3, "max": 5, "step": 1 },
+    { "key": "rivalSkill", "label": "How good the other side is", "hint": "In the first match. 0.1 is easy, 0.9 is very hard.", "min": 0.05, "max": 0.95, "step": 0.05 },
+    { "key": "mateSkill", "label": "How good your own side is", "hint": "The figures you do not steer yourself.", "min": 0.05, "max": 0.95, "step": 0.05 },
+    { "key": "keeperSkill", "label": "How good the keepers are", "hint": "Low means many goals.", "min": 0.05, "max": 0.95, "step": 0.05 },
+    { "key": "runSpeed", "label": "How fast everybody runs", "hint": "6 is normal, in metres a second.", "min": 4.5, "max": 8.5, "step": 0.5 },
+    { "key": "sprintBoost", "label": "How much faster a sprint is", "hint": "1.35 is normal.", "min": 1.1, "max": 1.7, "step": 0.05 },
+    { "key": "tiring", "label": "How fast sprinting tires", "hint": "0 never, 1 is normal, 3 very fast.", "min": 0, "max": 3, "step": 0.25 },
+    { "key": "shotPower", "label": "How hard shots are", "hint": "1 is normal.", "min": 0.7, "max": 1.3, "step": 0.05 },
+    { "key": "passHelp", "label": "How exact your kicks are", "hint": "1 always goes where you point. Low is for experts.", "min": 0.3, "max": 1, "step": 0.05 },
+    { "key": "slides", "label": "Sliding tackles", "hint": "1: allowed. 0: nobody slides.", "min": 0, "max": 1, "step": 1 },
+    { "key": "ballBounce", "label": "How much the ball bounces", "hint": "0.55 is normal, 0.8 hardly stops.", "min": 0.3, "max": 0.82, "step": 0.02 },
+    { "key": "pitchSize", "label": "Size of the pitch", "hint": "1 is 46 metres long.", "min": 0.8, "max": 1.3, "step": 0.05 }
+  ],
+  "moments": [
+    { "key": "goal", "label": "a player scores a goal", "also": ["a goal", "score", "score a goal", "put the ball in the net", "the ball goes in", "every goal", "un gol", "ein tor", "marque un but"] },
+    { "key": "assist", "label": "a goal after a pass", "also": ["an assist", "give an assist", "pass for a goal", "set up a goal"] },
+    { "key": "shot", "label": "a shot goes towards the goal", "also": ["a shot on goal", "shoot at the goal", "a shot on target"] },
+    { "key": "far-goal", "label": "a goal from far away", "also": ["a long shot", "score from far away", "score from your own half", "a long range goal"] },
+    { "key": "air-goal", "label": "a goal with the head or out of the air", "also": ["a header", "a headed goal", "score with the head", "a volley", "a volley goal"] },
+    { "key": "hat-trick", "label": "three goals in one match", "also": ["a hat trick", "score three goals", "score 3 goals", "three goals"] },
+    { "key": "golden-goal", "label": "the golden goal in extra time", "also": ["score in overtime", "win in extra time", "an overtime goal", "a golden goal"] },
+    { "key": "let-in", "label": "the other side scores", "also": ["let in a goal", "a goal against you", "the rivals score", "concede a goal"] },
+    { "key": "save", "label": "the own keeper saves a hard shot", "also": ["a save", "make a save", "your keeper saves", "stop a goal", "keep the ball out", "an epic save"] },
+    { "key": "tackle", "label": "the ball is won from the other side", "also": ["win the ball", "a tackle", "a sliding tackle", "steal the ball", "take the ball away"] },
+    { "key": "passes", "label": "five passes in a row", "also": ["a passing streak", "5 passes in a row", "keep the ball", "passes in a row"] },
+    { "key": "clean-sheet", "label": "a match is won without a goal against", "also": ["a clean sheet", "no goals against you", "win without letting in a goal"] },
+    { "key": "match-won", "label": "a match is won", "also": ["win", "win a match", "win a game", "beat the other team", "a win"] },
+    { "key": "match-lost", "label": "a match is lost", "also": ["lose a match", "lose", "a lost match"] },
+    { "key": "cup-won", "label": "the cup is won", "also": ["win the cup", "win the tournament", "win the final"] }
+  ]
+}

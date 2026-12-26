@@ -185,6 +185,20 @@ export const STORIES: Story[] = [
     builds: [{ at: 72, took: 0.6, milestone: 'playable', cost: 0.9, steps: ['Reading the game and the prompt.', 'Painting the two ends copper and green.'], notes: 'Copper cars against green ones, and the boost fields fill a little sooner.' }],
   },
   {
+    slug: 'five-lamps', days: 2.5, trades: { n: 82, drift: 0.23, size: 0.3 }, crowd: 850, players: 12, runs: 70, pace: 30, buyers: 3,
+    rulebook: [{ at: 56, economy: {
+      tiers: [tier('everyone', 'Everyone', 0), tier('bench', 'The bench', 150_000, { scoreMultiplier: 1.1, unlocks: ['gold'] })],
+      items: [
+        item({ id: 'light-boots', name: 'Light boots', description: 'Your side runs 8% faster.', price: 95_000, kind: 'unlock', effect: { key: 'speed', value: 1.08 } }),
+        item({ id: 'second-leg', name: 'Second leg', description: 'Play a lost match again in your next cup.', price: 20_000, kind: 'consumable', effect: { key: 'lives', value: 1 } }),
+      ],
+      rules: [rule({ id: 'from-far', when: { on: 'moment', key: 'far-goal', nth: 1 }, then: [{ do: 'points', points: 800 }, { do: 'say', text: 'That one came from far away.' }], limit: { times: 1, per: 'day' } })],
+      treasury: { fees: { prizes: 60, events: 0, build: 40, burn: 0 }, shop: { prizes: 100, events: 0, burn: 0 }, contests: [contest({ id: 'day', name: 'Best cup of the day', every: 'day', share: 15, winners: 3 })], rulePay: saving },
+    } }],
+    settings: [{ at: 18, set: { dials: { shotPower: 1.1 }, news: 'Shots are a little harder from today. The keepers have been told.' } }],
+    builds: [{ at: 50, took: 0.6, milestone: 'playable', cost: 0.9, steps: ['Reading the game and the prompt.', 'Giving the home side its amber shirts.'], notes: 'Amber against everybody, and the lamps throw longer shadows.' }],
+  },
+  {
     slug: 'deep-acre', days: 4.5, trades: { n: 150, drift: 0.22, size: 0.3 }, crowd: 1600, players: 16, runs: 70, pace: 45, buyers: 5,
     rulebook: [{ at: 100, economy: {
       tiers: [tier('everyone', 'Everyone', 0), tier('digger', 'Digger', 150_000, { scoreMultiplier: 1.1 }), tier('keeper', 'Keeper of the fire', 1_500_000, { scoreMultiplier: 1.25, extraLives: 1, unlocks: ['gold'] })],

@@ -35,6 +35,7 @@ export const KNOWN = /* @__PURE__ */ (() => ({
   'two-on-two': known('2 v 2', { sides: { as: 'equal', of: 2, count: 2 }, goal: { is: 'most', of: 'goals' } }),
   'three-on-three': known('3 v 3', { sides: { as: 'equal', of: 3, count: 2 }, goal: { is: 'most', of: 'goals' } }),
   'four-on-four': known('4 v 4', { sides: { as: 'equal', of: 4, count: 2 }, goal: { is: 'most', of: 'goals' }, time: { minutes: 6, up: 'best', halves: true } }),
+  'five-on-five': known('5 v 5', { sides: { as: 'equal', of: 5, count: 2 }, goal: { is: 'most', of: 'goals' }, time: { minutes: 4, up: 'best', halves: true } }),
   'golden-goal': known('Golden goal', { sides: { as: 'equal', of: 1, count: 2 }, goal: { is: 'first', of: 'goals', to: 1 }, time: { minutes: 5, up: 'best' } }),
   relay: known('Relay race', { goal: { is: 'finish', counts: 'relay' } }),
   race: known('Race', { sides: { as: 'each' }, goal: { is: 'finish', counts: 'first' } }),
@@ -149,12 +150,12 @@ export function nearest(f: MatchFormat, has: ManifestMatch): MatchFormat | null 
   goal = countedIn(goal, has)
   const all = TOGETHER.includes(is), top = mostOf({ sides: all ? { as: 'together' } : f.sides }, has), most = Math.min(f.people.most, top), { sides: s } = f
   const of = s.as === 'equal' ? Math.min(s.of, has.side, Math.floor(most / (s.count ?? 2))) : 1
-  const sides: Sides = all ? { as: 'together' } : byGoals({ goal }) ? { as: 'equal', of: s.as === 'equal' ? Math.max(1, Math.min(of, 4)) : Math.min(has.side, Math.max(1, Math.min(4, Math.floor(most / 2)))), count: Math.min(4, s.as === 'equal' ? s.count ?? 2 : 2) } : s.as === 'equal' ? (of > 1 || s.count ? { ...s, of: Math.max(1, of) } : { as: 'each' }) : s.as === 'uneven' && can('uneven') ? s : { as: 'each' }
+  const sides: Sides = all ? { as: 'together' } : byGoals({ goal }) ? { as: 'equal', of: s.as === 'equal' ? Math.max(1, of) : Math.max(1, Math.min(has.side, Math.floor(most / 2))), count: Math.min(4, s.as === 'equal' ? s.count ?? 2 : 2) } : s.as === 'equal' ? (of > 1 || s.count ? { ...s, of: Math.max(1, of) } : { as: 'each' }) : s.as === 'uneven' && can('uneven') ? s : { as: 'each' }
   const then = !has.beaten.length ? { then: 'back' as const, help: false } : has.beaten.includes(f.beaten.then) ? f.beaten : has.beaten.includes('back') && is !== 'last' ? { then: 'back' as const, after: 3, help: false } : { then: 'out' as const, help: f.beaten.help }
   const rounds = f.rounds.of > 1 && is === 'last' && can('rounds') ? { of: f.rounds.of | 1, win: 'best' as const, swap: false } : { of: 1, win: 'best' as const, swap: false }
   const { format } = settle({
-    // With another goal it is another game, so it must not be called like the one that cannot be had.
-    ...(same ? { id: f.id, name: f.name, ...(f.known && { known: f.known }) } : { name: nameFor(sides, goal) }), goal, sides, people: { least: Math.min(f.people.least, most), most: sides.as === 'equal' && sides.count ? Math.min(most, sides.of * sides.count) : most },
+    // With another goal it is another game, so it must not be called like the one that cannot be had. And "11 v 11" with five on a side is "5 v 5".
+    ...(same && !(!f.known && s.as === 'equal' && s.count === 2 && f.name === nameFor(s, f.goal) && f.name !== nameFor(sides, goal)) ? { id: f.id, name: f.name, ...(f.known && { known: f.known }) } : { name: nameFor(sides, goal) }), goal, sides, people: { least: Math.min(f.people.least, most), most: sides.as === 'equal' && sides.count ? Math.min(most, sides.of * sides.count) : most },
     ...(is !== 'finish' && !all && (is !== 'last' || then.then !== 'back' || then.lives !== undefined) && { beaten: { ...then, help: then.help && can('help') && sides.as !== 'each' } }), rounds,
     ring: can('ring') && is === 'last' ? f.ring : null, friendlyFire: f.friendlyFire && sides.as !== 'each', roles: can('roles') && sides.as === 'uneven' ? f.roles : [], fill: can('bots') ? Math.min(f.fill, most) : 0,
     kit: { find: f.kit.find && can('find'), climb: f.kit.climb && can('climb') }, ...(same && byGoals(f) === byGoals({ goal }) && { time: typeof f.time.up === 'number' && sides.as === 'each' ? { ...f.time, up: 'best' as const } : f.time }), join: f.join.filter((j) => j !== 'party' || sides.as !== 'each'),

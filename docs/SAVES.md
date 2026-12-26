@@ -29,7 +29,7 @@ The engine (`games/engine/save.ts`) makes a save fit the defaults: a missing key
 | towers | | best wave, lesson seen |
 | cards | | rivals beaten, lesson seen |
 | blocks | | the world of "Build in peace". The ranked island is new in every run |
-| fps, slasher, runner, racer, carball | nothing yet | |
+| fps, slasher, runner, racer, carball, football | nothing yet | |
 
 ## Where it lies
 

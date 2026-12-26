@@ -913,7 +913,7 @@ export class Room implements RoomApi<Player, Thing, Character> {
     w.u8(clamp(Math.ceil((p.health / p.maxHealth) * 255), 0, 255))
     if (car) w.i16(f.speed * 100).u8(Math.round((f.throttle + 1) * 100)).u8(Math.round((f.turn + 1) * 100))
     else {
-      const far = p as Remote, h = own ? this.hands : far.pose
+      const far = p as Remote, h = (!own && far.pose) || this.hands /* a player of the game itself has no arms to tell of */
       w.i16(p.pitch * 10000).u8(own ? this.fired : far.shots & 255).u8(own ? this.held & 255 : far.held & 255).u8((h.raise & 3) | (h.slide ? 4 : 0) | ((h.act & 3) << 3) | ((h.acts & 7) << 5))
     }
     w.u8(s.also.length)

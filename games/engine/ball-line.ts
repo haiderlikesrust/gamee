@@ -138,6 +138,8 @@ export class BallLine {
     l.k[i] = k
     d[j] = s.p.x; d[j + 1] = s.p.y; d[j + 2] = s.p.z; d[j + 3] = s.q.x; d[j + 4] = s.q.y; d[j + 5] = s.q.z; d[j + 6] = s.q.w; d[j + 7] = s.v.x; d[j + 8] = s.v.y; d[j + 9] = s.v.z; d[j + 10] = s.w.x; d[j + 11] = s.w.y; d[j + 12] = s.w.z
   }
+  /** Where a seat was in that step. null: not known. */
+  stood(seat: number, k: number): V3 | null { const l = this.poses.find((x) => x.seat === seat), i = ((k % RING) + RING) % RING; return !l || l.k[i] !== k ? null : { x: l.d[i * P]!, y: l.d[i * P + 1]!, z: l.d[i * P + 2]! } }
   /** Metres between a seat and a place in that step. -1: not known. */
   distance(seat: number, k: number, at: readonly number[]) {
     const l = this.poses.find((x) => x.seat === seat), i = ((k % RING) + RING) % RING

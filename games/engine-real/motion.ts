@@ -52,18 +52,18 @@ export class Motion {
   onStep: (() => void) | null = null
   act: ActName | null = null
   actT = 0; actFor = 1
-  private feet: [Foot, Foot] = [foot(), foot()]
-  private phase = 0; private moving = false; private clock = luck() * 20; private started = false
+  protected feet: [Foot, Foot] = [foot(), foot()]
+  protected phase = 0; protected moving = false; private clock = luck() * 20; private started = false
   private sx = 0; private sz = 0; private ax = 0; private az = 0
-  private m = 0; private run = 0; private air = 0; private wasGrounded = true
+  protected m = 0; protected run = 0; private air = 0; private wasGrounded = true
   private hipsY: number; private hipX = 0; private hipZ = 0; private roll = 0; private yawP = 0; private dip = 0; private dipV = 0; private crouch = 0; private lean = 0; private sprint = 0; private blade = 0; private aimed = 0; private aim = 0
   // Springs for blows and recoil: pitch, yaw and roll of the chest.
   private s = new Float32Array(10); private flinch = 0; private flinchTo = 0; private kickBack = 0; private kickUp = 0
   private curl = new Float32Array(20)
-  private readonly pelvis = V(); private readonly chest = V(); private readonly headAt = V(); private readonly Qp = Q(); private readonly Qs = Q(); private readonly Qc = Q(); private readonly Qh = Q(); private readonly gunAt = V(); private readonly gunQ = Q()
+  protected readonly pelvis = V(); protected readonly chest = V(); protected readonly headAt = V(); protected readonly Qp = Q(); private readonly Qs = Q(); protected readonly Qc = Q(); protected readonly Qh = Q(); private readonly gunAt = V(); private readonly gunQ = Q()
   private readonly tight: number
 
-  constructor(private f: Frame, private b: Record<string, THREE.Bone>, o: { /** How far the arms hang away from the clothes. */ wide?: number } = {}) { this.hipsY = f.stand.hips[1]; this.tight = o.wide ?? 0.12; for (let i = 0; i < 20; i++) this.curl[i] = LOOSE[i % 10]! }
+  constructor(protected f: Frame, protected b: Record<string, THREE.Bone>, o: { /** How far the arms hang away from the clothes. */ wide?: number } = {}) { this.hipsY = f.stand.hips[1]; this.tight = o.wide ?? 0.12; for (let i = 0; i < 20; i++) this.curl[i] = LOOSE[i % 10]! }
 
   /** A blow. dx, dz is the direction it pushes, in the body's own space. */
   kick(dx: number, dz: number, strength = 1) { const s = this.s; s[1]! += dz * 5.5 * strength; s[5]! -= dx * 5.5 * strength; s[3]! += (dx * 3 + (luck() - 0.5) * 3) * strength; this.dipV -= 0.5 * strength; this.hipZ += dz * 0.02 * strength; this.hipX += dx * 0.02 * strength }
@@ -79,6 +79,13 @@ export class Motion {
   start(name: ActName, seconds: number) { this.act = name; this.actT = 0; this.actFor = seconds; if (name === 'stagger') this.kick(0, -1, 1.6) }
   /** Forgets where the feet were, after a jump to another place. */
   settle() { this.started = false }
+
+  /** For moves of a sport, see footwork.ts: bends pelvis, chest and head before the limbs follow. */
+  protected bend(_dt: number, _o: Intent) {}
+  /** The same for an ankle, before the leg reaches for it. i: 0 left, 1 right. */
+  protected reach(_i: number, _at: THREE.Vector3, _turn: THREE.Quaternion) {}
+  /** And for the arms, when they swing freely. */
+  protected hands(_dt: number, _o: Intent) {}
 
   step(dt: number, o: Intent) {
     const f = this.f, sn = Math.sin(o.yaw), cs = Math.cos(o.yaw), lx = o.vx * cs - o.vz * sn, lz = o.vx * sn + o.vz * cs, sp = Math.hypot(lx, lz), feet = this.feet
@@ -170,9 +177,9 @@ export class Motion {
     euler(this.Qp, runLean * 0.45 + push * 0.5 + cr * 0.12 + s[0]! * 0.25 - this.air * 0.02 + 0.02, this.yawP, this.roll + bank * 0.5 + this.lean * -0.08 - vault * 0.36 + s[4]! * 0.2)
     const breath = Math.sin(this.clock * 1.55), aimW = this.aimed, gait = (L.lz - N.lz) * 0.28 * m * (armed ? 0.35 : 1), melee = this.act === 'melee' ? swingOf(u) : 0
     euler(this.Qc, runLean + push * 0.8 + cr * 0.34 + s[0]! + breath * 0.008 - this.aim * 0.42 * aimW + this.blade * 0.07 + stag * 0.42 + vault * 0.3 - toss * 0.35, gait - fold * 0.1 * m - this.blade * 0.34 + s[2]! + slow * 0.02 * idle + melee * 0.6 + toss + stag * 0.25, bank + this.lean * -0.3 - this.roll * 0.7 + s[4]! - vault * 0.3)
-    q1.copy(this.Qp).slerp(this.Qc, 0.5); this.Qs.copy(q1)
     const look = clamp(o.lookYaw, -1.2, 1.2) * (1 - aimW), nod = clamp(o.lookPitch, -0.8, 0.8) * (1 - aimW)
     euler(this.Qh, lerp(runLean * 0.25 - nod + breath * 0.004 + s[0]! * 0.4 + 0.02, 0.1 - this.aim * 0.95, aimW) + stag * 0.3 + s[6]! + this.flinch * 0.14, look + Math.sin(this.clock * 0.23) * 0.06 * idle * (1 - aimW) + s[2]! * 0.4, lerp(bank * 0.3 - this.lean * 0.1, 0.2 - this.lean * 0.22, aimW) + s[8]!)
+    this.bend(dt, o); this.Qs.copy(this.Qp).slerp(this.Qc, 0.5)
     const b = this.b, rest = f.rest
     b.hips!.position.copy(this.pelvis); b.hips!.quaternion.copy(this.Qp)
     local(b.spine!, this.Qp, this.Qs); local(b.chest!, this.Qs, this.Qc); q2.copy(this.Qc).slerp(this.Qh, 0.45); local(b.neck!, this.Qc, q2); local(b.head!, q2, this.Qh)
@@ -187,9 +194,9 @@ export class Motion {
         const up = clamp(o.rise / 6 + 0.4), v = vault, fx = q * 0.1, fy = lerp(i ? -0.8 : -0.56 - (1 - up) * 0.18, i ? -0.46 : -0.4, v), fz = lerp(i ? -0.16 - up * 0.1 : 0.2, 0.26, v)
         A.set(fx - v * (i ? 0.1 : 0.2), fy, fz).applyQuaternion(this.Qp).add(this.pelvis); T.lerp(A, this.air); q3.slerp(euler(q1, 0.45, yaw * 0.5, 0), this.air)
       }
-      this.leg(S, q, T, q3, i, yaw); b[`toe${S}`]!.quaternion.setFromEuler(E.set(this.air > 0.3 ? 0.1 : -clamp(toe, 0, 0.9), 0, 0))
+      this.reach(i, T, q3); this.leg(S, q, T, q3, i, yaw); b[`toe${S}`]!.quaternion.setFromEuler(E.set(this.air > 0.3 ? 0.1 : -clamp(toe, 0, 0.9), 0, 0))
     }
-    if (o.gun) this.carry(o, dt, u, sp); else { this.aimed = lerp(this.aimed, 0, ease(8, dt)); if (!o.armsFree) this.swingArms(dt, vault, o.fist) }
+    if (o.gun) this.carry(o, dt, u, sp); else { this.aimed = lerp(this.aimed, 0, ease(8, dt)); if (!o.armsFree) { this.swingArms(dt, vault, o.fist); this.hands(dt, o) } }
   }
   private ease = 0; private fall = 0; private reel = 0; private lastX = 0; private lastZ = 0
   private readonly spot = { x: 0, z: 0 }
@@ -214,8 +221,8 @@ export class Motion {
     local(b[`leg${S}`]!, this.Qp, qu); local(b[`shin${S}`]!, qu, ql); local(b[`foot${S}`]!, ql, turn)
     void i
   }
-  /** Reaches a wrist to a point with the hand turned as asked. Returns how far it was out of reach. */
-  private arm(S: 'L' | 'R', wrist: THREE.Vector3, turn: THREE.Quaternion, pole: THREE.Vector3) {
+  /** Reaches a wrist to a point with the hand turned as asked, or straight on from the forearm. Returns how far it was out of reach. */
+  protected arm(S: 'L' | 'R', wrist: THREE.Vector3, turn: THREE.Quaternion | null, pole: THREE.Vector3) {
     const f = this.f, b = this.b, a = f.up, c = f.lo
     A.copy(b[`arm${S}`]!.position).applyQuaternion(this.Qc).add(this.chest); D.subVectors(wrist, A)
     const far = D.length(), dist = clamp(far, 0.12, (a + c) * 0.998); D.normalize(); P.copy(pole).addScaledVector(D, -pole.dot(D)).normalize()
@@ -223,7 +230,7 @@ export class Motion {
     Y.copy(D).multiplyScalar(-ca).addScaledVector(P, -sa); Z.copy(P).negate().addScaledVector(Y, P.dot(Y)).normalize(); X.crossVectors(Y, Z); qu.setFromRotationMatrix(M.makeBasis(X, Y, Z))
     B.copy(A).addScaledVector(Y, -a); C.copy(A).addScaledVector(D, dist)
     Y.subVectors(B, C).normalize(); Z.crossVectors(X, Y); ql.setFromRotationMatrix(M.makeBasis(X, Y, Z))
-    local(b[`arm${S}`]!, this.Qc, qu); local(b[`fore${S}`]!, qu, ql); local(b[`hand${S}`]!, ql, turn)
+    local(b[`arm${S}`]!, this.Qc, qu); local(b[`fore${S}`]!, qu, ql); local(b[`hand${S}`]!, ql, turn ?? ql)
     return far - dist
   }
   /** Closes a hand around a point of the gun. A wrist only bends so far, so past that the hand turns around what it holds. */

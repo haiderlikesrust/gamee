@@ -8,7 +8,7 @@ import { Veil, type Drift } from '../games/engine-real/veil'
 
 describe('the realistic look and a run that is played again', () => {
   /** Where chance decides something: aim, orders, cars, people and the computers of a match (rival.ts: when they look, turn, kneel and where their bullets go, contender.ts: where they land, search and go). Everything else asks luck(). A new place needs a reason. */
-  const MAY = { 'cars.ts': 1, 'contender.ts': 11, 'loadout.ts': 2, 'mind.ts': 4, 'muzzle.ts': 2, 'people.ts': 1, 'recoil.ts': 6, 'rival.ts': 17, 'soldier.ts': 1, 'squad.ts': 25 }
+  const MAY = { 'cars.ts': 1, 'contender.ts': 11, 'footballer.ts': 1, 'loadout.ts': 2, 'mind.ts': 4, 'muzzle.ts': 2, 'people.ts': 1, 'recoil.ts': 6, 'rival.ts': 17, 'soldier.ts': 1, 'squad.ts': 25 }
   const files = readdirSync(new URL('../games/engine-real', import.meta.url)).filter((f) => f.endsWith('.ts') && f !== 'luck.ts')
   const code = (f: string) => readFileSync(new URL(`../games/engine-real/${f}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
 

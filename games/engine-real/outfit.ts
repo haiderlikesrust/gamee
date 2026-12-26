@@ -27,6 +27,7 @@ export interface Look {
   tint?: 0 | 1 | 2 | 3
   /** Below this height the tint is that of the gear and trousers. */ from?: number
   bump?: number
+  /** Your own number for a part, for a material that colours parts by itself. */ part?: number
 }
 export interface Piece { shape?: Shape; skin?: Skin; looks: readonly Look[]; cell: number; near?: readonly Shape[]; hide?: Field; dark?: number }
 
@@ -125,7 +126,7 @@ export function* sew(pieces: readonly Piece[], f: Frame, mass: Masses, coarse: n
     const flat = Math.hypot(nx, nz) || 1, amount = S ? (typeof L.side === 'function' ? L.side(x, y, z) : L.side ?? 0) * spread(Math.abs(nx) / flat) : 0
     pos.push(x, y, z); nor.push(nx, ny, nz)
     uv.push((V[0] + (back ? -W4[0]! : W4[0]!) * V[2]) / p.w, 1 - (V[1] - W4[1]! * V[2]) / p.h, S ? (S[0] - W4[2]! * S[2]) / p.w : 0, S ? 1 - (S[1] - W4[3]! * S[2]) / p.h : 0)
-    mix.push(amount, ao, L.rough ?? 0.92, L.metal ?? 0); code.push(L.layer, L.from !== undefined && y < L.from ? 1 : L.tint ?? 0, Math.round((L.bump ?? 1) * 100), 0)
+    mix.push(amount, ao, L.rough ?? 0.92, L.metal ?? 0); code.push(L.layer, L.from !== undefined && y < L.from ? 1 : L.tint ?? 0, Math.round((L.bump ?? 1) * 100), L.part ?? 0)
   }
   for (const piece of pieces) {
     const s = piece.skin ?? (yield* piece.shape!.skinning(piece.cell * coarse, { near: piece.near })), n = s.look.length, base = new Map<number, number>(), w = { index: new Uint8Array(n * 4), weight: new Uint8Array(n * 4) }

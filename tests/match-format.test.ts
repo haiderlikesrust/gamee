@@ -12,7 +12,7 @@ import { economySchema, manifestSchema, settingsSchema, TEMPLATES, type Template
 // what the code does not say.
 
 const root = path.resolve(import.meta.dirname, '..'), dice = (seed = 1) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32 }
-const READY = ['fps', 'royale', 'slasher', 'racer', 'runner', 'towers', 'cards', 'puzzle', 'dash', 'blocks', 'carball'] as const satisfies readonly TemplateId[]
+const READY = ['fps', 'royale', 'slasher', 'racer', 'runner', 'towers', 'cards', 'puzzle', 'dash', 'blocks', 'carball', 'football'] as const satisfies readonly TemplateId[]
 const ready = (id: KnownId, more: MatchDraft = {}): MatchFormat => settle({ ...KNOWN[id], known: id, ...more }).format
 
 describe('what is saved already stays as it is', () => {

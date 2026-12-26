@@ -18,7 +18,7 @@ export interface SharedBallOptions extends LineOptions {
   at?: Vec3
   /** Its picture. The engine moves and turns it. */ mesh?: THREE.Object3D
   /** Where it counts. With goals the engine keeps the score, the clock, kick-offs, halves and overtime. */ goals?: GoalPlace[]
-  /** false: this game never calls kick(), so nobody else's word of a kick is believed. */ kicks?: boolean
+  /** false: this game never calls kick(), so nobody else's word of a kick is believed. Or a function that says whether by could reach the ball there. from: where he stood then on this screen. late: steps, at most 12, by which that is a guess. */ kicks?: boolean | ((by: SeatX, at: readonly number[], from: { x: number; y: number; z: number }, late: number) => boolean)
   onHit?(h: BallHit): void
   onWall?(at: THREE.Vector3, normal: THREE.Vector3, force: number): void
 }
@@ -170,6 +170,7 @@ export class SharedBall {
     if (l.length > (t.kick ? 40 : 24) || (t.kick && this.o.kicks === false) || Math.hypot(...t.v as [number, number, number]) > most * 1.01 || Math.hypot(...t.w as [number, number, number]) > (most / this.radius) * 4) return false
     // Honest hits stay far below this. Whoever stands beside the ball cannot shoot it.
     if (!t.kick && Math.hypot(...t.v as [number, number, number]) > this.line.reachable(seat, t.k)) return false
+    if (t.kick && typeof this.o.kicks === 'function') { const by = this.room.seatAt(seat), from = this.line.stood(seat, t.k); if (by && from) return this.o.kicks(by, t.p, from, Math.min(12, Math.max(0, late))) }
     const far = this.line.distance(seat, t.k, t.p)
     // Where he is on this screen is a guess of up to 150 ms.
     return far < 0 || far < this.radius + 4 + Math.min(12, Math.max(0, late)) * 0.6

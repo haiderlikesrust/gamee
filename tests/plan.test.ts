@@ -148,10 +148,10 @@ const PROMPTS: Record<TemplateId | 'none', string[]> = {
     'tactical game about a bank heist crew', 'xcom with cats', 'turn based battles with four heroes', 'a strategy game about two kingdoms', 'chess with special powers', 'move squads on a grid and use cover',
     'fire emblem but everybody is a frog',
   ],
-  striker: [
-    'football penalty shootout', 'sports: basketball where you shoot hoops', 'penalty kicks', 'soccer with giant heads', 'fifa street in a cage', 'world cup with animals', 'nba jam with aliens', 'ice hockey on a frozen lake',
-    'basketball with dunks from the moon', 'four against four football', 'score a goal against a bear keeper', 'rocket powered football players', 'futsal in the favela', 'street soccer with trick shots', 'world cup of aliens',
-    'three on three basketball', 'ice hockey with bears', 'football manager style match but you play', 'fifa with robots',
+  football: [
+    'fifa', 'a football game', 'soccer', 'futsal', 'penalty', 'football game with real people on a small pitch', 'five a side football cup', 'football penalty shootout', 'penalty kicks', 'soccer with giant heads', 'fifa street in a cage', 'world cup with animals',
+    'four against four football', 'score a goal against a bear keeper', 'indoor soccer with robots', 'be the striker of a small football team', 'penalty shootout in the rain', 'futbol callejero con amigos', 'strassenfussball im regen', 'rocket powered football players', 'futsal in the favela', 'street soccer with trick shots', 'world cup of aliens',
+    'football manager style match but you play', 'fifa with robots',
   ],
   carball: [
     'a game like rocket league', 'rocket league but the ball is an egg', 'car soccer', 'football with cars', 'cars play football with a giant ball', 'play football with cars in a closed arena, 3 vs 3, flying and boosting',
@@ -200,7 +200,7 @@ const PROMPTS: Record<TemplateId | 'none', string[]> = {
     'visual novel in high school', 'poker in the wild west', 'a therapist for robots', 'solve a mystery on a train', 'virtual pet that grows with the coin', 'city builder on an island', 'a train conductor',
     'horse racing and betting', 'be a lawyer', 'who wants to be a millionaire quiz', 'something for my community', 'i like turtles', 'surfing with sharks', 'something with whales', 'a game that makes people hold',
     'dating at the end of the world', 'visual novel about a barista', 'ski jumping championship', 'a tennis match with ghosts', 'horses on a beach', 'surf the biggest wave', 'a detective in the rain', 'solitaire with friends',
-    'poker against robots', 'pac man in 3d', 'my cat is the president', 'help a turtle find home', 'a quiz show about history', 'paint the town', 'the moon is made of cheese', 'moon mission',
+    'poker against robots', 'pac man in 3d', 'my cat is the president', 'help a turtle find home', 'sports: basketball where you shoot hoops', 'nba jam with aliens', 'ice hockey on a frozen lake', 'basketball with dunks from the moon', 'three on three basketball', 'ice hockey with bears', 'a quiz show about history', 'paint the town', 'the moon is made of cheese', 'moon mission',
   ],
 }
 /** Two or three sentences that describe a game without naming its kind. */
@@ -232,8 +232,8 @@ const LONG: [TemplateId | 'none', string][] = [
   ['tycoon', 'You own a small bakery. Customers line up, you hire staff, buy ovens and unlock new recipes until you have shops all over the world.'],
   ['tycoon', 'A game about running a space hotel. Aliens check in, you clean rooms, build new floors and earn more every minute.'],
   ['tactics', 'Four heroes on a square grid. Every turn each hero can move and use one ability. Think ahead, the enemy shows what it will do next.'],
-  ['striker', 'Street football at night in a cage. Tricks, hard tackles, curved shots in the top corner. Three minutes per match.'],
-  ['striker', 'Two against two basketball with crazy dunks, power shots and an announcer who screams.'],
+  ['football', 'Street football at night in a cage. Tricks, hard tackles, curved shots in the top corner. Three minutes per match.'],
+  ['none', 'Two against two basketball with crazy dunks, power shots and an announcer who screams.'],
   ['golf', 'Hit a ball through a giant pinball machine, over ramps and past windmills, in as few shots as possible.'],
   ['puzzle', 'Coloured crystals on a board. Swap neighbours to make three in a row, make bombs with four, clear the ice to finish the level.'],
   ['party', 'Twenty clumsy penguins try to cross a course full of swinging hammers, spinning floors and slides. The slowest ones are out.'],
@@ -292,7 +292,7 @@ const STRAY: [TemplateId, string][] = [
   ['farm', 'it never stops raining in this fishing village'],
   ['tycoon', 'you start at the bottom as a cleaner and become the ceo of the company'],
   ['tycoon', 'buy fans and gpus and upgrade the rig'],
-  ['striker', 'fans cheer when you score a goal'],
+  ['football', 'fans cheer when you score a goal'],
   ['horror', 'find the small key behind the locked door in the haunted house'],
   ['tactics', '5 dudes vs aliens, cover, overwatch, 95% shot misses'],
   ['city', 'save the city from doom with your cat'],

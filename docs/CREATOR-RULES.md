@@ -174,7 +174,7 @@ The game page has a "Rules" section in the same sentences: where the money goes 
 
 ## 9. The site opens with the kinds of games that are ready
 
-Decided by the owner on 2026-12-23. Ready at opening: fps, slasher, racer, runner, towers, cards, puzzle, dash, blocks. On 2026-12-24 football with cars (carball) and the battle royale (royale) came along. The others in `TEMPLATES` follow one by one after that.
+Decided by the owner on 2026-12-23. Ready at opening: fps, slasher, racer, runner, towers, cards, puzzle, dash, blocks. On 2026-12-24 football with cars (carball) and the battle royale (royale) came along, on 2026-12-25 football (football). The others in `TEMPLATES` follow one by one after that.
 
 - A kind counts as ready when its folder in `games/templates` exists. Ask the server for that, never keep a second list in a page, so a new kind shows up by itself the day it is added.
 - Pages show, count and offer only kinds that are ready. No "coming soon" tiles, no promise of a number or a date.

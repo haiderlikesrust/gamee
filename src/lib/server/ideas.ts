@@ -105,7 +105,9 @@ const IDEAS: Record<TemplateId, readonly string[]> = {
     'Four thieves rob a museum, turn by turn',
     'Turn-based battles between two very polite armies of mice',
   ],
-  striker: [
+  football: [
+    'Football under floodlights, five against five, in the rain',
+    'A football cup on a small pitch, knights against pirates',
     'Cage football, penguins against polar bears',
     'Street football on the deck of a ship in a storm',
   ],

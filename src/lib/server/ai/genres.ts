@@ -434,7 +434,7 @@ export const GENRES: Record<TemplateId, Genre> = {
   tycoon: {
     near: ['farm', 'blocks', 'runner'],
     does: [
-      ['(?:\\w+ ){1,2}tycoon', '(?:sports|club|team|farm|zoo) manager', 'manag(?:e|es|ing) (?:a |an |your |my |the )(?:\\w+ ){0,2}(?:club|team|label|agency)', 'tycoons?', 'idle(?: clickers?| games?| tycoons?)?', '(?:auto ?)?clickers?(?: games?)?', 'incremental(?: games?)?', 'house flipp(?:er|ing)', '(?:business|shop|store|management|restaurant|job|supermarket|cooking|gas station) (?:sim(?:ulator)?s?|games?)`, `${${PLACE}} (?:sim(?:ulator)?s?|manager)`, `business empires?'],
+      ['(?:\\w+ ){1,2}tycoon', '(?:sports|club|team|farm|zoo) manager', '(?:football|soccer|futsal|basket ?ball|hockey) manag(?:er|ement)(?! style)(?: games?| sims?)?', 'fu(?:ss|ß)ball ?manager', 'management (?:sims?|simulat\\w+|games?)', 'manag(?:e|es|ing) (?:a |an |your |my |the )(?:\\w+ ){0,2}(?:club|team|label|agency)', 'tycoons?', 'idle(?: clickers?| games?| tycoons?)?', '(?:auto ?)?clickers?(?: games?)?', 'incremental(?: games?)?', 'house flipp(?:er|ing)', '(?:business|shop|store|management|restaurant|job|supermarket|cooking|gas station) (?:sim(?:ulator)?s?|games?)`, `${${PLACE}} (?:sim(?:ulator)?s?|manager)`, `business empires?'],
       ['\\w+ manager', 'manag(?:e|es|ing|er|ement)', '(?:crypto|bitcoin|coin|btc|eth) ?min(?:ing|ers?)(?: \\w+)?', 'mining (?:farms?|rigs?|business|empire|company)', 'tap to earn'],
       ['(?:shop|store|restaurant|\\w+) owner', '(?:my|your|a) (?:own )?(?:\\w+ )?(?:business|shop|restaurant|\\w+ empire)', 'market stalls?', 'buy(?:ing)? and sell(?:ing)?', 'sell(?:s|ing)? (?:it|them) (?:for|at) (?:a |more )?(?:profit|money|cash|higher)', `(?:run(?:s|ning)?|(?:own|open|start|build|manage|upgrade|expand)(?:s|ing)?) (?:up )?${THE}(?:own )?(?:\\w+ )?${PLACE}`, `(?:be|become|am|is|i m|you re|play) (?:a |an |the )?(?:boss|owner|manager|ceo|king) of (?:a |an |the |my |your |own )*(?:\\w+ )?(?:${PLACE}|\\w+)`, '(?:shop|store|restaurant|cafe|bar|hotel|bakery|casino|club|factory) owners?', '(?:open|buy|start)(?:s|ing)? (?:a |the |another |more )*(?:second|third|another|new|more) (?:one|location|branch|\\w+)'],
       ['hir(?:e|es|ing)(?: (?:more |a |an |some |your |my |new )*(?:\\w+))?', 'staff', 'employees?', 'pay(?:s|ing)? (?:the )?(?:salaries|wages|workers)'],
@@ -480,26 +480,25 @@ export const GENRES: Record<TemplateId, Genre> = {
     ],
     ranks: ['Sergeant', 'Strategist', 'Grand marshal'],
   },
-  striker: {
+  football: {
     near: ['carball', 'party', 'golf', 'runner'],
     does: [
-      ['foos ?ball', 'volta(?: football)?', 'soccer team', '(?:three|3) point contest', '(?:street |cage |indoor |table |american |beach |5 a side |five a side )?(?:football|soccer)(?: games?)?', 'futsal', 'foot(?:y|ie)', '(?:street |beach )?basket ?ball(?: games?)?', 'b ?ball', '(?:ice |field |street |air |roller )?hockey(?: games?)?', 'hand ?ball', 'lacrosse', 'world cup', '(?:street )?hoops', 'penalty (?:kicks?|shoot ?outs?)'],
-      ['(?:ice )?rinks?', 'pucks?'],
-      ['touch ?downs?', 'quarter ?backs?', 'cup finals?', 'nutmegs?', 'panna', 'tekkers', 'free ?throws?', 'half ?time', 'penalt(?:y|ies)(?: (?:kicks?|shoot ?outs?))?', '(?:free|corner|bicycle|overhead) ?kicks?', 'slam ?dunks?', 'dunk(?:s|ing|ed)?', '(?:shoot(?:s|ing)? )?hoops?', 'three pointers?', 'alley ?oops?', 'goal ?keepers?', 'goalies?', 'scor(?:e|es|ing) (?:a |the |more |most |\\d |some )*(?:goals?|baskets?)', 'dribbl(?:e|es|ing)', '(?:\\w+ )?goals wins?', 'most goals', 'hat ?tricks?', 'top corner', 'power ?plays?', '(?:shoulder|body) checks?', 'offsides?'],
+      ['foos ?ball', 'volta(?: football)?', 'soccer team', '(?<!american )(?:street |cage |indoor |table |beach |5 a side |five a side )?(?:football|soccer)(?: games?)?', 'futsal', '(?:5|five) a side(?: games?)?', 'foot(?:y|ie)', 'world cup', 'penalty (?:kicks?|shoot ?outs?)'],
+      ['cup finals?', 'nutmegs?', 'panna', 'tekkers', 'half ?time', 'penalt(?:y|ies)(?: (?:kicks?|shoot ?outs?))?', '(?:free|corner|bicycle|overhead) ?kicks?', 'goal ?keepers?', 'goalies?', 'scor(?:e|es|ing) (?:a |the |more |most |\\d |some )*goals?', 'dribbl(?:e|es|ing)', '(?:\\w+ )?goals wins?', 'most goals', 'hat ?tricks?', 'top corner', 'offsides?'],
       ['tackl(?:e|es|ing)', 'keepers?', 'pass(?:es|ing)? (?:and|or|the ball) (?:shoot(?:s|ing)?|\\w+)', 'pass(?:es|ing)? the ball', 'kick(?:s|ing)? (?:the |a )?balls?(?: \\w+)? (?:goals?|nets?)', 'kick(?:s|ing)? (?:the |a )?balls?', '(?:into|in|past|at) the (?:\\w+ )?(?:nets?|goal|keeper)', '(?:street|sports?) (?:court|pitch)'],
     ],
-    abroad: ['f[uo]tbol(?: \\w+)?', 'futebol(?: de rua)?', 'fu(?:ss|ß)ball(?:spiel)?', 'voetbal', 'calcio', 'jeu de foot(?:ball)?', 'match de foot', 'foot de rue', 'balon(?:cesto)?', 'basquete?', 'футбол[^ ]*', 'баскетбол[^ ]*', 'хоккеи', 'pilka nozna', 'goles', 'halisaha'],
-    about: [[1, 'fans', 'goal ?line', 'the ball'], [2, 'kick ?off', 'dunkers?'], [1, 'cup', 'jerseys?', 'court'], [2, 'sports?(?: games?)?', 'team sports?'], [1, 'goals?', 'scor(?:e|es|ing)'], [1, 'stadiums?', 'referees?', 'leagues?', 'pitch'], [1, 'balls?'], [1, '(?:two|three|four|five|\\d) (?:on|against|vs|v|contra|gegen|contre) (?:two|three|four|five|\\d)', '\\dv\\d'], [1, 'teams?', 'match(?:es)?', 'periods?'], [2, 'strikers?', 'midfielders?']],
-    famous: [['plain', 'score hero', 'retro bowl', 'blitz the league', 'haikyuu', 'dunkers', 'mario strikers', 'efootball', 'slam dunk anime', 'fifa(?: street)?(?: \\d+)?', 'ea ?fc(?: \\d+)?', 'fc ?2[4-9]', 'e ?football', 'pes(?: ?\\d+)', 'pro evo(?:lution soccer)?', 'messi', '(?:cristiano )?ronaldo', 'cr7', 'neymar', 'mbappe', 'haaland', 'maradona', 'ronaldinho', 'zidane', 'beckham', 'lebron(?: james)?', 'michael jordan', 'kobe bryant', 'steph(?:en)? curry', 'shaq', 'gretzky', 'nba(?: (?:jam|street|2k ?\\d*))?', '2k2\\d', 'nhl(?: \\d+)?', 'super bowl', 'nfl', 'madden(?: \\d+)?', 'champions league', 'premier league', 'la liga', 'bundesliga', 'inazuma eleven', 'captain tsubasa', 'blue lock', 'shaolin soccer', 'space jam', '(?:super )?mario strikers', 'head ?soccer', 'sensible soccer', 'subbuteo', 'mighty ducks', 'ted lasso']],
+    abroad: ['f[uo]tbol(?: \\w+)?', 'futebol(?: de rua)?', 'fu(?:ss|ß)ball(?:spiel)?', 'voetbal', 'calcio', 'jeu de foot(?:ball)?', 'match de foot', 'foot de rue', 'balon', 'футбол[^ ]*', 'pilka nozna', 'goles', 'halisaha'],
+    about: [[1, 'fans', 'goal ?line', 'the ball'], [2, 'kick ?off'], [1, 'cup', 'jerseys?'], [2, 'sports?(?: games?)?', 'team sports?'], [1, 'goals?', 'scor(?:e|es|ing)'], [1, 'stadiums?', 'referees?', 'leagues?', 'pitch'], [1, 'balls?'], [1, '(?:two|three|four|five|\\d) (?:on|against|vs|v|contra|gegen|contre) (?:two|three|four|five|\\d)', '\\dv\\d'], [1, 'teams?', 'match(?:es)?', 'periods?'], [2, 'strikers?', 'midfielders?']],
+    famous: [['plain', 'score hero', 'mario strikers', 'efootball', 'fifa(?: street)?(?: \\d+)?', 'ea ?fc(?: \\d+)?', 'fc ?2[4-9]', 'e ?football', 'pes(?: ?\\d+)', 'pro evo(?:lution soccer)?', 'messi', '(?:cristiano )?ronaldo', 'cr7', 'neymar', 'mbappe', 'haaland', 'maradona', 'ronaldinho', 'zidane', 'beckham', 'champions league', 'premier league', 'la liga', 'bundesliga', 'inazuma eleven', 'captain tsubasa', 'blue lock', 'shaolin soccer', '(?:super )?mario strikers', 'head ?soccer', 'sensible soccer', 'subbuteo', 'ted lasso']],
     shop: [
       ['Fresh substitute', TRY, 'lives', 1, 25_000], ['Singing stands', SCORE, 'score', 1.2, 40_000],
-      ['{a} shoes', 'Your shots are 15% harder.', 'damage', 1.15, 400_000], ['Interval training', 'Your player runs 8% faster.', 'speed', 1.08, 350_000], ['{a} kit', 'A new look for your team.', 'skin', 1, 750_000],
+      ['{a} shoes', 'Your shots are 15% harder.', 'damage', 1.15, 400_000], ['Interval training', 'You run 8% faster.', 'speed', 1.08, 350_000], ['{a} kit', 'New shirts for your side.', 'skin', 1, 750_000],
     ],
     ranks: ['Starter', 'Captain', 'Club legend'],
   },
   carball: {
-    near: ['racer', 'striker', 'runner'],
-    has: ['racer', 'striker'],
+    near: ['racer', 'football', 'runner'],
+    has: ['racer', 'football'],
     does: [
       ['soc ?car', 'car ?(?:ball|soccer|football|foot|hockey)', '(?:car|vehicle|vehicular|kart|truck|auto|motor) ?(?:ball|soccer|football|hockey|basket ?ball)(?: games?)?', `${BALL_GAME} (?:game |match |games )?(?:\\w+ ){0,6}${CARS}`, `${CARS} (?:\\w+ ){0,5}${BALL_GAME}(?: games?)?`, 'fifa (?:\\w+ ){0,3}(?:in|with|but) (?:\\w+ ){0,2}cars'],
       [`(?:hit|push|knock|shoot|smash|slam|bump|ram|kick|hitting|pushing|knocking|ramming|smashing) (?:a|the|one) (?:\\w+ ){0,2}balls? (?:\\w+ ){0,4}${CARS}`, `${CARS} (?:\\w+ ){0,5}(?:a |the |one )(?:(?:big|giant|huge|heavy|single|oversized) )*balls?(?: (?:into|in|at) (?:\\w+ ){0,3}goals?)?`, `${CARS} (?:\\w+ ){0,5}scor(?:e|es|ing) (?:\\w+ ){0,2}goals?`, `scor(?:e|es|ing) (?:\\w+ ){0,2}goals? (?:\\w+ ){0,2}(?:with|in|using|driving) (?:\\w+ ){0,3}${CARS}`, 'driv(?:e|es|ing) (?:\\w+ ){0,3}into (?:a |the )(?:\\w+ ){0,2}ball(?: (?:\\w+ ){0,3}(?:score|goals?)(?: \\w+ goals?)?)?'],
@@ -517,7 +516,7 @@ export const GENRES: Record<TemplateId, Genre> = {
     ranks: ['Challenger', 'Cup driver', 'Champion'],
   },
   golf: {
-    near: ['striker', 'puzzle', 'runner'],
+    near: ['puzzle', 'runner', 'football'],
     does: [
       ['(?:putting|putt) (?:\\w+ )?(?:courses?|greens?|games?)', '(?:mini|crazy|disc|frisbee|space|street|tiny) ?golf(?: games?)?', 'golf(?:s|ing|ers?)?(?: games?)?', 'putt ?putt', 'bowling(?: games?)?', 'billiards?', 'snooker', '(?:8|eight|9|nine) ball(?: pool)?', 'pool (?:tables?|games?|halls?|balls?|cues?|sharks?|with)', '(?:shoot(?:s|ing)?|play(?:s|ing)?) pool', 'marble (?:runs?|races?|rac(?:ing|ers?))', 'skittles', 'shuffle ?board', 'croquet', 'bocce', 'boules', 'petanque', '(?:ten|10) ?pin(?: bowling)?'],
       ['marbles? (?:roll(?:s|ing)?|down|through)(?: (?:through|down|in|into|across))?(?: (?:a |the )?maze)?', 'putt(?:s|ing|ers?)?(?: (?:a|the) ball)?', '(?:driving|golf) range', 'hole in one', 'tee(?:s|ing)? off', 'birdies?', 'bogeys?', 'under par', 'par (?:\\d|three|four|five)', 'caddies?', 'golf ?balls?'],
@@ -667,7 +666,9 @@ export const ELSEWHERE: [near: TemplateId, points: 2 | 4, ...words: string[]][] 
   ['party', 4, 'social deduction', 'among us', 'imp[oa]st[eo]rs?', 'town of salem', 'werewolf game', 'dodge ?ball', '(?:people|everyone|players|ppl|we|community|holders) votes?', 'vot(?:es|ing)', 'jack ?box', 'kahoot', 'chat ?rooms?', 'meta ?verse', 'mafia (?:\\w+ )?game', 'who is lying', 'club penguin', 'olympics?(?: games)?', 'triathlon'],
   ['survivors', 4, 'pac ?man', 'snake game', 'classic snake', '(?:agar|slither|hole|snake) ?io'],
   ['towers', 4, 'clash (?:royale|of clans)'],
-  ['striker', 4, 'tennis', 'baseball', 'volley ?ball', 'cricket', 'ping pong', 'rugby', 'water polo', 'badminton', 'dodge ?ball'],
+  ['football', 4, 'tennis', 'baseball', 'volley ?ball', 'cricket', 'ping pong', 'rugby', 'water polo', 'badminton', 'dodge ?ball', '(?:street |beach )?basket ?ball(?: games?)?', 'b ?ball', '(?:street )?hoops', '(?:three|3) point contest', '(?:ice |field |street |air |roller )?hockey(?: games?)?', 'hand ?ball', 'lacrosse', 'american football(?: games?)?', 'baloncesto', 'basquete?', 'eis ?hockey', 'баскетбол[^ ]*', 'хоккеи',
+    'nba(?: (?:jam|street|2k ?\\d*))?', '2k2\\d', 'nhl(?: \\d+)?', 'super bowl', 'nfl', 'madden(?: \\d+)?', 'retro bowl', 'blitz the league', 'haikyuu', 'dunkers', 'slam dunk anime', 'space jam', 'mighty ducks', 'lebron(?: james)?', 'michael jordan', 'kobe bryant', 'steph(?:en)? curry', 'shaq', 'gretzky'],
+  ['football', 4, 'touch ?downs?', 'quarter ?backs?', 'free ?throws?', 'slam ?dunks?', 'dunk(?:s|ing|ed)?', 'shoot(?:s|ing)? hoops?', 'three pointers?', 'alley ?oops?', 'power ?plays?', '(?:shoulder|body) checks?', '(?:ice )?rinks?', 'pucks?'],
   ['golf', 4, 'angry birds', 'pinball', 'pong', 'arkanoid', 'brick ?breakers?', 'break(?:s|ing)? (?:the |all (?:the )?)?bricks? with (?:a |the |your )?(?:ball|paddle)', 'break ?out', 'darts', 'archery', 'curling'],
   ['dash', 4, 'flappy(?: \\w+)?'],
   ['skies', 4, 'submarines?', 'air traffic control'],

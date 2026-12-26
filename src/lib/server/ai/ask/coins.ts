@@ -26,6 +26,7 @@ const GOALS: Partial<Record<TemplateId, string[]>> = {
   puzzle: ['tray-done', 'three-stars', 'order-finished'],
   dash: ['goals-done', 'hall-reached', 'flawless-stretch'],
   carball: ['goal', 'match-won', 'hat-trick'],
+  football: ['goal', 'match-won', 'hat-trick'],
   blocks: ['beacon', 'morning', 'beast-beaten'],
   royale: ['won', 'last-three', 'enemy-beaten'],
 }

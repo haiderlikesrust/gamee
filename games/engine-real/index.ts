@@ -13,6 +13,8 @@ export { touched, touchedAt, underfoot, type Touch } from './touch'
 export { soldier, prepareBodies, skinModel, RealBody, SIDES, ROLES, type SoldierOptions } from './soldier'
 export type { Side, Role } from './outfit'
 export { person, STYLES, type PersonOptions, type Style } from './people'
+export { footballer, Footballer, type FootballerOptions, type FootballKit, type Pattern } from './footballer'
+export { MOVES as FOOTBALL_MOVES, type Move as FootballMove, type MoveOptions as FootballMoveOptions } from './footwork'
 export { fighter, fighterOf, squad, prepareSquad, way, Fighter, type FighterOptions, type SquadOptions, type Stand, type Way } from './squad'
 export { mindOf, alarm, danger, watched, Mind, type Order, type Shout } from './mind'
 

@@ -178,6 +178,20 @@ export const GAMES: DemoGame[] = [
     </svg>`,
   },
   {
+    slug: 'five-lamps', name: 'Five Lamps', symbol: 'LAMPS',
+    description: 'Five a side on the small pitch behind the station. The lamps go on, the boards stay up, and three wins bring the cup home.',
+    prompt: 'Five a side football on a small pitch under floodlights. Two halves of two minutes, boards instead of throw-ins, hard shots and a keeper who dives. Win three matches in a row to lift the cup.',
+    // Five lamps over the pitch, and the ball under them.
+    logo: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+      <rect width="512" height="512" fill="#0f2f33"/>
+      <path d="M68 128 0 512H512L444 128Z" fill="#17474a"/><path d="M0 366H512V512H0Z" fill="#2f7a45"/><path d="M0 366H512V384H0Z" fill="#e9e4d4"/>
+      <path d="M52 92H460V112H52Z" fill="#0a1f22"/>
+      <path d="M62 70H134V134H62ZM141 70H213V134H141ZM220 70H292V134H220ZM299 70H371V134H299ZM378 70H450V134H378Z" fill="#ffd27a"/><path d="M78 84H118V120H78ZM157 84H197V120H157ZM236 84H276V120H236ZM315 84H355V120H315ZM394 84H434V120H394Z" fill="#fff6dc"/>
+      <circle cx="256" cy="330" r="112" fill="#f4efe4"/><path d="M256 278 305 314 286 372H226L207 314Z" fill="#17191b"/>
+      <path d="M256 218V278M362 296 305 314M322 420 286 372M190 420 226 372M150 296 207 314" stroke="#17191b" stroke-width="12"/>
+    </svg>`,
+  },
+  {
     slug: 'iron-toll', name: 'Iron Toll', symbol: 'TOLL',
     description: 'One road, one gate and a lot of uninvited guests. Build towers along the way and make every one of them pay.',
     prompt: 'Tower defence in a mountain valley. Old armoured dead march down the road to our gate in waves. Build and upgrade towers along the road, drop rocks on them and blow the horn.',

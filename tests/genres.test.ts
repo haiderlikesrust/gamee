@@ -80,9 +80,11 @@ const OWNERS: [accept: string, prompt: string][] = [
   ['tycoon', 'aquarium store, i sell fish tanks, customers line up, at first im alone and later i have staff and 3 floors'],
   ['tactics', '4 mercs with different jobs. i move, then the enemy moves. hide behind walls, it tells me 70% to hit and i still miss lol'],
   ['tactics', 'no reflexes pls im old. a small army on tiles, each side goes after the other, high ground matters'],
-  ['striker', 'shoot hoops with pepe'],
-  ['striker', 'messi vs ronaldo'],
-  ['striker', 'un juego de futbol callejero con ranas, 4 contra 4'],
+  ['football', 'five a side under floodlights, keeper dives, extra time if its level'],
+  ['football', 'fifa but everybody is a penguin'],
+  ['football', 'shoot hoops with pepe'],
+  ['football', 'messi vs ronaldo'],
+  ['football', 'un juego de futbol callejero con ranas, 4 contra 4'],
   ['golf', 'putt putt with windmils'],
   ['golf', 'u flick a little ball through a crazy course, ramps and tunnels and lava, try to get it in the cup with the least hits. every level looks different'],
   ['puzzle', 'race against time, 60 sec to pop as many candies as u can by swapping them'],
@@ -102,7 +104,7 @@ const OWNERS: [accept: string, prompt: string][] = [
 ]
 
 test('prompts as people type them get a template that fits, and a kind of game nobody made stays open', () => {
-  expect(OWNERS).toHaveLength(61)
+  expect(OWNERS).toHaveLength(63)
   expect(new Set(OWNERS.flatMap(([accept]) => accept.split(','))).size).toBe(TEMPLATE_IDS.length + 1)
   const picks = OWNERS.map(([accept, prompt]) => ({ accept, prompt, ...templateFromWords(prompt) }))
   expect(picks.filter((p) => p.accept ? !p.accept.split(',').includes(p.template) : p.clear).map((p) => `${p.prompt} (got ${p.template})`)).toEqual([])
@@ -114,7 +116,7 @@ test('chat spelling, typos and other languages are understood, and a word that i
   const sure = (prompt: string) => { const r = templateFromWords(prompt); return r.clear ? r.template : `${r.template}?` }
   expect(['mincraft with frogs', 'a platfromer', 'putt putt with windmils', 'artilery duel'].map(sure)).toEqual(['blocks', 'runner', 'golf', 'tanks'])
   expect(['br w/ ducks', 'the car that finishes 1st wins, 3 laps'].map(sure)).toEqual(['royale', 'racer'])
-  expect(['un juego de carreras de coches', 'jeu de course de voitures', 'fussball mit katzen', 'un juego de terror en un hotel abandonado'].map(sure)).toEqual(['racer', 'racer', 'striker', 'horror'])
+  expect(['un juego de carreras de coches', 'jeu de course de voitures', 'fussball mit katzen', 'un juego de terror en un hotel abandonado'].map(sure)).toEqual(['racer', 'racer', 'football', 'horror'])
   expect(sure('granny but in my school')).toBe('horror')
   expect(sure('granny bakes cookies and pies for the whole street')).not.toMatch(/horror/)
   expect(sure('something like rust')).toBe('blocks')
@@ -166,7 +168,7 @@ test('every genre has words, neighbours, a shop that works and three ranks', asy
 
 test('the shop speaks the language of its genre', () => {
   const shop = (id: (typeof TEMPLATE_IDS)[number]) => GENRES[id].shop.map(([name, line]) => `${name}. ${line}`).join(' ')
-  for (const id of ['golf', 'farm', 'puzzle', 'tycoon', 'rhythm', 'striker', 'party', 'dash'] as const) expect(shop(id), id).not.toMatch(/\b(?:damage|rounds?|bullets?|weapons?|shells?|strikes?)\b/i)
+  for (const id of ['golf', 'farm', 'puzzle', 'tycoon', 'rhythm', 'football', 'party', 'dash'] as const) expect(shop(id), id).not.toMatch(/\b(?:damage|rounds?|bullets?|weapons?|shells?|strikes?)\b/i)
   // The number in the text is the number that is sold.
   for (const id of TEMPLATE_IDS) for (const [name, line, key, value] of GENRES[id].shop) {
     if (key === 'skin' || key === 'lives') continue
@@ -221,7 +223,7 @@ test('the nearest template is itself, then a neighbour, and there is always one'
   const now = Object.fromEntries(TEMPLATE_IDS.slice(4).map((t) => [t, nearestOf(t, ['fps', 'slasher', 'racer', 'runner'])]))
   expect(now).toEqual({
     survivors: 'fps', royale: 'fps', skies: 'racer', tanks: 'fps', fighter: 'slasher', dungeon: 'slasher', horror: 'fps', dash: 'runner', towers: 'fps', blocks: 'runner',
-    farm: 'runner', tycoon: 'runner', tactics: 'runner', striker: 'runner', carball: 'racer', golf: 'runner', puzzle: 'runner', party: 'runner', rhythm: 'runner', city: 'racer', cards: 'runner',
+    farm: 'runner', tycoon: 'runner', tactics: 'runner', football: 'runner', carball: 'racer', golf: 'runner', puzzle: 'runner', party: 'runner', rhythm: 'runner', city: 'racer', cards: 'runner',
   })
 })
 

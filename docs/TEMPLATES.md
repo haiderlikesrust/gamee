@@ -1,6 +1,6 @@
 # Template library
 
-The bases today: fps, royale, slasher, racer, runner, towers, cards, puzzle, dash, blocks and carball. The other names on this page are plans that rest. The server picks one from the prompt (see `planFor`). A template can only be picked once `games/templates/<id>/` holds main.js, a valid manifest.json with its own id, TEMPLATE.md and every file they import. Write TEMPLATE.md last, or build the folder elsewhere and move it in when it is finished. Every one is a complete, fun, original game on its own, and an easy starting point for the AI builder.
+The bases today: fps, royale, slasher, racer, runner, towers, cards, puzzle, dash, blocks, carball and football. The other names on this page are plans that rest. The server picks one from the prompt (see `planFor`). A template can only be picked once `games/templates/<id>/` holds main.js, a valid manifest.json with its own id, TEMPLATE.md and every file they import. Write TEMPLATE.md last, or build the folder elsewhere and move it in when it is finished. Every one is a complete, fun, original game on its own, and an easy starting point for the AI builder.
 
 What every template must have: `manifest.json`, `main.js` plus small modules, `TEMPLATE.md` (files, params, effect keys, extension points, which of `games/docs/*.md` the AI needs, the most useful one first, as `Guides: models, props`, and which parts of `games/ENGINE.md` the code is written with, as `Engine: players, physics`), a bot that plays it, all tuning in `manifest.params`, 8 to 14 `dials` and 6 to 14 `moments` (below), all four permanent effect keys used (damage, speed, health, skin, each translated to something that makes sense in that genre), the `gold` unlock, and mouse and keyboard, gamepad and touch.
 
@@ -12,7 +12,7 @@ What every template must have: `manifest.json`, `main.js` plus small modules, `T
 
 **Card packs are the one exception.** When a creator's words ask for them (`docs/PLUGINS.md`), the AI adds places for real cards, paid in USDC on our own sheet, never in the coin. They are exempt from "prices only ever in the launched coin" and from "no packs, no gambling" below, because the game neither sells them nor hears more than the name of a card. A template has none: its `packs` stay empty. Leave free floor three to six metres ahead of the start, to one side and in view, where the AI can put it.
 
-**The shop has to do what it says.** The default shop of each genre is `GENRES[id].shop` in `src/lib/server/ai/genres.ts`. Make the effects do what those texts say. The ones that need care: dash damage = stronger power-ups; towers health = the gate; blocks damage = digging and hitting; farm and tycoon damage = work done by tools or machines; striker, carball and golf damage = harder shots, carball health = a bigger tank for the boost, golf speed = the ball rolls faster; puzzle damage = stronger special gems, speed = gems fall faster; party damage = harder shoves; rhythm damage = crowd reaction, health = the health bar; city speed = every vehicle; cards damage = creatures, health = the player's health; tactics damage and health = your units.
+**The shop has to do what it says.** The default shop of each genre is `GENRES[id].shop` in `src/lib/server/ai/genres.ts`. Make the effects do what those texts say. The ones that need care: dash damage = stronger power-ups; towers health = the gate; blocks damage = digging and hitting; farm and tycoon damage = work done by tools or machines; football, carball and golf damage = harder shots, carball health = a bigger tank for the boost, golf speed = the ball rolls faster; puzzle damage = stronger special gems, speed = gems fall faster; party damage = harder shoves; rhythm damage = crowd reaction, health = the health bar; city speed = every vehicle; cards damage = creatures, health = the player's health; tactics damage and health = your units.
 
 **Same seed, same run.** Everything that changes play (levels, enemies, drops, card order) uses `ctx.rng`. `Math.random` is only for looks. Everybody gets another course, so what brings points comes from a shuffled bag and not from dice: `npx tsx scripts/luck.ts <id>` says whether the course decides too much. The `bot` is only in the file of our tests, never in the one that players get. Progress that would be worth keeping between visits lives in one plain object in one place, so saving can be added later without touching the rest.
 
@@ -24,7 +24,7 @@ What every template must have: `manifest.json`, `main.js` plus small modules, `T
 
 | Look | What it means | Bases |
 |---|---|---|
-| `real` | Photo-like materials, real human proportions, cinematic light, worn and dirty surfaces, muted colours | fps, royale, carball. Planned: survivors, skies, tanks, fighter, dungeon, horror, tactics, striker, city |
+| `real` | Photo-like materials, real human proportions, cinematic light, worn and dirty surfaces, muted colours | fps, royale, carball, football. Planned: survivors, skies, tanks, fighter, dungeon, horror, tactics, city |
 | `blocky` | One metre blocks, 16 by 16 pixel textures without smoothing, box people and animals, square sun and clouds | blocks |
 | `soft` | Rounded clay forms and bright theme colours | slasher, racer, runner, dash, towers, puzzle, cards. Planned: farm, tycoon, golf, party, rhythm |
 
@@ -51,7 +51,7 @@ Original designs in all three: no real weapon or car brands, no uniforms, maps, 
 | farm | Little farm | Plant, fish and sell before the season ends | farming, stardew, harvest, cosy, fishing, animals, gardening |
 | tycoon | Workshop tycoon | Start with one machine, end with a factory | tycoon, idle, business, factory, shop, restaurant |
 | tactics | Squad tactics | Four units, one grid, think before you move | chess, turn based, strategy, xcom, war strategy, fire emblem |
-| striker | Cage football | Four against four, first touch to top corner | football, soccer, fifa, world cup, basketball, hockey |
+| football | Night match | Five against five under floodlights, most goals win | football, soccer, fifa, futsal, penalties, world cup, five a side |
 | carball | Floodlight cup | Rocket cars, one big ball and two goals | rocket league, car soccer, football with cars, ice hockey with cars |
 | golf | Tiny golf | Nine odd holes, as few strokes as you can | golf, mini golf, bowling, billiards, marble |
 | puzzle | Gem trays | Match, chain and beat the goal | candy crush, match three, tetris, puzzle, brain |
@@ -88,7 +88,7 @@ Original designs in all three: no real weapon or car brands, no uniforms, maps, 
 
 **tactics.** Square grid, seeded battlefields. Four units from six classes against a squad, height and cover, two actions each, clear hit chances and previews, undo a move, three objectives (defeat, hold, rescue), five battles in a run with one upgrade between them.
 
-**striker.** Four against four in a caged street court. Pass, through ball, shoot with charge and curl, tackle, sprint, switch player, keepers that make believable saves. Three minute match, golden goal, a cup of four rounds. Param `sport` picks football or a simple basketball variant with the same controls.
+**football.** Five against five on a small pitch between boards, so the ball never goes out. One person steers the figure at the ball: pass, long ball, shoot with charge, tackle, slide, sprint with breath, change figure, keepers that dive. Two halves of two minutes, golden goal, alone a cup of three matches against sides that get better. With others up to five on each side, each steers one figure or more, computers do the rest. Its people are `footballer()` ([games/docs/real-footballer.md](../games/docs/real-footballer.md)), its ball is the shared ball of the engine.
 
 **carball.** The realistic one with a ball. Two sides of one to four cars in a closed arena at dusk: boost, jump, flip, fly, drive up the walls, and hit a ball bigger than a car into a goal. Alone it is a cup of three matches against computers that get better, with others a match with the most goals, halves and overtime. Its ball is the shared ball of the engine (`room.ball`, [games/docs/together.md](../games/docs/together.md)) and its hall is `stands()` and `wetFloor()` ([games/docs/real-stadium.md](../games/docs/real-stadium.md)), so the next game with a ball or a pitch can start from both.
 

@@ -48,6 +48,7 @@ wetFloor(ctx, {
 - `paint` is GLSL: `vec2 at` is x and z in metres, change `c` (colour), `shiny` (0 to 1) and `glow` (light of its own). `simple` is the same in two or three cheap lines, for computers without a graphics card.
 - `seen` says what is mirrored where drawing everything twice is too much: phones and slower computers. Without it the floor stays dark there.
 - `uniforms` and `head` for your own values, as in every shader.
+- `wet: 0` is a dry floor without a mirror, for grass and sand, and much cheaper.
 - Things that must not be mirrored: `object.userData.noMirror = true`.
 
-A whole arena with all of it is the `carball` template: boards with running light, glass, nets that move, smoke at a goal.
+Whole arenas with all of it are the templates `carball` (boards with running light, glass, nets that move, smoke at a goal) and `football` (dry grass with lines, goals, boards).

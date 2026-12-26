@@ -25,6 +25,7 @@ const NAMES = Object.values(GENRES).flatMap((g) => g.famous)
 /** Every famous name in genres.ts, and names that do not stand for one kind of game. Matched as whole words. */
 const FRANCHISES = [
   ...NAMES.flatMap(([, ...names]) => names),
+  'nba(?: (?:jam|street|2k ?\\d*))?', '2k2\\d', 'nhl(?: \\d+)?', 'super bowl', 'nfl', 'madden(?: \\d+)?', 'retro bowl', 'blitz the league', 'haikyuu', 'dunkers', 'slam dunk anime', 'space jam', 'mighty ducks', 'lebron(?: james)?', 'michael jordan', 'kobe bryant', 'steph(?:en)? curry', 'shaq', 'gretzky',
   'league of legends', 'dota', 'flappy bird', 'angry birds', 'pac\\W?man', 'metroid', 'mega ?man', 'cuphead', 'among us', 'clash royale', 'clash of clans', 'tamagotchi', 'wordle', 'nintendo', 'playstation', 'xbox', 'steam',
   'overwatch', 'atreus', 'dante', 'bowser', 'link\'?s awakening', 'wow', 'formula (?:1|one)', 'ferrari', 'lamborghini', 'porsche', 'mustang', 'tesla',
   'jedi', 'sith', 'darth vader', 'lightsaber', 'star trek', 'marvel', 'avengers', 'spider-?man', 'iron ?man', 'hulk', 'thanos', 'batman', 'superman', 'joker', 'dc comics', 'gandalf', 'hobbit', 'john wick', 'james bond', '007', 'terminator', 'matrix', 'predator', 'jurassic park', 'ninja turtles', 'tmnt', 'sasuke', 'goku', '(?<!in |as )one piece', 'luffy', 'attack on titan', 'bleach', 'evangelion', 'roblox', 'disney', 'pixar', 'mickey', 'elsa', 'shrek', 'minions?', 'spongebob', 'simpsons', 'rick and morty', 'barbie', 'lego', 'stranger things', 'pepe',

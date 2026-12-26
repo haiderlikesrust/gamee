@@ -157,7 +157,7 @@ export const KINDS: Record<KindId, Kind> = {
     must: ['Who is in the squad?', ['Soldiers', 'The squad is made of soldiers.'], ['Heroes with magic', 'The squad is made of heroes with magic.'], ['Robots', 'The squad is made of robots.']],
     place: ['Where does it take place?', ['A ruined town', 'It takes place in a ruined town.'], ['A forest with old stones', 'It takes place in a forest with old stones.'], ['A ship in space', 'It takes place on a ship in space.']],
   },
-  striker: {
+  football: {
     noun: 'A football game', best: 'The best scorers', rivals: 'players of the other team', calm: true,
     play: ['How should a match feel?', ['Fast, with tricks', 'A match is fast, and tricks count.'], ['Passing and teamwork', 'Passing at the right moment wins a match.'], ['Rough, without rules', 'There are no fouls, and it gets rough.']],
     end: ['How does a match end?', ['After three minutes', 'A match lasts three minutes.'], ['With the fifth goal', 'The first team with five goals wins.'], ['With the first goal', 'The first goal wins, so every shot counts.']],
@@ -247,7 +247,7 @@ const INSIDE: [kind: KindId, words: RegExp, Partial<Kind>][] = [
     must: ['What should be special about it?', ['Wind and waves', 'Wind and waves decide how a ship moves.'], ['A ship that gets better', 'The ship gets better parts during a run.'], ['Treasure to find', 'There is treasure to find between the fights.']],
     place: ['Where does it take place?', ['Warm islands', 'It takes place between warm islands.'], ['A stormy sea at night', 'It takes place on a stormy sea at night.'], ['Between icebergs', 'It takes place between icebergs.']],
   }],
-  ['striker', /\b(?:basket ?ball|hoops?|dunk\w*|hockey|volley ?ball|tennis|baseball|rugby|handball|cricket|dodge ?ball|ping ?pong)\b/i, {
+  ['football', /\b(?:basket ?ball|hoops?|dunk\w*|hockey|volley ?ball|tennis|baseball|rugby|handball|cricket|dodge ?ball|ping ?pong)\b/i, {
     noun: 'A sports game', best: 'The best scorers', rivals: 'players of the other team',
     must: ['What makes it special?', ['Wild special moves', 'Every player has a wild special move.'], ['A strange place to play', 'The place they play in gets in the way.'], ['No rules', 'There are no fouls, and it gets rough.']],
     end: ['How does a match end?', ['After three minutes', 'A match lasts three minutes.'], ['With a number of points', 'Whoever has the points first wins.'], ['With the first miss', 'The first miss ends the run.']],

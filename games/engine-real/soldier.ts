@@ -25,6 +25,7 @@ export interface Kit {
   material: ClayMaterial
   /** Metres from the ground to the top of the head. */ height?: number
   /** How far the arms hang away from the body, radians. */ wide?: number
+  /** Moves of its own, for a sport. */ motion?: typeof Motion
   /** How far a pack sticks out behind and pouches in front, metres. */ bulk?: readonly [number, number]
 }
 
@@ -87,7 +88,7 @@ export class RealBody extends Character {
     // Shadows are drawn from the coarser copy at the end of the geometry.
     mesh.onBeforeShadow = (_r, _o, _c, _s, g) => { const e = g.userData.extent as Extent | undefined; if (e?.count) g.setDrawRange(e.from, e.count) }
     mesh.onAfterShadow = (_r, _o, _c, _s, g) => { const e = g.userData.extent as Extent | undefined; if (e?.count) g.setDrawRange(0, e.from) }
-    this.motion = new Motion(f, this.all, { wide: kit.wide }); this.motion.onStep = () => { if (this.grounded) this.onStep?.() }
+    this.motion = new (kit.motion ?? Motion)(f, this.all, { wide: kit.wide }); this.motion.onStep = () => { if (this.grounded) this.onStep?.() }
     // Bodies made while a game loads get their middle detail at once, as long as that stays short. During play it would hold the picture for 60 ms a man.
     if (spent < 1500 && spare.now !== spare.play) { const t = watch(); kit.levels[Math.min(1, kit.levels.length - 1)]!.now(); spent += watch() - t }
     this.pick(1)

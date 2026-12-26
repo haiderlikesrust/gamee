@@ -107,6 +107,7 @@ The words of 2 and 3 are a prototype. **7, 9 and 10 ran on a copy of the real mo
 - **Somebody who does not admit a goal** wins nothing with it. The others remember it for their result and ask for a new kick-off, and the play goes on. He can say no to that once for each kick-off, so the ball does not stay in his goal. At the end a side has only won when the other side says so too. If they differ, there is no winner and no prize.
 - **What a changed browser cannot do:** hit the ball from afar, harder than any car can, much harder than his own car is fast, more than 24 times a second, or shoot it by hand in a game without that. The other screens do not believe such a hit.
 - **Measured** with the room kit, football with cars, 60 pictures a second, 23 whole matches of two, four and eight people with 50 to 150 ms and up to 3 of 100 packets lost: goals and results the same on all screens every time. The ball was in the same place on two screens in the middle and at most 0.6 m apart in 9 of 10 moments. In the worst hundredth 0.2 to 1.1 m with 50 ms, 1.0 to 2.3 m with 100 ms, 1.5 to 6.5 m with 150 ms, most of it with lost packets. Two who hit it at the same moment send it off with 41 to 56 m/s and not with the 84 m/s of before. Up about 2 KB/s for each person, down 2 with two people and 9 to 21 with eight **[ran, `tests/template-carball.test.ts` and `tests/room-goals.test.ts` hold the most important ones]**.
+- **Football, where one person steers several figures**, measured the same way: with 50 ms one against one the ball was in the same place in the middle, 0.28 m apart in 9 of 10 moments and 1.4 m in the worst hundredth, the figures 0.09 m in the middle. With 150 ms the ball was 0.19, 1.2 and 4.4 m apart. Up 2 to 2.7 KB/s, down 2.4 to 13 with ten people **[ran, `tests/template-football.test.ts`]**. Who steers which figure is worked out by every screen from what all have said, and the first person of a side also moves the figures that nobody has.
 
 ### 3a. Lobbies
 
@@ -333,6 +334,7 @@ Everybody adds test files of his own. Until `rooms/room.ts` stands, `play-check/
 | 6 | puzzle, dash, runner: race, 8 | small to medium |
 | 7 | slasher, towers: team, 4. Blocks: team, 4 | medium to large |
 | 8 | carball: fight in sides of 1 to 4, one ball for everybody, goals (done on 2026-12-24, see [games/docs/ball.md](../games/docs/ball.md)) | large |
+| 9 | football: sides of 1 to 5 with the same ball, each person steers one or more figures of a side (done on 2026-12-25) | large |
 
 **When the racer runs between two real computers, stop and play it.** Only if it feels good the rest follows. After 3 the owner's sentence works from end to end. **Then stop again.** One program that must always run, one more kind of round and three games are what a small team can keep alive. 4, 6 and 7 wait until people really play together.
 
