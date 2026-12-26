@@ -21,6 +21,11 @@ const run = (file: string, args: string[] = [], env: Record<string, string> = {}
 
 describe('Dockerfile', () => {
   const file = read('Dockerfile')
+
+  test('keeps real money in folders of its own, inside the volumes', () => {
+    expect(file).toMatch(/^ENV .*DATA_DIR=\/data\/mainnet BACKUP_DIR=\/backups\/mainnet KEEPER_KEYPAIR_PATH=\/keys\/keeper\.json$/m)
+    expect(read('compose.worker.yml')).toMatch(/- data:\/data\n.*- keys:\/keys\n.*- backups:\/backups/)
+  })
   const stages = Object.fromEntries(file.split(/^FROM /m).slice(1).map((s) => [/ AS (\S+)/.exec(s)![1]!, s]))
   const filesOf = (dir: string): string[] => readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && /\.(ts|tsx|mjs)$/.test(f.name)).map((f) => path.join(f.parentPath, f.name))
 

@@ -114,7 +114,7 @@ export function Sheet({ open, onClose, title, children, wide, calm }: { open: bo
   return (
     // The browser reports a close a moment later. Then another sheet may already be open, and that one stays.
     <dialog ref={ref} aria-label={title} onClose={() => { if (open) onClose() }} onClick={(e) => e.target === ref.current && onClose()}
-      className={cx('m-0 mt-auto max-h-[88dvh] w-full max-w-none rounded-t-[32px] bg-surface p-0 text-ink shadow-float backdrop:bg-ink/30 backdrop:backdrop-blur-[2px] open:animate-sheet-in sm:m-auto sm:rounded-[32px] dark:backdrop:bg-black/60', wide ? 'sm:w-[640px]' : 'sm:w-[440px]')}>
+      className={cx('slim-scroll m-0 mt-auto max-h-[88dvh] w-full max-w-none rounded-t-[32px] bg-surface p-0 text-ink shadow-float backdrop:bg-ink/30 backdrop:backdrop-blur-[2px] open:animate-sheet-in sm:m-auto sm:rounded-[32px] dark:backdrop:bg-black/60', wide ? 'sm:w-[640px]' : 'sm:w-[440px]')}>
       {open && (
         <div className="p-6">
           <div className="mb-4 flex items-start justify-between gap-4">

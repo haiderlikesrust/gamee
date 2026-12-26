@@ -20,23 +20,43 @@ function Change({ start, starters, onStart, light }: Props & { light?: boolean }
   return (
     <>
       <Button size="sm" className={cx('h-11!', light && 'bg-surface! max-[520px]:w-full')} onClick={() => setOpen(true)}>Change<span className="sr-only"> the game it starts from</span></Button>
-      <Sheet open={open} onClose={() => setOpen(false)} title="What should it start from?">
-        <div role="radiogroup" aria-label="What should it start from?" className="grid gap-1.5">
-          <Row checked={false} onPick={() => { setOpen(false); onStart(undefined) }} name="The closest to my description" blurb="We pick it when you have described your game." />
-          {starters.map((s) => <Row key={s.id} checked={s.id === start.id} onPick={() => onStart(s.id)} {...s} />)}
+      <Sheet open={open} onClose={() => setOpen(false)} title="What should it start from?" wide>
+        <p className="-mt-2 mb-4 text-ink-2">The AI turns it into your own game.</p>
+        {/* A button and not one of the choices: it closes the window, and somebody who walks through the games with the arrow keys must not end up there. */}
+        <button type="button" onClick={() => { setOpen(false); onStart(undefined) }} className={cx(CARD, 'mb-2.5 flex w-full items-center gap-4 p-4 text-left sm:mb-3')}>
+          <span className="min-w-0 flex-1"><span className="block font-semibold leading-snug">Pick it for me</span><span className="block text-[15px] leading-snug text-ink-2">We take the closest one once you have described your game.</span></span>
+          <svg viewBox="0 0 16 16" className="size-4 shrink-0 text-ink-2" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m6 3 5 5-5 5" /></svg>
+        </button>
+        <div role="radiogroup" aria-label="What should it start from?" className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
+          {starters.map((s) => <Card key={s.id} checked={s.id === start.id} onPick={() => onStart(s.id)} {...s} />)}
         </div>
-        <div className="mt-5 flex justify-end"><Button tone="ink" onClick={() => setOpen(false)}>Done</Button></div>
+        {/* It stays in sight, so nobody has to scroll past every game to finish. */}
+        <div className="sticky bottom-0 z-10 -mx-6 -mb-6 mt-5 flex items-center justify-between gap-4 border-t border-line bg-surface px-6 py-4">
+          <p className="min-w-0 leading-snug" aria-live="polite"><span className="block text-sm text-ink-2">Your game starts from</span><span className="block truncate font-semibold">{start.name}</span></p>
+          <Button tone="ink" onClick={() => setOpen(false)}>Done</Button>
+        </div>
       </Sheet>
     </>
   )
 }
 
-function Row({ checked, onPick, name, blurb, cover }: { checked: boolean; onPick: () => void; name: string; blurb: string; cover?: string }) {
+/** The room below is for the bar at the end, which would cover a card that is reached with the arrow keys. */
+const CARD = 'group relative cursor-pointer scroll-mb-28 scroll-mt-4 rounded-[22px] bg-sunken outline-ink transition hover:bg-line/70 has-checked:outline-[2.5px] has-focus-visible:outline-[2.5px] has-focus-visible:outline-offset-4 dark:bg-line/50 dark:hover:bg-line'
+
+function Card({ checked, onPick, name, blurb, cover }: Choice & { checked: boolean; onPick: () => void }) {
   return (
-    <label className="flex min-h-16 cursor-pointer items-center gap-3.5 rounded-[20px] bg-sunken p-2.5 pr-4 outline-ink transition has-checked:outline-[2.5px] has-focus-visible:outline-[2.5px] has-focus-visible:outline-offset-4 dark:bg-line/50">
-      <input type="radio" name="start" checked={checked} onChange={onPick} className="ml-1.5 size-5 shrink-0 accent-ink" />
-      {cover && <Image src={cover} alt="" width={96} height={60} className="h-[60px] w-24 shrink-0 rounded-[14px] object-cover max-[360px]:hidden" />}
-      <span className={cx('min-w-0', !cover && 'py-2')}><span className="block font-semibold leading-snug">{name}</span><span className="block text-[15px] leading-snug text-ink-2">{blurb}</span></span>
+    <label className={cx(CARD, 'block p-1.5 pb-3.5')}>
+      <input type="radio" name="start" checked={checked} onChange={onPick} className="sr-only" />
+      <span className="relative block overflow-hidden rounded-[17px]">
+        <Image src={cover} alt="" width={288} height={180} sizes="(min-width: 640px) 190px, 46vw" className="aspect-8/5 w-full object-cover transition duration-300 group-hover:scale-[1.03] motion-reduce:transform-none" />
+        {checked && (
+          <span className="absolute right-2 top-2 grid size-7 place-items-center rounded-full bg-ink text-bg ring-2 ring-bg" aria-hidden>
+            <svg viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3 8.5 3.5 3.5L13 4.5" /></svg>
+          </span>
+        )}
+      </span>
+      <span className="mt-2.5 block px-2 font-semibold leading-snug">{name}</span>
+      <span className="mt-0.5 block px-2 text-sm leading-snug text-ink-2">{blurb}</span>
     </label>
   )
 }

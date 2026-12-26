@@ -179,7 +179,7 @@ Before real money, make the secret on your own computer: `node -e "console.log(r
 | `BUILDS_AT_ONCE` | worker | 2, and 2 more for each game that can be tested at the same time |
 | `PLANS_USD_PER_DAY` | web | 5. What the plans and questions before a launch may cost in one day, for all visitors together |
 
-Everything else has a good value already. Do not set `DATA_DIR`, `BACKUP_DIR`, `KEEPER_KEYPAIR_PATH` and `BROWSERS_AT_ONCE`: the containers know their folders.
+Everything else has a good value already. Do not set `DATA_DIR`, `BACKUP_DIR`, `KEEPER_KEYPAIR_PATH` and `BROWSERS_AT_ONCE`: the containers know their folders. They keep everything in the folder `mainnet` of `ploot-data` and `ploot-backups`. What lies beside it is the site with play money from before 2026-12-26. Whoever changes `CHAIN_MODE` on a server gives it another folder first, with `DATA_DIR` and `BACKUP_DIR` in the settings of web and worker, for example `/data/devnet` and `/backups/devnet`: coins of two chains must never meet in one database.
 
 **The seed.** You make it yourself, on your own computer, with the same command as above. Write it on paper, twice, in two buildings, before it goes into the panel. Nobody can make it again, and without it all that money is gone. The panel keeps it readable: whoever gets into the panel, or onto the server, has every treasury. So before real money give the panel a long password, sign-in with a second factor and an https address of its own, and close its port 3000 to the world. The panel can also copy itself to another place (**Web Server**, **Backups**), and the file with the seed is in that copy: see part 5. Never paste the seed into the terminal, a chat or a ticket. The demo needs no seed.
 

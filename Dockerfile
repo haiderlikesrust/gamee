@@ -35,7 +35,9 @@ RUN taskset -c 0,1 node --import tsx web/pack.ts
 FROM base AS run
 RUN apt-get update && apt-get install -y --no-install-recommends tini && rm -rf /var/lib/apt/lists/* \
  && install -d -o node -g node -m 700 /data /backups /keys /rooms-key /testers-key
-ENV NODE_ENV=production DATA_DIR=/data BACKUP_DIR=/backups KEEPER_KEYPAIR_PATH=/keys/keeper.json
+# A folder of its own inside the volume. What lies beside it is from the time of play money (until 2026-12-26), and coins of
+# two chains must never meet in one database.
+ENV NODE_ENV=production DATA_DIR=/data/mainnet BACKUP_DIR=/backups/mainnet KEEPER_KEYPAIR_PATH=/keys/keeper.json
 COPY --from=packages-run /app/node_modules ./node_modules
 ENTRYPOINT ["tini", "--"]
 
