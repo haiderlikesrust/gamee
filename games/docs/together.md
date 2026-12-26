@@ -96,7 +96,7 @@ if (pressed) world.order('build', [cell.c, cell.r])
 - Orders come from other browsers. Check every number, and take the price in the order, not at the press. Two want the same place: the first gets it.
 - `save` gives everything that counts, as plain numbers, short ids and lists of at most 255, and `load` builds it again. Somebody who comes late gets it. `settle()` can end what cannot be saved, like shots in the air. The engine compares all screens every ten seconds. What most of them have is right, and with two the host, and whoever has something else gets the state again.
 - `world.waits`: the state has not come yet. Say so and take no presses.
-- Do not mix it with `mobs`, `waves`, `pickups`, `room.shared` or `room.state`.
+- Do not mix it with `mobs`, `waves`, `pickups`, `room.shared` or `room.state`. Example: `crew.js` in `towers`.
 
 ## The end
 

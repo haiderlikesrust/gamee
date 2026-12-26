@@ -7,13 +7,14 @@ import { makeGround, runWater } from './ground.js'
 import { blow, makePlants, makeStones } from './plants.js'
 import { makeScenery } from './scenery.js'
 import { makeSounds } from './sounds.js'
-import { Army, CROWDS, FOES } from './foes.js'
+import { Army, CREW, CROWDS, FOES } from './foes.js'
 import { Posts } from './posts.js'
 import { Shots } from './fight.js'
 import { Waves } from './waves.js'
 import { Powers } from './powers.js'
 import { Panel } from './panel.js'
 import { Title } from './title.js'
+import { Crew } from './crew.js'
 import { Weather } from './weather.js'
 import { offer } from './gifts.js'
 import { towerOf } from './towers.js'
@@ -49,10 +50,13 @@ function setup(ctx) {
   g.roads = { upper: road(ROADS.upper, CROWDS), lower: road(ROADS.lower, CROWDS), sky: road(SKY, ['kite']) }
   g.army = new Army(ctx, g.roads, { leak, fell, silence })
   g.posts = new Posts(ctx, g.board); g.shots = g.posts.shots = new Shots(ctx, g.army)
-  g.waves = new Waves(ctx, g.army, { start: waveStarts, clear: waveCleared, fresh: (kind, w) => NEWS[kind] && g.panel.note(w, NEWS[kind]) })
+  g.waves = new Waves(ctx, g.army, { start: waveStarts, clear: waveCleared, fresh: (kind, w) => NEWS[kind] && g.panel.note(w, NEWS[kind]), people: () => g.crew?.size ?? 1 })
   g.powers = new Powers(ctx, g.army, g.posts); g.panel = new Panel(ctx, g); g.title = new Title(g)
-  Object.assign(g, { earn, build, improve, sell, early, refund })
-  dress(); ctx.coin.on('change', dress); ctx.onHeal(repair)
+  Object.assign(g, { earn, build, improve, sell, early, launch, refund, repair, offer, end })
+  // What the player here can spend. The purse belongs to him like his posts, see campOf in posts.js.
+  Object.defineProperty(g, 'supplies', { configurable: true, get: () => g.posts.mine.supplies - (g.crew?.owed ?? 0), set: (v) => { g.posts.mine.supplies = v } })
+  g.crew = ctx.room.together ? new Crew(g) : null
+  dress(); ctx.coin.on('change', dress); ctx.onHeal((share) => (g.crew ? g.crew.order('heal', [share]) : repair(share)))
 }
 /** The light this valley was coloured for, and its weather. Runs again when a rule of the creator changes one of them. */
 function light(ctx) {
@@ -70,9 +74,9 @@ function dress() {
 function startRun(ctx) {
   const p = ctx.params
   g.title.close(); g.scenery.mend()
-  const wall = ctx.num('gateHealth') + ctx.coin.bonus('health')
-  Object.assign(g, { played: true, over: false, won: false, supplies: ctx.num('supplies'), gate: wall, gateMax: wall, pace: 1, fallen: 0, rocks: 0, horns: 0, called: 0, most: 0, grown: 0, hitIn: 0, hint: null, wish: null })
-  Object.assign(g.army, { bosses: [], wave: 1 }); g.posts.reset(); g.shots.reset(); g.waves.reset(); g.powers.reset(); g.panel.reset(); block(g.board); dress(); resetBot()
+  const wall = ctx.num('gateHealth') + (g.crew ? 0 : ctx.coin.bonus('health'))
+  Object.assign(g, { played: true, over: false, won: false, supplies: ctx.num('supplies'), gate: wall, gateMax: wall, pace: 1, fallen: 0, rocks: 0, horns: 0, called: 0, hitIn: 0, hint: null, wish: null })
+  Object.assign(g.army, { bosses: [], wave: 1 }); g.posts.reset(); g.shots.reset(); g.waves.reset(); g.powers.reset(); g.panel.reset(); block(g.board); g.crew?.begin(ctx); dress(); resetBot()
   look(ctx)
   ctx.audio.music('tense', 0.25)
   if (ctx.coin.unlocked('gold')) ctx.hud.toast('Gold trim for your towers', { tone: 'good' })
@@ -97,35 +101,54 @@ function update(dt, ctx) {
   blow(ctx.time.now); runWater(ctx.time.now); g.scenery.step(dt, ctx.time.now); g.weather.step(dt, ctx.time.now)
   if (g.over) return
   fitWindow(ctx); if (g.pace > 1) ctx.time.slow(g.pace, 0.1)
-  g.panel.step(dt); g.waves.step(dt); g.army.step(dt); g.posts.step(dt, g.army, ctx.time.now); g.shots.step(dt); g.powers.step(dt)
+  g.panel.step(dt)
+  if (g.crew) g.crew.run(); else fight(dt)
   ctx.audio.intensity(g.army.bosses.length ? 0.9 : g.waves.fighting ? Math.min(0.75, 0.35 + g.army.count * 0.02) : 0.2)
 }
 
-// ---- Money ----------------------------------------------------------------------
+/** One sixtieth of a second for the valley. With others it has to come out the same on every screen: chance from ctx.rng, time from dt, nothing about the player here. */
+function fight(dt) {
+  const { ctx } = g
+  g.waves.step(dt); g.army.step(dt); g.posts.step(dt, g.army, ctx.time.now); g.shots.step(dt); if (g.crew) for (const c of g.posts.camps) c.powers.step(dt); else g.powers.step(dt)
+}
+g.fight = fight
 
+// ---- Money ----------------------------------------------------------------------
+// by: whose supplies, posts and moments they are. Alone it is always the player, with others see crew.js.
+
+/** What each of so many people gets of what a foe leaves behind. A boss and a held wave stand for the whole army. */
+const share = (crew, whole) => (CREW.pay[crew - 1] * (whole ? CREW.many[crew - 1] : 1)) / crew
 /** Early mistakes cost nothing: everything comes back until the fifth wave is over. */
 const refund = () => (g.waves.n <= g.ctx.params.fullRefundWaves ? 1 : g.ctx.params.sellShare)
-const earn = (n) => { g.supplies += n }
-function pay(price) { if (price > g.supplies) { g.ctx.audio.play('deny'); return false } g.supplies -= price; return true }
-function build(id, cell) {
-  if (cell.blocked || !pay(g.posts.price(towerOf(id)))) return
-  const { ctx, posts } = g, t = posts.build(id, cell); ctx.audio.play('thud', { at: t.at, volume: 0.5, pitch: 1.4 }); ctx.fx.dust(t.at, 4, '#b8a384')
+const earn = (n, by = g.posts.mine) => { by.supplies += n }
+/** What everybody gets who holds the valley. It is written down, so that whoever comes late gets as much, see "joined" in crew.js. */
+function all(n) { if (g.crew) g.crew.paid += n; for (const c of g.posts.camps) if (!g.crew || c.here) { earn(n, c); c.got += n } }
+/** Points for whoever plays. Together somebody can be there and do nothing. */
+const score = (n) => { if (!g.posts.mine.rests) g.ctx.run.add(n) }
+function pay(price, by) { if (price > by.supplies) { if (by.me) g.ctx.audio.play('deny'); return false } by.supplies -= price; return true }
+function build(id, cell, by = g.posts.mine) {
+  if (cell.blocked || !pay(g.posts.price(towerOf(id), by), by)) return false
+  const { ctx, posts } = g, t = posts.build(id, cell, by); ctx.audio.play('thud', { at: t.at, volume: 0.5, pitch: 1.4 }); ctx.fx.dust(t.at, 4, '#b8a384')
   // Taking one down gives the price back, so building the same again is no new moment.
-  if (posts.list.length > g.most) { g.most = posts.list.length; ctx.moment('tower-built', g.most) }
+  const own = posts.list.filter((x) => x.owner === by).length
+  if (own > by.most) { by.most = own; if (by.me) ctx.moment('tower-built', own) }
+  return true
 }
-function improve(t, branch) {
-  const { ctx, posts } = g, price = posts.stepPrice(t, branch); if (price === null || !pay(price)) return
-  posts.improve(t, branch); ctx.audio.play('levelup', { volume: 0.5 }); ctx.fx.dust(t.at, 3, '#b8a384'); ctx.fx.ring(t.at, { color: '#ffd68a', radius: 2, life: 0.5, glow: 2 })
-  const steps = posts.list.reduce((sum, x) => sum + x.step, 0); if (steps <= g.grown) return
-  g.grown = steps; ctx.moment('tower-upgraded', t.step); if (t.step === t.type[branch].steps.length) ctx.moment('tower-full')
+function improve(t, branch, by = g.posts.mine) {
+  const { ctx, posts } = g, price = posts.stepPrice(t, branch, by); if (price === null || !pay(price, by)) return
+  posts.improve(t, branch, by); ctx.audio.play('levelup', { volume: 0.5 }); ctx.fx.dust(t.at, 3, '#b8a384'); ctx.fx.ring(t.at, { color: '#ffd68a', radius: 2, life: 0.5, glow: 2 })
+  const steps = posts.list.reduce((sum, x) => sum + (x.owner === by ? x.step : 0), 0); if (steps <= by.grown) return
+  by.grown = steps; if (!by.me) return
+  ctx.moment('tower-upgraded', t.step); if (t.step === t.type[branch].steps.length) ctx.moment('tower-full')
 }
-function sell(t) { const { ctx } = g, at = t.at, back = g.posts.sell(t, refund()); earn(back); ctx.audio.play('splinter', { at, volume: 0.5 }); ctx.fx.dust(at, 4, '#b8a384'); ctx.fx.number(at, `+${back}`, { color: '#ffe2a6' }); ctx.moment('tower-sold') }
+function sell(t, by = g.posts.mine) { const { ctx } = g, at = t.at, back = g.posts.sell(t, refund()); earn(back, by); ctx.audio.play('splinter', { at, volume: 0.5 }); ctx.fx.dust(at, 4, '#b8a384'); if (!by.me) return; ctx.fx.number(at, `+${back}`, { color: '#ffe2a6' }); ctx.moment('tower-sold') }
 
 // ---- The course of a run ------------------------------------------------------------
 
-function early() {
-  const { ctx } = g, bonus = g.waves.bonus
-  g.called++; earn(bonus); ctx.run.add(bonus * 2); if (g.called < 4) ctx.hud.toast(`${bonus} supplies for calling early`, { tone: 'good', seconds: 1.2 }); ctx.moment('called-early', g.called); g.waves.start()
+function early() { launch() }
+function launch() {
+  const { ctx } = g, bonus = Math.round(g.waves.bonus * share(g.waves.on.people(), true))
+  g.called++; all(bonus); score(bonus * 2); if (g.called < 4) ctx.hud.toast(`${bonus} supplies for calling early`, { tone: 'good', seconds: 1.2 }); ctx.moment('called-early', g.called); g.waves.start()
 }
 function waveStarts(n) {
   const { ctx } = g, boss = g.waves.queue.find((q) => FOES[q.kind].boss)
@@ -135,31 +158,36 @@ function waveStarts(n) {
 }
 /** The road is empty. Waves that were called early end together, and each one counts and pays. */
 function waveCleared(n, from) {
-  const { ctx } = g, p = ctx.params, bells = g.posts.list.reduce((sum, t) => sum + (t.v.supplies ?? 0), 0)
-  let pay = 0, gift = false
+  const { ctx } = g, p = ctx.params, part = share(g.waves.crew, true)
+  let pay = 0, mine = 0, gift = false
   for (let k = from; k <= n; k++) {
-    pay += Math.round(p.waveSupplies + k * 4 + bells); gift ||= k % p.giftEvery === 0
-    ctx.run.add(40 + k * 12 + Math.round((g.gate / g.gateMax) * 40)); ctx.moment('wave-beaten', k); if (!g.hitIn) ctx.moment('clean-wave', k)
+    pay += Math.round((p.waveSupplies + k * 4) * part); gift ||= k % p.giftEvery === 0
+    score(40 + k * 12 + Math.round((g.gate / g.gateMax) * 40)); ctx.moment('wave-beaten', k); if (!g.hitIn) ctx.moment('clean-wave', k)
   }
-  earn(pay); ctx.audio.play('chest', { volume: 0.5 })
+  // Supply bells pay whoever built them.
+  all(pay); for (const c of g.posts.camps) { const bells = g.posts.list.reduce((sum, t) => sum + (t.owner === c ? t.v.supplies ?? 0 : 0), 0) * (n - from + 1); earn(bells, c); if (c.me) mine = pay + bells }
+  ctx.audio.play('chest', { volume: 0.5 })
   if (n === p.waves) return win()
-  ctx.hud.toast(g.panel.small ? `Wave ${n} held, +${pay}` : `Wave ${n} held, ${pay} supplies`, { tone: 'good', seconds: 1.8 })
+  ctx.hud.toast(g.panel.small ? `Wave ${n} held, +${mine}` : `Wave ${n} held, ${mine} supplies`, { tone: 'good', seconds: 1.8 })
+  if (gift && g.crew) return g.crew.gifts()
   if (gift) ctx.hud.choose({ title: 'The town sends help', sub: 'Pick one', cards: offer(ctx.rng), onPick: (card) => { card.use(g); g.posts.refresh(); ctx.audio.play('levelup'); ctx.moment('gift-taken', card.name) } })
 }
 function win() {
   const { ctx } = g
-  g.won = true; ctx.run.add(1500 + Math.round((g.gate / g.gateMax) * 1500)); ctx.audio.play('win'); ctx.moment('won')
-  if (!ctx.params.endless) return end('The valley is safe')
+  g.won = true; score(1500 + Math.round((g.gate / g.gateMax) * 1500)); ctx.audio.play('win'); ctx.moment('won')
+  if (!ctx.params.endless || g.crew) return end('The valley is safe')
   ctx.hud.choose({ title: 'The valley is safe', sub: `All ${ctx.params.waves} waves held`, cards: [{ name: 'Rest', text: 'End here and keep the points.', icon: 'flag' }, { name: 'Hold on', text: 'More waves, more points, no end.', icon: 'skull' }], onPick: (_, i) => { if (i === 0) end('The valley is safe') } })
 }
 function end(title) {
-  g.over = true; g.ctx.hud.bar(null); g.ctx.hud.turn(null); g.ctx.run.end({ title })
+  g.over = true; g.ctx.hud.bar(null); g.ctx.hud.turn(null); if (g.crew) g.crew.end(title); else g.ctx.run.end({ title })
 }
 
 function fell(w) {
   const { ctx } = g, f = w.data.foe
-  const left = Math.round(f.supplies * ctx.params.killSupplies)
-  g.fallen++; earn(left); ctx.run.add(f.points); if (g.waves.n <= 3 && !g.over && left) ctx.fx.number(w.position, `+${left}`, { color: '#ffe2a6' })
+  const crew = w.data.crew, by = g.army.by ?? g.posts.mine, whole = f.supplies * ctx.params.killSupplies, left = crew === 1 ? Math.round(whole) : whole * share(crew, f.boss)
+  g.fallen++; by.stopped++; all(left)
+  // Together the points of a foe go to everybody, and a little more to whose tower it was.
+  score(crew === 1 ? f.points : (f.points / (f.boss ? 1 : CREW.many[crew - 1])) * (0.7 + (by.me ? 0.3 * crew : 0))); if (g.waves.n <= 3 && !g.over && left) ctx.fx.number(w.position, `+${Math.round(left)}`, { color: '#ffe2a6' })
   if (f.boss) { ctx.fx.explosion(w.position, { size: 2, color: '#ffd9a0', shake: 0.2 }); ctx.audio.play('splinter', { at: w.position }); ctx.hud.toast(`${f.name} has fallen`, { tone: 'good' }) }
   ctx.moment('foe-beaten', f.name); if (f.air) ctx.moment('kite-down'); if (f.boss) ctx.moment('boss-beaten', f.name)
 }
@@ -167,9 +195,10 @@ function leak(w) {
   const { ctx } = g, f = w.data.foe, at = { x: GATE.x - 0.4, y: w.position.y + 1.2, z: w.position.z }
   g.army.bosses = g.army.bosses.filter((b) => b !== w)
   if (g.over || g.army.show) return
-  const low = g.gateMax / 3, was = g.gate
-  g.hitIn++; g.scenery.knock(); g.gate = Math.max(0, g.gate - f.leak); ctx.audio.play('splinter', { at: w.position }); ctx.fx.debris(w.position.clone().setY(at.y), { color: '#7a5d43', count: 12, size: 0.16, speed: 5 }); ctx.fx.shake(0.16); ctx.fx.tint('#d8432e', 0.22, 0.4); ctx.fx.number(w.position, `-${f.leak}`, { color: '#ff8a72', big: true })
-  ctx.moment('gate-hit', f.leak); if (was >= low && g.gate < low) ctx.moment('gate-low')
+  // More people bring a larger army, and what slips through does less each.
+  const low = g.gateMax / 3, was = g.gate, harm = f.boss ? f.leak : Math.max(1, Math.round(f.leak / CREW.many[w.data.crew - 1]))
+  g.hitIn++; g.scenery.knock(); g.gate = Math.max(0, g.gate - harm); ctx.audio.play('splinter', { at: w.position }); ctx.fx.debris(w.position.clone().setY(at.y), { color: '#7a5d43', count: 12, size: 0.16, speed: 5 }); ctx.fx.shake(0.16); ctx.fx.tint('#d8432e', 0.22, 0.4); ctx.fx.number(w.position, `-${harm}`, { color: '#ff8a72', big: true })
+  ctx.moment('gate-hit', harm); if (was >= low && g.gate < low) ctx.moment('gate-low')
   if (g.gate > 0) return
   if (ctx.run.useLife()) { g.gate = g.gateMax; g.army.drive(16); ctx.hud.banner('Spare gate', 'The army falls back', 2); ctx.audio.play('gong'); ctx.moment('spare-gate') } else breach()
 }
@@ -203,7 +232,8 @@ export default defineGame({
   idle(dt, ctx) { if (g.played) g.title.after(dt); else g.title.step(dt); const now = g.played ? ctx.time.now : g.title.clock; blow(now); runWater(now); g.scenery.step(dt, now); g.weather.step(dt, now) },
   endRun() {
     const { keep } = g.save, held = Math.max(0, g.waves.n - (g.waves.fighting ? 1 : 0))
-    g.over = true; g.panel.close(); keep.best = Math.max(keep.best, held)
+    g.over = true; g.panel.close(); if (g.crew) return g.crew.facts(held)
+    keep.best = Math.max(keep.best, held)
     return { 'Waves held': held, 'Most waves so far': keep.best, 'Foes stopped': g.fallen, 'Called early': g.called }
   },
   bot: (ctx) => bot(ctx, g),

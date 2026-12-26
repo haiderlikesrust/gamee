@@ -19,9 +19,10 @@ Engine: world-pieces, sculpt, bodies
 | `posts.js` | building, improving, selling, drums, models that turn | nothing for most games |
 | `foes.js` | `FOES`: numbers of the army, `Army`: armour, healing, bosses | tune, add a foe |
 | `foe-looks.js` | the models of the army | change who marches |
-| `waves.js` | one line per wave, waves after the last one, the countdown | change who comes when |
+| `waves.js` | the groups of every wave, waves after the last one, the countdown | change who comes when |
 | `powers.js` | rockfall and horn | change or add a power |
 | `gifts.js` | the three cards after every fifth wave | add a card |
+| `crew.js` | playing with others: a camp for each person, the orders that travel, the valley for somebody who comes late | add an order |
 | `panel.js` | the bar, taps, signs in the valley, the first lesson | change what the player reads |
 | `map.js` | roads, stream, gate, the shape of the land, where posts can stand, `standAt`: a free place for a card stand, `FIRST_X`: near which x the first hint is | draw another valley |
 | `scenery.js` | wall, gatehouse with two doors, town, bridge, barrow, wagon, watch posts. `knock`, `fall` and `mend` move the doors | change the place |
@@ -77,9 +78,23 @@ The creator turns the dials in `manifest.json` without a build, and makes rules 
 - `main.js`: `waveStarts`: `wave-comes`, `boss-comes`; `waveCleared`: `wave-beaten`, `clean-wave`, `gift-taken`; `early`: `called-early`; `fell`: `foe-beaten`, `kite-down`, `boss-beaten`; `build`, `improve`, `sell`: `tower-built`, `tower-upgraded`, `tower-full`, `tower-sold`; `leak`: `gate-hit`, `gate-low`, `spare-gate`; `win`: `won`
 - `powers.js`: `rocks-fall`, `rocks-hit`, `horn-blown`
 
-A tower that is taken down gives its price back, so building it again is no new moment: `g.most` and `g.grown` remember the most towers and steps that ever stood.
+A tower that is taken down gives its price back, so building it again is no new moment: `most` and `grown` in a camp (`campOf` in `posts.js`) remember the most towers and steps that ever stood.
 
 What a rule gives, the game carries out like this. Health goes to the gate, never to one that has fallen (`repair`). More damage counts for every hit, also for fire and mist (`wear` in `foes.js`), more speed for every tower (`step` in `posts.js`). A spare life is a spare gate.
+
+## Playing together
+
+Up to four people hold one valley (`rooms` in `manifest.json`). Each has his own supplies, gifts, rockfall, horn and colour, and a tower belongs to whoever built it. The others see his name on it, and give him 50 supplies by pressing on it. A foe pays everybody a share. More people bring a larger, tougher army: `CREW` in `foes.js`. More than half have to call the next wave. There is no fast forward and no "hold on" after the last wave. When somebody leaves, his towers stay, and whoever improves one takes it over. Somebody who comes late gets 85% of what everybody has got so far, less what his seat had already (`joined` in `crew.js`). Whoever does nothing for 90 seconds, or for his first 25, does not count and gets no points until he moves again (`rest` in `crew.js`). To play only alone, make `rooms` an empty list.
+
+**Every screen counts the whole valley itself, step by step, and only orders travel** (`ctx.room.inStep`, see the guide `together`). So the same steps have to come out alike everywhere. This holds for `fight` in `main.js` and everything it calls: `waves.js`, `foes.js`, `posts.js`, `fight.js`, `powers.js`, `fell`, `leak`, `waveCleared`.
+
+- Chance only from `ctx.rng`, the same number of calls for everybody. Time only from `dt`: no `ctx.time.after`, no `ctx.time.now` that decides something.
+- Whose supplies, gifts or towers: `by` (a camp), `t.owner` or `army.by`, never "the player". `camp.me` may only decide what is shown or told: a toast, a sound, `ctx.moment`, points.
+- Supplies for everybody go through `all(n)` in `main.js`, points through `score(n)`, never `earn` or `ctx.run.add`.
+- What a player does is an order: `g.crew.order('build', [id, c, r])`, carried out in `actions` in `crew.js` with `c` as his camp. Check every number there, a browser can send anything.
+- A new number that lasts longer than a step and changes the fight has to stand in `save` and `load` in `crew.js`, at the same place.
+
+A new wave, foe, tower, branch or gift works together if it follows the first two points. A new power needs an order beside `rock` and `horn`.
 
 ## Coin effects the code reads
 
@@ -97,7 +112,7 @@ What is bought while a run is paused counts at once, because `dress` runs on `co
 
 ## Safe ways to extend
 
-**New wave or other order.** One line in `W` in `waves.js`: kind, how many, seconds between two, road, seconds after the horn, and if you like a share of the usual health. The sign at the bridge and the bot read it by themselves.
+**New wave or other order.** One entry in `WAVES` in `waves.js`, a list of groups like `{ kind: 'husk', many: 9, every: 1.25, road: 'upper', after: 0 }`. The file says what each word means. The sign at the bridge and the bot read it by themselves.
 
 ```js
 [['shield', 6, 1.8, 'upper', 0], ['kite', 8, 0.9, 'both', 4]],

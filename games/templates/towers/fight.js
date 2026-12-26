@@ -23,9 +23,10 @@ export class Shots {
   }
   reset() { for (const s of this.list) s.model.remove(); this.list = []; this.fires = [] }
   /** high: how far the shot rises on its way. land(at) runs where it comes down. */
+  /** by: whose post it was. */
   throw(kind, from, w, seconds, high, land) {
     const to = ahead(w, seconds, new THREE.Vector3()); if (high) to.y = w.position.y + 0.1
-    this.list.push({ model: this.kinds[kind].add({ at: [from.x, from.y, from.z] }), from: from.clone(), to, w: high ? null : w, t: 0, seconds, high, land, kind })
+    this.list.push({ model: this.kinds[kind].add({ at: [from.x, from.y, from.z] }), from: from.clone(), to, w: high ? null : w, t: 0, seconds, high, land, kind, by: this.army.by })
   }
   step(dt) {
     for (let i = this.list.length - 1; i >= 0; i--) {
@@ -35,16 +36,18 @@ export class Shots {
       m.position.lerpVectors(s.from, s.to, s.t); m.position.y += Math.sin(s.t * Math.PI) * s.high
       if (s.high) { m.rotation.x += dt * 5; m.rotation.y += dt * 2 } else { const dx = m.position.x - x, dy = m.position.y - y, dz = m.position.z - z; m.rotation.set(-Math.atan2(dy, Math.hypot(dx, dz)), Math.atan2(dx, dz), 0) }
       if (s.t < 1) continue
-      m.remove(); this.list.splice(i, 1); s.land(s.to)
+      m.remove(); this.list.splice(i, 1); this.army.by = s.by; s.land(s.to)
     }
     this.burn(dt)
   }
+  /** Everything in the air comes down now. Somebody comes late, and a shot under way cannot be sent to him. */
+  settle() { for (const s of this.list.splice(0)) { if (s.w && !s.w.dead && !s.w.gone) chest(s.w, s.to); s.model.remove(); this.army.by = s.by; s.land(s.to) } }
   /** Ground that burns for a while. */
-  fire(at, radius, damage, seconds, mute) { this.fires.push({ at: at.clone(), radius, damage, left: seconds, puff: 0, mute }); if (this.fires.length > 24) this.fires.shift() }
+  fire(at, radius, damage, seconds, mute) { this.fires.push({ at: at.clone(), radius, damage, left: seconds, puff: 0, mute, by: this.army.by }); if (this.fires.length > 24) this.fires.shift() }
   burn(dt) {
     const { fx } = this.ctx
     for (let i = this.fires.length - 1; i >= 0; i--) {
-      const f = this.fires[i]; f.left -= dt; f.puff -= dt
+      const f = this.fires[i]; f.left -= dt; f.puff -= dt; this.army.by = f.by
       for (const w of this.army.near(f.at, f.radius, { ground: true })) { w.data.mute = Math.max(w.data.mute, f.mute); this.army.wear(w, f.damage * dt) }
       if (f.puff <= 0) { f.puff = 0.07; const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * f.radius; A.set(f.at.x + Math.sin(a) * r, f.at.y + 0.12, f.at.z + Math.cos(a) * r); fx.burst({ at: A, dir: UP, spread: 0.25, count: 2, color: '#ffb04a', color2: '#e2501e', speed: 1.7, size: 0.26, grow: 0.2, life: 0.5, gravity: -2, shape: 'dot', glow: 2.4 }) }
       if (f.left <= 0) this.fires.splice(i, 1)

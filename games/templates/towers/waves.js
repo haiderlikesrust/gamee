@@ -1,85 +1,270 @@
-import { FOES } from './foes.js'
+import { CREW, FOES } from './foes.js'
 
-/** The engine carries 300 of one kind. The next wave cannot be called into a crowd of CROWD, and nobody leaves the barrow while FULL are on the road. */
-const CROWD = 110, FULL = 240
+// Who comes when. Every wave is a list of groups that leave the barrow, and every group says:
+//   kind   one of FOES
+//   many   how many of them, before the dial for the number of foes and before more people make it more
+//   every  seconds between two of them
+//   road   'upper', 'lower', or 'both': one here, one there. Those who fly ignore it
+//   after  seconds after the horn until the first one comes
+//   health a share of the usual health, when a boss is not alone. Left out: all of it
 
-// Who comes when. One line per wave: groups of [kind, how many, seconds between two, road, seconds after the horn].
-// road: 'upper', 'lower' or 'both' (one here, one there). Kites ignore it.
-// A sixth number is a share of the usual health: the last wave brings two bosses at once, so each stands less.
+/** The next wave cannot be called while more than this many are on the road. */
+const CROWD = 110
+/** Nobody leaves the barrow while this many are on the road: the engine carries 300 of one kind. */
+const FULL = 240
 
-const W = [
-  [['husk', 6, 1.6, 'lower', 0]],
-  [['husk', 9, 1.25, 'upper', 0]],
-  [['dasher', 8, 0.95, 'lower', 0], ['husk', 5, 1.4, 'upper', 3]],
-  [['husk', 14, 0.95, 'both', 0]],
-  [['kite', 6, 1.6, 'both', 0], ['husk', 7, 1.3, 'lower', 4]],
-  [['shield', 5, 2.1, 'upper', 0], ['dasher', 8, 0.8, 'lower', 5]],
-  [['heap', 4, 3, 'lower', 0], ['husk', 10, 1, 'upper', 2]],
-  [['warden', 1, 1, 'lower', 0], ['husk', 12, 1.4, 'both', 4]],
-  [['lantern', 2, 5, 'lower', 3], ['husk', 14, 0.9, 'lower', 0], ['dasher', 6, 0.7, 'upper', 7]],
-  [['dasher', 24, 0.55, 'both', 0], ['shield', 3, 2, 'upper', 5]],
-  [['kite', 13, 1, 'both', 0], ['shield', 5, 2, 'lower', 3]],
-  [['heap', 6, 2.4, 'upper', 0], ['shield', 6, 2, 'lower', 3]],
-  [['lantern', 3, 3.5, 'upper', 2], ['shield', 7, 1.6, 'upper', 0], ['dasher', 14, 0.6, 'lower', 6]],
-  [['kite', 18, 0.7, 'both', 0], ['husk', 16, 0.8, 'both', 3]],
-  [['heap', 8, 2, 'both', 0], ['lantern', 4, 3, 'lower', 4]],
-  [['bell', 1, 1, 'upper', 0], ['husk', 18, 1, 'both', 5]],
-  [['dasher', 36, 0.38, 'both', 0], ['lantern', 2, 4, 'both', 4]],
-  [['shield', 15, 1.2, 'both', 0], ['lantern', 4, 3, 'both', 4]],
-  [['kite', 26, 0.55, 'both', 0], ['heap', 6, 2.4, 'lower', 3]],
-  [['heap', 12, 1.6, 'both', 0], ['dasher', 18, 0.5, 'upper', 8]],
-  [['shield', 14, 1.2, 'upper', 0], ['kite', 16, 0.8, 'both', 4], ['lantern', 5, 2.6, 'lower', 2]],
-  [['husk', 44, 0.35, 'both', 0], ['lantern', 6, 2.4, 'both', 3]],
-  [['heap', 12, 1.6, 'both', 0], ['shield', 14, 1.2, 'both', 4], ['kite', 10, 1, 'both', 9]],
-  [['king', 1, 1, 'lower', 0], ['shield', 8, 2.4, 'both', 5], ['kite', 10, 1.4, 'both', 9]],
-  [['warden', 1, 1, 'upper', 0, 0.8], ['bell', 1, 1, 'lower', 7, 0.7], ['dasher', 24, 0.5, 'both', 3], ['heap', 8, 2.2, 'both', 10], ['lantern', 5, 3, 'both', 8]],
+const WAVES = [
+  // 1 to 4: learning to build, one road at a time, then both.
+  [{ kind: 'husk', many: 6, every: 1.6, road: 'lower', after: 0 }],
+  [{ kind: 'husk', many: 9, every: 1.25, road: 'upper', after: 0 }],
+  [
+    { kind: 'dasher', many: 8, every: 0.95, road: 'lower', after: 0 },
+    { kind: 'husk', many: 5, every: 1.4, road: 'upper', after: 3 },
+  ],
+  [{ kind: 'husk', many: 14, every: 0.95, road: 'both', after: 0 }],
+  // 5 to 8: something in the air, something with a shield, something big, and the first boss.
+  [
+    { kind: 'kite', many: 6, every: 1.6, road: 'both', after: 0 },
+    { kind: 'husk', many: 7, every: 1.3, road: 'lower', after: 4 },
+  ],
+  [
+    { kind: 'shield', many: 5, every: 2.1, road: 'upper', after: 0 },
+    { kind: 'dasher', many: 8, every: 0.8, road: 'lower', after: 5 },
+  ],
+  [
+    { kind: 'heap', many: 4, every: 3, road: 'lower', after: 0 },
+    { kind: 'husk', many: 10, every: 1, road: 'upper', after: 2 },
+  ],
+  [
+    { kind: 'warden', many: 1, every: 1, road: 'lower', after: 0 },
+    { kind: 'husk', many: 12, every: 1.4, road: 'both', after: 4 },
+  ],
+  // 9 to 16: lanterns heal the others, and everything gets thicker until the bell.
+  [
+    { kind: 'lantern', many: 2, every: 5, road: 'lower', after: 3 },
+    { kind: 'husk', many: 14, every: 0.9, road: 'lower', after: 0 },
+    { kind: 'dasher', many: 6, every: 0.7, road: 'upper', after: 7 },
+  ],
+  [
+    { kind: 'dasher', many: 24, every: 0.55, road: 'both', after: 0 },
+    { kind: 'shield', many: 3, every: 2, road: 'upper', after: 5 },
+  ],
+  [
+    { kind: 'kite', many: 13, every: 1, road: 'both', after: 0 },
+    { kind: 'shield', many: 5, every: 2, road: 'lower', after: 3 },
+  ],
+  [
+    { kind: 'heap', many: 6, every: 2.4, road: 'upper', after: 0 },
+    { kind: 'shield', many: 6, every: 2, road: 'lower', after: 3 },
+  ],
+  [
+    { kind: 'lantern', many: 3, every: 3.5, road: 'upper', after: 2 },
+    { kind: 'shield', many: 7, every: 1.6, road: 'upper', after: 0 },
+    { kind: 'dasher', many: 14, every: 0.6, road: 'lower', after: 6 },
+  ],
+  [
+    { kind: 'kite', many: 18, every: 0.7, road: 'both', after: 0 },
+    { kind: 'husk', many: 16, every: 0.8, road: 'both', after: 3 },
+  ],
+  [
+    { kind: 'heap', many: 8, every: 2, road: 'both', after: 0 },
+    { kind: 'lantern', many: 4, every: 3, road: 'lower', after: 4 },
+  ],
+  [
+    { kind: 'bell', many: 1, every: 1, road: 'upper', after: 0 },
+    { kind: 'husk', many: 18, every: 1, road: 'both', after: 5 },
+  ],
+  // 17 to 24: one long rush after the other, then the king.
+  [
+    { kind: 'dasher', many: 36, every: 0.38, road: 'both', after: 0 },
+    { kind: 'lantern', many: 2, every: 4, road: 'both', after: 4 },
+  ],
+  [
+    { kind: 'shield', many: 15, every: 1.2, road: 'both', after: 0 },
+    { kind: 'lantern', many: 4, every: 3, road: 'both', after: 4 },
+  ],
+  [
+    { kind: 'kite', many: 26, every: 0.55, road: 'both', after: 0 },
+    { kind: 'heap', many: 6, every: 2.4, road: 'lower', after: 3 },
+  ],
+  [
+    { kind: 'heap', many: 12, every: 1.6, road: 'both', after: 0 },
+    { kind: 'dasher', many: 18, every: 0.5, road: 'upper', after: 8 },
+  ],
+  [
+    { kind: 'shield', many: 14, every: 1.2, road: 'upper', after: 0 },
+    { kind: 'kite', many: 16, every: 0.8, road: 'both', after: 4 },
+    { kind: 'lantern', many: 5, every: 2.6, road: 'lower', after: 2 },
+  ],
+  [
+    { kind: 'husk', many: 44, every: 0.35, road: 'both', after: 0 },
+    { kind: 'lantern', many: 6, every: 2.4, road: 'both', after: 3 },
+  ],
+  [
+    { kind: 'heap', many: 12, every: 1.6, road: 'both', after: 0 },
+    { kind: 'shield', many: 14, every: 1.2, road: 'both', after: 4 },
+    { kind: 'kite', many: 10, every: 1, road: 'both', after: 9 },
+  ],
+  [
+    { kind: 'king', many: 1, every: 1, road: 'lower', after: 0 },
+    { kind: 'shield', many: 8, every: 2.4, road: 'both', after: 5 },
+    { kind: 'kite', many: 10, every: 1.4, road: 'both', after: 9 },
+  ],
+  // 25: two bosses at once, so each stands less.
+  [
+    { kind: 'warden', many: 1, every: 1, road: 'upper', after: 0, health: 0.8 },
+    { kind: 'bell', many: 1, every: 1, road: 'lower', after: 7, health: 0.7 },
+    { kind: 'dasher', many: 24, every: 0.5, road: 'both', after: 3 },
+    { kind: 'heap', many: 8, every: 2.2, road: 'both', after: 10 },
+    { kind: 'lantern', many: 5, every: 3, road: 'both', after: 8 },
+  ],
 ]
 
-/** Groups of any wave. After the last one they are made up, and a boss comes every eighth wave. */
-export function waveOf(n) {
-  if (n <= W.length) return W[n - 1]
-  const k = n - W.length, pick = [['shield', 1.1], ['heap', 1.6], ['kite', 0.6], ['dasher', 0.35], ['husk', 0.35]], a = pick[n % 5], b = pick[(n + 2) % 5], many = (gap) => Math.round((13 + k * 1.4) / (0.45 + gap))
-  const out = [[a[0], many(a[1]), a[1], 'both', 0], [b[0], many(b[1]), b[1], 'both', 5], ['lantern', 4 + (k >> 1), 2.4, 'both', 3]]
-  if (n % 8 === 0) out.unshift([['warden', 'bell', 'king'][(n / 8) % 3], 1, 1, 'both', 0])
-  return out
+/** After the last wave of the list they are made up from these, two at a time. */
+const LATER = [
+  { kind: 'shield', every: 1.1 },
+  { kind: 'heap', every: 1.6 },
+  { kind: 'kite', every: 0.6 },
+  { kind: 'dasher', every: 0.35 },
+  { kind: 'husk', every: 0.35 },
+]
+const BOSSES = ['warden', 'bell', 'king']
+
+/** A wave nobody has written down. The further it is behind the list, the more come. Every eighth one brings a boss. */
+function madeUp(n) {
+  const beyond = n - WAVES.length
+  const crowd = (every) => Math.round((13 + beyond * 1.4) / (0.45 + every))
+  const first = LATER[n % LATER.length]
+  const second = LATER[(n + 2) % LATER.length]
+  const groups = [
+    { kind: first.kind, many: crowd(first.every), every: first.every, road: 'both', after: 0 },
+    { kind: second.kind, many: crowd(second.every), every: second.every, road: 'both', after: 5 },
+    { kind: 'lantern', many: 4 + Math.floor(beyond / 2), every: 2.4, road: 'both', after: 3 },
+  ]
+  if (n % 8 === 0) groups.unshift({ kind: BOSSES[(n / 8) % BOSSES.length], many: 1, every: 1, road: 'both', after: 0 })
+  return groups
 }
 
+/** The groups of any wave. The first one is 1. */
+export const waveOf = (n) => WAVES[n - 1] ?? madeUp(n)
+
 export class Waves {
-  /** on.start(n), on.clear(n, from) and on.fresh(kind, walker) are called when it happens. from is the first wave that ends with n. */
-  constructor(ctx, army, on) { Object.assign(this, { ctx, army, on }); this.reset() }
-  reset() { Object.assign(this, { n: 0, held: 0, wait: this.ctx.params.firstWave, queue: [], clock: 0, fighting: false, seen: new Set() }) }
+  /**
+   * on.start(n), on.clear(n, from) and on.fresh(kind, walker) are called when it happens. from is the first wave that ends with n.
+   * on.people(): how many hold the valley. Alone it is left out.
+   */
+  constructor(ctx, army, on) {
+    this.ctx = ctx
+    this.army = army
+    this.on = on
+    this.reset()
+  }
+
+  reset() {
+    /** The wave that is on the road, or was the last one. */
+    this.n = 0
+    /** The last wave that was beaten. */
+    this.held = 0
+    /** Seconds until the next horn. */
+    this.wait = this.ctx.params.firstWave
+    /** Everybody who still stands in the barrow, the next one first. */
+    this.queue = []
+    /** Seconds since the horn. */
+    this.clock = 0
+    this.fighting = false
+    /** How many people this wave was made for. */
+    this.crew = 1
+    /** Kinds that have been here before. */
+    this.seen = new Set()
+  }
+
+  people() { return this.on.people?.() ?? 1 }
 
   /** Everybody of the current wave has left the barrow. */
   get out() { return this.queue.length === 0 }
-  /** What comes next, for the sign at the barrow: { n, foes: [[kind, count]], road }. */
-  get next() {
-    const n = this.n + 1; if (n === this.asked) return this.told
-    const count = new Map(), roads = new Set()
-    for (const [kind, many, , road] of waveOf(n)) { count.set(kind, (count.get(kind) ?? 0) + this.many(kind, many)); if (!FOES[kind].air) roads.add(road) }
-    this.asked = n
-    return (this.told = { n, foes: [...count], road: roads.size === 1 && !roads.has('both') ? [...roads][0] : 'both' })
+
+  /** How many of a group really come. A boss stays one, however many people there are. */
+  many(kind, n, crew = this.crew) {
+    if (FOES[kind].boss) return n
+    return Math.max(1, Math.round(n * this.ctx.params.foeNumber * CREW.many[crew - 1]))
   }
-  many(kind, n) { return FOES[kind].boss ? n : Math.max(1, Math.round(n * this.ctx.params.foeNumber)) }
+
+  /** What comes next, for the sign at the barrow: { n, foes: [[kind, count]], road }. Worked out once for each wave. */
+  get next() {
+    const n = this.n + 1
+    const crew = this.people()
+    if (n === this.asked && crew === this.askedFor) return this.told
+    const count = new Map()
+    const roads = new Set()
+    for (const group of waveOf(n)) {
+      count.set(group.kind, (count.get(group.kind) ?? 0) + this.many(group.kind, group.many, crew))
+      if (!FOES[group.kind].air) roads.add(group.road)
+    }
+    const [only] = roads
+    this.asked = n
+    this.askedFor = crew
+    this.told = { n, foes: [...count], road: roads.size === 1 ? only : 'both' }
+    return this.told
+  }
 
   /** Supplies for calling the next wave now. */
-  get bonus() { const p = this.ctx.params; return Math.round(p.earlyBonus * (this.fighting ? p.wavePause : this.wait)) }
+  get bonus() {
+    const { earlyBonus, wavePause } = this.ctx.params
+    return Math.round(earlyBonus * (this.fighting ? wavePause : this.wait))
+  }
+
   /** Not while the last wave is on the road, or a run would never be won. */
-  get callable() { return this.out && this.wait > 0.5 && this.army.count < CROWD && !(this.fighting && this.n === this.ctx.params.waves) }
+  get callable() {
+    const last = this.fighting && this.n === this.ctx.params.waves
+    return this.out && this.wait > 0.5 && this.army.count < CROWD && !last
+  }
 
   start() {
-    this.n++; this.army.wave = this.n; this.clock = 0; this.fighting = true; this.wait = this.ctx.params.wavePause
-    this.queue = []
-    for (const [kind, n, gap, road, from, weak] of waveOf(this.n)) for (let i = 0, m = this.many(kind, n); i < m; i++) this.queue.push({ at: from + i * gap, kind, weak, lane: road === 'both' ? (i % 2 ? 'upper' : 'lower') : road })
-    this.queue.sort((a, b) => a.at - b.at)
+    this.n++
+    this.clock = 0
+    this.fighting = true
+    this.wait = this.ctx.params.wavePause
+    this.crew = this.people()
+    this.army.wave = this.n
+    this.army.crew = this.crew
+    this.line()
     this.on.start(this.n)
   }
+
+  /** Everybody of this wave, in the order in which they leave the barrow. */
+  line() {
+    this.queue = []
+    for (const group of waveOf(this.n)) {
+      const many = this.many(group.kind, group.many)
+      for (let i = 0; i < many; i++) {
+        const turn = i % 2 ? 'upper' : 'lower'
+        this.queue.push({ at: group.after + i * group.every, kind: group.kind, weak: group.health, lane: group.road === 'both' ? turn : group.road })
+      }
+    }
+    this.queue.sort((a, b) => a.at - b.at)
+  }
+
+  /** The next one of the queue steps onto the road. */
+  send() {
+    const { kind, lane, weak } = this.queue.shift()
+    const walker = this.army.send(kind, lane, { side: this.ctx.rng.range(-0.75, 0.75), weak })
+    if (this.seen.has(kind)) return
+    this.seen.add(kind)
+    this.on.fresh(kind, walker)
+  }
+
   step(dt) {
-    if (this.fighting) {
-      this.clock += dt
-      while (this.queue.length && this.queue[0].at <= this.clock && this.army.count < FULL) { const q = this.queue.shift(), w = this.army.send(q.kind, q.lane, { side: this.ctx.rng.range(-0.75, 0.75), weak: q.weak }); if (!this.seen.has(q.kind)) { this.seen.add(q.kind); this.on.fresh(q.kind, w) } }
-      if (this.out && !this.army.count) { const from = this.held + 1; this.fighting = false; this.held = this.n; this.on.clear(this.n, from) }
+    if (!this.fighting) {
+      this.wait -= dt
+      if (this.wait <= 0) this.start()
       return
     }
-    if ((this.wait -= dt) <= 0) this.start()
+    this.clock += dt
+    while (!this.out && this.queue[0].at <= this.clock && this.army.count < FULL) this.send()
+    if (!this.out || this.army.count) return
+    const from = this.held + 1
+    this.fighting = false
+    this.held = this.n
+    this.on.clear(this.n, from)
   }
 }

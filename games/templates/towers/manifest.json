@@ -16,6 +16,7 @@
     { "keys": "Wheel", "action": "Zoom" },
     { "keys": "Esc", "action": "Pause and shop" }
   ],
+  "rooms": [{ "way": "team", "most": 4, "line": "Up to {n} hold the valley together.", "bots": false }],
   "scoring": { "label": "Points", "maxPerSecond": 1000, "maxPerRun": 600000 },
   "theme": {
     "primary": "#8a7a5e",

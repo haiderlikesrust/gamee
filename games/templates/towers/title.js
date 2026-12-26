@@ -12,7 +12,7 @@ export class Title {
     this.up = true
   }
   /** The last second and a half of a run: the army and the posts go on, nothing counts any more. The engine moves the roads. */
-  after(dt) { const { g } = this; g.army.step(dt); g.posts.step(dt, g.army, g.ctx.time.now); g.shots.step(dt); g.powers.step(dt) }
+  after(dt) { const { g } = this; g.army.step(dt); g.posts.step(dt, g.army, g.ctx.time.now); g.shots.step(dt); for (const c of g.posts.camps) (c.powers ?? g.powers).step(dt) }
   close() { if (!this.up) return; const { g } = this; this.up = false; g.army.show = false; g.posts.mute = false; for (const w of g.army.all) w.remove(); g.army.bosses = []; g.shots.reset(); g.posts.reset() }
   step(dt) {
     const { g } = this; if (!this.up) this.open()
