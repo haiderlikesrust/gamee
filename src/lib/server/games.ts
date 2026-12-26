@@ -330,9 +330,9 @@ export function gameDetail(row: GameRow, asker?: Asker): GameDetail {
       quoteRaised: Number(row.quote_raised) / 1e9,
       quoteTarget: Number(row.quote_target) / 1e9,
     },
-    versions: all<Omit<VersionView, 'picture' | 'maker' | 'costUsd'> & { maker: Builder | 'creator' | null; cost: number | null }>(
-      `SELECT v.n, v.status, v.notes, v.created_at createdAt, j.kind jobKind, j.milestone, v.maker, COALESCE(v.cost, j.spent_usd) cost FROM versions v LEFT JOIN jobs j ON j.id = v.job_id
-       WHERE v.game_id = ? ORDER BY v.n DESC LIMIT 30`, row.id).map(({ maker, cost, ...v }) => ({ ...v, ...(maker && { maker }), ...(cost !== null && { costUsd: cost / USD }), ...(v.n === row.version_n && isByHand(row.id, v.n) ? { byHand: true } : {}), picture: versionFile(row.id, v.n, 'screenshot.jpg') ? `/api/play/${row.id}/${v.n}/screenshot.jpg` : null })),
+    versions: all<Omit<VersionView, 'picture' | 'maker' | 'costUsd' | 'part'> & { maker: Builder | 'creator' | null; cost: number | null; part: string | null }>(
+      `SELECT v.n, v.status, v.notes, v.created_at createdAt, j.kind jobKind, j.milestone, v.maker, COALESCE(v.cost, j.spent_usd) cost, w.title part FROM versions v LEFT JOIN jobs j ON j.id = v.job_id LEFT JOIN grown w ON w.game_id = v.game_id AND w.card = j.card
+       WHERE v.game_id = ? ORDER BY v.n DESC LIMIT 30`, row.id).map(({ maker, cost, part, ...v }) => ({ ...v, ...(part && { part }), ...(maker && { maker }), ...(cost !== null && { costUsd: cost / USD }), ...(v.n === row.version_n && isByHand(row.id, v.n) ? { byHand: true } : {}), picture: versionFile(row.id, v.n, 'screenshot.jpg') ? `/api/play/${row.id}/${v.n}/screenshot.jpg` : null })),
     bugs: all<BugView>(
       `SELECT id, message, source, count, status, fixed_in fixedIn, last_seen lastSeen FROM bugs
        WHERE game_id = ? AND status != 'ignored' ORDER BY status = 'fixed', last_seen DESC LIMIT 30`, row.id)

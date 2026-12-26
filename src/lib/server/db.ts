@@ -187,6 +187,8 @@ export interface TryoutRow {
   /** What the creator said when it was sent back. */ remarks: string | null; /** When it was decided. An open one that has this goes live when ends_at has come. */ closed_at: number | null; /** The version its work has become, 0 when it was thrown away. */ version_n: number | null
   /** See Outcome in tryouts.ts. */ outcome: string
 }
+/** A part of the world that was the idea of the AI. */
+export interface GrownRow { game_id: string; card: string; title: string; why: string; seen: string; made_at: number }
 /** What somebody decided about the build, in the order it happened. What the AI did stands in jobs and versions already. */
 export interface DiaryRow { id: number; game_id: string; ts: number; who: 'creator' | 'site'; what: string; before: string | null; after: string | null }
 

@@ -4,6 +4,7 @@ import type { PlanRow, PlanView } from '../plan-view'
 import { MILESTONES, type Builder, type MilestoneId, type TemplateId } from '../types'
 import { madeHere } from './ai/ask/can'
 import { buildOf, createJob, factsOf, isBusy, isOpenLook, LIMITS, MAX_ATTEMPTS, milestoneName, planOf, spentOn, stepsOf, takenDown } from './ai/jobs'
+import { grownOf } from './ai/grown'
 import { inLine } from './ai/in-line'
 import { openRequest } from './ai/lock'
 import { templateManifest } from './ai/plan'
@@ -27,7 +28,7 @@ export const activeJob = (gameId: string) => get<JobRow>(`SELECT * FROM jobs WHE
 /** The card or step a job works on. Null for a repair. */
 export const cardOf = (j: Pick<JobRow, 'kind' | 'card' | 'milestone'>): string | null => (j.kind === 'autofix' ? null : j.card ?? j.milestone)
 /** What it is called. The words of an own card are only for its creator. */
-export const nameOfJob = (j: Pick<JobRow, 'kind' | 'milestone' | 'instructions'>): string => (j.kind === 'autofix' ? 'A repair' : j.kind === 'request' ? short(j.instructions ?? 'A change') : milestoneName(j.milestone))
+export const nameOfJob = (j: Pick<JobRow, 'kind' | 'milestone' | 'instructions'> & Partial<Pick<JobRow, 'game_id' | 'card'>>): string => (j.kind === 'autofix' ? 'A repair' : j.kind === 'request' ? grownOf(j.game_id ?? '', j.card ?? null)?.title ?? short(j.instructions ?? 'A change') : milestoneName(j.milestone))
 
 // ---- What comes next ---------------------------------------------------------------------
 
@@ -57,7 +58,8 @@ function startCard(g: GameRow, id: string, most: number, tries = 0): string | nu
   if (isOwn(id)) {
     const text = card.text!, job = createJob({ gameId: g.id, kind: 'request', instructions: text, card: id, ...how })
     // Everybody can read this, so it is only quoted when it could also stand on the page.
-    if (job) addEvent(g.id, 'info', 'request', textProblem(text) ? 'The creator asked for a change.' : `The creator asked for a change: ${text.length > 160 ? `${text.slice(0, 157)}...` : text}`, job)
+    // What the AI decides is said when it decides it.
+    if (job && !grownOf(g.id, card.id)) addEvent(g.id, 'info', 'request', textProblem(text) ? 'The creator asked for a change.' : `The creator asked for a change: ${text.length > 160 ? `${text.slice(0, 157)}...` : text}`, job)
     return job
   }
   const [lost] = takenDown(g.id, id), job = createJob({ gameId: g.id, kind: 'milestone', milestone: id as MilestoneId, ...how })
@@ -80,6 +82,7 @@ function publish(gameId: string, before: Build | undefined, after: Build | undef
   const [a, b] = [publicBuild(before), publicBuild(after)], out: string[] = []
   if (a?.paused !== b?.paused) out.push(b?.paused ? 'The creator has paused building. Repairs go on.' : 'Building goes on.')
   if (a?.first?.hours !== b?.first?.hours) out.push(b?.first ? `The creator looks at every new version before players get it. ${saidRules(b, { first: b.first }).split('. ')[1]}` : 'New versions go live as soon as they pass their tests.')
+  if (!!a?.grow?.off !== !!b?.grow?.off) out.push(b?.grow?.off ? 'The AI builds only what is on the plan from now on.' : 'When the plan is done, the AI goes on by itself and adds to the world.')
   if (a?.live !== b?.live) out.push(b?.live ? 'A new version waits until the running contest is over, a day at most.' : 'New versions do not wait for the end of a contest any more.')
   publishChanges(gameId, out)
 }
@@ -194,8 +197,9 @@ export function planRows(g: GameRow, facts = factsOf(g)): PlanRow[] {
     const why = state !== 'stuck' ? undefined : lost ? 'The version with it crashed for players and was taken down.' : lastWords(g.id, c.id) ?? 'It did not work out.'
     // Said when the creator chose it for this card, or when its sum is too small for what counts for all of them.
     const care = careOf(c, steps, build), other = c.care || (own && care !== build?.care)
+    const idea = own ? grownOf(g.id, c.id) : null
     return {
-      id: c.id, own, name: own ? short(c.text!) : step!.name, text: own ? c.text! : step!.goal, most: mostOf(c, steps, build), spent: spentOn(g.id, c.id), state,
+      id: c.id, own, name: idea?.title ?? (own ? short(c.text!) : step!.name), ...(idea && { idea: idea.why }), text: own ? c.text! : step!.goal, most: mostOf(c, steps, build), spent: spentOn(g.id, c.id), state,
       ...(c.by && { by: c.by }), ...(other && { care }), ...(why && { why }),
     }
   })
@@ -207,7 +211,7 @@ function usual(gameId: string): PlanView['usual'] {
   return Object.fromEntries(CARES.map((c) => [c, usually(spent(c, 'AND game_id = ?', gameId)) ?? usually(spent(c))])) as PlanView['usual']
 }
 
-export function planView(row: GameRow): Omit<PlanView, 'repairs' | 'tryout' | 'tests' | 'back'> {
+export function planView(row: GameRow): Omit<PlanView, 'repairs' | 'tryout' | 'tests' | 'back' | 'grow'> {
   const facts = factsOf(row), { steps, busy, done } = standing(row, facts), job = activeJob(row.id), money = budget(row.id)
   return {
     build: buildOf(row) ?? {}, steps, busy: [...busy], done: [...done], rows: planRows(row, facts), next: nextUp(row, Date.now(), facts),
@@ -233,7 +237,8 @@ export function undo(row: GameRow, wallet: string, id: number): void {
 export function returnCard(gameId: string, version: number): void {
   tx(() => {
     const g = gameById(gameId)!, j = get<JobRow>('SELECT j.* FROM jobs j JOIN versions v ON v.job_id = j.id WHERE v.game_id = ? AND v.n = ?', gameId, version), build = buildOf(g)
-    if (!j?.card || !j.instructions || build?.cards?.some((c) => c.id === j.card)) return
+    // An idea of the AI that crashed is not tried again. It has others.
+    if (!j?.card || !j.instructions || build?.cards?.some((c) => c.id === j.card) || grownOf(gameId, j.card)) return
     const { steps, busy, done } = standing(g), plan = fullPlan(build, steps)
     const at = plan.findLastIndex((c) => busy.has(c.id) || done.has(c.id) || steps.some((s) => s.starter && s.id === c.id)) + 1
     const next = buildSchema.safeParse({ ...build, cards: plan.toSpliced(at, 0, { id: j.card, text: j.instructions, most: Math.min(Math.max(j.budget_usd, DIRECT.least), DIRECT.most), ...(j.care && { care: j.care }), ...(j.maker && j.maker !== g.builder && { by: j.maker }) }) })

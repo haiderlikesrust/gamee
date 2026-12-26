@@ -265,6 +265,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS tryouts_one ON tryouts(game_id) WHERE status =
 CREATE INDEX IF NOT EXISTS tryouts_due ON tryouts(ends_at) WHERE status = 'open';
 CREATE INDEX IF NOT EXISTS tryouts_game ON tryouts(game_id, made_at);
 
+-- Parts of a world that the AI thought of by itself, see grow.ts. card: its card on the plan. What became of it stands in jobs and versions.
+CREATE TABLE IF NOT EXISTS grown (
+  game_id TEXT NOT NULL REFERENCES games(id),
+  card TEXT NOT NULL,
+  title TEXT NOT NULL,
+  why TEXT NOT NULL,
+  -- What it found out before it decided, in its own words. Only for the creator.
+  seen TEXT NOT NULL,
+  made_at INTEGER NOT NULL,
+  PRIMARY KEY (game_id, card)
+) STRICT;
+
 -- What people decided about the build. before and after are the plan as JSON, for taking it back.
 CREATE TABLE IF NOT EXISTS diary (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

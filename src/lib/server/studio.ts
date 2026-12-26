@@ -3,6 +3,7 @@ import path from 'node:path'
 import { whatChanged, type Check } from '../director'
 import type { LookView, PlanView, TryoutView } from '../plan-view'
 import { comingBack } from './ai/go-back'
+import { growView } from './ai/grow'
 import { FIX_BUDGET, jobById } from './ai/jobs'
 import { heldSince, testViews } from './ai/order-part'
 import type { PlaytestReport } from './ai/playtest'
@@ -20,7 +21,7 @@ import { economyOf, settingsOf } from './lookup'
 export function studioPlan(row: GameRow): PlanView {
   const plan = planView(row), checks = plan.build.checks ?? [], held = heldSince(row.id, checks)
   const live = checks.length ? get<{ p: string | null }>('SELECT playtest p FROM versions WHERE game_id = ? AND n = ?', row.id, row.version_n)?.p : null
-  return { ...plan, repairs: { ...heldRepairs(row), most: Math.min(FIX_BUDGET, plan.money.available) }, tests: testViews(checks, live ? JSON.parse(live) as PlaytestReport : null, held), tryout: tryoutView(row, checks, held), back: comingBack(row.id) }
+  return { ...plan, repairs: { ...heldRepairs(row), most: Math.min(FIX_BUDGET, plan.money.available) }, tests: testViews(checks, live ? JSON.parse(live) as PlaytestReport : null, held), tryout: tryoutView(row, checks, held), back: comingBack(row.id), grow: growView(row) }
 }
 
 function tryoutView(row: GameRow, checks: Check[], held: ReadonlySet<string>): TryoutView | null {

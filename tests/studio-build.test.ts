@@ -6,7 +6,7 @@ import { Ready, readyLine } from '../src/components/direct/live'
 import { Plan } from '../src/components/direct/plan'
 import { Say } from '../src/components/direct/say'
 import type { Plan as Hand } from '../src/components/direct/use-plan'
-import { canMove, folded, guess, howLines, moveBy, rowLine, soundsLikeRule, span, sumOf, understand, USUAL_WAY } from '../src/components/direct/words'
+import { canMove, folded, growLine, guess, howLines, moveBy, rowLine, soundsLikeRule, span, sumOf, understand, USUAL_WAY } from '../src/components/direct/words'
 import { CARE, CARES, type Action } from '../src/lib/director'
 import type { PlanView, TryoutView } from '../src/lib/plan-view'
 import { kit } from './kit'
@@ -147,4 +147,20 @@ test('players read that a creator looks first, has paused, or went back, and nev
   expect(page).toContain('Back to an older version')
   expect(page).toContain('Made by ChatGPT for $1.12.')
   expect(page).toContain('2 ideas of the creator wait on the plan.')
+})
+
+test('the world that grows: one switch, one wish, and a sentence that says what it waits for', () => {
+  const v = view(), at = (waits: PlanView['grow']['waits']) => growLine({ on: true, words: '', waits, parts: [] }, NOW)
+  expect(v.grow).toMatchObject({ on: true, words: '', waits: { why: 'plan' }, parts: [] })
+  expect([at({ why: 'money', missing: 2_400_000 }), at({ why: 'players', missing: 1 }), at({ why: 'time', until: NOW + 5 * 3_600_000 })]).toEqual([
+    'The AI thinks of something new when $2.40 more in trading fees is there.', 'The AI thinks of something new after one more run, so that it can see how the game is played.', 'The AI thinks of something new in 5 hours.'])
+  for (const why of ['off', 'plan', 'bugs', 'rest', 'stopped', 'full', 'limit'] as const) expect(at({ why })).toMatch(/^[A-Z].{20,}\.$/)
+  expect(at(null)).toBe('The AI is about to decide what comes next.')
+  const off = view({ do: 'set', grow: { off: true } })
+  expect(howLines(off)[0]).toEqual({ form: 'grow', line: 'The AI builds only what is on the plan.' })
+  expect(howLines(view({ do: 'set', grow: { words: 'More snow' } }))[0]!.line).toContain('Your direction: More snow')
+  view({ do: 'set', grow: null })
+  // An idea of the AI says so, and why.
+  const row = { id: 'c-abcdefgh', own: true, name: 'The ice bells', text: 'x', most: 6_000_000, spent: 0, state: 'waits' as const, idea: 'There is something new to find.' }
+  expect(rowLine(row, { ...v, next: null }, NOW)).toBe('An idea of the AI. There is something new to find. At most $6.00.')
 })

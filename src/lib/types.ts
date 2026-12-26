@@ -805,7 +805,8 @@ export interface MilestoneView {
 export interface BuildEvent { id: number; ts: number; level: EventLevel; type: string; message: string; jobId: string | null }
 export interface VersionView { n: number; status: VersionStatus; notes: string; createdAt: number; jobKind: JobKind | null; /** Which part of the plan it was built for. */ milestone: MilestoneId | null; /** A picture from its last test. */ picture: string | null; /** Its runs do not come out the same twice, so winners are checked by hand. See BY_HAND_LINE. */ byHand?: true
   /** Which AI wrote it. "creator": an older version that was put back. Missing for versions from before this was written down. */ maker?: Builder | 'creator'
-  /** In dollars, with every try that was sent back before it. */ costUsd?: number }
+  /** In dollars, with every try that was sent back before it. */ costUsd?: number
+  /** A part of the world that the AI thought of by itself. */ part?: string }
 export interface BugView { id: string; message: string; source: 'auto' | 'player'; count: number; status: BugStatus; fixedIn: number | null; lastSeen: number }
 export interface ScoreRow { wallet: string; score: number; tier: string; ts: number; /** The newest badge this player was given. */ badge?: string }
 

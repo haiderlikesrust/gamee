@@ -14,6 +14,7 @@ import { DAY } from '../rate'
 import { nextUp, returnCard, spentToday, startNext } from '../direct'
 import { buildOf, createJob, FIX_BUDGET, isBusy as busy, MIN_JOB_USD, openRepair, seenByBot, takenDown } from './jobs'
 import { doubtBase } from './base-state'
+import { isGrown } from './grown'
 import { aiPaused } from './openrouter'
 import { errand } from './places'
 import { playtest, type PlaytestReport } from './playtest'
@@ -215,6 +216,14 @@ export async function autofixSweep(signal?: AbortSignal): Promise<void> {
       else {
         fileReport(g.id, n, report)
         addEvent(g.id, 'warn', 'check_failed', `The regular check found a problem in version ${n}.`)
+        // Nobody asked for a part that the AI thought of, so it is taken out again and not repaired. Seen twice, because one test can be wrong.
+        if (isGrown(g.id, n)) {
+          const second = await playtest(g.id, versionDir(g.id, n), { signal })
+          // A test that was cut off says nothing.
+          if (signal?.aborted) return
+          if (get<{ n: number }>('SELECT version_n n FROM games WHERE id = ?', g.id)?.n !== n) continue
+          if (!second.report.ok && rollback(g.id, 'The regular check found a problem in the new part of the world.') !== null) continue
+        }
         // Nobody has changed anything in it, so others would start from the same fault.
         if (n === 1) doubt(g, report)
       }
@@ -243,10 +252,12 @@ const REPLAY_EVERY = 30 * 60_000
 function suspect(g: GameRow): { n: number; rate: number } | null {
   const [now, before] = all<{ n: number; sessions: number; crashed_sessions: number }>(
     `SELECT n, sessions, crashed_sessions FROM versions WHERE game_id = ? AND status IN ('live','archived') AND n <= ? ORDER BY n DESC LIMIT 2`, g.id, g.version_n)
-  if (!now || !before || now.sessions < MIN_SESSIONS) return null
+  // A new part that nobody asked for has to be better than that.
+  const strict = now !== undefined && isGrown(g.id, now.n), [least, most] = strict ? [MIN_SESSIONS / 2, MAX_CRASH_RATE / 2] : [MIN_SESSIONS, MAX_CRASH_RATE]
+  if (!now || !before || now.sessions < least) return null
   const rate = now.crashed_sessions / now.sessions
   const earlier = before.sessions ? before.crashed_sessions / before.sessions : 0
-  return rate > MAX_CRASH_RATE && rate > earlier * 2 ? { n: now.n, rate } : null
+  return rate > most && rate > earlier * 2 ? { n: now.n, rate } : null
 }
 
 /** A crash report is one web request, and a new wallet is free. Owning the coin is not. */

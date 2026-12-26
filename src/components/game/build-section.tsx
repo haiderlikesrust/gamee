@@ -71,6 +71,7 @@ const VERSION_TEXT: Partial<Record<VersionView['status'], string>> = { rejected:
 /** What a version was made for. */
 function chapter(v: VersionView): string {
   if (v.maker === 'creator') return 'Back to an older version'
+  if (v.part) return `The world grew: ${v.part}`
   if (v.jobKind === 'autofix') return 'Bug fix'
   if (v.jobKind === 'request') return 'A change the creator asked for'
   return MILESTONES.find((m) => m.id === v.milestone)?.name ?? 'The game goes live'

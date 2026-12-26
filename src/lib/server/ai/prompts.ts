@@ -12,6 +12,7 @@ import { pluginsOf, spotsWith } from '../plugins/settings'
 import { briefPart } from './brief-part'
 import { orderPart } from './order-part'
 import type { BugInfo, BuildContext } from './builder'
+import { guardPart } from './grow-guard'
 import { engineParts, pagesFor, readDoc, templateGuide } from './guides'
 import { listFiles, mapStack, readManifest, SOURCE_EXT } from './policy'
 import { signsPart } from './signs-part'
@@ -104,6 +105,9 @@ export function taskPrompt(c: BuildContext, small = false) {
   if (job.kind === 'autofix') {
     parts.push(`# Job: fix bugs\nFind and fix the causes of the problems below in the live game (version ${game.version_n}). Change as little as possible: no new features, no redesign, and do not raise the scoring limits. Stacks point at these files, but lines may have moved if a report is from an older version. Some reports may be vague or wrong. Fix what you can confirm in the code. In finish, list in fixed_bugs the ids you really fixed.`)
     for (const b of c.bugs) parts.push(`Report ${b.id}, ${b.source === 'auto' ? 'caught automatically' : 'written by a player'}, seen ${b.count} ${b.count === 1 ? 'time' : 'times'}, first in version ${b.version_n}:\n${untrusted('bug report', bugText(game.id, b))}`)
+  } else if (c.guard) {
+    parts.push(guardPart(c.guard, untrusted('planned part', job.instructions ?? '')))
+    if (settings.build?.grow?.words) parts.push(`# The direction its creator wants\n${untrusted('creator direction', settings.build.grow.words)}`)
   } else if (job.kind === 'request') {
     parts.push(`# Job: a change the creator asked for\nMake this change to the game and keep everything else working.\n${untrusted('creator request', job.instructions ?? '')}`)
   } else {

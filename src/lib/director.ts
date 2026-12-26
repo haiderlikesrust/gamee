@@ -194,6 +194,8 @@ export const buildSchema = z.object({
   }).optional(),
   /** round: a new version waits until the contest that runs now is over, a day at most. */
   live: z.literal('round').optional(),
+  /** When the plan is done, the AI goes on by itself and adds to the world, see grow.ts. Left out: it does. words: the direction its creator wants. */
+  grow: z.object({ off: z.literal(true).optional(), words: words(300).optional() }).optional(),
   repair: z.object({
     /** Ask before money goes into a bug that breaks nothing. */
     ask: z.literal(true).optional(),
@@ -321,7 +323,7 @@ export function nextCard(o: {
 
 const own = { most: cardSchema.shape.most, by: cardSchema.shape.by, care: cardSchema.shape.care }
 const no = <T extends z.ZodType>(s: T) => s.nullable().optional()
-const { first, live, repair, daily, by, care } = buildSchema.shape
+const { first, live, repair, daily, by, care, grow } = buildSchema.shape
 export const actionSchema = z.discriminatedUnion('do', [
   z.object({ do: z.literal('add'), text: words(DIRECT.cardText), ...own, at: placeSchema.optional(), things: cardSchema.shape.things, /** Before all others. */ next: z.literal(true).optional(), from: cardSchema.shape.from }),
   z.object({ do: z.literal('change'), id: z.string().regex(ID), text: words(DIRECT.cardText).optional(), most: no(own.most.unwrap()), by: no(own.by.unwrap()), care: no(own.care.unwrap()) }),
@@ -334,7 +336,7 @@ export const actionSchema = z.discriminatedUnion('do', [
   z.object({ do: z.literal('again'), id: z.string().regex(ID) }),
   z.object({ do: z.enum(['pause', 'go']) }),
   /** null takes a choice back. */
-  z.object({ do: z.literal('set'), first: no(first.unwrap()), live: no(live.unwrap()), repair: no(repair.unwrap()), daily: no(daily.unwrap()), by: no(by.unwrap()), care: no(care.unwrap()) }),
+  z.object({ do: z.literal('set'), grow: no(grow.unwrap()), first: no(first.unwrap()), live: no(live.unwrap()), repair: no(repair.unwrap()), daily: no(daily.unwrap()), by: no(by.unwrap()), care: no(care.unwrap()) }),
   z.object({ do: z.enum(['lock', 'unlock']), lock: lockSchema }),
   z.object({ do: z.literal('check'), check: checkSchema.omit({ id: true, since: true }) }),
   z.object({ do: z.literal('uncheck'), id: z.string().regex(ID) }),
@@ -451,10 +453,11 @@ function pick<T extends object, K extends keyof T>(o: T, keys: readonly K[]) { r
 const hoursText = (h: number) => (h < 24 ? (h === 1 ? 'an hour' : `${h} hours`) : h === 24 ? 'a day' : `${h / 24} days`)
 
 /** The sentences the page shows and the diary keeps. Same words, so nobody reads two versions of one choice. */
-export function saidRules(b: Build, touched: Partial<Record<'first' | 'live' | 'repair' | 'daily' | 'by' | 'care', unknown>> = b): string {
+export function saidRules(b: Build, touched: Partial<Record<'first' | 'live' | 'repair' | 'daily' | 'by' | 'care' | 'grow', unknown>> = b): string {
   const out: string[] = []
   if ('first' in touched) out.push(b.first ? `You see every new version first. Without an answer it goes live after ${hoursText(b.first.hours)}.` : 'New versions go live as soon as they pass their tests.')
   if ('live' in touched) out.push(b.live ? 'A new version waits until the running contest is over, a day at most.' : 'A new version does not wait for a contest.')
+  if ('grow' in touched) out.push(b.grow?.off ? 'The AI builds only what is on the plan.' : `When the plan is done, the AI goes on by itself and adds to the world.${b.grow?.words ? ` Your direction: ${b.grow.words}` : ''}`)
   if ('repair' in touched) out.push(!b.repair ? 'Bugs are repaired as soon as they are found.' : b.repair.ask ? 'You are asked before a small bug is repaired. When the game breaks for players, nobody waits.'
     : `Repairs run ${b.repair.hours ? `between ${b.repair.hours.from}:00 and ${b.repair.hours.to}:00` : 'at any time'}${b.repair.daily ? `, for at most ${usd(b.repair.daily)} a day` : ''}. When the game breaks for players, nobody waits.`)
   if ('daily' in touched) out.push(b.daily ? `New things cost at most ${usd(b.daily)} a day.` : 'There is no daily limit for new things.')
@@ -464,7 +467,7 @@ export function saidRules(b: Build, touched: Partial<Record<'first' | 'live' | '
 }
 
 /** What everybody may read. The texts of cards, checks and locks stay with the people who build. */
-export const publicBuild = (b: Build | undefined): Build | undefined => b && clean({ paused: b.paused, first: b.first && { hours: b.first.hours }, live: b.live, by: b.by })
+export const publicBuild = (b: Build | undefined): Build | undefined => b && clean({ paused: b.paused, first: b.first && { hours: b.first.hours }, live: b.live, by: b.by, grow: b.grow?.off && { off: b.grow.off } })
 
 // ---- A version that is not live yet ----------------------------------------------------
 

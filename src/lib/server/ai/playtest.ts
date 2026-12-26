@@ -80,6 +80,8 @@ export interface PlaytestOptions {
   seconds?: number
   /** A build that passed is also played twice, about 30 seconds more. For everything that goes live, not for the regular check. */
   twice?: boolean
+  /** The key of a moment. The picture is taken shortly after it, so that whoever built the place it stands for sees that place. */
+  seek?: string
   signal?: AbortSignal
   /** Only in this place, to compare it with what was seen there. */
   at?: string
@@ -165,7 +167,7 @@ export async function playtest(gameId: string, dir: string, opts: PlaytestOption
 async function playOn(stage: Stage, gameId: string, game: Played, opts: PlaytestOptions): Promise<PlaytestResult & { crashed: boolean; lost: boolean }> {
   opts.begun?.()
   const started = Date.now(), { signal } = opts
-  const first = await visit(stage, game, 'bot', opts.seconds ?? PLAY_SECONDS, signal), { t, report } = first
+  const first = await visit(stage, game, 'bot', opts.seconds ?? PLAY_SECONDS, signal, opts.seek), { t, report } = first
   let { crashed } = first, { lost } = t
   // Players come back with what they have saved, with what an older version has saved for them, and with what somebody made up.
   if (report.ok && !lost && t.saved) {
@@ -182,12 +184,12 @@ async function playOn(stage: Stage, gameId: string, game: Played, opts: Playtest
     }
   }
   report.durationMs = Date.now() - started
-  return { report, screenshot: t.shot, where: stage.where, crashed, lost }
+  return { report, screenshot: t.sought ?? t.shot, where: stage.where, crashed, lost }
 }
 
 /** One player who opens the game and plays for so many seconds. */
-async function visit(stage: Stage, game: Played, how: 'bot' | 'on', seconds: number, signal?: AbortSignal): Promise<{ t: Tester; report: PlaytestReport; crashed: boolean }> {
-  const t = new Tester(stage, game, how)
+async function visit(stage: Stage, game: Played, how: 'bot' | 'on', seconds: number, signal?: AbortSignal, seek?: string): Promise<{ t: Tester; report: PlaytestReport; crashed: boolean }> {
+  const t = new Tester(stage, game, how, seek)
   let timer: NodeJS.Timeout | undefined
   const late = new Promise<'late'>((r) => { timer = setTimeout(() => r('late'), CAP_MS) })
   const work = t.play(seconds)
@@ -219,6 +221,9 @@ class Tester {
   /** The canvas lost its graphics card, or the program that stands in for one. */
   lost = false
   shot: Buffer | null = null
+  /** The picture of what somebody looks for, see PlaytestOptions.seek. */
+  sought: Buffer | null = null
+  private soughtAt = 0
   /** The last thing the game wanted to keep, or null when it keeps nothing. */
   saved: string | null = null
   private errors = new Map<string, PlaytestError>()
@@ -251,7 +256,7 @@ class Tester {
   private stands: { id: string; state: string }[] = []
   private happened = { moments: [] as string[], rules: [] as string[] }
 
-  constructor(private stage: Stage, private game: Played, private how: 'bot' | 'on') {
+  constructor(private stage: Stage, private game: Played, private how: 'bot' | 'on', private seek?: string) {
     this.software = stage.software
     this.blocked = stage.blocked
     this.player = { balance: 0, tier: game.economy.tiers[0]!, groups: [], badges: [], inventory: {} }
@@ -393,6 +398,7 @@ class Tester {
       await sleep(260)
       await page.keyboard.up(key)
       await this.read(page, start)
+      await this.look(page)
       if (!this.memory.length && this.runStarted && Date.now() - began > ms / 5) await this.weigh()
       if (!upgraded && Date.now() - began > ms / 2) {
         upgraded = true
@@ -450,6 +456,15 @@ class Tester {
         await this.post(page, { t: 'purchase', requestId: m.requestId, ok: known, reason: known ? undefined : 'Unknown item' })
       }
     }
+  }
+
+  /** A picture two seconds after the moment that somebody looks for, when a player has had a look around. */
+  private async look(page: Page) {
+    if (!this.seek || this.sought) return
+    if (!this.soughtAt) {
+      const told = await page.frames().find((f) => f !== page.mainFrame())?.evaluate(() => document.querySelector<HTMLElement>('.cg')?.dataset.moments ?? '').catch(() => '')
+      if (told?.split(' ').some((m) => m.startsWith(`${this.seek}:`))) this.soughtAt = Date.now()
+    } else if (Date.now() - this.soughtAt > 2000) this.sought = await page.screenshot({ type: 'jpeg', quality: 72, timeout: 20_000 }).catch(() => null)
   }
 
   private async snapshot(page: Page) {

@@ -13,6 +13,7 @@ import { aiPaused, siteRoom } from '../src/lib/server/ai/openrouter'
 import { renewVersions } from '../src/lib/server/ai/versions'
 import { bringBack } from '../src/lib/server/ai/go-back'
 import { tendTryouts } from '../src/lib/server/ai/tryouts'
+import { growNext } from '../src/lib/server/ai/grow'
 import { autofixSweep, rollbackCheck, scheduleBuilds, testRoomsNext } from '../src/lib/server/ai/scheduler'
 import { errand } from '../src/lib/server/ai/places'
 import { browsersNow, GaveWay, requirePlaytest, watchTesters } from '../src/lib/server/ai/stage'
@@ -209,6 +210,8 @@ async function main() {
     loop('sync', 15 * SECOND, () => forLive('sync', 4, (g) => syncGame(g.id))),
     loop('fees', 60 * SECOND, () => forLive('fees', 2, async (g) => ((await claimGameFees(g.id)) ? 'claimed trading fees' : undefined))),
     loop('schedule', 5 * SECOND, scheduleBuilds),
+    // Games whose plan is done: the AI decides what their world gets next. Usually none is ready, and then it only reads.
+    loop('grow', 2 * MINUTE, async () => { const done = await growNext(stopping.signal); if (done) log(`[grow] ${done}`) }),
     loop('build', 2 * SECOND, startBuilds),
     // Versions that wait for their creator, and older ones that come back. Usually nothing waits, and then it is one short query.
     loop('looks', 5 * SECOND, async () => { const done = await errand('now', () => tendTryouts(stopping.signal)); if (done) log(`[looks] ${done}`) }),

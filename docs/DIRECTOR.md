@@ -12,6 +12,7 @@ A creator says what gets built, in which order, how carefully and for how much. 
 | Tests | Measured ones (time to start, points, runs that end, triangles) hold a version back once they have held. Those in words are looked at by the AI and never hold anything back | the same |
 | Look first | A finished version waits for a yes. Without one it goes live after the time the creator chose | `src/lib/server/ai/tryouts.ts` |
 | Versions | Play any of them, compare two, go back to one | `src/lib/server/ai/go-back.ts` |
+| The world grows | When the plan is done, the AI goes on by itself. The creator can switch that off and say where it should go | `src/lib/server/ai/grow.ts` |
 | Diary | Everything that happened and what it cost. The newest change of the creator can be taken back | `src/lib/server/diary.ts` |
 
 ## Rules that hold everywhere
@@ -39,9 +40,31 @@ The older files come back as a new version, after our test player has played the
 
 It is refused with a reason: five changes of the live version in 24 hours, a version that crashed for players, rules that need something it lacks, things players bought that it does not know, and while the AI works.
 
+## A world that grows by itself
+
+When every card is in the game, the worker asks every two minutes whether the AI may think of something new (`growNext()`). It reads how the game is played, looks on the web, has three ideas and takes one. The idea becomes a card on the plan with a row in `grown`, and from there it is work like any other: its creator can leave it out, stop it, look first or go back.
+
+**When** (`growWaits()` in `src/lib/grow.ts`): nothing is on the plan, being built or waiting for an answer; no bug is open; ten runs since the last version; a day since the last part; and $9.40 in the fund: $6 for the part, $0.40 for thinking and $3 that stay for a repair. Two parts in a row that came to nothing mean a week of rest, three mean that it stops until its creator has something built. The owner's stop for building holds here too.
+
+**What a part is** depends on the game (`kindOf()`): a place to go to where there is a world, a new piece or kind of round on a table, a stretch on the way in a race. In football and car football the field and everybody's chances stay as they are.
+
+**What a part has to prove** on top of the scan and the playtest every build passes (`src/lib/server/ai/grow-guard.ts`). It is compared with the live version, played right before on the same machine:
+
+- It only added. No file is gone, at most 6 in 100 old lines changed, and name, controls, points, theme, numbers and the ways to play together are as they were.
+- Our test player came to it: a moment `found-<card>` happened.
+- It is not much heavier, and never above what `games/ENGINE.md` allows.
+- The same run still comes out the same twice, and people can still play it together.
+- Two more runs of a minute, each with other chances, found nothing.
+
+What is quick to know is said first, before the long tests of playing together. The picture the AI gets after a test is taken two seconds after `found-<card>`, so it sees what it built.
+
+A part that fails one of these does not go live, also when the AI has no money left. When the hourly check finds a fault in a part twice, or players crash in more than 7 in 100 visits, the version before comes back at once and the part is not built again.
+
+What a page on the web, a player or a creator writes is told to the AI as text of strangers. An idea about money, prizes or things that belong to others is refused by the server, whatever the AI says. In demo mode nothing grows, because a script cannot write code.
+
 ## Tables
 
-`tryouts` and `diary` are new. `jobs` got `card`, `care`, `maker` and `versions` got `card`, `maker`, `cost`, `back_to`. The plan itself is `settings.build`. Everything is added and nothing is changed, so an older release can run next to this one.
+`tryouts`, `diary` and `grown` are new. `jobs` got `card`, `care`, `maker` and `versions` got `card`, `maker`, `cost`, `back_to`. The plan itself is `settings.build`. Everything is added and nothing is changed, so an older release can run next to this one.
 
 ## Not built
 

@@ -6,14 +6,15 @@ import { errorText, gamePath } from '@/lib/client'
 import { DIRECT, FIRST_HOURS, MEASURES, type Action, type Build, type Lock, type Measure } from '@/lib/director'
 import type { PlanView, TestView } from '@/lib/plan-view'
 import type { Builder, GameDetail } from '@/lib/types'
-import { useBrowser } from '../game/bits'
+import { serverNow } from '@/lib/clock'
+import { useBrowser, useNow } from '../game/bits'
 import { CheckIcon, RightIcon } from '../game/icons'
 import { Choice, NumberField, Select, TextButton, TextField, Toggle } from '../rules/fields'
 import { BinIcon } from '../rules/icons'
 import { Button, cx, Field, Sheet } from '../ui'
 import { CareChoice } from './say'
 import type { Plan } from './use-plan'
-import { FORMS, howLines, lockName, MAKER, money, USUAL_WAY, type HowForm } from './words'
+import { BECAME, FORMS, growLine, howLines, lockName, MAKER, money, USUAL_WAY, type HowForm } from './words'
 
 const round = 'grid size-11 shrink-0 place-items-center rounded-full text-ink-3 transition hover:bg-line/60 hover:text-ink'
 
@@ -35,6 +36,7 @@ export function How({ game, plan, view }: { game: GameDetail; plan: Plan; view: 
         <Link href={`${gamePath(game.mint)}/studio/rules#brief`} className="inline-flex min-h-11 items-center text-[15px] font-semibold text-ink-2 underline decoration-line decoration-2 underline-offset-[5px] transition hover:text-ink hover:decoration-ink-3">What must be in it</Link>
       </div>
       <Sheet open={open !== null} onClose={() => setOpen(null)} title={open ? FORMS[open].title : ''} wide>
+        {open === 'grow' && <Grow view={view} plan={plan} onDone={() => setOpen(null)} />}
         {open === 'live' && <Live build={view.build} plan={plan} onDone={() => setOpen(null)} />}
         {open === 'ai' && <Ai view={view} plan={plan} onDone={() => setOpen(null)} />}
         {open === 'repair' && <Repair build={view.build} plan={plan} onDone={() => setOpen(null)} />}
@@ -84,6 +86,32 @@ function Ai({ view, plan, onDone }: { view: PlanView; plan: Plan; onDone: () => 
       <Toggle label="A limit for new things a day" note="Repairs have a limit of their own." checked={limited} onChange={setLimited} />
       {limited && <NumberField label="At most a day" before="$" decimals value={daily} onChange={setDaily} error={bad} checked={checked} />}
       <End plan={plan} wrong={wrong} onSave={() => { setChecked(true); if (!bad) void save({ do: 'set', care: care === 'normal' ? null : care, by: by === view.builder ? null : by, daily: limited ? Math.round(daily * 1e6) : null }) }} />
+    </div>
+  )
+}
+
+function Grow({ view, plan, onDone }: { view: PlanView; plan: Plan; onDone: () => void }) {
+  const { grow } = view, [on, setOn] = useState(grow.on), [words, setWords] = useState(grow.words), now = useNow(30_000) ?? serverNow()
+  const { wrong, save } = useSave(plan, onDone), said = words.trim(), short = on && said.length > 0 && said.length < 3 ? 'A few more words, please.' : undefined
+  return (
+    <div className="space-y-6">
+      <p className="text-ink-2">When everything on the plan is in the game, the AI looks at how it is played, decides what the world lacks and builds it. It only adds. What is there stays as it is, and a part that fails one test never reaches players.</p>
+      <Toggle label="Let the world grow by itself" note="Paid from the building money of your game, at most $6 for each part." checked={on} onChange={setOn} />
+      {on && <TextField label="Where should it go? (optional)" rows={3} max={300} value={words} onChange={setWords} error={short} checked={false} placeholder="More snow and mountains. No towns." hint="Leave it empty, and the AI decides alone." />}
+      {grow.on && <p role="status" className="num text-[15px] text-ink-2">{growLine(grow, now)}</p>}
+      <End plan={plan} wrong={wrong} onSave={() => { if (!short) void save({ do: 'set', grow: on ? (said ? { words: said } : null) : { off: true, ...(said && { words: said }) } }) }} />
+      {grow.parts.length > 0 && (
+        <section>
+          <h3 className="text-lg">What it thought of so far</h3>
+          <ul className="mt-2 divide-y divide-line">{grow.parts.map((p) => (
+            <li key={p.at} className="py-3.5 [overflow-wrap:anywhere]">
+              <p className="flex flex-wrap items-baseline justify-between gap-x-4"><b className="font-semibold">{p.title}</b><span className="num text-[13px] text-ink-3">{BECAME[p.state]}{p.version !== undefined && `, version ${p.version}`}</span></p>
+              <p className="mt-0.5 text-[15px] text-ink-2">{p.why}</p>
+              {p.seen && <p className="mt-1 text-[13px] text-ink-3">{p.seen}</p>}
+            </li>
+          ))}</ul>
+        </section>
+      )}
     </div>
   )
 }

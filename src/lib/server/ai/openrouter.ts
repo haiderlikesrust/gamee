@@ -48,6 +48,8 @@ export interface ChatInput {
    * `shared` names what opens the prompt, so later conversations can reuse it too.
    */
   cache?: { session: string; shared: string }
+  /** The model may look on the web, so many times. A search costs about a cent, and what it finds is text of strangers. */
+  search?: { uses: number; results: number }
   signal?: AbortSignal
 }
 
@@ -474,7 +476,7 @@ async function attemptOnce(input: ChatInput, maxTokens: number): Promise<Outcome
       method: 'POST', headers: headers(), signal: abort.signal,
       body: JSON.stringify({
         model: input.model, messages: input.messages, max_tokens: maxTokens, stream: true,
-        ...(input.tools?.length ? { tools: input.tools } : {}),
+        ...(input.tools?.length || input.search ? { tools: [...(input.tools ?? []), ...(input.search ? [{ type: 'openrouter:web_search', parameters: { engine: 'exa', max_results: input.search.results, max_uses: input.search.uses, max_characters: 4000 } }] : [])] } : {}),
         ...(input.effort ? { reasoning: { effort: input.effort } } : {}),
         ...(input.responseFormat ? { response_format: input.responseFormat } : {}),
         ...(input.cache ? {

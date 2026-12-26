@@ -6,9 +6,11 @@ import type { PlanView } from '@/lib/plan-view'
 import { TextButton } from '../rules/fields'
 import { Button, useToast } from '../ui'
 import { errorText } from '@/lib/client'
+import { serverNow } from '@/lib/clock'
+import { useNow } from '../game/bits'
 import { CardRow, RepairRow } from './card'
 import type { Plan as Hand } from './use-plan'
-import { canMove, folded, money, namesOf, number } from './words'
+import { canMove, folded, growLine, money, namesOf, number } from './words'
 
 /** What the AI does now, what comes next, and everything after it, in the order of the creator. */
 export function Plan({ plan, view, base }: { plan: Hand; view: PlanView; /** Where the studio is. */ base: string }) {
@@ -16,7 +18,7 @@ export function Plan({ plan, view, base }: { plan: Hand; view: PlanView; /** Whe
   const { shown, rest, done } = folded(view), rows = all ? [...shown, ...rest] : shown
   const list = useRef<HTMLOListElement>(null)
   const [drag, setDrag] = useState<{ id: string; before: string | null } | null>(null)
-  const paused = !!view.build.paused
+  const paused = !!view.build.paused, now = useNow(30_000) ?? serverNow()
 
   /** The card the pointer is over, or null below the last one. */
   const spot = (y: number, id: string): string | null => {
@@ -68,7 +70,7 @@ export function Plan({ plan, view, base }: { plan: Hand; view: PlanView; /** Whe
             <TextButton className="mx-0! shrink-0" onClick={() => setAll(true)}>Show them</TextButton>
           </div>
         )}
-        {!rows.length && !rest.length && <p className="px-5 py-6 text-ink-2 sm:px-8">Every step is in the game. What you write above comes next.</p>}
+        {!rows.length && !rest.length && <p className="px-5 py-6 text-ink-2 sm:px-8">Every step is in the game. What you write above comes next. {growLine(view.grow, now)}</p>}
       </div>
       {done.length > 0 && <p className="px-1 pt-3 text-[15px] text-ink-3 sm:px-8">In the game already: {namesOf(done).replace(/^./, (c) => c.toLowerCase())}.</p>}
     </section>

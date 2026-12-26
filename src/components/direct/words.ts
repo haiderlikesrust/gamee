@@ -111,6 +111,7 @@ const spent = (r: PlanRow) => (r.spent > 0 ? ` ${money(r.spent)} went into it so
 /** The line below the name of a card: what it can cost and what it waits for. */
 export function rowLine(r: PlanRow, v: Pick<PlanView, 'now' | 'next' | 'build'>, now: number): string {
   const most = `At most ${money(r.most)}.`
+  if (r.idea && (r.state === 'waits' || r.state === 'now')) return `An idea of the AI. ${r.idea} ${rowLine({ ...r, idea: undefined }, v, now)}`
   switch (r.state) {
     case 'now': return v.now!.queued ? `It ${startsLine(v.now!.line)}. At most ${money(v.now!.most)}.` : `The AI works on it now. ${money(v.now!.spent)} of ${money(v.now!.most)} spent.`
     case 'look': return 'It is ready and waits for you.'
@@ -161,9 +162,10 @@ const lockNote = (locks: Lock[]) => (locks.every((l) => LOCKS[l.on].held) ? 'We 
 /** The lock in a sentence: "the controls", or what the creator wrote. names: what the numbers of this game are called. */
 export const lockName = (l: Lock, names: Readonly<Record<string, string>> = {}) => (l.on === 'number' ? names[l.key] ?? l.key : 'key' in l ? l.key : l.on === 'points' ? 'the points a run can bring' : LOCKS[l.on].line)
 
-export type HowForm = 'live' | 'ai' | 'repair' | 'locks' | 'tests'
+export type HowForm = 'grow' | 'live' | 'ai' | 'repair' | 'locks' | 'tests'
 export const USUAL_WAY = 'The AI builds by itself, and players get every version that passes its tests.'
 export const FORMS: Record<HowForm, { title: string; about: string }> = {
+  grow: { title: 'The world grows', about: 'What the AI adds by itself when the plan is done.' },
   live: { title: 'New versions', about: 'When players get them, and whether you look first.' },
   ai: { title: 'The AI', about: 'Which one builds, how carefully, and a limit a day.' },
   repair: { title: 'Repairs', about: 'When bugs are fixed, and what that may cost.' },
@@ -174,7 +176,7 @@ export const FORMS: Record<HowForm, { title: string; about: string }> = {
 export function howLines(v: Pick<PlanView, 'build' | 'tests'>, names: Readonly<Record<string, string>> = {}): { form: HowForm; line: string }[] {
   const b = v.build, out: { form: HowForm; line: string }[] = []
   const say = (form: HowForm, keys: (keyof Build)[]) => { const has = keys.filter((k) => b[k] !== undefined); if (has.length) out.push({ form, line: saidRules(b, Object.fromEntries(has.map((k) => [k, b[k]]))) }) }
-  say('live', ['first', 'live']); say('ai', ['by', 'care', 'daily']); say('repair', ['repair'])
+  say('grow', ['grow']); say('live', ['first', 'live']); say('ai', ['by', 'care', 'daily']); say('repair', ['repair'])
   const locks = b.locks ?? [], bad = v.tests.filter((t) => t.ok === false).length, open = v.tests.filter((t) => t.ok === null).length
   if (locks.length) out.push({ form: 'locks', line: locks.length > 3 ? `The AI leaves ${locks.length} things alone.` : `The AI leaves this alone: ${list(locks.map((l) => cut(lockName(l, names), 40)))}.` })
   if (v.tests.length) {
@@ -183,4 +185,23 @@ export function howLines(v: Pick<PlanView, 'build' | 'tests'>, names: Readonly<R
   }
   return out
 }
+/** What the world waits for, in one sentence for its creator. */
+export function growLine(g: PlanView['grow'], now: number): string {
+  const w = g.waits
+  if (!w) return 'The AI is about to decide what comes next.'
+  const left = w.missing ?? 0
+  switch (w.why) {
+    case 'off': return 'The AI adds nothing by itself.'
+    case 'plan': return 'What is on the plan comes first. After that the AI adds to the world by itself.'
+    case 'bugs': return 'A bug has to be repaired first. Nothing is built on top of a fault.'
+    case 'money': return `The AI thinks of something new when ${money(left)} more in trading fees is there.`
+    case 'players': return `The AI thinks of something new after ${left === 1 ? 'one more run' : `${left} more runs`}, so that it can see how the game is played.`
+    case 'time': return `The AI thinks of something new in ${span((w.until ?? now) - now)}.`
+    case 'rest': return `Two ideas in a row did not work out, so the AI takes a break and goes on in ${span((w.until ?? now) - now)}.`
+    case 'stopped': return 'Three ideas in a row did not work out, so the AI has stopped. Put something on the plan yourself, and it goes on after that.'
+    case 'full': return 'The game is as large as it can be. The AI only repairs it now.'
+    case 'limit': return 'Your limit a day is too low for a new part of the world.'
+  }
+}
+export const BECAME: Record<PlanView['grow']['parts'][number]['state'], string> = { waits: 'On the plan', live: 'In the game', failed: 'Did not pass its tests', down: 'Taken out again', no: 'Left out' }
 export { isOwn, MEASURES }

@@ -1,4 +1,5 @@
 import type { Build, Care, DiaryLine, Next, Step } from './director'
+import type { GrownView, GrowWait } from './grow'
 import type { InLine } from './in-line'
 import type { Builder, Item, Moment, PlaySettings, Rule, Settings, Tier } from './types'
 
@@ -12,6 +13,7 @@ export interface PlanRow {
   /** The most the next try can cost, and what went into it so far. In micros. */ most: number; spent: number
   by?: Builder; care?: Care; state: RowState
   /** Why it is stuck. */ why?: string
+  /** The AI thought of this one by itself, and this is its reason. */ idea?: string
 }
 /** A finished version that players do not have yet. */
 export interface TryoutView {
@@ -41,7 +43,10 @@ export interface PlanView {
   /** An older version that is on its way back. */ back: number | null
   builder: Builder
   /** In the version players have. */ tests: TestView[]; live: number
+  /** The world that goes on growing. */ grow: GrowView
 }
+/** waits: why nothing new begins right now. Null: the AI thinks of something soon. parts: what it thought of so far, the newest first. */
+export interface GrowView { on: boolean; words: string; waits: { why: GrowWait; until?: number; missing?: number } | null; parts: (GrownView & { seen: string })[] }
 
 /** A version in the frame of the studio. Nothing in it counts: it gets practice coins and no session. */
 export interface LookView {

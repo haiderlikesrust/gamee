@@ -12,6 +12,8 @@ import { settingsOf } from '../lookup'
 import { checkBrief, freshCheck, strayIn, type Checked } from './brief-part'
 import { carryOver } from './carry'
 import { demoBuild } from './demo-builder'
+import { against, foundKey, guardPart, SOAK, worldOf, type Guard } from './grow-guard'
+import { grownOf } from './grown'
 import { baseKey, buildOf, carried, claimJob, failJob, jobBugs, jobById, milestoneName, MOVED, openRepair, postpone, releaseBugs, seenByBot, sentBack, takenDown, UNTESTED, type Untested } from './jobs'
 import { AiPausedError, BudgetError, chat, priceOf, requireCredit, StoppedError, type ChargeSource, type ContentPart, type Message, type PriceTier, type ToolCall } from './openrouter'
 import { chargeNote, makeTexture } from './pictures'
@@ -54,6 +56,10 @@ export interface BuildContext {
   redo: number | null
   /** Locks, tests and remarks of the creator. */
   orders: Orders
+  /** Only for a part of the world that the AI thought of by itself: what it is compared with. */
+  guard?: Guard
+  /** Plays a build that has passed for longer, with other chances. Null: it holds. */
+  soak(): Promise<string | null>
   resumed: boolean
   /** Files with work of an earlier job that were changed in the version below as well, so that they are not in the folder. */
   left?: string[]
@@ -152,6 +158,8 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
       try { await playtest(game.id, versionDir(game.id, from), { signal: AbortSignal.any([signal, late.signal]), at, seconds: 10, begun }); return true } catch (e) { if (signal.aborted) throw e; return false } finally { clearTimeout(t) }
     }
     const playing = patience(signal, (text) => addEvent(game.id, 'info', 'progress', text, job.id), judged)
+    /** Hash of the files that were played for longer and held. */
+    let soaked: string | undefined
     const context: BuildContext = {
       job, game, bugs, from, redo, orders, resumed, left, signal,
       ws: { root: work, original: start.manifest, lockScoring: job.kind === 'autofix', ...(job.kind !== 'autofix' && orders.locks.length && { guard: (now) => overLocks(orders, { ...(now.manifest && { manifest: now.manifest }), ...(now.file && { files: { ...orders.before.files, [now.file]: '' } }) }) }), editOnly: job.milestone === 'playable', ...(job.milestone === 'playable' && { readRoom: READ_ROOM }) },
@@ -167,9 +175,14 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
         if ('problems' in built) return { ok: false, text: `FAILED before playing. Fix this first:\n${built.problems}` }
         const hash = hashSource(work)
         if (known?.hash === hash) { const { outcome } = known; known = undefined; return outcome }
-        const result = await playing((begun) => playtest(game.id, out, { signal, begun, twice: true }))
+        const result = await playing((begun) => playtest(game.id, out, { signal, begun, twice: true, seek: context.guard?.key }))
         if (!result) return { ok: false, text: TOO_HEAVY }
-        const { report } = result
+        const { report } = result, { guard } = context
+        // How heavy a game is can only be compared on one machine.
+        if (guard && report.ok && result.where !== guard.where) {
+          const there = await playtest(game.id, versionDir(game.id, from), { signal, at: result.where }).catch((e: unknown) => { if (signal.aborted) throw e; return null })
+          if (there?.report.ok) Object.assign(guard, { was: { ...there.report, again: guard.was.again }, where: result.where })
+        }
         if (slowHere(report)) {
           const slower = async (sure: boolean) => {
             const first = await old(result.where, sure), was = first?.fps?.average ?? null, now = report.fps!.average
@@ -184,6 +197,19 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
         }
         return { ok: result.report.ok, text: mapStack(describeReport(result.report), out), tested: { hash, ...result } }
       },
+      async soak() {
+        const hash = hashSource(work)
+        if (soaked === hash) return null
+        const built = await build(work, out, game.id)
+        if ('problems' in built) return built.problems
+        for (let i = 0; i < SOAK.times; i++) {
+          const r = await playing((begun) => playtest(game.id, out, { signal, begun, seconds: SOAK.seconds }))
+          if (!r) return TOO_HEAVY
+          if (!r.report.ok) return `Played for ${SOAK.seconds} seconds, and that found something:\n${mapStack(describeReport(r.report), out)}`
+        }
+        soaked = hash
+        return null
+      },
       async testRooms(t) {
         // The last build in `out` can be of other files.
         if (t.report.rooms === undefined && !('problems' in await build(work, out, game.id))) t.report.rooms = await testTogether(game.id, out, signal)
@@ -195,7 +221,18 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
       if (resumed) known = { outcome: await context.test(), hash: hashSource(work) }
       run('DELETE FROM kv WHERE key = ?', untestedKey(job.id))
     }
-    if (!resumed || back) addEvent(game.id, 'info', 'build_started', startLine(job, bugs.length, redo, back !== null), job.id)
+    const part = job.kind === 'request' ? grownOf(game.id, job.card) : null
+    if (!resumed || back) addEvent(game.id, 'info', 'build_started', part && !back ? `Started building a new part of the world: ${part.title}.` : startLine(job, bugs.length, redo, back !== null), job.id)
+    if (part) {
+      // Nothing is added to a game that does not hold by itself, and nothing else tells how heavy it was.
+      const live = () => playing((begun) => playtest(game.id, versionDir(game.id, from), { signal, begun, twice: true }))
+      let was = await live()
+      // One test can be wrong, and an idea should not be lost over it.
+      if (!was?.report.ok) was = await live()
+      if (!was?.report.ok) throw new BuildFailed(`The live version did not pass: ${was?.report.reasons.join(' ') ?? 'too heavy'}`, 'The version that is live has a problem of its own, and that has to be repaired first.')
+      const rooms = get<{ rooms: string | null }>('SELECT rooms FROM versions WHERE game_id = ? AND n = ?', game.id, from)?.rooms
+      context.guard = { part, key: foundKey(part.card), before: worldOf(path.join(versionDir(game.id, from), 'src')), was: was.report, where: was.where, together: rooms === 'works' }
+    }
     const result = env().AI_MODE === 'demo' ? await demoBuild(context) : await modelBuild(context)
 
     // The manifest is checked again here, whatever wrote it.
@@ -206,6 +243,14 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
     const over = overLocks(orders, snapshot(work)), lost = lostTests(orders, result.tested.report)
     if (job.kind !== 'autofix' && over) throw new BuildFailed(over, 'It changed something that the creator has locked.')
     if (job.kind !== 'autofix' && lost) throw new BuildFailed(lost, 'A test of the creator that held before does not hold any more.')
+    if (context.guard) {
+      // Whatever wrote it, and also when its money ran out before it could say that it was done.
+      if (context.guard.together) await context.testRooms(result.tested)
+      const why = against(context.guard, work, result.tested.report) ?? (await context.soak())
+      if (why) throw new BuildFailed(why, 'It did not pass the stricter tests for new parts of the world, so players do not get it.')
+      requireSameVersion(game)
+      requireMine(job)
+    }
     const again = result.tested.report.again
     // Whoever says it is repaired is wrong when the test still sees it. So it counts as a try, and after three it is given up.
     const fixed = new Set(result.fixedBugs.filter((id) => !(again?.same === false && isSameBug(bugs, id))))
@@ -472,7 +517,8 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
         const name = call.function.name
         if (name === 'playtest') {
           const t = await test()
-          result = t.text + locksNote() + (t.tested ? testLines(c.orders, t.tested.report) : '')
+          const no = c.guard ? against(c.guard, ws.root, t.tested?.report ?? null) : null
+          result = t.text + locksNote() + (t.tested ? testLines(c.orders, t.tested.report) : '') + (no ? `\nNot good enough for a new part yet:\n${no}` : '')
           if (t.tested?.screenshot) pictures.push(await forModel(t.tested.screenshot))
         } else if (name === 'generate_texture') {
           if (textures >= MAX_TEXTURES) throw new ToolError(`The limit is ${MAX_TEXTURES} textures per job.`)
@@ -507,6 +553,9 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
             reminded = true
             throw new ToolError(`Not accepted yet. These rules of the creator still do nothing: ${waiting.join(', ')}. The task says what each one needs. Build them. If one is truly impossible in this game, call finish again.`)
           }
+          // What is known by now is said before the long tests of playing together.
+          const early = c.guard ? against(c.guard, ws.root, lastPass!.report) : null
+          if (early) throw new ToolError(`Not accepted.\n${early}`)
           if (!ws.editOnly && job.kind !== 'autofix' && !roomsTold) {
             await c.testRooms(lastPass!)
             const broken = lastPass!.report.rooms?.filter((r) => !r.ok && !r.unsure) ?? []
@@ -514,6 +563,11 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
               roomsTold = true
               throw new ToolError(`Not accepted yet. ${describeRooms(broken)}\nRepair it. If it cannot be done with what is left of the budget, call finish again: then people play this version alone until a later build has repaired it.`)
             }
+          }
+          // Nobody asked for this part, so it only reaches players when nothing at all speaks against it.
+          if (c.guard) {
+            const no = against(c.guard, ws.root, lastPass!.report) ?? (await c.soak())
+            if (no) throw new ToolError(`Not accepted.\n${no}`)
           }
           // "Careful" pays for one more look, by the same AI but as a critic.
           if (job.care === 'careful' && job.kind !== 'autofix' && !looked && left() > job.budget_usd * SECOND_LOOK) {
