@@ -11,6 +11,8 @@ export const SIZE = 8, CELLS = SIZE * SIZE
 export const rowOf = (i) => i >> 3, colOf = (i) => i & 7, cell = (r, c) => r * SIZE + c
 export const inside = (r, c) => r >= 0 && c >= 0 && r < SIZE && c < SIZE
 export const beside = (a, b) => Math.abs(rowOf(a) - rowOf(b)) + Math.abs(colOf(a) - colOf(b)) === 1
+/** From this wave on new stones land without lining up, so that no chain goes on for ever. */
+export const CALM = 7
 /** Seconds between a blast hitting one cell and the next. */
 const STEP = 0.034
 
@@ -18,11 +20,13 @@ let uid = 1
 
 export class Grid {
   /**
-   * o: { shapes, plates, ice, rough, keys, rng, values }
+   * o: { shapes, plates, ice, rough, keys, rng, values, columns }
    * plates, ice and rough are lists of 64 numbers. rng.int(a, b) gives whole numbers, both ends included.
+   * columns: only in a match, eight dice like rng. Then every column has a supply of its own, and nobody gets other
+   * stones than the others because he plays in another order.
    */
   constructor(o) {
-    this.rng = o.rng; this.shapes = o.shapes; this.values = o.values
+    this.rng = o.rng; this.columns = o.columns ?? null; this.shapes = o.shapes; this.values = o.values
     this.plate = o.plates; this.ice = o.ice.map((n, i) => (o.plates[i] ? 0 : n))
     this.keysToCome = o.keys ?? 0
     this.gem = new Array(CELLS).fill(null)
@@ -36,6 +40,8 @@ export class Grid {
 
   // ---- Pieces ---------------------------------------------------------------
 
+  /** What a new stone in column c is drawn with. */
+  dice(c) { return this.columns ? this.columns[c] : this.rng }
   stone(shape = this.rng.int(0, this.shapes - 1), cut = null) { return { id: uid++, kind: 'gem', shape, cut } }
   rough(hard) { return { id: uid++, kind: 'rough', shape: -1, cut: null, hard } }
   /** A stone that does not finish a line at that cell, for the first fill. */
@@ -175,7 +181,7 @@ export class Grid {
       if (p.kind === 'rough') {
         p.hard -= force
         if (p.hard > 0) { say({ t, type: 'split', cell: i, piece: p, open: false, points: 0 }); continue }
-        const now = this.stone(); this.gem[i] = now; done.add(now.id)
+        const now = this.stone(this.dice(colOf(i)).int(0, this.shapes - 1)); this.gem[i] = now; done.add(now.id)
         say({ t, type: 'split', cell: i, piece: p, now, open: true, points: pay(V.rough) }); continue
       }
       this.gem[i] = null
@@ -237,14 +243,14 @@ export class Grid {
       }
       for (; w >= 0; w--) {
         const i = cell(w, c); if (this.plate[i]) continue
-        const key = this.keysToCome > 0 && this.keys < 2 && this.rng.int(0, 5) === 0
+        const rng = this.dice(c), key = this.keysToCome > 0 && this.keys < 2 && rng.int(0, 5) === 0
         if (key) this.keysToCome--
-        this.gem[i] = key ? { id: uid++, kind: 'key', shape: -1, cut: null } : this.stone()
+        this.gem[i] = key ? { id: uid++, kind: 'key', shape: -1, cut: null } : this.stone(rng.int(0, this.shapes - 1))
         news.push({ to: i, from: -1 - extra++, fresh: true })
       }
     }
     for (const n of news) {
-      if (calm) for (let k = 0; k < 9 && this.gem[n.to].kind === 'gem' && this.lineAt(n.to); k++) this.gem[n.to] = this.stone()
+      if (calm) for (let k = 0; k < 9 && this.gem[n.to].kind === 'gem' && this.lineAt(n.to); k++) this.gem[n.to] = this.stone(this.dice(colOf(n.to)).int(0, this.shapes - 1))
       out.push({ ...n, piece: this.gem[n.to] })
     }
     return out
@@ -275,7 +281,7 @@ export class Grid {
   /** A copy to try things on. */
   copy() {
     const g = Object.create(Grid.prototype)
-    Object.assign(g, this, { ice: [...this.ice], gem: this.gem.map((p) => (p ? { ...p } : null)), rng: { int: (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1)) } })
+    Object.assign(g, this, { columns: null, ice: [...this.ice], gem: this.gem.map((p) => (p ? { ...p } : null)), rng: { int: (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1)) } })
     return g
   }
 }

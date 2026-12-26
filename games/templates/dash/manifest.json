@@ -9,6 +9,12 @@
     { "keys": "Space", "action": "Jump, or run along a lit wall" },
     { "keys": "S", "action": "Slide, or drop faster in the air" }
   ],
+  "rooms": [
+    { "way": "versus", "as": "race", "most": 8, "line": "Up to {n} race over the same roofs.", "bots": true },
+    { "way": "versus", "as": "last", "most": 8, "line": "Up to {n} run until the drone has all but one.", "bots": true },
+    { "way": "versus", "as": "fight", "most": 8, "line": "Up to {n} run for the most points.", "bots": true }
+  ],
+  "match": { "most": 8, "side": 4, "goals": [{ "is": "finish" }, { "is": "last" }, { "is": "most" }], "beaten": ["out", "back"], "has": ["bots", "all", "rounds"] },
   "scoring": { "label": "Score", "maxPerSecond": 5000, "maxPerRun": 5000000 },
   "theme": {
     "primary": "#b87a16",
@@ -60,6 +66,7 @@
     "hallMetres": 170,
     "teach": true,
     "seed": 0,
+    "raceMetres": 1200,
     "cameraBack": 5.7,
     "cameraHeight": 3.2,
     "wetness": 1
@@ -74,6 +81,7 @@
     { "key": "leadPerSecond", "label": "How fast the lead comes back", "hint": "6 a second is normal.", "min": 2, "max": 25, "step": 1 },
     { "key": "powerEveryMetres", "label": "Metres between power-ups", "hint": "210 is normal. Magnet, double points, jet pack and shield.", "min": 120, "max": 600, "step": 10 },
     { "key": "roofBlocks", "label": "Rooftops before the next yard", "hint": "3 is normal. More of them make the way to the yard and the hall longer.", "min": 1, "max": 8, "step": 1 },
+    { "key": "raceMetres", "label": "How long a race with others is", "hint": "In metres. 1200 takes about 80 seconds.", "min": 600, "max": 3000, "step": 100 },
     { "key": "fusePoints", "label": "Points for a fuse", "hint": "10 is normal.", "min": 0, "max": 20, "step": 1 },
     { "key": "missionPoints", "label": "Points for a goal", "hint": "500 is normal. A runner always has three goals.", "min": 0, "max": 1000, "step": 50 },
     { "key": "multiplierMax", "label": "Highest multiplier", "hint": "5 is normal. Three goals add one until the run ends, and 1 switches it off.", "min": 1, "max": 6, "step": 1 }

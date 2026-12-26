@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readTicket, socketUrl } from '../src/components/together/link'
 import { ApiFailure } from '../src/lib/client'
-import { LIMITS, writeUp, type MatchGot, type MatchWorth } from '../src/lib/rooms'
+import { LIMITS, readDown, writeUp, type MatchGot, type MatchWorth } from '../src/lib/rooms'
 import { KNOWN, settle, type KnownId, type MatchDraft } from '../src/lib/match'
 import { createBench, factsOf, formatFacts } from '../rooms/kit/bench'
 import { createLobby } from '../rooms/lobby'
@@ -39,6 +39,18 @@ describe('whoever is here', () => {
     expect(ada.frames).toBe(1)
     expect(ada.link.view.match).toMatchObject({ n: first + 1, got: null, over: null })
     expect(new Set(ada.runs).size).toBe(ada.runs.length)
+  })
+
+  it('a game that is played in step gets the clock of the program through the page, and nobody else does', async () => {
+    const b = createBench(), [ada, bob] = [createPage(b), createPage(b)]
+    for (const p of [ada, bob]) p.link.enter({ want: 'any' })
+    expect(await pass(b, 8000, () => ada.phase() === 'match' && bob.phase() === 'match')).toBe(true)
+    await pass(b, 1000)
+    ada.net(writeUp({ k: 'beat', body: new Uint8Array([1]) }))
+    await pass(b, 1000)
+    // About twenty times a second.
+    const beats = (p: Page) => p.frame.flatMap((m) => (m.t === 'net' ? readDown(new Uint8Array(m.b))!.items.filter((i) => i.k === 'beat') : [])).length
+    expect(beats(ada)).toBeGreaterThan(12); expect(beats(ada)).toBeLessThan(26); expect(beats(bob)).toBe(0)
   })
 
   it('somebody who comes while it runs is told so, and in the next match he is one of them', async () => {

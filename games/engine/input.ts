@@ -267,6 +267,11 @@ export class Input {
     })
     area.addEventListener('pointerup', end); area.addEventListener('pointercancel', end)
   }
+  /** What the button of an action says on a phone right now. null takes it away until there is something to do with it again. Only looks, the action itself stays. */
+  button(action: string, text: string | null) {
+    const el = this.pads.get(action); if (!el || el.dataset.now === String(text)) return
+    el.dataset.now = String(text); el.style.display = text === null ? 'none' : ''; if (text !== null) el.textContent = text
+  }
   private touchButton(action: string, b: Binding) {
     let el = this.pads.get(action)
     if (!el) {

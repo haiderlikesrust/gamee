@@ -1,0 +1,105 @@
+{
+  "engine": 1,
+  "template": "carball",
+  "look": "real",
+  "title": "Floodlight",
+  "tagline": "Fast cars, one big ball and two goals. Hit it from the floor, the walls or the air.",
+  "rooms": [
+    {
+      "way": "versus",
+      "as": "fight",
+      "most": 8,
+      "line": "Up to {n} drivers and one ball. Most goals win.",
+      "bots": true
+    }
+  ],
+  "match": {
+    "most": 8,
+    "side": 4,
+    "goals": [
+      { "is": "most" },
+      { "is": "first" }
+    ],
+    "beaten": ["back"],
+    "has": ["bots", "goals"]
+  },
+  "controls": [
+    { "keys": "W A S D", "action": "drive and steer, turn in the air" },
+    { "keys": "Shift or left click", "action": "boost" },
+    { "keys": "Space", "action": "jump, again with a direction to flip" },
+    { "keys": "Ctrl or right click", "action": "slide, roll in the air" },
+    { "keys": "C", "action": "camera on the ball or on the road" },
+    { "keys": "Q E", "action": "roll in the air" },
+    { "keys": "Gamepad", "action": "triggers drive, A jumps, B boosts" }
+  ],
+  "scoring": {
+    "label": "Points",
+    "maxPerSecond": 1500,
+    "maxPerRun": 200000
+  },
+  "theme": {
+    "primary": "#c8472b",
+    "secondary": "#2f6fb5",
+    "accent": "#ffd28a",
+    "sky": "#2a3448",
+    "ground": "#35383c",
+    "fog": "#262c36",
+    "time": "night",
+    "weather": "clear"
+  },
+  "params": {
+    "matches": 3,
+    "matchMinutes": 2.5,
+    "teamSize": 2,
+    "rivalSkill": 0.2,
+    "skillStep": 0.17,
+    "mateSkill": 0.55,
+    "topSpeed": 36,
+    "acceleration": 34,
+    "boostPower": 30,
+    "boostUse": 30,
+    "boostStart": 40,
+    "jumpPower": 10.5,
+    "gravity": 1,
+    "ballSize": 2.4,
+    "ballBounce": 0.62,
+    "hitPower": 1,
+    "arenaSize": 1,
+    "wrecks": 1,
+    "roomSkill": 0.5
+  },
+  "dials": [
+    { "key": "matches", "label": "Matches in a cup", "hint": "Alone. The other side gets better with every match.", "min": 1, "max": 6, "step": 1 },
+    { "key": "matchMinutes", "label": "Minutes a match lasts", "hint": "Alone. With others your match format decides.", "min": 1, "max": 6, "step": 0.5 },
+    { "key": "teamSize", "label": "Cars on each side", "hint": "Alone. Computers drive the others.", "min": 1, "max": 4, "step": 1 },
+    { "key": "rivalSkill", "label": "How good the other side is", "hint": "In the first match. 0.1 is easy, 0.9 is very hard.", "min": 0.05, "max": 0.95, "step": 0.05 },
+    { "key": "topSpeed", "label": "Top speed", "hint": "36 is normal. With boost a car goes 60 percent faster.", "min": 26, "max": 46, "step": 1 },
+    { "key": "boostPower", "label": "How strong the boost is", "hint": "30 is normal. Under 24 no car can fly.", "min": 18, "max": 45, "step": 1 },
+    { "key": "boostUse", "label": "How fast the boost runs out", "hint": "30 empties a full tank in three seconds.", "min": 5, "max": 60, "step": 5 },
+    { "key": "jumpPower", "label": "How high cars jump", "hint": "10.5 is normal.", "min": 7, "max": 16, "step": 0.5 },
+    { "key": "gravity", "label": "Gravity", "hint": "1 is normal, 0.5 is like on the moon.", "min": 0.4, "max": 1.5, "step": 0.05 },
+    { "key": "ballSize", "label": "Size of the ball", "hint": "Metres from its middle to its skin. 2.4 is normal.", "min": 1.4, "max": 4, "step": 0.1 },
+    { "key": "ballBounce", "label": "How much the ball bounces", "hint": "0.62 is normal, 0.85 hardly stops.", "min": 0.3, "max": 0.88, "step": 0.02 },
+    { "key": "hitPower", "label": "How hard cars hit the ball", "hint": "1 is normal, 2 is twice as much.", "min": 0.3, "max": 2.2, "step": 0.1 },
+    { "key": "arenaSize", "label": "Size of the arena", "hint": "1 is 180 metres long.", "min": 0.75, "max": 1.3, "step": 0.05 },
+    { "key": "wrecks", "label": "Cars can be wrecked", "hint": "1: a hit at full speed takes a car out for three seconds. 0: never.", "min": 0, "max": 1, "step": 1 }
+  ],
+  "moments": [
+    { "key": "goal", "label": "a player scores a goal", "also": [ "a goal", "score", "score a goal", "put the ball in the net", "the ball goes in", "hit the ball into the goal", "every goal", "un gol", "ein tor", "marque un but" ] },
+    { "key": "assist", "label": "a player sets up a goal", "also": [ "an assist", "give an assist", "pass for a goal", "set up a goal" ] },
+    { "key": "save", "label": "a player saves a goal", "also": [ "a save", "make a save", "stop a goal", "keep the ball out", "block a shot", "an epic save" ] },
+    { "key": "shot", "label": "a shot goes towards the goal", "also": [ "a shot on goal", "shoot at the goal", "a shot on target" ] },
+    { "key": "far-goal", "label": "a goal from far away", "also": [ "a long shot", "score from far away", "score from your own half", "a goal from the other end" ] },
+    { "key": "air-goal", "label": "a goal out of the air", "also": [ "an aerial goal", "an aerial", "score in the air", "a flying goal", "score while flying" ] },
+    { "key": "hat-trick", "label": "three goals in one match", "also": [ "a hat trick", "score three goals", "score 3 goals", "three goals" ] },
+    { "key": "golden-goal", "label": "the goal that decides overtime", "also": [ "score in overtime", "win in overtime", "an overtime goal", "a golden goal" ] },
+    { "key": "let-in", "label": "the other side scores", "also": [ "let in a goal", "a goal against you", "the rivals score", "concede a goal" ] },
+    { "key": "clean-sheet", "label": "a match is won without a goal against", "also": [ "a clean sheet", "no goals against you", "win without letting in a goal" ] },
+    { "key": "match-won", "label": "a match is won", "also": [ "win", "win a match", "win a game", "beat the other team", "a win" ] },
+    { "key": "match-lost", "label": "a match is lost", "also": [ "lose a match", "lose", "a lost match" ] },
+    { "key": "cup-won", "label": "the cup is won", "also": [ "win the cup", "win the tournament", "win the final" ] },
+    { "key": "wreck", "label": "another car is wrecked", "also": [ "wreck a car", "a demolition", "demolish a car", "destroy a car", "blow up a rival", "crash into someone at full speed" ] },
+    { "key": "wrecked", "label": "a player is wrecked", "also": [ "your car is wrecked", "get wrecked", "your car is destroyed" ] },
+    { "key": "tank-filled", "label": "a big boost field is taken", "also": [ "fill up the boost", "a full boost", "take a boost", "pick up boost" ] }
+  ]
+}

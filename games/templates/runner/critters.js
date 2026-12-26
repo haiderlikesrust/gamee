@@ -1,4 +1,4 @@
-import { clamp, creature, mix, Sculpt, shade, surface, THREE } from '@ploot/engine'
+import { clamp, creature, mix, Rng, Sculpt, shade, surface, THREE } from '@ploot/engine'
 import { colors } from './looks.js'
 
 // Little island dwellers. They stroll in circles. Land on one to bounce, dash
@@ -29,11 +29,31 @@ export function createCritters(ctx, theme) {
   // One geometry per kind, shared by every critter of the page.
   for (const [name, k] of Object.entries(KINDS)) { const s = new Sculpt(0.8); WEAR[name]?.(s, colors(theme)); k.wear = s.build() }
   function body(k) { const b = creature({ kind: k.kind, size: k.size, colors: k.colors }), m = new THREE.Mesh(k.wear, surface('plain')); m.scale.setScalar(k.size); m.position.copy(b.bones.top.position).negate(); m.castShadow = true; b.bones.top.add(m); return b }
-  const list = { onBop: null }
+  const list = { onBop: null }, dice = new Rng(1), gone = []
+
+  /**
+   * With others everybody lays the course when he gets there, so nobody can count these as enemies of all. Each player has his own:
+   * they stroll by the clock of the match, on every screen in the same place, and only the one who lands on one takes it away.
+   */
+  function stroller(name, k, piece, angle, walk, way, speed) {
+    const b = body(k), m = {
+      kind: name, body: b, position: new THREE.Vector3(), radius: b.radius, height: b.height, dead: false, data: {},
+      center: (out) => out.copy(m.position).setY(m.position.y + b.height * 0.55),
+      stroll(dt) {
+        const a = angle + way * (speed / walk) * ctx.time.now, p = m.position
+        p.set(piece.x + Math.sin(a) * walk, piece.y + 0.02, piece.z + Math.cos(a) * walk)
+        b.object.position.copy(p); b.object.rotation.y = a + way * Math.PI / 2; b.move(Math.cos(a) * way * speed, -Math.sin(a) * way * speed); b.update(dt)
+      },
+      hurt() { m.dead = true; b.die(); gone.push({ m, left: 0.7 }) },
+      remove() { b.object.removeFromParent(); b.dispose() },
+    }
+    ctx.scene.add(b.object); ctx.smooth(b.object); m.stroll(0)
+    return m
+  }
 
   function add(piece, angle, d) {
-    const name = d > 0.25 && ctx.rng.chance(0.4) ? 'nipper' : 'puff', k = KINDS[name], walk = piece.r * 0.52, way = ctx.rng.sign()
-    const m = mobs.add({
+    const { together } = ctx.room, rng = together ? dice : ctx.rng, name = d > 0.25 && rng.chance(0.4) ? 'nipper' : 'puff', k = KINDS[name], walk = piece.r * 0.52, way = rng.sign()
+    const m = together ? stroller(name, k, piece, angle, walk, way, n('critterSpeed') * k.speed * (1 + d * 0.5)) : mobs.add({
       kind: name, body: body(k), at: [piece.x + Math.sin(angle) * walk, piece.y + 0.02, piece.z + Math.cos(angle) * walk],
       health: 1, speed: n('critterSpeed') * k.speed * (1 + d * 0.5), turn: 5, linger: 0.7, color: theme.primary,
       think(m) {
@@ -55,7 +75,9 @@ export function createCritters(ctx, theme) {
     list.onBop?.(m, C, power())
   }
 
-  function step(player) {
+  function step(player, dt = 0) {
+    for (const m of live) m.stroll?.(dt)
+    for (let i = gone.length - 1; i >= 0; i--) { const g = gone[i]; g.m.body.update(dt); if ((g.left -= dt) < 0) { g.m.remove(); gone.splice(i, 1) } }
     if (player.dead) return
     // Damage items make bops reach further and pay more.
     const p = player.position, wide = 1 + (power() - 1) * 0.8
@@ -71,8 +93,8 @@ export function createCritters(ctx, theme) {
   }
   /** Removes the ones that live on a piece. */
   function leave(piece) { for (let i = live.length - 1; i >= 0; i--) if (live[i].data.piece === piece) { live[i].remove(); live.splice(i, 1) } }
-  function clear() { for (const m of live) if (mobs.list.includes(m)) m.remove(); live.length = 0 }
+  function clear() { for (const m of live) if (m.stroll || mobs.list.includes(m)) m.remove(); for (const g of gone) g.m.remove(); live.length = gone.length = 0 }
   /** Keeps them breathing on the title screen. */
   function idle(dt) { for (const m of live) m.body.update(dt) }
-  return Object.assign(list, { live, add, step, idle, leave, clear })
+  return Object.assign(list, { live, seed: (s) => dice.seed(s), add, step, idle, leave, clear })
 }

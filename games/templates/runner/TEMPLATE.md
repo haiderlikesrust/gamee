@@ -23,6 +23,7 @@ Engine: world-pieces, sculpt, bodies, players, third-person, physics, enemies
 | `scenery.js` | cloud sea, far islands, `SKIES`, the first camp | change the world around the course |
 | `stock.js` | draws many copies of a model cheaply | nothing |
 | `bot.js` | plays the game in automatic tests | teach it a new kind of platform |
+| `match.js`, `others.js` | playing together: rules, figures, computers | see below |
 | `posters.js` | the coin on boards and flags (`ctx.signs`) | move or add signs |
 
 ## Theme
@@ -86,6 +87,10 @@ The creator turns the dials in `manifest.json` without a build, and makes rules 
 | `lives`, `score` | the engine | spare lives, score multiplier for one run |
 
 Any other key does nothing until you read it. Use `coin.effect(key)` (multiplies, 1 when not owned), `coin.bonus(key)` (adds, 0 when not owned) or `coin.unlocked(key)` in `startRun` or in a `create...` function.
+
+## With other people
+
+Alone `match` in `main.js` is null. `race`: first at the gate after `raceMetres`. `last`: one storm for all, over in two minutes. `fight`: most points. Coins and critters are everybody's own. A new move needs a number in `POSE` and a line in `figure`. Pieces that move go by `room.clock()` and need `predict`.
 
 ## Safe ways to extend
 

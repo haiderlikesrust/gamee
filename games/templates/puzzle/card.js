@@ -38,7 +38,7 @@ export class Card {
     if (this.state && this.wait <= 0) this.paint()
   }
   paint() {
-    const s = this.state, key = JSON.stringify([s.name, s.moves, s.lines.map((l) => [l.have, l.flying, l.lit > 0]), s.points, s.note, s.set, s.stars])
+    const s = this.state, key = JSON.stringify([s.name, s.place, s.of, s.moves, s.lines.map((l) => [l.have, l.flying, l.lit > 0]), s.points, s.note, s.set, s.stars])
     if (key === this.key) return
     this.key = key; this.wait = 0.07
     this.sheet.draw((g, w, h) => (this.side ? this.upright(g, w, h, s) : this.across(g, w, h, s)))
@@ -47,20 +47,22 @@ export class Card {
     // The name of the tray stands here when there is no plate for it.
     const down = this.layout.named ? 0 : 0.5
     if (down) write(g, s.name, w / 2, 0.68, 0.4, { color: NOTE, max: w - 0.6 })
-    write(g, 'Moves', w / 2, 0.7 + down, 0.4, { color: FAINT }); write(g, String(s.moves), w / 2, 1.42 + down, 1.3, { color: short(s) ? ALARM : INK, weight: 700 })
+    write(g, s.place ? `Of ${s.of} you are` : 'Moves', w / 2, 0.7 + down, 0.4, { color: FAINT, max: w - 0.6 }); write(g, s.place ?? String(s.moves), w / 2, 1.42 + down, 1.3, { color: !s.place && short(s) ? ALARM : INK, weight: 700 })
     rule(g, 0.4, 2.16 + down, w - 0.4)
     // A low screen shows the card small, so its note is written larger there.
     const note = s.note && fit(g, s.note, this.layout.low ? 0.41 : 0.33, w - 0.5, 3)
     const n = s.lines.length, two = n > 3, rows = two ? Math.ceil(n / 2) : n, top = 2.3 + down, room = h - top - 1 - (note ? note.height + 0.24 : 0), step = Math.min(1, room / rows), size = Math.min(n === 1 && s.lines[0].kind !== 'score' ? 1.1 : 0.82, step * 0.94)
     s.lines.forEach((l, i) => { const x = two ? (i % 2 ? w * 0.52 : 0.26) : w * 0.17, y = top + step * ((two ? i >> 1 : i) + 0.5) + (room - step * rows) / 2; this.line(g, l, x, y, size, two ? 1 : 2.2, s.set) })
     if (note) say(g, note, w / 2, h - 0.98 - note.height / 2, { color: NOTE })
-    rule(g, 0.4, h - 0.84, w - 0.4); this.stars(g, 0.5, h - 0.42, w - 1, s)
+    rule(g, 0.4, h - 0.84, w - 0.4); if (s.place) this.pays(g, w / 2, h - 0.42, w - 0.8, s); else this.stars(g, 0.5, h - 0.42, w - 1, s)
   }
+  /** With others there are no stars. What a filled order brings stands there instead. */
+  pays(g, x, y, w, s) { write(g, `Filled: ${count(s.bonus)} points`, x, y, 0.36, { color: NOTE, max: w }) }
   /** The same facts side by side, for a card above the tray. k is how much taller than usual it is. */
   across(g, w, h, s) {
     const k = h / 3.1, n = s.lines.length, two = n > 3, cols = two ? 3 : n, wide = (w - 2.7) / cols
-    write(g, 'Moves', 1.2, 0.42 * k, 0.38 * k, { color: FAINT })
-    write(g, String(s.moves), 1.2, 1.2 * k, 1.25 * k, { color: short(s) ? ALARM : INK, weight: 700, max: 1.9 })
+    write(g, s.place ? `Place of ${s.of}` : 'Moves', 1.2, 0.42 * k, 0.38 * k, { color: FAINT, max: 2 })
+    write(g, s.place ?? String(s.moves), 1.2, 1.2 * k, 1.25 * k, { color: !s.place && short(s) ? ALARM : INK, weight: 700, max: 1.9 })
     g.strokeStyle = RULE; g.lineWidth = 0.025; g.beginPath(); g.moveTo(2.4, 0.25); g.lineTo(2.4, 1.95 * k); g.stroke()
     const size = (two ? 0.74 : n > 2 ? 0.8 : 0.95) * Math.min(k, two ? 1.1 : 1.2)
     s.lines.forEach((l, i) => {
@@ -68,7 +70,7 @@ export class Card {
       this.line(g, l, x, y, size, Math.min(1.8, 2.3 + wide * (i % cols + 1) - x - size * 1.22), s.set)
     })
     rule(g, 0.3, 2.12 * k, w - 0.3)
-    if (s.note) wrap(g, s.note, w / 2, 2.6 * k, 0.38 * k, w - 0.7, { color: NOTE }); else this.stars(g, 1.2, 2.58 * k, w - 2.4, s)
+    if (s.note) wrap(g, s.note, w / 2, 2.6 * k, 0.38 * k, w - 0.7, { color: NOTE }); else if (s.place) this.pays(g, w / 2, 2.58 * k, w - 1, s); else this.stars(g, 1.2, 2.58 * k, w - 2.4, s)
   }
   line(g, l, x, y, size, max, set) {
     const left = l.need - l.have + (l.flying ?? 0), lit = l.lit > 0

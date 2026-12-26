@@ -144,7 +144,7 @@ export const BODY_KINDS: Record<string, (o: BoxBodyOptions) => Character | Creat
 const OLD = ['computeBase', 'apply', 'solveArm'] as const
 
 export class BoxBody extends Character {
-  private readonly skin_: LifeMaterial
+  private skin_!: LifeMaterial
   private readonly tail: THREE.Bone; private tailAt = 0
   constructor(o: BoxBodyOptions = {}) {
     // The smallest ready body, for its bones and hands. Its clay never reaches the screen.
@@ -158,14 +158,27 @@ export class BoxBody extends Character {
     b.hips.position.set(0, d.hipY, 0); for (const n of J) b[n].quaternion.identity()
     const old = this.mesh; old.removeFromParent(); old.skeleton.dispose(); (old.material as THREE.Material).dispose()
     this.object.updateMatrixWorld(true)
+    this.wear(o, d)
+    for (const [n, c] of Object.entries(CLIPS)) me.custom.set(n, c)
+    me.pose.fill(0); this.update(0)
+  }
+  /** Puts on another look, for somebody who says how he looks after he was seen first. */
+  dress(look: string) {
+    if (!LOOKS[look]) return
+    const me = this as unknown as Inner & { mesh: THREE.SkinnedMesh; material: THREE.Material }, { object: o, bones: b } = this, old = me.mesh, was = me.material, home = o.parent, at = o.position.clone(), turn = o.quaternion.clone()
+    // The boxes are painted for a body that stands still at the middle of the world.
+    o.removeFromParent(); o.position.set(0, 0, 0); o.quaternion.identity(); b.hips.position.set(0, me.d.hipY, 0); for (const n of J) b[n].quaternion.identity(); this.tail.quaternion.identity(); o.updateMatrixWorld(true)
+    this.wear({ look }, me.d); old.removeFromParent(); old.skeleton.dispose(); was.dispose()
+    o.position.copy(at); o.quaternion.copy(turn); home?.add(o); this.update(0)
+  }
+  private wear(o: BoxBodyOptions, d: Dim) {
+    const me = this as unknown as { mesh: THREE.SkinnedMesh; material: unknown; radius: number }, b = this.bones
     const look = o.look ?? 'miner', born = o.kind === 'villager' || look === 'villager'
     if (!born && !LOOKS[look]) throw new Error(`Unknown look "${look}". Looks: ${Object.keys(LOOKS).join(', ')}, or kind 'villager' with a seed`)
     const seed = born ? Math.abs(Math.round(o.seed ?? 1)) % 64 : (o.seed ?? 1), skin = skinOf(`${born ? `villager ${seed}` : look} ${d.k}`, seed, PX * d.k, () => person(born ? villager(seed) : LOOKS[look]!))
     const made = skinMesh(skin, { ...b, tail: this.tail }, this.height)
     me.mesh = made.mesh; me.material = asClay(made.material); this.skin_ = made.material; me.radius = 0.34 * d.k
     this.object.add(made.mesh)
-    for (const [n, c] of Object.entries(CLIPS)) me.custom.set(n, c)
-    me.pose.fill(0); this.update(0)
   }
   override hold(w: Weapon | null) { super.hold(w); this.share(w); return this }
   override holdLeft(w: Weapon | null) { super.holdLeft(w); this.share(w); return this }

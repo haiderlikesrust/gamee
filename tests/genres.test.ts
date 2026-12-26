@@ -20,7 +20,7 @@ const rows = readFileSync(path.join(project, 'docs/TEMPLATES.md'), 'utf8').match
   .map(([, id, name, line, catches]) => ({ id: id!, name: name!, line: line!, catches: catches!.split(', ') }))
 
 test('the library is the list in docs/TEMPLATES.md, and every template has a cover', () => {
-  expect(rows).toHaveLength(24)
+  expect(rows).toHaveLength(25)
   expect(rows.map(({ id, name, line }) => ({ id, name, blurb: `${line}.` }))).toEqual(TEMPLATE_IDS.map((id) => ({ id, name: TEMPLATES[id].name, blurb: TEMPLATES[id].blurb })))
   for (const id of TEMPLATE_IDS) expect(existsSync(path.join(project, 'public', TEMPLATES[id].cover)), id).toBe(true)
 })
@@ -43,6 +43,7 @@ const OWNERS: [accept: string, prompt: string][] = [
   ['fps', 'youre on a rooftop with a scope. hold breath. one bullet one bear'],
   ['slasher', 'angry chef with two giant knives cuts up an army of killer vegetables. camera behind him, combos, roll out of the way'],
   ['slasher', 'big dad with an axe kills gods one after another, each one is the size of a building'],
+  ['carball', 'rocket league with vintage taxis, three a side, crowd goes wild when somebody scores'],
   ['racer', 'need for speed, tokyo at night, sideways round every corner'],
   ['racer', 'chase the ghost of my own best time around a snowy mountain circuit on a superbike, leaderboard for fastest holder'],
   ['runner', 'sonic but hes a green candle'],
@@ -101,7 +102,7 @@ const OWNERS: [accept: string, prompt: string][] = [
 ]
 
 test('prompts as people type them get a template that fits, and a kind of game nobody made stays open', () => {
-  expect(OWNERS).toHaveLength(60)
+  expect(OWNERS).toHaveLength(61)
   expect(new Set(OWNERS.flatMap(([accept]) => accept.split(','))).size).toBe(TEMPLATE_IDS.length + 1)
   const picks = OWNERS.map(([accept, prompt]) => ({ accept, prompt, ...templateFromWords(prompt) }))
   expect(picks.filter((p) => p.accept ? !p.accept.split(',').includes(p.template) : p.clear).map((p) => `${p.prompt} (got ${p.template})`)).toEqual([])
@@ -220,7 +221,7 @@ test('the nearest template is itself, then a neighbour, and there is always one'
   const now = Object.fromEntries(TEMPLATE_IDS.slice(4).map((t) => [t, nearestOf(t, ['fps', 'slasher', 'racer', 'runner'])]))
   expect(now).toEqual({
     survivors: 'fps', royale: 'fps', skies: 'racer', tanks: 'fps', fighter: 'slasher', dungeon: 'slasher', horror: 'fps', dash: 'runner', towers: 'fps', blocks: 'runner',
-    farm: 'runner', tycoon: 'runner', tactics: 'runner', striker: 'runner', golf: 'runner', puzzle: 'runner', party: 'runner', rhythm: 'runner', city: 'racer', cards: 'runner',
+    farm: 'runner', tycoon: 'runner', tactics: 'runner', striker: 'runner', carball: 'racer', golf: 'runner', puzzle: 'runner', party: 'runner', rhythm: 'runner', city: 'racer', cards: 'runner',
   })
 })
 

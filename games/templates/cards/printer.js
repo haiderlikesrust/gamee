@@ -40,6 +40,14 @@ export class Printer {
     old.dispose()
   }
 
+  /** Backs of the cards of somebody else at the table. 0 is the back that all rivals have. */
+  dressRival(skin) {
+    if (skin === (this.rivalLook ?? 0)) return
+    this.rivalLook = skin
+    const old = this.rivalBack.map
+    this.rivalBack.map = this.rivalBack.emissiveMap = texture(drawBack(skin ? backOf(skin) : RIVAL)); old.dispose()
+  }
+
   /** Puts a card on fire. Returns the material to use and a function to set how far it has burnt. */
   burn(id, mine) { const f = this.face(id, mine); this.burning.map = this.burning.emissiveMap = f.map; this.burning.burn.value = 0; return this.burning }
 

@@ -58,5 +58,6 @@ export function createPowers(ctx, course, runner, on) {
     show(hud) {
       for (const k in POWERS) { const { label, icon, color } = POWERS[k]; hud.meter(k, label, time(k) > 0 ? share(k) : null, { icon, color, low: 0 }) }
     },
+    hide(hud) { for (const k in POWERS) hud.meter(k, POWERS[k].label, null) },
   }
 }

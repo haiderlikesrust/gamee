@@ -13,6 +13,16 @@ export const STARTERS = {
 }
 
 /**
+ * The same three for a duel between two people. The ones above are written for the ladder, and against each other dusk
+ * wins two of three. These are even: 4,000 duels of each pair ended between 48 and 52 to 100. Change one card and measure again.
+ */
+export const DUELS = {
+  ember: { 'cinder-fox': 2, 'spark-moth': 1, firebrand: 2, 'coal-hound': 2, 'forge-beetle': 1, 'kiln-boar': 2, 'ash-raven': 2, 'furnace-bear': 1, 'iron-bull': 1, 'ember-drake': 1, 'marsh-adder': 2, 'grey-wolf': 1, 'hedge-hog': 1, 'meadow-lark': 1 },
+  root: { 'moss-hare': 2, 'hedge-hog': 1, 'meadow-lark': 1, 'deep-roots': 1, 'orchard-ram': 2, 'hollow-stag': 1, harvest: 2, 'bramble-bear': 2, 'mother-oak': 1, 'elder-bull': 1, 'coal-hound': 2, 'gutter-rat': 2, 'night-owl': 1, 'kiln-boar': 1 },
+  dusk: { 'gutter-rat': 1, 'marsh-adder': 1, 'lantern-bat': 1, 'alley-cat': 2, snuff: 1, 'river-fog': 1, 'night-owl': 2, 'cellar-spider': 1, 'grey-wolf': 1, 'pale-heron': 1, 'drowned-eel': 1, 'pale-horse': 1, 'coal-hound': 2, 'hedge-hog': 1, 'orchard-ram': 1, 'old-snail': 1, 'bramble-bear': 1 },
+}
+
+/**
  * Shuffles, then makes sure the opening is playable: at least two cards that cost two
  * candles or less among the first `opening`.
  */

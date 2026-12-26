@@ -10,7 +10,7 @@ const HEX = /^#[0-9a-fA-F]{6}$/
 const COLORS = ['primary', 'secondary', 'accent', 'sky', 'ground', 'fog'] as const
 const ID = /^[a-z0-9][a-z0-9-]{0,31}$/, MOMENT = /^[a-z0-9][a-z0-9-]{0,39}$/, DIAL = /^[A-Za-z][A-Za-z0-9]{0,39}$/
 const LOOKS = ['soft', 'real', 'blocky'], TIMES = ['dawn', 'day', 'dusk', 'night'], WEATHERS = ['clear', 'fog', 'rain', 'snow', 'embers'], PLACES = ['menu', 'shop', 'world', 'moment'], WITHOUT = ['time', 'weather', 'life', 'heal', 'damage', 'speed']
-const GOALS = ['last', 'most', 'first', 'hold', 'carry', 'plant', 'finish', 'waves', 'reach', 'boss', 'game', 'own'], BEATEN = ['out', 'back', 'side'], ABLE = ['help', 'rounds', 'ring', 'uneven', 'roles', 'bots', 'climb', 'find', 'turns', 'relay', 'all'], GOAL = /^[a-z0-9][a-z0-9-]{0,23}$/
+const GOALS = ['last', 'most', 'first', 'hold', 'carry', 'plant', 'finish', 'waves', 'reach', 'boss', 'game', 'own'], BEATEN = ['out', 'back', 'side'], ABLE = ['help', 'rounds', 'ring', 'uneven', 'roles', 'bots', 'climb', 'find', 'turns', 'relay', 'all', 'goals'], GOAL = /^[a-z0-9][a-z0-9-]{0,23}$/
 const WAYS = ['team', 'versus'], KINDS = ['race', 'fight', 'last', 'turns']
 
 /** Returns a clean manifest or throws one error that lists everything wrong with it. */

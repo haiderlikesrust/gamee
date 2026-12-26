@@ -31,6 +31,7 @@ Engine: sculpt, players, physics
 | `title.js` | the title picture, the machine that sells for the coin, `stand()` | change the title |
 | `wet.js`, `paint.js`, `stock.js` | mirror floor, photographs on every model, many copies in one draw | nothing |
 | `bot.js` | plays the game in automatic tests | teach it a new move |
+| `match.js`, `others.js`, `looks-goal.js` | playing together: rules, figures and computers, the goal | see "With other people" |
 | `posters.js` | the coin on boards, on the first roof and on the gantries (`ctx.signs`) | move or add signs |
 
 ## Theme
@@ -65,6 +66,7 @@ Change them in `manifest.json`. Nothing else needs an edit.
 | `roofBlocks`, `yardMetres`, `hallMetres` | 3, 270, 170 | length of the districts | 1 to 8, 120 to 500, 100 to 400 |
 | `teach` | true | hints for a new player. Each one goes away once the player has made that move. They are words only, the way is the same with and without them | |
 | `seed` | 0 | 0 lays a new course every run, any other number always the same course and goals | whole numbers |
+| `raceMetres` | 1200 | how long a race with others is | 600 to 3000 |
 | `cameraBack`, `cameraHeight` | 5.7, 3.2 | metres behind and above the runner | 4.5 to 7.5, 2.6 to 4 |
 | `wetness` | 1 | water on the floors in rain | 0 to 1.3 |
 
@@ -95,6 +97,18 @@ A rule in words often asks for a power-up or for lead on the drone:
 ctx.onRule('free-magnet', () => powers.take('magnet', true))  // 'magnet', 'double', 'jet' or 'shield'. true: a gift is not the moment power-up
 ctx.onRule('head-start', () => { runner.gain(0.5); ctx.hud.toast('Half of your lead is back', { tone: 'good' }) })
 ```
+
+## With other people
+
+Up to 8 run over the same roofs, laid from the same dice (`course.js` is plain data, so every screen and every computer has the same). The game alone is untouched: everything for a match is in `match.js`, `others.js` and `looks-goal.js`, and `match` in `main.js` is null alone.
+
+- `race`: first at the goal, `raceMetres` away. `last`: the lead comes back slower and slower, then it shrinks, so the drone gets everybody in about 150 seconds or in the minutes the creator has set. `fight`: most points when the time is up, with the goals of the game.
+- Only in `last` somebody is out. Else `runner.stays` in `match.js` lets the drone hold him for two seconds, and he runs on. Whoever is out watches: `watch()` in `main.js` lays the roofs where the others are.
+- Fuses, power-ups and the drone are everybody's own, each on his own screen. Nobody can push or stop somebody else. What one runner should do to others goes through `room.send` and `room.on`.
+- The others wear the jacket of their seat (`jacketOf`). `figure` in `others.js` shows them: `POSE` and `room.hands` say whether somebody flies, runs along a wall, slides or stumbles. A new move needs a number there and a line in `figure`.
+- `mind` in `others.js` runs computers along `c.go`. A new section without `c.go` lets them run through everything.
+- `c.goal` ends the way of a race: `finish()` in `rows.js` lays the last roof. Chance in `rows.js` only from `rng` and `c.deal`, and never ask there who plays, or two screens have two courses.
+- What somebody has bought changes only his jacket here. In a match against each other our page leaves strength out.
 
 ## Card packs
 

@@ -12,8 +12,9 @@ import { Slip } from './slip.js'
 import { Stage } from './stage.js'
 import { Tray } from './tray.js'
 import { TRAYS, trayAt } from './trays.js'
+import { Match } from './versus.js'
 
-// A run: tray after tray until the moves and the spare trays are gone.
+// A run: tray after tray until the moves and the spare trays are gone. With others versus.js takes over.
 
 const num = (n) => n.toLocaleString('en-US')
 
@@ -36,6 +37,8 @@ export class Game {
     this.slip = new Slip(ctx, this.layout)
     this.hands = new Hands(ctx)
     this.round = null; this.lean = 0
+    /** Only when people play together. */
+    this.match = ctx.room.together ? new Match(this) : null
   }
 
   /** On an upright screen the lamp would hang over the card, so it stands back there. */
@@ -53,10 +56,12 @@ export class Game {
     const { ctx } = this
     this.arrange()
     this.hands.bind(); this.hands.reset(true); this.slip.close(); this.slip.root.visible = false
-    ctx.run.lives += this.params.spareTrays; ctx.pointer.plane = 0.34
+    ctx.pointer.plane = 0.34
     // A gamepad moves the brass frame, so the free cursor of the engine stays away.
     ctx.pointer.cursor = false
     this.done = 0; this.lean = 1; this.over = false
+    if (this.match) return this.match.start()
+    ctx.run.lives += this.params.spareTrays
     /** The best try at every tray of this run, in points. */
     this.best = {}
     /** The most stars for every tray of this run. */
@@ -196,8 +201,9 @@ export class Game {
 
   update(dt) {
     const { round, slip } = this, asked = slip.open
-    if (this.layout.refresh()) { this.card.place(); slip.build(); this.arrange() }
+    if (this.layout.refresh()) { this.card.place(); slip.build(); this.arrange(); this.match?.scores.place() }
     this.animate(dt)
+    if (this.match) return this.together(dt)
     if (!round || this.over) return
     // The press that closes a slip is not a press on the tray below it.
     if (!slip.open && !asked) {
@@ -212,6 +218,13 @@ export class Game {
     if (!slip.open && round.state === 'out') { round.state = 'over'; this.ctx.time.after(0.5, () => this.out()) }
     if (this.advice && (this.adviceLeft -= dt) <= 0) this.advice = null
     this.card.show(this.facts())
+    this.lean += (0 - this.lean) * Math.min(1, dt * 2.6); this.layout.apply(this.ctx.camera, this.lean)
+  }
+  /** The same with others. There is nothing to ask between two trays, and nobody waits. */
+  together(dt) {
+    this.match.update(dt)
+    if (this.advice && (this.adviceLeft -= dt) <= 0) this.advice = null
+    const facts = this.match.facts(); if (facts) this.card.show(facts)
     this.lean += (0 - this.lean) * Math.min(1, dt * 2.6); this.layout.apply(this.ctx.camera, this.lean)
   }
   /** Things that move on the title screen as well. */

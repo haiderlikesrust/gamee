@@ -351,15 +351,19 @@ export class Hud extends Pieces {
       const k = n.t / 0.85, pop = n.big ? 1 + Math.max(0, 0.16 - n.t) * 4 : 1 + Math.max(0, 0.1 - n.t) * 3
       n.el.style.opacity = V.z > 1 || k >= 1 ? '0' : String(clamp((1 - k) * 2.4)); n.el.style.transform = `translate(${((V.x + 1) / 2) * W + n.dx * k}px,${((1 - V.y) / 2) * H - 18 - 52 * (1 - (1 - k) ** 2)}px) translate(-50%,-50%) scale(${pop})`
     }
+    const names: { el: HTMLElement; x: number; y: number; z: number; w: number }[] = []
     for (const m of this.marks.values()) {
       V.copy(m.at).project(camera)
       let x = V.x, y = V.y; const behind = V.z > 1
       if (behind) { x = -x; y = -Math.abs(y) - 1 }
-      const edge = Math.min(0.92, 1 - (m.low ? 130 : 60) / W), off = behind || Math.abs(x) > edge || Math.abs(y) > 0.88
+      const edge = Math.min(0.92, 1 - (m.low ? 130 : Math.max(60, 16 + m.tag.length * 8)) / W), off = behind || Math.abs(x) > edge || Math.abs(y) > 0.88
       m.el.style.opacity = off && !m.edge ? '0' : '1'
       if (off) { const s = Math.min(edge / Math.abs(x || 1e-6), 0.8 / Math.abs(y || 1e-6)); if (s < 1 || behind) { x *= s; y *= s } if (m.low) y = Math.max(y, -0.5) }
       m.el.style.transform = `translate(${((x + 1) / 2) * W}px,${((1 - y) / 2) * H}px) translate(-50%,-50%)`
+      if (m.low) names.push({ el: m.el.children[1] as HTMLElement, x: ((x + 1) / 2) * W, y: ((1 - y) / 2) * H, z: m.edge ? -2 : behind ? 2 : V.z, w: m.tag.length * 3.6 + 4 })
     }
+    // Names of other people that would lie on each other: first whoever is down or far away, then the nearest. The others keep their dot.
+    names.sort((a, b) => a.z - b.z).forEach((n, i) => { n.el.style.visibility = names.some((o, k) => k < i && o.el.style.visibility !== 'hidden' && Math.abs(o.x - n.x) < o.w + n.w && Math.abs(o.y - n.y) < 24) ? 'hidden' : '' })
     this.framePieces(dt, camera, player !== null)
     if (this.map && player) { this.map.t -= dt; if (this.map.t <= 0) { this.map.t = 0.05; this.drawMap(player, yaw, physics) } }
   }

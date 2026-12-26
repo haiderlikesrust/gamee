@@ -158,14 +158,13 @@ describe('Ending a match while ahead', () => {
 })
 
 describe('Cards', () => {
-  it('nobody can look at the cards of somebody who is away for a moment without showing them to all', () => {
+  it('nobody can look at the cards of somebody who is away for a moment, or play in his place', () => {
     const t = bare(2, factsOf('turns')), piles = [Array.from({ length: 30 }, (_, i) => i), Array.from({ length: 30 }, (_, i) => 100 + i)]
     for (const i of [0, 1]) t.say(i, { t: 'deal', piles }); t.run(100)
     t.say(1, { t: 'fit', hidden: true, slow: false }); t.run(6000)
     const { era } = (t.hands[0]!.texts.findLast((m) => m.t === 'room') as Extract<FromProgram, { t: 'room' }>).room
-    for (let i = 0; i < 10; i++) t.up(0, event({ to: 0, as: 1, era, open: i })); t.run(100)
-    const seen = (i: number) => t.items(i).filter((x) => x.k === 'event' && x.card !== null).length
-    expect(seen(1)).toBe(seen(0))
+    for (let i = 0; i < 10; i++) t.up(0, event({ to: 0, as: 1, era, open: i })); t.up(0, event({ as: 1, era })); t.run(100)
+    for (const i of [0, 1]) expect(t.items(i).filter((x) => x.k === 'event' && (x.card !== null || x.as !== null))).toEqual([])
   })
 })
 

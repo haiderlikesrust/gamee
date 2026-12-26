@@ -16,8 +16,9 @@ const INDOORS = 4.2
  * kinds: the power-ups that lie on the way.
  * way: a list that gets the safe way through, { z, lane, act }. Only the test player has one.
  * onAdd(kind, piece) and onDrop(piece) are called when a piece comes and goes.
+ * goal: metres of a race, 0 for a way without an end. onEnd({ z }) is called when the goal is laid.
  */
-export function createCourse({ rng, num, speedScale = 1, kinds = ['magnet', 'double', 'jet', 'shield'], onAdd = () => {}, onDrop = () => {}, way = null }) {
+export function createCourse({ rng, num, speedScale = 1, kinds = ['magnet', 'double', 'jet', 'shield'], onAdd = () => {}, onDrop = () => {}, way = null, goal = 0, onEnd = () => {} }) {
   const c = {
     floors: [], bars: [], decks: [], walls: [], fuses: [], powers: [], sets: [],
     z: 0, lane: 0, rng, num, speedScale,
@@ -25,6 +26,9 @@ export function createCourse({ rng, num, speedScale = 1, kinds = ['magnet', 'dou
     nextPower: 0, bag: [], set: null,
     /** Up to here the drone catches nobody. It is the end of the first roof, the same in every run. */
     ease: 0,
+    goal,
+    /** The goal of a race, { z }, once it is laid. */
+    end: null,
     /** Places where a new player gets a hint: { z, until, id, lane }. */
     tips: [],
   }
@@ -81,7 +85,7 @@ export function createCourse({ rng, num, speedScale = 1, kinds = ['magnet', 'dou
   /** Closes a lane for something that already stands there, a card stand for example. It draws nothing. */
   c.block = (lane, z) => c.bars.push({ kind: 'full', lane, z0: z - 0.8, z1: z + 0.8, top: 2.7, bottom: 0, stand: true })
 
-  layRows(c)
+  layRows(c, onEnd)
 
   /** True when there is no floor for the three lanes between z0 and z1. */
   c.hole = (z0, z1) => { for (let z = z0; z <= z1; z += 1) if (!c.floors.some((f) => f.lane === null && z >= f.z0 && z <= f.z1)) return true; return false }
@@ -115,7 +119,7 @@ export function createCourse({ rng, num, speedScale = 1, kinds = ['magnet', 'dou
   /** Builds ahead of the runner and lets go of what lies behind. */
   c.step = (z) => {
     let guard = 0
-    while (c.z < z + AHEAD && guard++ < 40) c.next()
+    while (!c.end && c.z < z + AHEAD && guard++ < 40) c.next()
     for (const list of ['floors', 'bars', 'decks', 'walls', 'fuses', 'powers', 'sets']) {
       const l = c[list]
       let n = 0

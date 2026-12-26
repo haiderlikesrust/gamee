@@ -83,12 +83,13 @@ function cabinet(ctx) {
 }
 
 /** Tools and stones around the tray. They stay out of the places where the card and the buttons go. */
-function tools(gems) {
-  const s = sculpt()
+/** together: papers with scores lie where the tools would be, so these make room, see layout.js. */
+function tools(gems, together) {
+  const s = sculpt(), side = together ? 3.4 : 0, front = together ? 3.6 : 0
   // Tweezers.
-  s.group({ at: [7.75, 0.1, 2.9], rot: [0, 0.4, 0] }, (k) => k.mirror((d) => k.tube([[0.02 * d, 0.04, -2.1], [0.24 * d, 0.05, -1.2], [0.26 * d, 0.05, 0.4], [0.03 * d, 0.03, 2]], (t) => 0.1 - t * 0.07, { ...STEEL, seg: 8 })))
+  s.group({ at: [7.75, 0.1, 2.9 + side], rot: [0, 0.4, 0] }, (k) => k.mirror((d) => k.tube([[0.02 * d, 0.04, -2.1], [0.24 * d, 0.05, -1.2], [0.26 * d, 0.05, 0.4], [0.03 * d, 0.03, 2]], (t) => 0.1 - t * 0.07, { ...STEEL, seg: 8 })))
   // A folding loupe with its case swung open.
-  s.group({ at: [7.3, 0.12, -3.6], rot: [0, -0.5, 0] }, (k) => {
+  s.group({ at: together ? [12.6, 0.12, -4.4] : [7.3, 0.12, -3.6], rot: [0, -0.5, 0] }, (k) => {
     k.torus(0.72, 0.13, { ...STEEL, seg: 40 }); k.torus(0.6, 0.05, { at: [0, 0.08, 0], color: '#111', rough: 0.4, seg: 36 }); k.cylinder(0.56, 0.56, 0.1, { color: '#26343a', rough: 0.04, metal: 0.5, seg: 34 })
     k.box([0.26, 0.12, 0.5], { at: [0, 0, 0.95], ...STEEL }); k.cylinder(0.13, 0.13, 0.26, { at: [0, 0.02, 1.2], ...BRASS })
     k.box([1.05, 0.24, 1.9], { at: [0.62, 0.02, 2], rot: [0, 0.5, 0], ...EBONY, round: 0.1 }); k.box([0.5, 0.26, 0.9], { at: [0.62, 0.02, 2], rot: [0, 0.5, 0], ...BRASS, round: 0.04 })
@@ -103,11 +104,11 @@ function tools(gems) {
     k.tube([[-2, 4.12, 0], [0, 4.42, 0], [2, 4.3, 0]], (t) => 0.06 + 0.07 * Math.sin(t * Math.PI), { ...BRASS, seg: 8 })
     for (const [x, y] of [[-2, 4.12], [2, 4.3]]) { const p = y - 2.5; for (let i = 0; i < 3; i++) { const a = i * 2.09 + 0.4; k.tube([[x, y, 0], [x + Math.cos(a) * 0.8, p, Math.sin(a) * 0.8]], 0.016, { ...BRASS, seg: 5 }) } k.lathe([[0, p - 0.2], [0.5, p - 0.14], [0.84, p + 0.02], [0.84, p + 0.05], [0.5, p - 0.1], [0, p - 0.16]], { at: [x, 0, 0], ...BRASS, seg: 28 }) }
   })
-  const lying = [[0, 7.95, 0.2, 1.05, 0.6], [3, 8.4, 0.2, 0.2, 1.2], [5, 7.6, 0.2, 0.15, 2.1], [1, 11.3, 0.2, 4.5, 0.4], [2, -9.6, 0.2, 7.2, 0.4], [1, -7.7, 0.2, 8.4, 1.5], [0, -11.2, 0.2, 6.2, 2.5], [4, 11.5, 0.2, 0.1, 0.2]]
+  const lying = [[0, 7.95 + side * 1.05, 0.2, 1.05 + side * 0.2, 0.6], [3, 8.4 - side * 0.78, 0.2, 0.2 + side * 1.22, 1.2], [5, 7.6 - side * 0.75, 0.2, 0.15 + side * 1.75, 2.1], [1, 11.3, 0.2, 4.5, 0.4], [2, -9.6, 0.2, 7.2, 0.4], [1, -7.7, 0.2, 8.4, 1.5], [0, -11.2, 0.2, 6.2, 2.5], [4, 11.5, 0.2, 0.1, 0.2]]
   // In front of the tray, where an upright phone still has room.
-  s.group({ at: [0, 0.1, 8.3], rot: [0, 1.75, 0] }, (k) => k.mirror((d) => k.tube([[0.02 * d, 0.04, -2.1], [0.24 * d, 0.05, -1.2], [0.26 * d, 0.05, 0.4], [0.03 * d, 0.03, 2]], (t) => 0.1 - t * 0.07, { ...STEEL, seg: 8 })))
-  s.group({ at: [3, 0.05, 7.5], rot: [0, -0.3, 0] }, (k) => { k.box([2, 0.07, 1.25], { color: '#d6e0e6', rough: 0.85, round: 0.02 }); k.box([2, 0.05, 0.55], { at: [0, 0.055, -0.33], rot: [0.05, 0, 0], color: '#d6e0e6', rough: 0.85, round: 0.02 }) })
-  for (const [shape, x, y, z, turn] of [...lying, [4, 3.1, 0.28, 7.7, 0.7], [3, 1.1, 0.2, 6.9, 2], [0, -0.9, 0.2, 6.5, 1.1], [1, 2.6, 0.2, 9.6, 0.4], [5, -3.6, 0.2, 9.3, 2.4]]) { const g = gems.add(shape, [x, y + 0.08, z]); g.rotation.set(0.55, turn, 0.2) }
+  s.group({ at: [0, 0.1, 8.3 + front], rot: [0, 1.75, 0] }, (k) => k.mirror((d) => k.tube([[0.02 * d, 0.04, -2.1], [0.24 * d, 0.05, -1.2], [0.26 * d, 0.05, 0.4], [0.03 * d, 0.03, 2]], (t) => 0.1 - t * 0.07, { ...STEEL, seg: 8 })))
+  s.group({ at: [3, 0.05, 7.5 + front], rot: [0, -0.3, 0] }, (k) => { k.box([2, 0.07, 1.25], { color: '#d6e0e6', rough: 0.85, round: 0.02 }); k.box([2, 0.05, 0.55], { at: [0, 0.055, -0.33], rot: [0.05, 0, 0], color: '#d6e0e6', rough: 0.85, round: 0.02 }) })
+  for (const [shape, x, y, z, turn] of [...lying, [4, 3.1, 0.28, 7.7 + front, 0.7], [3, 1.1, 0.2, 6.9 + front, 2], [0, -0.9, 0.2, 6.5 + front, 1.1], [1, 2.6, 0.2, 9.6 + front, 0.4], [5, -3.6, 0.2, 9.3 + front, 2.4]]) { const g = gems.add(shape, [x, y + 0.08, z]); g.rotation.set(0.55, turn, 0.2) }
   return s
 }
 
@@ -122,7 +123,7 @@ export function makeBench(ctx, gems, power) {
   add(line.mesh(), false)
   add(cabinet(ctx).mesh(), false)
   const lamp = add(lampModel().mesh(), false)
-  add(tools(gems).mesh())
+  add(tools(gems, ctx.room.together).mesh())
   hangPosters(ctx)
   return { light, lamp }
 }

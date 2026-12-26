@@ -16,6 +16,11 @@
     { "keys": "Shift", "action": "Run" },
     { "keys": "V", "action": "Look from behind" }
   ],
+  "rooms": [
+    { "way": "team", "most": 6, "line": "Up to {n} dig, build and light the beacons in one world.", "bots": false },
+    { "way": "versus", "as": "last", "most": 8, "line": "Up to {n} guard a heart and break those of the others.", "bots": true }
+  ],
+  "match": { "most": 8, "side": 4, "together": 6, "goals": [{ "is": "last" }, { "is": "game" }], "beaten": ["out", "back"], "has": ["bots", "help", "ring", "rounds", "uneven", "roles", "find"] },
   "scoring": { "label": "Score", "maxPerSecond": 480, "maxPerRun": 500000 },
   "theme": {
     "primary": "#3f7fa6",
@@ -64,7 +69,12 @@
     "peakGold": 6,
     "peakOpal": 4,
     "appleChance": 0.1,
-    "wheatChance": 0.16
+    "wheatChance": 0.16,
+    "duelSeats": 6,
+    "rivalSkill": 0.62,
+    "aloneMatch": 0,
+    "crewPeace": 0,
+    "matchMinutes": 6
   },
   "dials": [
     { "key": "playerHealth", "label": "Health", "hint": "How much a player can take before the run ends.", "min": 50, "max": 250, "step": 10 },
@@ -77,7 +87,9 @@
     { "key": "dayMinutes", "label": "Minutes of daylight", "hint": "Time to dig before the next night.", "min": 1.4, "max": 8, "step": 0.2 },
     { "key": "nightMinutes", "label": "Minutes of night", "hint": "Creatures come out in this time.", "min": 1, "max": 5, "step": 0.2 },
     { "key": "runSpeed", "label": "Running speed", "hint": "In metres per second.", "min": 5.2, "max": 9.2, "step": 0.2 },
-    { "key": "animals", "label": "Animals", "hint": "How many live near a player. They give food and wool.", "min": 0, "max": 14, "step": 1 },
+    { "key": "rivalSkill", "label": "How well computers fight", "hint": "0.6 is a fair fight. For matches against each other.", "min": 0.2, "max": 1, "step": 0.05 },
+    { "key": "aloneMatch", "label": "Match of hearts for one", "hint": "1: whoever plays alone plays the hearts against computers, not the beacons.", "min": 0, "max": 1, "step": 1 },
+    { "key": "crewPeace", "label": "Friends build in peace", "hint": "1: everybody together has every block. No creatures and no points.", "min": 0, "max": 1, "step": 1 },
     { "key": "fallDamage", "label": "How much a fall hurts", "hint": "0 is not at all.", "min": 0, "max": 12, "step": 1 }
   ],
   "moments": [
@@ -88,7 +100,6 @@
     { "key": "made", "label": "something is made for the first time", "also": ["craft something new", "a new item is crafted"] },
     { "key": "iron-pick", "label": "an iron pick is made", "also": ["craft an iron pickaxe", "an iron pickaxe is made"] },
     { "key": "build", "label": "a block is placed", "also": ["a block you place", "put down a block"] },
-    { "key": "eat", "label": "a player eats something", "also": ["eat food", "a meal is eaten"] },
     { "key": "chest", "label": "a chest is opened", "also": ["a chest is found", "loot a chest"] },
     { "key": "place", "label": "an old place is found", "also": ["find old ruins", "find a ruin", "discover an old place", "discover a ruin", "an ancient ruin is found"] },
     { "key": "cave", "label": "a player enters the first cave", "also": ["walk into a cave", "enter a cave", "find a cave", "go into a cave"] },
@@ -99,6 +110,8 @@
     { "key": "creature", "label": "a creature is beaten", "also": ["a creature"] },
     { "key": "low-health", "label": "health is nearly gone" },
     { "key": "beast", "label": "the beast comes" },
-    { "key": "beast-beaten", "label": "the beast is beaten", "also": ["the boss is beaten"] }
+    { "key": "beast-beaten", "label": "the beast is beaten", "also": ["the boss is beaten"] },
+    { "key": "heart", "label": "the heart of another player is broken", "also": ["break a heart", "a heart is broken"] },
+    { "key": "rival", "label": "another player is beaten", "also": ["beat another player", "a player is beaten"] }
   ]
 }

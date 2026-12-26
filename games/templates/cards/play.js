@@ -280,6 +280,6 @@ export class Play {
     else if (!reader.on) reader.slip.hide()
     // The plate that ends the turn.
     const idle = quiet && !d.sides[0].hand.some((h) => !whyNot(d, 0, h)) && !this.board(0).some((u) => canStrike(d, 0, u)), device = ctx.input.device
-    this.plate.set(this.mine ? (idle || (f?.row === 'end') ? 'done' : 'mine') : 'theirs', L.finger ? '' : device === 'pad' ? 'Button Y' : 'Key T')
+    this.plate.set(this.mine ? (idle || (f?.row === 'end') ? 'done' : 'mine') : 'theirs', L.finger ? '' : device === 'pad' ? 'Button Y' : 'Key T', this.hooks.clock())
   }
 }

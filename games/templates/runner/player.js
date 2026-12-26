@@ -18,10 +18,10 @@ const CLIPS = {
 
 const wish = new THREE.Vector3(), pivot = new THREE.Vector3(), back = new THREE.Vector3(), side = new THREE.Vector3(), NONE = new THREE.Vector2()
 
-/** The explorer with the look the player owns. Also used on the title screen. */
-export function explorerBody(ctx) {
-  const skin = SKINS[Math.round(ctx.coin.bonus('skin')) % 10] ?? {}, t = ctx.theme, trim = ctx.coin.unlocked('gold') ? '#f2bb35' : skin.trim ?? t.primary, main = skin.main ?? t.secondary, height = 1.42, heads = 3.3
-  const body = humanoid({ look: 'adventurer', height, heads, hair: 'short', colors: { main, trim, cloth: skin.cloth ?? '#4f7f8c', dark: '#6b4330', hair: '#6a3f28', skin: '#f2a772' }, scarf: skin.scarf ?? trim })
+/** The explorer with the look the player owns. Also used on the title screen. seat: with others everybody wears the colour of his seat, so all know who is who. */
+export function explorerBody(ctx, seat = null) {
+  const skin = SKINS[Math.round(seat ? seat.look('skin') : ctx.coin.bonus('skin')) % 10] ?? {}, t = ctx.theme, trim = (!seat || seat.me) && ctx.coin.unlocked('gold') ? '#f2bb35' : skin.trim ?? (seat ? '#fff3df' : t.primary), main = seat ? seat.color : skin.main ?? t.secondary, height = 1.42, heads = 3.3
+  const body = humanoid({ look: 'adventurer', height, heads, hair: 'short', colors: { main, trim, cloth: skin.cloth ?? '#4f7f8c', dark: '#6b4330', hair: '#6a3f28', skin: '#f2a772' }, scarf: seat ? seat.color : skin.scarf ?? trim })
   const s = sculpt(); flyingCap(s, { ...colors(t), leather: skin.cap ?? '#8c5636' }, height / heads)
   const cap = s.mesh(); body.bones.head.add(cap)
   for (const [name, clip] of Object.entries(CLIPS)) body.define(name, clip)
@@ -31,7 +31,7 @@ export function explorerBody(ctx) {
 }
 
 /** Cloth wing the explorer hangs from while gliding. */
-function wing(main, stripe) {
+export function wing(main, stripe) {
   const s = sculpt(), n = 8, x = (t) => t * 1.2, y = (t) => -t * t * 0.42, z = (t) => -(Math.abs(t) ** 1.5) * 0.3, deep = (t) => 0.44 * (1 - t * t * 0.62)
   // Eight cloth panels in two colours, bent into a shallow arc.
   for (let i = 0; i < n; i++) {
@@ -60,7 +60,7 @@ export class Explorer extends Player {
 
   constructor(ctx, o) {
     super(ctx, { ...o, radius: 0.34, height: 1.35 }, 0.34, 1.35)
-    const look = explorerBody(ctx)
+    const look = explorerBody(ctx, ctx.room.together ? ctx.room.me : null)
     this.m = readMoves(ctx)
     this.body = look.body
     this.wing = wing(look.trim, look.main); this.wing.position.set(0, 2.12, 0.1); this.wing.visible = false; this.wingSize = 0

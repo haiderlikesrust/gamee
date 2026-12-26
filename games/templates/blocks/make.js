@@ -42,7 +42,7 @@ export function makeAll(bag, steps) { for (const s of steps) if (!bag.make(s)) r
 
 /** What the quick button offers, the most useful first. */
 export function wanted(bag, near, beacons) {
-  const list = [], pick = (n) => hasTool(bag, 'pick', n), sword = (n) => hasTool(bag, 'sword', n), need = beacons.next ? beacons.needs(beacons.next.id) : [], of = (name) => need.find((n) => n.name === name)?.of ?? 0, coal = of('coal') ? 4 : 1
+  const list = [], pick = (n) => hasTool(bag, 'pick', n), sword = (n) => hasTool(bag, 'sword', n), need = beacons.next ? beacons.open(beacons.next.id) : [], of = (name) => need.find((n) => n.name === name)?.of ?? 0, coal = of('coal') ? 4 : 1
   // What the next beacon asks for is not turned into swords and axes.
   const spare = (id) => need.every((n) => !takes(id, n.name) || bag.count(n.name) - takes(id, n.name) >= n.of), good = (...ids) => list.push(...ids.filter(spare))
   if (!pick(1)) list.push('wood_pick')

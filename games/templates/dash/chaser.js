@@ -36,7 +36,7 @@ export function createChaser(ctx, lights) {
     /** For the title: hangs somewhere over the roofs and looks at a place. */
     hover(dt, x, y, z, tx, ty, tz) { t += dt; at.set(x + Math.sin(t * 0.5) * 1.2, y + Math.sin(t * 0.8) * 0.3, z + Math.cos(t * 0.37)); aim.set(tx + Math.sin(t * 0.31) * 5, ty, tz + Math.cos(t * 0.23) * 4); power = 1; beam = 0.55; object.rotation.set(Math.sin(t) * 0.04, Math.atan2(tx - x, tz - z), Math.sin(t * 0.7) * 0.05); place(dt) },
     update(dt, runner) {
-      const p = runner.position, fell = runner.lost, over = runner.dead || fell, k = clamp(runner.lead / runner.leadFull)
+      const p = runner.position, fell = runner.lost, over = runner.down || fell, k = clamp(runner.lead / runner.leadFull)
       t += dt; beam = 1
       near = damp(near, over ? 1 : 1 - smooth(clamp((k - 0.28) / 0.6)), over ? 8 : near < 1 - k ? 4 : 1.2, dt)
       // After a fall it sinks a little way below the edge and shines after him.
@@ -50,7 +50,7 @@ export function createChaser(ctx, lights) {
       const rate = over ? 12 : 9
       at.x = damp(at.x, goal.x, rate * 0.5, dt); at.y = damp(at.y, goal.y, rate * 0.5, dt)
       // Along the way it must not lag behind its own speed.
-      at.z = damp(at.z + runner.velocity.z * dt * (runner.dead ? 0 : 1), goal.z, rate * 0.6, dt)
+      at.z = damp(at.z + runner.velocity.z * dt * (runner.down ? 0 : 1), goal.z, rate * 0.6, dt)
       power = damp(power, over ? 1 : smooth(near * 1.6), 5, dt)
       aim.set(p.x + Math.sin(t * 1.9) * (1 - near) * 0.8, p.y + (over ? 1 : 0.55), p.z + (over ? 0 : 0.5) + (1 - near) * 2)
       object.rotation.set(over ? -0.08 : 0.2, damp(object.rotation.y, over ? Math.atan2(p.x - at.x, p.z - at.z) : 0, 5, dt), damp(object.rotation.z, clamp((at.x - goal.x) * 0.3, -0.4, 0.4), 5, dt))

@@ -1,8 +1,10 @@
 import * as THREE from 'three'
 import { env, lp, nz, osc, sat } from '../engine/audio2'
-import { angleDelta, clamp, lerp, TAU, type Vec3 } from '../engine/math'
+import { angleDelta, clamp, lerp, TAU, toVec, type Vec3 } from '../engine/math'
 import type { HitInfo, Mob } from '../engine/mobs'
+import type { Player } from '../engine/players'
 import type { Ctx } from '../engine/types'
+import type { Reader, Writer } from '../engine/wire'
 import { BEASTS, BoxBeast, quiet } from './beasts'
 import { Grid, lifeWorld, lightOf, type LifeWorld } from './life'
 
@@ -108,7 +110,7 @@ const MINDS: Record<string, Mind> = {
       b.attack(1.8, () => {
         fx.ring(m.position, { radius: 8, color: '#ffd9a0' }); fx.dust(m.position, 10); fx.shake(0.5); audio.play('explosion', { at: m.position, volume: 0.8, pitch: 0.55 })
         const dx = p.position.x - m.position.x, dz = p.position.z - m.position.z, l = Math.hypot(dx, dz) || 1
-        if (l < 6 && h.level(m, 2.6) && h.reaches(m)) p.push((dx / l) * 11, 4.5, (dz / l) * 11)
+        if (h.ctx.room.together) { for (const q of h.near(m, 6)) if (q.dead === false) h.harm(m, 0.3, m.position, 11, q) } else if (l < 6 && h.level(m, 2.6) && h.reaches(m)) p.push((dx / l) * 11, 4.5, (dz / l) * 11)
         for (let i = 0; i <= part * 2; i++) { const a = (i / (part * 2 + 1)) * TAU, q = i ? 3.2 : 0; h.lob(m, V.set(p.position.x + (dx / l) * 5 + Math.sin(a) * q, p.position.y, p.position.z + (dz / l) * 5 + Math.cos(a) * q), { speed: 11, size: 0.42, color: '#8b7f72', splash: 1.7, rock: true }) }
       })
       return
@@ -124,7 +126,7 @@ const MINDS: Record<string, Mind> = {
     if (r < 4.6 && m.every('slam', 2.9 * wild)) {
       const at = new THREE.Vector3(m.position.x + Math.sin(m.yaw) * 2.4, m.position.y + 0.06, m.position.z + Math.cos(m.yaw) * 2.4), time = 1.7 * wild
       b.mood = 0; b.easeRate = 30; h.say(m, 1); fx.warn(at, 3.4, time * 0.56)
-      b.attack(time, () => { fx.ring(at, { radius: 5, color: '#e8d9b8' }); fx.dust(at, 8); fx.shake(0.55); audio.play('explosion', { at, volume: 0.7, pitch: 0.7 }); h.smash(m, true); if (p.grounded && Math.hypot(p.position.x - at.x, p.position.z - at.z) < 3.6 && h.level(m, 2.4) && (h.reaches(m) || h.open(at, m))) h.harm(m, 1.1, at, 9) })
+      b.attack(time, () => { fx.ring(at, { radius: 5, color: '#e8d9b8' }); fx.dust(at, 8); fx.shake(0.55); audio.play('explosion', { at, volume: 0.7, pitch: 0.7 }); h.smash(m, true); for (const q of h.near(m, 9, p)) if (q.grounded && Math.hypot(q.position.x - at.x, q.position.z - at.z) < 3.6 && h.level(m, 2.4, q) && (h.reaches(m, q) || h.open(at, m, q))) h.harm(m, 1.1, at, 9, q) })
     } else if (r > 6.5 && r < 26 && m.every('rock', 4.2 * wild, 0.2) && m.age > 2) {
       b.mood = 1; b.easeRate = 30; h.say(m, 1.25)
       b.attack(1.5 * wild, () => { if (!m.dead) h.lob(m, p.position, { speed: 15, size: 0.5, color: '#8b7f72', splash: 2.3, rock: true }) })
@@ -159,9 +161,11 @@ export class Herd {
   readonly object = new THREE.Group()
   readonly names: Record<string, string>
   private readonly world: LifeWorld | null; private readonly grid: Grid | null
-  private clock = 1; private turn = Math.floor(Math.random() * 12)
+  private clock = 1; private turn = Math.floor(Math.random() * 12); private shared: ((...a: [string, number, number, number, number, number, number, number]) => Mob | null) | null = null; private whose = 0
   constructor(readonly ctx: Ctx, private o: HerdOptions) {
     this.world = o.world ?? lifeWorld(); this.grid = this.world && new Grid(this.world); this.names = o.names ?? {}
+    // With others in the world the host says who comes, and everybody gets the same one.
+    if (ctx.room.playing) this.shared = ctx.room.shared('herd', (kind: string, x: number, y: number, z: number, seed: number, yaw: number, health: number, speed: number) => this.make(kind, new THREE.Vector3(x, y, z), seed, yaw, health, speed), { brief: true })
     for (const [k, { voice: [f, to, s, rough] }] of Object.entries(MINDS)) ctx.audio.define(`beast-${k}`, s + 0.25, (sr) => { const a = osc(sr), c = osc(sr), l = lp(sr); return (t) => { const u = clamp(t / s), hz = lerp(f, to, u) * (1 + Math.sin(t * 34) * 0.05 * rough); return sat(a(hz) * 0.6 + c(hz * 2.02) * 0.3 + l(nz(), hz * 5) * rough * 0.9) * env(t, 0.02, s * 0.45) } }, 0.34)
   }
   get isNight() { return this.o.sky ? this.o.sky.night : this.ctx.sky.time === 'night' }
@@ -173,9 +177,15 @@ export class Herd {
   spawn(kind: string, at: Vec3 | THREE.Vector3, o: { seed?: number; yaw?: number; health?: number; speed?: number } = {}): Mob {
     const w = MINDS[kind]
     if (!w) throw new Error(`Unknown beast "${kind}". Kinds: ${Object.keys(MINDS).join(', ')}`)
-    const body = new BoxBeast({ kind, seed: o.seed ?? 1 + Math.floor(Math.random() * 50) }), fights = w.damage > 0
+    const seed = o.seed ?? 1 + Math.floor(Math.random() * 50), health = Math.round((o.health ?? w.health) * (w.damage > 0 ? this.power : 1)), speed = o.speed ?? w.speed
+    // In a match it appears a moment later, on every screen. Then ctx.mobs.list has it.
+    if (this.shared) { const p = toVec(at, V); return this.shared(kind, p.x, p.y, p.z, seed, o.yaw ?? Math.random() * TAU, health, speed) as Mob }
+    return this.make(kind, at, seed, o.yaw, health, speed)
+  }
+  private make(kind: string, at: Vec3 | THREE.Vector3, seed: number, yaw: number | undefined, health: number, speed: number): Mob {
+    const w = MINDS[kind]!, body = new BoxBeast({ kind, seed }), { room } = this.ctx
     const m = this.ctx.mobs.add({
-      body, at, kind, yaw: o.yaw ?? Math.random() * TAU, health: Math.round((o.health ?? w.health) * (fights ? this.power : 1)), speed: o.speed ?? w.speed, turn: w.turn, weight: w.weight, color: w.color, linger: 0.95,
+      body, at, kind, yaw: yaw ?? Math.random() * TAU, health, speed, turn: w.turn, weight: w.weight, color: w.color, linger: 0.95,
       think: (me, dt) => {
         body.airborne = !me.grounded; body.rising = me.velocity.y
         this.water(me, dt); if (me.dead) return
@@ -189,12 +199,24 @@ export class Herd {
         if (w.group === 'finale') { this.ctx.hud.boss(null); this.ctx.fx.shake(0.6); this.ctx.time.slow(0.35, 0.9) }
         this.ctx.time.after(0.8, () => this.ctx.fx.burst({ at: c.setY(me.position.y + 0.25), count: w.group === 'finale' ? 40 : 12, color: '#e9e2d6', speed: w.group === 'finale' ? 5 : 1.8, size: 0.2, grow: 1.6, shape: 'smoke', life: 0.7, drag: 3, alpha: 0.5, radius: me.radius * 0.6 }))
         if (me.data.sun) return
-        for (const [name, a, z] of w.loot) { const n = a + Math.floor(Math.random() * (z - a + 1)); if (n) this.o.drops?.pop(name, c, n) }
+        // Everybody hears of it, and whoever has beaten it has what it leaves. When the sun or lava did it, nobody has.
+        if (room.together && me.by === null && w.group !== 'finale') return
+        if (!room.together || me.by === room.me.n) for (const [name, a, z] of w.loot) { const n = a + Math.floor(Math.random() * (z - a + 1)); if (n) this.o.drops?.pop(name, c, n) }
         this.o.onBeaten?.(kind, me, hit)
       },
     })
-    m.data.rest = Math.random() * 3; m.data.side = 1
+    m.data.rest = Math.random() * 3; m.data.side = 1; m.data.seed = seed
     return m
+  }
+  /** Everybody within so many metres, or only the one it hunts when nobody else is in the world. */
+  near(m: Mob, r: number, p: Player | null = m.target): readonly Player[] { const { room } = this.ctx; return room.together ? room.folk.filter((q) => !q.dead && m.distance(q.position) < r) : p ? [p] : [] }
+  /** For somebody who comes late: who lives now, with the same numbers as everywhere. */
+  save(w: Writer) { const l = this.ctx.mobs.list.filter((m) => MINDS[m.kind] && !m.dead && !m.seat); w.u16(l.length); for (const m of l) w.u32(m.net).word(m.kind).u8(m.data.seed).f32(m.position.x).f32(m.position.y).f32(m.position.z).f32(m.yaw).f32(m.health).f32(m.maxHealth).f32(m.speed) }
+  load(r: Reader) {
+    for (let n = r.u16(); n > 0 && !r.bad; n--) {
+      const net = r.u32(), kind = r.word(), seed = r.u8(), at = new THREE.Vector3(r.f32(), r.f32(), r.f32()), yaw = r.f32(), health = r.f32(), most = r.f32(), speed = r.f32()
+      if (!r.bad && MINDS[kind]) this.ctx.room.renew(net, () => this.make(kind, at, seed, yaw, most, speed)).health = health
+    }
   }
 
   /** The nearest one in front of the player that no wall hides, or null. half is half the angle. */
@@ -213,17 +235,17 @@ export class Herd {
   // ---- What minds use ----
 
   /** Is the player about as high as this one? */
-  level(m: Mob, most: number) { const p = m.target; return !!p && Math.abs(p.position.y - m.position.y) < most }
+  level(m: Mob, most: number, p: Player | null = m.target) { return !!p && Math.abs(p.position.y - m.position.y) < most }
   /** Is there a free line to the player, from eye to eye or from body to body? No blow goes through a wall. */
-  reaches(m: Mob): boolean { const p = m.target, s = this.ctx.physics; return !!p && (s.sees(m.eye(A), p.eye) || s.sees(m.center(A), B.set(p.position.x, p.position.y + p.height * 0.5, p.position.z))) }
+  reaches(m: Mob, p: Player | null = m.target): boolean { const s = this.ctx.physics; return !!p && (s.sees(m.eye(A), p.eye) || s.sees(m.center(A), B.set(p.position.x, p.position.y + p.height * 0.5, p.position.z))) }
   /** Is the player in the open for something that happens at this place on the ground? With by, that one must have a free line to the place too. */
-  open(at: { x: number; y: number; z: number }, by?: Mob): boolean {
-    const p = this.ctx.player, s = this.ctx.physics
+  open(at: { x: number; y: number; z: number }, by?: Mob, p: Player | null = this.ctx.player): boolean {
+    const s = this.ctx.physics
     return !!p && s.sees(A.set(at.x, at.y + 0.5, at.z), B.set(p.position.x, p.position.y + p.height * 0.5, p.position.z)) && (!by || s.sees(A, by.center(B)))
   }
   /** Hurts the player. The world remembers who did it, for the words at the end of the run. share multiplies the damage of the kind. */
-  harm(m: Mob, share: number, from: { x: number; y: number; z: number }, knock: number) {
-    const p = m.target, w = this.world as { hurtBy?: string | null } | null, was = w?.hurtBy ?? null
+  harm(m: Mob, share: number, from: { x: number; y: number; z: number }, knock: number, p: Player | null = m.target) {
+    const w = this.world as { hurtBy?: string | null } | null, was = w?.hurtBy ?? null
     if (!p) return
     if (w) w.hurtBy = m.kind
     if (!p.hurt(this.damage(m) * share, { from, knock }) && w) w.hurtBy = was
@@ -268,7 +290,7 @@ export class Herd {
   chase(m: Mob, speed: number): boolean {
     const p = m.target
     if (!p) return false
-    const nav = this.ctx.navGrid as unknown as { dir(p: THREE.Vector3, out: THREE.Vector3): boolean } | null
+    const nav = (this.ctx.room.together ? this.ctx.room.grid(p) : this.ctx.navGrid) as unknown as { dir(p: THREE.Vector3, out: THREE.Vector3): boolean } | null
     if (nav && m.distance() > 2 && MINDS[m.kind]!.group !== 'finale' && nav.dir(m.position, WAY)) return this.go(m, m.position.x + WAY.x * 3, m.position.z + WAY.z * 3, speed)
     return this.go(m, p.position.x, p.position.z, speed)
   }
@@ -298,7 +320,7 @@ export class Herd {
     fx.warn(at.clone().setY(at.y + 0.06), o.splash, t); audio.play('swing', { at: from, volume: 0.9, pitch: o.rock ? 0.6 : 1 })
     fx.shoot({ from, dir: v, speed: v.length(), gravity: g, radius: o.size, color: o.color, owner: m, hits: 'player', life: t + 1.5, trail: !o.rock, onEnd: (e) => {
       if (o.rock) { fx.debris(e, { color: o.color, count: 14, size: 0.3, speed: 6 }); fx.dust(e, 5); fx.shake(0.25); audio.play('explosion', { at: e, volume: 0.5, pitch: 0.9 }) } else { fx.burst({ at: e, count: 16, color: '#ffd28a', color2: o.color, speed: 4, size: 0.14, glow: 2.6, life: 0.4, gravity: 8 }); fx.flashLight(e, o.color, 24, 0.25); audio.play('impact', { at: e, volume: 0.8, pitch: 1.2 }) }
-      const p = m.target; if (p && Math.hypot(p.position.x - e.x, p.position.z - e.z) < o.splash && Math.abs(p.position.y + 0.8 - e.y) < 2 && this.open(e)) this.harm(m, o.rock ? 0.9 : 1, e, o.rock ? 8 : 3)
+      for (const p of this.near(m, 60)) if (Math.hypot(p.position.x - e.x, p.position.z - e.z) < o.splash && Math.abs(p.position.y + 0.8 - e.y) < 2 && this.open(e, undefined, this.ctx.room.together ? p : undefined)) this.harm(m, o.rock ? 0.9 : 1, e, o.rock ? 8 : 3, p)
     } })
   }
   /** The finale walks through walls. now breaks at once, without waiting for the next blow. */
@@ -339,6 +361,7 @@ export class Herd {
   /** Called by the engine. */
   update(dt: number) {
     const p = this.ctx.player
+    if (this.shared) { this.together(dt); return }
     if (!this.ctx.run.active || !p || !this.world || (this.clock -= dt) > 0) return
     this.clock = 1.1; quiet.on = STILL || !this.ctx.hud.settings.shake
     const far = 58, k = this.o.kinds, count = { day: 0, night: 0, cave: 0, finale: 0 }
@@ -346,6 +369,24 @@ export class Herd {
     if (count.day < (this.o.day ?? 8) && !this.isNight) this.settle(k?.day ?? ['woolly', 'rootling', 'clucker', 'longear'], 'day', p.position)
     if (this.isNight && count.night < (this.o.night ?? 6)) this.settle(k?.night ?? ['trudger', 'trudger', 'springer', 'lampling'], 'night', p.position)
     if (count.cave < (this.o.cave ?? 4)) this.settle(k?.cave ?? ['lurker'], 'cave', p.position)
+  }
+  /** The same with others: the host looks after one person at a time, and where people stand together there are more, but not as many for each. */
+  private together(dt: number) {
+    const { room, run, mobs, hud } = this.ctx
+    if (!run.active || !this.world || !this.shared) return
+    const last = mobs.list.find((m) => !m.dead && MINDS[m.kind]?.group === 'finale')
+    if (last) hud.boss(this.names[last.kind] ?? 'Old Mossback', last.health / last.maxHealth)
+    if ((this.clock -= dt) > 0) return
+    quiet.on = STILL || !hud.settings.shake
+    const folk = room.folk.filter((q) => !q.dead), n = Math.max(1, folk.length)
+    this.clock = 1.1 / Math.min(3, n)
+    if (!room.host || !folk.length) return
+    const k = this.o.kinds, p = folk[this.whose++ % n]!.position, here = { day: 0, night: 0, cave: 0, finale: 0 }, all = { day: 0, night: 0, cave: 0, finale: 0 }
+    for (const m of [...mobs.list]) { const g = MINDS[m.kind]?.group; if (!g || m.dead || m.seat) continue; if (g !== 'finale' && folk.every((q) => m.distance(q.position) > 58)) { m.remove(); continue } all[g]++; if (m.distance(p) < 44) here[g]++ }
+    const beside = folk.filter((q) => q.position.distanceTo(p) < 30).length, want = (most: number, g: Group) => here[g] < Math.round(most * (1 + 0.4 * (beside - 1))) && all[g] < Math.round(most * Math.min(2.6, 1 + 0.5 * (n - 1)))
+    if (!this.isNight && want(this.o.day ?? 8, 'day')) this.settle(k?.day ?? ['woolly', 'rootling', 'clucker', 'longear'], 'day', p)
+    if (this.isNight && want(this.o.night ?? 6, 'night')) this.settle(k?.night ?? ['trudger', 'trudger', 'springer', 'lampling'], 'night', p)
+    if (want(this.o.cave ?? 4, 'cave')) this.settle(k?.cave ?? ['lurker'], 'cave', p)
   }
   /** Looks for one good place around the player. Not finding one is fine, the next try comes soon. */
   private settle(kinds: readonly string[], group: Group, p: THREE.Vector3) {

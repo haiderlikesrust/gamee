@@ -1,0 +1,116 @@
+{
+  "engine": 1,
+  "template": "royale",
+  "look": "real",
+  "title": "Last Ashore",
+  "tagline": "Two dozen come down. One stays.",
+  "controls": [
+    { "keys": "Space", "action": "jump, open the canopy" },
+    { "keys": "W A S D", "action": "steer in the air, move on the ground" },
+    { "keys": "Shift", "action": "sprint, C to duck or slide" },
+    { "keys": "Mouse", "action": "aim, left to fire, right for the sights" },
+    { "keys": "E", "action": "take a gun, open a post" },
+    { "keys": "H", "action": "put on a bandage" },
+    { "keys": "M", "action": "map" },
+    { "keys": "R", "action": "reload" },
+    { "keys": "1 2 3 or wheel", "action": "change gun" },
+    { "keys": "G", "action": "throw a grenade, V strikes" },
+    { "keys": "No mouse?", "action": "arrows look, Enter fires, Q aims" },
+    { "keys": "Gamepad", "action": "A jumps, RB throws, B bandage, View map" }
+  ],
+  "scoring": {
+    "label": "Points",
+    "maxPerSecond": 2500,
+    "maxPerRun": 100000
+  },
+  "theme": {
+    "primary": "#4f6a72",
+    "secondary": "#c8bb98",
+    "accent": "#e08a3c",
+    "sky": "#a9c3cf",
+    "ground": "#6d7350",
+    "fog": "#b9c7c6",
+    "time": "day",
+    "weather": "clear"
+  },
+  "params": {
+    "rivals": 23,
+    "rivalSkill": 0.36,
+    "matchMinutes": 5.5,
+    "ringSize": 1,
+    "loot": 1,
+    "crates": 2,
+    "mood": "noon",
+    "playerHealth": 100,
+    "playerSpeed": 1,
+    "healRate": 0,
+    "gunPower": 1,
+    "headshot": 2,
+    "kitHealth": 55,
+    "killPoints": 200,
+    "headPoints": 80,
+    "placePoints": 20,
+    "ringPoints": 60,
+    "winPoints": 1500
+  },
+  "rooms": [
+    {
+      "way": "versus",
+      "as": "last",
+      "most": 8,
+      "line": "Up to {n} come down on the island, one stays.",
+      "bots": true
+    }
+  ],
+  "match": {
+    "most": 24,
+    "side": 4,
+    "goals": [
+      {
+        "is": "last"
+      }
+    ],
+    "beaten": [
+      "out"
+    ],
+    "has": [
+      "help",
+      "ring",
+      "bots",
+      "find"
+    ]
+  },
+  "packs": [],
+  "dials": [
+    { "key": "rivals", "label": "Computers alone", "hint": "How many come down with somebody who plays alone.", "min": 5, "max": 23, "step": 1 },
+    { "key": "rivalSkill", "label": "How well computers fight", "hint": "0.1 misses a lot, 0.8 hardly ever.", "min": 0.1, "max": 0.8, "step": 0.02 },
+    { "key": "matchMinutes", "label": "Length of a match", "hint": "Minutes until the ring has closed.", "min": 3, "max": 10, "step": 0.5 },
+    { "key": "ringSize", "label": "How open the last ring is", "hint": "1 is normal. Less lets it close near the beach, more keeps it in the middle.", "min": 0.5, "max": 3, "step": 0.25 },
+    { "key": "loot", "label": "How much lies around", "hint": "1 is normal, 1.4 is plenty.", "min": 0.5, "max": 1.4, "step": 0.1 },
+    { "key": "crates", "label": "Supply crates", "hint": "How many come down from the sky in a match.", "min": 0, "max": 3, "step": 1 },
+    { "key": "playerHealth", "label": "Health", "hint": "How much a player can take.", "min": 50, "max": 200, "step": 10 },
+    { "key": "playerSpeed", "label": "Running speed", "hint": "1 is normal.", "min": 0.8, "max": 1.5, "step": 0.05 },
+    { "key": "healRate", "label": "Healing without bandages", "hint": "Health a second once nobody has hit for a while. 0 is only with bandages.", "min": 0, "max": 20, "step": 1 },
+    { "key": "kitHealth", "label": "What a bandage gives", "hint": "Health for one bandage.", "min": 20, "max": 100, "step": 5 },
+    { "key": "gunPower", "label": "How hard the guns hit", "hint": "1 is normal, 2 is twice as much.", "min": 0.5, "max": 2.5, "step": 0.1 },
+    { "key": "headshot", "label": "Head shots", "hint": "How many times harder a hit in the head is.", "min": 1, "max": 4, "step": 0.1 }
+  ],
+  "moments": [
+    { "key": "landed", "label": "a player lands on the island", "also": ["land", "touch down", "come down with the parachute", "hit the ground"] },
+    { "key": "gun-found", "label": "a gun is picked up", "also": ["find a gun", "pick up a weapon", "a new weapon"] },
+    { "key": "rare-found", "label": "a rare gun is picked up", "also": ["find a rare gun", "find a golden gun", "legendary loot", "a rare weapon"] },
+    { "key": "vest-on", "label": "a vest is put on", "also": ["find armour", "pick up a shield", "armour up"] },
+    { "key": "enemy-beaten", "label": "a rival is beaten", "also": ["a kill", "an elimination", "eliminate somebody", "beat a player", "take somebody out", "an enemy falls"] },
+    { "key": "headshot", "label": "a rival is beaten with a head shot", "also": ["hit the head", "a headshot kill"] },
+    { "key": "chain-three", "label": "three rivals are beaten in a row", "also": ["a kill streak of 3", "three kills without a break", "a kill streak"] },
+    { "key": "treated", "label": "a bandage is put on", "also": ["heal up", "use a medkit", "treat yourself"] },
+    { "key": "crate-called", "label": "a supply crate comes down", "also": ["an airdrop", "a care package", "a supply drop arrives"] },
+    { "key": "crate-opened", "label": "a supply crate is opened", "also": ["loot the airdrop", "open the care package", "take something from the supply drop"] },
+    { "key": "ring-closes", "label": "the ring starts to close", "also": ["the storm moves", "the zone closes", "the circle shrinks"] },
+    { "key": "last-ten", "label": "ten are left", "also": ["make it to the top ten", "top 10", "survive until ten are left"] },
+    { "key": "last-three", "label": "three are left", "also": ["make it to the top three", "top 3", "the final three"] },
+    { "key": "won", "label": "the last rival falls", "also": ["win", "win the match", "be the last one standing", "victory", "first place"] },
+    { "key": "nearly-down", "label": "health runs low", "also": ["nearly die"] },
+    { "key": "store-opened", "label": "a post is opened", "also": ["open the shop", "visit the shop", "spend coins"] }
+  ]
+}

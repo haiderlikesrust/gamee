@@ -73,8 +73,8 @@ export function templateManifest(id: TemplateId): Manifest {
 }
 
 /**
- * The template that plays this kind of game right now, or null. A battle royale has no folder of its own: a shooter whose
- * manifest says that it plays the last one standing, also for somebody alone against computers, is one.
+ * The template that plays this kind of game right now, or null. On a site without the island, a shooter whose manifest says
+ * that it plays the last one standing, also for somebody alone against computers, does for a battle royale.
  */
 export function playedBy(kind: TemplateId): TemplateId | null {
   const ready = templatesOnDisk()
@@ -296,7 +296,8 @@ function matched(text: string): Matched {
   // One clue in three sentences proves little. Asking a model costs a fraction of a cent, a wrong base costs the game its budget.
   const enough = best.score >= Math.min((text.match(/[^ ,]+/g) ?? []).length / Math.min(clues + 2, 4), 6)
   // "Rocket league but no cars" takes away what makes it a racing game. "No cars, just bikes" does not.
-  const denied = unwanted.some((k) => k.rule.side === best.t && k.rule.points >= 4 && !ideas.has(k.rule.idea))
+  const needs = GENRES[best.t].needs && new RegExp(`^(?:${GENRES[best.t].needs!.join('|')})$`)
+  const denied = unwanted.some((k) => (k.rule.side === best.t && k.rule.points >= 4 && !ideas.has(k.rule.idea)) || needs?.test(text.slice(k.at, k.end)))
   return {
     template: near && other > best.score ? near : best.score > 0 ? best.t : 'runner',
     clear: telling && enough && !denied && best.score - rival >= (rival ? 2.5 : 2) && best.score >= rival * 1.4,

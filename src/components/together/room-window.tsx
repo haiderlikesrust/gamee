@@ -71,6 +71,9 @@ export function RoomWindow({ game, account, link, view, onAlone, onAgain, onChan
   const code = view.code
   useEffect(() => { if (code && !open && phase === 'waiting') setSheet(true) }, [code, open, phase])
   useEffect(() => { if (playing) { setSheet(false); setHeld(false) } }, [playing])
+  // Behind an open sheet nothing can have the keyboard, and closing it gives the keyboard to the page. This runs after the sheet
+  // has closed, so whoever holds down a key at the start drives off. A game that needs a click for the mouse still gets its click.
+  useEffect(() => { if (playing && !sheet && !held) frame.current?.focus() }, [playing, sheet, held])
 
   useEffect(() => {
     if (phase !== 'result') { setSettled(false); return }

@@ -8,11 +8,11 @@ const COLORS = Object.fromEntries([...LANDS.map((l) => [l.id, new THREE.Color(l.
 const at = new THREE.Vector3()
 
 export function createBeacons(ctx, land) {
-  const { world, sites } = land, lit = new Set()
+  const { world, sites } = land, lit = new Set(), given = {}
   // One model for all fires: glowing cubes that climb and shrink.
   const cubes = ctx.copies((s) => s.box([1, 1, 1], { color: '#ffffff', glow: 1.1, shade: 0, round: 0 }), { max: SPARKS * 5, shadow: false })
   const fires = Object.values(sites).map((site, n) => ({ site, power: 0, list: Array.from({ length: SPARKS }, (_, i) => { const c = cubes.add({ at: site.at.toArray(), scale: 0.01 }); c.visible = false; return { c, seed: (i * 0.618 + n * 0.31) % 1, turn: (i * i * 7.13) % 6.283 } }) }))
-  const needs = (id) => Object.entries(LANDS.find((l) => l.id === id).need).map(([name, param]) => ({ name, of: Math.max(1, Math.round(ctx.num(param) * ctx.num('beaconCost'))) }))
+  const needs = (id) => Object.entries(LANDS.find((l) => l.id === id).need).map(([name, param]) => ({ name, of: Math.max(1, Math.round(ctx.num(param) * ctx.num('beaconCost') * beacons.crowd())) }))
 
   /** The posts of a lit beacon stand again and carry torches. */
   const mend = (site, on) => {
@@ -22,18 +22,28 @@ export function createBeacons(ctx, land) {
   }
   const beacons = {
     lit, needs,
+    /** Together the fires take more. crew.js puts its own function here. */
+    crowd: () => 1,
+    /** What is still missing: everything that nobody has brought yet. */
+    open: (id) => needs(id).map((n) => ({ ...n, of: n.of - (given[id]?.[n.name] ?? 0) })).filter((n) => n.of > 0),
+    /** How many of a thing lie at a beacon already. */
+    has: (id, name) => given[id]?.[name] ?? 0,
+    give(id, name, n) { if (n > 0) (given[id] ??= {})[name] = (given[id][name] ?? 0) + n },
     get all() { return lit.size >= LANDS.length },
     /** The next one to light: the first of the list that is still cold. */
     get next() { return LANDS.find((l) => !lit.has(l.id) && sites[l.id]) ?? null },
     /** Is everything for this one in the bag? */
-    ready: (id, bag) => needs(id).every((n) => bag.count(n.name) >= n.of),
+    ready: (id, bag) => beacons.open(id).every((n) => bag.count(n.name) >= n.of),
     /** The beacon the player stands at, or null. */
     near(p) { for (const k in sites) if (Math.hypot(sites[k].at.x - p.x, sites[k].at.z - p.z) < 5.2 && Math.abs(sites[k].at.y - p.y) < 6) return sites[k]; return null },
-    reset() { lit.clear(); for (const f of fires) { f.power = 0; for (const s of f.list) s.c.visible = false; mend(f.site, false) } },
-    /** Lights it. Everything it needs is taken from the bag. */
-    light(id, bag) {
+    reset() { lit.clear(); beacons.crowd = () => 1; for (const id in given) delete given[id]; for (const f of fires) { f.power = 0; for (const s of f.list) s.c.visible = false; mend(f.site, false) } },
+    /** For somebody who comes late: which burn and what lies at the others. */
+    save(w) { w.value([[...lit], LANDS.map((l) => needs(l.id).map((n) => given[l.id]?.[n.name] ?? 0))]) },
+    load(r) { const [on, has] = r.value(); for (const id of on) lit.add(id); LANDS.forEach((l, i) => needs(l.id).forEach((n, k) => { (given[l.id] ??= {})[n.name] = has[i][k] })) },
+    /** Lights it. Everything it needs is taken from the bag, if there is one: together it lies there already. */
+    light(id, bag = null) {
       const site = sites[id]
-      if (id !== 'home') for (const n of needs(id)) bag.take(n.name, n.of)
+      if (id !== 'home' && bag) for (const n of needs(id)) bag.take(n.name, n.of)
       lit.add(id); mend(site, true)
       const top = at.copy(site.at).setY(site.at.y + 1), color = `#${COLORS[id].getHexString()}`
       ctx.fx.ring(site.at, { color, radius: 9, life: 0.9 }); ctx.fx.burst({ at: top, count: 60, color, color2: '#ffffff', speed: 9, size: 0.22, glow: 3, life: 1.1, gravity: 7 }); ctx.fx.flashLight(top, color, 90, 0.7); ctx.fx.shake(0.3)

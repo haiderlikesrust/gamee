@@ -12,6 +12,12 @@
     { "keys": "Mouse", "action": "Look around" },
     { "keys": "Space at a wall", "action": "Kick off the wall" }
   ],
+  "rooms": [
+    { "way": "versus", "as": "race", "most": 8, "line": "Up to {n} race over the same islands.", "bots": true },
+    { "way": "versus", "as": "last", "most": 8, "line": "Up to {n} climb until the storm has all but one.", "bots": true },
+    { "way": "versus", "as": "fight", "most": 8, "line": "Up to {n} climb for the most points.", "bots": true }
+  ],
+  "match": { "most": 8, "side": 4, "goals": [{ "is": "finish" }, { "is": "last" }, { "is": "most" }], "beaten": ["out", "back"], "has": ["bots", "all", "rounds"] },
   "scoring": { "label": "Score", "maxPerSecond": 2200, "maxPerRun": 1500000 },
   "theme": {
     "primary": "#ef5b4c",
@@ -70,7 +76,8 @@
     "stormSpeedMax": 1.5,
     "stormRampSeconds": 180,
     "stormGrowth": 0.12,
-    "stormDamage": 14
+    "stormDamage": 14,
+    "raceMetres": 400
   },
   "dials": [
     { "key": "playerHealth", "label": "Health", "hint": "How much a player can take before the run ends.", "min": 40, "max": 300, "step": 10 },

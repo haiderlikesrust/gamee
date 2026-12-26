@@ -1,6 +1,6 @@
 # Playing together: the plan
 
-**This is the plan as it was written, and it is built.** Where the code went further, the code counts: creators shape their own matches, the shooter takes up to 24 people and the racer 8 (`rooms` in each `manifest.json`), and people meet in public and private lobbies with a text chat (3a and 3b).
+**This is the plan as it was written, and it is built.** Where the code went further, the code counts: creators shape their own matches, the shooter takes up to 24 people, the racer and the gem table 8, the card table two, the axe game 8 against each other or 4 together, the block world 6 on one island or 8 against each other (`rooms` in each `manifest.json`), and people meet in public and private lobbies with a text chat (3a and 3b).
 
 The creator decides for each game whether people can play it together. **Runs alone and matches with others both earn.** Types, limits and parsers stand in the contract, `src/lib/rooms.ts`. Everybody builds against it. Who builds what now, and where the code has moved on since, is in [TOGETHER.md](TOGETHER.md).
 
@@ -54,11 +54,13 @@ The words of 2 and 3 are a prototype. **7, 9 and 10 ran on a copy of the real mo
 | `room.shared(name, fn)` | what appears. The host calls it, it runs everywhere with the same `ctx.rng` |
 | `room.send`, `room.on` | what happens once, on every screen in one order |
 | `room.deal`, `room.turn` | hidden cards, whose turn it is |
+| `room.inStep({ step, orders, save, load })` | a whole game that every screen counts itself. Only orders travel |
 | `room.ground(x, z, r)`, `room.zone`, `room.left` | the ring of "last one standing", and how many are left |
 
 - **The engine does the rest**: own body and vehicle 15 times a second, enemies 10 times, damage to the host, equal waves and drops, names, countdown, places, ring, watching. The places: `mobs.ts:172, 222, 258, 282, 394`, `boot.ts:233, 236, 266, 288-292` **[code]**.
 - **One rule for shared things:** what follows from an event goes into a variable that only `room.on` changes, never into `room.state`. Then it is alike everywhere, also after the host left and for somebody who comes late.
-- **Carried by itself:** people on foot, runners, vehicles, mobs, waves, pickups. Not yet: top-down, flyer, armor, duel, crowds, walkers on a path, balls. A game with one of those cannot list `rooms`.
+- **Carried by itself:** people on foot, runners, vehicles, mobs, waves, pickups. Not yet: top-down, flyer, armor, duel, crowds, walkers on a path, the balls of `ctx.balls`. A ball for everybody is `room.ball()`. A game with one of those cannot list `rooms`, except walkers and crowds in a game that plays in step.
+- **In step (`room.inStep`, `games/engine/steps.ts`), for tower defence.** The engine has it. The tower defence game itself does not use it yet (branch st-towers). Every screen counts the whole game itself in the same steps, and only orders travel. The program puts them in one order with a time. A small word of the clock (`beat`) in every packet, every 50 ms, says up to where nothing more can come, and no screen counts further than that. So nobody ever has to take something back. An order counts about 0.3 s after the press at 80 ms ping, and a screen never stays more than 0.6 s behind the clock on purpose. The first who has it sends the state to somebody who comes late. Every 10 s all compare a sum. What most have is right, with two the host, so a changed browser in a match of three cannot give its game to the others. Whoever is different gets the state again, and nobody can ask for it more than once in 2.5 s. Why not the host's army on the wire: 300 walkers 10 times a second are far more than one browser should send, and every tower would aim at old places. Ten waves with four people at 150 ms and 3% loss came out the same to the last digit, with 0.6 KB/s up for each **[ran]**.
 - **To fight, another person is a `Mob` that the wire moves**, so every weapon hits him already. Shots pass through friends.
 - **How late:** people on foot 170 ms at 50 ms ping, 270 ms at 150 ms **[ran]**.
 - **Dying.** Team: down, until a friend helps for 2 s, the next wave comes, or 20 s are over. Fight: back after 3 s, 5 minutes in all. Last one standing: out. Race: you watch. No game writes this itself.
@@ -74,7 +76,7 @@ The words of 2 and 3 are a prototype. **7, 9 and 10 ran on a copy of the real mo
 | Start | Friends: anybody presses Start. Strangers: by itself, when all have loaded or after 20 s. 3 s are counted down, 5 when a win can earn. One person starts at once and others can come in, but never in last one standing |
 | Match | until all are done, one is left, the host's game says so, or time is up (the creator's length and a minute, else 30 minutes). In a race the others have 45 s after the first |
 | Result | The program waits up to 6 s for what the screens say, also for a phone whose connection has just broken. A new version is loaded only afterwards. Strangers: next match after 12 s. If only one is left, nothing starts by itself, and the large button is "Play alone" |
-| Away | Hidden or no connection: a computer plays after 5 s, the seat is free after 60 s. In a duel the one who stayed has then won |
+| Away | Hidden or no connection: a computer plays after 5 s, the seat is free after 60 s. In a duel nobody plays for him, because that would be the browser of his rival, and the one who stayed has won after those 60 s |
 
 - **The link is the room:** `/play/<slug>#room=K7Q2M9XWTB`. An old link is no error. Only private lobbies have one. The code of an open room brings back whoever sat there and nobody else, or friends could meet in it and win over each other.
 - **Who is here:** people in open rooms, and others whose run alone began in the last 10 minutes and still goes on. If there is nobody, there is no room and no second download.
@@ -95,6 +97,16 @@ The words of 2 and 3 are a prototype. **7, 9 and 10 ran on a copy of the real mo
 - **The last team:** contract, receipt and judge already know sides of 2 to 4. The engine learns it later.
 - 100,000 random matches with people who leave, vanish or never say "out" all ended, the longest after 316 s. In 2.5% the first place was shared **[ran, `last-check/judge-check.mjs`]**.
 - **Eight at most.** With 16 the program works as much per person as with 8 (0.45 of a core for 1,000 people), and each gets 11 KB/s instead of 5.5 **[ran]**. It would also need 16 colours and start places, a weak laptop that can draw 15 people (not measured), and 16 people at the same time.
+
+### One ball, and goals
+
+- **Every screen plays the same ball by itself**, on a grid of 60 steps a second of the match clock. Whoever hits it does so on his own screen at once and sends the hit with its step. The others go back to that step, put the hit in and play forward again. So nobody waits for the host. He only sends the ball of 0.6 seconds ago now and then, for somebody who came late or missed something.
+- **A goal is said by the side that takes it.** A person of that side whose own screen has seen the ball go in. When only computers stand there, the host says it. The word goes through the program and gets its clock, and score, kick-offs, halves, overtime and the end follow from these times on every screen.
+- **What a person says about a goal** is one of three words: it was one, it was none, or the ball must come back to the middle. Score and kick-offs follow only from these words and the clock of the program, never from where the ball is on one screen, so they are the same everywhere, also after lost packets or when the host leaves in that moment.
+- **Somebody who gives goals away** is told so by the others. When more of them say no than yes, the goal is taken back before the next kick-off.
+- **Somebody who does not admit a goal** wins nothing with it. The others remember it for their result and ask for a new kick-off, and the play goes on. He can say no to that once for each kick-off, so the ball does not stay in his goal. At the end a side has only won when the other side says so too. If they differ, there is no winner and no prize.
+- **What a changed browser cannot do:** hit the ball from afar, harder than any car can, much harder than his own car is fast, more than 24 times a second, or shoot it by hand in a game without that. The other screens do not believe such a hit.
+- **Measured** with the room kit, football with cars, 60 pictures a second, 23 whole matches of two, four and eight people with 50 to 150 ms and up to 3 of 100 packets lost: goals and results the same on all screens every time. The ball was in the same place on two screens in the middle and at most 0.6 m apart in 9 of 10 moments. In the worst hundredth 0.2 to 1.1 m with 50 ms, 1.0 to 2.3 m with 100 ms, 1.5 to 6.5 m with 150 ms, most of it with lost packets. Two who hit it at the same moment send it off with 41 to 56 m/s and not with the 84 m/s of before. Up about 2 KB/s for each person, down 2 with two people and 9 to 21 with eight **[ran, `tests/template-carball.test.ts` and `tests/room-goals.test.ts` hold the most important ones]**.
 
 ### 3a. Lobbies
 
@@ -320,6 +332,7 @@ Everybody adds test files of his own. Until `rooms/room.ts` stands, `play-check/
 | 5 | the big match as an event, with the shooter | small |
 | 6 | puzzle, dash, runner: race, 8 | small to medium |
 | 7 | slasher, towers: team, 4. Blocks: team, 4 | medium to large |
+| 8 | carball: fight in sides of 1 to 4, one ball for everybody, goals (done on 2026-12-24, see [games/docs/ball.md](../games/docs/ball.md)) | large |
 
 **When the racer runs between two real computers, stop and play it.** Only if it feels good the rest follows. After 3 the owner's sentence works from end to end. **Then stop again.** One program that must always run, one more kind of round and three games are what a small team can keep alive. 4, 6 and 7 wait until people really play together.
 

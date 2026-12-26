@@ -11,6 +11,7 @@ import { doMove, empower, endTurn, hurry, mend, newDuel, SEATS } from './rules.j
 import { Slip } from './signs.js'
 import { MOODS } from './sounds.js'
 import { Stage } from './stage.js'
+import { Match } from './versus.js'
 import { TEMPERS } from './words.js'
 
 // One night at the inn, from the first choice to the last rival. `state` says where we are:
@@ -20,6 +21,7 @@ import { TEMPERS } from './words.js'
 //   after    the last words of a duel
 //   reward   choosing one of three cards
 //   over     nothing more to do
+// With somebody else at the table versus.js leads the evening instead: one duel, and no ladder.
 
 /** Points: for every point of damage to a rival, for each of their creatures that falls, for the win
  * itself, for every percent of health you have left and for every round under twelve. The first is
@@ -41,10 +43,11 @@ export class Night {
     this.stage = new Stage(ctx, layout, printer, this.hooks())
     ctx.onHeal((share) => this.heal(share))
     this.reader = new Reader(ctx, layout, printer)
-    this.play = new Play(ctx, layout, this.stage, this.reader, { move: (m) => this.move(m), end: () => this.endTurn(), note: (text, bad) => this.note(text, bad), hush: () => this.hush(), rule: () => this.foe.rule })
+    this.play = new Play(ctx, layout, this.stage, this.reader, { move: (m) => this.move(m), end: () => this.endTurn(), note: (text, bad) => this.note(text, bad), hush: () => this.hush(), rule: () => (this.match.on ? 'Has a deck of 20 cards, like you.' : this.foe.rule), clock: () => this.match.sign })
     this.choice = new Choice(ctx, layout, printer); this.tutor = new Tutor(ctx, layout)
     this.speech = new Slip(ctx, layout); this.small = new Slip(ctx, layout); this.smallFor = 0
     this.patrons = new Map(); this.rival = null; this.state = 'over'; this.duel = null; this.facts = {}; this.rung = this.first = 0; this.last = LADDER.length - 1; this.spare = 0
+    this.match = new Match(this, FACES)
   }
 
   // ---- The people ---------------------------------------------------------------
@@ -63,6 +66,7 @@ export class Night {
     this.stage.reset(this.people(), this.gold); this.stage.hand.away = 1; this.stage.hand.down = 1
     this.play.plate.root.visible = true; this.sit(this.rung); this.seat.go('meet', true); this.room.hour(0, 1, true); this.music(0.35)
     this.state = 'temper'; this.t = 0
+    this.match.on = false; if (ctx.room.together) { this.match.start(); return }
     this.choice.ask({ title: 'Choose your deck', cards: Object.entries(TEMPERS).map(([value, t]) => ({ id: FACES[value], value, name: t.name, say: t.say })), done: (temper) => { this.deck = list(STARTERS[temper]); this.temper = temper; this.meet() } })
   }
   /** What the player owns. Read again before every duel, because the shop is open between them. */
@@ -86,6 +90,7 @@ export class Night {
   /** A rule gives health back. Between duels nobody is hurt, so it is kept for the next one. */
   heal(share) {
     const d = this.duel
+    if (this.match.on) return
     if (this.state === 'duel' && d?.winner < 0) { const out = []; mend(d, 0, Math.round(d.sides[0].max * share), out); this.stage.push(out); return }
     if (this.state === 'after' && this.won && this.rung >= this.last) return
     this.spare = Math.min(1, this.spare + share); this.ctx.hud.toast(`You start the next duel with ${Math.round(this.health * this.spare)} more health`, { tone: 'good' })
@@ -129,12 +134,12 @@ export class Night {
 
   move(m) {
     const out = []
-    if (!doMove(this.duel, 0, m, out)) return false
+    if (this.match.on ? !this.match.play(m) : !doMove(this.duel, 0, m, out)) return false
     this.stage.push(out)
     if (this.tutor.on) this.tutor.seen[m.play ? 'play' : 'strike']++
     return true
   }
-  endTurn() { const out = []; if (this.tutor.on) this.tutor.seen.end++; endTurn(this.duel, out); this.pause = this.ctx.num('rivalThinkSeconds'); this.stage.push(out) }
+  endTurn() { const out = []; if (this.tutor.on) this.tutor.seen.end++; if (this.match.on) { this.match.done(); return } endTurn(this.duel, out); this.pause = this.ctx.num('rivalThinkSeconds'); this.stage.push(out) }
 
   rivalTurn(dt) {
     const d = this.duel
@@ -155,7 +160,7 @@ export class Night {
   hooks() {
     const { ctx } = this, { run } = ctx
     return {
-      turn: (side, round) => { this.facts.rounds = round; if (side === 0) { ctx.audio.play('light', { volume: 0.5 }); if (round === LATE) ctx.moment('late-round', round) } },
+      turn: (side, round) => { this.facts.rounds = round; if (this.match.on) this.match.turn(side); if (side === 0) { ctx.audio.play('light', { volume: 0.5 }); if (round === LATE) ctx.moment('late-round', round) } },
       card: (side, id) => { if (side === 0) ctx.moment(card(id).spell ? 'spell' : 'creature-played') },
       seated: (side, n) => { if (side === 0 && n === SEATS) ctx.moment('full-table') },
       kin: (side) => { if (side === 0) ctx.moment('kindred') },
@@ -180,6 +185,7 @@ export class Night {
   hush() { this.smallFor = 0; this.small.hide() }
 
   finished(winner) {
+    if (this.match.on) { this.match.finished(winner); return }
     const { ctx } = this, r = LADDER[this.rung], d = this.duel, won = winner === 0, left = Math.max(0, d.sides[0].hp) / d.sides[0].max
     this.play.stop(); this.tutor.stop(); this.keep.taught = true; this.small.hide()
     this.state = 'after'; this.t = 0; this.won = won; this.stage.hand.away = 1; this.seat.go('meet')
@@ -212,6 +218,7 @@ export class Night {
   leave() {
     this.state = 'over'; this.duel = null; this.play.stop(); this.choice.close(); this.tutor.stop(); this.reader.off()
     for (const s of [this.speech, this.small, this.tutor.slip, this.choice.title, this.choice.note, this.play.tell]) s.off()
+    if (this.match.on) return this.match.facts()
     const f = this.facts, ever = LADDER.filter((r) => this.keep.beaten[r.id]).length
     return { 'Rivals beaten': `${f.won} of ${this.last - this.first + 1}`, ...(ever > f.won && { 'On all nights': `${ever} of ${LADDER.length}` }), 'Damage dealt': f.dealt, 'Hardest blow': f.best, ...f.last }
   }
@@ -221,22 +228,26 @@ export class Night {
   /** Everything that moves, also behind the title and after the run. */
   animate(dt) {
     this.layout.watch()
-    if (this.layout.measure()) { this.stage.arrange(); this.play.arrange(); if (this.speech.on) this.line(...this.said) }
+    if (this.layout.measure()) { this.stage.arrange(); this.play.arrange(); if (this.speech.on) { if (this.match.on) this.match.words(this.match.told); else this.line(...this.said) } }
     this.room.update(dt); this.stage.update(dt)
     for (const p of this.patrons.values()) if (p.object.visible) p.update(dt)
     this.reader.update(dt); this.speech.update(dt); this.small.update(dt)
     if (this.smallFor > 0 && (this.smallFor -= dt) <= 0) this.small.hide()
   }
   update(dt) {
+    if (this.match.on) this.match.update(dt); else this.evening(dt)
+    this.seat.update(dt); this.stage.plates[1].root.visible = this.seat.k > 0.3; this.animate(dt)
+    this.choice.update(dt); this.play.update(dt)
+    if (!this.match.on && this.state === 'duel') { if (this.duel?.turn === 1 && this.duel.winner < 0) this.rivalTurn(dt) }
+    this.tutor.update(dt, this.state === 'duel' ? this.duel : null, this.play.free && !this.play.lift && this.stage.hand.look < 0 && !this.reader.on && this.seat.ready)
+    this.printer.warm(this.deck ?? [])
+  }
+  /** Alone: what comes after what. */
+  evening(dt) {
     const { ctx } = this, press = this.t > 0.6 && (ctx.pointer.pressed || ctx.input.pressed('choose'))
     this.t += dt; this.boosts()
     if (this.state === 'after' && !this.won && !this.again && ctx.run.lives > 0) this.lost()
     if (this.state === 'meet' && (this.t > 4.2 || press)) this.deal()
     else if (this.state === 'after' && (this.t > 4.2 || (press && this.t > 1))) this.goOn()
-    this.seat.update(dt); this.stage.plates[1].root.visible = this.seat.k > 0.3; this.animate(dt)
-    this.choice.update(dt); this.play.update(dt)
-    if (this.state === 'duel') { if (this.duel?.turn === 1 && this.duel.winner < 0) this.rivalTurn(dt) }
-    this.tutor.update(dt, this.state === 'duel' ? this.duel : null, this.play.free && !this.play.lift && this.stage.hand.look < 0 && !this.reader.on && this.seat.ready)
-    this.printer.warm(this.deck ?? [])
   }
 }

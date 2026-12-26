@@ -23,6 +23,7 @@ You do not add lamps, fog, sky or shadows for daylight. Everything in the scene 
 | `mood` | `'overcast'` soft grey day, the safest choice for war games. `'noon'` hard sun. `'dusk'` low orange sun. `'dawn'` mist and pale sun. `'storm'` dark clouds. `'night'` moonlight, needs lamps. Without it, `theme.time` decides. |
 | `weather` | `'clear'`, `'rain'`, `'snow'`, `'fog'`, `'embers'`. Rain makes every `surface()` wet, snow settles on it. Both stay out of rooms. |
 | `sunTurn`, `sunHeight` | Radians. 0 is +Z. |
+| `lamps` | A colour. Floodlights instead of the sun: no disc in the sky, and the same strength when a rule of the creator changes the weather. With `sunHeight` around 1.1, see real-stadium.md. |
 | `sunPower` | 1 is the mood's own strength. |
 | `haze` | 1 is the mood's own, 0 none, 4 thick. |
 | `ground` | Colour of open ground beyond the level. |

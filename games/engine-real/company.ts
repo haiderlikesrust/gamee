@@ -11,7 +11,7 @@ import { gun, GUN_KINDS, type GunKind } from './guns'
 import { alarm } from './mind'
 import { shot, type GunKind as MuzzleGun } from './muzzle'
 import { GUN_STATS } from './recoil'
-import { Rival } from './rival'
+import { mindOf, noise } from './rival'
 import { Haze } from './haze'
 import { luck } from './luck'
 import { prepareSoldiers, RealBody, soldier, type SoldierOptions } from './soldier'
@@ -77,7 +77,7 @@ export function company(ctx: Ctx): PeopleLook {
     stance(p, raise) { if (p.body instanceof RealBody) p.body.raise = raise },
     shoots(p, kind) {
       if (!(p.body instanceof RealBody)) return
-      fires(ctx, p, kind)
+      fires(ctx, p, kind); noise(ctx, p.position, p)
       // Enemies who have noticed nobody yet hear a friend of the host as well as the host.
       if (ctx.room.host && ctx.room.way === 'team' && kind !== 'knife') alarm(ctx, p.position, 42, 'player')
     },
@@ -85,7 +85,7 @@ export function company(ctx: Ctx): PeopleLook {
       if (!(p.body instanceof RealBody)) return
       if (what === 'reload') { p.body.play('reload', { seconds: clamp(kind in GUN_STATS ? (kind === 'shotgun' ? 2.4 : GUN_STATS[kind as GunKind].reload) : 2, 0.8, 6) }); sound(ctx, 'reload-rifle', { at: p.eye, volume: 0.7 }) } else { p.body.play(what); sound(ctx, what === 'throw' ? 'grenade-pin' : 'cloth', { at: p.eye, volume: 0.8 }) }
     },
-    mind: (p) => new Rival(ctx, p),
+    mind: (p) => { let m: ReturnType<typeof mindOf> | null = null; return { /** For tests: the brain itself. */ get brain() { return m }, step(dt: number) { (m ??= mindOf(ctx, p)).step(dt) } } },
     ring: (z, dt) => haze.show(z, dt),
     tint: '#6d6a34', quietNames: true,
     shows: {

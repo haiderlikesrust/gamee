@@ -252,7 +252,7 @@ At the end the winner of the week takes home all the trading fees.`, ['pot']],
   ['tower defence that shows the bitcoin price in the sky', ['price', 'internet']],
 ]
 
-/** Honest ideas for the nine kinds, full of words that only sound like something impossible. */
+/** Honest ideas for every kind that is ready, full of words that only sound like something impossible. */
 export const HONEST: [text: string, kind: string][] = [
   // fps
   ['A shooter in a hotel lobby overrun by robots', 'fps'],
@@ -270,6 +270,14 @@ export const HONEST: [text: string, kind: string][] = [
   ['Ego shooter in einem alten Hotel, allein gegen Roboter', 'fps'],
   ['juego de disparos en un casino abandonado contra robots', 'fps'],
   ['shooter in a bank vault, stop the robbers before they get the cash', 'fps'],
+  // royale
+  ['A battle royale on an island where everybody lands by parachute', 'royale'],
+  ['battle royale against 23 computer players on a foggy island', 'royale'],
+  ['Twenty chefs drop on an island, search the kitchens, the last one standing wins', 'royale'],
+  ['last man standing on a volcano island, the smoke closes in', 'royale'],
+  ['a battle royale in a valley with an old bank and a casino in ruins, no money in it', 'royale'],
+  ['Battle Royale auf einer Insel im Nebel', 'royale'],
+  ['battle royale en una isla con un puerto', 'royale'],
   // racer
   ['Drift racing through a neon city against five computer drivers', 'racer'],
   ['Racing game, race against ghosts of your own best lap', 'racer'],
@@ -282,6 +290,14 @@ export const HONEST: [text: string, kind: string][] = [
   ['Carrera de coches por la playa, ganar la copa', 'racer'],
   ['racing where the trees drop leaves and the price is a golden cup', 'racer'],
   ['a race where you drive a taxi for a friend who is late for his wedding', 'racer'],
+  // carball
+  ['Rocket league but in an old train station at night', 'carball'],
+  ['Car soccer with taxis, the goal is a garage door', 'carball'],
+  ['football with cars against robots, the crowd chats and sings all night', 'carball'],
+  ['cars that fly play football on the roof of a bank', 'carball'],
+  ['car football, two against two, the computer drives my friend', 'carball'],
+  ['Autoball in einer Halle, Autos schiessen den Ball ins Tor', 'carball'],
+  ['futbol con coches en un estadio lleno de gente', 'carball'],
   // runner
   ['Platformer, save the princess from a dragon', 'runner'],
   ['jump and run through a giant toy shop at night', 'runner'],

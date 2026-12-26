@@ -155,6 +155,7 @@ export interface SkyOptions {
   /** Radians. */ sunHeight?: number; sunTurn?: number
   /** Strength of the sun, 1 is the mood's own. */ sunPower?: number
   clouds?: number
+  /** Floodlights instead of the sun: the light from above has this colour, and no sun stands in the sky. */ lamps?: ColorLike
 }
 
 /** Same outside as Sky in engine/sky.ts. */
@@ -246,8 +247,9 @@ export class RealSky {
     this.wait = 0; this.mood = mood; this.time = time; this.weather = weather; evening.value = EVENING[this.mood] ?? 0; evening.day = Math.min(1, Math.max(0.08, MOODS[this.mood].sky * 2))
     // What the game asked for was meant for its own light.
     const k = { ...this.last }
-    if (!same) { delete k.sunHeight; delete k.sunPower; delete k.sky; delete k.horizon }
-    if (weather !== own.weather) { delete k.fog; delete k.sunPower }
+    const lit = k.lamps !== undefined // Floodlights shine the same whatever the sky does.
+    if (!same) { if (!lit) { delete k.sunHeight; delete k.sunPower } delete k.sky; delete k.horizon }
+    if (weather !== own.weather && !lit) { delete k.fog; delete k.sunPower }
     // The light that is there already needs no work. Every mission asks for its mood, also the one the menu showed.
     const state = JSON.stringify([mood, weather, time, k, this.theme.ground, !!t.image]); if (state === this.shown) return this
     this.shown = state
@@ -255,7 +257,7 @@ export class RealSky {
     const el = k.sunHeight ?? m.up, az = k.sunTurn ?? m.around
     this.sunDirection.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).normalize()
     this.sun.position.copy(this.sunDirection); this.sun.updateMatrixWorld()
-    this.sun.color.set(m.sun); const power = m.power * (k.sunPower ?? 1) * (wet && m.disc ? 0.35 : 1)
+    this.sun.color.copy(toColor(k.lamps ?? m.sun)); const power = (lit ? MOODS[own.mood].power : m.power) * (k.sunPower ?? 1) * (wet && m.disc && !lit ? 0.35 : 1)
     this.sun.intensity = power * Math.PI
     this.sunLight.copy(this.sun.color).multiplyScalar(power)
     this.shadow.softness = wet ? Math.max(m.soft, 0.04) : m.soft
@@ -266,11 +268,11 @@ export class RealSky {
     lean(gain, k.sky)
     const near = this.haze.uRlNear.value.setRGB(...m.near).multiply(gain), far = this.haze.uRlFar.value.setRGB(...m.far).multiply(gain)
     lean(near, k.horizon); lean(far, k.horizon)
-    this.haze.uRlSunC.value.copy(this.sunLight).multiplyScalar(m.glow)
-    ;(this.u.uDisc!.value as THREE.Color).copy(this.sunLight).multiplyScalar(wet ? 0 : m.disc)
+    this.haze.uRlSunC.value.copy(this.sunLight).multiplyScalar(lit ? 0 : m.glow)
+    ;(this.u.uDisc!.value as THREE.Color).copy(this.sunLight).multiplyScalar(wet || lit ? 0 : m.disc)
     this.u.uBoost!.value = m.boost
     ;(this.u.uTurn!.value as THREE.Vector4).x = m.at - az / (Math.PI * 2)
-    const f = k.fog === undefined ? 1 : k.fog > 0.1 ? k.fog : k.fog / 0.005, dense = m.haze * f + WET[this.weather]
+    const f = k.fog === undefined ? 1 : k.fog > 0.1 ? k.fog : k.fog / 0.005, dense = m.haze * f + WET[this.weather] * (lit ? 0.4 : 1)
     this.fog.density = dense; this.fog.color.copy(near).lerp(far, 0.5)
     this.haze.uRlAir.value.set(1, 0, m.high, 0.97)
     this.u.uHazy!.value = THREE.MathUtils.clamp(0.07 / dense, 1.6, 24)

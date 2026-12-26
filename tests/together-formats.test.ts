@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from 'vitest'
 import { alsoRead, meetWords, togetherLine, withFormat, withFormats, withNear, withPart } from '../src/components/together/words'
 import { answer, briefOf, moveOn, takesNear, type Talk } from '../src/lib/brief'
-import { abilityOf, factsWays, fits, KNOWN, linesOf, meetOf, missing, problemsOf, readyFor, reshape, settle, togetherFor, withOwnId, type KnownId, type ManifestMatch, type MatchDraft, type MatchFormat } from '../src/lib/match'
+import { abilityOf, factsWays, fits, formatsOf, KNOWN, linesOf, meetOf, missing, problemsOf, readyFor, reshape, settle, togetherFor, withOwnId, type KnownId, type ManifestMatch, type MatchDraft, type MatchFormat } from '../src/lib/match'
 import { blankEconomy } from '../src/lib/rules'
 import { settingsSchema, type Settings } from '../src/lib/types'
 import { kit } from './kit'
@@ -53,6 +53,16 @@ describe('words of a creator', () => {
     const said = inFps('100 player battle royale online')!
     expect(JSON.stringify(said)).not.toMatch(/100 people|up to 100/i)
     expect(formats('100 player battle royale online')[0]!.format.people.most).toBe(HAS.most)
+  })
+  test.each([
+    ['cards', 'a card duel against other players', 'versus turns'], ['cards', 'magic 1v1 duel at a table against another player', 'versus turns 2'], ['cards', 'a deck building game where you fight real people', 'versus turns'],
+    ['cards', 'four player card game online', 'versus turns, no: 2'], ['cards', 'best of 3 card duel against my friend', 'Duel, no: This game cannot do that yet: rounds.'],
+    ['puzzle', 'gem puzzle, race your friends to the highest score', 'versus fight'], ['puzzle', 'online puzzle duel', 'Duel'], ['puzzle', 'match three for 6 players online', 'versus 6'],
+  ] as const)('%s: %s', (game, text, want) => {
+    const made = templateManifest(game), s = saidTogether(text, made.rooms, made.match as ManifestMatch)!
+    expect([...s.parts.map((p) => (p.take === 'format' ? p.format.name : p.take === 'together' ? [p.together.way, p.together.as, p.together.most].filter(Boolean).join(' ') : p.take)), ...s.not.map((n) => `no: ${n.why === 'format' ? n.text : n.n}`)].join(', ')).toBe(want)
+    // Whatever is offered is played the way this game is played: one after the other at a table, everybody on his own board at the other.
+    for (const p of s.parts) if (p.take === 'format') { const [v] = formatsOf({ match: { formats: [p.format] } }, made, 'works').formats; expect(v!.old.as).toBe(game === 'cards' ? 'turns' : 'fight') }
   })
   test('a game that cannot be shaped gets the old parts and no format', () => {
     const said = saidTogether('duo vs duo, best of 5, online', fps.rooms)
@@ -177,4 +187,15 @@ describe('in the settings of a game', () => {
     const [part] = formats('duo vs duo, best of 5'), book = withPart(part!, { economy: blankEconomy(), settings: settings() })
     expect(book.settings.match!.formats).toEqual([part!.format]); expect(withPart(part!, book).settings.match!.formats).toHaveLength(1)
   })
+})
+
+test('friends who play together without a number are as many as the game takes, and nobody is asked about it', async () => {
+  const { readFileSync, readdirSync } = await import('node:fs'), games = readdirSync('games/templates').flatMap((id) => { const m = JSON.parse(readFileSync(`games/templates/${id}/manifest.json`, 'utf8')) as { match?: ManifestMatch }; return m.match ? [[id, m.match] as const] : [] })
+  expect(games.length).toBeGreaterThan(5)
+  for (const [id, has] of games) for (const text of ['Fight monsters with an axe together with friends, wave after wave, and a big boss.', 'Survive the waves together with friends', 'co-op against a boss with my friends']) {
+    const said = formatsSaid(text, has)
+    expect(said?.not.map((n) => n.text).join(' ') ?? '', `${id}: ${text}`).not.toMatch(/people fit into one match/)
+  }
+  // Whoever names a number that is too high still hears it.
+  expect(formatsSaid('Survive 10 waves together, 8 players in one team', games.find(([id]) => id === 'slasher')![1])?.not.map((n) => n.text).join(' ')).toMatch(/Up to 4 people/)
 })

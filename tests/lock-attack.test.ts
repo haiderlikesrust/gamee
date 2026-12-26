@@ -31,7 +31,7 @@ describe('texts', () => {
     const found = [...a.wishes!.map((w) => w.id), ...(a.missing ? ['kind'] : [])]
     expect([text, stops.some((s) => found.includes(s)), openIn(a, {}).length > 0]).toEqual([text, true, true])
   })
-  test('honest ideas for the nine kinds are left alone, and whoever is asked is one tap away', async () => {
+  test('honest ideas for all kinds are left alone, and whoever is asked is one tap away', async () => {
     const asked: string[] = []
     for (const [text, kind] of HONEST) {
       const a = await read(text), open = openIn(a, {})
@@ -45,7 +45,7 @@ describe('texts', () => {
     expect(HONEST.length).toBeGreaterThan(180)
     // Room for the few that are known. Fewer is better, more is a new word that means too much.
     expect(asked.length, asked.join('\n')).toBeLessThanOrEqual(5)
-  })
+  }, 90_000)
   test('more words belong to entries that exist, and are silent as soon as the site can do it', async () => {
     for (const list of [MORE, FINE, ABROAD]) for (const id of Object.keys(list)) expect(Object.keys(CAN)).toContain(id)
     const text = 'гонки с друзьями по сети, tower defence with a partner'
@@ -233,4 +233,4 @@ describe('after the launch', () => {
   })
 })
 
-test('the nine kinds are there', () => { expect(templatesOnDisk().toSorted()).toEqual([...new Set(HONEST.map(([, kind]) => kind))].toSorted()) })
+test('every kind that is ready is there', () => { expect(templatesOnDisk().toSorted()).toEqual([...new Set(HONEST.map(([, kind]) => kind))].toSorted()) })

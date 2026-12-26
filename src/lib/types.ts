@@ -45,6 +45,7 @@ export const TEMPLATES = {
   tycoon: { name: 'Workshop tycoon', blurb: 'Start with one machine, end with a factory.', cover: '/brand/covers/tycoon.png' },
   tactics: { name: 'Squad tactics', blurb: 'Four units, one grid, think before you move.', cover: '/brand/covers/tactics.png' },
   striker: { name: 'Cage football', blurb: 'Four against four, first touch to top corner.', cover: '/brand/covers/striker.png' },
+  carball: { name: 'Floodlight cup', blurb: 'Rocket cars, one big ball and two goals.', cover: '/brand/covers/carball.png' },
   golf: { name: 'Tiny golf', blurb: 'Nine odd holes, as few strokes as you can.', cover: '/brand/covers/golf.png' },
   puzzle: { name: 'Gem trays', blurb: 'Match, chain and beat the goal.', cover: '/brand/covers/puzzle.png' },
   party: { name: 'Wobble run', blurb: 'Thirty racers, one obstacle course, few qualify.', cover: '/brand/covers/party.png' },

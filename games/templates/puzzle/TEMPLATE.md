@@ -28,6 +28,7 @@ There is no sky over this table, no time of day, no weather and no health. The m
 | `flight.js` | stones that fly to the card when they count | nothing |
 | `tray.js`, `bench.js`, `colors.js` | the tray with ice and plates, the room, materials from the theme | change the place |
 | `layout.js` | camera, place of the card and of a stand for card packs, for every screen shape | nothing, unless the tray gets another size |
+| `versus.js`, `board.js`, `scores.js` | the match with others: its flow, a tray without a picture that every screen counts with, the paper with the points of all | change the match |
 | `sounds.js`, `title.js`, `bot.js` | own sounds, title picture, test player | |
 | `posters.js` | the coin on boards and flags (`ctx.signs`) | move or add signs |
 
@@ -54,6 +55,7 @@ There is no sky over this table, no time of day, no weather and no health. The m
 | `icePoints`, `roughPoints`, `keyPoints` | 60, 120, 600 | for a layer of ice, a split stone, a key | |
 | `maxStep` | 6 | the highest wave multiplier | 2 to 8 |
 | `movePoints` | 500 | for each move that is left when the order is filled | 100 to 800 |
+| `orderPoints`, `rivalPace` | 5000, 1 | only with others: points for a filled tray, and how fast computers swap | 1000 to 10000, 0.5 to 2 |
 
 The limits in `scoring` fit the highest values in this table with all items, the best tier and a rule that doubles special stones. If you go above them, raise `scoring.maxPerSecond` by the same factor. The marks for the second and third star come from `starsAt` in `trays.js` and follow `moveShare`, `gemPoints`, `blastPoints` and `movePoints`. A played move brings in about 650 points, one that is left about 900: `movePoints`, paid the moment the order is filled, and what its stone takes with it. Keep it in that order, or a slow solution is worth more than a quick one.
 
@@ -89,6 +91,19 @@ ctx.onRule('free-star-stone', () => { this.round?.charge(1, 'star'); this.say('A
 `damage` and `speed` are read at every swap, together with `ctx.run.boost` from a rule. Moves, stones and gold are read when a tray is laid out, so something bought in the shop between two trays counts at once. At the start of a run the card says what a player owns. The stars on the card count points without the multiplier, so they are fair for everybody. The shop button on the sheet after a tray opens the shop of the engine.
 
 Without any of this every tray can be set: a new player sets about two of three trays at the first try, and whoever continues at a tray that went wrong gets more moves there (`mercyMoves`).
+
+## With other people
+
+`rooms` in the manifest lists a match for up to 8. All get the same tray and the same stones after it, each on a board of his own, and the most points win when the time is up. There are no spare trays and no moves to run out of: a filled order pays `orderPoints` and the next tray comes at once. `main.js` and `game.js` ask `ctx.room.together` and hand over to `Match` in `versus.js`. Alone nothing changes.
+
+- Only swaps travel, as `[number, cells, second]`. `Board` in `board.js` plays them again with the rules of `grid.js`, so every screen counts the same points for everybody, and nobody is believed about himself. `room.count` tells the engine these points.
+- So whatever changes points belongs into `grid.js`, `order.js` or `Board.play`, never only into `round.js`. What a round pays and what a board pays have to be the same: `tests/room-puzzle.test.ts` compares them.
+- `deal(seed, n, params)` in `board.js` makes tray n for everybody. `BOOK` there says which lines of `trays.js` a match can draw, harder ones later. Put the number of a new line in it. Trays with keys stay out, because where a key falls is luck.
+- The others are felt and never in the way: a swap above `BIG` points sends a wave of light from their line on the paper, with a sound and the points. Keep it to light. Nothing may cover the tray or stop a hand.
+- Without a connection the tray waits after `LOST` seconds. What was swapped in the dark would count for nobody.
+- `match` in the manifest says what the creator can shape: free for all, or sides of up to 4 whose points count together. `room.count` and `seat.side` are enough for that.
+- Computers fill the table up to four. `KINDS` in `versus.js` makes them differ, so there is one to beat and one to chase: somebody who swaps every three to four seconds comes in between them. Measure that again when you change it.
+- Coin effects and rules do not change a match, only the look of the stones does.
 
 ## How a swap works
 

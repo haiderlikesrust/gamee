@@ -31,9 +31,10 @@ export default defineGame({
 
   update(dt) { game.update(dt) },
 
-  endRun: () => game.leave(),
+  // With others the end is a table of places, and this stands under it.
+  endRun: () => { game.leave(); return game.match?.end() },
 
-  idle(dt, ctx) { if (ctx.state === 'title') game.bench.lamp.position.z = 0; game.animate(dt) },
+  idle(dt, ctx) { if (ctx.state === 'title') game.bench.lamp.position.z = 0; game.match?.rest(dt); game.animate(dt) },
 
   bot: (ctx) => (bot ??= createBot(ctx, game))(),
 })

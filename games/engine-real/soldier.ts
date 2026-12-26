@@ -195,7 +195,8 @@ export class RealBody extends Character {
       if (l > 0.6) { x /= l; z /= l } else { x = -Math.sin(y); z = -Math.cos(y) }
       this.motion.kick(x * Math.cos(y) - z * Math.sin(y), x * Math.sin(y) + z * Math.cos(y), clamp(0.7 + l * 0.12, 0.7, 1.7)); this.struck = 0
     }
-    const step = this.unseen > 0.4 ? 3 : this.person ? 1 : this.far > 34 ? 3 : this.far > 20 ? 2 : 1
+    // On a wide land most people are far away or behind the player. Ten or fifteen poses a second are enough there.
+    const step = this.unseen > 0.4 ? (this.unseen > 2 ? 6 : 3) : this.person ? (this.far > 90 ? 4 : this.far > 45 ? 2 : 1) : this.far > 34 ? 3 : this.far > 20 ? 2 : 1
     this.unseen += dt; this.owed += dt; this.tick++
     if (dt > 0 && this.tick % step) return
     dt = Math.min(0.1, this.owed); this.owed = 0

@@ -220,7 +220,7 @@ export const computerName = (seat: number) => `${colorName(seat)} computer`
 
 /**
  * loading: the game is not ready yet. watching: comes in with the next match. out: beaten in a match where nobody comes back,
- * or finished. away: hidden or without a connection. A computer plays then if the game has one, but never in "last".
+ * or finished. away: hidden or without a connection. A computer plays then if the game has one, but never in "last" and never in a duel.
  */
 export type PersonState = 'loading' | 'here' | 'playing' | 'out' | 'watching' | 'away'
 export interface Person {
@@ -374,7 +374,7 @@ export const LIMITS = {
   frame: 33_792,
   /** Waiting to be sent to one person: from here states are skipped, from there the connection is closed. */
   behind: { skip: 65_536, close: 524_288 },
-  piles: { least: 2, most: 8, cards: 120, names: 1000 },
+  piles: { least: 2, most: 8, cards: 120, names: 500 },
   looks: 12,
   /** The whole program, connections without a ticket (in all, per address), seats per address (in all, in one open room). */
   program: { people: 2000, unknown: 200, unknownPerAddress: 20, perAddress: 32, perAddressInOpenRoom: 2 },
@@ -410,6 +410,10 @@ export const TIMES = {
   /** After the first person is done, the others have this long. */
   doneRace: 45_000,
   doneTurns: 10_000,
+  /** Somebody has asked for cards. Whoever stays silent for so long gets them all the same, or he could hold up a duel for ever. */
+  deal: 10_000,
+  /** Somebody says that a duel is over and the other one never agrees: so long, and then he is "done". Longer than gone, so whoever pulls his cable has lost by then. */
+  agree: 75_000,
   /** One match when the creator has set no length. With one it is that length and a minute. */
   match: 1_800_000,
   /** A "last" when the creator has set no length, and how long after its length the program ends it. */
@@ -895,6 +899,9 @@ export const TO_HOST = 254
 export const TO_ALL = 255
 const NONE = 255
 const NO_CARD = 0xffff
+/** The card of an event: its name, and from which place of the pile it is. Both come from the program, so nobody plays a card as another one that he holds. */
+export const packCard = (name: number, place: number) => place * LIMITS.piles.names + name
+export const readCard = (card: number) => ({ name: card % LIMITS.piles.names, place: Math.floor(card / LIMITS.piles.names) })
 type Bytes = Uint8Array<ArrayBuffer>
 
 export type Up =
@@ -903,6 +910,8 @@ export type Up =
   | { k: 'event'; to: number; as: number | null; era: number; open: number | null; body: Bytes }
   | { k: 'keep'; era: number; body: Bytes }
   | { k: 'parcel'; era: number; to: number; part: number; parts: number; body: Bytes }
+  /** This game is played in step (room.inStep) and needs the clock with every packet, also when nothing else is said. */
+  | { k: 'beat'; body: Bytes }
 
 export type DownItem =
   | { k: 'state'; from: number; body: Bytes }
@@ -910,6 +919,8 @@ export type DownItem =
   | { k: 'event'; from: number; as: number | null; n: number; at: number; card: number | null; body: Bytes }
   | { k: 'keep'; body: Bytes }
   | { k: 'parcel'; part: number; parts: number; body: Bytes }
+  /** For whoever plays in step: every event that came before the clock of this packet is in it or in an earlier one. */
+  | { k: 'beat'; body: Bytes }
 export interface Down { clock: number; items: DownItem[] }
 
 const isSeat = (n: number) => n < ROOM_MOST
@@ -917,7 +928,7 @@ const isSeat = (n: number) => n < ROOM_MOST
 export function writeUp(m: Up): Bytes {
   const head = m.k === 'state' ? [1]
     : m.k === 'event' ? [2, m.to, m.as ?? NONE, m.era, m.open ?? NONE]
-      : m.k === 'keep' ? [3, m.era] : [4, m.era, m.to, m.part, m.parts]
+      : m.k === 'keep' ? [3, m.era] : m.k === 'beat' ? [5] : [4, m.era, m.to, m.part, m.parts]
   const out = new Uint8Array(head.length + m.body.length)
   out.set(head)
   out.set(m.body, head.length)
@@ -939,13 +950,14 @@ export function readUp(b: Uint8Array): Up | null {
     const s = body(5, LIMITS.parcel.host)
     return s && a > 0 && isSeat(c) && e >= 1 && e <= LIMITS.parcel.parts && d < e ? { k: 'parcel', era: a, to: c, part: d, parts: e, body: s } : null
   }
+  if (k === 5) { const s = body(1, 1); return s && { k: 'beat', body: s } }
   return null
 }
 /** Whether somebody may send a body of this size. readUp only knows the larger limit of a host. */
-export const fitsRole = (m: Up, host: boolean) => m.body.length <= LIMITS[m.k][host ? 'host' : 'person']
+export const fitsRole = (m: Up, host: boolean) => m.k === 'beat' || m.body.length <= LIMITS[m.k][host ? 'host' : 'person']
 
 export function writeDown({ clock, items }: Down): Bytes {
-  const head = { state: 2, event: 13, keep: 1, parcel: 3 } as const
+  const head = { state: 2, event: 13, keep: 1, parcel: 3, beat: 1 } as const
   const out = new Uint8Array(items.reduce((n, i) => n + head[i.k] + 2 + i.body.length, 5))
   const v = new DataView(out.buffer)
   v.setUint8(0, 5)
@@ -955,7 +967,7 @@ export function writeDown({ clock, items }: Down): Bytes {
     if (i.k === 'state') { v.setUint8(p, 1); v.setUint8(p + 1, i.from) } else if (i.k === 'event') {
       v.setUint8(p, 2); v.setUint8(p + 1, i.from); v.setUint8(p + 2, i.as ?? NONE)
       v.setUint32(p + 3, i.n, true); v.setUint32(p + 7, i.at, true); v.setUint16(p + 11, i.card ?? NO_CARD, true)
-    } else if (i.k === 'keep') v.setUint8(p, 3)
+    } else if (i.k === 'keep' || i.k === 'beat') v.setUint8(p, i.k === 'keep' ? 3 : 5)
     else { v.setUint8(p, 4); v.setUint8(p + 1, i.part); v.setUint8(p + 2, i.parts) }
     p += head[i.k]
     v.setUint16(p, i.body.length, true)
@@ -971,7 +983,7 @@ export function readDown(b: Uint8Array): Down | null {
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength), items: DownItem[] = []
   let p = 5
   while (p < b.length) {
-    const k = b[p]!, head = k === 1 ? 2 : k === 2 ? 13 : k === 3 ? 1 : k === 4 ? 3 : 0
+    const k = b[p]!, head = k === 1 ? 2 : k === 2 ? 13 : k === 3 || k === 5 ? 1 : k === 4 ? 3 : 0
     if (!head || p + head + 2 > b.length) return null
     const from = p + head + 2, to = from + v.getUint16(p + head, true)
     if (to > b.length) return null
@@ -985,7 +997,7 @@ export function readDown(b: Uint8Array): Down | null {
         if (!(isSeat(as) || as === NONE)) return null
         items.push({ k: 'event', from: who, as: as === NONE ? null : as, n: v.getUint32(p + 3, true), at: v.getUint32(p + 7, true), card: card === NO_CARD ? null : card, body })
       }
-    } else if (k === 3) items.push({ k: 'keep', body })
+    } else if (k === 3 || k === 5) items.push({ k: k === 3 ? 'keep' : 'beat', body })
     else items.push({ k: 'parcel', part: b[p + 1]!, parts: b[p + 2]!, body })
     p = to
   }
@@ -1269,6 +1281,8 @@ export interface SendOptions<Body = unknown> {
   as?: Seat<Body>
   /** Place in the own pile of the card to show. */
   open?: number
+  /** Only for whoever is here now, like a swing or a jump. Somebody who comes late never hears of it, so nothing that stays may come from it. */
+  brief?: boolean
 }
 
 /**
@@ -1278,6 +1292,9 @@ export interface SendOptions<Body = unknown> {
  * The engine carries these by itself: firstPerson, thirdPerson, runner, vehicle, mobs, waves, pickups. Not yet: top-down,
  * flyer, armor, duel, crowd, walkers on a path, balls. unwired() refuses "rooms" in the manifest of a game that uses one of those.
  */
+/** Writes and reads small numbers in few bytes, see games/engine/wire.ts. What was written first is read first. */
+export interface Packer { u8(x: number): Packer; u16(x: number): Packer; u32(x: number): Packer; f32(x: number): Packer; word(s: string): Packer; value(v: unknown): Packer }
+export interface Unpacker { u8(): number; u16(): number; u32(): number; f32(): number; word(): string; value(): unknown; readonly bad: boolean }
 export interface RoomApi<Body = unknown, Thing = unknown, Figure = unknown> {
   /** False alone. Never changes while the game is open. */
   readonly together: boolean
@@ -1297,17 +1314,51 @@ export interface RoomApi<Body = unknown, Thing = unknown, Figure = unknown> {
   /** Which round it is, from 0, and the side that has won each one before. Every round is a new startRun. */
   readonly round: number
   readonly won: readonly (number | null)[]
-  /** Only in "last": the ring on the ground, see zoneAt(). The engine draws it and takes the health of whoever is outside. ground(): the largest ring, in startRun. Left out: everybody loses health near the end. */
+  /** Only in "last": the ring on the ground, see zoneAt(). The engine draws it and takes the health of whoever is outside. ground(): the largest ring, in startRun, and with `on` where it may close, like only on dry land. Left out: everybody loses health near the end. */
   readonly zone: Zone | null
-  ground(x: number, z: number, r: number): void
+  /** r Infinity: there is no ring, and the game brings its own end, like a storm that rises. how: where it may close, or from: share of the time that stays quiet, 0.5 is half, and middle: it closes on this very place, not somewhere inside. */
+  ground(x: number, z: number, r: number, how?: ((x: number, z: number) => boolean) | { from?: number; middle?: boolean }): void
+  /** Minutes its creator has set for a match, 0 when that is left to the game. */
+  readonly settingMinutes: number
+  /** For a race, set in startRun: whether this screen believes that somebody else is at the goal after so many seconds. Nobody is believed about himself. */
+  arrived: ((seat: Seat<Body>, time: number) => boolean) | null
+  /** How many minutes a match for points takes when its creator has set none. In startRun. Without it: five. */
+  lasting(minutes: number): void
+  /** Only in "last": seconds the match takes at most, else 0. */
+  readonly lastSeconds: number
+  /**
+   * Whoever is beaten comes back by himself after so many seconds, in every way, as long as while() says yes on every screen. Then nobody has to help him up.
+   * at: where, else far from the others. In "last" somebody for whom while() says no is out. In startRun.
+   */
+  comeBack(o?: { after?: number; at?: (seat: Seat<Body>) => unknown; while?: (seat: Seat<Body>) => boolean }): void
+  /**
+   * For what changes too often to be told again to somebody who comes late, like a world people dig in. Send it with brief: true. save() writes how it
+   * stands on the host's screen, load() reads it on the screen of whoever comes, after startRun and everything that has happened. In startRun.
+   */
+  carry(save: (w: Packer) => void, load: (r: Unpacker) => void): void
+  /**
+   * You counted something of somebody else, like a heart that every blow of yours has long broken, and his own screen never says so.
+   * Whoever more than half of the others doubt cannot win. Say it only after a few seconds: a bad line says things late.
+   */
+  doubt(seat: Seat<Body>): void
   /** Adds computer players until there are n seats, the same list on every screen. In startRun. Without `bots` in the manifest nobody is added when people play together. */
   fill(n: number): readonly Seat<Body>[]
   /** This thing belongs to that seat. also: names of its own numbers and booleans that travel with it. */
   bind<T extends Thing>(thing: T, seat: Seat<Body>, also?: readonly string[]): T
+  /**
+   * How many points somebody has, counted by the game on every screen from what he did. In startRun. The places and the table of the
+   * match come from it then. Without it everybody says his own points, and a computer has none.
+   * shown: the game shows the points of the sides itself, and the engine leaves out its line with them.
+   */
+  count(points: (seat: Seat<Body>) => number, o?: { shown?: boolean }): void
   /** Whether this browser moves it: your own things, and those of computer players when you are the host. */
   mine(thing: Seat<Body> | Thing): boolean
   /** Another figure for the others than the one the engine picks. */
   body(make: (seat: Seat<Body>) => Figure): void
+  /** How computers on foot play, when they should not walk and shoot like those of the engine. step() runs on the host only and moves figure. In startRun. */
+  brain(make: (seat: Seat<Body>, figure: Body) => { step(dt: number): void }): void
+  /** This computer stands with a friend who is down and helps him up. Once an update, for some seconds. */
+  helps(from: Seat<Body>, to: Seat<Body>, dt: number): void
   /**
    * WHAT THE HOST COUNTS in update, like a clock or the health of a gate. Only the host writes. At most 4 KB as JSON. Never
    * change it inside on(): when the host leaves in that moment, the change is gone. What follows from an event goes into a
@@ -1315,7 +1366,7 @@ export interface RoomApi<Body = unknown, Thing = unknown, Figure = unknown> {
    */
   readonly state: { [k: string]: Json }
   /** WHAT APPEARS. The host calls it, and it runs on every screen with the same arguments and the same ctx.rng. Elsewhere it does nothing and returns null. */
-  shared<A extends Json[], T>(name: string, fn: (...a: A) => T): (...a: A) => T | null
+  shared<A extends Json[], T>(name: string, fn: (...a: A) => T, o?: { /** See SendOptions. */ brief?: boolean }): (...a: A) => T | null
   /** WHAT HAPPENS ONCE. One order for everybody, and the sender hears it too. At most 512 bytes. Text in data has to look like an id. */
   send(name: string, data?: Json, o?: SendOptions<Body>): void
   /**
@@ -1323,11 +1374,47 @@ export interface RoomApi<Body = unknown, Thing = unknown, Figure = unknown> {
    * the same for everybody. Points and texts only `if (from.me)`. The engine itself calls "dealt", "timeup", "joined" and
    * "left". Whoever leaves drops nothing by himself: a game in which somebody can hold something needs on('left').
    */
-  on<D = Json>(name: string, fn: (data: D, from: Seat<Body>, card: string | null) => void): void
+  on<D = Json>(name: string, fn: (data: D, from: Seat<Body>, card: string | null, place: number | null) => void): void
   /** One pile per seat, shuffled by the program. Everybody must ask for the same. on('dealt', (piles) => ...): your own with names, the others with null. */
   deal(piles: string[][], opening?: { cards: number; least: number; of: string[] }): void
-  /** Shows whose turn it is. When the time is up, on('timeup') runs on the screen of that seat. */
-  turn(seat: Seat<Body> | null, seconds?: number): void
+  /**
+   * In on(): the match clock when this reached the program, the same number on every screen. ctx.time.now is not: one screen
+   * hears it later, and in a hidden tab it stands still. Ask this whenever a time decides whether something counts.
+   */
+  readonly at: number
+  /** Shows whose turn it is. When the time is up, on('timeup') runs on the screen of that seat. line: false when the game shows it itself. */
+  turn(seat: Seat<Body> | null, seconds?: number, line?: boolean): void
+  /**
+   * A GAME THAT EVERYBODY PLAYS IN STEP, for hundreds of things that walk and shoot by themselves: an army on a road, a colony, a factory. Every
+   * screen counts all of it, in the same steps, and only orders travel. In startRun. Call run() of what it returns once in update.
+   */
+  inStep(game: StepGame<Body>): InStep
+}
+/**
+ * What is played in step has to come out the same on every screen: chance only from ctx.rng, time only from dt, nothing that hangs on the player here,
+ * the picture or ctx.time.now. Points, sounds and effects may be different.
+ */
+export interface StepGame<Body = unknown> {
+  /** One sixtieth of a second for everything in it. With others the paths wait for this: call path.walk(dt) of each one first. Alone the engine moves them. */
+  step(dt: number): void
+  /** What somebody can order, by name. It runs on every screen in the same step. data came from another browser: check it. "joined" and "left" are called by the engine. */
+  orders: { [name: string]: (data: any, by: Seat<Body>) => void }
+  /** Made with ctx.path. */
+  paths?: { held: boolean }[]
+  /** Somebody comes late: what cannot be sent, like a shot in the air with a function in it, arrives now. */
+  settle?(): void
+  /** Everything that decides how it goes on, as plain lists and numbers, lists with at most 255 places. And back. */
+  save(): Json
+  load(data: any): void
+}
+export interface InStep {
+  /** Alone it runs at once. With others about a fifth of a second later, on every screen. */
+  order(name: string, data?: Json): void
+  run(): void
+  /** Steps played so far. */
+  readonly at: number
+  /** This screen has no game yet, or has to get it again. */
+  readonly waits: boolean
 }
 /** Names a game cannot use with send(). */
 export const ROOM_EVENTS = ['dealt', 'timeup', 'left', 'joined'] as const

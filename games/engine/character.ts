@@ -567,6 +567,8 @@ export class Character {
     return this
   }
   private flashPeak = 1
+  /** A flash is still to be seen. */
+  get lit() { return this.flashLeft > 0 }
 
   /** World position of a joint. */
   jointPosition(name: JointName, out = new THREE.Vector3()) { this.bones[name].updateWorldMatrix(true, false); return out.setFromMatrixPosition(this.bones[name].matrixWorld) }

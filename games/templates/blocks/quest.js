@@ -44,9 +44,9 @@ export function createQuest(ctx, land, { bag, beacons, points, nights }) {
       return { ...log(p), rows: [{ text: 'Wood for the handle', count: 0, of: 1 }] }
     }
     const land1 = beacons.next
-    if (!land1) return { id: 'call', title: 'All four burn', rows: ['Wake the old beacon in the camp', `The beast comes ${land.sky.still === 'day' ? 'after day' : 'in night'} ${ctx.num('nights')}`], at: sites.home.at, icon: 'flag', label: 'Camp' }
+    if (!land1) return { id: 'call', title: 'All four burn', rows: ['Wake the old beacon in the camp', `The beast comes ${land.sky.still === 'day' ? 'after day' : 'in night'} ${nights.last}`], at: sites.home.at, icon: 'flag', label: 'Camp' }
     if (beacons.ready(land1.id, bag)) return { id: 'light', site: sites[land1.id], title: `${land1.name} beacon`, rows: [beacons.near(p) === sites[land1.id] ? `Light it with ${input.touch ? 'Use' : input.device === 'pad' ? 'Y' : 'E'}` : 'Bring everything to the beacon'], at: sites[land1.id].at, icon: 'fire', label: land1.name, color: land1.color }
-    const needs = beacons.needs(land1.id), rows = needs.map((n) => ({ text: bag.info(n.name).name, count: Math.min(n.of, bag.count(n.name)), of: n.of })), miss = needs.find((n) => bag.count(n.name) < n.of), tier = ORE_TIER[miss.name] ?? 0
+    const needs = beacons.needs(land1.id), rows = needs.map((n) => ({ text: bag.info(n.name).name, count: Math.min(n.of, beacons.has(land1.id, n.name) + bag.count(n.name)), of: n.of })), miss = needs.find((n) => beacons.has(land1.id, n.name) + bag.count(n.name) < n.of), tier = ORE_TIER[miss.name] ?? 0
     if (!hasTool(bag, 'pick', tier)) {
       if (can('iron_pick')) return { id: 'make', make: 'iron_pick', rows: [`Press ${key} to make an iron pick`] }
       const iron = takes('iron_pick', 'iron')
@@ -64,6 +64,7 @@ export function createQuest(ctx, land, { bag, beacons, points, nights }) {
       const a = p.yaw + turn, [x, y, z] = world.cellAt({ x: at.x + Math.sin(a) * far, y: at.y + 0.1, z: at.z + Math.cos(a) * far })
       for (const v of [y, y + 1, y - 1]) {
         if (world.solid(x, v, z) || !world.solid(x, v - 1, z) || world.solid(x, v + 1, z) || world.taken(x, v, z)) continue
+        if (world.link) { if (!world.link.puts(x, v, z, id)) return false; bag.take(id); clock = 0; return true }
         world.set(x, v, z, id); world.sound(world.blocks.of(id), 'place', world.center(x, v, z)); bag.take(id); clock = 0
         return true
       }

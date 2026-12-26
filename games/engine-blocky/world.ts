@@ -18,6 +18,7 @@ import { packWorld, unpackWorld } from './pack'
 import { attach } from './part'
 import { BlockScreen } from './screen'
 import { looseMaterial, type LooseMaterial } from './shade'
+import type { WorldShare } from './together'
 import { CRACKS, itemPaint, Pen, pixels, tiles } from './textures'
 
 // The world of blocks: one object that a game reads, digs and builds in. It does
@@ -86,6 +87,8 @@ export class BlockWorld {
   carried = 0
   /** What hurt the player last: the kind of a creature, the name of a block, or what the game writes here, like 'fall'. For the words at the end. */
   hurtBy: string | null = null
+  /** Set by shareWorld(): whatever is dug and built here then goes to all others too. */
+  link: WorldShare | null = null
   /** Swimming, breath and the view of the player. feel.breath can change during a run. */
   readonly feel: Feel
   /** Markers and messages of this look. screen.tell(text) puts one line under the middle of the view. */
@@ -171,7 +174,10 @@ export class BlockWorld {
 
   // ---- Reading ------------------------------------------------------------------
 
-  private index(x: number, y: number, z: number) { const [w, h, d] = this.size; return x < 0 || y < 0 || z < 0 || x >= w || y >= h || z >= d ? -1 : (y * d + z) * w + x }
+  /** Number of a cell in `raw`, -1 outside. */
+  index(x: number, y: number, z: number) { const [w, h, d] = this.size; return x < 0 || y < 0 || z < 0 || x >= w || y >= h || z >= d ? -1 : (y * d + z) * w + x }
+  /** The cells themselves, for whoever sends them to somebody else. Read only: set() is the way to change one. */
+  get raw() { this.made(); return { cells: this.land.cells, meta: this.land.meta, fresh: this.fresh, freshMeta: this.firstMeta } }
   /** Everything about the block in a cell, or null for air. */
   block(x: number, y: number, z: number): Block | null { const i = this.index(x, y, z); return i < 0 ? null : this.blocks.list[this.land.cells[i]!]! }
   /** Name of the block in a cell, or null for air. */
@@ -254,7 +260,7 @@ export class BlockWorld {
     if (was === id && meta[i] === state) return true
     cells[i] = id; meta[i] = state
     if (was !== id) { this.changed.push(i); this.was.push(was) }
-    this.mesh.mark(x, y, z); this.matter.touched(x, y, z)
+    this.mesh.mark(x, y, z); this.matter.touched(x, y, z); this.link?.noted(x, y, z)
     if (was !== id) this.onChange?.(x, y, z, name, this.blocks.list[was]?.name ?? null)
     return true
   }
@@ -265,6 +271,7 @@ export class BlockWorld {
   }
   /** Blows a round hole. Unbreakable blocks stay. Returns how many blocks went. */
   blast(at: { x: number; y: number; z: number }, radius: number) {
+    if (this.link && !this.link.open) return this.link.blasts(at, radius)
     const [cx, cy, cz] = this.cellAt(at), r = Math.ceil(radius)
     let n = 0
     for (let y = cy - r; y <= cy + r; y++) for (let z = cz - r; z <= cz + r; z++) for (let x = cx - r; x <= cx + r; x++) {
@@ -338,12 +345,15 @@ export class BlockWorld {
   breakAt(x: number, y: number, z: number): string | null {
     const b = this.block(x, y, z)
     if (!b || b.liquid || y === 0 || b.hard === Infinity) return null
-    const c = this.center(x, y, z, new THREE.Vector3()), m = this.metaOf(x, y, z)
+    if (this.link && !this.link.open) return this.link.breaks(x, y, z)
+    const m = this.metaOf(x, y, z)
     this.set(x, y, z, null)
     if (b.shape === 'door') { const o = y + (m & 4 ? -1 : 1); if (this.block(x, o, z) === b) this.set(x, o, z, null) }
-    this.matter.burst(b, c, b.opaque || b.shape === 'leaves' ? 16 : 5, { speed: 3, size: b.shape === 'cross' || b.shape === 'crop' ? 0.06 : 0.13 }); this.sound(b, 'break', c)
+    this.pieces(b, x, y, z)
     return b.name
   }
+  /** The pieces and the sound of a block that breaks. */
+  pieces(b: Block, x: number, y: number, z: number) { const c = this.center(x, y, z, new THREE.Vector3()); this.matter.burst(b, c, b.opaque || b.shape === 'leaves' ? 16 : 5, { speed: 3, size: b.shape === 'cross' || b.shape === 'crop' ? 0.06 : 0.13 }); this.sound(b, 'break', c) }
   /** Whether the block could stay in this cell: plants need ground, torches a wall or a floor. */
   stands(b: Block, x: number, y: number, z: number, m: number): boolean {
     const full = (i: number, j: number, k: number) => { const n = this.block(i, j, k); return !!n && n.solid && n.shape !== 'cactus' }
@@ -367,6 +377,7 @@ export class BlockWorld {
     else if (b.top !== b.side && b.sound === 'wood' && b.shape === 'cube' && b.top === b.bottom) m = dx ? 1 : dz ? 2 : 0
     if (!this.stands(b, x, y, z, m) || (b.shape === 'door' && this.block(x, y + 1, z))) return false
     if (b.solid && this.taken(x, y, z, b.shape === 'door' ? 2 : 1)) return false
+    if (this.link && !this.link.open) return this.link.puts(x, y, z, name, m)
     if (!this.set(x, y, z, name, m)) return false
     if (b.shape === 'door') this.set(x, y + 1, z, name, m | 4)
     this.sound(b, 'place', this.center(x, y, z, tmp))
@@ -376,6 +387,7 @@ export class BlockWorld {
   taken(x: number, y: number, z: number, tall = 1): boolean {
     const c = this.center(x, y, z, spot), hits = (p: { x: number; y: number; z: number }, r: number, h: number) => Math.abs(p.x - c.x) < 0.5 + r - 0.02 && Math.abs(p.z - c.z) < 0.5 + r - 0.02 && p.y < c.y - 0.52 + tall && p.y + h > c.y - 0.48, p = this.ctx.player
     if (p && hits(p.position, p.radius, p.height)) return true
+    if (this.link) for (const q of this.ctx.room.folk) if (!q.dead && hits(q.position, q.radius, q.height)) return true
     for (const m of this.ctx.mobs.list) if (!m.dead && hits(m.position, m.radius, m.height)) return true
     return false
   }
@@ -383,7 +395,8 @@ export class BlockWorld {
   use(reach = 5): string | null {
     const h = this.aim(reach), b = h && this.block(h.x, h.y, h.z)
     if (!h || !b) return null
-    if (b.shape === 'door') { const m = this.metaOf(h.x, h.y, h.z), o = h.y + (m & 4 ? -1 : 1); this.set(h.x, h.y, h.z, b.name, m ^ 8); if (this.block(h.x, o, h.z) === b) this.set(h.x, o, h.z, b.name, this.metaOf(h.x, o, h.z) ^ 8); this.sound(b, 'place', h.point) }
+    if (b.shape === 'door' && this.link) this.link.turns(h.x, h.y, h.z)
+    else if (b.shape === 'door') { const m = this.metaOf(h.x, h.y, h.z), o = h.y + (m & 4 ? -1 : 1); this.set(h.x, h.y, h.z, b.name, m ^ 8); if (this.block(h.x, o, h.z) === b) this.set(h.x, o, h.z, b.name, this.metaOf(h.x, o, h.z) ^ 8); this.sound(b, 'place', h.point) }
     return b.name
   }
   /** Sound of a block. */

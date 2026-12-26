@@ -165,6 +165,19 @@ export const GAMES: DemoGame[] = [
     </svg>`,
   },
   {
+    slug: 'copper-cup', name: 'Copper Cup', symbol: 'COPPER',
+    description: 'Two cars a side, one ball as big as a van and a hall full of people. Three wins and the cup is yours.',
+    prompt: 'Football with rocket cars in a floodlit hall after the rain. Two against two, cars that boost, jump and fly at one huge ball. Win three short matches in a row to lift the copper cup.',
+    // The cup with the ball in it.
+    logo: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+      <rect width="512" height="512" fill="#12262b"/>
+      <path d="M0 360 512 300V512H0Z" fill="#1c3a40"/>
+      <circle cx="256" cy="150" r="92" fill="#f1ece2"/><path d="M256 108 296 138 281 186H231L216 138Z" fill="#1a1c1e"/><path d="M170 118 196 82 214 96 186 140ZM342 118 316 82 298 96 326 140Z" fill="#1a1c1e"/>
+      <path d="M140 196H372C372 296 330 344 276 352V400H330V436H182V400H236V352C182 344 140 296 140 196Z" fill="#c8743a"/><path d="M256 196H372C372 296 330 344 276 352V400H330V436H256Z" fill="#a1562a"/>
+      <path d="M140 216C84 210 84 300 168 306M372 216C428 210 428 300 344 306" fill="none" stroke="#c8743a" stroke-width="20"/>
+    </svg>`,
+  },
+  {
     slug: 'iron-toll', name: 'Iron Toll', symbol: 'TOLL',
     description: 'One road, one gate and a lot of uninvited guests. Build towers along the way and make every one of them pay.',
     prompt: 'Tower defence in a mountain valley. Old armoured dead march down the road to our gate in waves. Build and upgrade towers along the road, drop rocks on them and blow the horn.',

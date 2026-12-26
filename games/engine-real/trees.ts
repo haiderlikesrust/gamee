@@ -13,11 +13,11 @@ import { Hook, type LandLook, type Terrain, type XZ } from './terrain'
 // small bent cards. Far away a tree becomes a picture of itself, taken from eight
 // sides when the game starts, with its own normals, so light and fog still fit.
 
-export type TreeKind = 'oak' | 'pine' | 'birch' | 'palm' | 'cypress' | 'dead' | 'bush' | 'hedge'
-export const TREES: readonly TreeKind[] = ['oak', 'pine', 'birch', 'palm', 'cypress', 'dead', 'bush', 'hedge']
+export type TreeKind = 'oak' | 'pine' | 'timber' | 'birch' | 'palm' | 'cypress' | 'dead' | 'bush' | 'hedge'
+export const TREES: readonly TreeKind[] = ['oak', 'pine', 'timber', 'birch', 'palm', 'cypress', 'dead', 'bush', 'hedge']
 /** Metres of a grown tree and of its trunk. */
 export const TREE_SIZE: Record<TreeKind, { height: number; trunk: number; spread: number }> = {
-  oak: { height: 10.5, trunk: 0.34, spread: 5 }, pine: { height: 14.5, trunk: 0.21, spread: 3 }, birch: { height: 11.5, trunk: 0.13, spread: 2.7 }, palm: { height: 9.5, trunk: 0.17, spread: 3.4 },
+  oak: { height: 10.5, trunk: 0.34, spread: 5 }, pine: { height: 14.5, trunk: 0.21, spread: 3 }, /** A pine in a wood: no branches below three metres, so people see and fight under it. */ timber: { height: 14.5, trunk: 0.21, spread: 3 }, birch: { height: 11.5, trunk: 0.13, spread: 2.7 }, palm: { height: 9.5, trunk: 0.17, spread: 3.4 },
   cypress: { height: 9, trunk: 0.14, spread: 0.9 }, dead: { height: 8, trunk: 0.24, spread: 3 }, bush: { height: 1.7, trunk: 0, spread: 1.3 }, hedge: { height: 1.45, trunk: 0, spread: 1 },
 }
 export interface TreeOptions { seed?: number; /** 1 is a grown tree. */ size?: number; /** Colour the leaves lean to. */ tint?: ColorLike }
@@ -112,22 +112,26 @@ function broad(g: Growth, r: Rng, o: { split: number; crown: Vec3; radius: Vec3;
     }
   }
 }
+/** low: metres at which the branches begin. */
+const pine = (low: number): Kind => ({ bark: 'pine', atlas: 'conifer', variants: 2, middle: [0, 5, 0], glow: 0.2, tone: '#c9c8b4', grow(g, r) {
+  const H = 14.5, path = curve([0, -0.3, 0], [r.range(-0.2, 0.2), H, r.range(-0.2, 0.2)], 0, 8, r, 0.05); g.tube(path, taper(0.24, 0.02, 8, 0.9), 9, 0.5)
+  const whorls = g.fine ? 30 : 20
+  for (let i = 0; i < whorls; i++) {
+    const t = (i + r.next() * 0.5) / whorls, y = lerp(low, H - 0.35, t), len = (2.9 * (1 - t) ** 0.72 + 0.28) * r.range(0.82, 1.1), n = Math.round(lerp(g.fine ? 7 : 5, 4, t)), a0 = r.next() * TAU
+    for (let k = 0; k < n; k++) {
+      const a = a0 + (k / n) * TAU + r.range(-0.2, 0.2), slope = lerp(-0.34, 0.75, t ** 1.6) + r.range(-0.1, 0.1), dir = v3(Math.cos(a), slope, Math.sin(a)).normalize(), l = len * r.range(0.8, 1.1), dead = i < 2 && r.chance(0.4)
+      if (g.fine) g.tube([[0, y, 0], [dir.x * l * 0.55, y + dir.y * l * 0.55, dir.z * l * 0.55]], [0.03 * (1.2 - t), 0.008], 4, 0.3)
+      if (!dead) for (const roll of g.fine ? [0.45, -0.5] : [k % 2 ? 0.6 : -0.6]) { const face = v3(0, 1, 0).applyAxisAngle(dir, roll); g.card([dir.x * l * 0.14, y + dir.y * l * 0.14, dir.z * l * 0.14], dir, face, l * (g.fine ? 0.74 : 0.95), l * 0.95, TL, { bend: 0.28 - t * 0.4, shade: lerp(0.62, 1, t) * r.range(0.8, 1.1), round: 0.55, flutter: 0.5 }) }
+    }
+  }
+  // What is left of the branches that got no light.
+  if (low > 3 && g.fine) for (let k = 0; k < 9; k++) { const a = k * 2.4, y = lerp(1.9, low, (k + 0.5) / 9), l = r.range(0.25, 0.8); g.tube([[0, y, 0], [Math.cos(a) * l, y - l * 0.12, Math.sin(a) * l]], [0.02, 0.005], 3, 0.3) }
+  for (let k = 0; k < 4; k++) g.card([0, H - 0.9, 0], v3(0.05, 1, 0.02), v3(Math.cos(k * 1.57), 0, Math.sin(k * 1.57)), 0.55, 1.15, TL, { bend: 0, flutter: 0.4 })
+} })
 const KINDS: Record<TreeKind, Kind> = {
+  pine: pine(1.7), timber: pine(4.7),
   oak: { bark: 'oak', atlas: 'linden', variants: 2, middle: [0, 6, 0], glow: 0.8, edge: true, tone: '#a4ad90', grow: (g, r) => broad(g, r, { split: 2.1, crown: [0, 6.3, 0], radius: [5, 3.7, 5], trunk: 0.34, clumps: 27, clump: 1.62, per: 44, card: 1.05, lean: 0.5 }) },
   birch: { bark: 'birch', atlas: 'linden', variants: 2, middle: [0, 6.6, 0], glow: 0.95, edge: true, tone: '#b2b896', grow: (g, r) => broad(g, r, { split: 2.6, crown: [0, 7, 0], radius: [2.3, 4.4, 2.3], trunk: 0.13, clumps: 24, clump: 0.98, per: 30, card: 0.8, droop: 0.75, lean: 0.35 }) },
-  pine: { bark: 'pine', atlas: 'conifer', variants: 2, middle: [0, 5, 0], glow: 0.2, tone: '#c9c8b4', grow(g, r) {
-    const H = 14.5, path = curve([0, -0.3, 0], [r.range(-0.2, 0.2), H, r.range(-0.2, 0.2)], 0, 8, r, 0.05); g.tube(path, taper(0.24, 0.02, 8, 0.9), 9, 0.5)
-    const whorls = g.fine ? 30 : 20
-    for (let i = 0; i < whorls; i++) {
-      const t = (i + r.next() * 0.5) / whorls, y = lerp(1.7, H - 0.35, t), len = (2.9 * (1 - t) ** 0.72 + 0.28) * r.range(0.82, 1.1), n = Math.round(lerp(g.fine ? 7 : 5, 4, t)), a0 = r.next() * TAU
-      for (let k = 0; k < n; k++) {
-        const a = a0 + (k / n) * TAU + r.range(-0.2, 0.2), slope = lerp(-0.34, 0.75, t ** 1.6) + r.range(-0.1, 0.1), dir = v3(Math.cos(a), slope, Math.sin(a)).normalize(), l = len * r.range(0.8, 1.1), dead = i < 2 && r.chance(0.4)
-        if (g.fine) g.tube([[0, y, 0], [dir.x * l * 0.55, y + dir.y * l * 0.55, dir.z * l * 0.55]], [0.03 * (1.2 - t), 0.008], 4, 0.3)
-        if (!dead) for (const roll of g.fine ? [0.45, -0.5] : [k % 2 ? 0.6 : -0.6]) { const face = v3(0, 1, 0).applyAxisAngle(dir, roll); g.card([dir.x * l * 0.14, y + dir.y * l * 0.14, dir.z * l * 0.14], dir, face, l * (g.fine ? 0.74 : 0.95), l * 0.95, TL, { bend: 0.28 - t * 0.4, shade: lerp(0.62, 1, t) * r.range(0.8, 1.1), round: 0.55, flutter: 0.5 }) }
-      }
-    }
-    for (let k = 0; k < 4; k++) g.card([0, H - 0.9, 0], v3(0.05, 1, 0.02), v3(Math.cos(k * 1.57), 0, Math.sin(k * 1.57)), 0.55, 1.15, TL, { bend: 0, flutter: 0.4 })
-  } },
   cypress: { bark: 'pine', atlas: 'conifer', variants: 1, middle: [0, 3.6, 0], glow: 0.14, tone: '#9da08c', grow(g, r) {
     const H = 9; g.tube([[0, -0.2, 0], [0, 0.6, 0], [0, H * 0.9, 0]], [0.17, 0.13, 0.02], 7, 0.4)
     const n = g.fine ? 210 : 74

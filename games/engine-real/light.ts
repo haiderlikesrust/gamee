@@ -201,6 +201,7 @@ export interface RealLightOptions {
   /** Direction of the sun in radians, 0 is +Z. Shadows of a street look best at an angle to it. */ sunTurn?: number
   /** Height of the sun in radians. */ sunHeight?: number
   /** Strength of the sun, 1 is the mood's own. */ sunPower?: number
+  /** Floodlights instead of the sun: the light from above has this colour, and no sun stands in the sky. For a stadium in the evening, with sunHeight around 1.2. */ lamps?: ColorLike
   /** 1 is the haze of the mood, 0 none, 4 thick. */ haze?: number
   /** Colour of the open ground, for the light it throws back. */ ground?: ColorLike
   /** Area of the bounce light. Default: 64 m around the level or the player. */ bounce?: BounceOptions

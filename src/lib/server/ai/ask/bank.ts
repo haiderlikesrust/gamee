@@ -164,6 +164,13 @@ export const KINDS: Record<KindId, Kind> = {
     must: ['What makes it special?', ['A ball that does strange things', 'The ball does strange things.'], ['Walls to play against', 'The ball bounces off the walls.'], ['Special shots', 'Every player has a special shot.']],
     place: ['Where do they play?', ['A cage between houses', 'They play in a cage between houses.'], ['A beach', 'They play on a beach.'], ['A big stadium', 'They play in a big stadium at night.']],
   },
+  carball: {
+    noun: 'A game of football with cars', best: 'The best scorers', rivals: 'drivers of the other team', calm: true,
+    play: ['How should a match feel?', ['Fast, with goals out of the air', 'A match is fast, and the best goals are scored in the air.'], ['Passing and teamwork', 'Passing at the right moment wins a match.'], ['Rough, with wrecks', 'Cars ram each other, and a hard hit takes a car out for a moment.']],
+    end: ['How does a match end?', ['When the time is up', 'A match lasts a few minutes, and most goals win.'], ['With the third goal', 'The first team with three goals wins.'], ['With the first goal', 'The first goal wins, so every shot counts.']],
+    must: ['What makes it special?', ['A ball that does strange things', 'The ball does strange things.'], ['Cars that fly longer', 'The cars can fly for a long time.'], ['Things that lie on the pitch', 'Things on the pitch help or get in the way.']],
+    place: ['Where do they play?', ['A stadium at dusk', 'They play in a stadium at dusk, under floodlights.'], ['A hall full of neon', 'They play in a dark hall full of neon light.'], ['A dry lake in the desert', 'They play on a dry lake in the desert.']],
+  },
   golf: {
     noun: 'A mini golf game', best: 'The best golfers', rivals: 'golfers', calm: true,
     play: ['What makes a hole hard?', ['Things that move', 'Things that move are in the way.'], ['Hills and jumps', 'Hills and jumps send the ball off.'], ['Finding the short way', 'Every hole has a short way that is hard to hit.']],

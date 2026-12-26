@@ -201,6 +201,8 @@ export class Mob {
   /** The same number on every screen. */
   readonly net: number
   /** Set by the room. ledger: health that no hit on its way has taken yet, only right at the host. */
+  /** Made by something that is not told again: whoever comes late gets it with the state of the game, see room.carry. */
+  passing = false
   seat: SeatX | null = null; puppet: ((dt: number) => boolean) | null = null; ledger: number; readonly track = new Track(); from: SeatX | null = null; off = 0; prey: Player | null = null
   private wish = new THREE.Vector3(); private wishYaw: number | null = null; private timers = new Map<string, number>(); private stuck = 0; private side = 1; private gone = 0; private noise = Math.random() * 100
 
@@ -280,9 +282,10 @@ export class Mob {
   /** With others a hit is seen and heard at once, before the host has counted it. */
   flinch(amount: number, hit: HitInfo, mine = true) {
     const { fx, hud, audio, room } = this.ctx, crit = !!hit.crit, at = hit.point ?? this.center(E1)
-    this.body.flash(crit ? '#ffe08a' : '#ffffff', 0.12, crit ? 0.95 : 0.75)
+    // Blows of the others are seen less than the own ones, and never over a sign of the enemy itself. Else four people make one white lump of it.
+    if (mine) this.body.flash(crit ? '#ffe08a' : '#ffffff', 0.12, crit ? 0.95 : 0.75); else if (!this.body.lit) this.body.flash('#ffffff', 0.1, 0.3)
     if (hit.silent) return
-    fx.sparks(at, this.o.color ?? '#ffc46b', crit ? 16 : 8)
+    fx.sparks(at, this.o.color ?? '#ffc46b', (crit ? 16 : 8) * (mine ? 1 : 0.5))
     if (room.solo) fx.number(E2.copy(at).setY(at.y + 0.3), amount, { big: crit, color: crit ? '#ffcf4a' : undefined })
     if (mine) audio.play(crit ? 'headshot' : 'hit', { volume: 0.9, vary: 0.1 })
     if (mine && (room.together || this.seat)) hud.hitMarker(crit ? 'crit' : 'hit')

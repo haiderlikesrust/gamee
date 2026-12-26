@@ -35,7 +35,7 @@ export class BlockScreen {
     const hud = (this.hud = ctx.hud as unknown as Display), { frame, toast, banner, reset } = hud
     if (![frame, toast, banner, reset].every((f) => typeof f === 'function') || !(hud.marks instanceof Map)) throw new Error('games/engine/hud.ts changed: BlockScreen needs marks, frame, toast, banner and reset')
     this.style = document.createElement('style'); this.style.textContent = CSS; hud.root.appendChild(this.style); hud.root.classList.add('cg-blocky')
-    this.say = document.createElement('div'); this.say.className = 'cg-say'; this.say.setAttribute('role', 'status'); this.say.hidden = true; hud.root.appendChild(this.say)
+    this.say = document.createElement('div'); this.say.className = 'cg-tell'; this.say.setAttribute('role', 'status'); this.say.hidden = true; hud.root.appendChild(this.say)
     hud.frame = (dt, camera, ...rest) => { frame.call(hud, dt, camera, ...rest); this.frame(dt, camera) }
     hud.toast = (text, o = {}) => {
       // Menus keep the messages of the engine. In a run a plain one answers the player, so it comes at once.
@@ -52,7 +52,7 @@ export class BlockScreen {
     const same = this.sayLeft > 0 && this.say.textContent === text
     this.sayLeft = o.seconds ?? 2.6; this.say.hidden = false
     if (same) return
-    this.say.textContent = text; this.say.className = 'cg-say'; void this.say.offsetWidth; this.say.className = `cg-say on ${o.tone ?? ''}`
+    this.say.textContent = text; this.say.className = 'cg-tell'; void this.say.offsetWidth; this.say.className = `cg-tell on ${o.tone ?? ''}`
   }
   /** A thin bar at the lower edge of a hud.stat box, 0 to 1, for example how far the night is. */
   fill(id: string, part: number) {
@@ -143,8 +143,10 @@ const CSS = /* css */ `
 .cg.cg-blocky:not(:has(.cg-screen.on)) .cg-toasts{left:auto;right:calc(24px + env(safe-area-inset-right));top:calc(26px + var(--tr,80px) + env(safe-area-inset-top));bottom:auto;transform:none;width:auto;max-width:min(300px,46vw);justify-items:end;text-align:right}
 .cg.cg-blocky.touch:not(:has(.cg-screen.on)) .cg-toasts{right:calc(14px + env(safe-area-inset-right));top:calc(20px + var(--tr,70px) + env(safe-area-inset-top))}
 .cg.cg-blocky.touch .cg-toasts div[hidden]{display:none}.cg.cg-blocky.touch .cg-toasts div{padding:8px 14px;border-radius:14px;font-size:14px}
-.cg-say{position:absolute;left:50%;bottom:calc(var(--bc,86px) + 34px);transform:translateX(-50%);z-index:40;pointer-events:none;max-width:min(520px,88vw);padding:10px 18px;border-radius:16px;background:var(--panel,rgba(18,22,30,.86));color:var(--ink,#fff);font-weight:650;font-size:16px;line-height:1.3;text-align:center;box-shadow:var(--shadow)}.cg-say[hidden]{display:none}.cg-say.bad{background:#b93830;color:#fff}
-.cg-say.on{animation:cg-nudge .28s ease-out}@keyframes cg-nudge{0%{transform:translateX(calc(-50% - 7px))}40%{transform:translateX(calc(-50% + 5px))}100%{transform:translateX(-50%)}}
-.cg.touch .cg-say{font-size:14.5px;padding:8px 14px}
+.cg-tell{position:absolute;left:50%;bottom:calc(var(--bc,86px) + 34px);transform:translateX(-50%);z-index:40;pointer-events:none;max-width:min(520px,88vw);padding:10px 18px;border-radius:16px;background:var(--panel,rgba(18,22,30,.86));color:var(--ink,#fff);font-weight:650;font-size:16px;line-height:1.3;text-align:center;box-shadow:var(--shadow)}.cg-tell[hidden]{display:none}.cg-tell.bad{background:#b93830;color:#fff}
+.cg-tell.on{animation:cg-nudge .28s ease-out}@keyframes cg-nudge{0%{transform:translateX(calc(-50% - 7px))}40%{transform:translateX(calc(-50% + 5px))}100%{transform:translateX(-50%)}}
+.cg.touch .cg-tell{font-size:14.5px;padding:8px 14px}
+/* The middle belongs to the steps on a phone, so what a match says stands on the right, and the other words below it. */
+@media (max-width:560px){.cg.cg-blocky.touch .cg-say{left:auto;right:calc(14px + env(safe-area-inset-right));transform:none;justify-items:end;top:calc(env(safe-area-inset-top) + 82px)}.cg.cg-blocky.touch .cg-say div{font-size:13px;padding:6px 12px;border-radius:13px;max-width:44vw;text-align:right}.cg.cg-blocky.touch:not(:has(.cg-screen.on)):has(.cg-say div:not([hidden])) .cg-toasts{top:calc(200px + env(safe-area-inset-top))}}
 .cg.cg-blocky .cg-pad.on{background:#fff;color:#17191f}.cg.cg-blocky .cg-pad.big.on{background:color-mix(in srgb,var(--a) 78%,#fff);color:var(--ai)}
 `

@@ -40,7 +40,7 @@ const STAND = (room: Room): string | null => {
     const now = !sided ? LEFT(room) : others.length === 1 ? `${of(me)} against ${of(others[0]!)} left` : `${others.length + (of(me) ? 1 : 0)} sides left${of(me) ? `, ${of(me)} of yours` : ''}`
     return round ? `${round}. ${now}` : now
   }
-  if (room.as !== 'fight') return null
+  if (room.as !== 'fight' || room.ownBoard) return null
   const best = room.sides.filter((s) => s !== me).sort((a, b) => room.tally(b) - room.tally(a))[0]
   return `${room.sideName(me)} ${room.tally(me)}${best === undefined ? '' : `, ${room.sideName(best)} ${room.tally(best)}`}${g.is === 'first' ? `. First to ${g.to}` : ''}`
 }
@@ -118,7 +118,8 @@ export class RoomUi {
   private fallen(a = '', does = '', b = '') { const d = el('div'); d.append(el('span', '', a), el('em', '', does), el('span', '', b)); this.news(d) }
   private news(d: HTMLElement) { while (this.fell.children.length > 3) this.fell.firstChild!.remove(); this.fell.append(d); setTimeout(() => d.remove(), 5000) }
   home(room: Room, who: SeatX, seconds: number) { if (!room.quiet && !who.me && seconds >= 0) this.hud.toast(`${who.name} has finished`, { seconds: 3 }) }
-  near(s: SeatX | null) { this.line('near', s ? `Stay with ${s.name} and hold E to help` : null) }
+  /** On a phone it is enough to stand there and not to hit. */
+  near(s: SeatX | null, touch = false) { this.line('near', s ? `Stay with ${s.name}${touch ? '' : ' and hold E'} to help` : null) }
 
   /** Once an update, while the match runs. */
   step(room: Room) {
@@ -131,14 +132,15 @@ export class RoomUi {
       const lost = mate && (s.down >= 0 || p.position.distanceToSquared(room.ctx.camera.position) > 200)
       const o = (p as { model?: { object: { position: { x: number; y: number; z: number } } } }).model?.object.position ?? p.position, foe = room.fights && s.side !== room.me.side
       // Against each other nobody is shown through a wall.
-      if (foe && (!room.ctx.player || (room.look.quietNames && !this.aimed(room, p)) || !room.ctx.physics.sees(room.ctx.camera.position, p.eye))) continue
+      if (foe && (!room.ctx.player || (p.safe > 0 && !p.grounded) || (room.look.quietNames && !this.aimed(room, p)) || !room.ctx.physics.sees(room.ctx.camera.position, p.eye))) continue
+      if (room.covered(o)) continue
       hud.marker(`seat${s.n}`, { x: o.x, y: o.y + p.height + 0.55, z: o.z }, { label: s.down >= 0 && room.mends ? `${s.name} needs help` : s.name, color: s.color, edge: lost, bar: mate && !(p.maxHealth <= 1) ? p.health / p.maxHealth : undefined })
     }
     const z = room.zone
-    this.line('left', room.format ? STAND(room) : room.as === 'last' ? LEFT(room) : null)
+    this.line('left', room.tellsScore ? null : room.format ? STAND(room) : room.as === 'last' ? LEFT(room) : null)
     if (z) { const at = room.ctx.time.now * 1000, end = this.closes(room, at); this.line('ring', room.outside ? 'Go back into the ring' : z.closing ? 'The ring is closing' : end !== null ? `The ring closes in ${time(end)}` : null, room.outside) } else this.line('ring', null)
     const t = room.whose
-    this.line('turn', t ? `${t.seat.me ? 'Your turn' : `${t.seat.name}'s turn`}${t.left === null ? '' : ` ${Math.ceil(t.left)}`}` : null)
+    this.line('turn', t && room.turnLine ? `${t.seat.me ? 'Your turn' : `${t.seat.name}'s turn`}${t.left === null ? '' : ` ${Math.ceil(t.left)}`}` : null)
     this.line('wait', room.watched ? `You watch ${room.watched.name}` : room.returns > 0 ? `Back in ${Math.ceil(room.returns)}` : room.me.down >= 0 && room.mends && !room.me.out ? 'You are down. A friend can help you up' : null)
   }
   /** The player looks at him, or stands next to him. A name over every head would show people whom nobody has noticed yet. */
@@ -152,11 +154,15 @@ export class RoomUi {
   private closes(room: Room, at: number) { for (let s = 1; s < 90; s++) if (room.zoneIn(at + s * 1000)?.closing) return s; return null }
   /** Once a picture. */
   frame(room: Room) {
-    if (!room.playing) for (const k of Object.keys(this.lines) as (keyof RoomUi['lines'])[]) this.line(k, null)
+    if (!room.playing && !room.sham) for (const k of Object.keys(this.lines) as (keyof RoomUi['lines'])[]) this.line(k, null)
     else { const soon = room.clock() < 0; if (soon) this.line('wait', `It begins in ${Math.ceil(-room.clock())}`); this.line('with', soon ? this.with : null) }
     const now = performance.now()
     if (now - this.at < 200) return
     this.at = now
+    // Below whatever the game itself shows there, like the name of a wave, the health of a boss or, on a phone, the bars.
+    const own = this.say.getBoundingClientRect(), over = own.width ? [...(this.root.parentElement?.querySelectorAll('.cg-hud .cg-panel, .cg-stats>*, .cg-tc>*') ?? [])].map((e) => e.getBoundingClientRect()).filter((b) => b.width > 0 && b.top < innerHeight * 0.3 && b.left < own.right + 6 && b.right > own.left - 6) : []
+    const above = Math.max(0, ...over.map((b) => b.bottom)), top = above > 40 ? `${Math.round(above + 8)}px` : ''
+    if (own.width && this.say.style.top !== top) this.say.style.top = top
     const left = this.info?.left === null || !this.info ? null : Math.max(0, Math.ceil((this.when - now) / 1000)), e = this.card.querySelector<HTMLElement>('[data-wait="1"]')
     if (e && this.info) e.textContent = left === null ? '' : this.info.phase === 'countdown' ? `It begins in ${left}` : `It begins in ${left}, or when everybody ${this.info.starts ? 'has pressed Start' : 'is ready'}`
     if (this.mode === 'result') this.next()

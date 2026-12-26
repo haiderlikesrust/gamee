@@ -4,7 +4,7 @@ import { createBench, factsOf, KINDS, type Bench, type JoinOptions, type Kind } 
 import { race, team } from '../rooms/kit/games'
 import { chance } from '../rooms/kit/time'
 import { createRoom } from '../rooms/room'
-import { LIMITS, readDown, TIMES, TO_ALL, TO_HOST, writeUp, type FromProgram, type Up } from '../src/lib/rooms'
+import { LIMITS, readCard, readDown, TIMES, TO_ALL, TO_HOST, writeUp, type FromProgram, type Up } from '../src/lib/rooms'
 
 // One room, on a pretend clock and with pretend connections. Points 6 and 7 of the tests in docs/MULTIPLAYER.md.
 
@@ -402,7 +402,7 @@ describe('Cards', () => {
     expect(piles[0]![1]!.every((c) => c === null)).toBe(true); expect(piles[1]![0]!.every((c) => c === null)).toBe(true)
     expect(piles[0]![0]!.toSorted((x, y) => x! - y!)).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
     ends(b, ps)
-    expect(ps[1]!.story.filter((e) => e.name === 'play' && e.from === 0).map((e) => e.card)).toEqual(piles[0]![0])
+    expect(ps[1]!.story.filter((e) => e.name === 'play' && e.from === 0).map((e) => readCard(e.card!))).toEqual(piles[0]![0]!.map((name, place) => ({ name, place })))
   })
   it('alone against the computer the host sees its pile too, because he thinks for it', () => {
     const b = createBench(), p = b.join({ kind: 'turns' }); ends(b, [p])
@@ -414,6 +414,13 @@ describe('Cards', () => {
     ps[0]!.say({ t: 'deal', piles: [[1, 2], [3, 4]] }); b.time.run(200); expect(ps[0]!.heard.some((m) => m.t === 'dealt')).toBe(false)
     ps[1]!.say({ t: 'deal', piles: [[1, 2], [3, 5]] }); b.time.run(200)
     for (const p of ps) expect(p.heard.at(-1)).toEqual({ t: 'dealt', piles: null })
+  })
+  it('nobody holds up a duel by not asking for cards, and nobody gets new ones by asking alone', () => {
+    const quiet = () => ({ ...race()({ me: 0, seats: [], seed: 1, way: 'versus', as: 'race', most: 2, side: 1, bots: false, minutes: 0 }), think() {} })
+    const b = createBench(), ps = friends(b, 2, { kind: 'turns', game: quiet }), dealt = (p: (typeof ps)[number]) => p.heard.filter((m) => m.t === 'dealt'); start(b, ps)
+    ps[0]!.say({ t: 'deal', piles: [[1, 2], [3, 4]] }); b.time.run(TIMES.deal - 500); expect(dealt(ps[0]!)).toHaveLength(0)
+    b.time.run(1500); expect(dealt(ps[0]!)).toHaveLength(1); expect(dealt(ps[1]!)[0]!.piles![0]).toEqual([null, null])
+    ps[1]!.say({ t: 'deal', piles: [[1, 2], [3, 4]] }); b.time.run(TIMES.deal * 2); expect(dealt(ps[0]!)).toHaveLength(1)
   })
   it('the opening has what was asked for, also when the piles have hardly any of it', () => {
     const r = chance(3)

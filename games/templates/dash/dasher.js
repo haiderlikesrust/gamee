@@ -2,6 +2,7 @@ import { approach, clamp, damp, lerp, Player, smooth, THREE } from '@ploot/engin
 import { dress } from './body.js'
 import { createJet } from './gear.js'
 import { DECK, LANE, LANES, laneX, WALL_IN } from './lanes.js'
+import { jacketOf } from './others.js'
 import { Mover } from './poses.js'
 
 // The runner: three lanes, jump, slide, wall run, upper decks, jet pack, and
@@ -18,13 +19,21 @@ export class Dasher extends Player {
     super(ctx, { at: [0, 0, 0], yaw: 0, health: 1, radius: 0.35, height: 1.75 }, 0.35, 1.75)
     const { coin } = ctx
     this.course = course; this.tell = tell
-    this.figure = dress(ctx); this.jet = this.figure.jet ??= createJet(this.figure.bones.chest); this.jet.show(0); this.mover = new Mover(this.figure); this.mover.go('stand'); this.mover.update(0)
+    this.figure = dress(ctx, ctx.room.together ? jacketOf(ctx.room.me) : null); this.jet = this.figure.jet ??= createJet(this.figure.bones.chest); this.jet.show(0); this.mover = new Mover(this.figure); this.mover.go('stand'); this.mover.update(0)
     ctx.scene.add(this.figure.object); ctx.smooth(this.figure.object)
     this.lane = 0; this.speed = 0; this.pace = 1
     /** Seconds until he runs at full pace. */
     this.warmUp = 0.8
     /** How much faster a rule of the creator makes him, 1 is normal. Jumps and slides get shorter by the same, so he still lands where the course wants him. */
     this.hurry = 1
+    /** The same from a match with others, see match.js. */
+    this.rush = 1
+    /** Lead that comes back in a second, instead of the number in the manifest. Below 0 it shrinks. */
+    this.back = null
+    /** With others: true when he goes on after the drone had him or he fell. Then it only holds him for a while. */
+    this.stays = null; this.heldT = 0
+    /** Behind the goal of a race: the place where he comes to rest, { x, z }. */
+    this.home = null
     this.flown = this.coyote = this.buffer = this.slideT = this.slideAsk = 0
     this.wall = null; this.climb = null; this.jetT = 0; this.jetting = false; this.shieldT = 0
     /** Distance to the drone. A mistake costs some, time gives it back, at 0 the run is over. */
@@ -40,6 +49,8 @@ export class Dasher extends Player {
     this.onFrame = null
   }
 
+  /** The drone has him, for good or for a while. */
+  get down() { return this.dead || this.heldT > 0 }
   get sliding() { return this.slideT > 0 && this.grounded }
   /** On the first roof mistakes cost time, never the run. */
   get learning() { return this.position.z < this.course.ease }
@@ -97,8 +108,9 @@ export class Dasher extends Player {
     this.safe = kind === 'bump' ? 0.5 : 1; this.mover.trip = 0.62
     this.pace = Math.min(this.pace, kind === 'bump' ? 0.86 : kind === 'crash' ? 0.42 : 0.7)
     this.tell('mistake', { kind, where })
-    if (this.lead <= 0) { this.lead = 0; this.over = kind; this.mover.trip = 0.22; this.die() }
+    if (this.lead <= 0) { this.lead = 0; this.over = kind; this.mover.trip = 0.22; this.beaten() }
   }
+  beaten() { if (this.stays?.()) this.heldT = this.over === 'fall' ? 0.9 : 2.2; else this.die() }
 
   /** More room to the drone. share: 0 to 1 of the full lead. Gives back the share he really got. */
   gain(share) { const was = this.lead; if (!this.dead) this.lead = Math.min(this.leadFull, was + this.leadFull * share); return (this.lead - was) / this.leadFull }
@@ -118,10 +130,12 @@ export class Dasher extends Player {
   step(dt) {
     const c = this.course, p = this.position, v = this.velocity, on = this.enabled && !this.dead, n = this.ctx.num
     this.t += dt; this.buffer -= dt; this.coyote -= dt; this.slideAsk -= dt; this.shieldT = Math.max(0, this.shieldT - dt)
-    if (!on) { this.end(dt); return }
+    if (!on || this.heldT > 0) { this.end(dt); if (this.heldT > 0 && (this.heldT -= dt) <= 0) { this.heldT = 0; this.rise() } return }
+    if (this.home) { this.arrive(dt); return }
     this.controls()
-    this.hurry = damp(this.hurry, this.ctx.run.boost('speed'), 3, dt)
-    this.pace = damp(this.pace, 1, 1.9, dt); this.lead = Math.min(this.leadFull, this.lead + n('leadPerSecond') * dt)
+    this.hurry = damp(this.hurry, this.ctx.run.boost('speed') * this.rush, 3, dt)
+    this.pace = damp(this.pace, 1, 1.9, dt); this.lead = Math.min(this.leadFull, this.lead + (this.back ?? n('leadPerSecond')) * dt)
+    if (this.back !== null && this.lead <= 0) { this.lead = 0; this.over = 'caught'; this.beaten(); return }
     this.speed = c.speedAt(p.z) * this.pace * this.hurry * lerp(0.35, 1, smooth(this.t / this.warmUp))
     const z = p.z + this.speed * dt
     if (this.climb) this.pull(dt)
@@ -175,7 +189,7 @@ export class Dasher extends Player {
     }
     // Nothing may hang between the view and the falling runner.
     if (!this.lost) { this.lost = true; for (let i = c.fuses.length - 1; i >= 0; i--) if (Math.abs(c.fuses[i].z - p.z) < 9) c.drop(c.fuses.splice(i, 1)[0]) }
-    if (p.y < -4 && !this.dead) { this.lead = 0; this.over = 'fall'; this.tell('mistake', { kind: 'fall' }); this.die() }
+    if (p.y < -4 && !this.down) { this.lead = 0; this.over = 'fall'; this.tell('mistake', { kind: 'fall' }); this.beaten() }
   }
   pull(dt) {
     const k = this.climb, p = this.position, u = (k.t += dt / 0.5)
@@ -229,6 +243,15 @@ export class Dasher extends Player {
     this.pose(dt)
   }
 
+  /** Through the goal: he runs out, goes to his place and turns round to those who still come. */
+  arrive(dt) {
+    const p = this.position, v = this.velocity, { x, z } = this.home, was = p.x
+    this.wall = this.climb = null; this.jetting = false; this.slideT = 0
+    this.speed = damp(this.speed, clamp((z - p.z) * 1.5, 0, 19), 7, dt); p.z += this.speed * dt; p.x = damp(p.x, x, 2.6, dt); p.y = Math.max(0, p.y - 8 * dt)
+    v.set((p.x - was) / dt, 0, this.speed); this.grounded = p.y === 0; this.mover.go(!this.grounded ? 'fall' : this.speed > 1 ? 'run' : 'cheer')
+    this.pose(dt)
+  }
+
   // ---- Picture ------------------------------------------------------------------------
 
   pose(dt) {
@@ -236,7 +259,7 @@ export class Dasher extends Player {
     this.trail = damp(this.trail, 0, 9, dt)
     // The body leans into a lane change and away from the wall it runs on.
     const wall = this.wall ? this.wall.side : 0, lean = clamp(this.velocity.x / 16, -1, 1)
-    this.roll = damp(this.roll, wall ? -wall * 0.72 : -lean * 0.2 + this.trail * 0.12, wall ? 13 : 16, dt); this.turn = damp(this.turn, this.dead ? 2.5 : this.jetting ? lean * 0.35 : lean * 0.3 + wall * 0.12, this.dead ? 7 : 16, dt)
+    this.roll = damp(this.roll, wall ? -wall * 0.72 : -lean * 0.2 + this.trail * 0.12, wall ? 13 : 16, dt); this.turn = damp(this.turn, this.down ? 2.5 : this.home && this.mover.name === 'cheer' ? 2.7 : this.jetting ? lean * 0.35 : lean * 0.3 + wall * 0.12, this.down || this.home ? 7 : 16, dt)
     m.update(dt, this.speed, clamp((this.speed - 9) / 15), m.name === 'slide' ? 24 : m.name === 'rise' ? 20 : 13)
     o.position.copy(this.position); o.rotation.set(0, this.turn, this.roll, 'YXZ')
     if (m.name === 'run' && (this.grounded || this.wall)) { if (Math.floor(was * 2) !== Math.floor(m.phase * 2)) this.tell('step', wide) }

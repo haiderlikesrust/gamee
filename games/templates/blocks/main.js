@@ -1,7 +1,11 @@
-import { blockDrops, defineGame, inventory, titleButton } from '@ploot/engine'
+import { blockDrops, defineGame, inventory, RECIPES, titleButton } from '@ploot/engine'
+import { createArena } from './arena.js'
 import { createBeacons } from './beacons.js'
 import { bot } from './bot.js'
 import { createCalm } from './calm.js'
+import { campOf, createCrew, crewRecipes, MORE } from './crew.js'
+import { createDuel } from './duel.js'
+import { duelBot } from './duel-bot.js'
 import { bindKeys, createHero } from './hero.js'
 import { createLand, LANDS } from './land.js'
 import { items, recipes } from './make.js'
@@ -10,20 +14,23 @@ import { createNights } from './nights.js'
 import { createPoints, POINTS } from './points.js'
 import { hangPosters } from './posters.js'
 import { createQuest } from './quest.js'
-import { titleCast, VIEW } from './title.js'
+import { arenaView, titleCast, VIEW } from './title.js'
 
 // Block frontier. Dig, make tools, light four beacons before the seventh night.
 // This file connects the parts and says what the E key does. The rules of each part
 // are in its own file.
 
 const PLACES = { tower: 'the watch tower', gate: 'the sun gate', ring: 'the ring of stones', hall: 'the hall of the mine', den: 'a wild cave' }
-let land, beacons, cast, calmButton, calm, g
+let land, beacons, cast, calmButton, calm, g, arena, duel
+/** Is this about the hearts? With others the creator says so, alone the dial does: the same match against computers. */
+const against = (ctx) => (ctx.room.together ? ctx.room.way === 'versus' : ctx.num('aloneMatch') > 0)
 
 export default defineGame({
   manifest,
   view: VIEW,
 
   setup(ctx) {
+    if (against(ctx)) { arena = createArena(ctx); arenaView(ctx, arena); ctx.audio.music('calm', 0.3); return }
     land = createLand(ctx)
     beacons = createBeacons(ctx, land)
     cast = titleCast(ctx, land)
@@ -33,26 +40,31 @@ export default defineGame({
   },
 
   startRun(ctx) {
-    const { sky } = land, mode = calmButton.on ? 'calm' : 'run'
+    if (arena) { ctx.room.alone('last', ctx.num('matchMinutes')); ctx.hud.crosshair('dot'); duel?.end(); duel = createDuel(ctx, arena); return }
+    const { sky } = land, crewCalm = ctx.room.together && ctx.num('crewPeace') > 0, mode = crewCalm || calmButton.on ? 'calm' : 'run'
     cast.show(false); calm = g = null; sky.onNight = sky.onDay = null
-    land.saving = land.world.onChange = null; land.open(mode); beacons.reset(); bindKeys(ctx.input, mode === 'calm'); ctx.hud.crosshair('dot')
+    land.saving = land.world.onChange = null; land.open(crewCalm ? 'run' : mode); beacons.reset(); bindKeys(ctx.input, mode === 'calm'); ctx.hud.crosshair('dot')
     if (mode === 'calm') { calm = createCalm(ctx, land); return }
     sky.start(ctx.num('startHour')); land.world.feel.breath = ctx.num('breath')
-    const bag = inventory(ctx, { key: 'KeyQ', pad: 2, recipes, items }), drops = blockDrops(ctx, { bag }), points = createPoints(ctx, bag), nights = createNights(ctx, land, { drops, beacons, points })
-    const hero = createHero(ctx, land, { bag, drops, herd: nights.herd, points, onUse: (name) => use(ctx, name), onHit: (foe, damage) => nights.herd.strike(damage * nights.share(foe), 3.3, 5) })
+    // Others in the same world? crew is null alone, and then nothing of crew.js runs.
+    const crew = ctx.room.together ? () => g.crew : null
+    const bag = inventory(ctx, { key: 'KeyQ', pad: 2, recipes: crew ? crewRecipes(RECIPES) : recipes, items }), drops = blockDrops(ctx, { bag }), points = createPoints(ctx, bag), nights = createNights(ctx, land, { drops, beacons, points, crew })
+    const hero = createHero(ctx, land, { bag, drops, herd: nights.herd, points, crew, begin: crew && { at: campOf(land, ctx.room.me) }, onUse: (name) => use(ctx, name), onHit: (foe, damage) => nights.herd.strike(damage * nights.share(foe), 3.3, 5) })
     g = { land, beacons, bag, drops, points, nights, hero, quest: createQuest(ctx, land, { bag, beacons, points, nights }), opened: new Set() }
+    if (crew) { g.crew = createCrew(ctx, land, g); beacons.crowd = () => 1 + MORE.needs * (g.crew.most - 1) }
     ctx.hud.banner(sky.night ? 'Night 1' : sky.hour < 9 && !sky.still ? 'Dawn' : 'Day 1', 'Light the four beacons', 4.5)
     ctx.audio.music(sky.night ? 'tense' : 'calm', 0.4)
   },
 
   update(dt, ctx) {
+    if (duel) { duel.update(dt); return }
     beacons.update(dt)
     if (calm) { calm.update(dt); return }
     const { hero, quest, nights, points } = g, { hud } = ctx, night = land.sky.night
-    hero.update(dt); nights.update(dt); points.made()
+    hero.update(dt); nights.update(dt); g.crew?.update(dt); points.made()
     quest.update(dt, hero.p.position, hint(ctx))
     // A phone has room for one box.
-    const when = night ? 'Night' : 'Day', of = `${night ? nights.number : land.sky.day} of ${ctx.num('nights')}`, burn = `${lit()} of ${LANDS.length}`
+    const when = night ? 'Night' : 'Day', of = `${night ? nights.number : land.sky.day} of ${nights.last}`, burn = `${lit()} of ${LANDS.length}`
     if (ctx.input.touch) hud.stat('day', `${when} ${of}`, `${burn} lit`); else { hud.stat('day', when, of); hud.stat('lit', 'Beacons', burn) }
     land.world.screen.fill('day', land.sky.part)
     if (nights.beast && !nights.beast.dead && nights.beast.distance() > 12) hud.marker('beast', nights.beast.center(), { icon: 'skull', color: '#ff6a5c' })
@@ -60,33 +72,36 @@ export default defineGame({
   },
 
   endRun() {
+    if (duel) return duel.facts()
     if (calm) { calm.end(); return calm.facts() }
     const { tally } = g.points
     return { Beacons: `${lit()} of ${LANDS.length}`, Nights: tally.nights, Beaten: tally.beaten, 'Ore dug': tally.ore }
   },
 
-  idle(dt) { cast.update(dt); beacons.update(dt) },
+  idle(dt) { if (arena) return; cast.update(dt); beacons.update(dt) },
 
-  bot(ctx) { if (g) bot(ctx, g) },
+  bot(ctx) { if (duel) duelBot(ctx, arena, duel); else if (g) bot(ctx, g) },
 })
 
 const lit = () => LANDS.filter((l) => beacons.lit.has(l.id)).length
-const missing = (id) => `Needs ${beacons.needs(id).map((n) => `${n.of} ${g.bag.info(n.name).name.toLowerCase()}`).join(' and ')}`
+const missing = (id) => `Needs ${beacons.open(id).map((n) => `${n.of} ${g.bag.info(n.name).name.toLowerCase()}`).join(' and ')}`
 
 /** What E and the place button do with a block. Returns true when they did something. */
 function use(ctx, name) {
   const { bag, points, hero, nights } = g, { world } = land
   if (name === 'door') return world.use() === 'door'
   if (name === 'workbench' || name === 'furnace') { bag.open(name); return true }
-  if (name === 'chest') return openChest(ctx)
+  if (name === 'chest') { if (!g.crew) return openChest(ctx); const { x, y, z } = world.aimed; g.crew.chests.open(x, y, z); return true }
   const site = beacons.near(hero.p.position)
   if (!site || (name && name !== 'old_stone' && !/_(cold|fire)$/.test(name))) return false
   if (beacons.lit.has(site.id)) return false
   if (site.id === 'home') {
     if (!beacons.all) { ctx.hud.toast('It wakes when the four of the land burn'); return true }
+    if (g.crew) { g.crew.wake(); return true }
     beacons.light('home', bag); nights.call()
     return true
   }
+  if (g.crew?.bring(site.id)) return true
   if (!beacons.ready(site.id, bag)) { ctx.hud.toast(missing(site.id)); ctx.audio.play('deny', { volume: 0.5 }); return true }
   beacons.light(site.id, bag); points.add(POINTS.beacon[site.id], site.at); hero.grow(ctx.num('beaconHealth'))
   ctx.moment('beacon', site.id); if (beacons.all) ctx.moment('all-beacons')
@@ -109,7 +124,7 @@ function hint(ctx) {
   if (seen === 'chest') hud.prompt(key, 'Open')
   else if (seen === 'workbench' || seen === 'furnace') hud.prompt(key, seen === 'furnace' ? 'Furnace' : 'Workbench')
   else if (seen === 'door') hud.prompt(key, 'Door')
-  else if (site && !beacons.lit.has(site.id) && site.id !== 'home') hud.prompt(key, beacons.ready(site.id, g.bag) ? 'Light the beacon' : missing(site.id))
+  else if (site && !beacons.lit.has(site.id) && site.id !== 'home') hud.prompt(key, beacons.ready(site.id, g.bag) ? 'Light the beacon' : g.crew && beacons.open(site.id).some((n) => g.bag.count(n.name)) ? 'Bring what you have' : missing(site.id))
   else if (site?.id === 'home' && beacons.all && !beacons.lit.has('home')) hud.prompt(key, 'Wake the old beacon')
   else return false
   return true

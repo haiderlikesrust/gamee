@@ -24,7 +24,7 @@ export interface TryGame extends Starter {
 }
 
 /** What most people reach in their first minute or two, the best one first. Every game names its own moments. */
-const SOON = [/^(?:wave|court|camp|lap|tray|goal|round|level|floor|hole|puzzle|night|day|position|house)-(?:cleared|reached|finished|beaten|done|won|taken)$/, /^ore$/, /^(?:enemy|creature|foe)(?:-beaten)?$/]
+const SOON = [/^(?:wave|court|camp|lap|tray|goal|round|level|floor|hole|puzzle|night|day|position|house)-(?:cleared|reached|finished|beaten|done|won|taken)$/, /^(?:ore|goal)$/, /^(?:enemy|creature|foe)(?:-beaten)?$/]
 
 /**
  * The coin rule we would suggest for this game, made for a short visit: for something early instead of the final boss,

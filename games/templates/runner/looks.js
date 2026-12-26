@@ -157,3 +157,18 @@ export function addLooks(stock, theme) {
   add('gem', 30, (s) => { s.lathe([[0, -0.55], [0.42, 0.05], [0.42, 0.05], [0.26, 0.34], [0.26, 0.34], [0, 0.34]], { color: C.accent, glow: 0.9, rough: 0.12, seg: 6, shade: 0 }); s.torus(0.62, 0.035, { color: C.gold, glow: 0.6, seg: 24 }) })
   return C
 }
+
+/** The goal of a race: two striped posts, a checkered banner between them and a row of pennants. Only made where people play together. */
+export function addGate(stock, theme) {
+  const C = colors(theme)
+  stock.model('gate', 2, (s) => {
+    s.mirror((q) => {
+      s.cylinder(0.42, 0.5, 0.3, { at: [q * 2.6, 0.12, 0], color: C.stone, surface: 'rock', seg: 16, round: 0.08 })
+      for (let i = 0; i < 8; i++) s.cylinder(0.15, 0.15, 0.52, { at: [q * 2.6, 0.5 + i * 0.5, 0], color: i % 2 ? C.cream : C.primary, seg: 12 })
+      s.ball(0.27, { at: [q * 2.6, 4.45, 0], color: C.gold, metal: 0.4, rough: 0.3, seg: 14 })
+    })
+    for (let i = 0; i < 12; i++) for (let k = 0; k < 3; k++) { const x = -2.29 + i * 0.416, bow = (1 - (x / 2.5) ** 2) * 0.22; s.box([0.42, 0.34, 0.07], { at: [x, 3.95 - k * 0.33 - bow, 0], color: (i + k) % 2 ? '#2f3340' : '#fbf6ea', round: 0.012, shade: 0 }) }
+    s.tube([[-2.6, 4.25, 0], [0, 4.02, 0], [2.6, 4.25, 0]], 0.05, { color: C.gold, seg: 8, steps: 8 })
+    for (let i = 0; i < 9; i++) { const x = -2.1 + i * 0.525, y = 2.94 - (1 - (x / 2.5) ** 2) * 0.22; s.loft([{ at: [x, y, 0], w: 0.2, d: 0.02 }, { at: [x, y - 0.42, 0], w: 0.015, d: 0.015 }], { color: [C.primary, C.gold, C.accent][i % 3], surface: 'leaf', seg: 4, shade: 0 }) }
+  }, { fine: 0.8 })
+}

@@ -3,17 +3,22 @@ import { createHero, MOVES } from './hero.js'
 
 // The player: chains of attacks, soft aim, roll, parry, axe throw and rage.
 // What an attack does is in MOVES in hero.js. How foes take it is in foes.js.
+// With others, others.show() tells them what is done here, and friend() is
+// somebody who lies on the ground close by. duel: { start } when people fight each
+// other. Then heavy beats guard, guard and parry beat light, and light beats heavy.
 
 /** Hints already given. Kept between runs, so nobody reads one twice. */
 const told = new Set()
 
 const A = new THREE.Vector3(), B = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0)
 
-export function createPlayer(ctx, foes, rules, at) {
+export function createPlayer(ctx, foes, rules, at, others = null, duel = null) {
+  const show = (...a) => others?.show(...a)
   const { input, fx, audio, time, theme, coin, hud, mobs, scene } = ctx, n = ctx.num
-  const { body, axe } = createHero(ctx)
-  const p = ctx.thirdPerson({ body, at, yaw: 0, health: n('playerHealth') + coin.bonus('health'), regen: n('playerRegen'), grace: 0.35, walk: n('walkSpeed'), run: n('sprintSpeed'), jump: 0, distance: 6, fov: 60, pitch: -0.24, radius: 0.42 })
-  const power = coin.effect('damage') * n('axePower'), pace = coin.effect('speed') * n('playerSpeed')
+  const { body, axe } = createHero(ctx, others ? ctx.room.me : null)
+  const p = ctx.thirdPerson({ body, at, yaw: duel?.start.turn ?? 0, health: n('playerHealth') * (duel ? n('duelHealth') : 1) + coin.bonus('health'), regen: n('playerRegen'), grace: duel ? 0.08 : 0.35, walk: n('walkSpeed'), run: n('sprintSpeed'), jump: 0, distance: 6, fov: 60, pitch: -0.24, radius: 0.42 })
+  const power = coin.effect('damage') * n('axePower')
+  let pace = coin.effect('speed') * n('playerSpeed'), paced = false
   p.speedScale = pace
   input.bind('attack', { touch: 'Hit', big: true }).bind('heavy', { touch: 'Heavy' }).bind('dodge', { touch: 'Roll' })
   input.bind('block', { keys: ['KeyE', 'KeyL'], pad: [6], touch: 'Parry' }).bind('throw', { keys: ['KeyR', 'KeyV'], pad: [7], touch: 'Axe' }).bind('ability', { touch: 'Rage', pad: [4] }).bind('lock', { keys: ['KeyT', 'Mouse1'], pad: [11] })
@@ -67,6 +72,7 @@ export function createPlayer(ctx, foes, rules, at) {
     attack = { move, name, left: seconds, seconds, open: seconds * (move.big ? 0.72 : 0.64), t: 0 }
     chain = name; chainLeft = seconds + 0.4
     if (armed) trail(seconds)
+    show('swing', name, speed)
     time.after(seconds * 0.24, () => { if (attack?.move === move) audio.play(move.fist ? 'step' : 'swing', { pitch: move.big ? 0.72 : 1, vary: 0.12, volume: move.big ? 1 : 0.8 }) })
   }
   /** A trail must be drawn once before it may stop, else the engine draws garbage. */
@@ -75,6 +81,7 @@ export function createPlayer(ctx, foes, rules, at) {
   const trail = (seconds) => { endSwing(); swing = { born: time.now, t: fx.trail(axe.root, { to: axe.tip, color: raged() ? '#ff6a2a' : theme.accent, life: 0.15, glow: 1.3 }), left: seconds * 0.74 } }
 
   const strike = (move) => {
+    struck = time.now
     const base = move.heavyHit ? n('heavyDamage') : n('lightDamage'), amount = base * move.damage * power * (raged() ? n('rageDamage') : 1)
     const f = B.set(Math.sin(p.facing), 0, Math.cos(p.facing)).clone(), spot = p.position.clone().addScaledVector(f, 1.7), radius = n('slamRadius') * (raged() ? 1.25 : 1)
     if (move.ground || move.blast) {
@@ -85,7 +92,7 @@ export function createPlayer(ctx, foes, rules, at) {
     let best = 0
     for (const m of list) {
       // A slam is weaker toward its edge.
-      const edge = move.blast ? 1 - 0.4 * clamp(flatDistance(m.position, spot) / radius) : 1, got = foes.land(m, amount * edge * ctx.rng.range(0.92, 1.08), { from: p.position, knock: move.knock, stagger: raged() ? Math.max(0.5, move.stagger ?? 0) : move.stagger, breaks: move.breaks, lift: move.lift })
+      const edge = move.blast ? 1 - 0.4 * clamp(flatDistance(m.position, spot) / radius) : 1, got = foes.land(m, amount * edge * ctx.rng.range(0.92, 1.08), { name: move.clip, raged: raged(), from: p.position, knock: move.knock, stagger: raged() ? Math.max(0.5, move.stagger ?? 0) : move.stagger, breaks: move.breaks, lift: move.lift })
       if (!got) continue
       if (got === 'block') hint('shield', { keys: 'Shields stop light blows. Heavy ones break them' })
       best = Math.max(best, got === 'block' ? 1 : got === 'kill' ? 3 : 2)
@@ -112,6 +119,7 @@ export function createPlayer(ctx, foes, rules, at) {
   const raise = () => {
     const foe = foes.threat(p.position) ?? foes.pick(p.position, p.facing, 6)
     if (foe) p.face(foe.position)
+    show('guard')
     guard = { t: 0 }; attack = null; endSwing(); body.play(body.weapon ? 'parry' : 'block'); p.rooted = 0.12; audio.play('empty', { pitch: 0.7, volume: 0.7 })
   }
   const dropGuard = () => { if (!guard) return; guard = null; if (body.isPlaying('parry') || body.isPlaying('block')) body.stop() }
@@ -120,26 +128,44 @@ export function createPlayer(ctx, foes, rules, at) {
     A.copy(p.position).addScaledVector(B.set(Math.sin(p.facing), 0, Math.cos(p.facing)), 0.7).setY(p.position.y + 1.2)
     fx.burst({ at: A, count: 1, color: '#ffffff', speed: 0.01, size: 1.1, grow: 0.3, life: 0.2, glow: 2.4, shape: 'star' }); fx.sparks(A, theme.accent, 26); fx.ring(A, { color: '#cfeaff', radius: 2.2, life: 0.3, normal: B, glow: 1.4 }); fx.flashLight(A, '#ffe7c0', 22, 0.16)
     audio.play('clang', { pitch: 0.85, volume: 1.2 }); audio.play('headshot', { pitch: 0.7 }); time.hitStop(0.11 * n('hitStop')); time.slow(0.35, 0.4); fx.shake(0.3); p.punch(0.6); addRage(22)
-    if (m && !m.dead) { if (m.data.golem) m.data.golem.parried(); else foes.interrupt(m, n('parryStun')) }
-    rules.onParry(m)
+    if (m && !m.dead) foes.parried(m)
+    show('parry'); rules.onParry(m)
   }
+  /** Against others: when somebody turned my blow away, how long I still stand open, and when I last lost my feet. */
+  let reel = 0, felled = -9, struck = -9
   p.onHurt = (amount, o) => {
     if (inner) return
-    const src = o.from, front = src ? Math.abs(angleDelta(p.facing, Math.atan2(src.x - p.position.x, src.z - p.position.z))) < 1.7 : false
+    const src = o.from, front = src ? Math.abs(angleDelta(p.facing, Math.atan2(src.x - p.position.x, src.z - p.position.z))) < 1.7 : false, big = !!duel && (o.knock ?? 0) >= 5
     if (guard && !o.danger && front) {
-      if (guard.t < n('parryWindow')) { parried(o.by); return false }
-      if (guard.t < 9) {
+      if (guard.t < n('parryWindow')) { parried(duel ? others.nearest(src) : o.by); return false }
+      // Against others a heavy blow goes through a guard that came too early.
+      if (guard.t < 9 && big) hint('heavy', { keys: 'A heavy blow breaks your guard. Roll, or parry at the white star' })
+      if (guard.t < 9 && !big) {
         // Late, but the axe is still in the way.
         inner = true; p.hurt(amount * n('guardTakes'), { ...o, knock: (o.knock ?? 4) * 0.7 }); inner = false
         fx.sparks(A.copy(p.position).setY(p.position.y + 1.1), '#cfeaff', 10); audio.play('clang', { pitch: 1.1, volume: 0.8 }); return false
       }
     }
+    // Light blows do not push him away from a friend he is helping up, or he would have to begin again each time.
+    if (helping && !big && !o.danger && (o.knock ?? 4) < 8) { inner = true; p.hurt(amount, { ...o, knock: 0.5 }); inner = false; addRage(amount * 0.45); rules.onHurt(); return false }
     if (o.danger) hint('roll', { keys: 'Red circle: roll away with Space', pad: 'Red circle: roll away with B', touch: 'Red circle: tap Roll' })
     else hint('parry', { keys: 'White star: press E to parry', pad: 'White star: press LT to parry', touch: 'White star: tap Parry' })
     addRage(amount * 0.45); rules.onHurt()
     if (raged()) return
+    if (duel) {
+      // Light blows hurt, but nobody is held in place by them, and nobody falls twice in a row.
+      if (!big || time.now - felled < 1.6) return
+      felled = time.now; dropGuard(); attack = null; endSwing(); body.play('stagger', { seconds: 0.55 }); p.rooted = 0.36; show('hurt'); return
+    }
     attack = null; endSwing()
-    if (amount > 15) { body.play('stagger', { seconds: 0.6 }); p.rooted = 0.38 }
+    if (amount > 15) { body.play('stagger', { seconds: 0.6 }); p.rooted = 0.38; show('hurt') }
+  }
+
+  /** Somebody has turned my blow away. For a moment I stand open. Nobody can claim that who was not struck at. */
+  const reeled = () => {
+    if (!duel || p.dead || reel > 0 || time.now - struck > 0.9) return
+    reel = 0.95; struck = -9; dropGuard(); attack = null; want = ''; endSwing(); body.play('stagger', { seconds: 1 }); p.rooted = 0.95; p.enabled = false
+    audio.play('clang', { pitch: 0.8 }); fx.shake(0.25); show('reel')
   }
 
   // ---- Axe throw ------------------------------------------------------------------------
@@ -149,7 +175,7 @@ export function createPlayer(ctx, foes, rules, at) {
   const throwAxe = () => {
     const range = n('axeThrowRange'), foe = lock && !lock.dead ? lock : foes.pick(p.position, input.move.length() > 0.35 ? intent() : p.yaw, range, 0.9) ?? foes.pick(p.position, p.facing, range, 0.7)
     if (foe) p.face(foe.position); else p.facing = p.yaw
-    dropGuard(); attack = null; p.rooted = 0.36
+    dropGuard(); attack = null; p.rooted = 0.36; show('throw')
     body.play('throw', { seconds: 0.46, onHit() {
       if (flight || body.weapon !== axe) return
       const from = body.jointPosition('handR', new THREE.Vector3()), group = new THREE.Group(), spin = new THREE.Group()
@@ -157,13 +183,13 @@ export function createPlayer(ctx, foes, rules, at) {
       body.hold(null)
       axe.object.position.set(0, -0.5, 0); axe.object.rotation.set(0, 0, 0); axe.object.scale.setScalar(1.15); spin.add(axe.object); group.add(spin); group.position.copy(from); scene.add(group); ctx.smooth(group); ctx.smooth(spin)
       const vel = to.sub(from).normalize().multiplyScalar(n('axeThrowSpeed'))
-      group.rotation.y = Math.atan2(vel.x, vel.z)
+      group.rotation.y = Math.atan2(vel.x, vel.z); show('out', vel.x, vel.y, vel.z)
       flight = { group, spin, vel, state: 'out', hit: new Set(), gone: 0, t: 0, trail: null }
       flight.trail = { born: time.now, t: fx.trail(group, { color: theme.accent, width: 0.2, life: 0.28, glow: 1.6 }) }
       audio.play('dash', { pitch: 1.2 }); fx.shake(0.08)
     } })
   }
-  const recall = () => { if (!flight || flight.state === 'back') return; flight.state = 'back'; flight.t = 0; flight.hit.clear(); audio.play('boost', { pitch: 1.3, volume: 0.7 }); if (!attack && p.dodging <= 0) body.play('call') }
+  const recall = () => { if (!flight || flight.state === 'back') return; flight.state = 'back'; flight.t = 0; flight.hit.clear(); show('back'); audio.play('boost', { pitch: 1.3, volume: 0.7 }); if (!attack && p.dodging <= 0) body.play('call') }
   const caught = () => {
     const f = flight; flight = null; endTrail(f.trail); f.group.removeFromParent()
     body.hold(axe); if (!attack && p.dodging <= 0 && !guard) body.play('caught'); else if (body.isPlaying('call')) body.stop()
@@ -185,7 +211,7 @@ export function createPlayer(ctx, foes, rules, at) {
       if (m.dead || f.hit.has(m)) continue
       if (m.data.golem ? !m.data.golem.touch(g) : flatDistance(m.position, g) > m.radius + 0.75 || g.y < m.position.y - 0.3 || g.y > m.position.y + m.height + 0.6) continue
       f.hit.add(m)
-      const got = foes.land(m, n('axeThrowDamage') * power * (raged() ? n('rageDamage') : 1), { from: f.state === 'back' ? A.copy(g).sub(f.vel) : p.position, knock: 4, stagger: 0.9, axe: true, point: g.clone() })
+      const got = foes.land(m, n('axeThrowDamage') * power * (raged() ? n('rageDamage') : 1), { name: 'axe', from: f.state === 'back' ? A.copy(g).sub(f.vel) : p.position, knock: 4, stagger: 0.9, axe: true, point: g.clone() })
       if (!got) continue
       time.hitStop(0.05 * n('hitStop')); fx.shake(0.16); if (got !== 'block') { gore(m, A.copy(f.vel).normalize().clone(), { big: true }); addRage(5); rules.onHit(m, got); audio.play('slash', { at: g }) }
       // Bodies this heavy stop it.
@@ -197,35 +223,52 @@ export function createPlayer(ctx, foes, rules, at) {
   // ---- Rage --------------------------------------------------------------------------------
 
   const unleash = () => {
-    raging = n('rageSeconds'); told.add('rage'); rules.onRage(); attack = null; dropGuard(); p.rooted = 0.62; p.safe = Math.max(p.safe, 0.9)
+    raging = n('rageSeconds'); told.add('rage'); show('rage'); rules.onRage(); attack = null; dropGuard(); p.rooted = 0.62; p.safe = Math.max(p.safe, 0.9)
     audio.play('roar', { pitch: 1.5 }); ctx.audio.intensity(1)
     body.play('roar', { onHit() {
       foes.blast(A.copy(p.position).setY(p.position.y + 0.6), 1.5, theme.accent); fx.ring(A.copy(p.position).setY(p.position.y + 0.08), { color: theme.accent, radius: 7, life: 0.5, glow: 2.6 }); p.punch(0.7); fx.tint(theme.accent, 0.4, 0.7)
-      for (const m of mobs.list) if (!m.dead && flatDistance(m.position, p.position) < 5.5 + m.radius) foes.land(m, n('heavyDamage') * power, { from: p.position, knock: 11, stagger: 1.4, breaks: true })
+      for (const m of mobs.list) if (!m.dead && flatDistance(m.position, p.position) < 5.5 + m.radius) foes.land(m, n('heavyDamage') * power, { name: 'rage', from: p.position, knock: 11, stagger: 1.4, breaks: true })
     } })
+  }
+
+  // ---- Helping up -----------------------------------------------------------------------------
+
+  /** The engine counts the seconds. Here it is only seen: he kneels down and holds out his hand. */
+  let helping = false
+  const help = () => {
+    const lies = others.friend(), on = !!lies && !attack && !guard && p.dodging <= 0 && (input.down('interact') || (input.touch && !input.down('attack') && p.speed < 1))
+    if (on === helping) return
+    helping = on; show('help', on)
+    if (on) { p.face(lies.position); body.play('help') } else if (body.isPlaying('help')) body.stop()
   }
 
   // ---- Every update --------------------------------------------------------------------------
 
   const ask = (what) => { want = what; wantLeft = 0.34 }
   const update = (dt) => {
-    if (p.dead) { gem.visible = false; ring.visible = false; lamp.intensity = 0; endSwing(); if (flight) fly(dt); return }
+    // A role that a creator has given somebody can make him faster or slower. The engine has just said so.
+    if (others && !paced) { paced = true; pace = p.speedScale }
+    if (p.dead) { helping = false; if (reel > 0) { reel = 0; p.enabled = true } gem.visible = false; ring.visible = false; lamp.intensity = 0; endSwing(); if (flight) fly(dt); return }
     // The engine pushes nobody apart from the player, so do it here.
     for (const m of mobs.list) { if (m.dead || !m.grounded || p.dodging > 0) continue; const dx = p.position.x - m.position.x, dz = p.position.z - m.position.z, d = Math.hypot(dx, dz) || 0.01, r = m.radius + p.radius * 0.8; if (d < r) p.push((dx / d) * (r - d) * 14, 0, (dz / d) * (r - d) * 14) }
 
-    if (p.dodging > 0) { if (!dodged) { dodged = true; attack = null; guard = null; endSwing() } } else dodged = false
+    // Friends give way a little, so four of them in front of one enemy do not melt into one.
+    if (others && p.dodging <= 0) for (const q of others.near(p, 0.95)) p.push(q.x * 12, 0, q.z * 12)
+
+    if (p.dodging > 0) { if (!dodged) { dodged = true; attack = null; guard = null; endSwing(); show('roll') } } else dodged = false
     if (attack) { attack.t += dt; if (attack.t >= attack.seconds) attack = null }
     if (swing) { swing.left -= dt; if (swing.left <= 0) endSwing() }
     chainLeft -= dt; wantLeft -= dt
     if (guard) guard.t += dt
 
     if (input.pressed('attack')) ask('light')
-    if (input.pressed('heavy')) ask('heavy')
+    if (input.pressed('heavy') && !(input.device === 'pad' && others?.friend())) ask('heavy')
     if (input.pressed('throw')) ask('throw')
-    if (input.pressed('block')) ask('guard')
+    // The key that parries also helps a friend up. Next to one the axe stays down, unless a blow is coming.
+    if (input.pressed('block') && !(others?.friend() && !foes.threat(p.position, 5))) ask('guard')
     if (input.pressed('ability') && rage >= 100 && !raged()) ask('rage')
     if (input.pressed('lock')) { lock = lock ? null : target(22); if (!lock) p.target = null }
-    const free = (!attack || attack.t > attack.open) && p.dodging < 0.1 && !body.isPlaying('roar')
+    const free = reel <= 0 && (!attack || attack.t > attack.open) && p.dodging < 0.1 && !body.isPlaying('roar')
     // A parry may cut the start of a swing short, so reacting is never too late.
     const early = attack && attack.t < attack.seconds * 0.3
     if (wantLeft > 0 && want && (free || (want === 'guard' && early))) {
@@ -234,6 +277,8 @@ export function createPlayer(ctx, foes, rules, at) {
     }
     if (guard && guard.t < 9 && guard.t > 0.34 && !input.down('block')) dropGuard()
     if (guard && guard.t >= 9.4) dropGuard()
+    if (others) help()
+    if (reel > 0 && (reel -= dt) <= 0) p.enabled = true
     if (flight) fly(dt)
 
     if (raged()) {
@@ -241,7 +286,7 @@ export function createPlayer(ctx, foes, rules, at) {
       if (Math.random() < 0.55) fx.burst({ at: A.set(p.position.x, p.position.y + 0.8, p.position.z), count: 1, color: '#ff6a2a', color2: '#ffd98a', speed: 2.2, dir: UP, spread: 0.5, size: 0.2, grow: 0.2, life: 0.6, gravity: -3, glow: 2.4, radius: 0.55 })
       if (ctx.time.now % 0.5 < dt) body.flash(theme.accent, 0.5, 0.3)
       if (raging <= 0) { rage = 0; raging = 0; rules.onCalm() }
-    } else if (rage >= 100) hint('rage', { keys: 'The ring is full. Press F for rage', pad: 'The ring is full. Press LB for rage', touch: 'The ring is full. Tap Rage' })
+    } else if (rage >= 100) hint('rage', duel ? { keys: 'Your rage is full. Press F', pad: 'Your rage is full. Press LB', touch: 'Your rage is full. Tap Rage' } : { keys: 'The ring is full. Press F for rage', pad: 'The ring is full. Press LB for rage', touch: 'The ring is full. Tap Rage' })
     fill.scale.setScalar(rage >= 100 && !raged() ? 1.04 + Math.sin(time.now * 9) * 0.05 : 1)
     p.speedScale = pace * (guard && guard.t < 9 ? 0.4 : 1) * (raged() ? 1.12 : 1)
 
@@ -274,7 +319,7 @@ export function createPlayer(ctx, foes, rules, at) {
   }
 
   return {
-    p, body, update, addRage,
+    p, body, update, addRage, reeled,
     get rage() { return rage }, get raging() { return raging > 0 }, get flight() { return flight }, get attack() { return attack }, get guarding() { return !!guard }, get lock() { return lock },
     /** A roll through a blow that would have landed. */
     closeCall() { if (time.now - closeAt < 0.5) return false; closeAt = time.now; time.slow(0.35, 0.4); audio.play('boost', { pitch: 1.6, volume: 0.6 }); addRage(12); fx.number(A.copy(p.position).setY(p.position.y + 2), 'Close', { color: '#bfe9ff' }); return true },

@@ -95,7 +95,7 @@ export class Remote extends Player {
   constructor(ctx: Ctx, readonly seat: SeatX, body: Character, like: Player) {
     super(ctx, { radius: like.radius, height: like.height, health: like.maxHealth, at: like.position, regen: (like as unknown as { regen: number }).regen }, 0.4, 1.8)
     this.body = body; this.showHealth = false
-    this.mind = ctx.room.look.mind?.(this) ?? new Mind(ctx, this)
+    this.mind = ctx.room.thinker?.(seat, this) ?? ctx.room.look.mind?.(this) ?? new Mind(ctx, this)
     body.object.visible = false
   }
   private get room() { return this.ctx.room }
@@ -111,6 +111,8 @@ export class Remote extends Player {
     this.prev.copy(this.position)
     const then = this.ctx.time.now - room.lateOf(seat)
     this.quiet_ += dt
+    // Nobody else counts it down for a computer. It would come back once and then never be hit again.
+    if (seat.bot && room.mine(seat)) this.safe = Math.max(0, this.safe - dt)
     if (room.mine(seat) && seat.bot) { this.seen = true; this.due.length = 0; if (!this.dead) { this.mind!.step(dt); if (this.regen > 0 && this.quiet_ > 5) this.health = Math.min(this.maxHealth, this.health + this.regen * dt) } else this.velocity.set(0, 0, 0); this.track.clear() }
     else if (!this.track.at(then, this)) { this.velocity.set(0, 0, 0) }
     if (this.dead) { this.velocity.set(0, 0, 0); this.due.length = 0 }

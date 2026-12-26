@@ -79,7 +79,7 @@ export type SignId = 'again' | 'untaped' | 'limit' | 'copy' | 'new' | 'connectio
 /** text is for whoever looks, not for the player. */
 export interface Sign { id: SignId; strong: boolean; text: string }
 
-/** newMs: younger wallets are new. limit: part of the highest possible score. In our own nine games the best runs reach a fifth. */
+/** newMs: younger wallets are new. limit: part of the highest possible score. In our own games the best runs reach a fifth. */
 export const SIGNS = { newMs: 3 * 86_400_000, limit: 0.5, marks: 6, alike: 0.9 } as const
 
 /** Two runs that scored the same all the way. Short runs, and scores that hardly moved, say nothing. */

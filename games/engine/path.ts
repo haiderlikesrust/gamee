@@ -307,6 +307,13 @@ export class Walker {
   stun(seconds: number) { this.stopLeft = Math.max(this.stopLeft, seconds) }
   /** Throws it back along the route, in metres. */
   knock(metres: number) { this.back = Math.max(this.back, metres * 7) }
+  /** What decides how it goes on, as numbers, and back again: room.inStep sends it to somebody who comes late. */
+  get state(): number[] { const cold = this.slowLeft > 0; return [this.distance, this.side, this.health, this.maxHealth, this.speed, cold ? this.slowBy : 1, cold ? this.slowLeft : 0, Math.max(0, this.stopLeft), this.back, this.kind?.o.hover ? this.age : 0] }
+  set state(n: number[]) {
+    [this.distance, this.side, this.health, this.maxHealth, this.speed, this.slowBy, this.slowLeft, this.stopLeft, this.back, this.age] = n as [number, number, number, number, number, number, number, number, number, number]
+    this.route.at(this.distance, this.side, this.position); if (this.kind?.o.hover) this.position.y += this.kind.o.hover + Math.sin(this.age * 3 + this.side * 9) * 0.12
+    this.yaw = this.route.yawAt(this.distance); this.pose(0)
+  }
   /** Takes it away without a death. */
   remove() { if (!this.gone) { this.route.leave(this); this.dispose() } }
 
@@ -326,8 +333,12 @@ export class Walker {
     this.yaw = dampAngle(this.yaw, this.route.yawAt(this.distance), 10, dt)
     this.collider.move(this.position.x, this.position.y - (this.kind?.o.hover ? this.height / 2 : 0), this.position.z)
     this.pose(dt)
-    if (this.health < this.maxHealth) this.route.bars.add(P.copy(this.position).setY(this.position.y + this.height * (this.kind?.o.hover ? 0.75 : 1) + 0.3), this.health / this.maxHealth, { width: 0.5 + this.radius })
+    if (!this.route.held) this.bar()
     return true
+  }
+  /** Its health over its head, when some is missing. */
+  bar() {
+    if (this.health < this.maxHealth) this.route.bars.add(P.copy(this.position).setY(this.position.y + this.height * (this.kind?.o.hover ? 0.75 : 1) + 0.3), this.health / this.maxHealth, { width: 0.5 + this.radius })
   }
   private pose(dt: number) {
     const p = this.position
@@ -374,6 +385,8 @@ export class Route {
   readonly length: number
   readonly width: number
   readonly closed: boolean
+  /** Set by room.inStep: a match moves this path with walk(), and the engine only draws it. */
+  held = false
   /** Walkers that are alive. */
   readonly walkers: Walker[] = []
   private line: Float32Array; private yaw: Float32Array; private count: number; private kinds = new Map<string | WalkerKind, Kind>(); private mesh: THREE.Group | null = null; private list: Walker[] = []
@@ -451,8 +464,12 @@ export class Route {
     return n
   }
   step(dt: number) {
-    for (let i = this.list.length - 1; i >= 0; i--) { const w = this.list[i]!; if (w.gone || !w.step(dt)) { const j = this.list.indexOf(w); if (j >= 0) this.list.splice(j, 1) } }
+    if (this.held) for (const w of this.walkers) w.bar(); else this.walk(dt)
     for (const k of this.kinds.values()) k.crowd?.tick(dt)
+  }
+  /** Everybody goes on for so many seconds. Only for games that are played in step. */
+  walk(dt: number) {
+    for (let i = this.list.length - 1; i >= 0; i--) { const w = this.list[i]!; if (w.gone || !w.step(dt)) { const j = this.list.indexOf(w); if (j >= 0) this.list.splice(j, 1) } }
   }
 
   /** Trodden earth, or a darker shade of the ground where the ground itself is sandy. */
@@ -482,6 +499,7 @@ export class Route {
   }
   /** Takes all walkers away. */
   reset() {
+    this.held = false
     for (const w of [...this.list]) w.dispose()
     this.list.length = this.walkers.length = 0
     for (const [key, k] of this.kinds) { if (k.crowd && k.keep) { k.crowd.clear(); continue } k.body?.dispose(); k.legs?.dispose(); k.crowd?.dispose(); this.kinds.delete(key) }

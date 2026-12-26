@@ -26,32 +26,37 @@ export interface RivalOptions {
   /** Extra damage for the head, 1 when left out: it aims at the chest. */ head?: number
   /** Places that hide a man who ducks, place.cover. */ cover?: readonly Stand[]
   /** Places worth a way, like a gun on the ground. Asked every few seconds. */ loot?: (s: SeatX) => readonly { x: number; y: number; z: number }[]
+  /** Another brain than this one, for each of them. */ mind?: (ctx: Ctx, me: Remote) => { step(dt: number): void }
 }
 interface Noise { at: THREE.Vector3; t: number; by: unknown }
 const settings = new WeakMap<Ctx, RivalOptions>(), heard = new WeakMap<Ctx, Noise[]>()
 /** How the computers of a match play. Call it in startRun. Left out, they carry a rifle or an smg. */
 export const rivals = (ctx: Ctx, o: RivalOptions) => { settings.set(ctx, o); heard.delete(ctx) }
+/** The brain of a computer. Asked for at its first step, when startRun has said what they are like. */
+export const mindOf = (ctx: Ctx, me: Remote) => settings.get(ctx)?.mind?.(ctx, me) ?? new Rival(ctx, me)
+/** What made noise lately. */
+export const noises = (ctx: Ctx): readonly Noise[] => heard.get(ctx) ?? []
 /** A shot is heard by every computer nearby. */
 export function noise(ctx: Ctx, at: THREE.Vector3, by: unknown) { let l = heard.get(ctx); if (!l) heard.set(ctx, (l = [])); const old = l.find((n) => n.by === by); if (old) { old.at.copy(at); old.t = ctx.time.now } else l.push({ at: at.clone(), t: ctx.time.now, by }) }
 
 const D = new THREE.Vector3(), E = new THREE.Vector3(), AIM = new THREE.Vector3(), SIDE = new THREE.Vector3()
 /** Metres a gun is good at. */
-const LIKES: Partial<Record<GunKind, number>> = { shotgun: 7, pistol: 13, smg: 12, rifle: 20, lmg: 22, marksman: 34, sniper: 42 }
-type Prey = Player | Mob
+const LIKES: Partial<Record<GunKind, number>> = { shotgun: 7, pistol: 13, smg: 12, rifle: 20, lmg: 22, marksman: 34, sniper: 42, knife: 1.1 }
+export type Prey = Player | Mob
 /** Last one standing with others: for so many seconds computers leave a person alone who has not hit them. */
 const CALM = 34
 
 export class Rival {
-  private o: RivalOptions; private readonly path: Way | null; private readonly stats = new Map<string, GunStats>()
-  private look = 0; private foe: Prey | null = null; private seen = false; private fix = 0; private last = new THREE.Vector3(); private lost = 99
-  private ammo = 0; private busy = 0; private wait = 0; private burst = 0; private gun = ''
-  private goal = new THREE.Vector3(); private has = false; private why: 'walk' | 'noise' | 'loot' | 'ring' | 'cover' | 'hunt' | 'mate' = 'walk'; private hold = 0
-  private side = 1; private turn = 0; private kneel = 0; private still = 0; private x = 0; private z = 0; private asked = 0; private crouch = 0; private care = 0
-  constructor(private readonly ctx: Ctx, private readonly me: Remote) { this.o = settings.get(ctx) ?? {}; this.path = ctx.navGrid ? way(ctx) : null }
+  protected o: RivalOptions; private readonly path: Way | null; private readonly stats = new Map<string, GunStats>()
+  private look = 0; protected foe: Prey | null = null; protected seen = false; private fix = 0; protected last = new THREE.Vector3(); protected lost = 99
+  protected ammo = 0; protected busy = 0; protected wait = 0; private burst = 0; private gun = ''
+  protected goal = new THREE.Vector3(); protected has = false; protected why: 'walk' | 'noise' | 'loot' | 'ring' | 'cover' | 'hunt' | 'mate' = 'walk'; protected hold = 0
+  private side = 1; private turn = 0; private kneel = 0; protected still = 0; private x = 0; private z = 0; protected asked = 0; private crouch = 0; private care = 0
+  constructor(protected readonly ctx: Ctx, protected readonly me: Remote) { this.o = settings.get(ctx) ?? {}; this.path = ctx.navGrid ? way(ctx) : null }
 
-  private get kind() { return (this.ctx.room.nameOf(this.me) ?? 'rifle') as GunKind }
-  private numbers(): GunStats { const k = this.kind; let s = this.stats.get(k); if (!s) this.stats.set(k, (s = { ...GUN_STATS[k], ...this.o.stats?.[k] })); return s }
-  private eyes(q: Prey, out: THREE.Vector3) { return q instanceof Player ? out.copy(q.eye) : q.eye(out) }
+  protected get kind() { return (this.ctx.room.nameOf(this.me) ?? 'rifle') as GunKind }
+  protected numbers(): GunStats { const k = this.kind; let s = this.stats.get(k); if (!s) this.stats.set(k, (s = { ...GUN_STATS[k], ...this.o.stats?.[k] })); return s }
+  protected eyes(q: Prey, out: THREE.Vector3) { return q instanceof Player ? out.copy(q.eye) : q.eye(out) }
   private speedOf(q: Prey) { return Math.hypot(q.velocity.x, q.velocity.z) }
 
   step(dt: number) {
@@ -66,7 +71,7 @@ export class Rival {
     D.set(0, 0, 0)
     const friend = room.mends || room.format ? this.friend() : null, foe = this.foe, g = this.numbers()
     let speed = 0, raise = 1, low = 0
-    if (friend?.player?.dead) { const d = this.to(friend.player.position, dt); speed = d > 1.4 ? 5.4 : 0; if (d < 1.9) { low = 1; room.helps(me.seat, friend, dt) } raise = this.seen ? 2 : 1 } else if (foe && this.seen) {
+    if (friend?.player?.dead) { const d = this.to(friend.player.position, dt); speed = d > 1.4 ? 5.4 : 0; if (d < 1.9) { low = 1; room.helps(me.seat, friend, dt) } raise = this.seen ? 2 : 1 } else if (foe && this.seen && this.minds(foe)) {
       // The fight: from the right distance, side to side, down on one knee from time to time, and never into the open with an empty gun.
       const at = foe.position, d = Math.hypot(at.x - p.x, at.z - p.z), want = LIKES[this.kind] ?? 16, weak = me.health < me.maxHealth * 0.35 || this.busy > 0.5
       raise = 2
@@ -74,12 +79,12 @@ export class Rival {
       if (this.why === 'cover' && this.has) { const left = this.to(this.goal, dt); speed = left > 0.6 ? (this.busy > 0 ? 4.6 : 4) : 0; if (left <= 0.6) { low = 1; if (this.hold < -2.4) this.has = false } else this.hold = 0; if (speed > 3) raise = 1 } else {
         if (this.turn <= 0) { this.turn = 0.9 + Math.random() * 1.4; this.side = -this.side; if (Math.random() < 0.34 && d > 9) this.kneel = 1 + Math.random() * 1.4 }
         if (this.kneel > 0) low = 1
-        else if (d > want * 1.5) { this.to(at, dt); speed = 3.4 } else { const x = (at.x - p.x) / (d || 1), z = (at.z - p.z) / (d || 1), k = d < want * 0.45 ? -0.7 : d > want ? 0.5 : 0; D.set(x * k - z * this.side, 0, z * k + x * this.side).normalize(); speed = 2.5 }
+        else if (d > want * 1.5) { this.to(at, dt); speed = this.kind === 'knife' ? 5.8 : 3.4 } else { const x = (at.x - p.x) / (d || 1), z = (at.z - p.z) / (d || 1), k = d < want * 0.45 ? -0.7 : d > want ? 0.5 : 0; D.set(x * k - z * this.side, 0, z * k + x * this.side).normalize(); speed = 2.5 }
       }
     } else {
       this.choose(dt, friend)
       const left = this.has ? this.to(this.goal, dt) : 0
-      if (this.has && left > (this.why === 'mate' ? 4 : 0.9)) speed = this.why === 'hunt' ? 3.6 : this.why === 'cover' ? 4.8 : this.lost < 5 ? 4.3 : 5.7
+      if (this.has && left > (this.why === 'mate' ? 4 : 0.9)) speed = this.why === 'hunt' ? 3.6 : this.why === 'cover' ? 4.8 : this.lost < 5 && !this.hurries ? 4.3 : 5.7
       else if (this.why === 'cover' && this.busy > 0) low = 1
       else this.has = false
       raise = speed > 5 ? 0 : 1
@@ -98,12 +103,15 @@ export class Rival {
   private list(): Prey[] {
     const { ctx, me } = this, { room } = ctx
     if (room.fights) {
-      // Somebody who falls to a computer in the first half minute ends a match of two before anybody can win it ("short" in AFTER_WHY).
-      const calm = room.together && room.as === 'last' && ctx.time.now < CALM
-      return room.seats.filter((s) => s !== me.seat && s.side !== me.seat.side && !s.gone && !s.out && s.player && !s.player.dead && s.player.safe <= 0 && !(calm && s.there && s.n !== me.hitBy_ && !room.format?.rounds.of)).map((s) => s.player!)
+      return room.seats.filter((s) => s !== me.seat && s.side !== me.seat.side && !s.gone && !s.out && s.player && !s.player.dead && s.player.safe <= 0 && !this.spares(s)).map((s) => s.player!)
     }
     return ctx.mobs.list.filter((m) => !m.dead && !m.seat)
   }
+  /**
+   * Whom it leaves in peace for now. Somebody who falls to a computer in the first half minute ends a match of two
+   * before anybody can win it ("short" in AFTER_WHY). Whoever hits it first gets an answer.
+   */
+  protected spares(s: SeatX) { const { room, time } = this.ctx; return s.there && s.n !== this.me.hitBy_ && time.now < CALM && room.together && room.as === 'last' && !room.format?.rounds.of }
   /** Whom it sees. In front of it always, behind it only what is very close or has just made noise. */
   private watch() {
     const { me, ctx } = this, p = me.position
@@ -127,9 +135,9 @@ export class Rival {
     if (best) this.last.copy(best.position)
     else if (this.foe && this.lost > 9) this.foe = null
   }
-  private get skill() { return clamp(this.o.skill ?? 0.4) }
-  private loud(q: unknown, seconds: number) { const { now } = this.ctx.time; return !!heard.get(this.ctx)?.some((n) => n.by === q && now >= n.t && now - n.t < seconds) }
-  private friend(): SeatX | null {
+  protected get skill() { return clamp(this.o.skill ?? 0.4) }
+  protected loud(q: unknown, seconds: number) { const { now } = this.ctx.time; return !!heard.get(this.ctx)?.some((n) => n.by === q && now >= n.t && now - n.t < seconds) }
+  protected friend(): SeatX | null {
     let best: SeatX | null = null, d = Infinity
     for (const s of this.ctx.room.seats) { const q = s.player; if (!q || !friendly(this.ctx, this.me.seat, s)) continue; const e = Math.hypot(q.position.x - this.me.position.x, q.position.z - this.me.position.z) - (q.dead ? 100 : 0); if (e < d) { d = e; best = s } }
     return best
@@ -137,8 +145,8 @@ export class Rival {
 
   // ---- Where it goes ---------------------------------------------------------------------------
 
-  private free(near: THREE.Vector3, min: number, max: number) { const p = this.ctx.navGrid?.point(FREE, { from: near, min, max, y: [near.y - 1.6, near.y + 3.4] }, E); if (!p) return false; this.goal.copy(p); return true }
-  private choose(dt: number, friend: SeatX | null) {
+  protected free(near: THREE.Vector3, min: number, max: number) { const p = this.ctx.navGrid?.point(FREE, { from: near, min, max, y: [near.y - 1.6, near.y + 3.4] }, E); if (!p) return false; this.goal.copy(p); return true }
+  protected choose(dt: number, friend: SeatX | null) {
     const { me, ctx } = this, p = me.position, { zone } = ctx.room
     this.asked -= dt
     // The ring first. Nobody waits until it hurts.
@@ -155,11 +163,11 @@ export class Rival {
     if (loud.length && this.why !== 'noise' && Math.random() < 0.75) { const n = near(loud.map((x) => x.at), 60); if (n && this.free(this.goal.set(n.x, n.y, n.z), 0, 9)) { this.why = 'noise'; this.has = true; return } }
     if (!this.has || this.why === 'noise') { this.why = 'walk'; this.has = false; for (let i = 0; i < 6 && !this.has; i++) this.has = this.free(p, 12, 48) && this.inside(this.goal) }
   }
-  private inside(q: { x: number; z: number }) { const z = this.ctx.room.zone; return !z || Math.hypot(q.x - z.next.x, q.z - z.next.z) < Math.max(1.5, z.next.r * 0.85) }
+  protected inside(q: { x: number; z: number }) { const z = this.ctx.room.zone; return !z || Math.hypot(q.x - z.next.x, q.z - z.next.z) < Math.max(1.5, z.next.r * 0.85) }
   /** Somewhere in the next ring. */
-  private inner() { const z = this.ctx.room.zone!, r = Math.max(1, z.next.r * 0.7); this.why = 'ring'; this.has = true; for (let i = 0; i < 8; i++) if (this.free(E.set(z.next.x, this.me.position.y, z.next.z).clone(), 0, r + 2) && Math.hypot(this.goal.x - z.next.x, this.goal.z - z.next.z) < r + 1) return; this.goal.set(z.next.x, this.me.position.y, z.next.z) }
+  protected inner() { const z = this.ctx.room.zone!, r = Math.max(1, z.next.r * 0.7); this.why = 'ring'; this.has = true; for (let i = 0; i < 8; i++) if (this.free(E.set(z.next.x, this.me.position.y, z.next.z).clone(), 0, r + 2) && Math.hypot(this.goal.x - z.next.x, this.goal.z - z.next.z) < r + 1) return; this.goal.set(z.next.x, this.me.position.y, z.next.z) }
   /** A place close by that hides a man who ducks from this enemy. */
-  private cover(from: Prey) {
+  protected cover(from: Prey) {
     const { cover } = this.o, p = this.me.position, { physics } = this.ctx
     if (!cover?.length) return false
     this.eyes(from, AIM)
@@ -168,14 +176,20 @@ export class Rival {
     this.hold = 0
     return ok
   }
+  /** It runs, also with somebody at its heels. */
+  protected get hurries() { return false }
+  /** Whether it takes on whom it sees, or goes its way. */
+  protected minds(_foe: Prey) { return true }
+  /** For another way of finding the way: this is the direction. */
+  protected steer(v: THREE.Vector3) { D.copy(v) }
   /** Direction of the next step on the way there. Returns the metres left. */
-  private to(at: THREE.Vector3, dt: number) {
+  protected to(at: THREE.Vector3, dt: number) {
     const p = this.me.position, d = Math.hypot(at.x - p.x, at.z - p.z)
     this.path?.aim(at, dt)
     if (d < 1.2 || !this.path?.dir(p, D)) D.set((at.x - p.x) / (d || 1), 0, (at.z - p.z) / (d || 1))
     return d + Math.max(0, Math.abs(at.y - p.y) - 1) * 2
   }
-  private walk(speed: number, dt: number) {
+  protected walk(speed: number, dt: number) {
     const { me, ctx } = this, p = me.position, v = me.velocity, s = speed * me.speedScale
     // Two of them never stand in each other.
     for (const q of ctx.room.folk) { if (q === me || q.dead) continue; const x = p.x - q.position.x, z = p.z - q.position.z, d = Math.hypot(x, z); if (d < 0.9 && d > 0.01) { D.x += (x / d) * (0.9 - d) * 2; D.z += (z / d) * (0.9 - d) * 2 } }
@@ -184,37 +198,42 @@ export class Rival {
     me.grounded = ctx.physics.moveCharacter(p, v, dt, { radius: me.radius, height: me.height, step: 0.5, grounded: me.grounded }).grounded
     if (speed > 1 && Math.hypot(p.x - this.x, p.z - this.z) < speed * dt * 0.25) this.still += dt; else this.still = Math.max(0, this.still - dt * 2)
     this.x = p.x; this.z = p.z
-    if (this.still > 0.8) { this.still = 0; this.side = -this.side; this.turn = 1; if (this.why !== 'hunt' || Math.random() < 0.5) this.has = false; this.asked = 0; v.x += -D.z * this.side * 2.5; v.z += D.x * this.side * 2.5 }
+    if (this.still > 0.8) { this.still = 0; this.blocked(); this.side = -this.side; this.turn = 1; if (this.why !== 'hunt' || Math.random() < 0.5) this.has = false; this.asked = 0; v.x += -D.z * this.side * 2.5; v.z += D.x * this.side * 2.5 }
     if (p.y < -60) me.teleport(ctx.room.farPlace(me.seat))
   }
+
+  /** It wants to go on and does not get anywhere. */
+  protected blocked() {}
 
   // ---- Aiming and firing -----------------------------------------------------------------------
 
   private aim(dt: number) {
     const { me } = this, v = me.velocity, foe = this.foe
     let yaw = me.yaw, pitch = 0, quick = 6
-    if (foe && (this.seen || this.lost < 1.6)) {
+    if (foe && (this.seen || this.lost < 1.6) && this.minds(foe)) {
       if (this.seen) { this.eyes(foe, AIM); AIM.y -= foe.height * 0.2 } else AIM.copy(this.last).setY(this.last.y + 1.3)
       AIM.sub(me.eye); yaw = Math.atan2(AIM.x, AIM.z); pitch = Math.atan2(AIM.y, Math.hypot(AIM.x, AIM.z)); quick = lerp(5, 11, this.skill)
     } else if (Math.hypot(v.x, v.z) > 0.5) yaw = Math.atan2(v.x, v.z)
     else if (this.lost > 2) yaw = me.yaw + Math.sin(this.ctx.time.now * 0.7 + me.seat.n) * 0.4 * dt * 6
     me.yaw = dampAngle(me.yaw, yaw, quick, dt); me.pitch = damp(me.pitch, pitch, quick + 2, dt)
   }
-  private reload() {
+  protected reload() {
     if (this.busy > 0) return
     const g = this.numbers()
+    // A blade is never empty.
+    if (g.emptyReload <= 0) { this.ammo = g.magazine; return }
     this.busy = this.kind === 'shotgun' ? 2.6 : g.emptyReload; this.ammo = 0; this.burst = 0
     this.does(0)
   }
   /** Shown here at once, on the other screens with the next packet. */
-  private does(what: number) { const { me } = this; me.pose.act = what; me.pose.acts = (me.pose.acts + 1) & 7; this.ctx.room.acted(me, what) }
+  protected does(what: number) { const { me } = this; me.pose.act = what; me.pose.acts = (me.pose.acts + 1) & 7; this.ctx.room.acted(me, what) }
   private trigger(foe: Prey) {
     const { me, ctx } = this, { room, physics } = ctx, p = me.position, g = this.numbers()
     if (this.busy > 0 || this.wait > 0 || this.ammo <= 0 || !(me.body instanceof RealBody)) return
     this.eyes(foe, AIM); AIM.y -= foe.height * 0.2
     const d = me.eye.distanceTo(AIM), off = Math.abs(angleDelta(me.yaw, Math.atan2(AIM.x - p.x, AIM.z - p.z)))
     if (off > 0.12 + 0.5 / Math.max(2, d) || d > g.range) return
-    if (d < 1.7) { this.wait = 0.9; this.does(1); this.hit(foe, 55 * (this.o.damage ?? 0.6), false, AIM.clone()); return }
+    if (d < 1.7 || this.kind === 'knife') { this.wait = 0.9; this.does(1); this.hit(foe, 55 * (this.o.damage ?? 0.6), false, AIM.clone()); return }
     if (this.burst <= 0) this.burst = g.auto ? 3 + Math.floor(Math.random() * (d < 14 ? 6 : 3)) : 1 + Math.floor(Math.random() * 2)
     this.burst--; this.ammo--
     this.wait = this.burst > 0 ? 1 / Math.min(g.rate, 10) : lerp(0.75, 0.28, this.skill) + Math.random() * 0.45 + (d > 30 ? 0.35 : 0)
@@ -239,7 +258,7 @@ export class Rival {
     fires(ctx, me, this.kind, first); noise(ctx, p, me)
     if (any) this.hit(foe, total * (this.o.damage ?? 0.6), head, at)
   }
-  private hit(foe: Prey, damage: number, crit: boolean, point: THREE.Vector3) {
+  protected hit(foe: Prey, damage: number, crit: boolean, point: THREE.Vector3) {
     const { me, ctx } = this, from = { x: me.position.x, z: me.position.z }
     if (foe instanceof Player) { const s = ctx.room.seatOf(foe); if (s) ctx.room.blow(s, damage, { from, by: me.seat.n }, { crit, point, by: me.seat.n }) } else foe.hurt(damage, { from, by: me.seat.n, point, crit, silent: false })
   }

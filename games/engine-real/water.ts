@@ -65,11 +65,13 @@ vec3 transformed = position; vCrest = 0.; vFlow = vec2(0.); vUp = vec3(0., 1., 0
   vFlow = uv - .5;
 #else
   transformed = vec3(position.x + uEye.x, uLevel, position.z + uEye.z);
-  float depth = uLevel - bedAt(transformed.xz, uLevel), calm = smoothstep(.4, 7., depth) * uWaves * smoothstep(1500., 300., length(position.xz)); vec2 q = transformed.xz; float jac = 1.;
+  float away = length(position.xz), wide = smoothstep(70., 240., away), depth = uLevel - bedAt(transformed.xz, uLevel);
+  // Far out this mesh has a corner every ten metres only. Waves would reach the beach in teeth, so the water lies flat there.
+  float calm = smoothstep(.4 + 2.4 * wide, 7. + 4. * wide, depth) * uWaves * smoothstep(1500., 300., away); vec2 q = transformed.xz; float jac = 1.;
   for (int i = 0; i < 5; i++) { vec4 w = uSwell[i]; float k = length(w.xy), t = dot(q, w.xy) - uTime * w.w, a = w.z * calm; transformed.y += sin(t) * a; transformed.xz += w.xy / k * cos(t) * a * .85; jac -= k * a * sin(t) * .85; vUp.xz -= w.xy * a * cos(t); }
   vCrest = smoothstep(.8, .55, jac);
   // Before it reaches the beach the water rises and runs up.
-  transformed.y += sin(uTime * .75 + depth * 1.1 + q.x * .03) * .16 * uWaves * smoothstep(3.2, .2, depth);
+  transformed.y += sin(uTime * .75 + depth * 1.1 + q.x * .03) * .16 * uWaves * smoothstep(3.2, .2, depth) * (1. - wide);
 #endif
 vW = (modelMatrix * vec4(transformed, 1.)).xyz;`
 const FRAG_PARS = /* glsl */ `
@@ -95,13 +97,16 @@ const FRAG = /* glsl */ `
 #ifdef PUDDLE
   float edge = (texture2D(tRipple, q / 3.7).a - .5) * .5 + (texture2D(tRipple, q / 1.1).a - .5) * .12; wDepth = (.36 - length(vFlow) + edge * .5) * .9; if (wDepth < -.012) discard; s *= .12;
 #else
-  wDepth = vW.y - bedAt(q, uLevel);
+  wDepth = mix(vW.y, uLevel, smoothstep(70., 240., dist)) - bedAt(q, uLevel);
 #endif
   vec3 up = normalize(mix(vUp, vec3(0., 1., 0.), .15 + .7 * far));
   float hush = smoothstep(-.02, .5, wDepth); wN = normalize(up - vec3(s.x, 0., s.y) * mix(.35, 1., hush));
   // Foam: lines that run up the beach, a lace behind them, white caps farther out.
   float lace = texture2D(tRipple, q / 3.4 + s * .5 - wd * t * .03).b, fine = texture2D(tRipple, q.yx / 1.3 + wd * t * .05).b, run = fract(wDepth * .62 + t * .12 + a.a * .35), band = smoothstep(.0, .12, run) * smoothstep(.75, .12, run);
-  float surf = uSurf * smoothstep(2.3, .15, wDepth) * band + uSurf * smoothstep(.32, .0, wDepth) * .8; wFoam = smoothstep(1.28 - surf * .72, 1.62 - surf * .72, lace * .85 + fine * .4 + (a.a - .5) * .5) * .85; wFoam = max(wFoam, smoothstep(.55, 1.15, vCrest * (.35 + lace * .8 + fine * .25)) * .9 * uSurf);
+  // From far away the lace is one grey, and the surf would lie around an island like a white ribbon. There it comes in broken stretches, thin and soft.
+  float air = smoothstep(50., 190., dist), torn = smoothstep(.36, .72, texture2D(tRipple, q / 61. + .2).a * .6 + texture2D(tRipple, q.yx / 17. - wd * t * .01).a * .4);
+  float surf = uSurf * smoothstep(2.3, .15, wDepth) * band + uSurf * smoothstep(.32, .0, wDepth) * .8 * mix(1., .25 + .75 * torn, smoothstep(9., 34., dist));
+  wFoam = smoothstep(1.28 - surf * .72, 1.62 - surf * .72, lace * .85 + fine * .4 + (a.a - .5) * .5) * .85 * (1. - air) + uSurf * air * torn * (.55 * smoothstep(.34, .04, wDepth) + .3 * band * smoothstep(1.9, .3, wDepth)); wFoam = max(wFoam, smoothstep(.55, 1.15, vCrest * (.35 + lace * .8 + fine * .25)) * .9 * uSurf);
 #ifdef RIVER
   wFoam = max(wFoam, smoothstep(.72, .98, lace * .6 + fine * .3 + smoothstep(.45, .05, wDepth) * .3) * .4);
 #endif
@@ -134,23 +139,24 @@ reflectedLight.indirectSpecular *= 2.2 * smoothstep(-.002, .012, wDepth);
 #include <aomap_fragment>`
 
 /** Draws the scene upside down into a picture that the surface looks up. */
-class Mirror {
+export class Mirror {
   readonly target: THREE.WebGLRenderTarget; readonly matrix = new THREE.Matrix4(); private readonly cam = new THREE.PerspectiveCamera(); busy = false; private wait = 3; private readonly hide: THREE.Object3D[] = []
   private readonly plane = new THREE.Plane(); private readonly clip = new THREE.Vector4(); private readonly q = new THREE.Vector4()
-  constructor(private ctx: Ctx, private level: () => number) { this.target = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, generateMipmaps: false }) }
+  constructor(private ctx: Ctx, private level: () => number, /** Size of its picture against the screen. */ private share = 0.42, mips = false) { this.target = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, generateMipmaps: mips, minFilter: mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter }) }
   draw() {
     const { ctx, cam } = this, main = ctx.camera, r = ctx.renderer.three, y = this.level(), e = main.matrixWorld.elements; if (e[13]! < y + 0.05) return
     // The first pictures have to be drawn the usual way: shadows are made in them.
     if (this.wait-- > 0) return
-    const W = Math.max(64, Math.round(ctx.renderer.width * ctx.renderer.scale * 0.42)), H = Math.round(W / main.aspect); if (this.target.width !== W || this.target.height !== H) this.target.setSize(W, H)
+    const W = Math.max(64, Math.round(ctx.renderer.width * ctx.renderer.scale * this.share)), H = Math.round(W / main.aspect); if (this.target.width !== W || this.target.height !== H) this.target.setSize(W, H)
     A.setFromMatrixPosition(main.matrixWorld); B.set(-e[8]!, -e[9]!, -e[10]!); cam.position.set(A.x, 2 * y - A.y, A.z); cam.up.set(-e[4]!, e[5]!, -e[6]!); cam.up.set(e[4]!, -e[5]!, e[6]!).negate(); C.set(A.x + B.x, 2 * y - A.y - B.y, A.z + B.z); cam.lookAt(C); cam.near = main.near; cam.far = main.far; cam.updateMatrixWorld(); cam.projectionMatrix.copy(main.projectionMatrix)
     this.matrix.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse)
     // Nothing under the surface may show: the near plane is laid onto it.
     this.plane.setFromNormalAndCoplanarPoint(UP, C.set(0, y - 0.06, 0)).applyMatrix4(cam.matrixWorldInverse); const p = cam.projectionMatrix.elements, c = this.clip.set(this.plane.normal.x, this.plane.normal.y, this.plane.normal.z, this.plane.constant), q = this.q
     q.x = (Math.sign(c.x) + p[8]!) / p[0]!; q.y = (Math.sign(c.y) + p[9]!) / p[5]!; q.z = -1; q.w = (1 + p[10]!) / p[14]!; c.multiplyScalar(2 / c.dot(q)); p[2] = c.x; p[6] = c.y; p[10] = c.z + 1; p[14] = c.w; cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert()
-    const hide = this.hide; hide.length = 0; for (const o of ctx.scene.children) if (o.visible && (o.name === 'water' || o.name === 'foliage')) hide.push(o)
-    const was = r.getRenderTarget(), auto = r.shadowMap.autoUpdate, clear = r.autoClear; for (const o of hide) o.visible = false; r.shadowMap.autoUpdate = false; r.autoClear = true; this.busy = true
-    r.setRenderTarget(this.target); r.render(ctx.scene, cam); r.setRenderTarget(was); this.busy = false; r.shadowMap.autoUpdate = auto; r.autoClear = clear; for (const o of hide) o.visible = true
+    const hide = this.hide; hide.length = 0; for (const o of ctx.scene.children) if (o.visible && (o.name === 'water' || o.name === 'foliage' || o.userData.noMirror)) hide.push(o)
+    // The shadows of this picture belong to the main view, which is only about to draw them.
+    const was = r.getRenderTarget(), auto = r.shadowMap.autoUpdate, due = r.shadowMap.needsUpdate, clear = r.autoClear; for (const o of hide) o.visible = false; r.shadowMap.autoUpdate = r.shadowMap.needsUpdate = false; r.autoClear = true; this.busy = true
+    r.setRenderTarget(this.target); r.render(ctx.scene, cam); r.setRenderTarget(was); this.busy = false; r.shadowMap.autoUpdate = auto; r.shadowMap.needsUpdate = due; r.autoClear = clear; for (const o of hide) o.visible = true
   }
   dispose() { this.target.dispose() }
 }

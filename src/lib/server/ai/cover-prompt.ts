@@ -269,6 +269,18 @@ const KINDS: Record<TemplateId, Kind> = {
     ],
     mind: 'Exactly one ball. The shirts are plain, without numbers, names or badges.',
   },
+  carball: {
+    name: 'game of football played with cars', from: ['low', 'side', 'front'],
+    plays: 'two small teams of fast cars play football with one ball that is bigger than a car, in a closed arena with two goals',
+    moments: [
+      'a car high in the air, flames from two nozzles, a hand away from the huge ball',
+      'the ball hits the net and the cords fly outwards, the car that shot it still in the air behind it',
+      'two cars reach the ball from both sides at the same instant, sparks and water fly up',
+      'the last car in front of the goal leaps up with all four wheels off the ground to keep the ball out',
+      'a car on the curved wall, tilted on its side, chases the ball that rolls ahead of it',
+    ],
+    mind: 'Exactly one ball, larger than a car. The cars carry no numbers, badges or stickers, and nobody stands on the pitch.',
+  },
   golf: {
     name: 'mini golf game', from: ['low', 'detail', 'above', 'wide'],
     plays: 'a ball rolls over an odd little course full of ramps, bridges and moving parts. The ball and the course are the heroes',

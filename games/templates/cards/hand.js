@@ -61,6 +61,8 @@ export class Hand {
         x = clamp(L.tall && !this.aiming ? L.W / 2 : x, w / 2 + 8, L.W - w / 2 - 8)
         y = this.aiming ? L.H - w * 0.62 : L.tall ? L.H - h.card * 0.98 - w * 0.7 : L.low ? h.top - w * 0.7 - 2 : L.H - w * 0.7 - 6
       } else if (i === this.carry) { w = h.card * 1.18; r = clamp((this.at.x - c.x) * -0.004, -0.3, 0.3); x = this.at.x; y = this.at.y - (L.finger ? w * 0.5 : 0); depth = DEPTH - 1.1; speed = 26 }
+      // Played, and the answer is a moment away: it stays where you let go of it.
+      if (c.uid === this.sent && !this.down) { x = c.x; y = c.y; w = c.w; r = c.r; depth = c.depth }
       y += this.down * h.card * 2
       c.x = damp(c.x, x, speed, dt); c.y = damp(c.y, y, speed, dt); c.w = damp(c.w, w, speed, dt); c.r = damp(c.r, r, speed, dt); c.depth = damp(c.depth, depth, 24, dt); c.flip = damp(c.flip, 0, 9, dt)
       L.place(c.x, c.y, c.depth, c.mesh.position); c.mesh.scale.setScalar(L.size(c.w, c.depth))

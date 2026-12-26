@@ -52,12 +52,15 @@ export function readMatch(text: string): MatchSaid {
   if (people) { const n = num(people[1]!); if (n > FIT.people) out.not.push({ said: people[0], why: 'crowd' }); if (n >= 2) { said.push(people[0]); base.people = { least: base.sides?.as === 'together' ? 1 : Math.min(base.people?.least ?? 2, n), most: Math.min(FIT.people, n) } } }
 
   // ---- What wins, how often, how long
-  set(hit(re('\\bfirst (?:\\w+ )?to #(?: (kills|points|goals|wins|rounds|flags|caps|captures))?\\b')), (m) => (/rounds|wins/i.test(m[2] ?? '') ? { rounds: { of: Math.min(15, num(m[1]!) * 2 - 1), win: 'best', swap: false } } : /flags|caps|captures/i.test(m[2] ?? '') || base.goal?.is === 'carry' ? { goal: { is: 'carry', times: Math.min(20, num(m[1]!)), from: 'others' } } : { goal: { is: 'first', of: /kills/i.test(m[2] ?? '') || known?.[1] === 'team-deathmatch' ? 'beaten' : 'points', to: num(m[1]!) } }))
+  set(hit(re('\\bfirst (?:\\w+ )?to #(?: (kills|points|goals|wins|rounds|flags|caps|captures))?\\b')), (m) => (/rounds|wins/i.test(m[2] ?? '') ? { rounds: { of: Math.min(15, num(m[1]!) * 2 - 1), win: 'best', swap: false } } : /flags|caps|captures/i.test(m[2] ?? '') || base.goal?.is === 'carry' ? { goal: { is: 'carry', times: Math.min(20, num(m[1]!)), from: 'others' } } : { goal: { is: 'first', of: /kills/i.test(m[2] ?? '') || known?.[1] === 'team-deathmatch' ? 'beaten' : /goals/i.test(m[2] ?? '') ? 'goals' : 'points', to: num(m[1]!) } }))
   set(hit(re('\\b(?:to|until|till) # (?:kills|frags)\\b')), (m) => ({ goal: { is: 'first', of: 'beaten', to: num(m[1]!) } }))
-  set(hit(/\bmost (kills|points|score)\b/i), (m) => ({ goal: { is: 'most', of: /kills/i.test(m[1]!) ? 'beaten' : 'points' } }))
+  set(hit(/\bmost (kills|points|score|goals)\b/i), (m) => ({ goal: { is: 'most', of: /kills/i.test(m[1]!) ? 'beaten' : /goals/i.test(m[1]!) ? 'goals' : 'points' } }))
   set(hit(re('\\b(?:best of|(?:al )?mejor de|(?:au )?meilleur des?|melhor de) #\\b')), (m) => ({ rounds: { of: Math.min(15, num(m[1]!) | 1), win: 'best', swap: base.rounds?.swap ?? false } }))
   set(hit(re('\\b# waves\\b')), (m) => ({ goal: { is: 'waves', n: Math.min(50, num(m[1]!)) }, sides: { as: 'together' } }))
   set(hit(re('\\b#[ -]?minutes?\\b')), (m) => ({ time: { minutes: Math.min(15, num(m[1]!)), up: base.time?.up ?? 'best' } }))
+
+  set(hit(/\b(?:two|2) halves\b|\bhalf.?time\b/i), () => ({ time: { minutes: 6, up: 'best', ...base.time, halves: true } }))
+  set(hit(/\bgolden goal\b|\bnext goal wins\b/i), () => ({ goal: base.goal ?? { is: 'most', of: 'goals' }, time: { minutes: 5, up: 'best', ...base.time, extra: true } }))
 
   // ---- Being beaten, the ring, computers, who joins
   set(hit(/\b(one|1|a single) life\b|\bno respawns?\b|\bdead is dead\b/i), () => ({ beaten: { then: 'out', help: base.beaten?.help ?? false } }))

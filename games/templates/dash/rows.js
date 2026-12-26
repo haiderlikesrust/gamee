@@ -7,11 +7,15 @@ import { LANES } from './lanes.js'
 
 const ACTS = ['free', 'free', 'free', 'free', 'jump', 'jump', 'jump', 'slide', 'slide', 'slide'], HARD_ACTS = ACTS.slice(1)
 
-export function layRows(c) {
+export function layRows(c, onEnd) {
   const { rng, num } = c, queue = [], told = new Set()
   let planks = 2, tour = 0
 
-  c.next = () => { if (!queue.length) plan(); queue.shift()() }
+  c.next = () => {
+    // The way of a race ends at the house that is nearest to its goal.
+    if (c.goal && c.z >= c.goal - 90) { finish(); return }
+    if (!queue.length) plan(); queue.shift()()
+  }
 
   function plan() {
     if (!c.set) { queue.push(start); return }
@@ -31,6 +35,13 @@ export function layRows(c) {
     if (n) rows(n); else upper(3)
     c.z += c.rowGap(c.z) * 0.6
     if (exit === 'wall') wallGap(); else gap()
+  }
+
+  /** Only in a race: a long free roof with the goal at its start. Nothing is laid behind it. */
+  function finish() {
+    c.open('roof'); const z = c.z + 22
+    for (const l of LANES) c.fuseLine(l, z - 12, z - 3)
+    c.end = { z }; onEnd(c.end); c.z = z + 200; c.close()
   }
 
   /** The freight deck: rows, a track with coming trains, a string of wagons to run on. */

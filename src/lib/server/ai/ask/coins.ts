@@ -25,7 +25,9 @@ const GOALS: Partial<Record<TemplateId, string[]>> = {
   cards: ['duel-won', 'full-health-win', 'last-rival'],
   puzzle: ['tray-done', 'three-stars', 'order-finished'],
   dash: ['goals-done', 'hall-reached', 'flawless-stretch'],
+  carball: ['goal', 'match-won', 'hat-trick'],
   blocks: ['beacon', 'morning', 'beast-beaten'],
+  royale: ['won', 'last-three', 'enemy-beaten'],
 }
 const RARE = /\b(?:boss|won|beaten without|finished|cleared|complete[d]?|reached|over|top|first|last|found|escapes?|solved|survives?)\b/
 function goals(base: TemplateId, moments: Moment[]): Moment[] {

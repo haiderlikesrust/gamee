@@ -80,7 +80,7 @@ const PROMPTS: Record<TemplateId | 'none', string[]> = {
     'a roguelike where you fight waves of ghosts with orbiting books', 'survive the swarm of drones as long as possible', 'vampire survivors in space',
   ],
   royale: [
-    'fortnite', 'battle royale on a tropical island', 'pubg but everybody is a banana', '20 players drop from a bus, loot and fight until one is left', 'last man standing on a shrinking map',
+    'fortnite', 'warzone', 'pubg', 'last one standing on an island', 'battle royale on a tropical island', 'pubg but everybody is a banana', '20 players drop from a bus, loot and fight until one is left', 'last man standing on a shrinking map',
     'the storm closes in, find weapons and be the last one alive', 'warzone style drop into a city with loot crates', 'hunger games with frogs', 'parachute onto an island, loot houses, survive the zone',
     'battle royal with wizards and guns', 'last trader standing: 50 enter, one leaves', 'apex legends but with chickens', 'hundred penguins land on an iceberg, last one wins', 'battle royale for traders', 'fortnite without building',
     'drop in, loot up, outlive everyone', 'the zone gets smaller and only one survives', 'free for all on an island with a shrinking storm',
@@ -152,6 +152,11 @@ const PROMPTS: Record<TemplateId | 'none', string[]> = {
     'football penalty shootout', 'sports: basketball where you shoot hoops', 'penalty kicks', 'soccer with giant heads', 'fifa street in a cage', 'world cup with animals', 'nba jam with aliens', 'ice hockey on a frozen lake',
     'basketball with dunks from the moon', 'four against four football', 'score a goal against a bear keeper', 'rocket powered football players', 'futsal in the favela', 'street soccer with trick shots', 'world cup of aliens',
     'three on three basketball', 'ice hockey with bears', 'football manager style match but you play', 'fifa with robots',
+  ],
+  carball: [
+    'a game like rocket league', 'rocket league but the ball is an egg', 'car soccer', 'football with cars', 'cars play football with a giant ball', 'play football with cars in a closed arena, 3 vs 3, flying and boosting',
+    'cars hit a big ball into a goal', 'ice hockey with cars', 'basketball with monster trucks', 'futbol con coches', 'fussball mit autos', 'football avec des voitures', 'futebol de carros', 'taxis playing football in the rain',
+    'toy cars push a football into a goal on a kitchen table', 'fifa but with cars', 'monster trucks play soccer on ice',
   ],
   golf: [
     'golf on the moon', 'mini golf through a castle', 'bowling with penguins', 'crazy golf in space', 'pool table game with trick shots', 'billiards in a saloon', 'marble run with loops', 'putt a ball through a windmill',
@@ -298,7 +303,7 @@ test('one stray word does not outweigh what the rest of the prompt describes', (
 
 test('words a prompt says no to do not count, and taking away what makes a genre leaves it open', () => {
   const said = (prompt: string) => { const r = templateFromWords(prompt); return r.clear ? r.template : `${r.template}?` }
-  expect(said('rocket league but no cars just ppl lol')).toBe('racer?')
+  expect(said('rocket league but no cars just ppl lol')).toBe('carball?')
   expect(said('a shooter but without guns')).toBe('fps?')
   // A famous name that is also an ordinary word needs the place of a title.
   for (const prompt of ['save the city from doom with your cat', 'an angel with a halo helps people', 'a satisfactory cup of tea']) expect(said(prompt)).toContain('?')

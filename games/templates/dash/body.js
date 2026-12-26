@@ -22,13 +22,13 @@ export const JACKETS = [
 ]
 
 const worn = { key: '', body: null }
-/** The runner in the jacket and with the trim this player owns. The title and every run share one body. */
-export function dress({ coin }) {
-  const n = JACKETS.length, skin = ((Math.round(coin.bonus('skin')) % n) + n) % n, gold = coin.unlocked('gold'), key = `${skin} ${gold}`
+/** The runner in the jacket and with the trim this player owns. The title and every run share one body. match: a jacket for a match, where everybody wears the colour of his seat. */
+export function dress({ coin }, match = null) {
+  const n = JACKETS.length, skin = ((Math.round(coin.bonus('skin')) % n) + n) % n, gold = coin.unlocked('gold'), key = `${match ? match.jacket : skin} ${gold}`
   if (key === worn.key) return worn.body
   if (worn.body) { worn.body.object.removeFromParent(); worn.body.mesh.geometry.dispose(); worn.body.mesh.skeleton.dispose() }
   worn.key = key
-  return worn.body = buildRunner(JACKETS[skin], gold)
+  return worn.body = buildRunner(match ?? JACKETS[skin], gold)
 }
 
 /** Builds the runner. look is one of JACKETS, gold adds the trim for holders. */

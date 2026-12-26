@@ -50,7 +50,7 @@ describe('what the site says', () => {
 })
 
 test('the file of a game that nobody can play together does not change, and one that has ways keeps them', () => {
-  const m = manifestSchema.parse(JSON.parse(readFileSync('games/templates/runner/manifest.json', 'utf8')))
+  const { rooms: _, match: __, ...alone } = JSON.parse(readFileSync('games/templates/runner/manifest.json', 'utf8')), m = manifestSchema.parse(alone)
   expect(manifestText(m)).not.toContain('rooms')
   const rooms = [{ way: 'versus' as const, as: 'race' as const, most: 8, line: 'Up to {n} people.', bots: false }]
   expect(manifestSchema.parse(JSON.parse(manifestText({ ...m, rooms })))).toEqual({ ...m, rooms })

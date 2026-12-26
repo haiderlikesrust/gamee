@@ -71,6 +71,9 @@ export class BoxBeast extends Creature {
     me.mesh = made.mesh; me.material = asClay(made.material); this.mat = made.material; this.object.add(made.mesh)
     this.update(0)
   }
+  /** In a match its pose travels with its place, in the two bits that a person uses for his weapon: 1 it hides or crouches, 2 it is in the air. */
+  get raise() { return (this.mood > 0.5 ? 1 : 0) | (this.airborne ? 2 : 0) }
+  set raise(v: number) { this.mood = v & 1; this.airborne = (v & 2) !== 0; if (this.airborne) this.rising = 1 }
   /** Turns a bone: nod (forward is above 0), turn, tilt. */
   rot(bone: string, x: number, y = 0, z = 0) { this.bones[bone]!.quaternion.setFromEuler(E.set(x, y, z, 'YXZ')) }
   /** Moves a bone away from its place, in pixels. */

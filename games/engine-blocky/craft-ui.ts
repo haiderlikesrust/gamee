@@ -44,7 +44,7 @@ function iconOf(id: string, step = 0): string {
   all[key] ??= `<image href="${blockPicture(id, 64)}" width="24" height="24" style="image-rendering:pixelated"/>${step ? `<g stroke="none"><rect x="3" y="21" width="18" height="2.4" rx="1.2" fill="#12151c"/><rect x="3" y="21" width="${(18 * step) / 8}" height="2.4" rx="1.2" fill="${step > 4 ? '#63dba9' : step > 2 ? '#ffc94a' : '#ff7a6b'}"/></g>` : ''}`
   return key
 }
-const pic = (id: string, size: number, step = 0) => svg((ICON as unknown as Record<string, string>)[iconOf(id, step)]!, size)
+export const pic = (id: string, size: number, step = 0) => svg((ICON as unknown as Record<string, string>)[iconOf(id, step)]!, size)
 
 export class Inventory {
   readonly object = new THREE.Group()
@@ -94,6 +94,12 @@ export class Inventory {
     if (left < count) this.changed()
     return left
   }
+  /** Names of things the game has added. */
+  get names(): string[] { return [...new Set([...Object.keys(this.infos), ...this.warm])].filter((n) => !ITEMS[n]) }
+  /** Takes out what lies in one place, a worn tool as worn as it is. */
+  pull(i: number): Stack | null { const s = this.slots[i] ?? null; if (s) { this.slots[i] = null; this.changed() } return s }
+  /** Puts in a whole stack with the wear it has. Returns how many did not fit. */
+  give(s: Stack): number { const at = s.wear ? this.slots.indexOf(null) : -1; if (at < 0) return this.add(s.id, s.count); this.slots[at] = { ...s }; this.changed(); return 0 }
   /** Is there a place for one more? */
   room(id: string) { const most = this.stack(id); for (const s of this.slots) if (!s || (s.id === id && s.count < most)) return true; return false }
   /** Takes things out, from the hand first. Returns false and takes nothing when there are not enough. */
@@ -168,7 +174,8 @@ export class Inventory {
   // ---- The bar -------------------------------------------------------------------------
 
   private changed() { this.show(); this.onChange?.(); if (this.card) this.sync() }
-  private step(s: Stack) { const uses = this.infos[s.id]?.uses; return uses && s.wear > 0 ? Math.max(1, Math.ceil((1 - s.wear / uses) * 8)) : 0 }
+  /** How much is left of a tool, 1 to 8, 0 when it is new. */
+  step(s: Stack) { const uses = this.infos[s.id]?.uses; return uses && s.wear > 0 ? Math.max(1, Math.ceil((1 - s.wear / uses) * 8)) : 0 }
   private show() { for (let i = 0; i < BAR; i++) { const s = this.slots[i], p = this.places[i]!; p.name = s ? this.info(s.id).name : 'Empty'; p.icon = s ? iconOf(s.id, this.step(s)) : NONE; p.count = s && s.count > 1 ? s.count : undefined } }
   /** Called by the engine. */
   update() {
@@ -286,7 +293,7 @@ const CSS = /* css */ `
 .cg-craft .slot kbd{position:absolute;left:4px;top:4px;min-width:0;height:auto;padding:0;background:none;font-size:11px;color:var(--ink3)}.cg .cg-craft .slot.hand{box-shadow:inset 0 0 0 2px var(--ink3)}.cg .cg-craft .slot.sel{background:var(--sunk2);box-shadow:inset 0 0 0 3px var(--a)}
 .cg-craft .more{display:flex;align-items:center;gap:9px;margin-top:auto;min-height:62px;padding-top:12px}.cg-craft .more>div{flex:1;min-width:0}.cg-craft .more b{font-size:17px}.cg-craft .more p{font-size:14.5px;line-height:1.35}
 @media (max-width:1000px),(max-height:620px){.cg-craft .two{height:auto}}
-.cg .cg-craft:has(.bare){width:min(660px,100%);height:auto}.cg-craft .two.bare{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;height:auto}
+.cg .cg-craft:has(.bare){width:min(660px,100%);height:auto}.cg-craft .chest section+section{margin-top:4px}.cg-craft .two.bare{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;height:auto}
 @media (max-height:620px) and (min-width:561px){.cg .cg-craft{padding:14px 18px 16px;height:100%}.cg-craft .cg-head{margin-bottom:6px}.cg-craft .cg-head h2{font-size:22px}.cg-craft .two{flex:1;gap:18px}.cg-craft .own{overflow:auto}.cg-craft .slots{gap:5px}.cg-craft h3{margin-bottom:5px}.cg-craft .slots+h3{margin-top:9px}.cg-craft .more{min-height:52px;padding-top:8px}}
 @media (max-width:700px) and (min-height:561px){.cg .cg-craft{padding:18px;height:100%}.cg-craft .two{flex:1;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:16px}.cg-craft .slots{grid-template-columns:repeat(7,minmax(0,1fr))}.cg-craft .makes{grid-template-columns:repeat(2,minmax(0,1fr))}.cg .cg-craft .make{gap:8px;padding:8px;height:auto;min-height:80px}.cg-craft .make i svg{width:36px;height:36px}.cg-craft .make b{font-size:14.5px}.cg-craft u{font-size:13px}.cg-craft .needs{gap:3px 8px}.cg-craft .cg-head{margin-bottom:10px}}
 @media (max-height:520px) and (min-width:561px){.cg-blocks.touch .cg-bc>.cg-picks{gap:2px;padding:4px;border-radius:15px}.cg.cg-blocks.touch .cg-pick{width:clamp(38px,calc((100vw - 516px)/7),54px);height:48px;border-radius:11px}.cg.cg-blocks.touch .cg-pick i svg:has(image){width:32px;height:32px}.cg-blocks .cg-pick em{right:3px}}

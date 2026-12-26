@@ -1,10 +1,10 @@
 import {
-  ANIMALS, factsKey, fitsRole, HOST_FIT, lastLength, lastOf, lastOver, lateInto, LIMITS, meter, personName, readUp, ROOM_MOST, sideOf, TIMES, TO_ALL, TO_HOST, writeDown,
+  ANIMALS, factsKey, fitsRole, HOST_FIT, lastLength, lastOf, lastOver, lateInto, LIMITS, meter, packCard, personName, readUp, ROOM_MOST, sideOf, TIMES, TO_ALL, TO_HOST, writeDown,
   type CloseCode, type Deal, type DownItem, type Facts, type FromProgram, type Met, type OverWhy, type PersonState, type Receipt, type RoomCore, type RoomInfo, type RoomLine,
   type RoomMatch, type RoomOptions, type RoomPhase, type RoomWay, type Ticket, type ToProgram, type Up,
 } from '../src/lib/rooms'
 import type { Played } from '../src/lib/bridge'
-import { animalsFor, colorOf, computersFor, minutesOf, nextFormat, oldWay, partyFits, queuesOf, rolesFor, roundsOver, roundWinner, sidesFor, type GoMore, type MatchFormat } from '../src/lib/match'
+import { animalsFor, byGoals, colorOf, computersFor, goalsLength, minutesOf, nextFormat, oldWay, partyFits, queuesOf, rolesFor, roundsOver, roundWinner, sidesFor, type GoMore, type MatchFormat } from '../src/lib/match'
 import type { OpenLobby } from '../src/lib/lobby'
 import { createTalk, type Here, type Talker } from './chat'
 import { shuffled } from './deal'
@@ -72,7 +72,7 @@ function did(r: Row, now: Played | undefined) {
   const add = r.before, sum = (k: keyof Played, most: number) => Math.min(most, now[k] + (add?.[k] ?? 0))
   r.played = { acts: sum('acts', 1e6), minutes: sum('minutes', 1440), of: sum('of', 1440) }
 }
-interface Sent { n: number; at: number; from: number; as: number | null; to: number; card: number | null; body: Bytes }
+interface Sent { n: number; at: number; from: number; as: number | null; to: number; /** From packCard() in rooms.ts. */ card: number | null; body: Bytes }
 interface Match extends Spec {
   readonly n: number; readonly id: string; readonly facts: Facts; seed: number
   /** The creator's format, null: one of the old ways. */
@@ -96,7 +96,7 @@ interface Match extends Spec {
   queue: Sent[]; log: Sent[]; logBytes: number
   /** The newest room.state, how often it was sent, when, and whether it has changed since. */
   keep: Bytes | null; keeps: number; keepAt: number; keepNew: boolean
-  piles: number[][] | null; dealt: number
+  piles: number[][] | null; dealt: number; /** When the first one asked for cards. */ asked: number | null
   /** The host of a team says that it is over. Somebody was done, and that brought the end nearer. */
   called: boolean; hurried: boolean
 }
@@ -133,6 +133,8 @@ interface Sat {
   /** The side he will be on when he has all of a match that runs. */
   plan: number | null
   state: Bytes | null; keeps: number
+  /** His game is played in step and gets the clock with every packet. */
+  beat: Bytes | null
   deal: string | null
   /** far: above it the connection is closed. A game stays well below. on: bytes that go on to the others. Above it states wait. */
   far: { all: Meter; texts: Meter; events: Meter; ways: Meter; person: Meter; host: Meter }; on: { person: Meter; host: Meter }
@@ -310,6 +312,7 @@ export function createRoom({ code, met, first, now: born, random, id, expect = (
         for (const x of states) if (x.from !== s.n) items.push({ k: 'state', ...x })
         if (m.keep && s.keeps !== m.keeps && s.n !== host) { items.push({ k: 'keep', body: m.keep }); s.keeps = m.keeps }
       }
+      if (s.beat) items.push({ k: 'beat', body: s.beat })
       if (items.length) pack(s, turn(m, now), items)
     }
   }
@@ -480,8 +483,8 @@ export function createRoom({ code, met, first, now: born, random, id, expect = (
       ...w, n: ++count, id: id(), facts, f, seed: Math.floor(random() * 0x1_0000_0000), runs: set.map((s) => s.ticket.id), seats, rows: [], start,
       sides, bots_, at: new Map([...sides.map((side, i) => [seats[i]!, side] as const), ...bots_.map((b) => [b.seat, b.side] as const)]), easy: f !== null && way === 'versus' && new Set(sides).size < 2,
       round: 0, from: 0, base: 0, won: [], rounds: [],
-      ends: w.as === 'last' ? lastLength(minutes) + TIMES.lastEnd : minutes > 0 ? (minutes + 1) * 60_000 : TIMES.match, timed: w.as === 'last' || minutes > 0,
-      over: null, receipt: null, last: 0, queue: [], log: [], logBytes: 0, keep: null, keeps: 0, keepAt: -Infinity, keepNew: false, piles: null, dealt: 0, called: false, hurried: false,
+      ends: w.as === 'last' ? lastLength(minutes) + TIMES.lastEnd : f && byGoals(f) && minutes > 0 ? goalsLength(minutes) : minutes > 0 ? (minutes + 1) * 60_000 : TIMES.match, timed: w.as === 'last' || (minutes > 0 && !(f && byGoals(f))),
+      over: null, receipt: null, last: 0, queue: [], log: [], logBytes: 0, keep: null, keeps: 0, keepAt: -Infinity, keepNew: false, piles: null, dealt: 0, asked: null, called: false, hurried: false,
     }
     match = m; matches.set(m.id, m); phase = 'countdown'; pressed = opened = false; enough = null; parties.clear()
     if (f?.sides.as === 'uneven') { const least = Math.min(...f.sides.sizes.map((n) => n || Infinity)), at = f.sides.sizes.indexOf(least); set.forEach((s, i) => { if (sides[i] === at) s.small = m.n }) }
@@ -686,13 +689,13 @@ export function createRoom({ code, met, first, now: born, random, id, expect = (
 
   /** Whose pile is whose: first the people from the start, then the other seats in their order, which is how computers are seated. */
   const pileOf = (m: Match, seat: number) => { const i = m.seats.indexOf(seat); return i >= 0 ? i : m.seats.length + seat - m.seats.filter((x) => x < seat).length }
-  /** Everybody has asked for the same: dealt. For something else: nothing is. */
-  function deal(m: Match) {
-    const those = all().filter((s) => s.row && s.row.out === null && s.knows)
-    if (!those.length || !those.every((s) => s.deal)) return
-    const same = those.every((s) => s.deal === those[0]!.deal), wish = JSON.parse(those[0]!.deal!) as Deal
+  /** Everybody has asked for the same: dealt. For something else: nothing is. The first time nobody can hold it up by staying silent. */
+  function deal(m: Match, now: number) {
+    const those = all().filter((s) => s.row && s.row.out === null && s.knows), asked = those.filter((s) => s.deal)
+    if (!asked.length || (asked.length < those.length && (m.piles || now - (m.asked ?? now) < TIMES.deal))) return
+    const same = asked.every((s) => s.deal === asked[0]!.deal), wish = JSON.parse(asked[0]!.deal!) as Deal
     m.piles = same && wish.piles.length >= those.length ? shuffled(wish, random) : null
-    m.dealt = m.last
+    m.dealt = m.last; m.asked = null
     for (const s of those) { s.deal = null; if (m.piles) hand(m, s, 0); else say(s, { t: 'dealt', piles: null }) }
   }
   /** Again for somebody who was gone, unless he has seen a later event. The host also gets the piles of computers, because he thinks for them. */
@@ -712,20 +715,22 @@ export function createRoom({ code, met, first, now: born, random, id, expect = (
     if (!fitsRole(up, s.n === host)) { if (!s.led || !fitsRole(up, true)) cut(s, 4002, now); return }
     const asHost = s.n === host && 'era' in up && up.era === era
     if (up.k === 'state') { s.state = up.body; return }
+    if (up.k === 'beat') { s.beat = up.body; return }
     if (up.k === 'keep') { if (asHost) { m.keep = up.body; m.keepNew = true } return }
     if (up.k === 'parcel') { if (asHost) parcel(m, up, now); return }
     if (up.era !== 0 && !asHost) return
     // Whoever is beaten can hit nobody any more. His last words may still be on their way, and as the host he goes on for the computers.
     if (m.as === 'last' && up.era === 0 && s.row!.done !== null && clock(m, now) > s.row!.done + TIMES.tie) return
     if (up.as !== null) {
-      // A computer has no connection. The host speaks for it, never for a person who is here.
+      // A computer has no connection. The host speaks for it, never for a person who is here. In a duel the host is the rival: he would let all turns of somebody pass who is away for a moment, or turn over his cards.
       const other = seats[up.as]
-      if (!asHost || (other?.row && other.row.out === null && (m.as === 'last' || !isAway(other, now)))) return
+      if (!asHost || (other?.row && other.row.out === null && (m.as === 'last' || m.as === 'turns' || !isAway(other, now)))) return
     }
     if (!s.far.events(now) || !s.far[role(s)](now, up.body.length)) return cut(s, 4008, now)
     s.on[role(s)](now, up.body.length); roomBytes(now, up.body.length)
-    const card = up.open === null ? null : m.piles?.[pileOf(m, up.as ?? s.n)]?.[up.open] ?? null
-    // A card of somebody else's pile is shown to all or to nobody. Else the host could look through the pile of a rival who is away for a moment.
+    const name = up.open === null ? null : m.piles?.[pileOf(m, up.as ?? s.n)]?.[up.open] ?? null, card = name === null ? null : packCard(name, up.open!)
+    // The place goes with the name. Without it somebody could show a better card from further down and say it is the one he holds.
+    // A card of a computer's pile is shown to all or to nobody.
     m.queue.push({ n: ++m.last, at: turn(m, now), from: s.n, as: up.as, to: card !== null && up.as !== null ? TO_ALL : up.to, card, body: up.body })
   }
   function parcel(m: Match, up: Extract<Up, { k: 'parcel' }>, now: number) {
@@ -770,7 +775,7 @@ export function createRoom({ code, met, first, now: born, random, id, expect = (
         const n = seatFor(ticket), party = ticket.party ?? null
         if (n < 0 || all().length + coming(now, party) >= room()) return { no: 4004 }
         if (party !== null && met === 'open' && !parties.has(party) && !running()) parties.set(party, now + PARTY)
-        s = seats[n] = { n, p: ticket.p, since: now, talker: talk.talker(ticket.p), ticket, animal: animalsFor(ticket.animal, all().map((x) => x.animal)), waited: 0, small: -1, line, heard: now, spoke: now, quiet: null, gone: null, hid: null, slow: false, led: false, ready: false, open: false, row: null, sees: false, knows: false, asked: 0, part: 0, go: false, plan: null, state: null, keeps: 0, deal: null, ...meters() }
+        s = seats[n] = { n, p: ticket.p, since: now, talker: talk.talker(ticket.p), ticket, animal: animalsFor(ticket.animal, all().map((x) => x.animal)), waited: 0, small: -1, line, heard: now, spoke: now, quiet: null, gone: null, hid: null, slow: false, led: false, ready: false, open: false, row: null, sees: false, knows: false, asked: 0, part: 0, go: false, plan: null, state: null, keeps: 0, beat: null, deal: null, ...meters() }
       }
       const m = running(), was = load
       // Whoever still waited for his parcel has heard events and can do nothing with them.
@@ -830,7 +835,7 @@ export function createRoom({ code, met, first, now: born, random, id, expect = (
       else if (!m || !r) return
       else if (t.t === 'done') { if (phase === 'match' && plays(r)) { mark(s, 'done', m.as === 'last' ? fellAt(m, s, now) : now); hurry(m) } }
       else if (t.t === 'over') { if (phase === 'match') { r.vote = true; if (s.n === host && t.era === era) m.called = true } }
-      else if (t.t === 'deal') s.deal = JSON.stringify({ piles: t.piles, opening: t.opening })
+      else if (t.t === 'deal') { s.deal = JSON.stringify({ piles: t.piles, opening: t.opening }); m.asked ??= now }
     },
     binary(seat, b, now) {
       const s = seats[seat], m = running()
@@ -849,7 +854,7 @@ export function createRoom({ code, met, first, now: born, random, id, expect = (
       let m = running()
       if (m) {
         if (phase === 'countdown' && now >= m.start + m.from) phase = 'match'
-        deal(m)
+        deal(m, now)
         elect(now)
         const why = judge(m, now)
         if (!why) admit(m, now); else if (!again(m, why, now)) end(m, why, now)

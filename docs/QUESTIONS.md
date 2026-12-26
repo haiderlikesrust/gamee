@@ -77,7 +77,7 @@ That the finished game itself runs is the other half: see "A game that runs, bef
 | `src/lib/server/ai/ask/can.ts` | **The one list of what this site can and cannot do**, with the sentence creators read, what the builder is told, and the words that ask for it |
 | `ask/more-words.ts` | More words for the entries of can.ts, and phrases in which they mean something else |
 | `ask/wishes.ts` | Cuts a description into wishes and finds what it says already |
-| `ask/bank.ts` | Questions written by hand for all 24 kinds of games, and for any other |
+| `ask/bank.ts` | Questions written by hand for all 25 kinds of games, and for any other |
 | `ask/coins.ts` | Everything about coins. Never written by a model. Times in words are read by `read/times.ts`, the limits stand in `limits.ts` |
 | `read/earn.ts`, `read/claims.ts` | What a description says about earning: by words, and the check of what a model has found |
 | `ask/model.ts` | The one call to a model, and the checks of its answer |

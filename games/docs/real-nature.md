@@ -42,7 +42,7 @@ g.land.stream({ tile: 80, radius: 160, load(t) {
 
 ## Plants and stones
 
-- `forest(ctx, { terrain, kinds: { oak: 3, pine: 1 }, count 4500, at, radius, clumps 0.75, avoid(x, z), road 4, size, solid true, snow })`. Kinds follow the look of the land. Kinds: `oak, pine, birch, palm, cypress, dead, bush, hedge`.
+- `forest(ctx, { terrain, kinds: { oak: 3, pine: 1 }, count 4500, at, radius, clumps 0.75, avoid(x, z), road 4, size, solid true, snow })`. Kinds follow the look of the land. Kinds: `oak, pine, timber (a pine without low branches: woods where people fight or drive), birch, palm, cypress, dead, bush, hedge`.
 - `plant(ctx, [{ kind: 'oak', x: 4, z: 9, turn, size, tint }])`: exact places. For a hedge put one every 2 m.
 - `tree('birch', { seed, size })`: one Group, for a handful only. No collider.
 - `foliage(ctx, { terrain, density 1, height 1, mix: { green, dry, seeds, weeds, daisies, buttercups, ferns, reeds }, avoid, reach })`: grass around the camera, bent by wind, feet and wheels. Call it once. Without terrain give `at` and `radius`, after the floor.

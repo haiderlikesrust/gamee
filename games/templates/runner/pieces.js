@@ -47,7 +47,7 @@ export function createPieces(ctx, stock, theme) {
       const k = at(t); p.x = mx + hx * k; p.y = my + hy * k; p.z = mz + hz * k
       body.set(p.x, p.y, p.z); rotor.set(p.x, p.y - 0.72 * r, p.z, rotor.turn + dt * 9); carry(c, p.x, p.y - 0.4, p.z, dt)
     }
-    if (ctx.bot.active) p.predict = (s, out) => { const k = at(ctx.time.now + s); return out.set(mx + hx * k, my + hy * k, mz + hz * k) }
+    if (ctx.bot.active || ctx.room.together) p.predict = (s, out) => { const k = at(ctx.time.now + s); return out.set(mx + hx * k, my + hy * k, mz + hz * k) }
     p.step(ctx.time.now, 1 / 60)
     return p
   }
@@ -93,7 +93,8 @@ export function createPieces(ctx, stock, theme) {
     let turn = 0
     p.reachOut = 4.6
     p.step = (t, dt) => {
-      turn += speed * dt; body.set(x, y, z, turn)
+      // With others the clock of the match says where it is, because not every screen laid it at the same moment.
+      turn = ctx.room.together ? speed * t : turn + speed * dt; body.set(x, y, z, turn)
       const q = ctx.player, dx = q ? q.position.x - x : 0, dz = q ? q.position.z - z : 0
       // Carry the rider around the hub, not just along a line.
       for (const [i, a] of arms.entries()) { a.move(x, y - 0.45, z, turn + i * Math.PI / 2); a.velocity.set(dz * speed, 0, -dx * speed) }
@@ -171,6 +172,15 @@ export function createPieces(ctx, stock, theme) {
     owner.step = (t, dt) => { was?.(t, dt); if (owner.camp.done && up < 1) up = Math.min(1, up + dt * 1.6); flag.set(x, y + 0.9 + up * 3.1, z, turn + Math.sin(t * 1.3) * 0.12, 0, Math.sin(t * 2.1) * 0.03) }
   }
 
+  // ---- The goal of a race -------------------------------------------------------
+  /** A gate that stands on the island where a race ends, a little behind its middle. */
+  function gate(p, turn) {
+    const x = p.x + Math.sin(turn) * p.r * 0.2, z = p.z + Math.cos(turn) * p.r * 0.2, sx = Math.cos(turn), sz = -Math.sin(turn)
+    add(p, 'gate', x, p.y, z, turn, 1)
+    for (const q of [1, -1]) solid(p, { kind: 'cylinder', at: [x + sx * 2.6 * q, p.y, z + sz * 2.6 * q], radius: 0.26, height: 4, layer: 'prop' })
+    p.gate = { x, z, turn }
+  }
+
   function remove(p) { for (const c of p.copies) c.free(); for (const c of p.shapes) c.remove(); for (const m of p.extra) m.removeFromParent(); p.copies.length = p.shapes.length = p.extra.length = 0 }
-  return { isle, pad, raft, crumble, bloom, wheel, bridge, kickWall, ledge, cliff, draft, camp, remove }
+  return { isle, pad, raft, crumble, bloom, wheel, bridge, kickWall, ledge, cliff, draft, camp, gate, remove }
 }

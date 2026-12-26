@@ -2,7 +2,7 @@
 
 A score comes from the player's browser, and he can change his browser. So a place that pays belongs to a run that came out the same on our side.
 
-**The answer in short.** Our side can play a run again and see the same score. It works for all nine templates we have. A made-up score is worth nothing. A program that really plays well still wins, and nothing here stops it.
+**The answer in short.** Our side can play a run again and see the same score. It works for all ten templates we have. A made-up score is worth nothing. A program that really plays well still wins, and nothing here stops it.
 
 ## What happens, step by step
 
@@ -90,6 +90,8 @@ Anybody can make a wallet for nothing and send a score. Two things must not happ
 
 **Result.** 180 fresh runs, 20 for each template, with many screens (412x915 to 3440x1440), frame rates (30, 45, 60, 144, stuttering), purchases, pauses and turned phones: **180 the same**. An earlier set had 173 of 178. Its two causes are repaired. So for these templates we expect fewer than 2 in 100 to differ. Programs played these runs, not people.
 
+"Carball" came later: 36 of 36 the same, on 1280x720, 1920x1080 and 900x700, two of them whole cups of 203 and 240 seconds, the others of 40 and 75 seconds. Twenty cups with twenty different seeds also came out the same twice in the room kit, with everything that lies in the world.
+
 Tapes from Chrome 158 came out the same in Edge 159 (60 of 60) and Chromium 160 (58 of 58). Of 60 visits with a tape broken on purpose, none gave a higher score.
 
 **What the engine takes care of, also in code an AI writes later:** `Math.random`, `Date`, `performance.now`, timers, frames, gamepad, sine and powers, and chance used for drawing and sound.
@@ -147,8 +149,12 @@ Everybody gets another course, so a course must not decide who wins. `npx tsx sc
 | fps | 1.50 | 1.00 | 0% |
 | racer | 1.44 | 1.00 | 0% |
 | blocks | 1.44 | 1.00 | 0% |
+| carball | 37.75 | 1.00 | 0% |
+| royale | 2.19 | 1.00 | 0% |
 
-"Of that luck alone" is what stays when the differences of his own play are taken away. In "towers" nearly nothing differs, so the little that does comes from the course. "Puzzle" and "dash" were played six times on each course.
+In "carball" the best tenth is so far from the worst because two minutes without a goal are worth next to nothing. The pitch and the rivals are the same for everybody, and none of the difference came from the course. It was measured with 24 runs.
+
+"Of that luck alone" is what stays when the differences of his own play are taken away. In "towers" nearly nothing differs, so the little that does comes from the course. "Puzzle" and "dash" were played six times on each course. "Royale" was played on 16 courses, whole matches of up to five minutes. There a run is won or it ends early, so two runs on one course differ by half.
 
 **"Dash" was too much**: 2.5 times between the best and the worst courses, and two thirds of all differences came from the course. Goals, climbs and rows were thrown like dice. Now they come from a shuffled bag that is filled again when it is empty, so every run has the same number of each and only the order is luck, and the goals come in the same order for everybody. `games/ENGINE.md` tells the AI to do the same. Games that were built from "dash" before keep the old way.
 
@@ -171,7 +177,7 @@ Everybody gets another course, so a course must not decide who wins. `npx tsx sc
 - **Tried in Chrome** with a real game and a pretend server, also one that answers after 1.5 seconds, refuses a tape once, or is left by a link: every tape came, and all five we played again gave the same score.
 - **A bad connection.** The end of a run is sent again until somebody answers, for ten minutes. So are bought things and rules, and nothing is counted twice. The page tells us how long it could not reach us or the phone slept, and that time is taken off our clock, three times a day for one wallet in one game.
 - **A change in the middle.** When a creator changes the settings of the game, a page that is still open loads it again before the next run. The same for a new version, when the page is older than an hour. Without that somebody could keep an easy old version open and win with it. The run that was going on still counts.
-- **Every new version** is played twice in its playtest. All nine templates come out the same.
+- **Every new version** is played twice in its playtest. All ten templates come out the same.
 
 ## Honest winners whose run differs
 

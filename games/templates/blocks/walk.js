@@ -9,7 +9,7 @@ const spot = new THREE.Vector3()
 export function createWalker(ctx, g) {
   const b = ctx.bot, { bag, land } = g, { world } = land, goal = new THREE.Vector3(1e9, 0, 0), last = new THREE.Vector3()
   let path = null, step = 0, plan = 0, look = 0, tier = 0, dead = 0, exit = null, until = 0
-  const cost = (name) => (name === 'old_stone' || /_cold$|_fire$|^core$|workbench|furnace|chest/.test(name) || (NEEDS[name] ?? 0) > tier ? Infinity : /leaves$|dirt$|grass$|sand$|gravel$/.test(name) ? 2.5 : tier ? 4 : 14)
+  const cost = (name) => (name === 'old_stone' || /^heart|_cold$|_fire$|^core$|workbench|furnace|chest/.test(name) || (NEEDS[name] ?? 0) > tier ? Infinity : /leaves$|dirt$|grass$|sand$|gravel$/.test(name) ? 2.5 : tier ? 4 : 14)
   const tool = (kind) => { let at = -1, best = -1; for (let i = 0; i < bag.bar.length; i++) { const id = bag.slots[i]?.id ?? ''; if (id.endsWith(kind) && tierOf(id) >= best) { best = tierOf(id); at = i } } if (at >= 0 && bag.selected !== at) bag.select(at); return at >= 0 }
 
   /** In the rock or in a pit. */

@@ -53,15 +53,18 @@ export class NamePlate extends Board {
 export class EndPlate extends Board {
   constructor(ctx) { super(ctx, 2, 0.8, 512); this.set('theirs') }
   place(p) { this.root.position.copy(p.at); this.root.rotation.set(-0.72, 0, 0); this.base = p.wide / 2 }
-  /** state: 'mine', 'done' (nothing left to do), 'theirs'. hint is the key or button to press. */
-  set(state, hint = '') {
-    this.state = state; this.m.emissiveIntensity = state === 'done' ? 0.75 : state === 'mine' ? 0.42 : 0.24
+  /** state: 'mine', 'done' (nothing left to do), 'theirs'. hint is the key or button to press. left: seconds of the turn, null without a clock. */
+  set(state, hint = '', left = null) {
+    const late = left !== null && left <= 10
+    this.state = state; this.m.emissiveIntensity = state === 'done' || (late && state === 'mine') ? 0.75 : state === 'mine' ? 0.42 : 0.24
+    if (left !== null) hint = `${left} s${state !== 'theirs' && hint ? `, ${hint}` : ''}`
     this.paint(`${state}|${hint}`, (g, w, h) => {
       const done = state === 'done', mine = state !== 'theirs'
-      this.wood(g, w, h, done ? '#a4662a' : mine ? '#46301c' : '#1f1611')
+      this.wood(g, w, h, late && mine ? '#7d2114' : done ? '#a4662a' : mine ? '#46301c' : '#1f1611')
       g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = done ? '#fff3d4' : mine ? '#ecd6a6' : '#8a7658'; g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 6
-      fit(g, mine ? 'End turn' : 'Their turn', w / 2, h / 2 + 4 - (mine && hint ? 16 : 0), w - 70, 84); g.shadowBlur = 0
-      if (mine && hint) { g.fillStyle = done ? '#5a2c0c' : '#b89a68'; g.font = `600 32px ${SERIF}`; g.fillText(hint, w / 2, h - 44) }
+      const foot = hint && (mine || left !== null), size = left === null ? 32 : 48
+      fit(g, mine ? 'End turn' : 'Their turn', w / 2, h / 2 + 4 - (foot ? size / 2 : 0), w - 70, 84); g.shadowBlur = 0
+      if (foot) { g.fillStyle = late ? '#ffd9b0' : done ? '#5a2c0c' : '#b89a68'; g.font = `600 ${size}px ${SERIF}`; g.fillText(hint, w / 2, h - 44) }
     })
   }
 }

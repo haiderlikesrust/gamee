@@ -22,6 +22,8 @@ const IDEAS: Record<TemplateId, readonly string[]> = {
     'Two swords, one bridge and a boss the size of a hill',
     'A blind swordsman hunts the demon that stole his song',
     'A gladiator with a sword and a frying pan against a giant octopus',
+    'Four friends with axes bring down a giant made of ice',
+    'Eight gladiators with swords on a frozen lake, and the last one standing wins',
   ],
   racer: [
     'Shopping cart races down a snowy mountain',
@@ -46,6 +48,10 @@ const IDEAS: Record<TemplateId, readonly string[]> = {
   royale: [
     'Thirty wizards land on an island, and the last one standing wins',
     'A battle royale on an iceberg that keeps shrinking',
+    'Lighthouse keepers parachute onto a foggy island, and only one goes home',
+    'Squads of four search an abandoned harbour, the last squad standing wins',
+    'Parachute into a flooded valley, search the farms and be the last one alive',
+    'Beekeepers drop on an island, smoke closes in, the last one standing wins',
   ],
   skies: [
     'Dogfights between old biplanes above a flying circus',
@@ -83,6 +89,8 @@ const IDEAS: Record<TemplateId, readonly string[]> = {
     'Dig and build by day, last the night among swamp creatures',
     'Mine blue crystals and build a castle, block by block',
     'A block world at the bottom of the sea, with sharks at night',
+    'Light four beacons on a block island, and every night the monsters come back',
+    'Two teams wall in their hearts with blocks, then the wall between them falls',
     'Craft a pickaxe, dig for dinosaur bones and build a museum',
   ],
   farm: [
@@ -100,6 +108,12 @@ const IDEAS: Record<TemplateId, readonly string[]> = {
   striker: [
     'Cage football, penguins against polar bears',
     'Street football on the deck of a ship in a storm',
+  ],
+  carball: [
+    'Football with rocket cars in a stadium at night',
+    'Old taxis play football on the ice, and the ball is as big as a bus',
+    'Car football two against two, on the roof of a skyscraper',
+    'Monster trucks play football on a dry lake in the desert',
   ],
   golf: [
     'Mini golf in a dinosaur park',

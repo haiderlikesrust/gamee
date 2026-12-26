@@ -144,6 +144,10 @@ defineMind('duster', { like: 'trudger', health: 30, damage: 6, loot: [['opal', 0
 
 `calm = titleButton(ctx, { label: 'Build in peace', casual: true })` in `setup` puts a button under Play. Ask `calm.on` in `startRun`: no herd, all blocks. `casual` means that nothing counts: no points, no rules of the creator, no time limit, no item used up. A run without points is not ranked.
 
+## With other people
+
+One world for a whole match, chests for all and figures of boxes: `shareWorld`, `blockChests`, `blockCompany` and `sky.share()` in the guide blocks-together.
+
 ## Rules that make it good
 
 - Something to hold and a clear next step within ten seconds. `hud.objective` for the step, `hud.marker` for the place.

@@ -1,4 +1,4 @@
-import { FIT, problemsOf, restOf, TOGETHER, type Goal, type GoalId, type ManifestMatch, type MatchDraft, type MatchFormat, type MatchSettings, type Sides } from './match-parts'
+import { byGoals, FIT, problemsOf, restOf, TOGETHER, type Goal, type GoalId, type ManifestMatch, type MatchDraft, type MatchFormat, type MatchSettings, type Sides } from './match-parts'
 import { ANIMALS, KIND_NAMES, lastOf, SEAT_COLORS, TIMES, WAY_MOST, waysOf, type Facts, type ManifestRoom, type RoomKind, type RoomsTested, type RoomWay, type RoomWayView, type Together, type TogetherView } from './rooms'
 export * from './match-parts'
 
@@ -31,6 +31,11 @@ export const KNOWN = /* @__PURE__ */ (() => ({
   juggernaut: known('Juggernaut', { sides: { as: 'uneven', sizes: [1, 0] }, goal: { is: 'last' }, beaten: { then: 'out', help: false }, roles: [{ name: 'Juggernaut', side: 0, count: 1, given: 'turns', health: 6, strength: 1.5, speed: 0.8 }], people: { least: 3, most: 8 } }),
   'boss-raid': known('Boss raid', { sides: { as: 'together' }, goal: { is: 'boss' }, beaten: { then: 'out', help: true } }),
   survival: known('Survival', { sides: { as: 'together' }, goal: { is: 'waves', n: 10 }, beaten: { then: 'out', help: true } }),
+  'one-on-one': known('1 v 1', { sides: { as: 'equal', of: 1, count: 2 }, goal: { is: 'most', of: 'goals' } }),
+  'two-on-two': known('2 v 2', { sides: { as: 'equal', of: 2, count: 2 }, goal: { is: 'most', of: 'goals' } }),
+  'three-on-three': known('3 v 3', { sides: { as: 'equal', of: 3, count: 2 }, goal: { is: 'most', of: 'goals' } }),
+  'four-on-four': known('4 v 4', { sides: { as: 'equal', of: 4, count: 2 }, goal: { is: 'most', of: 'goals' }, time: { minutes: 6, up: 'best', halves: true } }),
+  'golden-goal': known('Golden goal', { sides: { as: 'equal', of: 1, count: 2 }, goal: { is: 'first', of: 'goals', to: 1 }, time: { minutes: 5, up: 'best' } }),
   relay: known('Relay race', { goal: { is: 'finish', counts: 'relay' } }),
   race: known('Race', { sides: { as: 'each' }, goal: { is: 'finish', counts: 'first' } }),
   'time-attack': known('Time attack', { sides: { as: 'each' }, goal: { is: 'most', of: 'time' }, time: { minutes: 5, up: 'best' } }),
@@ -58,16 +63,16 @@ export function settle(d: MatchDraft, most: number = FIT.people): Settled {
   if (!d.goal && d.sides?.as !== 'together') ask.push({ part: 'goal', question: 'What wins the match?', answers: [
     { label: 'The last one that stands', set: { goal: { is: 'last' } } }, { label: 'Most points when the time is up', set: { goal: { is: 'most', of: 'points' } } }, { label: 'The first with 20 beaten rivals', set: { goal: { is: 'first', of: 'beaten', to: 20 } } },
   ] })
-  const forAll = TOGETHER.includes(goal.is), sides: Sides = d.sides ?? (forAll ? { as: 'together' } : goal.is === 'plant' ? { as: 'equal', of: 4, count: 2 } : { as: 'each' })
-  if (!d.sides && !forAll) ask.push({ part: 'sides', question: 'Who plays with whom?', answers: goal.is === 'plant' || goal.is === 'carry'
-    ? [2, 3, 4].map((n) => ({ label: `${n} against ${n}`, set: { sides: { as: 'equal' as const, of: n, count: 2 } } }))
+  const forAll = TOGETHER.includes(goal.is), sides: Sides = d.sides ?? (forAll ? { as: 'together' } : byGoals({ goal }) ? { as: 'equal', of: 2, count: 2 } : goal.is === 'plant' ? { as: 'equal', of: 4, count: 2 } : { as: 'each' })
+  if (!d.sides && !forAll) ask.push({ part: 'sides', question: 'Who plays with whom?', answers: goal.is === 'plant' || goal.is === 'carry' || byGoals({ goal })
+    ? (byGoals({ goal }) ? [1, 2, 3] : [2, 3, 4]).map((n) => ({ label: `${n} against ${n}`, set: { sides: { as: 'equal' as const, of: n, count: 2 } } }))
     : [{ label: 'Everybody for himself', set: { sides: { as: 'each' as const } } }, { label: 'In twos', set: { sides: { as: 'equal' as const, of: 2 } } }, { label: 'In squads of four', set: { sides: { as: 'equal' as const, of: 4 } } }] })
   const full = sides.as === 'equal' && sides.count ? sides.of * sides.count : 0, turns = d.turns ?? false
   // Squads fill a match completely, or the last ones would be a side of one.
   const whole = (n: number) => (sides.as === 'equal' && !full && n >= sides.of * 2 ? n - (n % sides.of) : n), top = turns ? 2 : full ? Math.min(full, Math.max(most, 2)) : whole(most)
   const people = d.people ? { least: Math.min(d.people.least, top), most: whole(Math.min(d.people.most, Math.max(top, 1))) } : take('people', { least: sides.as === 'together' ? 1 : 2, most: top }, `Up to ${top} people.`)
   const usual = goal.is === 'last' || goal.is === 'plant' || goal.is === 'boss' || goal.is === 'waves' ? 'out' as const : 'back' as const, side = sides.as !== 'each' && !(sides.as === 'equal' && sides.of === 1)
-  const beaten = goal.is === 'finish' || goal.is === 'game' ? d.beaten ?? { then: 'back' as const, help: false } : take('beaten', usual === 'out' ? { then: 'out', help: side && !forAll ? goal.is === 'last' : forAll } : { then: 'back', after: 3, help: false },
+  const beaten = goal.is === 'finish' || goal.is === 'game' || byGoals({ goal }) ? d.beaten ?? { then: 'back' as const, help: false } : take('beaten', usual === 'out' ? { then: 'out', help: side && !forAll ? goal.is === 'last' : forAll } : { then: 'back', after: 3, help: false },
     usual === 'out' ? `Whoever is beaten is out${side ? ', and a friend can help him up' : ''}.` : 'Whoever is beaten is back after 3 seconds.')
   const rounds = take('rounds', { of: 1, win: 'best', swap: false }, ''), needs = goal.is === 'most' || goal.is === 'hold' || goal.is === 'carry' || goal.is === 'first', knockout = rounds.win === 'knockout'
   const many = rounds.of > 1, time = take('time', { minutes: needs ? 5 : many ? 3 : 0, up: 'best' }, needs ? 'It ends after 5 minutes at the latest.' : many ? 'A round ends after 3 minutes at the latest.' : '')
@@ -83,7 +88,7 @@ export function settle(d: MatchDraft, most: number = FIT.people): Settled {
 /** What it is called as long as its creator gives it no name. */
 export function nameFor(sides: Sides, goal: Goal): string {
   const s = sides.as === 'equal' ? (sides.count === 2 ? `${sides.of} v ${sides.of}` : ({ 2: 'Duos', 3: 'Trios', 4: 'Squads' } as Record<number, string>)[sides.of] ?? `Sides of ${sides.of}`) : sides.as === 'uneven' ? sides.sizes.map((n) => n || 'all').join(' v ') : sides.as === 'together' ? 'Together' : ''
-  const g: Record<GoalId, string> = { last: 'Last standing', most: 'Most points', first: 'First to win', hold: 'Hold it', carry: 'Bring it home', plant: 'Plant it', finish: 'Race', waves: 'Survive', reach: 'Get there', boss: 'Boss', game: 'Together', own: 'Own rules' }
+  const g: Record<GoalId, string> = { last: 'Last standing', most: byGoals({ goal }) ? 'Most goals' : 'Most points', first: byGoals({ goal }) ? 'First to score' : 'First to win', hold: 'Hold it', carry: 'Bring it home', plant: 'Plant it', finish: 'Race', waves: 'Survive', reach: 'Get there', boss: 'Boss', game: 'Together', own: 'Own rules' }
   return s || g[goal.is]
 }
 
@@ -91,9 +96,10 @@ export function nameFor(sides: Sides, goal: Goal): string {
 export function linesOf(f: MatchFormat): string[] {
   const { sides: s, goal: g, rounds: r, beaten: b, time: t } = f, one = s.as === 'each' || (s.as === 'equal' && s.of === 1) ? 'one' : 'side', roles = f.roles.map((x) => x.name.toLowerCase()).join(' and ')
   const who = s.as === 'each' ? 'Everybody for himself' : s.as === 'together' ? 'All together' : s.as === 'uneven' ? s.sizes.map((n) => (n ? `${n}` : 'all others')).join(' against ') : s.count === 2 ? `${s.of} against ${s.of}` : s.count ? `${s.count} sides of ${s.of}` : `Sides of ${s.of}${SIDE_NAMES[s.of] && s.of > 1 ? ` (${SIDE_NAMES[s.of]}s)` : ''}`
+  const counted = 'of' in g && g.of === 'beaten' ? 'beaten rivals' : byGoals(f) ? 'goals' : 'points'
   const what: Record<GoalId, () => string> = {
-    last: () => `The last ${one} that is left wins.`, most: () => (g.is === 'most' && g.of === 'time' ? 'The best time wins.' : `Most ${g.is === 'most' && g.of === 'beaten' ? 'beaten rivals' : 'points'} wins.`),
-    first: () => (g.is === 'first' ? `The first ${one} with ${g.to} ${g.of === 'beaten' ? 'beaten rivals' : 'points'} wins.` : ''), hold: () => (g.is === 'hold' ? `Whoever holds ${g.places > 1 ? `${g.places} places` : 'the place'} for ${g.seconds} seconds wins.${g.moves ? ' It moves.' : ''}` : ''),
+    last: () => `The last ${one} that is left wins.`, most: () => (g.is === 'most' && g.of === 'time' ? 'The best time wins.' : `Most ${counted} ${byGoals(f) ? 'win' : 'wins'}.`),
+    first: () => (g.is === 'first' ? `The first ${one} with ${g.to} ${byGoals(f) && g.to === 1 ? 'goal' : counted} wins.` : ''), hold: () => (g.is === 'hold' ? `Whoever holds ${g.places > 1 ? `${g.places} places` : 'the place'} for ${g.seconds} seconds wins.${g.moves ? ' It moves.' : ''}` : ''),
     carry: () => (g.is === 'carry' ? `Bring ${g.from === 'others' ? 'theirs' : 'it'} home ${g.times} ${g.times === 1 ? 'time' : 'times'}.` : ''), plant: () => (g.is === 'plant' ? `One side plants, the other one stops it. ${g.seconds} seconds after that it is won.` : ''),
     finish: () => (g.is === 'finish' ? { first: `The first ${one} at the finish wins.`, all: 'The places of a side count together.', relay: 'One after the other, and the last one brings it home.' }[g.counts] : ''),
     waves: () => (g.is === 'waves' ? `Survive ${g.n} waves.` : ''), reach: () => 'Everybody has to get there.', boss: () => 'Beat the boss.', game: () => 'Play the game together.', own: () => (g.is === 'own' ? g.words : ''),
@@ -101,7 +107,7 @@ export function linesOf(f: MatchFormat): string[] {
   const out = [`${who}, ${f.people.most > f.people.least ? `up to ${f.people.most}` : `${f.people.most}`} people.`, what[g.is]()]
   if (b.then === 'side') out.push('Whoever is beaten goes on with the other side.')
   else if (b.then === 'out' && g.is !== 'last') out.push(r.of > 1 ? 'Whoever is beaten is back in the next round.' : 'Whoever is beaten is out.')
-  if (b.then === 'back' && b.after && g.is !== 'finish' && g.is !== 'game') out.push(`Whoever is beaten is back after ${b.after} ${b.after === 1 ? 'second' : 'seconds'}.`)
+  if (b.then === 'back' && b.after && g.is !== 'finish' && g.is !== 'game' && !byGoals(f)) out.push(`Whoever is beaten is back after ${b.after} ${b.after === 1 ? 'second' : 'seconds'}.`)
   if (b.lives) out.push(`Everybody has ${b.lives} lives.`)
   if (b.help) out.push('Friends help each other up.')
   if (r.of > 1) out.push(r.win === 'knockout' ? `${r.of} rounds, and after each one the worse half is out.` : `${r.win === 'best' ? 'Best of' : 'All of'} ${r.of} rounds${r.swap ? ', and the sides change' : ''}.`)
@@ -109,7 +115,7 @@ export function linesOf(f: MatchFormat): string[] {
   if (roles) out.push(`There is a ${roles}.`)
   if (f.kit.climb) out.push('A new weapon for everybody you beat.')
   if (f.friendlyFire) out.push('You can hurt your own side.')
-  if (t.minutes) out.push(`${t.minutes} ${t.minutes === 1 ? 'minute' : 'minutes'}${r.of > 1 ? ' a round' : ''}${t.up === 'nobody' ? ', then nobody has won' : typeof t.up === 'number' ? `, then ${s.as === 'uneven' ? (s.sizes[t.up] ? 'the smaller side' : 'the others') : t.up === 1 ? 'the ones who stop it' : 'the first side'} won` : ''}.`)
+  if (t.minutes) out.push(`${t.minutes} ${t.minutes === 1 ? 'minute' : 'minutes'}${r.of > 1 ? ' a round' : ''}${byGoals(f) && t.halves ? ' in two halves' : ''}${byGoals(f) && t.extra !== false ? ', and a draw goes on until the next goal' : t.up === 'nobody' ? ', then nobody has won' : typeof t.up === 'number' ? `, then ${s.as === 'uneven' ? (s.sizes[t.up] ? 'the smaller side' : 'the others') : t.up === 1 ? 'the ones who stop it' : 'the first side'} won` : ''}.`)
   return out.filter(Boolean)
 }
 
@@ -139,27 +145,33 @@ export function nearest(f: MatchFormat, has: ManifestMatch): MatchFormat | null 
   if (!is) return null
   let goal: Goal = same ? f.goal : GOAL[is]
   if (goal.is === 'finish' && ((goal.counts === 'relay' && !can('relay')) || (goal.counts === 'all' && !can('all')))) goal = { is: 'finish', counts: can('all') && f.sides.as !== 'each' ? 'all' : 'first' }
-  if (goal.is === 'most' && goal.of === 'time') goal = { is: 'most', of: 'points' }
+  if (goal.is === 'most' && (goal.of === 'time' || (goal.of === 'beaten' && !has.beaten.length))) goal = { is: 'most', of: 'points' }
+  goal = countedIn(goal, has)
   const all = TOGETHER.includes(is), top = mostOf({ sides: all ? { as: 'together' } : f.sides }, has), most = Math.min(f.people.most, top), { sides: s } = f
   const of = s.as === 'equal' ? Math.min(s.of, has.side, Math.floor(most / (s.count ?? 2))) : 1
-  const sides: Sides = all ? { as: 'together' } : s.as === 'equal' ? (of > 1 || s.count ? { ...s, of: Math.max(1, of) } : { as: 'each' }) : s.as === 'uneven' && can('uneven') ? s : { as: 'each' }
-  const then = has.beaten.includes(f.beaten.then) ? f.beaten : has.beaten.includes('back') && is !== 'last' ? { then: 'back' as const, after: 3, help: false } : { then: 'out' as const, help: f.beaten.help }
+  const sides: Sides = all ? { as: 'together' } : byGoals({ goal }) ? { as: 'equal', of: s.as === 'equal' ? Math.max(1, Math.min(of, 4)) : Math.min(has.side, Math.max(1, Math.min(4, Math.floor(most / 2)))), count: Math.min(4, s.as === 'equal' ? s.count ?? 2 : 2) } : s.as === 'equal' ? (of > 1 || s.count ? { ...s, of: Math.max(1, of) } : { as: 'each' }) : s.as === 'uneven' && can('uneven') ? s : { as: 'each' }
+  const then = !has.beaten.length ? { then: 'back' as const, help: false } : has.beaten.includes(f.beaten.then) ? f.beaten : has.beaten.includes('back') && is !== 'last' ? { then: 'back' as const, after: 3, help: false } : { then: 'out' as const, help: f.beaten.help }
   const rounds = f.rounds.of > 1 && is === 'last' && can('rounds') ? { of: f.rounds.of | 1, win: 'best' as const, swap: false } : { of: 1, win: 'best' as const, swap: false }
   const { format } = settle({
     // With another goal it is another game, so it must not be called like the one that cannot be had.
     ...(same ? { id: f.id, name: f.name, ...(f.known && { known: f.known }) } : { name: nameFor(sides, goal) }), goal, sides, people: { least: Math.min(f.people.least, most), most: sides.as === 'equal' && sides.count ? Math.min(most, sides.of * sides.count) : most },
     ...(is !== 'finish' && !all && (is !== 'last' || then.then !== 'back' || then.lives !== undefined) && { beaten: { ...then, help: then.help && can('help') && sides.as !== 'each' } }), rounds,
     ring: can('ring') && is === 'last' ? f.ring : null, friendlyFire: f.friendlyFire && sides.as !== 'each', roles: can('roles') && sides.as === 'uneven' ? f.roles : [], fill: can('bots') ? Math.min(f.fill, most) : 0,
-    kit: { find: f.kit.find && can('find'), climb: f.kit.climb && can('climb') }, ...(same && { time: typeof f.time.up === 'number' && sides.as === 'each' ? { ...f.time, up: 'best' as const } : f.time }), join: f.join.filter((j) => j !== 'party' || sides.as !== 'each'),
+    kit: { find: f.kit.find && can('find'), climb: f.kit.climb && can('climb') }, ...(same && byGoals(f) === byGoals({ goal }) && { time: typeof f.time.up === 'number' && sides.as === 'each' ? { ...f.time, up: 'best' as const } : f.time }), join: f.join.filter((j) => j !== 'party' || sides.as !== 'each'),
   }, top)
   return problemsOf(format).length || missing(format, has).length ? null : format
 }
+/** In a game with a ball "most" and "first" mean goals, in every other one they never do. */
+export const countedIn = (goal: Goal, has: Pick<ManifestMatch, 'has'>): Goal => (goal.is !== 'most' && goal.is !== 'first' ? goal : has.has.includes('goals') === byGoals({ goal }) ? goal : byGoals({ goal }) ? (goal.is === 'most' ? { is: 'most', of: 'points' } : { is: 'first', of: 'points', to: goal.to }) : goal.is === 'most' ? { is: 'most', of: 'goals' } : { is: 'first', of: 'goals', to: goal.to > 15 ? 5 : goal.to })
 /** One goal of each sort, for buttons and for `instead`. */
 export const GOAL: Record<GoalId, Goal> = { last: { is: 'last' }, most: { is: 'most', of: 'points' }, first: { is: 'first', of: 'beaten', to: 20 }, hold: { is: 'hold', seconds: 90, places: 1, moves: false }, carry: { is: 'carry', times: 3, from: 'others' }, plant: { is: 'plant', seconds: 40 }, finish: { is: 'finish', counts: 'first' }, waves: { is: 'waves', n: 10 }, reach: { is: 'reach' }, boss: { is: 'boss' }, game: { is: 'game' }, own: { is: 'own', id: 'own', words: 'Own rules.' } }
 
 /** What a game with this ability lacks for this format. The AI gets these lines as its task, and the room test looks for them. */
 export function missing(f: MatchFormat, m: ManifestMatch): string[] {
-  const no: string[] = [], has = (x: ManifestMatch['has'][number]) => m.has.includes(x), side = f.sides.as === 'equal' ? f.sides.of : f.sides.as === 'uneven' ? restOf(f.sides.sizes, f.people.most) : 1
+  // A game in which nobody can be beaten has nothing to say about it, and nobody counts who has beaten whom.
+  const calm = !m.beaten.length
+  if (calm && f.beaten.then === 'back' && !f.beaten.lives) m = { ...m, beaten: ['back'] }
+  const no: string[] = calm && 'of' in f.goal && f.goal.of === 'beaten' ? ['beating each other'] : [], has = (x: ManifestMatch['has'][number]) => m.has.includes(x), side = f.sides.as === 'equal' ? f.sides.of : f.sides.as === 'uneven' ? restOf(f.sides.sizes, f.people.most) : 1
   if (!m.goals.some((g) => g.is === f.goal.is && (f.goal.is !== 'own' || g.id === f.goal.id))) no.push(`the goal: ${(linesOf(f)[1] ?? f.goal.is).replace(/\..*$/, '')}`)
   if (f.people.most > mostOf(f, m)) no.push(`room for ${f.people.most} people`)
   if (f.sides.as === 'equal' && side > m.side) no.push(`places where ${side} people begin beside each other`)
@@ -174,6 +186,7 @@ export function missing(f: MatchFormat, m: ManifestMatch): string[] {
   if (f.kit.find && !has('find')) no.push('things to find')
   if (f.turns && !has('turns')) no.push('moving one after the other')
   if (f.goal.is === 'finish' && f.goal.counts !== 'first' && !has(f.goal.counts)) no.push(f.goal.counts === 'relay' ? 'a relay, in which one drives after the other' : 'places of a side that count together')
+  if ((f.goal.is === 'most' || f.goal.is === 'first') && f.goal.of !== 'time' && byGoals(f) !== has('goals')) no.push(byGoals(f) ? 'goals that decide the match' : 'a match that something else than goals decides')
   // What neither the engine nor the program does yet, whatever a manifest says.
   if (f.goal.is === 'most' && f.goal.of === 'time') no.push('the best time in a match with an end')
   if (f.rounds.of > 1 && f.goal.is !== 'last') no.push('rounds in which nobody is the last one')
@@ -201,6 +214,12 @@ export function abilityOf(rooms: readonly ManifestRoom[], match?: ManifestMatch)
 
 // ---- Old and new ----------------------------------------------------------------------------------------------------
 
+/**
+ * The same format without a word about what goes by itself in this game: being beaten, where nobody can be, and moving one
+ * after the other at a table. A game whose cards are dealt by the program has no other way, whatever the wish says.
+ */
+export const calmly = (f: MatchFormat, { beaten, has }: Pick<ManifestMatch, 'beaten' | 'has'>): MatchFormat =>
+  (!beaten.length ? { ...f, beaten: { then: 'back', help: false } } : has.includes('turns') ? { ...f, turns: true, ring: null } : f)
 /** The old way of a format: for matches.kind, sessions.room, `counts` of rules, games that only know ctx.room.as, and everything else that stays. */
 export function oldWay(f: MatchFormat): { way: RoomWay; as: RoomKind | null; most: number; side: number; bots: boolean } {
   const { sides, goal } = f, side = sides.as === 'equal' && goal.is === 'last' && !f.turns ? sides.of : 1
@@ -231,7 +250,7 @@ export function formatsOf(chosen: { together?: Together | undefined; match?: Mat
   // A game that says nothing of formats was built before there were any, and its code would play something else.
   const has = game.match, can = (chosen.match.formats as MatchFormat[]).filter((f) => has && !missing(f, has).length)
   return {
-    formats: tested === 'works' ? can.map((format) => { const line = linesOf(format).slice(0, 2).join(' '); return { format, line, old: { ...oldWay(format), line } } }) : [],
+    formats: tested === 'works' ? can.map((f) => { const format = calmly(f, has!), line = linesOf(format).slice(0, 2).join(' '); return { format, line, old: { ...oldWay(format), line } } }) : [],
     waits: (chosen.match.formats as MatchFormat[]).filter((f) => !can.includes(f)), rests: can.length && tested !== 'works' ? 'fault' : null,
   }
 }
@@ -287,10 +306,12 @@ export function withOwnId(f: MatchFormat, others: readonly Pick<MatchFormat, 'id
  * back to the usual value of the game, everything else stays. It always comes out as something this game can play.
  */
 export function reshape(f: MatchFormat, set: MatchDraft, has: ManifestMatch): MatchFormat {
-  const goal = set.goal ?? f.goal, sides = set.sides ?? f.sides, other = goal.is !== f.goal.is, can = (x: ManifestMatch['has'][number]) => has.has.includes(x)
-  const d: MatchDraft = { ...f, ...set }, drop = (...keys: (keyof MatchFormat)[]) => { for (const k of keys) if (set[k] === undefined) delete d[k] }
+  const goal = countedIn(set.goal ?? f.goal, has), sides = set.sides ?? f.sides, other = goal.is !== f.goal.is, can = (x: ManifestMatch['has'][number]) => has.has.includes(x)
+  const d: MatchDraft = { ...f, ...set, goal }, drop = (...keys: (keyof MatchFormat)[]) => { for (const k of keys) if (set[k] === undefined) delete d[k] }
   drop('late', 'join')
   if (other) drop('beaten', 'ring', 'time', 'rounds')
+  // A ball has goals at two ends, or at four.
+  if (byGoals({ goal }) && (sides.as !== 'equal' || !sides.count || sides.count > 4)) d.sides = { as: 'equal', of: Math.min(has.side, sides.as === 'equal' ? sides.of : 2), count: 2 }
   if (sides.as !== 'uneven') drop('roles')
   // Sides of a fixed number fill a match completely. Without a number there can be more of them.
   if (set.sides && (sides.as !== f.sides.as || sides.as === 'equal')) drop('people')
@@ -301,7 +322,7 @@ export function reshape(f: MatchFormat, set: MatchDraft, has: ManifestMatch): Ma
   const { format: n } = settle(d, mostOf({ sides }, has)), side = sides.as === 'uneven' || sides.as === 'together' || (sides.as === 'equal' && sides.of > 1), back = goal.is !== 'last' && goal.is !== 'game' && goal.is !== 'finish' && !n.time.minutes
   const next: MatchFormat = {
     ...n, ring: can('ring') && goal.is === 'last' ? n.ring : null, fill: can('bots') ? Math.min(n.fill, n.people.most) : 0, friendlyFire: n.friendlyFire && side && sides.as !== 'together', beaten: { ...n.beaten, help: n.beaten.help && side && can('help') },
-    time: { minutes: back ? 5 : n.time.minutes, up: typeof n.time.up === 'number' && set.sides ? 'best' : n.time.up }, people: { ...n.people, least: Math.min(n.people.least, n.people.most) },
+    time: { ...(byGoals({ goal }) ? n.time : {}), minutes: back ? 5 : n.time.minutes, up: typeof n.time.up === 'number' && set.sides ? 'best' : n.time.up }, people: { ...n.people, least: Math.min(n.people.least, n.people.most) },
   }
   return problemsOf(next).length || missing(next, has).length ? nearest(next, has) ?? f : next
 }

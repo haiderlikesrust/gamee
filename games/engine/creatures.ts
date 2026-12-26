@@ -137,6 +137,8 @@ export class Creature {
   attack(seconds = 0.5, onHit?: () => void) { this.attackT = this.attackFor = seconds; this.attackHit = onHit ?? null; return seconds }
   flash(color: ColorLike = '#ffffff', seconds = 0.12, strength = 0.85) { const c = toColor(color); this.material.flash.value.set(c.r, c.g, c.b, strength); this.peak = strength; this.flashLeft = this.flashFor = seconds; this.hurt = 1; return this }
   private peak = 1
+  /** A flash is still to be seen. */
+  get lit() { return this.flashLeft > 0 }
   /** Plays the death animation: falls and shrinks over about a second. */
   die() { this.isDead = true; return this }
   /** Stands up again, as if nothing had happened, so a figure can be used for the next guest or round. */

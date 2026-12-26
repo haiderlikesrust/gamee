@@ -77,7 +77,7 @@ All towns return `spawn { at, turn }`, `spawns`, `cover`, `posts` (windows), `sp
 
 - Angle of view: first person shows 85 degrees from left to right on a wide screen and adapts to phones. `look: { view: 95 }` makes it wider for a fast game, `ctx.firstPerson({ fov })` sets it from top to bottom, and `ctx.player.fov = 70` changes it during play, for a settings menu.
 
-More: real-city (traffic, people on the pavements), real-combat (player guns, thinking soldiers, places from data), real-light, real-surface, real-town, real-nature, real-soldier, real-guns, real-effects.
+More: real-city (traffic, people on the pavements), real-combat (player guns, thinking soldiers, places from data), real-light, real-surface, real-town, real-nature, real-stadium (crowd, floodlights, wet floor), real-soldier, real-guns, real-effects.
 
 ## What keeps it looking real
 

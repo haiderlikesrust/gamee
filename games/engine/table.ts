@@ -3,7 +3,7 @@ import { allEven, sharedPlace, type CameIn } from '../../src/lib/places'
 // The places at the end of a match and what counted for them, without a picture and without a room, so every case can be tried.
 
 /** What the places come from. finish: seconds until he came in. last: seconds until he was out. rounds, places: only whole sides have them. none: nothing that could be shown. */
-export type What = 'beaten' | 'points' | 'finish' | 'last' | 'rounds' | 'places' | 'none'
+export type What = 'beaten' | 'goals' | 'points' | 'finish' | 'last' | 'rounds' | 'places' | 'none'
 /** Somebody who was in it. got: null when he never came in, or was never out. */
 export interface Was { n: number; side: number; name: string; color: string; me: boolean; bot: boolean; place: number | null; got: number | null }
 /** place: null for computers and while nobody knows. who: the people of a side. */
@@ -20,7 +20,7 @@ function words(what: What, got: number | null): string {
   if (what === 'finish') return got === null ? 'Did not come in' : clock(got, true)
   if (what === 'last') return got === null ? 'Not beaten' : `Out at ${clock(got, false)}`
   const n = number(got ?? 0)
-  return what === 'beaten' ? `${n} beaten` : what === 'rounds' ? `${n} ${n === '1' ? 'round' : 'rounds'}` : `${n} ${n === '1' ? 'point' : 'points'}`
+  return what === 'beaten' ? `${n} beaten` : what === 'goals' ? `${n} ${n === '1' ? 'goal' : 'goals'}` : what === 'rounds' ? `${n} ${n === '1' ? 'round' : 'rounds'}` : `${n} ${n === '1' ? 'point' : 'points'}`
 }
 /** What a side has from its people and computers together. */
 const together = (what: What, all: readonly Was[]): number | null => {
@@ -30,7 +30,7 @@ const together = (what: What, all: readonly Was[]): number | null => {
   return got.reduce<number>((n, g) => n + (g ?? 0), 0)
 }
 function names(what: What, all: readonly Was[]): string {
-  const each = (got: number | null) => (what === 'beaten' || what === 'points' ? ` ${number(got ?? 0)}` : what === 'finish' && got !== null ? ` ${clock(got, true)}` : ''), bots = all.filter((w) => w.bot)
+  const each = (got: number | null) => (what === 'beaten' || what === 'points' || what === 'goals' ? ` ${number(got ?? 0)}` : what === 'finish' && got !== null ? ` ${clock(got, true)}` : ''), bots = all.filter((w) => w.bot)
   const people = all.filter((w) => !w.bot).toSorted((a, b) => Number(b.me) - Number(a.me) || (what === 'rounds' ? 0 : worth(what, b.got) - worth(what, a.got))).map((w) => `${w.me ? 'You' : w.name}${each(w.got)}`)
   return [...people, ...(bots.length ? [`${bots.length} ${bots.length === 1 ? 'computer' : 'computers'}${each(together(what, bots))}`] : [])].join(', ')
 }
@@ -55,9 +55,10 @@ export function titleOf(what: What, all: readonly Was[], c: CameIn | null, above
   if (allEven(c)) {
     const some = (bot: boolean) => all.some((w) => w.bot === bot && w.got), nobody = !some(false) && (!c.sided || !some(true)), who = some(true) ? 'None of you' : 'Nobody'
     if (nobody && what === 'beaten') return `${who} beat anybody, so nobody won`
+    if (nobody && what === 'goals') return `${who} scored, so nobody won`
     if (nobody && what === 'points') return `${who === 'Nobody' ? 'Nobody has' : 'None of you has'} a point, so nobody won`
     if (nobody && what === 'finish') return `${who} came in, so nobody won`
   }
   const shared = sharedPlace(c)
-  return shared ? `${allEven(c) ? 'A draw. ' : ''}${shared}` : c.place > 1 ? `Place ${c.place}` : c.sided ? 'Your side won' : 'You won'
+  return shared ? `${allEven(c) ? 'A draw. ' : ''}${shared}` : c.place > 1 ? (what === 'goals' && c.place === c.of ? c.sided ? 'Your side lost' : 'You lost' : `Place ${c.place}`) : c.sided ? 'Your side won' : 'You won'
 }

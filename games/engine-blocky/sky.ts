@@ -3,6 +3,7 @@ import { clamp, lerp, noise, smooth, TAU, toColor, type ColorLike } from '../eng
 import { shared } from '../engine/materials'
 import type { Sky, TimeOfDay, Weather } from '../engine/sky'
 import type { Ctx } from '../engine/types'
+import type { Reader, Writer } from '../engine/wire'
 import { glow, lifeWorld, speck } from './life'
 
 // Day and night of the blocky look: a square sun and a square moon that cross the
@@ -178,6 +179,20 @@ export class BlockSky {
   }
   /** Sets the clock for a new run. onNight and onDay are not called for it, ask night instead. */
   start(hour: number, day = 1) { this.hour = ((hour % 24) + 24) % 24; this.day = day; this.wasNight = this.late; this.shown = this.goal; return this }
+  /** With others in the world everybody has the clock of the host. In startRun, after start(). */
+  share() { this.shares = this.ctx.room.playing; return this }
+  private shares = false; private tick = 0
+  private together(dt: number) {
+    const { room, time } = this.ctx, s = room.state.sky as unknown
+    if (room.host) { if ((this.tick -= dt) <= 0) { this.tick = 1; room.state.sky = [this.hour, this.day, time.now] } return }
+    if (!Array.isArray(s) || !s.every(Number.isFinite)) return
+    // A little apart is nobody's trouble. After a jump, like an evening that comes early, everybody jumps.
+    const passed = this.minutes > 0 ? (time.now - s[2]) * 24 / (this.minutes * 60) : 0, off = s[0] + (s[1] - this.day) * 24 + passed - this.hour
+    if (Math.abs(off) > 0.4 && time.now - s[2] < 3) { this.hour = s[0]; this.day = s[1] }
+  }
+  /** For somebody who comes late. */
+  save(w: Writer) { w.f32(this.hour).u16(this.day) }
+  load(r: Reader) { const hour = r.f32(), day = r.u16(); if (!r.bad) this.start(hour, day) }
   /** True when the clock stands between sunset and sunrise. */
   get late() { return isLate(this.hour) }
   /** The light the creator picked for this game, or null. The clock goes on, so nights can be counted, only the light stands still. */
@@ -191,6 +206,7 @@ export class BlockSky {
 
   /** Called by the engine, also behind the title. */
   update(dt: number) {
+    if (this.shares && this.ctx.room.playing) this.together(dt)
     if (this.minutes > 0) this.hour += (dt * 24) / (this.minutes * 60)
     while (this.hour >= 24) { this.hour -= 24; this.day++ }
     if (this.sample) { if (this.ctx.run.active) this.dropSample(); else this.sample.position.copy(this.ctx.camera.getWorldDirection(this.way)).multiplyScalar(6).add(this.ctx.camera.position) }

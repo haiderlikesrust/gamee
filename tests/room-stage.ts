@@ -25,10 +25,10 @@ const LOOK = `import game from './game.js'
 const { setup } = game
 export default Object.assign(game, { setup(ctx) { globalThis.ctx = ctx; return setup.call(game, ctx) } })`
 
-export interface StageOptions { game?: string; kind?: string; dials?: Record<string, number>; minutes?: number; ping?: number; view?: { width: number; height: number }; most?: number; /** Ways to play that a creator has shaped, in place of the one of the manifest. */ formats?: MatchFormat[] }
+export interface StageOptions { game?: string; kind?: string; dials?: Record<string, number>; /** Numbers of the game that are no dials. */ params?: Record<string, number>; minutes?: number; ping?: number; view?: { width: number; height: number }; most?: number; /** Ways to play that a creator has shaped, in place of the one of the manifest. */ formats?: MatchFormat[] }
 export type Sitter = Awaited<ReturnType<Awaited<ReturnType<typeof openStage>>['sit']>>
 
-export async function openStage({ game = 'racer', kind, dials = {}, minutes = 0, ping = 0, view = { width: 960, height: 540 }, most, formats }: StageOptions = {}) {
+export async function openStage({ game = 'racer', kind, dials = {}, params, minutes = 0, ping = 0, view = { width: 960, height: 540 }, most, formats }: StageOptions = {}) {
   if (!existsSync(path.join(root, 'engine-test/v1/engine.js'))) throw new Error('Run "npm run engine" first')
   const source = path.join(root, 'games/templates', game), read = readManifest(source), built = await bundle(source)
   if ('error' in read) throw new Error(read.error)
@@ -49,6 +49,7 @@ export async function openStage({ game = 'racer', kind, dials = {}, minutes = 0,
     if (url.pathname === `${play}game.js`) return send(200, 'text/javascript', built.code)
     if (url.pathname === `${play}test.js`) return send(200, 'text/javascript', LOOK.replace('./game.js', './game-test.js'))
     if (url.pathname === `${play}game-test.js`) return send(200, 'text/javascript', built.test.code)
+    if (params && url.pathname === `${play}manifest.json`) return send(200, 'application/json', JSON.stringify({ ...manifest, params: { ...manifest.params, ...params } }))
     for (const [prefix, dir] of [[play, source], ['/engine/test/', path.join(root, 'engine-test')], ['/engine/', path.join(root, 'public/engine')], ['/game-assets/', path.join(root, 'public/game-assets')]] as const) {
       const file = path.resolve(dir, decodeURIComponent(url.pathname.slice(prefix.length)))
       if (url.pathname.startsWith(prefix) && file.startsWith(dir + path.sep) && existsSync(file)) return send(200, TYPES[path.extname(file)] ?? 'application/octet-stream', readFileSync(file))

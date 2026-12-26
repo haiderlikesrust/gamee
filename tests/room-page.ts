@@ -24,8 +24,8 @@ function sit({ socket, frame: src, ping }: Setup) {
     leave, cut, prove: () => post({ t: 'prove' }), post,
   }
   let ws: WebSocket | null = null, reached = 0, tries = 0, frame: HTMLIFrameElement | null = null
-  /** Everything in order, a little later. */
-  const lane = () => { let last = 0; return (fn: () => void) => { if (!ping) { fn(); return } last = Math.max(last, performance.now() + ping / 2); setTimeout(fn, last - performance.now()) } }
+  /** Everything in order, a little later. Two timers of a browser can go off the wrong way round, so each only takes what is next. */
+  const lane = () => { let last = 0; const held: (() => void)[] = []; return (fn: () => void) => { if (!ping) { fn(); return } last = Math.max(last, performance.now() + ping / 2); held.push(fn); setTimeout(() => held.shift()!(), last - performance.now()) } }
   const goes = lane(), comes = lane()
   const wire = (d: string | ArrayBuffer) => { const to = ws; me.up += typeof d === 'string' ? d.length : d.byteLength; goes(() => { if (to?.readyState === WebSocket.OPEN) to.send(d) }) }
   const say = (m: ToProgram) => wire(JSON.stringify(m))

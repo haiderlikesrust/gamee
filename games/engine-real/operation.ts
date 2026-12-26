@@ -186,12 +186,12 @@ export const operation = (ctx: Ctx, o: OperationOptions) => new Operation(ctx, o
  * Test player for a shooter: walks to the goal, shoots at whoever it sees, goes behind something when it is hurt.
  * Returns what bot(ctx) has to call before every update.
  */
-export function trooper(ctx: Ctx, o: { guns: Loadout; cover: readonly { at: readonly number[] }[]; /** Where to go now. */ goal(): { x: number; y: number; z: number } | null; /** Stays where it is once it is there. */ holds?(): boolean }) {
+export function trooper(ctx: Ctx, o: { guns: Loadout; cover: readonly { at: readonly number[] }[]; /** Where to go now. */ goal(): { x: number; y: number; z: number } | null; /** Stays where it is once it is there. */ holds?(): boolean; /** Another way of finding the way, like wideWay. */ path?: () => Pick<Way, 'aim'> & { dir(p: THREE.Vector3, out: THREE.Vector3): boolean } }) {
   if (!TESTER) return () => {}
-  const b = ctx.bot, p = ctx.player as FirstPerson, { guns } = o, path = way(ctx), home = way(ctx), dir = p.position.clone(), eye = p.eye.clone(), DIR = { x: 0, z: 0 }, dt = 1 / 60
-  let look = 0, foe: Mob | null = null, still = 0, x = 0, z = 0, cover: { x: number; y: number; z: number } | null = null, throwAt = 6, dodge = 1, since = 0, back = 0
+  const b = ctx.bot, p = ctx.player as FirstPerson, { guns } = o, path = o.path?.() ?? way(ctx), home = o.path?.() ?? way(ctx), dir = p.position.clone(), eye = p.eye.clone(), DIR = { x: 0, z: 0 }, dt = 1 / 60
+  let look = 0, foe: Mob | null = null, still = 0, tries = 0, x = 0, z = 0, cover: { x: number; y: number; z: number } | null = null, throwAt = 6, dodge = 1, since = 0, back = 0
   const far = (q: { x: number; z: number }) => Math.hypot(q.x - p.position.x, q.z - p.position.z)
-  const go = (w: Way, goal: { x: number; y: number; z: number }, sprint: boolean) => { w.aim(goal, dt); if (!w.dir(p.position, dir)) dir.set(goal.x - p.position.x, 0, goal.z - p.position.z).normalize(); DIR.x = p.position.x + dir.x * 3; DIR.z = p.position.z + dir.z * 3; b.goTo(DIR); b.hold('sprint', sprint) }
+  const go = (w: Pick<Way, 'aim'> & { dir(p: THREE.Vector3, out: THREE.Vector3): boolean }, goal: { x: number; y: number; z: number }, sprint: boolean) => { w.aim(goal, dt); if (!w.dir(p.position, dir)) dir.set(goal.x - p.position.x, 0, goal.z - p.position.z).normalize(); DIR.x = p.position.x + dir.x * 3; DIR.z = p.position.z + dir.z * 3; b.goTo(DIR); b.hold('sprint', sprint) }
   /** The closest place where the foe does not see a man who ducks. */
   const hide = (from: Mob) => { let best = null, most = 14; for (const { at } of o.cover) { const q = { x: at[0]!, y: at[1]!, z: at[2]! }, d = far(q); if (d < most && Math.abs(q.y - p.position.y) < 1.2 && !ctx.physics.sees(eye.set(q.x, q.y + 0.9, q.z), from.eye())) { most = d; best = q } } return best }
   return () => {
@@ -200,7 +200,7 @@ export function trooper(ctx: Ctx, o: { guns: Loadout; cover: readonly { at: read
     if ((look -= dt) <= 0) {
       look = 0.16; let best = 60; foe = null
       for (const m of ctx.mobs.list) { if (m.dead) continue; const d = m.distance(p.position); if (d < best && (ctx.physics.sees(p.eye, m.eye()) || ctx.physics.sees(p.eye, m.center()))) { best = d; foe = m } }
-      const moved = Math.hypot(p.position.x - x, p.position.z - z); x = p.position.x; z = p.position.z; still = moved < 0.12 ? still + 0.16 : 0
+      const moved = Math.hypot(p.position.x - x, p.position.z - z); x = p.position.x; z = p.position.z; still = moved < 0.12 ? still + 0.16 : 0; if (moved > 0.6) tries = Math.max(0, tries - 0.1)
       if (hurt > 0.85 || t - since > 9) cover = null; if (hurt < 0.6 && foe && !cover && t - since > 12) { cover = hide(foe); since = t }
     }
     const goal = o.goal(), d = foe ? foe.distance(p.position) : 0
@@ -223,7 +223,7 @@ export function trooper(ctx: Ctx, o: { guns: Loadout; cover: readonly { at: read
       if (guns.ammo < guns.stats.magazine * 0.4) b.press('reload')
     }
     // Caught on a corner: a few steps back and to the side.
-    if (still > 1 && !cover && !foe && goal && far(goal) > 2) { still = 0; dodge = -dodge; back = 0.45; b.press('jump') }
+    if (still > 1 && !cover && !foe && goal && far(goal) > 2) { still = 0; dodge = -dodge; back = 0.45 + 0.25 * Math.min(4, tries++); b.press('jump'); (path as { again?(): void }).again?.() }
     if ((back -= dt) > 0) { b.hold('sprint', false); b.move(dodge, -0.7) }
   }
 }

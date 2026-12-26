@@ -9,7 +9,7 @@ const AHEAD = 105
 
 export function createCourse(ctx, stock, pieces, critters) {
   const n = ctx.num, m = readMoves(ctx), list = [], coins = [], at = new THREE.Vector3()
-  let fresh = true, rng = new Rng(1), order = 0, sections = 0, heading = 0, recent = [], hopFrom = null, standing = null
+  let fresh = true, rng = new Rng(1), order = 0, sections = 0, heading = 0, recent = [], hopFrom = null, standing = null, goal = 0, from = 0
 
   const course = {
     list, coins, sections: 0,
@@ -17,6 +17,8 @@ export function createCourse(ctx, stock, pieces, critters) {
     best: 0, current: null,
     /** Last island reached. A fall brings the explorer back here. */
     safe: null,
+    /** Only in a race: the island with the gate. Nothing is laid behind it. */
+    end: null,
     /** Set by main.js. */
     onCamp: null, onCoin: null,
     get(o) { return list[o - (list[0]?.order ?? 0)] ?? null },
@@ -97,6 +99,7 @@ export function createCourse(ctx, stock, pieces, critters) {
   function put(p) { hopFrom = last() ?? null; p.order = order++; list.push(p); if (!fresh) for (const c of p.copies) c.grow(); return p }
 
   function section() {
+    if (goal && last().z >= goal) { const p = b.isle({ r: 6.4, how: 'double', up: [0.4, 1.2], deco: 0 }); b.trail(3); pieces.gate(p, heading); course.end = p; return }
     sections++; course.sections = sections; b.d = clamp((sections - 1) / n('rampSections'))
     heading += angleDelta(heading, rng.range(-0.6, 0.6)) * 0.7
     if (sections % Math.round(n('campEvery')) === 0) { b.camp({ how: 'double', up: [0.4, 1.4] }); b.trail(3); return }
@@ -108,9 +111,9 @@ export function createCourse(ctx, stock, pieces, critters) {
   }
 
   // ---- Life of the course -----------------------------------------------------
-  function clear() { for (const p of list) pieces.remove(p); for (const c of coins) c.copy.free(); list.length = coins.length = 0; critters.clear(); order = sections = 0; heading = 0; recent = []; hopFrom = standing = null; Object.assign(course, { sections: 0, best: 0, current: null, safe: null }) }
-  /** Starts a new course. The opening is always the same, the rest follows the seed. */
-  function begin(seed, ahead = AHEAD) { clear(); fresh = true; rng = new Rng(7); b.d = 0; opening(b); rng.seed(seed); course.current = course.safe = list[0]; while (span() < ahead) section(); fresh = false }
+  function clear() { for (const p of list) pieces.remove(p); for (const c of coins) c.copy.free(); list.length = coins.length = 0; critters.clear(); order = sections = 0; heading = 0; recent = []; hopFrom = standing = null; Object.assign(course, { sections: 0, best: 0, current: null, safe: null, end: null }) }
+  /** Starts a new course. The opening is always the same, the rest follows the seed. metres: how far it is to the gate of a race, 0 for a course without an end. */
+  function begin(seed, ahead = AHEAD, metres = 0) { clear(); goal = metres; from = seed; fresh = true; critters.seed?.(seed); rng = new Rng(7); b.d = 0; opening(b); rng.seed(seed); course.current = course.safe = list[0]; while (!course.end && span() < ahead) section(); fresh = false }
   const span = () => { const p = last(), q = course.current ?? list[0]; return Math.hypot(p.x - q.x, p.z - q.z) }
 
   function drop(p) { pieces.remove(p); critters.leave(p) }
@@ -149,7 +152,21 @@ export function createCourse(ctx, stock, pieces, critters) {
       const dx = p.x - c.x, dy = p.y + 0.7 - c.y, dz = p.z - c.z, d = dx * dx + dy * dy + dz * dz
       if (d < pull * pull) { c.taken = true; c.copy.show(false); course.onCoin?.(c, at.set(c.x, c.y, c.z)) }
     }
-    if (span() < AHEAD) section()
+    if (!course.end && span() < AHEAD) section()
+  }
+
+  /**
+   * Only with others: lays the course where somebody else is, so that whoever watches him or comes late sees it too. Piece
+   * after piece from the same dice, so it is the same course. Gives back the last island before that place.
+   */
+  function look(z) {
+    if (list[0].z > z) begin(from, AHEAD, goal)
+    for (;;) {
+      const p = list.findLast((q) => q.kind === 'isle' && q.z <= z + 0.5) ?? list[0]
+      course.current = course.safe = p; course.best = Math.max(course.best, p.order); trim()
+      if (course.end || last().z > z + AHEAD * 0.9) return p
+      section()
+    }
   }
 
   /** Yaw toward the next piece or two, for the camera. */
@@ -162,5 +179,5 @@ export function createCourse(ctx, stock, pieces, critters) {
   /** Lowest height that still counts as being on the course here. */
   function floor() { const o = course.current.order; let y = course.current.y; for (let i = 0; i <= 2; i++) { const q = course.get(o + i); if (q) y = Math.min(y, q.y) } return y }
 
-  return Object.assign(course, { begin, clear, step, animate, guide, floor, moves: m })
+  return Object.assign(course, { begin, clear, step, animate, look, more: section, guide, floor, moves: m })
 }

@@ -50,14 +50,14 @@ export function shapesOf(rooms: readonly ManifestRoom[], has: ManifestMatch | un
   if (!has || !rooms.length) return []
   const can = (x: ManifestMatch['has'][number]) => has.has.includes(x), there = (g: string) => has.goals.some((x) => x.is === g)
   const two: MatchDraft['sides'] = has.side >= 2 && has.most >= 4 ? { as: 'equal', of: 2, count: 2 } : { as: 'each' }, people = { least: 2, most: two.as === 'each' ? 2 : 4 }
-  const most: MatchDraft['goal'] | null = there('most') ? { is: 'most', of: 'points' } : there('first') ? { is: 'first', of: 'points', to: 1_000_000 } : there('finish') ? { is: 'finish', counts: can('all') ? 'all' : 'first' } : null
+  const most: MatchDraft['goal'] | null = can('goals') && (there('most') || there('first')) ? (there('most') ? { is: 'most', of: 'goals' } : { is: 'first', of: 'goals', to: 99 }) : there('most') ? { is: 'most', of: 'points' } : there('first') ? { is: 'first', of: 'points', to: 1_000_000 } : there('finish') ? { is: 'finish', counts: can('all') ? 'all' : 'first' } : null
   const small = (of: 'rounds' | 'sides', d: MatchDraft): Tried[] => {
     const { format } = settle({ id: of, name: of === 'rounds' ? 'Rounds' : 'Sides', sides: two, people, fill: can('bots') ? 4 : 0, time: { minutes: 1, up: 'best' }, ...d }, has.most), old = format.goal.is === 'last' ? 'last' : format.goal.is === 'finish' ? 'race' : 'fight'
     return missing(format, has).length ? [] : [{ way: 'versus', as: old, most: people.most, line: linesOf(format)[0]!, bots: can('bots'), shape: { of, format, has } }]
   }
   return [
     ...(there('last') && can('rounds') ? small('rounds', { goal: { is: 'last' }, rounds: { of: 3, win: 'best', swap: false }, ring: can('ring') ? 'fast' : null, beaten: { then: 'out', help: can('help') && two.as !== 'each' } }) : []),
-    ...(most && two.as !== 'each' ? small('sides', { goal: most }) : []),
+    ...(most && two.as !== 'each' ? small('sides', { goal: most, ...(can('goals') && { time: { minutes: 1, up: 'best' as const, extra: false } }) }) : []),
   ]
 }
 
@@ -248,7 +248,8 @@ class Table {
       }
     }
 
-    seen.ended = await until(() => there.every((c) => c.overs.includes(1)), MOST)
+    // It can end in the moment between his page being ready and his first word of the match. Then nobody tells him of an end either.
+    seen.ended = await until(() => there.every((c) => c.overs.includes(1) || (c === back && !c.gos.length)), MOST)
     if (!seen.ended) return
     await until(() => there.every((c) => c.results.some((x) => x.match === 1)), TIMES.results + 2000)
     // Whoever only watched has nothing to say.

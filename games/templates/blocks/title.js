@@ -21,3 +21,8 @@ export function titleCast(ctx, land) {
   let t = 0
   return { show(on) { group.visible = on }, update(dt) { if (!group.visible) return; t += dt; for (const c of cast) { c.act?.(c.body, t); c.body.update(dt) } } }
 }
+/** Behind the menu of a match against each other: over the lake, looking at the middle. */
+export function arenaView(ctx, { middle, plots }) {
+  const { sin, cos } = plots[0], at = (out, right, up) => [middle.x + sin * out + cos * right, middle.y + up, middle.z + cos * out - sin * right]
+  VIEW.from = at(47, 5, 9); VIEW.look = at(0, -9, 0); VIEW.drift = 0.04; VIEW.phone.from = at(50, 0, 12); VIEW.phone.look = at(6, 0, 4)
+}

@@ -44,14 +44,17 @@ export function createDisplay(ctx, keep) {
     /** After a run: a move that was made needs no hint next time. */
     learn(stats) { for (const id in TIPS) if (TIPS[id].done(stats)) known.add(id); keep.hints = Object.keys(TIPS).filter((id) => known.has(id)) },
     /** Call every update. multiplier: what points are multiplied with now. next: what the goals bring, or 0 when there is nothing more to win. */
-    update(dt, { course, runner, powers, missions, chaser, metres, multiplier, next }) {
+    update(dt, { course, runner, powers, missions, chaser, metres, multiplier, next, match }) {
       const small = renderer.width < 700 || input.touch, { width, height } = renderer
       hud.layout(PLACES[height < 520 ? 'flat' : width < height ? 'tall' : 'wide'])
       hud.combo(multiplier, powers.double ? powers.share('double') : 1)
-      hud.stat('metres', 'Distance', `${metres} m`)
-      hud.meter('lead', 'Lead', runner.lead / runner.leadFull, { icon: 'boot', color: '#e9f1f8', low: 0.45 })
+      // In a race match.js says how far it still is, and the goals belong to a game for points.
+      const race = match?.kind === 'race', goals = !match || match.kind === 'points'
+      // On a phone the place stands here in a match for points: in the middle it would stand on the time that is left.
+      if (!race && !(match?.kind === 'points' && input.touch)) hud.stat('metres', 'Distance', `${metres} m`)
+      hud.meter('lead', 'Lead', match?.home ? null : runner.lead / runner.leadFull, { icon: 'boot', color: '#e9f1f8', low: 0.45 })
       powers.show(hud)
-      listT -= dt; waitT -= dt; hud.objective(!small || (listT > 0 && waitT <= 0) ? missions.list() : null, next ? `Goals for x${next}` : 'Goals')
+      listT -= dt; waitT -= dt; hud.objective(goals && (!small || (listT > 0 && waitT <= 0)) ? missions.list() : null, next ? `Goals for x${next}` : 'Goals')
       const tip = hint(course, runner)
       hud.prompt(tip ? tip.key : null, tip ? tip.text : '')
       audio.intensity(clamp(0.3 + (runner.speed - 11) / 22 + chaser.near * 0.35))

@@ -5,7 +5,7 @@ import { AddButton, Example } from '@/components/rules/entry'
 import { Chevron, Choice, More, Stepper, TextButton, TextField, Toggle } from '@/components/rules/fields'
 import { BinIcon } from '@/components/rules/icons'
 import { Button, cx } from '@/components/ui'
-import { FIT, linesOf, missing, mostOf, readyFor, reshape, settle, type Goal, type ManifestMatch, type MatchDraft, type MatchFormat, type Role, type Sides } from '@/lib/match'
+import { byGoals, FIT, linesOf, missing, mostOf, readyFor, reshape, settle, type Goal, type ManifestMatch, type MatchDraft, type MatchFormat, type Role, type Sides } from '@/lib/match'
 import { withFormat, withFormats, type Meets } from './words'
 
 // Ways to play that a creator shapes: a ready-made one with one press, or their own from two questions. Every part of one can
@@ -48,11 +48,13 @@ export function Formats({ has, value, onChange }: { has: ManifestMatch; value: M
 
 type Who = 'each' | 'two' | 'many' | 'uneven' | 'together'
 const alone = (has: ManifestMatch) => !has.goals.some((g) => g.is !== 'game')
+/** Goals of a ball decide it, so there are two sides. */
+const ball = (has: ManifestMatch) => has.has.includes('goals')
 const WHO: Record<Who, { name: string; can: (m: ManifestMatch) => boolean; sides: (m: ManifestMatch) => Sides }> = {
-  each: { name: 'Everybody for himself', can: (m) => !alone(m), sides: () => ({ as: 'each' }) },
+  each: { name: 'Everybody for himself', can: (m) => !alone(m) && !ball(m), sides: () => ({ as: 'each' }) },
   two: { name: 'Two sides', can: (m) => !alone(m) && m.most >= 2, sides: (m) => ({ as: 'equal', of: Math.min(4, m.side, Math.floor(m.most / 2)), count: 2 }) },
-  many: { name: 'Many small sides', can: (m) => !alone(m) && m.side >= 2 && m.most >= 6, sides: () => ({ as: 'equal', of: 2 }) },
-  uneven: { name: 'One against all', can: (m) => !alone(m) && m.has.includes('uneven'), sides: () => ({ as: 'uneven', sizes: [1, 0] }) },
+  many: { name: 'Many small sides', can: (m) => !alone(m) && !ball(m) && m.side >= 2 && m.most >= 6, sides: () => ({ as: 'equal', of: 2 }) },
+  uneven: { name: 'One against all', can: (m) => !alone(m) && !ball(m) && m.has.includes('uneven'), sides: () => ({ as: 'uneven', sizes: [1, 0] }) },
   together: { name: 'Together, against the computer', can: (m) => m.goals.some((g) => g.is === 'game'), sides: () => ({ as: 'together' }) },
 }
 type Win = 'last' | 'points' | 'beaten' | 'first' | 'finish' | 'all'
@@ -62,7 +64,7 @@ const WIN: Record<Win, { name: string; goal: Goal }> = {
 }
 const winOf = (g: Goal): Win => (g.is === 'most' ? (g.of === 'beaten' ? 'beaten' : 'points') : g.is === 'finish' ? (g.counts === 'all' ? 'all' : 'finish') : g.is === 'first' ? 'first' : 'last')
 const sided = (s: Sides) => s.as === 'uneven' || (s.as === 'equal' && s.of > 1)
-const winsFor = (has: ManifestMatch, sides: Sides) => (Object.keys(WIN) as Win[]).filter((w) => has.goals.some((g) => g.is === WIN[w].goal.is) && (w !== 'all' || (sided(sides) && has.has.includes('all')))).map((id) => ({ id, name: WIN[id].name }))
+const winsFor = (has: ManifestMatch, sides: Sides) => (Object.keys(WIN) as Win[]).filter((w) => has.goals.some((g) => g.is === WIN[w].goal.is) && (w !== 'all' || (sided(sides) && has.has.includes('all')))).filter((w) => !ball(has) || w !== 'beaten').map((id) => ({ id, name: !ball(has) ? WIN[id].name : id === 'points' ? 'Most goals when the time is up' : 'First to a number of goals' }))
 
 function Shape({ has, onAdd }: { has: ManifestMatch; onAdd: (f: MatchFormat) => void }) {
   const [who, setWho] = useState<Who | null>(null), [win, setWin] = useState<Win | null>(null)
@@ -131,7 +133,7 @@ function Fields({ f, has, names, onChange }: { f: MatchFormat; has: ManifestMatc
   const [name, setName] = useState(f.name), taken = names.some((n) => n.trim().toLowerCase() === name.trim().toLowerCase())
   const { sides, goal, beaten, rounds, people, time } = f, most = mostOf(f, has), together = sides.as === 'together', last = goal.is === 'last', fights = !together && goal.is !== 'finish', role = f.roles[0]
   const who: Who = sides.as === 'equal' ? (sides.count === undefined ? 'many' : 'two') : sides.as, of = sides.as === 'equal' ? sides.of : 1
-  const counts = [2, 3, 4, 5, 6].filter((n) => n * of <= has.most), side = sided(sides), step = sides.as === 'equal' ? of : 1, setRole = (r: Partial<Role>) => set({ roles: [{ ...role!, ...r }] })
+  const counts = byGoals(f) ? [2] : [2, 3, 4, 5, 6].filter((n) => n * of <= has.most), side = sided(sides), step = sides.as === 'equal' ? of : 1, setRole = (r: Partial<Role>) => set({ roles: [{ ...role!, ...r }] })
   const least = sides.as === 'equal' ? of * 2 : sides.as === 'uneven' ? sides.sizes[0]! + 1 : 2
   return (
     <div className="space-y-6">
@@ -148,8 +150,8 @@ function Fields({ f, has, names, onChange }: { f: MatchFormat; has: ManifestMatc
       {!together && winsFor(has, sides).length > 1 && <Pick label="What wins the match?" value={winOf(goal)} options={winsFor(has, sides)} onChange={(w) => { if (w !== winOf(goal)) set({ goal: WIN[w].goal }) }} />}
       {goal.is === 'first' && (
         <>
-          <Choice label="What counts" value={goal.of} options={[{ id: 'beaten', name: 'Beaten rivals' }, { id: 'points', name: 'Points' }]} onChange={(x) => set({ goal: { is: 'first', of: x, to: x === 'points' ? 1000 : 20 } })} />
-          <Row label="How many it takes"><Stepper label="How many it takes" value={goal.to} min={1} max={1000} step={goal.of === 'points' ? 100 : 5} className="w-[160px]" onChange={(to) => { if (to >= 1) set({ goal: { ...goal, to: Math.round(to) } }) }} /></Row>
+          {!byGoals(f) && <Choice label="What counts" value={goal.of} options={[{ id: 'beaten', name: 'Beaten rivals' }, { id: 'points', name: 'Points' }]} onChange={(x) => set({ goal: { is: 'first', of: x, to: x === 'points' ? 1000 : 20 } })} />}
+          <Row label="How many it takes"><Stepper label="How many it takes" value={goal.to} min={1} max={byGoals(f) ? 15 : 1000} step={byGoals(f) ? 1 : goal.of === 'points' ? 100 : 5} className="w-[160px]" onChange={(to) => { if (to >= 1) set({ goal: { ...goal, to: Math.round(to) } }) }} /></Row>
         </>
       )}
       {(sides.as !== 'equal' || sides.count === undefined) && most > least && (
@@ -160,14 +162,16 @@ function Fields({ f, has, names, onChange }: { f: MatchFormat; has: ManifestMatc
         <div className="space-y-6">
           {fights && last && has.beaten.includes('back') && <Choice label="Whoever is beaten" value={beaten.lives ? 'lives' : 'out'} options={[{ id: 'out', name: 'Is out' }, { id: 'lives', name: 'Has several lives' }]} onChange={(x) => set({ beaten: x === 'out' ? { then: 'out', help: beaten.help } : { then: 'back', lives: 3, after: 3, help: beaten.help } })} />}
           {beaten.lives !== undefined && <Row label="Lives"><Stepper label="Lives" value={beaten.lives} min={2} max={20} className="w-[160px]" onChange={(lives) => { if (lives >= 2) set({ beaten: { ...beaten, lives } }) }} /></Row>}
-          {fights && beaten.then === 'back' && <Row label="Seconds until somebody is back"><Stepper label="Seconds until somebody is back" value={beaten.after ?? 3} min={1} max={30} className="w-[160px]" onChange={(after) => { if (after >= 1) set({ beaten: { ...beaten, after } }) }} /></Row>}
+          {fights && !byGoals(f) && beaten.then === 'back' && <Row label="Seconds until somebody is back"><Stepper label="Seconds until somebody is back" value={beaten.after ?? 3} min={1} max={30} className="w-[160px]" onChange={(after) => { if (after >= 1) set({ beaten: { ...beaten, after } }) }} /></Row>}
           {fights && last && side && can('help') && <Toggle label="Friends can help each other up" checked={beaten.help} onChange={(help) => set({ beaten: { ...beaten, help } })} />}
           {last && can('ring') && <Choice label="A ring that closes" value={f.ring ?? 'none'} options={[{ id: 'none', name: 'None' }, { id: 'slow', name: 'Late' }, { id: 'normal', name: 'Normal' }, { id: 'fast', name: 'Fast' }]} onChange={(r) => set({ ring: r === 'none' ? null : r })} />}
           {!together && <Row label={rounds.of > 1 ? 'Minutes for one round' : 'Minutes for one match'} hint={last ? '0: it goes on until somebody has won.' : undefined}><Stepper label="Minutes" value={time.minutes} min={last || goal.is === 'finish' ? 0 : 1} max={15} className="w-[160px]" onChange={(minutes) => { if (minutes >= (last || goal.is === 'finish' ? 0 : 1)) set({ time: { ...time, minutes } }) }} /></Row>}
+          {byGoals(f) && <Toggle label="Two halves" note="A short break after half of the time." checked={!!time.halves} onChange={(halves) => set({ time: { ...time, halves } })} />}
+          {byGoals(f) && <Toggle label="Overtime" note={time.extra === false ? 'A draw stays a draw, and nobody has won.' : 'After a draw the next goal wins.'} checked={time.extra !== false} onChange={(extra) => set({ time: { ...time, extra } })} />}
           {can('bots') && <Toggle label="Computers stand in empty places" note={f.fill ? 'They never win a prize.' : 'A match waits until enough people are there.'} checked={f.fill > 0} onChange={(on) => set({ fill: on ? Math.min(8, people.most) : 0 })} />}
           {can('bots') && f.fill > 0 && people.most > 2 && <Row label="Until so many are in the match"><Stepper label="Until so many are in the match" value={f.fill} min={2} max={people.most} className="w-[160px]" onChange={(fill) => { if (fill >= 2) set({ fill }) }} /></Row>}
           {fights && (can('find') || can('climb')) && <Choice label="Weapons" value={f.kit.climb ? 'climb' : f.kit.find ? 'find' : 'own'} options={[{ id: 'own', name: 'Their own' }, ...(can('find') ? [{ id: 'find' as const, name: 'More to find' }] : []), ...(can('climb') ? [{ id: 'climb' as const, name: 'A new one for each win' }] : [])]} onChange={(k) => set({ kit: { find: k === 'find', climb: k === 'climb' } })} />}
-          {side && fights && <Toggle label="You can hurt your own side" checked={f.friendlyFire} onChange={(friendlyFire) => set({ friendlyFire })} />}
+          {side && fights && !byGoals(f) && <Toggle label="You can hurt your own side" checked={f.friendlyFire} onChange={(friendlyFire) => set({ friendlyFire })} />}
           {sides.as === 'uneven' && can('roles') && <Toggle label={sides.sizes[0] === 1 ? 'The one is stronger' : 'The few are stronger'} checked={!!role} onChange={(on) => set({ roles: on ? [{ ...STRONG, count: sides.sizes[0]! }] : [] })} />}
           {role && (
             <div className="space-y-5 rounded-[18px] bg-sunken px-4 py-4 dark:bg-line/40">

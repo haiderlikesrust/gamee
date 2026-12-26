@@ -165,7 +165,7 @@ export function createLink(world: World, changed: () => void) {
   function fresh() {
     return {
       state: meter(state.perSecond, state.perSecond), event: meter(event.perSecond * 1.2, event.perSecond * 8), keep: meter(keep.perSecond, keep.perSecond * 2),
-      parcel: meter(parcel.perSecond, parcel.perSecond * 4), bytes: meter(rate.host, rate.host * 4), text: meter(5, 40),
+      parcel: meter(parcel.perSecond, parcel.perSecond * 4), beat: meter(2, 4), bytes: meter(rate.host, rate.host * 4), text: meter(5, 40),
     }
   }
 

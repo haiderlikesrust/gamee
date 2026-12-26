@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { fits, KNOWN, linesOf, missing, nearest, oldWay, problemsOf, settle, TOGETHER, withOwnId, type KnownId, type ManifestMatch, type MatchDraft, type MatchFormat } from '../../match'
+import { byGoals, calmly, countedIn, fits, KNOWN, linesOf, missing, mostOf, nearest, oldWay, problemsOf, settle, TOGETHER, withOwnId, type KnownId, type ManifestMatch, type MatchDraft, type MatchFormat } from '../../match'
 import { readMatch } from '../../match-words'
 import { WAY_MOST, type RoomKind, type SaidPart, type TogetherSaid } from '../../rooms'
 import { object } from './small-model'
@@ -19,13 +19,36 @@ const shapes = (d: MatchDraft) => Boolean(d.sides || d.rounds || d.beaten || d.r
 const PLAIN: readonly string[] = ['race'] satisfies KnownId[]
 const inTeams = (d: MatchDraft) => d.sides?.as === 'equal' || d.sides?.as === 'uneven'
 const isPlain = (d: MatchDraft) => PLAIN.includes(d.known ?? '') && !inTeams(d)
+const ROUNDS = /best|round|rund|beste|mejor|melhor|meilleur|manche|ronda|rodada/i, two = (d: MatchDraft) => d.sides?.as === 'equal' && d.sides.of === 1 && (d.sides.count ?? 2) === 2
+/**
+ * "Duel" only says two people. Best of three and the last one that stands are what a shooter makes of it, and a game that has
+ * neither must not answer that it cannot do what nobody has asked for. null: nothing is left that this game does not do anyway.
+ */
+function duelIn(said: string, d: MatchDraft, has: ManifestMatch): MatchDraft | null {
+  const rounds = ROUNDS.test(said)
+  if (two(d) && !rounds && has.has.includes('turns')) return null
+  if (d.known !== 'duel') return d
+  const last = has.goals.some((g) => g.is === 'last'), goal = has.goals[0]!.is
+  return { ...d, ...(!rounds && !has.has.includes('rounds') && { rounds: undefined }), ...(!last && { goal: goal === 'finish' ? { is: 'finish', counts: 'first' } : { is: 'most', of: 'points' }, known: undefined, name: 'Duel' }) }
+}
+/** "Survive together" in a game that has nights or a journey of its own, and no waves: that is its own way to play together, and nothing has to be shaped. */
+const isOwn = (d: MatchDraft, has: ManifestMatch) => d.known === 'survival' && !d.rounds && has.goals.some((g) => g.is === 'game') && !has.goals.some((g) => g.is === 'waves')
 /** What was left open is what the rest of the description says, or the usual thing behind a name everybody knows. It is only an offer, and all of it stands on the page. */
 function filled(said: MatchDraft, has: ManifestMatch, kind?: RoomKind): MatchDraft {
+  if (has.has.includes('goals')) {
+    // Where a ball has to go into a goal, that is what wins, also behind "duel" or "2v2".
+    const { goal, rounds, known, name, ...rest } = said, plain = known === 'duel' || known === 'tournament'
+    return { ...rest, ...(name && { name: known === 'duel' && name === KNOWN.duel.name ? '1 v 1' : name }), ...(!plain && rounds && { rounds }), goal: goal && (goal.is === 'most' || goal.is === 'first') ? countedIn(goal, has) : { is: 'most', of: 'goals' }, ...(!said.sides && { sides: { as: 'equal', of: Math.min(2, has.side), count: 2 } }) }
+  }
+  if (said.time && (said.time.halves !== undefined || said.time.extra !== undefined)) { const { halves: _, extra: __, ...time } = said.time; said = { ...said, time } }
+  if (said.goal && byGoals({ goal: said.goal })) said = { ...said, goal: countedIn(said.goal, has) }
   const d: MatchDraft = said.known === 'race' && inTeams(said) ? { ...said, known: undefined, name: 'Team race', goal: { is: 'finish', counts: 'all' } } : said
   const goal = d.goal ?? (d.sides?.as === 'together' ? undefined : kind === 'race' && has.goals.some((g) => g.is === 'finish') ? { is: 'finish' as const, counts: d.sides && d.sides.as !== 'each' ? 'all' as const : 'first' as const } : kind === 'fight' && !d.rounds && !d.ring && d.beaten?.then === 'back' && d.beaten.lives === undefined ? { is: 'most' as const, of: 'points' as const } : { is: has.goals.some((g) => g.is === 'last') ? 'last' as const : has.goals[0]!.is === 'finish' ? 'finish' as const : 'last' as const, counts: 'first' as const })
   const teams = d.known === 'team-deathmatch' || goal?.is === 'carry' || goal?.is === 'hold' || goal?.is === 'plant'
   return { ...d, ...(goal && { goal: goal.is === 'last' ? { is: 'last' } : goal as MatchFormat['goal'] }), ...(!d.sides && teams && { sides: { as: 'equal', of: Math.min(4, has.side), count: 2 } }) }
 }
+
+const duels = (has: ManifestMatch) => ({ said, draft }: { said: string; draft: MatchDraft }) => { const d = duelIn(said, draft, has); return d ? [{ said, draft: d }] : [] }
 
 /** Drafts from words or from a model, as offers and as sentences about what is not possible. */
 function offer(all: { said: string; draft: MatchDraft }[], has: ManifestMatch, kind?: RoomKind): Said {
@@ -36,11 +59,15 @@ function offer(all: { said: string; draft: MatchDraft }[], has: ManifestMatch, k
     taken.push(own); out.parts.push({ take: 'format', said, format: own, shown, ...(near && { near: true }) })
   }
   for (const { said, draft } of all) {
-    const d = filled(draft, has, kind), { format, shown } = settle(d, has.most), open = missing(format, has)
+    const whole = filled(draft, has, kind)
+    // "Two teams" says nothing about how big they are, so they are as big as the game can have them.
+    const d = whole.sides?.as === 'equal' && whole.sides.of > has.side && !/\d ?(?:v|vs\.?|on|x) ?\d|\bof\b|duo|trio|squad|quad|versus|against/i.test(said) ? { ...whole, sides: { ...whole.sides, of: has.side } } : whole, first = settle(d, has.most)
+    // Fewer may fit in when all play together. Whoever has named no number has not wished for more.
+    const { format, shown } = !d.people && first.format.people.most > mostOf(first.format, has) ? settle(d, mostOf(first.format, has)) : first, open = missing(format, has)
     // What nobody has said is no wish. A game without a ring plays it without one.
     const given: MatchFormat = { ...format, ...(!d.ring && !has.has.includes('ring') && { ring: null }), ...(!d.fill && !has.has.includes('bots') && { fill: 0 }), ...(!d.beaten?.help && !has.has.includes('help') && { beaten: { ...format.beaten, help: false } }) }
-    const own = open.length ? given : format, { can, says, instead } = fits(own, has)
-    const told = shown.filter((s) => !(s.part === 'ring' && !own.ring) && !(s.part === 'fill' && !own.fill)).map((s) => s.text)
+    const own = d.beaten ? (open.length ? given : format) : calmly(open.length ? given : format, has), { can, says, instead } = fits(own, has)
+    const told = shown.filter((s) => !(s.part === 'ring' && !own.ring) && !(s.part === 'fill' && !own.fill) && !(s.part === 'beaten' && !has.beaten.length)).map((s) => s.text)
     const odd = problemsOf(own)
     if (can === 'now' && !odd.length) { add(said, own, told, false); continue }
     if (!says.length) says.push(odd[0] ?? 'This game cannot be played like that.')
@@ -54,7 +81,8 @@ function offer(all: { said: string; draft: MatchDraft }[], has: ManifestMatch, k
 /** Null when nothing in it shapes a match. kind: what the rest of the description says about winning. */
 export function formatsSaid(text: string, has: ManifestMatch, kind?: RoomKind): Said | null {
   // "A tournament every friday" is an event. Going out round by round needs its own words.
-  const all = readMatch(text).formats.filter(({ said, draft: d }) => shapes(d) && !isPlain(d) && !(d.known === 'tournament' && !/knock|worst/i.test(said)))
+  const all = readMatch(text).formats.filter(({ said, draft: d }) => shapes(d) && !isPlain(d) && !isOwn(d, has) && !(d.known === 'tournament' && !/knock|worst/i.test(said)))
+    .flatMap(duels(has))
   return all.length ? offer(all, has, kind) : null
 }
 
@@ -86,7 +114,7 @@ export function matchesFrom(raw: RawMatch[], text: string, has: ManifestMatch): 
       ...(m.ring === 'yes' ? { ring: 'normal' as const } : m.ring === 'no' ? { ring: null } : {}), ...(m.minutes > 0 && { time: { minutes: m.minutes, up: 'best' as const } }),
     }
     return { said: m.words.trim(), draft }
-  }).filter(({ draft }) => shapes(draft)), has)
+  }).filter(({ draft }) => shapes(draft)).flatMap(duels(has)), has)
 }
 /** Without what the words have found already. A sentence is said back once. */
 export function onlyNew(found: Said, words: Said | null): Said {

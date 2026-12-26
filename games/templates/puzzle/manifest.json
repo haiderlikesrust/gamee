@@ -3,6 +3,8 @@
   "template": "puzzle",
   "title": "Table Cut",
   "tagline": "Six cuts of stone, one lamp, thirty trays to set.",
+  "rooms": [{ "way": "versus", "as": "fight", "most": 8, "line": "Up to {n} with the same trays. Most points win.", "bots": true }],
+  "match": { "most": 8, "side": 4, "goals": [{ "is": "most" }], "beaten": [], "has": ["bots"] },
   "controls": [
     { "keys": "Mouse or finger", "action": "drag a stone, or tap two neighbours" },
     { "keys": "Arrows", "action": "move the brass frame" },
@@ -39,7 +41,9 @@
     "starPoints": 120,
     "opalPoints": 200,
     "icePoints": 60,
-    "roughPoints": 120
+    "roughPoints": 120,
+    "orderPoints": 5000,
+    "rivalPace": 1
   },
   "dials": [
     { "key": "moveShare", "label": "Moves on every tray", "hint": "1 is normal. 0.8 is a fifth less and hard, 1.5 is half as many again.", "min": 0.8, "max": 1.6, "step": 0.05 },
@@ -53,7 +57,9 @@
     { "key": "blastPoints", "label": "Points for a blasted stone", "hint": "For every stone a special stone takes with it.", "min": 10, "max": 50, "step": 5 },
     { "key": "movePoints", "label": "Points for a move that is left", "hint": "Paid when the order is filled. More rewards quick solutions.", "min": 100, "max": 800, "step": 50 },
     { "key": "maxStep", "label": "How much a chain can multiply", "hint": "Every wave of falling stones pays one step more, up to this.", "min": 2, "max": 8, "step": 1 },
-    { "key": "lampPower", "label": "Brightness of the lamp", "hint": "1 is normal.", "min": 0.5, "max": 2, "step": 0.1 }
+    { "key": "lampPower", "label": "Brightness of the lamp", "hint": "1 is normal.", "min": 0.5, "max": 2, "step": 0.1 },
+    { "key": "orderPoints", "label": "Match: points for a filled tray", "hint": "Only with others. More rewards whoever fills the order first.", "min": 1000, "max": 10000, "step": 500 },
+    { "key": "rivalPace", "label": "Match: pace of the computers", "hint": "1 is normal. Computers fill empty places at the table.", "min": 0.5, "max": 2, "step": 0.1 }
   ],
   "moments": [
     { "key": "line-made", "label": "a line of stones is made", "also": ["match three", "a match", "three in a row", "a line is matched"] },

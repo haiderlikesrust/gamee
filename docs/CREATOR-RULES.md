@@ -172,9 +172,9 @@ What gets built next, for how much, what the AI leaves alone and whether the cre
 
 The game page has a "Rules" section in the same sentences: where the money goes and what each pot has done so far, running contests with the time left, planned events, who gets what, the rules, and a list of what the creator changed and when. Every change is an entry there, written by the server.
 
-## 9. The site opens with nine kinds of games
+## 9. The site opens with the kinds of games that are ready
 
-Decided by the owner on 2026-12-23. Ready at opening: fps, slasher, racer, runner, towers, cards, puzzle, dash, blocks. The others in `TEMPLATES` follow one by one after that.
+Decided by the owner on 2026-12-23. Ready at opening: fps, slasher, racer, runner, towers, cards, puzzle, dash, blocks. On 2026-12-24 football with cars (carball) and the battle royale (royale) came along. The others in `TEMPLATES` follow one by one after that.
 
 - A kind counts as ready when its folder in `games/templates` exists. Ask the server for that, never keep a second list in a page, so a new kind shows up by itself the day it is added.
 - Pages show, count and offer only kinds that are ready. No "coming soon" tiles, no promise of a number or a date.
@@ -185,7 +185,7 @@ Decided by the owner on 2026-12-23. Ready at opening: fps, slasher, racer, runne
 Only on a site with a program for matches (`ROOMS_URL`). Without it no page has a word about any of this. The whole plan is in [MULTIPLAYER.md](MULTIPLAYER.md).
 
 - The creator decides, on the create page and in the studio ("Can people play it together?"). Without an answer the description decides: what it plainly says about playing together is in the game, and one that says nothing about others stays a game for one player. Only what the manifest of the game lists is offered (`rooms`).
-- **Own ways to play.** Where the game says so (`match` in its manifest, now the shooter and the racer), the creator shapes up to five: a ready-made one with one press, or an own one from two questions, "who plays with whom" and "what wins". Everything else about it can be changed after that. Nothing is filled in, and only what the game can do stands there. The parts and what they mean are in `src/lib/match-parts.ts`, what fits a game in `match.ts` (`fits`, `missing`, `nearest`).
+- **Own ways to play.** Where the game says so (`match` in its manifest, now the shooter, the racer, the axe game, the gem table, the card table, the block world, football with cars, football and the island), the creator shapes up to five: a ready-made one with one press, or an own one from two questions, "who plays with whom" and "what wins". Everything else about it can be changed after that. Nothing is filled in, and only what the game can do stands there. The parts and what they mean are in `src/lib/match-parts.ts`, what fits a game in `match.ts` (`fits`, `missing`, `nearest`).
 - "Duo vs duo, best of 5" in the description is read into such a way by its words (`lib/match-words.ts`, `ai/read-format.ts`), and by the model that asks the questions for all other languages. A match this game cannot play is a wish to settle before the launch: the sentence says what is missing, and one answer takes the closest one it can play (`format` in `ask/can.ts` and `ask/locks.ts`).
 - **Whoever wins as a side shares the prize of the match.** A larger side, more places or more people never pay more than one winner alone. The creator can give the second and third place a part of it. Computers never get any.
 - A match with a goal in the creator's own words has no prize yet, because nobody can check who has won it. The studio says so next to the prize, and the players before the match.

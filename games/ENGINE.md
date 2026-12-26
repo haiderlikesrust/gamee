@@ -15,6 +15,7 @@ More is in guides: you get those your genre uses, and `read_guide` gives you the
 |---|---|
 | `docs/movers.md` | hero under a high camera, planes and spaceships, tanks and boats, one-on-one fights, traffic, getting in and out of vehicles |
 | `docs/board.md` | pointer and table camera, square and hex grids, paths for walkers, block worlds, balls |
+| `docs/ball.md` | one ball for everybody in a match: hits, goals, clock, computers |
 | `docs/models.md` | all animals, monsters, people, clothes, vehicles, weapons and tools, crowds of hundreds, your own kinds |
 | `docs/props.md` | 160 ready objects such as doors, houses, traps and crops, eleven complete places, more surfaces |
 | `docs/screens.md` | build bars, card hands, choices, dialogue, bags, turns, teams, meters, rhythm songs, icons, more sounds and moods |
@@ -111,10 +112,10 @@ Two more functions are optional: `idle(dt, ctx)` runs on the title and behind th
 ## 2. Rules of the space
 
 - Metres, seconds, radians. Y is up. A person is 1.8 m tall. A door is 2.4 m.
-- Forward is **+Z**. Yaw 0 looks along +Z and grows to the left. Facing +Z, left is +X and right is -X.
+- Forward is **+Z**. Yaw 0 looks along +Z and grows to the left. Facing +Z, left is +X.
 - `at: [x, y, z]` is the middle of the underside of a thing. `turn` is its yaw.
 - Colours are `'#rrggbb'`, numbers or `THREE.Color`. Leave them out to use the theme.
-- `update(dt)` runs at a fixed 60 steps per second. The engine blends positions between steps, so motion is smooth on every screen. Objects you move by hand need `ctx.smooth(object)` once.
+- `update(dt)` runs at a fixed 60 steps per second. The engine blends positions between steps. Objects you move by hand need `ctx.smooth(object)` once.
 
 ## 3. manifest.json
 
@@ -137,7 +138,7 @@ Keep the `template` and `look` values the game came with. `look` is `soft`, `rea
 
 `scoring.maxPerSecond` and `maxPerRun` are limits. The server refuses a score above them, multipliers included, so leave room for a great run. Points from rules come on top and need no room.
 
-**Dials** are the numbers a creator can turn without a build. Each one is a param with a number in it, so `key` is its name in `params`. The engine puts the creator's value into `params` before `setup`, and `ctx.num` reads it. Offer 8 to 14 (16 at most). The label is for somebody who never plays games: "How tough enemies are", not "enemyHealthMult". Play both ends of the range. If one of them is no fun or breaks something, make the range smaller. One dial can stand for many params: multiply them by it, like `ctx.num('droneHealth') * ctx.num('enemyHealth')`. `hint` is one short line under the label, or empty.
+**Dials** are the numbers a creator can turn without a build. Each one is a param with a number in it, so `key` is its name in `params`. The engine puts the creator's value into `params` before `setup`, and `ctx.num` reads it. Offer 8 to 14 (16 at most). The label is for somebody who never plays games: "How tough enemies are", not "enemyHealthMult". Play both ends of the range, and make it smaller when one is no fun or breaks something. One dial can stand for many params: multiply them by it, like `ctx.num('droneHealth') * ctx.num('enemyHealth')`. `hint` is one short line under the label, or empty.
 
 **without** is for a game that lacks something a rule of the creator can change: `"without": ["time", "weather"]` in a game at a table under a lamp. The words are `time`, `weather`, `life`, `heal`, `damage` and `speed`. The creator is then not offered it, and the engine leaves it alone. Everything that is not on the list has to do something a player notices, so make it work first and use this only for what makes no sense.
 
@@ -382,7 +383,7 @@ Ask about actions, never about keys: `input.down(a)`, `pressed(a)` (one update),
 
 Ready actions: `fire` (left mouse), `aim` (right mouse), `attack` (left mouse, J), `heavy` (right mouse, K), `jump` (Space), `sprint` (Shift), `crouch` (C), `dodge` (Q), `reload` (R), `interact` (E), `ability` (F), `special` (G), `block` (L), `boost` (Shift, J), `drift` (Space), `slot1` to `slot4`, `next`, `prev` (wheel), `up`, `down`, `left`, `right`.
 
-Phones show a stick and only the buttons that have a `touch` label, so label what the game needs: `ctx.input.bind('jump', { touch: 'Jump' })`. New action: `ctx.input.bind('grapple', { keys: ['KeyT'], pad: [4], touch: 'Hook' })`. Avoid Ctrl, Escape, P and Tab. Six touch buttons at most.
+Phones show a stick and only the buttons that have a `touch` label, so label what the game needs: `ctx.input.bind('jump', { touch: 'Jump' })`. New action: `ctx.input.bind('grapple', { keys: ['KeyT'], pad: [4], touch: 'Hook' })`. Avoid Ctrl, Escape, P and Tab. Six touch buttons at most. `input.button('reload', null)` hides one for now, a text shows it again.
 
 No figure to walk with? `input.thumbStick = false` takes the stick away. `input.swipes({ left: 'left', right: 'right', up: 'jump', down: 'crouch', tap: 'fire' })` lets swipes press actions and hides the stick too. Say it on the Controls page with `hud.touchHelp = [['Swipe', 'Change lane, jump, slide']]` (or one sentence). Without it the page speaks of a stick and of looking around. All three belong in `setup`.
 
@@ -474,7 +475,7 @@ Weight comes from stacking: `time.hitStop(0.05)`, `fx.shake`, a sound, a flash a
 
 ## 13. Sound
 
-Everything is synthesised. No files. `audio.play(name, { at, volume, pitch })`, where `at` places it in the world.
+No files. `audio.play(name, { at, volume, pitch })`, where `at` places it in the world.
 
 Names: `rifle pistol shotgun cannon laser reload empty impact hit headshot kill explosion swing slash clang step jump land dash boost hurt death heal pickup coin powerup click buy deny warn alarm wave win lose roar splash`.
 
@@ -482,11 +483,11 @@ Names: `rifle pistol shotgun cannon laser reload empty impact hit headshot kill 
 
 Your own sound: `audio.define('zap', 0.3, () => (t) => Math.sin(t * 6000 * (1 - t)) * Math.exp(-t * 12))`, then `audio.play('zap')`.
 
-A sound is worked out before its first play, which can take 20 ms. `audio.prepare(['explosion', 'win', 'thunder'])` in `setup` does it early, a little per frame. Name the long ones a run uses. Your own sounds, loops and the music do it by themselves.
+A sound is made before its first play, which can take 20 ms. `audio.prepare(['explosion', 'win', 'thunder'])` in `setup` does it early, a little per frame. Name the long ones a run uses. Your own sounds, loops and music do it themselves.
 
 ## 14. HUD
 
-The title, pause, settings, shop, controls and result screens are built in and take their look from the theme. Do not build your own menus. During play you push values:
+Title, pause, settings, shop, controls and result screens are built in. Do not build your own menus. During play you push values:
 
 ```js
 // update
@@ -503,21 +504,21 @@ hud.blips = [{ x: 0, z: 10, color: ctx.theme.accent }]
 hud.prompt(player.position.length() < 3 ? 'E' : null, 'Open')
 ```
 
-Health, shield, lives and score show by themselves. `hud.banner(title, sub, seconds)` is the big centre line, `hud.toast(text, { tone: 'good' | 'bad' })` a short note, `hud.crosshair('cross' | 'dot' | 'circle' | null)`, `hud.spread(px)`, `hud.hitMarker('hit' | 'crit' | 'kill')`. `ctx.barOver(point, 0.6)` is a small health bar in the world. Copy is short and plain. Text overlays are fine, but anything in the 3D world is better.
+Health, shield, lives and score show by themselves. `hud.banner(title, sub, seconds)` is the big centre line, `hud.toast(text, { tone: 'good' | 'bad' })` a short note, `hud.crosshair('cross' | 'dot' | 'circle' | null)`, `hud.spread(px)`, `hud.hitMarker('hit' | 'crit' | 'kill')`. `ctx.barOver(point, 0.6)` is a small health bar in the world. Keep words short.
 
 Bars of things to build, choices, dialogue, card hands, goals and meters are ready in docs/screens.md.
 
-The title card shows up to six lines of `controls` from the manifest, or five and "2 more under Controls". Put the most important first. More for `setup`:
+The title card shows up to six lines of `controls` from the manifest, or five and "2 more under Controls". Most important first. More for `setup`:
 
 - `hud.modes = [{ id: 'calm', label: 'No enemies' }]` adds ways to play under the Play button, on the title and the result. `run.mode` is that id in `startRun`, or `''`. `on: ['title']` limits it. `casual: true` is for a way without a contest: no points, no rules of the creator, no time limit, and no item is used up.
 - `hud.layout({ prompt: 0.3, messages: 0.8, banner: 0.12 })` moves these three. Shares of the height, from the top. For a hero seen from behind, or a table in the middle.
 - `hud.lifeAs = { icon: 'flag', one: 'flag', many: 'flags' }` gives spare lives another name and picture.
 
-`hud.openShop(onClose)` opens the shop during a run, for a base or between rounds. The game waits, and closing it leads straight back. It returns false when there is no shop, so ask `hud.hasShop` before you show a door to it.
+`hud.openShop(onClose)` opens the shop during a run, for a base or between rounds. The game waits. It returns false when there is no shop, so ask `hud.hasShop` before you show a door to it.
 
 ## 15. The coin
 
-The engine talks to the page, shows the shop and handles purchases. The game reads what the player owns.
+The engine shows the shop and handles purchases. The game reads what the player owns.
 
 ```js
 // startRun
@@ -542,7 +543,7 @@ The effect keys that items sell:
 | `lives` | 1 to 3, used up at the start of a run, or at once when bought in one | done by the engine |
 | `score` | 1.05 to 1.5, used up at the start of a run, or at once for the whole run | done by the engine |
 
-Read all of the first four. The shop gives these keys their own pictures. The engine also applies the holder tier's score multiplier and extra lives. Unknown keys are harmless. Read items in `startRun`, so a purchase counts from the next run.
+Read all of the first four. The shop gives these keys their own pictures. The engine also applies the holder tier's score multiplier and extra lives. Unknown keys are harmless. Read items in `startRun`: a purchase counts from the next run.
 
 Consumables of your own, such as bombs or potions, are gone once used, also for the next run. `coin.consumables(key)` lists those in stock, `coin.count(id)` is how many are left, `coin.use(id)` takes one. Call it when it takes effect:
 

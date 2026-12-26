@@ -8,11 +8,14 @@ import { createDisplay } from './display.js'
 import { addSounds, createFeel, warmUp } from './feel.js'
 import { gearLooks, POWERS } from './gear.js'
 import { COVERED, EDGE } from './lanes.js'
+import { LAMP } from './colors.js'
 import { createLights } from './lights.js'
 import { roofLooks } from './looks-roof.js'
 import { hallLooks, yardLooks } from './looks-yard.js'
 import manifest from './manifest.json'
+import { createMatch, prepare } from './match.js'
 import { createMissions } from './missions.js'
+import { goalLooks } from './looks-goal.js'
 import { loadPaint, paintUniforms } from './paint.js'
 import { createPlace } from './place.js'
 import { createPowers } from './powers.js'
@@ -25,9 +28,10 @@ import { createFloor } from './wet.js'
 // Endless run over city rooftops and a freight yard. This file connects the parts,
 // keeps the score and passes on what happens. Tuning lives in manifest.params.
 // Every run that counts starts the same: no multiplier, the same three goals, the same first roof.
+// What other people change about a run is in match.js.
 
 let stock, floor, city, lights, place, rain, chaser, title, sky, display
-let course, runner, feel, powers, missions, stats, bot, way, loops
+let course, runner, feel, powers, missions, stats, bot, way, loops, match = null, laid = 7
 let warm = 3
 /**
  * What the player keeps until next time. start: how often three goals were done, which is the multiplier, and how far each goal
@@ -51,6 +55,7 @@ export default defineGame({
     await loadPaint(ctx)
     stock = createStock(ctx)
     roofLooks(stock); yardLooks(stock); hallLooks(stock); gearLooks(stock); titleLooks(stock)
+    if (ctx.room.together) { goalLooks(stock); prepare(ctx) }
     floor = createFloor(ctx); sky = createSky(ctx); city = createCity(ctx); lights = createLights(ctx); rain = createRain(ctx)
     place = createPlace(ctx, stock, floor, city, lights)
     chaser = createChaser(ctx, lights)
@@ -72,18 +77,21 @@ export default defineGame({
     title.release()
     // seed 0 gives a new course every run, any other number always the same one.
     const seed = Math.round(num('seed')) || ctx.rng.int(1, 1e9)
-    lay(ctx, seed)
-    stats = { metres: 0, fuses: 0, cells: 0, slides: 0, jumps: 0, walls: 0, shifts: 0, upper: 0, powers: 0, close: 0, clean: 0, set: null, high: false, near: false, record: false }
+    if (ctx.room.together) match = createMatch(ctx, { stats: (stats = { mistakes: 0, rushes: 0, fuses: 0 }), kinds: Object.keys(POWERS), standing: !!title.standing, again: (z) => reach(ctx, z) })
+    match?.seed(seed); lay(ctx, seed)
+    stats = Object.assign(match ? stats : {}, { metres: 0, fuses: 0, cells: 0, slides: 0, jumps: 0, walls: 0, shifts: 0, upper: 0, powers: 0, close: 0, clean: 0, set: null, high: false, near: false, record: false })
     runner = createDasher(ctx, course, (what, info) => heard(ctx, what, info))
     runner.onOver = (title) => over(ctx, title)
     runner.glideFrom(ctx.camera)
     // Time to reach a card stand. It is the same in every run of this game.
     if (title.standing) runner.warmUp = 3
-    runner.onFrame = (dt, alpha, at) => picture(dt, alpha, at.z, at.y + 0.95, at.x)
+    runner.onFrame = (dt, alpha, at) => { const p = match?.seen?.position ?? at; picture(dt, alpha, p.z, p.y + 0.95, p.x) }
+    match?.begins(runner, () => course)
     feel = createFeel(ctx, runner)
     powers = createPowers(ctx, course, runner, {
       fuse(f) {
         if (feel.fuse(f) % 20 === 0) ctx.moment('fuse-chain')
+        match?.fuse(f)
         stats.fuses++; if (f.cell) { stats.cells++; ctx.moment('blue-cell') }
         pay(ctx, num(f.cell ? 'cellPoints' : 'fusePoints'))
       },
@@ -105,27 +113,30 @@ export default defineGame({
         display.goals(7, 2.4); audio.play('win', { volume: 0.6 }); ctx.moment('goals-done', missions.sets)
         hud.banner(more ? `Score x${base(ctx)}` : 'All three goals', 'Here are three new goals.', 2.4)
       },
-    }, save.start)
+    }, match ? { sets: 0, goals: {} } : save.start)
     chaser.begin(); display.begin()
     bot = createBot(ctx, course, runner, way)
     loops = { wind: run.own(audio.loop('wind', 0)), rain: run.own(audio.loop('rain', 0)) }
     audio.music('drive', 0.35)
     // A little later, so it does not stand on top of what the engine says about used items.
     const now = base(ctx)
-    if (now > 1 || had > 1) ctx.time.after(0.8, () => hud.toast(now > 1 ? `You go on with score x${now}` : 'From the start: score x1 and the first goals', { seconds: 2.4 }))
+    if (!match && (now > 1 || had > 1)) ctx.time.after(0.8, () => hud.toast(now > 1 ? `You go on with score x${now}` : 'From the start: score x1 and the first goals', { seconds: 2.4 }))
     if (coin.unlocked('gold')) ctx.time.after(3.6, () => hud.toast(`Gold trim for ${coin.tier.name}`, { seconds: 1.6 }))
   },
 
   update(dt, ctx) {
+    if (match && runner.dead) { watch(dt, ctx); return }
     const { z } = runner.position
     stock.step(); course.step(z); place.step(z)
     if (!runner.dead) { powers.update(dt); score(ctx) }
     feel.update(dt); chaser.update(dt, runner); weather(ctx, z)
+    match?.update(dt)
     const now = base(ctx)
-    display.update(dt, { course, runner, powers, missions, chaser, metres: stats.metres, multiplier: now * (powers.double ? 2 : 1), next: now < ctx.num('multiplierMax') ? now + 1 : 0 })
+    display.update(dt, { match, course, runner, powers, missions, chaser, metres: stats.metres, multiplier: now * (powers.double ? 2 : 1), next: now < ctx.num('multiplierMax') ? now + 1 : 0 })
   },
 
   endRun(ctx) {
+    if (match) return match.facts()
     save.keep.best = Math.max(save.keep.best, stats.metres); had = base(ctx); runner.finished = true; display.learn(stats)
     return { Distance: `${stats.metres} m`, Best: `${save.keep.best} m`, Multiplier: `x${had}` }
   },
@@ -134,7 +145,7 @@ export default defineGame({
     stock.step()
     if (runner && ctx.hud.screen !== 'title') { place.step(runner.position.z); feel.update(dt); chaser.update(dt, runner); return }
     // Back at the title after a run: the first roof has to be there again.
-    if (runner) { runner = powers = null; lay(ctx, 7) }
+    if (runner) { runner = powers = match = null; lay(ctx, 7) }
     if (warm-- > 0) warmUp(ctx.fx)
     title.update(dt); rain.amount = 1; picture(dt, 1, 0)
   },
@@ -144,21 +155,41 @@ export default defineGame({
 
 /** Lays a new course from the start. */
 function lay(ctx, seed) {
-  stock.clear(); lights.clear(); floor.clear(); place.begin(seed)
+  stock.clear(); lights.clear(); floor.clear(); place.begin(seed); laid = seed
   if (ctx.bot.active) way = []
-  course = createCourse({ rng: new Rng(seed), num: ctx.num, way, kinds: Object.keys(POWERS), speedScale: clamp(ctx.coin.effect('speed'), 0.7, 1.4), onAdd: place.add, onDrop: place.drop })
+  course = createCourse({ rng: new Rng(seed), num: ctx.num, way, kinds: Object.keys(POWERS), speedScale: clamp(ctx.coin.effect('speed'), 0.7, 1.4), onAdd: place.add, onDrop: place.drop, goal: match?.metres ?? 0, onEnd: ({ z }) => goal(z) })
   title.begin(); if (title.standing) course.block(-1, title.standing.z)
   course.step(0); place.step(0)
 }
 
+/** The goal of a race, right across the roof. */
+function goal(z) { stock.take('goal', 0, 0, z); for (const k of [-1, 1]) { stock.take('halo', k * 5.2, 6.4, z - 0.4, 0, LAMP).size(3); lights.lamp(k * 3.4, 5.6, z - 2, LAMP, 70, true) } }
+
+/** With others: shows the course at another place, from the same dice. What lies behind is gone, so going back means laying it again. */
+function reach(ctx, z) {
+  if (z < runner.position.z - 20 || !course.floors.length || course.floors.every((f) => f.z0 > z)) lay(ctx, laid)
+  for (let i = 0; i < 60 && !course.end && course.z < z + 150; i++) course.step(z)
+  course.step(z); place.step(z)
+}
+/** Whoever is out sees how it goes on, and the roofs have to be where the others are. */
+function watch(dt, ctx) {
+  const seen = match.seen, p = (seen ?? runner).position
+  stock.step(); if (seen) reach(ctx, p.z)
+  feel.update(dt); weather(ctx, p.z)
+  // Its own drone goes along with the one he watches.
+  chaser.update(dt, seen ? { position: p, velocity: seen.velocity, lead: 0.5, leadFull: 1, down: false, lost: false } : runner)
+  // What he had of his own run is over.
+  ctx.hud.meter('lead', 'Lead', null); powers.hide(ctx.hud); ctx.hud.prompt(null)
+}
+
 /** The drone has him, or he fell. The picture runs on until the drone has arrived or the fall was seen. */
-function over(ctx, title) { ctx.run.end({ title, hold: 1.7, slow: 0.85 }) }
+function over(ctx, title) { if (match) return; ctx.run.end({ title, hold: 1.7, slow: 0.85 }) }
 
 // ---- Score --------------------------------------------------------------------------
 
 /** One more for every three goals done. */
 const base = (ctx) => Math.min(Math.max(1, ctx.num('multiplierMax')), 1 + missions.sets)
-const pay = (ctx, points) => ctx.run.add(points * base(ctx) * (powers.double ? 2 : 1))
+const pay = (ctx, points) => (match?.closed ? 0 : ctx.run.add(points * base(ctx) * (powers.double ? 2 : 1)))
 
 function score(ctx) {
   const m = Math.max(0, Math.floor(runner.position.z)), was = stats.metres, more = m - was
@@ -173,14 +204,14 @@ function score(ctx) {
     if (passed(500)) ctx.moment('half-kilometre', m)
     if (Math.floor(stats.clean / 400) > Math.floor((stats.clean - more) / 400)) ctx.moment('flawless-stretch', stats.clean)
     for (const b of course.bars) if (b.roll && !b.passed && b.z1 < m) { b.passed = true; if (!b.gone) ctx.moment('train-passed') }
-    if (save.keep.best > 0 && m > save.keep.best && !stats.record) { stats.record = true; ctx.hud.banner('New best', 'Further than ever', 1.8); ctx.audio.play('win', { volume: 0.5 }) }
+    if (!match && save.keep.best > 0 && m > save.keep.best && !stats.record) { stats.record = true; ctx.hud.banner('New best', 'Further than ever', 1.8); ctx.audio.play('win', { volume: 0.5 }) }
   }
   const set = course.sets.find((s) => m >= s.z0 && m < s.z1)
   if (set && set !== stats.set) { if (set.kind === 'yard') ctx.moment('yard-reached'); else if (set.kind === 'hall') ctx.moment('hall-reached'); stats.set = set }
   // The drone counts as near below a third of the lead, and as shaken off when nearly all of it is back.
   const lead = runner.lead / runner.leadFull
   if (!stats.near && lead < 0.34) { stats.near = true; ctx.moment('drone-near') } else if (stats.near && lead > 0.9) { stats.near = false; ctx.moment('drone-shaken') }
-  missions.update()
+  if (!match || match.kind === 'points') missions.update()
 }
 
 /** Everything the runner does passes here. feel.js makes it heard, this counts it. */
@@ -196,7 +227,7 @@ function heard(ctx, what, info) {
     stats.clean = 0
     if (runner.dead || runner.lead <= 0) return
     ctx.moment('mistake', info.kind); if (info.kind === 'fall') ctx.moment('edge-caught')
-    ctx.hud.toast(info.kind === 'fall' ? 'Just caught the edge' : 'The drone is closer', { tone: 'bad', seconds: 1.3 })
+    if (!runner.down) ctx.hud.toast(info.kind === 'fall' ? 'Just caught the edge' : 'The drone is closer', { tone: 'bad', seconds: 1.3 })
   }
 }
 

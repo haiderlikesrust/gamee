@@ -12,12 +12,12 @@ import { economySchema, manifestSchema, settingsSchema, TEMPLATES, type Template
 // what the code does not say.
 
 const root = path.resolve(import.meta.dirname, '..'), dice = (seed = 1) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32 }
-const NINE = ['fps', 'slasher', 'racer', 'runner', 'towers', 'cards', 'puzzle', 'dash', 'blocks'] as const satisfies readonly TemplateId[]
+const READY = ['fps', 'royale', 'slasher', 'racer', 'runner', 'towers', 'cards', 'puzzle', 'dash', 'blocks', 'carball'] as const satisfies readonly TemplateId[]
 const ready = (id: KnownId, more: MatchDraft = {}): MatchFormat => settle({ ...KNOWN[id], known: id, ...more }).format
 
 describe('what is saved already stays as it is', () => {
   const OLD_TOGETHER: (Together | undefined)[] = [undefined, ...(['alone', 'team', 'versus', 'both'] as const).flatMap((way) => [undefined, ...ROOM_KINDS].flatMap((as) => [undefined, 2, 5, 8].map((most) => togetherSchema.parse({ way, ...(as && { as }), ...(most && { most }) }))))]
-  const manifests = NINE.map((id) => ({ id, m: manifestSchema.parse(JSON.parse(readFileSync(path.join(root, 'games/templates', id, 'manifest.json'), 'utf8'))) }))
+  const manifests = READY.map((id) => ({ id, m: manifestSchema.parse(JSON.parse(readFileSync(path.join(root, 'games/templates', id, 'manifest.json'), 'utf8'))) }))
   const more: ManifestRoom[][] = [[{ way: 'versus', as: 'last', side: 2, most: 8, line: 'Up to {n} in twos.', bots: true }], [{ way: 'versus', as: 'turns', most: 2, line: 'Two with cards.', bots: false }, { way: 'team', most: 3, line: 'Three.', bots: false }]]
 
   test('settings and economies of games that exist parse to the very same thing', () => {
@@ -30,7 +30,7 @@ describe('what is saved already stays as it is', () => {
     expect(matchPrizeSchema.parse({ share: 5, minHold: 10_000, places: [60, 25, 15] }).places).toEqual([60, 25, 15])
     for (const bad of [[50, 40], [40, 60], [100, 0], [40, 30, 20, 10]]) expect(placesSchema.safeParse(bad).success).toBe(false)
   })
-  test('without "match" what can be played together is exactly what waysOf() says, for every old choice in all nine games', () => {
+  test('without "match" what can be played together is exactly what waysOf() says, for every old choice in all games', () => {
     let n = 0
     for (const rooms of [...manifests.map((x) => x.m.rooms), ...more]) for (const together of OLD_TOGETHER) for (const tested of ['works', 'broken', null] as const) {
       const was = waysOf(together, rooms, tested), now = formatsOf({ together }, { rooms }, tested); n++
@@ -137,7 +137,7 @@ describe('what a game can do', () => {
     for (const [d, why] of [['tournament', 'going out round by round'], ['infection', 'changing the side when beaten'], ['hide-and-seek', 'people without a weapon'], ['capture-the-flag', 'the goal: Bring theirs home 3 times']] as const) expect(missing(ready(d, d === 'tournament' ? { goal: { is: 'last' } } : {}), ABLE.all!), d).toContain(why)
   })
   test('the manifests of our games say it in the same words, and a manifest cannot say nonsense', () => {
-    for (const id of NINE) { const m = manifestSchema.parse(JSON.parse(readFileSync(path.join(root, 'games/templates', id, 'manifest.json'), 'utf8'))), has = abilityOf(m.rooms, m.match); expect(!!has, id).toBe(m.rooms.length > 0); if (m.match) for (const g of abilityOf(m.rooms)!.goals) expect(m.match.goals.map((x) => x.is), id).toContain(g.is) }
+    for (const id of READY) { const m = manifestSchema.parse(JSON.parse(readFileSync(path.join(root, 'games/templates', id, 'manifest.json'), 'utf8'))), has = abilityOf(m.rooms, m.match); expect(!!has, id).toBe(m.rooms.length > 0); if (m.match) for (const g of abilityOf(m.rooms)!.goals) expect(m.match.goals.map((x) => x.is), id).toContain(g.is) }
     expect(manifestMatchSchema.safeParse({ most: FIT.people, side: 4, goals: [{ is: 'last' }, { is: 'own', id: 'king-of-cows' }], beaten: ['out'], has: ['help', 'ring', 'bots', 'find'] }).success).toBe(true); expect(manifestMatchSchema.safeParse({ most: 8, side: 1, goals: [{ is: 'own' }] }).success).toBe(false)
   })
 })
@@ -232,4 +232,4 @@ describe('ten people and five formats', () => {
     const f = nextFormat(menu, [{ wants: 'squads', party: null, waited: 0 }])!; expect(f.id).toBe('squads'); const s = sidesFor(f, [{ seat: 0, party: null }], dice()); expect(s).toHaveLength(1); expect(computersFor(f, s).length).toBe(11);
   })
 })
-test('every template has a folder', () => { expect(readdirSync(path.join(root, 'games/templates')).filter((d) => (NINE as readonly string[]).includes(d))).toHaveLength(9); expect(z).toBeDefined() })
+test('every template has a folder', () => { expect(readdirSync(path.join(root, 'games/templates')).filter((d) => (READY as readonly string[]).includes(d))).toHaveLength(READY.length); expect(z).toBeDefined() })

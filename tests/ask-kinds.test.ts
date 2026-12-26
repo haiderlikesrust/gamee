@@ -16,9 +16,9 @@ const { checkRulesFit } = await import('../src/lib/server/creator')
 
 // The questions and the real games in games/templates. Whatever is offered has to be there in the game it starts from.
 
-const NINE: [TemplateId, string][] = [
-  ['fps', 'a first person shooter'], ['slasher', 'a viking hack and slash game'], ['racer', 'a drift racing game'], ['runner', 'a jump and run game'], ['towers', 'a tower defense game'],
-  ['cards', 'a card battle game'], ['puzzle', 'a match three puzzle'], ['dash', 'an endless runner'], ['blocks', 'a mining and crafting game with voxels'],
+const READY: [TemplateId, string][] = [
+  ['fps', 'a first person shooter'], ['royale', 'a battle royale on an island'], ['slasher', 'a viking hack and slash game'], ['racer', 'a drift racing game'], ['runner', 'a jump and run game'], ['towers', 'a tower defense game'],
+  ['cards', 'a card battle game'], ['puzzle', 'a match three puzzle'], ['dash', 'an endless runner'], ['blocks', 'a mining and crafting game with voxels'], ['carball', 'a car soccer game'],
 ]
 /** A line that needs one of these means something a game without it does not have. */
 const NEEDS: Record<Without, RegExp> = {
@@ -27,9 +27,9 @@ const NEEDS: Record<Without, RegExp> = {
 }
 const askAbout = (prompt: string, template: TemplateId, made = templateManifest(template)) => askFromWords(prompt, { template, close: true }, made.moments, made)
 
-test('there are nine, and every one of them is here', () => expect(templatesOnDisk().toSorted()).toEqual(NINE.map(([id]) => id).toSorted()))
+test('every kind that is ready is here', () => expect(templatesOnDisk().toSorted()).toEqual(READY.map(([id]) => id).toSorted()))
 
-describe.each(NINE)('%s', (id, prompt) => {
+describe.each(READY)('%s', (id, prompt) => {
   const m = templateManifest(id)
   const a = askAbout(prompt, id)
 
@@ -134,7 +134,7 @@ describe('how a game is drawn', () => {
 describe('what is said about money', () => {
   test('the limits come from the one place where they are set', () => expect(CAN.pot.says).toContain(`up to ${MAX_SHARE.day}% a day or ${MAX_SHARE.week}% a week`))
   test('no sentence says when somebody is paid, so none is wrong when payouts are stopped', () => {
-    const all = [...CAN_IDS.map((id) => CAN[id].says), ...NINE.flatMap(([id, prompt]) => JSON.stringify(askAbout(prompt, id).questions.filter((q) => q.topic === 'coins'))), ...[NEVER, NEVER_CALM].flat(2)]
+    const all = [...CAN_IDS.map((id) => CAN[id].says), ...READY.flatMap(([id, prompt]) => JSON.stringify(askAbout(prompt, id).questions.filter((q) => q.topic === 'coins'))), ...[NEVER, NEVER_CALM].flat(2)]
     for (const s of all) expect(s).not.toMatch(/\b(?:at once|right away|right after|immediately|instantly|within|(?:minutes|hours|seconds) (?:after|later)|automatically)\b/i)
   })
 })

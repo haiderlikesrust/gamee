@@ -2,6 +2,7 @@ import { THREE } from '@ploot/engine'
 import { card } from './cards.js'
 import { Hand } from './hand.js'
 import { Candles, cardMesh, Deck, Fan } from './pieces.js'
+import { strength } from './rules.js'
 import { NamePlate } from './signs.js'
 import { TEMPERS, WORDS } from './words.js'
 import { Unit } from './unit.js'
@@ -24,6 +25,8 @@ export class Stage {
     this.candles = new Candles(ctx, ctx.num('maxCandles'))
     this.units = new Map(); this.leaving = []; this.flying = []; this.queue = []; this.wait = 0; this.t = 0
     this.speed = 1
+    /** With others: a move is on its way to the program and back. */
+    this.pending = false
     this.arrange()
   }
   /** Puts everything where the layout wants it. Called when the window changes. */
@@ -38,11 +41,24 @@ export class Stage {
     this.info = people.map((p) => ({ name: p.name, sub: p.sub, hp: p.hp, max: p.max, lit: 0, candles: 0, deck: p.deck }))
     this.decks.forEach((d, i) => d.set(people[i].deck)); this.show()
   }
+  /** Puts a duel down as it stands, for somebody who comes back to it. */
+  lay(d) {
+    d.sides.forEach((s, side) => {
+      this.order[side] = s.board.map((u) => u.uid)
+      s.board.forEach((u, i) => {
+        const v = new Unit(this.ctx, this.printer, side, { uid: u.uid, id: u.id, attack: strength(d, side, u), health: u.health, words: [...u.words] }, this.layout.slot(side, i, s.board.length).clone(), this.gold)
+        v.set({ full: u.full, asleep: u.asleep > 0 }); this.units.set(u.uid, v)
+      })
+      Object.assign(this.info[side], { hp: Math.max(0, s.hp), candles: s.candles, lit: s.lit, deck: s.deck.length }); this.decks[side].set(s.deck.length)
+    })
+    for (const h of d.sides[0].hand) this.hand.add(h.uid, h.id, this.decks[0].top(A))
+    this.held = d.sides[1].hand.length; this.fan.set(this.held); this.candles.set(d.sides[0].lit, d.sides[0].candles); this.settle(); this.show()
+  }
   show() { this.info.forEach((v, i) => this.plates[i].set(v)) }
 
   push(events) { this.queue.push(...events) }
   /** True while something still has to be seen before the next move. */
-  get busy() { return this.queue.length > 0 || this.wait > 0 }
+  get busy() { return this.queue.length > 0 || this.wait > 0 || this.pending }
 
   /** Order of the creatures on a side, as uids, left to right. */
   line(side) { return this.order[side] }

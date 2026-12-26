@@ -7,8 +7,8 @@ import { Veil, type Drift } from '../games/engine-real/veil'
 // computer decides how much smoke, how many steps and which soldiers are drawn in full, so none of that may touch the run.
 
 describe('the realistic look and a run that is played again', () => {
-  /** Where chance decides something: aim, orders, cars, people and the computers of a match (rival.ts: when they look, turn, kneel and where their bullets go). Everything else asks luck(). A new place needs a reason. */
-  const MAY = { 'cars.ts': 1, 'loadout.ts': 2, 'mind.ts': 4, 'muzzle.ts': 2, 'people.ts': 1, 'recoil.ts': 6, 'rival.ts': 17, 'soldier.ts': 1, 'squad.ts': 25 }
+  /** Where chance decides something: aim, orders, cars, people and the computers of a match (rival.ts: when they look, turn, kneel and where their bullets go, contender.ts: where they land, search and go). Everything else asks luck(). A new place needs a reason. */
+  const MAY = { 'cars.ts': 1, 'contender.ts': 11, 'loadout.ts': 2, 'mind.ts': 4, 'muzzle.ts': 2, 'people.ts': 1, 'recoil.ts': 6, 'rival.ts': 17, 'soldier.ts': 1, 'squad.ts': 25 }
   const files = readdirSync(new URL('../games/engine-real', import.meta.url)).filter((f) => f.endsWith('.ts') && f !== 'luck.ts')
   const code = (f: string) => readFileSync(new URL(`../games/engine-real/${f}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
 
@@ -18,7 +18,7 @@ describe('the realistic look and a run that is played again', () => {
     expect(files.filter((f) => /randomDirection|MathUtils\.rand/.test(code(f)))).toEqual([])
   })
   it('no bullet and no sight of a soldier goes by what the last picture showed', () => {
-    expect(['loadout.ts', 'squad.ts', 'mind.ts', 'grenade.ts', 'rival.ts'].filter((f) => /camera\.(matrixWorld|quaternion)|sprites\.veil/.test(code(f)))).toEqual([])
+    expect(['loadout.ts', 'squad.ts', 'mind.ts', 'grenade.ts', 'rival.ts', 'contender.ts', 'parachute.ts', 'wide.ts'].filter((f) => /camera\.(matrixWorld|quaternion)|sprites\.veil/.test(code(f)))).toEqual([])
   })
   it('sets no timer of the run for work on pictures', () => {
     expect(files.filter((f) => /setTimeout|setInterval/.test(code(f)))).toEqual([])

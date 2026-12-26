@@ -77,7 +77,29 @@
     "healPerArena": 0.4,
     "healDropChance": 0.12,
     "comboSeconds": 4,
-    "comboMax": 4
+    "comboMax": 4,
+    "bandSeats": 3,
+    "mateDamage": 0.55,
+    "mateHurt": 0.6,
+    "golemBandArmor": 0.15,
+    "golemBandSeconds": 9,
+    "aloneMatch": 0,
+    "matchMinutes": 4,
+    "duelSeats": 6,
+    "duelHealth": 2.6,
+    "duelHeart": 40,
+    "rivalSkill": 0.5
+  },
+  "rooms": [
+    { "way": "team", "most": 4, "line": "Up to {n} carry the fire together.", "bots": true },
+    { "way": "versus", "as": "last", "most": 8, "line": "Up to {n} fight until one is left.", "bots": true },
+    { "way": "versus", "as": "fight", "most": 8, "line": "Up to {n} fight for points.", "bots": true }
+  ],
+  "match": {
+    "most": 8, "side": 4, "together": 4,
+    "goals": [{ "is": "last" }, { "is": "most" }, { "is": "first" }, { "is": "game" }, { "is": "waves" }, { "is": "boss" }],
+    "beaten": ["out", "back"],
+    "has": ["help", "rounds", "ring", "uneven", "roles", "bots"]
   },
   "dials": [
     { "key": "playerHealth", "label": "Health", "hint": "How much a player can take before the run ends.", "min": 50, "max": 300, "step": 10 },
@@ -86,14 +108,14 @@
     { "key": "axePower", "label": "How hard the axe hits", "hint": "1 is normal, 2 is twice as much.", "min": 0.5, "max": 3, "step": 0.1 },
     { "key": "parryWindow", "label": "Time to parry", "hint": "In seconds. More makes it easier to turn a blow away.", "min": 0.12, "max": 0.6, "step": 0.02 },
     { "key": "rageGain", "label": "How fast the rage fills", "hint": "1 is normal, 2 is twice as much.", "min": 0.4, "max": 4, "step": 0.1 },
-    { "key": "rageSeconds", "label": "How long the rage lasts", "hint": "In seconds.", "min": 4, "max": 20, "step": 1 },
     { "key": "enemyHealth", "label": "How tough enemies are", "hint": "1 is normal, 2 is twice as much.", "min": 0.4, "max": 3, "step": 0.1 },
     { "key": "enemyDamage", "label": "How hard enemies hit", "hint": "1 is normal, 2 is twice as much.", "min": 0.2, "max": 2.5, "step": 0.1 },
     { "key": "enemySpeed", "label": "How fast enemies are", "hint": "1 is normal, 2 is twice as much.", "min": 0.7, "max": 1.5, "step": 0.1 },
     { "key": "attackersAtOnce", "label": "Enemies that attack together", "hint": "The others circle and wait for their turn.", "min": 1, "max": 5, "step": 1 },
     { "key": "firstPack", "label": "Enemies in the first group", "hint": "", "min": 2, "max": 8, "step": 1 },
     { "key": "golemHealth", "label": "Health of the golem", "hint": "", "min": 500, "max": 4000, "step": 100 },
-    { "key": "winters", "label": "Winters until the game is won", "hint": "Every winter is the whole way again, with stronger enemies.", "min": 1, "max": 6, "step": 1 }
+    { "key": "winters", "label": "Winters until the game is won", "hint": "Every winter is the whole way again, with stronger enemies.", "min": 1, "max": 6, "step": 1 },
+    { "key": "aloneMatch", "label": "What somebody alone plays", "hint": "0 the winters. Against computers: 1 last one standing, 2 most points.", "min": 0, "max": 2, "step": 1 }
   ],
   "moments": [
     { "key": "enemy-beaten", "label": "an enemy is beaten" },

@@ -115,7 +115,7 @@ export function createPlayer({ time, connect, ticket, game: make, loads = 800, r
         for (const e of story) apply(e)
         reached = Math.max(reached, n); late = false
         for (const e of waits.splice(0)) apply(e)
-      } else {
+      } else if (i.k === 'event') {
         const [name, data, no] = JSON.parse(read.decode(i.body)) as [string, unknown, number]
         const e: Ev = { n: i.n, at: i.at, from: i.from, as: i.as, card: i.card, name, data }
         if (i.from === me.seat && sent.has(no)) { me.trips.push(time.now() - sent.get(no)!); sent.delete(no) }

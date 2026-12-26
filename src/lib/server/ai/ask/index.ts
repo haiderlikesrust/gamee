@@ -109,8 +109,8 @@ export function deskFor(typed: string, start: Start, moments: Moment[], made: Ma
   offered.push(...page.words)
   if (shaped.length || page.last) read.said.add('end')
   if (shaped.some((p) => p.format.time.minutes)) read.said.add('long')
-  // What a shooter asks here is about fights against the computer.
-  if (kind === 'fps' && (page.last || shaped.some((p) => p.format.sides.as !== 'together'))) read.said.add('play')
+  // What a shooter, a sword game or a block world asks here is about playing against the computer.
+  if ((kind === 'fps' || kind === 'slasher' || kind === 'blocks') && (page.last || shaped.some((p) => p.format.sides.as !== 'together'))) read.said.add('play')
   // Who earns coins is said as well: whoever wins a match.
   if (page.prize) read.said.add('coins')
   const each = read.cannot.filter((f) => !page.ids.has(f.id)).filter((f, i, all) => all.findIndex((x) => x.id === f.id && (f.id !== 'brands' || x.quote.toLowerCase() === f.quote.toLowerCase())) === i)

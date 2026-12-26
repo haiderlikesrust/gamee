@@ -14,11 +14,12 @@ Engine: sculpt, bodies
 | `manifest.json` | name, theme, controls, scoring limits, `params` | rename, recolour, tune |
 | `cards.js` | all 40 cards, one line of data each | add, change or remove cards |
 | `ladder.js` | the six rivals: name, health, deck, own rule, way to play, words, look | change who you meet |
-| `decks.js` | starting decks, shuffling, the three cards offered after a win | change decks and rewards |
+| `decks.js` | starting decks, `DUELS` for two people, shuffling, the three cards offered after a win | change decks and rewards |
 | `words.js` | the three tempers, the keywords, the sentences written on cards | rename or add keywords |
 | `rules.js` | the whole duel without a picture: `newDuel`, `doMove`, `endTurn`, effects | change the rules |
 | `ai.js` | how rivals think. They only get `glimpse()`, never your hand. Also the test player | make them smarter or simpler |
 | `night.js` | the evening: choose, meet, duel, reward, points, moments, coin effects | change the flow and the points |
+| `versus.js` | the duel against another person: choice of the deck, moves that travel, turn clock, the computer at an empty place, the end | change the match |
 | `stage.js` | shows the duel. `STEPS` has one function per event of `rules.js` | change how things look and sound when they happen |
 | `play.js` | mouse, touch, keys and gamepad become moves | change the controls |
 | `unit.js`, `hand.js`, `pieces.js` | a creature on the table, your cards, then decks, candles, glow and the target line | change the pieces |
@@ -56,6 +57,7 @@ All are read when a run or a duel starts.
 | `showRivalCardSeconds` | 0.95 | how long a card played by a rival is held up | 0.6 to 2 |
 | `pace` | 1 | speed of everything that happens on the table | 0.7 to 2 |
 | `lampPower` | 1 | light of the lamp | 0.6 to 1.5 |
+| `turnSeconds` | 45 | only with others: seconds for a turn. Three turns in a row that nobody ends lose the duel | 15 to 120 |
 | `firstRival` | 1 | rival the run starts with, 1 to 6. For testing. Leave it at 1 | |
 
 Health, decks and rules of the rivals are in `ladder.js`. Points are in `POINTS` in `night.js`: 5 for every point of damage, 25 for a fallen creature, 500 to 3000 for the win, 5 for every percent of health left, 50 for every round under twelve. A good night with all six rivals is worth about 19,000. With every dial at its easiest all six fall in about two minutes, and a run with one rival is over in ten seconds with 1800 points. The highest tier with a score item is worth 4.5 times that, and the limits in `scoring` hold it. If you raise points, add rivals or let the run begin at a later one, raise `scoring` too.
@@ -82,6 +84,20 @@ What a rule gives, the game carries out like this. Health goes to the person at 
 | `lives`, `score` | the engine, `night.js` | a lost duel is played again, score multiplier for one run |
 
 `equip()` in `night.js` reads them before every duel, because the sign beside the three cards after a win opens the shop. Any other key does nothing until you read it with `ctx.coin.effect(key)` (multiplies, 1 when not owned), `ctx.coin.bonus(key)` (adds, 0 when not owned) or `ctx.coin.unlocked(key)`.
+
+## With other people
+
+`rooms` in the manifest lists one way: two people, one duel, `as: 'turns'`. When nobody comes, a computer sits there, and it makes room as soon as somebody does. `night.start()` asks `ctx.room.together` and hands over to `Match` in `versus.js`. Alone nothing changes.
+
+- **Nobody holds the cards of the other one.** `room.deal` lets the program between the browsers shuffle. The cards of the other side are `{ uid, id: null }` on this screen until they are played, and the deck is a list of nulls. So never write code that needs `d.sides[1].hand[i].id`, and never send the name of a card.
+- `rules.js` runs on both screens with the same moves in the same order. A move is only sent when you make it, and it happens when it comes back, in `Match.move`. There it is checked again: whose turn it is, whether the card really lies where the program says, whether `doMove` allows it. Whatever does not fit does nothing.
+- On each screen its own player is side 0. `turned(uid)` changes the numbers of the two name plates for the other side.
+- A new card, keyword or effect works in a match by itself, as long as all chance in `rules.js` is gone once the cards are dealt. An effect that needs dice, or that looks into the hand or deck of a side, needs a card that everybody may see.
+- The turn clock stands on the sign that ends the turn. When it is over the own screen says so, and ten seconds later the other one may.
+- When the connection of the other one is gone, his plate says so and the turns run on. Nobody plays for him. After a minute, or at once when he leaves, the engine ends the duel and whoever stayed has won.
+- `DUELS` in `decks.js` are three decks that win about as often against each other, 48 to 52 of 100 when computers play them. Whoever goes second lights one candle more, or the first would win nearly nine of ten. If you change cards or decks, let computers play a few thousand duels with `newDuel`, `ponder` and `doMove` and look at both numbers again.
+- Points: 5 for every point of damage, 25 for a fallen creature, 1000 and more for the win. When the time of the whole match is up, the most points win.
+- Perks, boosts, more health and stronger creatures count only alone. In a match only the look of the cards does.
 
 ## How a duel works
 

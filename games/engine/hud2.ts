@@ -406,6 +406,8 @@ export abstract class Pieces {
       else { two.innerHTML = `<strong class="num">${esc(c)}</strong>`; many.innerHTML = teams.slice(0, 8).map((t, i) => `<div class="${t.me ? 'me' : ''}"${tint(t.color)}><small>${i + 1}</small><i></i><span>${esc(t.name)}</span><b class="num${mark(t)}">${esc(t.score)}</b></div>`).join('') }
     })
   }
+  /** Whether the game shows who leads by itself. */
+  get boardOn() { return !this.el.teams!.hidden || !this.el.ranks!.hidden }
   /** Position in a race or among those still in: place(2, 8). null hides it. */
   place(rank: number | null, of?: number) {
     this.once('place', rank === null ? null : rank * 1000 + (of ?? 0), () => { const e = this.el.place!, was = Number(e.querySelector('b')!.textContent || 0); e.hidden = rank === null; if (rank === null) return; e.querySelector('b')!.textContent = String(rank); e.querySelector('sup')!.textContent = nth(rank); e.querySelector('span')!.textContent = of ? `/ ${of}` : ''; if (was && was !== rank) { e.classList.remove('better', 'worse'); void e.offsetWidth; e.classList.add(rank < was ? 'better' : 'worse') } })

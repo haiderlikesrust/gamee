@@ -51,6 +51,8 @@ export const POSES = {
   slide: () => ({ hips: [-54, -16, 8], spine: [22, 6, 0], chest: [22, 8, 0], neck: [12], head: [10, 4, 0], legL: [66, 10, 6], shinL: [104], footL: [-10], legR: [24, 0, 6], shinR: [9], footR: [18], armL: [-34, 0, 38], foreL: [22], handL: [-30], armR: [52, 0, 24], foreR: [62] }),
   jet: (t) => ({ hips: [30 + Math.sin(t * 2.2) * 3, 0, Math.sin(t * 1.7) * 3], spine: [4], chest: [-4], neck: [-10], head: [-22], legL: [-8 + Math.sin(t * 2.1) * 5, 0, 5], shinL: [34], footL: [-34], legR: [8 + Math.sin(t * 2.6 + 1) * 5, 0, 7], shinR: [52], footR: [-30], armL: [12, 0, 30], foreL: [58], armR: [12, 0, 30], foreR: [58] }),
   climb: (t) => { const k = clamp(t / 0.45); return { hips: [26 - 8 * k], spine: [18], chest: [10], head: [-24], legL: [92 - 40 * k, 0, 12], shinL: [112 - 50 * k], legR: [-6 + 30 * k, 0, 4], shinR: [30 + 30 * k], footR: [-24], armL: [128 - 150 * k, 0, 16], foreL: [64 - 40 * k], armR: [134 - 150 * k, 0, 16], foreR: [58 - 40 * k] } },
+  /** Behind the goal of a race: both fists up. */
+  cheer: (t) => { const k = Math.abs(Math.sin(t * 4.2)); return { hips: [2, 8, 2], spine: [-3], chest: [-6, 4, 0], head: [-8, 0, 0], legL: [4 + k * 8, 6, 8], shinL: [6 + k * 14], legR: [2 + k * 8, -6, 8], shinR: [8 + k * 14], armL: [158, 0, 24 + k * 6], foreL: [34 - k * 22], armR: [158, 0, 24 + k * 6], foreR: [34 - k * 22] } },
   caught: (t) => ({ hips: [6, 24, 0], spine: [8 + Math.sin(t * 7) * 1.5, 14, 0], chest: [4 + Math.sin(t * 7) * 2, 12, 0], neck: [6, 10, 0], head: [12, 12, 0], legL: [30, 8, 8], shinL: [40], footL: [6], legR: [-6, -6, 8], shinR: [26], footR: [2], armR: [96, 34, 18], foreR: [108], handR: [20], armL: [18, 0, 26], foreL: [34] }),
 }
 

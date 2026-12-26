@@ -43,5 +43,15 @@
     "of": "4e6e60a35408a1b4",
     "skip": 10,
     "at": 0.7
+  },
+  "carball": {
+    "of": "12e9d1f7fa9cc98b",
+    "skip": 0,
+    "at": 3.9
+  },
+  "royale": {
+    "of": "775c005a2c3f3f92",
+    "skip": 0,
+    "at": 3.2
   }
 }

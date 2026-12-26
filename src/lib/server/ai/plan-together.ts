@@ -59,10 +59,12 @@ const VERSUS = [
   `(?:${PLAYERS}|friends|everyone|everybody) (?:\\w+ ){0,4}(?:${EACH}|gegeneinander|entre si|les uns contre les autres)`,
   '(?:duos?|trios?|squads?|quads?) (?:vs?|versus|against|contra|contre|gegen) (?:duos?|trios?|squads?|quads?)', 'tdm', 'gegeneinander', 'aufeinander (?:schiess\\w*|losgeh\\w*|ballern)', '(?:everybody|everyone|every1|all) (?:vs?|versus|against) (?:everybody|everyone|every1|all)', 'todos contra todos', 'jeder gegen jeden', 'tous contre tous', 'chacun pour soi', 'free for all', 'every (?:man|one) for (?:himself|themselves)', 'death ?match', 'last (?:player|one|person) standing',
   `(?:battle|war|clash|duel|race) (?:of|between|among) (?:${FRIENDS}|${PLAYERS})`,
+  // Sides that each have something to protect: names for it everybody knows, and what they do.
+  '(?:bed|egg|sky|cake) ?wars?', 'build(?:ing)? (?:battles?|fights?|duels?)', '(?:teams|sides|squads) (?:\\w+ ){0,4}(?:protect|defend|guard|have|has|keep|break|destroy)s? (?:\\w+ ){0,3}(?:beds?|cores?|hearts?|eggs?|crystals?)', '(?:teams|sides|squads) (?:\\w+ ){0,8}their (?:own )?(?:beds?|cores?|hearts?|eggs?|crystals?)',
 ]
 const ANY = [
   '(?:solos?|duos?|trios?) (?:and |or |y |und |et |e )?(?:duos?|trios?|squads?|quads?)',
-  'multi ?players?', 'online (?:\\w+ )?(?:games?|duels?|shooters?|racers?|races?|racing|battles?|arenas?)', 'a plusieurs', 'multi ?jugador(?:es)?', 'multi ?joueurs?', 'mehr ?spieler(?:modus|spiel)?', 'multi ?jogador(?:es)?', 'mmo(?:rpg)?', 'online (?:with|against|mode|game|play|match(?:es|making)?)', `${JOGO} (?:\\w+ ){0,4}(?:online|en ligne|en linea)`, '(?:battle ?royale?|pvp|shooter|chess) (?:online|en ligne|en linea)', `(?:all|every|with|against) (?:\\w+ )?players? online`, `(?:with|against|vs|versus) (?:my|the) ${FAMILY}(?= (?:online|together|on|in|at|and|after)|  ?$)`, `every(?:one|body) (?:\\w+ ){1,3}at (?:once|the same time)`, 'holders (?:can )?(?:meet|fight|race|play|battle|compete)', `${N} (?:players|spieler|jugadores|joueurs|jogadores)(?= (?:defend|fight|race|build|play|compete|verteidigen|kampfen|spielen|fahren|defienden|luchan|corren|juegan|defendent|jouent|jogam|defendem))`, 'play online', 'online spielen', 'jugar online', 'jouer en ligne', 'jogar online', 'match ?making', 'split ?screen',
+  'multi ?players?', 'online (?:\\w+ )?(?:games?|duels?|shooters?|racers?|races?|racing|battles?|arenas?|runners?|parkour|platformers?)', 'a plusieurs', 'multi ?jugador(?:es)?', 'multi ?joueurs?', 'mehr ?spieler(?:modus|spiel)?', 'multi ?jogador(?:es)?', 'mmo(?:rpg)?', 'online (?:with|against|mode|game|play|match(?:es|making)?)', `${JOGO} (?:\\w+ ){0,4}(?:online|en ligne|en linea)`, '(?:battle ?royale?|pvp|shooter|chess) (?:online|en ligne|en linea)', `(?:all|every|with|against) (?:\\w+ )?players? online`, `(?:with|against|vs|versus) (?:my|the) ${FAMILY}(?= (?:online|together|on|in|at|and|after)|  ?$)`, `every(?:one|body) (?:\\w+ ){1,3}at (?:once|the same time)`, 'holders (?:can )?(?:meet|fight|race|play|battle|compete)', `${N} (?:players|spieler|jugadores|joueurs|jogadores)(?= (?:defend|fight|race|build|play|compete|verteidigen|kampfen|spielen|fahren|defienden|luchan|corren|juegan|defendent|jouent|jogam|defendem))`, 'play online', 'online spielen', 'jugar online', 'jouer en ligne', 'jogar online', 'match ?making', 'split ?screen',
   `(?:with|w|con|avec|mit|com|for|among|between|entre|para|fur|pour) ${FRIENDS}`, `(?:invite|inviting|bring|challenge|invita a|inviter|lade) ${FRIENDS}`, `friends can (?:\\w+ )?(?:join|play|come|help|drop|watch)`, `(?:join|meet|help) (?:my|your|our|ur) friends`, `(?:you|me) and ${N} others`, `(?:half|some|one|two|rest) of the ${PLAYERS}`, `every(?:one|body)? (?:\\w+ ){0,3}(?:same (?:arena|map|game|world|room|level)|a player)`, `(?:you|me) and ${FRIENDS}`,
   `(?:with|w|against|alongside|meet|mit) (?:other|real|random|anderen|echten|fremden) ${PLAYERS}`, `(?:with|w) ${PLAYERS} online`, 'br (?:game|mode|match)',  `(?:for|up to|upto|max|hasta|bis zu|jusqu a|ate|fur|para|pour|with) ${N} (?:${PLAYERS}|friends|amigos|amis|freunde)`, `${N} ${PLAYERS}(?= (?:game|mode|match|race|coop|co|online|at once|at the same time|can|in one|squads?|per (?:room|match|game|lobby))|  ?$)`, `${N} ?p (?:game|mode)`, '(?:[2-8]|two|three|four|five|six|seven|eight) player',
 ]
@@ -74,6 +76,9 @@ const NOT_AFTER = /^ (?:is |are |ist |es |est |e )?(?:not|no|non|nicht|never|isn
 const SCORE_AFTER = /^ (?:s )?(?:high ?)?(?:scores?|times?|records?|ghosts?|laps?|best|leaderboards?|rankings?|punkte|punktzahl|rangliste|bestenliste|puntos|puntuaciones|classement|pontos)(?= )/
 /** A duel with a machine needs one person. */
 const MACHINE = /(?: vs?| versus| against| with| gegen| contra| contre| con| mit) (?:\w+ ){0,3}(?:ai|a i|cpu|npcs?|bots?|computers?|computer players?|machine|robots?|boss(?:es)?|enemy|enemies|monsters?|zombies?|aliens?|ordenador|maquina|computador|ordinateur)(?= )/
+/** Together with friends against a boss is together. Only a computer as the partner needs nobody else. */
+const PARTNER = /(?: with| mit| con| avec) (?:\w+ ){0,3}(?:ai|a i|cpu|npcs?|bots?|computers?|computer players?|machine|robots?|ordenador|maquina|computador|ordinateur)(?= )/
+const BY_NAME = /^(?:with|w|con|avec|mit|com) /
 const BOSS_AFTER = /^ (?:\w+ )?(?:boss|bosses)(?= )/
 /** Eleven on a pitch are figures, not people. */
 const SIDE_AFTER = /^ (?:per|on each|on every|in each|on the|in every|a) (?:team|side|field|pitch|squad)?(?= )/
@@ -100,9 +105,9 @@ function listen(prompt: string): { wish: Wish | null; no: boolean } {
     for (const part of sentence.split(/[.!?;,:()\n]+/).map(plain)) {
       for (const [way, pattern] of lists) {
         for (const m of part.matchAll(pattern)) {
-          const before = part.slice(0, m.index), after = part.slice(m.index + m[0].length)
-          if (NOT_BEFORE.test(before) || NOT_AFTER.test(after) || SCORE_AFTER.test(after) || BOSS_AFTER.test(after) || (/(?:friend|amigo|ami|freund) $/.test(` ${m[0]} `) && STORY_AFTER.test(after)) || SIDE_AFTER.test(after)) { no = true; continue }
-          if (MACHINE.test(after) || (way !== 'team' && MACHINE.test(` ${m[0]} `))) { no = true; continue }
+          const before = part.slice(0, m.index), after = part.slice(m.index + m[0].length), sure = way === 'team' || BY_NAME.test(m[0])
+          if (NOT_BEFORE.test(before) || NOT_AFTER.test(after) || SCORE_AFTER.test(after) || (!sure && BOSS_AFTER.test(after)) || (/(?:friend|amigo|ami|freund) $/.test(` ${m[0]} `) && STORY_AFTER.test(after)) || SIDE_AFTER.test(after)) { no = true; continue }
+          if (sure ? PARTNER.test(after) : MACHINE.test(after) || MACHINE.test(` ${m[0]} `)) { no = true; continue }
           hit = true
           if (way !== 'any') ways.add(way)
         }
@@ -151,13 +156,21 @@ const LAST = any(
   '(?:der |wer )?letzte[rn]? (?:\\w+ )?(?:uberlebende[rn]?|uberlebt|steht|stehende|ubrig|am leben|der steht)', 'wer als letzte[rs]? (?:\\w+ ){0,2}(?:steht|lebt|uberlebt|ubrig bleibt|ubrig ist)', 'letzte[rn]? der (?:steht|uberlebt|lebt)',
   'o ultimo (?:de pe|a sobreviver|vivo|sobrevivente|em pe)', 'ultimo (?:de pe|sobrevivente|em pe)',
 )
-const RACE = any('rac(?:e|es|ing|er|ers)', 'kart(?:s|ing)?', 'first to (?:the )?(?:finish|end|goal)', 'finish line', 'carreras?', 'rennen', 'rennspiel', 'wettrennen', 'course', 'courses', 'corridas?')
+const RACE = any('rac(?:e|es|ing|er|ers)', 'kart(?:s|ing)?', 'first (?:to|at|on|up) (?:the )?(?:finish|end|goal|top|summit|peak|gate|exit)', 'who(?:ever)? (?:\\w+ ){1,3}(?:finish|end|goal|top|summit|peak|gate|exit) first', 'wer (?:als )?(?:erster?|zuerst) (?:\\w+ ){0,3}(?:oben|ziel|gipfel)',  'finish line', 'carreras?', 'rennen', 'rennspiel', 'wettrennen', 'course', 'courses', 'corridas?')
 const TURNS = any('turn based', 'card (?:duel|game|battle)s?', 'cards', 'chess', 'por turnos', 'rundenbasiert', 'tour par tour', 'cartas', 'kartenspiel', 'jeu de cartes')
+/** In a game with a course: whoever gets furthest is the last one still on it. "Who scores the highest" is about points. */
+const FURTHEST = any(
+  '(?:furthest|farthest|fartest)', '(?:caught|falls?|out) last', '(?:gets?|goes|climbs?|jumps?|flies|makes it|comes?|is|reaches) (?:the )?highest(?! (?:scores?|points?))', 'longest (?:run|distance|way)', 'last (?:one|man|woman|player|person|runner|climber)s? ?(?:who (?:is |gets )?|that (?:is |gets )?|still |to (?:be |get )?)*(?:running|climbing|caught|on (?:his|her|their) feet)',
+  'am (?:weitesten|hochsten)', '(?:mas|mais) (?:lejos|longe|alto)', 'le plus (?:loin|haut)',
+)
+const POINTS = any('most (?:points|coins collected)', '(?:highest|best) score (?:wins?|gets?|takes?)', 'meisten punkte', 'mas puntos', 'plus de points', 'mais pontos')
 /** Two sides that meet in one match, so it is not "as a team" and "against each other". */
 const LAST_SIDE = any('last (?:team|squad|crew|clan)')
 const FIGHT = any('gun game', 'pvp', 'death ?match', 'free for all', 'most kills', 'respawns?', 'shooters?', 'fps', 'arena', 'fights?', 'fighting', 'duels?', 'brawl(?:er)?', 'todos contra todos', 'jeder gegen jeden', 'tous contre tous', 'shoot(?:ing)?', 'tiros?', 'tir', 'ballern')
 /** In a game of cards or cars this is no fight. */
 const DUEL = any('duels?', 'duelo', 'duell')
+/** A fight that is counted, so that whoever is beaten comes back. Any other fight can also go on until one is left. */
+const COUNTED = any('gun game', 'death ?match', 'most kills', 'most points', 'respawns?')
 
 // ---- What the winner gets ----
 const WINNER = '(?:winners?|winning team|champion|victor|first place|whoever wins|last (?:\\w+ ){0,4}(?:survives?|survivor|standing|alive|left|breathing)|best player|ganador(?:es)?|quien gane|gagnants?|vainqueur|celui qui gagne|gewinner|sieger|wer gewinnt|vencedor(?:es)?|quem ganhar|ultimo(?: \\w+){0,4}|dernier(?: \\w+){0,3}|letzte[rn]?(?: \\w+){0,4}|wer (?:am ende|zum schluss|zuletzt)(?: \\w+){1,3})'
@@ -212,17 +225,23 @@ export function saidTogether(prompt: string, rooms: readonly ManifestRoom[], mat
   if (many) {
     const said = wants?.said ?? last?.said ?? pieces[0]!.said
     const kinds = [...new Set(rooms.flatMap((r) => (r.way === 'versus' ? [r.as ?? 'race'] : [])))]
-    const fight = found(all, FIGHT) ? (DUEL.test(all) && !kinds.includes('fight') && kinds.length === 1 ? kinds[0] : 'fight') : undefined
-    const as: RoomKind | undefined = last ? 'last' : wants?.way === 'team' ? undefined : found(all, TURNS) ? 'turns' : found(all, RACE) ? 'race' : fight
-    const versus = last || wants?.way === 'versus' || wants?.way === 'both' || (as && wants?.way !== 'team') || (pays && wants?.way !== 'team')
+    const fight = found(all, FIGHT) ? (DUEL.test(all) && !kinds.includes('fight') && kinds.length === 1 ? kinds[0] : !kinds.includes('fight') && kinds.includes('last') && !found(all, COUNTED) ? 'last' : 'fight') : undefined
+    // At a table people take turns, and with a board for everybody the most points win, whether somebody calls it a fight or a race.
+    const only = kinds.length === 1 && (kinds[0] === 'turns' || match?.beaten.length === 0) ? kinds[0] : undefined
+    const course = !last && kinds.includes('race') ? ([['last', FURTHEST], ['fight', POINTS]] as const).find(([k, words]) => kinds.includes(k) && found(all, words))?.[0] : undefined
+    const as: RoomKind | undefined = last ? 'last' : course ? course : wants?.way === 'team' ? undefined : only && [TURNS, RACE, FIGHT].some((re) => found(all, re)) ? only : found(all, TURNS) ? 'turns' : found(all, RACE) ? 'race' : fight
+    const versus = last || course || wants?.way === 'versus' || wants?.way === 'both' || (as && wants?.way !== 'team') || (pays && wants?.way !== 'team')
     const both = wants?.way === 'both' || (wants?.way === 'team' && last && !found(all, LAST_SIDE))
     const way = both ? 'both' : versus ? 'versus' : wants?.way === 'team' ? 'team' : null
     const can = (w: 'team' | 'versus', k?: RoomKind) => rooms.some((r) => r.way === w && (w === 'team' || !k || (r.as ?? 'race') === k))
-    const most = wants?.most && wants.most < WAY_MOST ? { most: Math.max(2, wants.most) } : {}
+    const table = only === 'turns' && wants?.most && wants.most > largest ? wants : null
+    const most = wants?.most && wants.most < WAY_MOST && !table ? { most: Math.max(2, wants.most) } : {}
+
     // Only what this kind of game can do is offered. What it cannot do is said.
     const ways = [...new Set<'team' | 'versus'>(way === 'both' ? ['team', 'versus'] : way ? [way] : rooms.map((r) => r.way))]
     const ok = ways.filter((w) => can(w, w === 'versus' ? as : undefined))
     const shaped = match ? formatsSaid(prompt, match, as) : null, rivals = ok.includes('versus') || !!shaped?.parts.some(isAgainst)
+    if (table && !shaped?.not.length) not.push({ said: table.said, why: 'crowd', n: largest })
     if (shaped) { parts.push(...shaped.parts); not.push(...shaped.not) }
     else if (ok.length < ways.length || ok.length === 0) not.push({ said: last && !ok.includes('versus') ? last.said : said, why: 'kind' })
     if (ok.length && !shaped?.parts.length) parts.push({ take: 'together', said, together: { way: ok.length === 2 ? 'both' : ok[0]!, ...(as && ok.includes('versus') ? { as } : {}), ...most } })

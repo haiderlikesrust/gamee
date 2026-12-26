@@ -26,6 +26,8 @@ export interface Genre {
   famous: [mood: Mood, ...names: string[]][]
   /** Games named after ordinary words. They count only where a title stands, as in "rust but with cats", and nobody has to avoid them. */
   titles?: string[]
+  /** Words this kind of game is nothing without. "No cars" leaves it open what is meant. */
+  needs?: string[]
   shop: ShopItem[]
   /** Holder tiers above "Everyone", lowest first. */
   ranks: [string, string, string]
@@ -33,9 +35,14 @@ export interface Genre {
 
 const THE = '(?:(?:a|an|the|my|your|his|her|its|our|their|own|some|any|all|more|few|new|big|small|little|tiny|old|giant|huge) )*'
 const PLACE = '(?:shops?|stores?|stands?|restaurants?|cafes?|baker(?:y|ies)|bars?|pubs?|hotels?|motels?|pizzerias?|business(?:es)?|compan(?:y|ies)|factor(?:y|ies)|museums?|zoos?|car ?wash(?:es)?|super ?markets?|malls?|gyms?|salons?|cinemas?|garages?|brewer(?:y|ies)|gas stations?|food trucks?|(?:theme|amusement|water) parks?|(?:burger|kebab|taco|pizza|ice cream|hot dog) (?:places?|joints?|trucks?|shops?|stands?))'
+const BLADES = '(?:swords?|axes?|blades?|katanas?|spears?|hammers?|melee)'
 const CLASS = '(?:knights?|warriors?|mages?|wizards?|archers?|rogues?|clerics?|paladins?|healers?|barbarians?|necromancers?)'
 
 const VACUUM = '(?:asteroids?|no air|outer space|zero gravity|nebulas?|galax(?:y|ies))'
+
+/** What people drive when they play ball with it. */
+const CARS = '(?:(?:rc |race |rocket |racing |battle |toy |sports? |fast |flying )?cars|cars? (?:instead of|not) (?:people|players|legs)|(?:rc |race |rocket |racing |battle |toy )cars?|(?:go )?karts?|(?:monster )?trucks?|vehicles?|buggies|(?:motor)?bikes?|vans|tax(?:i|is)|buses|tractors|lawn ?mowers|forklifts)', BALL_GAME = '(?:football|soccer|basket ?ball|(?:ice )?hockey|hand ?ball|volley ?ball|futsal|ball game)(?! (?:stadiums?|fields?|pitch|fans?|players?|manager|cards?))'
+const CUBES = '(?:blocks?|voxels?|cubes?|blocky)'
 
 const LIFE = 'One extra life for your next run.'
 const TRY = 'One extra try in your next run.'
@@ -85,8 +92,11 @@ export const GENRES: Record<TemplateId, Genre> = {
   },
   slasher: {
     near: ['dungeon', 'fighter', 'survivors', 'fps'],
+    // The last one standing with swords is this game, as it has matches of its own.
+    has: ['royale'],
     does: [
-      ['hack (?:and |n )?slash', 'slashers?', 'beat (?:em|them) ups?', 'souls ?likes?', 'boss rush', 'sword ?(?:fights?|fighting|play|games?|duels?)', '(?:samurai|katana|knights?|blade) duels?', 'fencing', 'jousting', '(?:third person|melee) (?:action|combat|sword \\w+)'],
+      // The first two are longer than the words of a battle royale in them, so those do not count.
+      [`${BLADES},? (?:[\\w,]+ ){0,9}last (?:\\w+ ){1,3}standing`, `last (?:\\w+ ){1,3}standing,? (?:[\\w,]+ ){0,6}${BLADES}`, 'hack (?:and |n )?slash', 'slashers?', 'beat (?:em|them) ups?', 'souls ?likes?', 'boss rush', 'sword ?(?:fights?|fighting|play|games?|duels?)', '(?:samurai|katana|knights?|blade) duels?', 'fencing', 'jousting', '(?:third person|melee) (?:action|combat|sword \\w+)'],
       ['melee', 'slash(?:es|ing)?', 'brawl(?:s|ers?|ing)?', 'joust(?:s|ing)?', 'dodge ?rolls?'],
       ['attack patterns?', 'counter ?attacks?', 'dodge and (?:roll|strike|parry|punish|counter)', 'parry(?:ing)?', 'parries', 'deflect(?:s|ing)? (?:\\w+ )?(?:blows?|attacks?|swords?)', 'roll(?:s|ing)? (?:out of the way|away|under)'],
       ['(?:long|broad|great) ?swords?', 'swords?', 'swordsm[ae]n', '(?:battle|big|giant|huge) ?axes?', 'axes?', '(?:two|2|twin|dual|double) (?:blades?|swords?|axes|katanas?)', 'katanas?', 'blades?', 'daggers?', 'spears?', 'sab(?:er|re)s?', 'light ?sab(?:er|re)s?', 'scythes?', 'machetes?', '(?:war|battle|giant|big|huge) ?hammers?', '(?:big|giant|two|2|huge) (?:giant |big |huge )?(?:knife|knives|cleavers?)', `swing(?:s|ing)? ${THE}(?:swords?|axes?|hammers?|katanas?|scythes?|clubs?)`],
@@ -124,7 +134,7 @@ export const GENRES: Record<TemplateId, Genre> = {
     abroad: ['carreras?', 'carreras de (?:coches|autos|carros|motos)', 'coches', 'corridas?', 'corrida de (?:carros|motos)', '(?:jeu|course) de (?:course|voitures?|motos?)', 'voitures?', 'autorennen', 'rennspiel', 'rennen', 'gar[ae] (?:di|automobilistica)\\w*', 'corse', 'гонки', 'гонок', 'yarıs'],
     about: [[2, 'riders?', '\\d+ (?:drivers|racers|riders|cars)'], [1, 'fastest', 'trophies', 'vroom', 'canyon'], [1, 'downhill', 'garages?', 'podium', 'tractors?', 'fast', 'traffic'], [2, 'kmh', 'km h', 'mph', 'throttle', 'horse ?power'], [1, 'speed(?:ing)?'], [1, 'turbo', 'boost(?:s|ing|ers?)?'], [1, 'highways?', 'streets?', 'roads?'], [2, 'vehicles?'], [1, 'tracks?', 'corners?', 'short ?cuts?', '(?:secret|short) (?:\\w+ )?ways?', 'gallop(?:s|ing)?'], [1, 'engines?', 'wheels?', 'tyres?', 'tires?'], [1, 'motors?']],
     famous: [
-      ['sweet', 'mario ?[ck]arts?(?: \\d+)?', 'crash team racing', 'diddy kong racing', 'sonic racing', 'kart ?rider', 'micro machines', 'excite ?bike', 'lightning mcqueen', 'mcqueen'], ['neon', 'need for speed', 'nfs', 'initial d', 'tokyo drift', 'fast (?:and|&) furious', 'wipeout', 'f\\W?zero', 'rocket league', 'burnout(?: paradise)?', 'midnight club', 'ridge racer', 'out ?run', 'asphalt \\d+'],
+      ['sweet', 'mario ?[ck]arts?(?: \\d+)?', 'crash team racing', 'diddy kong racing', 'sonic racing', 'kart ?rider', 'micro machines', 'excite ?bike', 'lightning mcqueen', 'mcqueen'], ['neon', 'need for speed', 'nfs', 'initial d', 'tokyo drift', 'fast (?:and|&) furious', 'wipeout', 'f\\W?zero', 'burnout(?: paradise)?', 'midnight club', 'ridge racer', 'out ?run', 'asphalt \\d+'],
       ['plain', 'grid legends', 'car ?x', 'trials (?:fusion|rising|evolution)', 'test drive unlimited', 'wreckfest', 'crew motorfest', 'csr racing', 'art of rally', 'absolute drift', 'gravel king', 'f1', 'forza(?: horizon)?', 'gran turismo', 'gt7', 'trackmania', 'nascar', 'moto\\W?gp', 'hot wheels', 'assetto corsa', 'dirt rally', 'hill climb racing', 'indy ?(?:car|500)', 'le mans', 'beam ?ng(?: drive)?', 'verstappen', 'wacky races'], ['desert', 'mad max', 'twisted metal', 'carmageddon', 'pod ?racer', 'excite ?truck', 'road rash'],
     ],
     titles: ['the crew', 'pako', 'ride \\d', 'smash hit', 'split second', 'hill climb', 'real racing \\d', 'project cars', 'most wanted', 'blur', 'asphalt', 'redout', 'grid', 'dirt', 'speed racer', 'flatout'],
@@ -182,7 +192,7 @@ export const GENRES: Record<TemplateId, Genre> = {
     near: ['fps', 'survivors', 'tanks'],
     has: ['fps', 'survivors'],
     does: [
-      ['battle ?royale?s?', 'last (?:one|man|woman|person|player|team|squad)(?: left)? standing', 'free for all'],
+      ['battle ?royale?s?', 'last (?:one|man|woman|person|player|team|squad)(?: left)? standing'],
       ['last (?:\\w+ ){1,3}standing', 'last (?:\\w+ ){0,3}(?:alive|surviving|breathing|remaining)', 'last (?:one|man|player|person|team|squad) (?:left|wins|there|out|in)?', '(?:until|till) (?:only )?(?:one|1) (?:\\w+ )?(?:is left|is|remains|survives|left)', '(?:only|just) (?:one|1) (?:\\w+ )?(?:survives|is left|leaves|goes home|gets out|gets to leave|makes it|walks away|wins|comes back|remains|lives|can (?:win|live|survive|leave)|will survive)(?: \\w+)?', 'be the last', 'outlive everyone', '(?:every(?:one|body)|every \\w+) for (?:themselves|himself|herself|themself|itself)', '(?:whoever|who|whoever s) (?:is )?(?:\\w+ )?(?:still |left |last )?(?:alive|breathing|standing|left)(?: at the end| last)?', 'still (?:alive|breathing|standing) at the end', 'chicken dinner'],
       ['circles? (?:shrinks?|closes in|closing in|gets? smaller)', 'shrinking (?:\\w+ )?(?:map|zone|circle|island|ring|storm|arena)', 'safe zones?', '(?:storm|zone|ring|gas|fog|map|island|cloud|arena|poison) (?:that )?(?:is |keeps? |gets? |slowly |always |starts? )*(?:closes|closing|shrinks?|shrinking|smaller(?: and smaller)?|closer|close)(?: in)?', '(?:poison|toxic|deadly) (?:clouds?|gas|storm|fog)'],
       ['loot(?:s|ing)? (?:\\w+ )?(?:crates?|houses?|buildings?)', 'weapons? (?:are |hidden |lie |lying )?(?:in|from) (?:\\w+ )?(?:chests?|crates?|houses?|boxes)', '(?:find|grab|search|look|scavenge|hunt)(?:s|ing)? (?:for )?(?:\\w+ ){0,2}(?:weapons?|guns?)(?: in)?(?: \\w+)?', '(?:start|starts|starting|land|lands|begin|begins) (?:\\w+ ){0,3}with (?:nothing|no weapons|empty hands|bare hands)', 'grab(?:s|bing)? (?:whatever|any|every) (?:gun|weapon)(?: \\w+)?'],
@@ -190,7 +200,7 @@ export const GENRES: Record<TemplateId, Genre> = {
       ['(?:solo|1|one|you|me) (?:vs|v|against) (?:[2-9]\\d|\\d\\d\\d|everyone|everybody)', 'no respawns?', 'drop zones?', '(?:50|60|64|99|100|fifty|sixty|hundred|ninety nine|a hundred) (?:players|people|bots|fighters|men|strangers|contestants)(?: \\w+)?', '(?:top (?:ten|10|5)|number (?:one|1)) (?:gets?|wins?|of|out of)(?: \\w+)?', '(?:one|a single|only one) (?:winner|survivor|champion)'],
     ],
     abroad: ['королевская битва', 'ultimo (?:en pie|sobreviviente|vivo)', 'dernier (?:survivant|debout)', '(?:der|die) letzte uberlebende'],
-    about: [[2, 'scaveng(?:e|es|ers?|ing)'], [2, '(?:[3-9]\\d|1\\d\\d) (?:players|people|bots|\\w+ with guns)'], [1, 'crown', 'lobby', 'chests?', 'shields?'], [2, 'loot(?:s|ing)?'], [2, 'air ?drops?', 'drop(?:s|ping)? (?:in|into|onto|on|from) (?:(?:a|an|the) )?(?:island|map|bus|plane|city|sky)'], [1, 'weapons?'], [1, 'islands?'], [2, '(?:99|100|hundred) \\w+'], [1, 'storms?', 'zones?'], [1, 'squads?', 'duos?', 'solos?']],
+    about: [[2, 'scaveng(?:e|es|ers?|ing)'], [2, '(?:[3-9]\\d|1\\d\\d) (?:players|people|bots|\\w+ with guns)'], [1, 'crown', 'lobby', 'chests?', 'shields?'], [1, 'free for all'], [2, 'loot(?:s|ing)?'], [2, 'air ?drops?', 'drop(?:s|ping)? (?:in|into|onto|on|from) (?:(?:a|an|the) )?(?:island|map|bus|plane|city|sky)'], [1, 'weapons?'], [1, 'islands?'], [2, '(?:99|100|hundred) \\w+'], [1, 'storms?', 'zones?'], [1, 'squads?', 'duos?', 'solos?']],
     famous: [['plain', 'spellbreak', 'ring of elysium', 'darwins? project', 'fortnite', 'pubg', 'player ?unknown', 'apex legends', 'hunger games', 'free ?fire', 'super animal royale', 'surviv io', 'zooba', 'realm royale', 'h1z1'], ['war', 'rebirth island', 'warzone', 'cod warzone', 'blackout mode', 'blood strike', 'naraka']],
     titles: ['the culling', 'off the grid', 'apex'],
     shop: [
@@ -370,8 +380,10 @@ export const GENRES: Record<TemplateId, Genre> = {
   },
   blocks: {
     near: ['farm', 'survivors', 'runner'],
+    // Two sides that build around something and break that of the others, and the last one standing on blocks: this game has matches of its own.
+    has: ['royale'],
     does: [
-      ['voxels?(?: (?:worlds?|games?|sandbox))?', 'sand ?box(?:es)?(?: (?:games?|worlds?|survival))?', 'block(?:y|s)? (?:worlds?|building|games?|islands?|sandbox)', 'building games?', 'open world survival', 'survival craft(?:ing)?(?: games?)?', 'crafting(?: games?)?'],
+      [`last (?:\\w+ ){1,3}standing,? (?:[\\w,]+ ){0,8}${CUBES}`, `${CUBES},? (?:[\\w,]+ ){0,9}last (?:\\w+ ){1,3}standing`, `(?:battle ?royales?|hunger games|pvp|duels?|1v1) (?:\\w+ ){0,4}${CUBES}`, 'build(?:ing)? (?:battles?|fights?|duels?|wars?)', `(?:protect|defend|guard|break|destroy|smash)(?:s|ing)? (?:\\w+ ){0,3}(?:beds?|cores?|hearts?|eggs?)(?= (?:\\w+ ){0,12}(?:build|dig|bridge|blocks?|walls?)\\w*)`, '(?:cores?|hearts?|beds?|eggs?),? (?:[\\w,]+ ){0,6}walls? (?:\\w+ ){0,3}(?:falls?|drops?|opens?|comes? down)(?: \\w+)?', 'blocks (?:\\w+ ){0,2}around (?:\\w+ ){0,2}(?:beds?|cores?|hearts?|eggs?)','voxels?(?: (?:worlds?|games?|sandbox))?', 'sand ?box(?:es)?(?: (?:games?|worlds?|survival))?', 'block(?:y|s)? (?:worlds?|building|games?|islands?|sandbox)', 'building games?', 'open world survival', 'survival craft(?:ing)?(?: games?)?', 'crafting(?: games?)?'],
       ['dig(?:s|ging)? for (?:\\w+ )?(?:diamonds|gold|treasure|gems|ores?|iron|coal)(?: in(?: \\w+){1,2})?', '(?:survive|last|live)(?:s|ing)? (?:for )?(?:\\d+|a hundred|hundred|many) days', 'creative mode', '(?:out|made) of (?:\\w+ )?(?:cubes|blocks|legos?|bricks)', '(?:made|built|world|island|everything) (?:is |are )?(?:made |built )?(?:out )?(?:of|from) (?:\\w+ )?(?:cubes|blocks|bricks)', 'cube worlds?', '(?:place|break|dig|destroy|stack|remove)(?:s|ing)? (?:and (?:break|place|destroy|remove|dig) )?(?:\\w+ )?(?:blocks?|cubes?|bricks?)', '(?:take|pick up)(?:s|ing)? (?:every|any) (?:block|cube|brick)', 'lego (?:worlds?|game|bricks?|city)'],
       [`build(?:s|ing)? (?:up )?${THE}(?:\\w+ )?(?:houses?|shelters?|huts?|homes?|bases?|forts?|castles?|walls|lighthouses?|cabins?|camps?|rafts?|tree ?houses?|underground bases?)`, 'build(?:s|ing)? (?:whatever|anything|everything|stuff)(?: \\w+)?', 'base ?build(?:ers?|ing)', `(?:make|get|put)(?:s|ting)? ${THE}(?:base|shelter|hut|camp|fire|house|castle)(?: up)?`, '(?:cabin|house|hut|base|shelter|fort|walls) (?:that )?(?:you|i|we|he|she|they) (?:\\w+ )?(?:built|made|build)'],
       ['craft(?:s|ing|ed)?(?: \\w+)?', 'work ?bench', `make ${THE}(?:pick ?axes?|tools?)`, 'pick ?axes?'],
@@ -391,7 +403,7 @@ export const GENRES: Record<TemplateId, Genre> = {
       'dunia balok', 'bangun rumah', 'bertahan hidup', 'sinh ton', 'xay nha', 'dao (?:mo|ham)',
       '[^ ]*(?:我的世界|方块世界|沙盒|挖矿)[^ ]*', '[^ ]*(?:マインクラフト|マイクラ|サンドボックス|家を建て)[^ ]*', '[^ ]*(?:마인크래프트|샌드박스)[^ ]*', '(?:집을|기지를) (?:짓|지어|지을)[^ ]*', '블록으로'],
     about: [[2, 'construir', 'construccion', 'construire', 'bauen', 'costrui(?:re|sci)', 'строи[^ ]*', 'построить', 'insa et[^ ]*', 'budowanie', 'budowac'], [1, 'islands?', 'lonely', 'stranded'], [2, '(?:monsters|zombies|creatures|things|mobs|they) (?:come|spawn|attack|appear)(?: \\w+)? at night', 'at night (?:the |\\w+ )?(?:zombies|monsters|creatures|mobs|things|they) (?:come|attack|spawn|appear)'], [1, 'oxygen', 'hunt(?:s|ing)?', 'hungry', 'base', 'fire', 'home'], [2, 'surviv(?:e|es|ing) (?:the |at |every )?nights?'], [2, 'camp ?fires?', 'stone age', 'cave ?m[ae]n', 'wilderness', 'builders?'], [2, 'survival', 'survival games?'], [1, 'buildings?', 'build(?:s|ers?)?'], [2, 'min(?:e|es|ing|ers?)'], [1, 'blocks?', 'cubes?', 'bricks?'], [2, 'legos?'], [1, 'underground', 'caves?', 'tunnels?'], [1, 'wood', 'stones?', 'tools?'], [1, 'hunger', 'thirst'], [1, 'nights?']],
-    famous: [['jungle', 'core keeper', 'lego fortnite', 'enshrouded', 'craftopia', 'hytale', 'creativerse', 'v rising', 'don\\W?t starve(?: together)?', 'booga booga', 'garry\\W?s mod', 'gmod', 'dune awakening', '99 nights in the forest', 'once human', 'mine ?craft', 'terraria', 'valheim', 'don\\W?t starve', 'ark survival(?: evolved)?', 'sons of the forest', 'green hell', '7 days to die', 'palworld', 'bed ?wars', 'sky ?block', 'dragon quest builders', 'conan exiles', 'cube world', 'project zomboid', 'zomboid', 'day ?z'], ['space', 'astroneer'], ['sea', 'subnautica', 'stranded deep'], ['ice', 'the long dark', 'frostpunk']],
+    famous: [['jungle', 'core keeper', 'lego fortnite', 'enshrouded', 'craftopia', 'hytale', 'creativerse', 'v rising', 'don\\W?t starve(?: together)?', 'booga booga', 'garry\\W?s mod', 'gmod', 'dune awakening', '99 nights in the forest', 'once human', 'mine ?craft', 'terraria', 'valheim', 'don\\W?t starve', 'ark survival(?: evolved)?', 'sons of the forest', 'green hell', '7 days to die', 'palworld', 'bed ?wars?', 'egg ?wars?', 'sky ?wars?', 'sky ?block', 'dragon quest builders', 'conan exiles', 'cube world', 'project zomboid', 'zomboid', 'day ?z'], ['space', 'astroneer'], ['sea', 'subnautica', 'stranded deep'], ['ice', 'the long dark', 'frostpunk']],
     titles: ['vintage story', 'teardown', 'rust', 'ark', 'raft', 'grounded', 'trove', 'the forest', 'lego'],
     shop: [
       ['Spare bedroll', LIFE, 'lives', 1, 25_000], ['Explorer log', SCORE, 'score', 1.2, 40_000],
@@ -469,7 +481,7 @@ export const GENRES: Record<TemplateId, Genre> = {
     ranks: ['Sergeant', 'Strategist', 'Grand marshal'],
   },
   striker: {
-    near: ['party', 'golf', 'runner'],
+    near: ['carball', 'party', 'golf', 'runner'],
     does: [
       ['foos ?ball', 'volta(?: football)?', 'soccer team', '(?:three|3) point contest', '(?:street |cage |indoor |table |american |beach |5 a side |five a side )?(?:football|soccer)(?: games?)?', 'futsal', 'foot(?:y|ie)', '(?:street |beach )?basket ?ball(?: games?)?', 'b ?ball', '(?:ice |field |street |air |roller )?hockey(?: games?)?', 'hand ?ball', 'lacrosse', 'world cup', '(?:street )?hoops', 'penalty (?:kicks?|shoot ?outs?)'],
       ['(?:ice )?rinks?', 'pucks?'],
@@ -484,6 +496,25 @@ export const GENRES: Record<TemplateId, Genre> = {
       ['{a} shoes', 'Your shots are 15% harder.', 'damage', 1.15, 400_000], ['Interval training', 'Your player runs 8% faster.', 'speed', 1.08, 350_000], ['{a} kit', 'A new look for your team.', 'skin', 1, 750_000],
     ],
     ranks: ['Starter', 'Captain', 'Club legend'],
+  },
+  carball: {
+    near: ['racer', 'striker', 'runner'],
+    has: ['racer', 'striker'],
+    does: [
+      ['soc ?car', 'car ?(?:ball|soccer|football|foot|hockey)', '(?:car|vehicle|vehicular|kart|truck|auto|motor) ?(?:ball|soccer|football|hockey|basket ?ball)(?: games?)?', `${BALL_GAME} (?:game |match |games )?(?:\\w+ ){0,6}${CARS}`, `${CARS} (?:\\w+ ){0,5}${BALL_GAME}(?: games?)?`, 'fifa (?:\\w+ ){0,3}(?:in|with|but) (?:\\w+ ){0,2}cars'],
+      [`(?:hit|push|knock|shoot|smash|slam|bump|ram|kick|hitting|pushing|knocking|ramming|smashing) (?:a|the|one) (?:\\w+ ){0,2}balls? (?:\\w+ ){0,4}${CARS}`, `${CARS} (?:\\w+ ){0,5}(?:a |the |one )(?:(?:big|giant|huge|heavy|single|oversized) )*balls?(?: (?:into|in|at) (?:\\w+ ){0,3}goals?)?`, `${CARS} (?:\\w+ ){0,5}scor(?:e|es|ing) (?:\\w+ ){0,2}goals?`, `scor(?:e|es|ing) (?:\\w+ ){0,2}goals? (?:\\w+ ){0,2}(?:with|in|using|driving) (?:\\w+ ){0,3}${CARS}`, 'driv(?:e|es|ing) (?:\\w+ ){0,3}into (?:a |the )(?:\\w+ ){0,2}ball(?: (?:\\w+ ){0,3}(?:score|goals?)(?: \\w+ goals?)?)?'],
+      ['aerials?(?: (?:goals?|shots?|hits?))', 'flip ?resets?', 'fly(?:s|ing)? (?:the |your |my )?cars? (?:into|at|to) the ball', 'boost(?:s|ing)? (?:\\w+ ){0,3}into the ball'],
+    ],
+    abroad: ['f[uo]tbol (?:\\w+ ){0,2}(?:coches|autos|carros)', 'futebol (?:\\w+ ){0,2}carros?', 'carros? (?:\\w+ ){0,3}futebol', 'coches (?:\\w+ ){0,3}f[uo]tbol', '(?:foot|football) (?:\\w+ ){0,2}voitures?', 'voitures? (?:\\w+ ){0,3}(?:foot|football|ballon)', 'auto ?(?:fu(?:ss|ß)ball|ball)', 'fu(?:ss|ß)ball (?:\\w+ ){0,2}autos?', 'autos? (?:\\w+ ){0,3}fu(?:ss|ß)ball', 'calcio (?:\\w+ ){0,2}(?:auto|macchine)', 'voetbal(?:len)? (?:\\w+ ){0,2}auto s', 'футбол (?:на|с) (?:машинах|машинами|авто)', 'araba (?:ile |ki )?futbol[^ ]*', 'pilka nozna (?:\\w+ ){0,2}(?:autami|samochodami)'],
+    about: [[2, 'battle cars?'], [1, 'big ball', 'giant ball', 'huge ball'], [1, 'hit(?:s|ting)? (?:the |a )ball(?: in| into)?(?: the| a)? goals?', 'boost']],
+    famous: [['neon', 'rocket league', 'rocket league side ?swipe', 'supersonic acrobatic(?: \\w+)*? battle cars']],
+    titles: ['turbo league'],
+    needs: ['cars?', 'vehicles?', 'trucks?', 'driving'],
+    shop: [
+      ['Spare car', TRY, 'lives', 1, 25_000], ['Full house', SCORE, 'score', 1.2, 40_000],
+      ['{a} bumper', 'You hit the ball 15% harder.', 'damage', 1.15, 400_000], ['Bigger tank', 'Room for 25 more boost.', 'health', 25, 300_000], ['{a} wing', 'A new look for your car.', 'skin', 1, 750_000],
+    ],
+    ranks: ['Challenger', 'Cup driver', 'Champion'],
   },
   golf: {
     near: ['striker', 'puzzle', 'runner'],

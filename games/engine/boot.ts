@@ -168,7 +168,8 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
   const boosts = new Boosts()
   const run: Run = {
     get active() { return active }, get mode() { return hud.mode }, get score() { return book.total }, get seconds() { return time.now }, get multiplier() { return multiplier * boosts.times('score') }, lives: 0,
-    boost: (what) => boosts.times(what),
+    // In a game that is played in step it would only be there on one screen.
+    boost: (what) => (room.steps?.inside ? 1 : boosts.times(what)),
     add(points) { if (!active || opening || casual || !room.counts || !(points > 0)) return 0; const p = book.add(points, multiplier, boosts.best('score')); hud.score(book.total); return p },
     useLife() { if (run.lives <= 0 || room.together) return false; run.lives--; hud.lives(run.lives); return true },
     end(o = {}) {
@@ -287,7 +288,7 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
     guard('update', () => { const f = game.endRun?.(ctx); if (f) room.note(facts(f)) })
   }
   const room = (ctx.room = new Room(ctx, given, {
-    start, playing: () => active, hands: () => hands_.count(own), report, rest: () => smoother.restore(),
+    start, playing: () => active, goals: !!(manifest as { match?: { has?: string[] } }).match?.has?.includes('goals'), hands: () => hands_.count(own), report, rest: () => smoother.restore(),
     over(title) { hud.dropModals(); through(title); if (!title) return; state = 'ending'; endLeft = 1.5; input.capture(false); hud.crosshair(null); hud.prompt(null); audio.intensity(0.15) },
     home() { active = false; state = 'title'; idleT = 0; hud.show(null); hud.setPlaying(false); hud.boss(null); input.setEnabled(false); input.unlock() },
     due(at) { for (let n = 0; n < 5000; n++) { const t = timers.filter((x) => x.at <= at).sort((a, b) => a.at - b.at)[0]; if (!t) break; time.now = Math.max(time.now, t.at); if (t.every) t.at += t.every; else timers = timers.filter((x) => x !== t); guard('update', t.fn) } time.now = Math.max(time.now, at) },
@@ -479,7 +480,7 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
     if (active) {
       boosts.step(STEP); hud.boosts(boosts.list.map((b) => ({ kind: b.kind, times: b.times, left: b.left / b.of })))
       if (!casual) rules.step(time.now, book.total)
-      if (room.length && !casual) { const left = room.length - time.now; hud.clock(left); if (left <= 0) run.end({ title: 'Time is up' }) }
+      if (room.length && !casual) { const left = room.length - time.now; hud.clock(room.as === 'turns' && left > 300 ? null : left); if (left <= 0) run.end({ title: 'Time is up' }) }
     }
     if (limit && active && time.now > limit) run.end({ title: 'Time limit' })
     if (active) tape.stepped(book.total)

@@ -77,6 +77,7 @@ const SPECIAL: Record<TemplateId, RegExp> = {
   farm: any('fish\\w*', 'animals?', 'cows?', 'chickens?', 'crops?', 'market', 'tractors?', 'bees', 'wine', 'orchard', 'seasons?'),
   tycoon: any('workers?', 'machines?', 'customers?', 'upgrades?', 'staff', 'factory', 'bakery', 'restaurant', 'lemonade', 'pizza', 'min(?:e|ing)', 'hotel', 'cafe', 'zoo'),
   tactics: any('cover', 'grid', 'turns?', 'turn based', 'units?', 'spells?', 'classes', 'archers?', 'squad', 'chess', 'mechs?'),
+  carball: any('boosts?', 'nitro', 'wrecks?', 'demolitions?', 'power ?ups?', 'fly\\w*', 'aerials?', 'gravity', 'walls?', 'trucks?', 'karts?', 'hockey', 'basket ?ball', 'pucks?', '(?:big|giant|huge|heavy) ball', 'strange ball', 'neon'),
   striker: any('penalt(?:y|ies)', 'free kicks?', 'goal ?keeper', 'skills?', 'tricks?', 'no fouls', 'power ?ups?', 'robots?', 'animals?', 'headers?'),
   golf: any('wind ?mills?', 'ramps?', 'loops?', 'water', 'moving \\w+', 'portals?', 'jumps?', 'tricks?', 'sand'),
   puzzle: any('match ?(?:3|three)', 'gems?', 'candy', 'falling blocks', 'tiles?', 'words?', 'physics', 'pipes?', 'merge\\w*', 'sudoku', 'numbers', 'colou?rs?', 'swap\\w*', 'chains?'),

@@ -17,10 +17,13 @@ const SKINS = [
   { main: '#8f2230', cloth: '#1d1a22', fur: '#151318' },
 ]
 
-/** Builds the warden with the owned skin. Returns { body, axe }. */
-export function createHero(ctx) {
-  const { theme, coin } = ctx, skin = SKINS[Math.min(9, Math.max(0, Math.round(coin.bonus('skin'))))], gold = coin.unlocked('gold')
-  const main = skin.main ?? theme.primary, trim = gold ? '#f0c04a' : '#c98a4b'
+/** When the blow of a move lands and how long it lasts, in seconds. For whoever swings without a body that tells him. */
+export const hitAt = (name) => { const { seconds, hit } = CLIPS[MOVES[name].clip]; return { at: seconds * hit[0], seconds } }
+
+/** Builds the warden with the owned skin. who: his seat in a match, where everybody wears his own skin or the colour of his seat. Returns { body, axe }. */
+export function createHero(ctx, who = null) {
+  const { theme, coin } = ctx, skin = SKINS[Math.min(9, Math.max(0, Math.round(who && !who.me ? who.look('skin') : coin.bonus('skin'))))], gold = !(who && !who.me) && coin.unlocked('gold')
+  const main = skin.main ?? (who ? shade(who.color, -0.1) : theme.primary), trim = gold ? '#f0c04a' : '#c98a4b'
   const body = humanoid({
     look: 'raider', height: 1.74, heads: 4.1, bulk: 1.42, head: 'face', hair: 'none', beard: true, cape: main,
     colors: { main, trim, dark: '#4a332b', cloth: skin.cloth, skin: '#e0a27c', hair: '#c4622d', glow: theme.accent, metal: '#c7ccd6' },
@@ -134,6 +137,8 @@ const CLIPS = {
     { t: 0.5, pose: { chest: [0.2, -0.8], spine: [0.1, -0.35], armL: [1.6, -0.3], foreL: [0.3], armR: [0.4, 0.4], foreR: [2.1], ...wideR } }, { t: 1, pose: { chest: [0, 0], spine: [0], armL: [0.8, 0.2], foreL: [1.8], armR: [0.7, 0.3], foreR: [1.8], legL: [0.1, 0.1], shinL: [0.2], legR: [-0.1, 0.1], shinR: [0.2] } }] },
   // The axe held across the body.
   parry: { seconds: 0.16, hold: true, keys: [{ t: 0, pose: { armR: [0.9, 0.2], foreR: [1.6] } }, { t: 1, pose: { hips: [0, -0.25], spine: [0.12], chest: [0.1, -0.2], head: [-0.1, 0.4], armR: [1.2, 0.1], foreR: [1.05, -1.1], handR: [-0.75], armL: [1.3, 0.15], foreL: [1.35], legL: [0.45, 0.14], shinL: [0.65], legR: [-0.25, 0.16], shinR: [0.5], root: [0, -0.09, 0] } }] },
+  // Down on one knee with a hand out, to get somebody up.
+  help: { seconds: 0.35, hold: true, keys: [{ t: 0, pose: { spine: [0.1], armL: [0.6, 0.2], foreL: [0.8], root: [0, -0.05, 0] } }, { t: 1, pose: { hips: [0.1], spine: [0.35], chest: [0.35, 0.3], head: [0.2], armL: [1.15, 0.05], foreL: [0.25], armR: [0.2, 0.5], foreR: [1.2], legL: [1.45, 0.14], shinL: [1.75], legR: [0.1, 0.12], shinR: [1.75], root: [0, -0.44, 0] } }] },
   // Arm out, waiting for the axe to come home.
   call: { seconds: 0.3, hold: true, keys: [{ t: 0, pose: { armR: [0.6, 0.6], foreR: [1] } }, { t: 1, pose: { chest: [0, 0.35], spine: [0, 0.15], armR: [1.55, 0.5], foreR: [0.15], handR: [-0.3], armL: [-0.3, 0.4], foreL: [0.8] } }] },
   caught: { seconds: 0.34, keys: [{ t: 0, pose: { chest: [0, 0.35], armR: [1.55, 0.5], foreR: [0.15] } }, { t: 0.3, pose: { chest: [-0.12, -0.6], spine: [0, -0.3], armR: [0.6, 1.1], foreR: [0.9], armL: [0.6, 0.3], foreL: [0.8] } }, { t: 1, pose: { chest: [0, 0], spine: [0], armR: [0.5, 0.3], foreR: [0.9], armL: [0.2, 0.3], foreL: [0.6] } }] },

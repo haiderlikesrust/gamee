@@ -1,4 +1,4 @@
-import { beside, Grid } from './grid.js'
+import { beside, CALM, Grid } from './grid.js'
 import { Order } from './order.js'
 import { at } from './tray.js'
 import { lay, movesFor, starsAt, trayAt, valuesFor } from './trays.js'
@@ -12,8 +12,8 @@ import { lay, movesFor, starsAt, trayAt, valuesFor } from './trays.js'
 //        won, out                                the round is over, game.js takes it from here
 
 const LAST = ['won', 'out', 'finale', 'over']
-/** From this wave on new stones land without lining up, so that no chain and no finale goes on for ever. */
-const CALM = 7, CALM_FINALE = 3
+/** The same in the finale, see CALM in grid.js. */
+const CALM_FINALE = 3
 /** How much faster everything gets with every wave: in a long chain from the fourth on, and in the finale. */
 const HURRY = 1.12, HURRY_FINALE = 1.2
 /** Waves from one swap that count as a chain. */
@@ -23,14 +23,15 @@ export class Round {
   /**
    * o: { n, stage, tray, moves (extra), power(), pace(), paid (points this tray has already brought in), onEvent(event, round) }
    * power and pace are asked again for every swap and every wave, so a boost from a rule works at once.
+   * In a match versus.js gives { line, grid, order } as well, which are the same for everybody.
    */
   constructor(ctx, o) {
     Object.assign(this, o)
     this.ctx = ctx; this.params = ctx.manifest.params
-    const line = trayAt(this.n), { goal } = line
-    this.grid = new Grid({ shapes: line.shapes, plates: lay(line.plates), ice: lay(line.ice), rough: lay(line.rough), keys: goal.keys, rng: ctx.rng, values: valuesFor(line, this.params) })
-    this.order = new Order(line, this.grid)
-    this.name = `${this.n}   ${line.name}`; this.stars = starsAt(line, this.params); this.note = line.note
+    const line = o.line ?? trayAt(this.n), { goal } = line
+    this.grid = o.grid ?? new Grid({ shapes: line.shapes, plates: lay(line.plates), ice: lay(line.ice), rough: lay(line.rough), keys: goal.keys, rng: ctx.rng, values: valuesFor(line, this.params) })
+    this.order = o.order ?? new Order(line, this.grid)
+    this.name = o.name ?? `${this.n}   ${line.name}`; this.stars = starsAt(line, this.params); this.note = line.note
     this.moves = movesFor(line, this.params) + (o.moves ?? 0)
     this.used = 0; this.points = 0; this.paid = o.paid ?? 0
     /** Waves since the last swap, and what the points of a wave are multiplied by. */

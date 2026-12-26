@@ -1,4 +1,5 @@
 import { fail, readBody } from '@/lib/server/http'
+import { onlyOff } from '@/lib/server/off'
 import { HOUR } from '@/lib/server/rate'
 import { saveImage } from '@/lib/server/uploads'
 import { route } from '../handler'
@@ -15,5 +16,8 @@ export const POST = route({ name: 'upload', auth: 'wallet', limits: [{ per: 'ip'
   const file = form.get('file')
   if (!(file instanceof File) || file.size === 0) fail(400, 'no_file', 'Choose a picture to upload.')
   if (file.size > MAX_FILE) fail(413, 'too_large', 'That picture is too large. The limit is 4 MB.')
-  return { path: await saveImage(new Uint8Array(await file.arrayBuffer()), LOGO) }
+  const path = await saveImage(new Uint8Array(await file.arrayBuffer()), LOGO)
+  // Its picture is hidden everywhere, so the new coin would have none and nobody would know why.
+  if (onlyOff(path)) fail(409, 'picture_off', 'This picture belongs to a coin that was taken off this site. Use another one.')
+  return { path }
 })

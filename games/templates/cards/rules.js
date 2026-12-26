@@ -14,16 +14,19 @@ export const other = (side) => 1 - side
 
 /**
  * sides: two of { health, deck: [card ids in drawing order], power (attack multiplier),
- * opening (cards), house (extra rules, see ladder.js) }.
+ * opening (cards), house (extra rules, see ladder.js) }. params.first is the side that begins, 0 when left out.
+ * With others each screen calls its own player side 0, so everything that happens to both goes by who began.
  */
 export function newDuel(sides, params, out) {
-  const d = { turn: 1, round: 0, winner: -1, uid: 0, params: { firstCandles: params.firstCandles, maxCandles: params.maxCandles, nightDamage: params.nightDamage, cardsPerTurn: params.cardsPerTurn ?? 1 }, sides: [] }
+  const first = params.first ?? 0, d = { turn: 1, first, round: 0, winner: -1, uid: 0, params: { firstCandles: params.firstCandles, maxCandles: params.maxCandles, nightDamage: params.nightDamage, cardsPerTurn: params.cardsPerTurn ?? 1 }, sides: [] }
   for (const s of sides) d.sides.push({ hp: s.health, max: s.health, candles: params.firstCandles - 1 + (s.house?.candles ?? 0), lit: 0, deck: [...s.deck], hand: [], board: [], tired: 0, power: s.power ?? 1, quick: 0, played: {}, house: s.house ?? {} })
-  sides.forEach((s, i) => { for (let k = 0; k < s.opening; k++) draw(d, i, out) })
-  sides.forEach((s, i) => { for (const id of s.house?.start ?? []) call(d, i, id, out) })
-  beginTurn(d, 0, out)
+  for (const i of order(d)) for (let k = 0; k < sides[i].opening; k++) draw(d, i, out)
+  for (const i of order(d)) for (const id of sides[i].house?.start ?? []) call(d, i, id, out)
+  beginTurn(d, first, out)
   return d
 }
+/** Both sides, the one that began first. */
+const order = (d) => (d.first ? [1, 0] : [0, 1])
 
 const clone = (d) => ({ ...d, sides: d.sides.map((s) => ({ ...s, deck: [...s.deck], hand: s.hand.map((c) => ({ ...c })), board: s.board.map((u) => ({ ...u, words: [...u.words] })), played: { ...s.played } })) })
 
@@ -160,7 +163,7 @@ export function endTurn(d, out) {
 function beginTurn(d, side, out) {
   const s = d.sides[side]
   d.turn = side
-  if (side === 0) d.round++
+  if (side === d.first) d.round++
   s.candles = Math.min(d.params.maxCandles, s.candles + 1)
   s.lit = s.candles; s.played = {}
   for (const u of s.board) { u.struck = false; u.fresh = false }
@@ -249,7 +252,7 @@ function wound(d, side, from, to, n, out) {
 function settle(d, out) {
   for (let guard = 0; guard < 20; guard++) {
     const fallen = []
-    d.sides.forEach((s, side) => { for (const u of s.board) if (u.health <= 0) fallen.push([side, u]) })
+    for (const side of order(d)) for (const u of d.sides[side].board) if (u.health <= 0) fallen.push([side, u])
     if (!fallen.length) break
     for (const [side, u] of fallen) { const b = d.sides[side].board; b.splice(b.indexOf(u), 1); out.push({ t: 'fall', side, uid: u.uid, id: u.id }) }
     for (const [side, u] of fallen) for (const e of card(u.id).parting ?? []) effect(d, side, e, null, undefined, out)

@@ -13,6 +13,10 @@
     { "keys": "Backspace", "action": "Put it back" },
     { "keys": "1 to 8", "action": "Pick up that card" }
   ],
+  "rooms": [
+    { "way": "versus", "as": "turns", "most": 2, "line": "Two at one table, each with a deck of their own.", "bots": true }
+  ],
+  "match": { "most": 2, "side": 1, "goals": [{ "is": "last" }], "beaten": ["out"], "has": ["bots", "turns"] },
   "scoring": { "label": "Points", "maxPerSecond": 1500, "maxPerRun": 100000 },
   "theme": {
     "primary": "#7a2f1c", "secondary": "#c9b083", "accent": "#e0a24a",
@@ -34,6 +38,7 @@
     "pace": 1,
     "rivalThinkSeconds": 0.55,
     "showRivalCardSeconds": 0.95,
+    "turnSeconds": 45,
     "lampPower": 1
   },
   "dials": [
@@ -46,6 +51,7 @@
     { "key": "firstCandles", "label": "Candles in the first round", "hint": "Candles pay for cards, one more comes each round, up to 8.", "min": 1, "max": 8, "step": 1 },
     { "key": "restHealth", "label": "Health gained after a win", "hint": "Added to the health of the next duel.", "min": 0, "max": 50, "step": 5 },
     { "key": "nightDamage", "label": "Damage of an empty deck", "hint": "Hurts more with every card that cannot be drawn.", "min": 5, "max": 50, "step": 5 },
+    { "key": "turnSeconds", "label": "Seconds for a turn with others", "hint": "Then the turn ends by itself. Three such turns in a row lose the duel.", "min": 15, "max": 120, "step": 5 },
     { "key": "pace", "label": "Speed of the table", "hint": "How fast cards and creatures move.", "min": 0.7, "max": 2, "step": 0.1 }
   ],
   "moments": [

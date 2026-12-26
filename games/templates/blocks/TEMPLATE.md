@@ -4,8 +4,8 @@ First person block world, 160 by 160 blocks, with forest, desert, snow, a lake, 
 
 Good for: mining and building, survival, crafting, exploring, islands, space colonies, farms, peaceful builders, anything with a world the player can change. Works without changes, so keep it running after every edit.
 
-Guides: blocky
-Engine: players, first-person, third-person, enemies
+Guides: blocky, blocks-together
+Engine: players, first-person, third-person, physics, enemies
 
 ## Files
 
@@ -21,8 +21,9 @@ Engine: players, first-person, third-person, enemies
 | `hero.js` | `createHero`: both views, digging, hitting, placing, eating, skins, keys | change how it plays |
 | `points.js` | `POINTS`: everything that counts | change the score |
 | `calm.js` | the unranked building mode and its blocks | change the builder |
+| `crew.js`, `duel.js`, `arena.js`, `rivals.js` | playing with other people | see the guide blocks-together |
 | `title.js` | `VIEW`, `titleCast`: the picture behind the menu | change the title |
-| `bot.js`, `walk.js` | plays the game for automatic tests | keep |
+| `bot.js`, `walk.js`, `duel-bot.js` | plays the game for automatic tests | keep |
 | `posters.js` | the coin on boards and flags (`ctx.signs`) | move or add signs |
 
 ## Theme
@@ -55,6 +56,9 @@ All but the first two are read at the start of a run. Multiply a number of your 
 | `beaconCost` | 1 | multiplies all needs of the beacons | 0.4 to 2 |
 | `forestStone`, `forestCoal`, `desertCopper`, `desertCoal`, `snowIron`, `snowCopper`, `peakGold`, `peakOpal` | 10, 4, 8, 6, 8, 6, 6, 4 | what the beacons take | 2 to 30 |
 | `appleChance`, `wheatChance` | 0.1, 0.16 | food from leaves and high grass | 0 to 0.5 |
+| `duelSeats`, `rivalSkill` | 6, 0.62 | against each other: computers fill up to so many, and how well they fight | 2 to 8, 0.2 to 1 |
+| `aloneMatch`, `matchMinutes` | 0, 6 | 1: somebody alone plays the match of hearts against computers, so many minutes | 0 or 1, 3 to 12 |
+| `crewPeace` | 0 | 1: friends build in peace, no creatures and no points | 0 or 1 |
 
 Points are in `POINTS` in `points.js`. A run that lights all beacons and beats the beast on the third day is worth about 29,000. If you raise points or add ways to earn them, raise `scoring` too. The limits must hold for a perfect player with the easiest dials, times 1.9 for the best tier and score item: a win in two minutes for `maxPerSecond`, twelve long nights of fighting for `maxPerRun`.
 
@@ -62,15 +66,20 @@ Points are in `POINTS` in `points.js`. A run that lights all beacons and beats t
 
 The creator turns the dials in `manifest.json` without a build, and makes rules that wait for its moments. Keep their keys, keep each one read or called in the code, and add new ones for what you add.
 
-- `hero.js`: digging: `wood`, `ore`, `gold`, `opal`; the other hand: `build`, `eat`; health under a quarter: `low-health`
+- `hero.js`: digging: `wood`, `ore`, `gold`, `opal`; the other hand: `build`; health under a quarter: `low-health`
 - `points.js`: first time a thing is made: `made`, `iron-pick`
 - `main.js`: `light()`: `beacon`, `all-beacons`; `open()`: `chest`; coming near one of `PLACES`: `place`
 - `quest.js`: the first time under the ground: `cave`
 - `nights.js`: `night`, `morning`, `creature`, `beast`, `beast-beaten`
+- `duel.js`: `heart`, `rival`
 
 "Build in peace" is a `casual` mode: nothing counts there, and its world is saved for the player. No points, no moments, no rule of the creator, no time limit, no item used up.
 
 **Light and weather.** The creator can pick a light. Then it stands still while the clock goes on: `sky.late` says that the clock has night, `sky.still` is the light that was picked or null, and `sky.night` is what counts for creatures. Always night means creatures all the time, always day means none above the ground, and the beast still comes after the last day. A rule that changes the time moves the clock itself, so its night is a real one. Use `sky.late` for everything that counts nights and `sky.night` for everything that needs darkness.
+
+## With other people
+
+Up to 6 play on one island together (`team`): the same land, beacons, chests, creatures and beast for all. Up to 8 play the match of hearts against each other (`last`): every side protects a heart on its own land, digs for ore, builds around it, and breaks the hearts of the others when the walls of light fall. `aloneMatch` 1 gives that to somebody alone, against computers. Read the guide blocks-together before you change this, or add a block that does something, a creature or a goal: others have to be told.
 
 ## Coin effects the code reads
 

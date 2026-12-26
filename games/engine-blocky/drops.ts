@@ -1,6 +1,9 @@
 import * as THREE from 'three'
+import { clamp } from '../engine/math'
 import type { Ctx } from '../engine/types'
+import type { Reader, Writer } from '../engine/wire'
 import { ART } from './art'
+import { namesOf, type Names } from './names'
 import { itemMesh, type HeldMesh } from './held'
 import { Grid, lifeWorld, lightOf, type LifeWorld } from './life'
 import { Pen, type Paint } from './textures'
@@ -42,7 +45,7 @@ export interface DropsOptions {
   /** Seconds until a thing is gone. Default 240. */
   life?: number
 }
-interface Drop { mesh: HeldMesh; one: THREE.BufferGeometry; name: string; count: number; vx: number; vy: number; vz: number; age: number; wait: number; still: boolean; block: boolean; floor: number; fly: number; bob: number }
+interface Drop { /** Lies there for everybody in a match, with a number. 0: only here. */ net: number; asked: number; mesh: HeldMesh; one: THREE.BufferGeometry; name: string; count: number; vx: number; vy: number; vz: number; age: number; wait: number; still: boolean; block: boolean; floor: number; fly: number; bob: number }
 const SPOT = new THREE.Vector3(), MOST = 40, SIZE = 0.27, FLAT = 0.42
 
 export class Drops {
@@ -52,11 +55,23 @@ export class Drops {
   private readonly spare = new Map<string, HeldMesh[]>()
   private readonly world: LifeWorld | null; private readonly grid: Grid | null; private tidyT = 0; private row = 0; private rowT = 0
   constructor(private ctx: Ctx, private o: DropsOptions) {
-    const w = (this.world = o.world ?? lifeWorld()); this.grid = w && new Grid(w)
+    const w = (this.world = o.world ?? lifeWorld()), { room } = ctx; this.grid = w && new Grid(w)
+    if (room.playing && w && 'blocks' in w) {
+      this.names = namesOf(w as never, (o.bag as { names?: string[] } | undefined)?.names)
+      room.on('toss', (a: number[]) => { const name = Array.isArray(a) ? this.names!.at(a[0]) : null; if (name && a.every(Number.isFinite) && a.length === 7) this.put(name, clamp(a[1]!, 1, 999), { x: a[2]!, y: a[3]!, z: a[4]! }, clamp(a[5]!, -9, 9), 1.6, clamp(a[6]!, -9, 9), 1.2, ++this.last) })
+      // The first word that comes has it. For everybody else it is gone.
+      room.on('grab', (net: number, from) => { const i = this.list.findIndex((d) => d.net === net); if (net > 0 && i >= 0) { if (from.me) this.list[i]!.net = 0, this.take(i); else this.remove(i) } })
+    }
     if (o.bag && 'onDrop' in o.bag) o.bag.onDrop ??= (name, count) => this.toss(name, count)
   }
   /** Things jump out at a place: pop('iron', block, 2). speed 0 lays them down. */
   pop(name: string, at: { x: number; y: number; z: number }, count = 1, speed = 1) { const a = Math.random() * Math.PI * 2, r = (0.6 + Math.random() * 0.9) * speed; this.put(name, count, at, Math.sin(a) * r, (2.4 + Math.random()) * speed, Math.cos(a) * r, 0.45) }
+  private names: Names | null = null; private last = 0
+  /** Lies there for everybody, whoever is first has it. Every screen calls it in code that all run, like room.on. */
+  lay(name: string, count: number, at: { x: number; y: number; z: number }) { const a = this.last * 2.4; this.put(name, count, at, this.names ? Math.sin(a) * 1.2 : 0, 2.6, this.names ? Math.cos(a) * 1.2 : 0, 0.6, this.names ? ++this.last : 0) }
+  /** For somebody who comes late: what lies there for everybody. */
+  save(w: Writer) { const l = this.list.filter((d) => d.net); w.u32(this.last).u8(l.length); for (const d of l) { const p = d.mesh.position; w.u32(d.net).u8(this.names!.of(d.name)).u16(d.count).f32(p.x).f32(p.y).f32(p.z) } }
+  load(r: Reader) { const last = r.u32(); for (let n = r.u8(); n > 0 && !r.bad; n--) { const net = r.u32(), name = this.names?.at(r.u8()), count = r.u16(), at = { x: r.f32(), y: r.f32(), z: r.f32() }; if (name) this.put(name, count, at, 0, 0, 0, 0.5, net) } this.last = last }
   /** What the block that was just dug leaves, at its place: drops.dug(world.dig(dt)). Gives the name back. */
   dug(name: string | null) {
     const w = this.world as (LifeWorld & { aimed?: { x: number; y: number; z: number } | null; items?(name: string): readonly { name: string; count: number }[] }) | null, a = w?.aimed
@@ -64,17 +79,17 @@ export class Drops {
     return name
   }
   /** The player throws something away. */
-  toss(name: string, count = 1) { const p = this.ctx.player; if (!p) return; const s = Math.sin(p.yaw ?? 0), c = Math.cos(p.yaw ?? 0); this.put(name, count, { x: p.position.x + s * 0.4, y: p.position.y + 1.3, z: p.position.z + c * 0.4 }, s * 4.2, 1.6, c * 4.2, 1.6) }
+  toss(name: string, count = 1) { const p = this.ctx.player; if (!p) return; const s = Math.sin(p.yaw ?? 0), c = Math.cos(p.yaw ?? 0); if (this.names) { this.ctx.room.send('toss', [this.names.of(name), count, p.position.x + s * 0.4, p.position.y + 1.3, p.position.z + c * 0.4, s * 4.2, c * 4.2], { brief: true }); return } this.put(name, count, { x: p.position.x + s * 0.4, y: p.position.y + 1.3, z: p.position.z + c * 0.4 }, s * 4.2, 1.6, c * 4.2, 1.6) }
 
-  private put(name: string, count: number, at: { x: number; y: number; z: number }, vx: number, vy: number, vz: number, wait: number) {
+  private put(name: string, count: number, at: { x: number; y: number; z: number }, vx: number, vy: number, vz: number, wait: number, net = 0) {
     if (!(count >= 1)) return
-    if (this.list.length >= MOST) this.remove(0)
+    if (this.list.length >= MOST) this.remove(Math.max(0, this.names ? this.list.findIndex((d) => !d.net || net > 0) : 0))
     // A block is a cube of six faces.
     const mesh = this.spare.get(name)?.pop() ?? itemMesh(name), one = mesh.geometry, block = mesh.geometry.getAttribute('position').count === 24
     mesh.scale.setScalar(block ? SIZE : FLAT); mesh.position.set(at.x, at.y, at.z); mesh.rotation.y = Math.random() * 6
     if (count > 1) mesh.geometry = heapOf(mesh.geometry, block)
     this.object.add(mesh); this.ctx.smooth(mesh)
-    const d: Drop = { mesh, one, name, count, vx, vy, vz, age: 0, wait, still: false, block, floor: at.y, fly: 0, bob: 0 }
+    const d: Drop = { net, asked: 0, mesh, one, name, count, vx, vy, vz, age: 0, wait, still: false, block, floor: at.y, fly: 0, bob: 0 }
     this.shine(d, 1); this.list.push(d)
   }
   private shine(d: Drop, k: number) { const l = lightOf(d.mesh.position), v = d.mesh.material.lit.value; v.x += (l.sky - v.x) * k; v.y += (l.block - v.y) * k }
@@ -98,7 +113,7 @@ export class Drops {
           d.fly += dt; d.still = false
           const v = Math.min(l / dt, 3 + d.fly * 26)
           m.x += (x / l) * v * dt; m.y += (y / l) * v * dt; m.z += (z / l) * v * dt; d.vx = d.vy = d.vz = 0
-          if (l < 0.45) this.take(i)
+          if (l < 0.45) { if (!d.net) this.take(i); else if (d.age > d.asked) { d.asked = d.age + 2; this.ctx.room.send('grab', d.net, { brief: true }) } }
           continue
         }
         d.fly = 0
@@ -142,7 +157,7 @@ export class Drops {
     const l = this.list
     for (let i = l.length - 1; i > 0; i--) for (let j = i - 1; j >= 0; j--) {
       const a = l[i]!, b = l[j]!
-      if (a.name !== b.name || !a.still || !b.still || a.mesh.position.distanceToSquared(b.mesh.position) > 1.4) continue
+      if (a.name !== b.name || a.net || b.net || !a.still || !b.still || a.mesh.position.distanceToSquared(b.mesh.position) > 1.4) continue
       b.count += a.count; b.age = Math.min(a.age, b.age); if (b.count - a.count === 1) b.mesh.geometry = heapOf(b.mesh.geometry, b.block); this.remove(i); break
     }
   }

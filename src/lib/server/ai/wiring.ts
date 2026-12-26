@@ -90,8 +90,15 @@ function roomsUnwired(m: Manifest, code: string): string[] {
   if (!m.rooms.length) return has('room') && /\broom\.(?:shared|send|bind|fill|deal|body)\(/.test(code) ? ['The code shares things through ctx.room, but rooms in manifest.json is empty. List there how people play together, or take that code out.'] : []
   // In a parameter like ({ room }) it cannot be told whose it is, so that counts as well.
   if (!has('room') && !/\{[^{}]*\broom\b[^{}]*\}/.test(code)) return ['rooms in manifest.json says that people play together, but the code never uses ctx.room. Build it, or make rooms an empty list.']
-  const not = Object.entries(NOT_TOGETHER).filter(([k]) => has(k)).map(([, name]) => name)
-  return not.length ? [`rooms in manifest.json says that people play together, but other screens cannot see ${not.join(', ')} yet. Use something else for it, or make rooms an empty list.`] : []
+  // Whoever plays in step needs nothing carried: every screen counts its walkers and crowds for itself.
+  const inStep = /\.inStep\(/.test(code)
+  const not = Object.entries(NOT_TOGETHER).filter(([k]) => has(k) && !(inStep && (k === 'path' || k === 'crowd'))).map(([, name]) => name)
+  const out = not.length ? [`rooms in manifest.json says that people play together, but other screens cannot see ${not.join(', ')} yet. Use something else for it, or make rooms an empty list.`] : []
+  // Whether goals or points win hangs on this one word, so the two have to go together.
+  const scored = [...code.matchAll(/\broom\.ball\(/g)].some((x) => /\bgoals\s*:/.test(objectAt(code, x.index + x[0].length) ?? '')), says = !!m.match?.has.includes('goals')
+  if (scored && !says) out.push('ctx.room.ball has goals, but match.has in manifest.json does not list "goals", so points would decide who wins. Add it, see the guide ball.')
+  if (says && !scored) out.push('match.has in manifest.json lists "goals", but the code never makes a ball with ctx.room.ball({ goals }). Make one, see the guide ball, or take the word out.')
+  return out
 }
 
 // ---- What a game keeps for its players ----------------------------------------------------

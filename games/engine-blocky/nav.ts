@@ -76,14 +76,22 @@ function search(w: BlockWorld, from: Spot, to: Spot, near: number, dig: DigCost 
 
 export class BlockNav {
   private far = new Int16Array(WIDE * WIDE * TALL); private list = new Int32Array(MANY); private x = 0; private y = 0; private z = 0; private wait = 0; private ready = false
+  /** The ways to another person belong to the same world, see ctx.room.grid(). */
+  of: BlockNav | null = null; private goal = { x: 1e9, z: 1e9 }
   constructor(private w: BlockWorld) { this.far.fill(-1) }
+  fork(): BlockNav { const n = new BlockNav(this.w); n.of = this; return n }
+  /** Whether the ways lead to this place. */
+  leads(p: { x: number; z: number }) { return this.ready && Math.hypot(p.x - this.goal.x, p.z - this.goal.z) < 4 }
+  /** A place for somebody who only walks about: open ground around a point. */
+  point(_rng: unknown, o: { from?: { x: number; y: number; z: number }; min?: number; max?: number } = {}) { return this.w.spawnSpots({ near: o.from, min: o.min ?? 6, max: o.max ?? 30, count: 1 })[0] ?? null }
   step(dt: number) { this.wait -= dt }
   private at(x: number, y: number, z: number) { const i = x - this.x, j = y - this.y, k = z - this.z; return i < 0 || j < 0 || k < 0 || i >= WIDE || j >= TALL || k >= WIDE ? -1 : (j * WIDE + k) * WIDE + i }
   private open(x: number, y: number, z: number) { return standable(this.w, x, y, z) }
   /** Called by the engine with the goal, normally the player. */
-  aim(p: { x: number; y: number; z: number }, _dt: number) {
+  aim(p: { x: number; y: number; z: number }, dt: number) {
+    if (this.of) this.wait -= dt
     if (this.wait > 0) return
-    this.wait = 0.3; this.ready = false
+    this.wait = 0.3; this.ready = false; this.goal = { x: p.x, z: p.z }
     const w = this.w, [cx, cy, cz] = w.cellAt(p)
     let y = cy
     while (y > 0 && y > cy - 5 && !this.open(cx, y, cz)) y--

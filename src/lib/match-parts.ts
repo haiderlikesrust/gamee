@@ -31,9 +31,9 @@ const goalShape = () => z.discriminatedUnion('is', [
   /** The last side, or the last one, that is still in. */
   z.object({ is: z.literal('last') }),
   /** Most of it when the time is up. time: the best time, so less is better. */
-  z.object({ is: z.literal('most'), of: z.enum(['points', 'beaten', 'time']) }),
+  z.object({ is: z.literal('most'), of: z.enum(['points', 'beaten', 'time', 'goals']) }),
   /** The first who has so many. */
-  z.object({ is: z.literal('first'), of: z.enum(['points', 'beaten']), to: z.number().int().min(1).max(1000) }),
+  z.object({ is: z.literal('first'), of: z.enum(['points', 'beaten', 'goals']), to: z.number().int().min(1).max(1000) }),
   /** Stand in a place longer than the others. moves: after a while it is somewhere else. */
   z.object({ is: z.literal('hold'), seconds: z.number().int().min(10).max(900), places: z.number().int().min(1).max(3), moves: z.boolean() }),
   /** Take something from the others, or from the middle, and bring it home so often. */
@@ -100,7 +100,7 @@ const parts = () => ({
   /** start: what everybody has in his hands, in words. find: more lies around. climb: the next one for everybody he beats, as in a gun game. */
   kit: z.object({ start: z.string().trim().max(80).optional(), find: z.boolean(), climb: z.boolean() }),
   /** minutes 0: until somebody has won. up: who wins when it is over: whoever is best, nobody, or this side. */
-  time: z.object({ minutes: z.number().int().min(0).max(15), up: z.union([z.enum(['best', 'nobody']), z.number().int().min(0).max(3)]) }),
+  time: z.object({ minutes: z.number().int().min(0).max(15), up: z.union([z.enum(['best', 'nobody']), z.number().int().min(0).max(3)]), /** Only with goals of a ball: a break after half of the time. */ halves: z.boolean().optional(), /** And a draw goes on until the next goal. Left out: yes. */ extra: z.boolean().optional() }),
   /** Whoever comes when it runs. next: he watches and is in the next one. */
   late: z.enum(['now', 'next']),
   /** People move one after the other, like with cards. */
@@ -119,7 +119,7 @@ export const formatSchema = /* @__PURE__ */ (() => z.object({
 export type MatchFormat = {
   id: string; name: string; known?: string; sides: Sides; people: { least: number; most: number }; goal: Goal; beaten: { then: 'out' | 'back' | 'side'; lives?: number; after?: number; help: boolean }
   rounds: { of: number; win: 'best' | 'sum' | 'knockout'; swap: boolean }; ring: 'slow' | 'normal' | 'fast' | null; friendlyFire: boolean; roles: Role[]; fill: number; kit: { start?: string; find: boolean; climb: boolean }
-  time: { minutes: number; up: 'best' | 'nobody' | number }; late: 'now' | 'next'; turns: boolean; join: ('alone' | 'party' | 'link')[]
+  time: { minutes: number; up: 'best' | 'nobody' | number; halves?: boolean; extra?: boolean }; late: 'now' | 'next'; turns: boolean; join: ('alone' | 'party' | 'link')[]
 }
 /** What the words of a creator, the AI or a button say. Everything that is not said is missing, and settle() asks or shows it. */
 export const draftSchema = /* @__PURE__ */ (() => z.object({ id: z.string().regex(ID), name: z.string().trim().min(1).max(24), known: z.string().regex(ID), ...parts() }).partial())()
@@ -143,6 +143,10 @@ export function problemsOf(f: MatchFormat): string[] {
   if (goal.is === 'last' && beaten.then === 'back' && beaten.lives === undefined) no.push('Where everybody always comes back, nobody is ever the last one.')
   if (beaten.lives !== undefined && beaten.then !== 'back') no.push('Several lives are for those who come back.')
   if (beaten.help && (sides.as === 'each' || beaten.then === 'side')) no.push('Only a friend can help somebody up.')
+  if (byGoals(f)) {
+    if (sides.as === 'each' || (sides.as === 'equal' && sides.count === undefined) || (sides.as === 'equal' && (sides.count ?? 2) > 4)) no.push('With goals there are two sides, or up to four.')
+    if (beaten.then !== 'back' || beaten.lives !== undefined) no.push('Nobody is out in a match for goals.')
+  } else if (time.halves !== undefined || time.extra !== undefined) no.push('Halves and overtime are for matches with goals.')
   if (goal.is === 'most' && time.minutes === 0) no.push('"Most points" needs a time at which it is over.')
   if (typeof time.up === 'number' && time.up >= (fixed?.length ?? (sides.as === 'equal' ? sides.count ?? 2 : 0))) no.push('Nobody is on the side that wins when the time is up.')
   if (rounds.win === 'knockout' && (all || rounds.of > 5)) no.push('Going out round by round is for people against each other, and five rounds are enough for everybody.')
@@ -153,6 +157,10 @@ export function problemsOf(f: MatchFormat): string[] {
   if (f.join.includes('party') && (sides.as === 'each' || f.turns)) no.push('Friends who come together need a side of their own.')
   return no
 }
+/** Goals of a ball decide it. */
+export const byGoals = (f: Pick<MatchFormat, 'goal'>) => 'of' in f.goal && f.goal.of === 'goals'
+/** A match for goals stands still for kick-offs, a break and overtime, and all screens count that together. After this the program ends it in any case, in milliseconds. */
+export const goalsLength = (minutes: number) => (minutes * 1.6 + 5) * 60_000
 /** Minutes of one round: what the format says, else what the creator has set for every run. */
 export const minutesOf = (f: Pick<MatchFormat, 'time'> | null | undefined, minutes: number) => f?.time.minutes || minutes
 export const TOGETHER: readonly GoalId[] = ['waves', 'reach', 'boss', 'game']
@@ -162,8 +170,8 @@ export const restOf = (sizes: readonly number[], people: number) => people - siz
 
 // ---- What a game can do ----------------------------------------------------------------------------------------------
 
-/** relay: one after the other. all: the places of a side count together. */
-export const ABLE = ['help', 'rounds', 'ring', 'uneven', 'roles', 'bots', 'climb', 'find', 'turns', 'relay', 'all'] as const
+/** relay: one after the other. all: the places of a side count together. goals: "most" and "first" can count goals of a shared ball (ctx.room.ball). */
+export const ABLE = ['help', 'rounds', 'ring', 'uneven', 'roles', 'bots', 'climb', 'find', 'turns', 'relay', 'all', 'goals'] as const
 /** `match` in manifest.json, next to `rooms`. The code has to do all of it, and the room test plays it. The engine brings what is not a place or a thing of the game. */
 export const manifestMatchSchema = /* @__PURE__ */ (() => z.object({
   most: z.number().int().min(2).max(FIT.people),

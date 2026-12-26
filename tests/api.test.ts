@@ -279,6 +279,19 @@ describe('pictures', () => {
     expect((await upload(Buffer.from('not a picture'))).status).toBe(415)
   })
 
+  test('a logo that is hidden because its coin was taken off is refused at the upload, with the reason', async () => {
+    const bytes = await picture(300, 300, '#7a2fd6').png().toBuffer()
+    const { path: saved } = await (await upload(bytes)).json() as { path: string }
+    const before = games.gameDetail(game).logo
+    run('UPDATE games SET logo = ?, off_at = 1, off_why = ? WHERE id = ?', saved, 'test', game.id)
+    try {
+      const again = await upload(bytes)
+      expect(again.status).toBe(409)
+      expect(await again.json()).toEqual({ error: 'This picture belongs to a coin that was taken off this site. Use another one.', code: 'picture_off' })
+    } finally { run('UPDATE games SET logo = ?, off_at = NULL, off_why = NULL WHERE id = ?', before, game.id) }
+    expect((await upload(bytes)).status).toBe(200)
+  })
+
   test('wallets and home screens get the logo', async () => {
     const res = await metadataRoute(new Request('http://localhost:3101/api/metadata/' + game.mint), { params: Promise.resolve({ mint: game.mint }) })
     const url = `http://localhost:3101${logo}`

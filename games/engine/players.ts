@@ -117,6 +117,8 @@ export abstract class Player {
   }
   /** Called when a spare life is used. Move the player somewhere safe here if needed. */
   onRevive: (() => void) | null = null
+  /** With others, for somebody who comes in late: a computer has played for him, and this is where it stands. */
+  onPlaced: ((at: THREE.Vector3) => void) | null = null
   heal(amount: number) { if (this.dead) return; const was = this.health; this.health = Math.min(this.maxHealth, this.health + amount); if (this.health > was) { this.ctx.fx.tint('#45d08a', 0.25, 0.4) } }
 
   /** Called by the engine each update. */

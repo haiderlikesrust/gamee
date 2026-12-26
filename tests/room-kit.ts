@@ -50,16 +50,17 @@ export class CubeCamera { constructor(n, f, t) { this.renderTarget = t; this.pos
 `
 const cache = new Map<string, Promise<Built>>()
 export function build(game: Source, { root = project, manifest: change = (m) => m }: From = {}): Promise<Built> {
-  const key = JSON.stringify([game, root, change.toString()])
+  const dir = typeof game === 'string' ? path.join(root, 'games/templates', game) : path.join(project, 'tests')
+  const manifest = change(typeof game === 'string' ? JSON.parse(readFileSync(path.join(dir, 'manifest.json'), 'utf8')) : game.manifest) as unknown as Manifest
+  // By what comes out: the same function with other numbers in it is another game.
+  const key = JSON.stringify([game, root, manifest])
   let done = cache.get(key)
   if (!done) cache.set(key, (done = bundle()))
   return done
   async function bundle(): Promise<Built> {
-    const dir = typeof game === 'string' ? path.join(root, 'games/templates', game) : path.join(project, 'tests')
-    const manifest = change(typeof game === 'string' ? JSON.parse(readFileSync(path.join(dir, 'manifest.json'), 'utf8')) : game.manifest) as unknown as Manifest
     const engine = path.join(root, { soft: 'games/engine', real: 'games/engine-real', blocky: 'games/engine-blocky' }[manifest.look], 'index.ts'), three = path.join(project, 'node_modules/three')
     const out = await esbuild.build({
-      stdin: { contents: `import { boot } from '@ploot/engine'; import game from './main.js'; let ctx; const g = Object.create(game); g.setup = (c) => { ctx = c; return game.setup(c) }; const going = boot(g); going.catch(() => {}); export const get = () => ctx; export { game, going }`, resolveDir: dir, loader: 'js' },
+      stdin: { contents: `import { boot } from '@ploot/engine'; import game, * as all from './main.js'; let ctx; const g = Object.create(game); g.setup = (c) => { ctx = c; return game.setup(c) }; const going = boot(g); going.catch(() => {}); export const get = () => ctx; export const inside = all.inside_; export { game, going }`, resolveDir: dir, loader: 'js' },
       bundle: true, write: false, format: 'iife', globalName: 'made', target: 'es2024', platform: 'browser', legalComments: 'none', logLevel: 'silent', metafile: true, tsconfig: path.join(project, 'tsconfig.json'), define: { 'process.env.NODE_ENV': '"production"', TESTER: 'true' }, nodePaths: [path.join(project, 'node_modules')],
       plugins: [{ name: 'bench', setup(b) {
         b.onResolve({ filter: /^@ploot\/engine$/ }, () => ({ path: engine }))
@@ -67,6 +68,10 @@ export function build(game: Source, { root = project, manifest: change = (m) => 
         b.onResolve({ filter: /^three-itself$/ }, () => ({ path: path.join(three, 'build/three.module.js') }))
         b.onLoad({ filter: /.*/, namespace: 'pretend' }, () => ({ contents: PRETEND, loader: 'js', resolveDir: project }))
         b.onLoad({ filter: /[\\/]manifest\.json$/ }, () => ({ contents: JSON.stringify(manifest), loader: 'json' }))
+        // What the cards keep to themselves: a test has to see that no hand of somebody else lies on a computer.
+        if (game === 'cards') b.onLoad({ filter: /cards[\\/]main\.js$/ }, (a) => ({ contents: `${readFileSync(a.path, 'utf8')}\nexport const inside_ = { get night() { return night } }`, loader: 'js' }))
+        // The boards of the gem table, to see whether what lies on a tray is what all others count.
+        if (game === 'puzzle') b.onLoad({ filter: /puzzle[\\/]main\.js$/ }, (a) => ({ contents: `${readFileSync(a.path, 'utf8')}\nexport const inside_ = { get game() { return game } }`, loader: 'js' }))
         if (typeof game !== 'string') {
           b.onResolve({ filter: /^\.\/main\.js$/ }, () => ({ path: path.join(dir, 'main.js'), namespace: 'small' }))
           b.onResolve({ filter: /manifest\.json$/, namespace: 'small' }, () => ({ path: 'manifest.json', namespace: 'small' }))
@@ -78,7 +83,7 @@ export function build(game: Source, { root = project, manifest: change = (m) => 
   }
 }
 
-interface Made { get(): Ctx | undefined; game: Game; going: Promise<void> }
+interface Made { get(): Ctx | undefined; game: Game; going: Promise<void>; inside: unknown }
 const NOBODY: GamePlayer = { balance: 0, tier: { id: 'everyone', name: 'Everyone', minHold: 0, perks: { scoreMultiplier: 1, extraLives: 0, discount: 0, unlocks: [], items: [] } }, groups: [], badges: [], inventory: {} }
 
 /** Lets everything go on that waits for a promise. */

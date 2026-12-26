@@ -26,12 +26,13 @@ export interface LoadoutOptions {
   /** Changes single numbers: { rifle: { damage: 40, magazine: 45 } }. */ stats?: Partial<Record<GunKind, Partial<GunStats>>>
   /** Paint and gloves, see viewGun. */ look?: ViewGunLook
   /** Every gun a player of this game can get, also from the ground. With others nobody is believed who hits harder or farther than these. All guns when left out. */ all?: readonly GunKind[]
+  /** How much harder the rarest gun hits than its kind does, for carry() with numbers of its own. 1. */ hardest?: number
   onShot?: (kind: GunKind) => void
   /** After a hit on an enemy. */ onHit?: (m: Foe, damage: number, head: boolean) => void
 }
 /** How hard a bullet pushes, next to a rifle. For a shotgun it is the whole load. */
 const PUNCH: Partial<Record<GunKind, number>> = { pistol: 0.7, smg: 0.7, marksman: 1.3, shotgun: 1.9, sniper: 1.9, lmg: 1.1 }
-interface Slot { kind: GunKind; stats: GunStats; ammo: number; left: number; /** Picked up from the ground, the next one takes its place. */ found?: boolean }
+interface Slot { kind: GunKind; stats: GunStats; ammo: number; left: number; /** Picked up from the ground, the next one takes its place. */ found?: boolean; /** Whatever a game wants to know of it, like how rare it is. */ note?: string }
 const RIGHT = new THREE.Vector3(), UP = new THREE.Vector3(), DIR = new THREE.Vector3(), TIP = new THREE.Vector3(), END = new THREE.Vector3(), TURN = new THREE.Vector2()
 
 export class Loadout {
@@ -53,7 +54,7 @@ export class Loadout {
     for (const [a, key, arrow] of [['up', 'KeyW', 'ArrowUp'], ['down', 'KeyS', 'ArrowDown'], ['left', 'KeyA', 'ArrowLeft'], ['right', 'KeyD', 'ArrowRight']] as const) i.bind(a, { keys: [key] }).bind(`look-${a}`, { keys: [arrow] })
     if (kinds.length > 1) i.bind('next', { touch: 'Swap' })
     if (this.grenades) i.bind('ability', { touch: 'Grenade' })
-    if (ctx.room.together) for (const k of new Set([...(o.all ?? GUN_KINDS), ...kinds])) { const g = { ...GUN_STATS[k], ...o.stats?.[k] }; ctx.room.knows(Math.max(g.damage * g.pellets * this.damage * (o.head ?? 2.4), 75 * this.damage), Math.max(g.range, 3)) }
+    if (ctx.room.together) for (const k of new Set([...(o.all ?? GUN_KINDS), ...kinds])) { const g = { ...GUN_STATS[k], ...o.stats?.[k] }; ctx.room.knows(Math.max(g.damage * g.pellets * this.damage * (o.hardest ?? 1) * (o.head ?? 2.4), 75 * this.damage), Math.max(g.range, 3)) }
     this.equip(0)
   }
   get kind() { return this.slots[this.at]!.kind }
@@ -89,6 +90,21 @@ export class Loadout {
     this.ctx.input.bind('next', { touch: 'Swap' })
     return true
   }
+  /**
+   * For games in which a player carries so many guns and finds the same one plain or rare: takes it with its own numbers. With both hands
+   * full it takes the place of the one he holds, or of the one with fewer rounds while he holds a blade. What he lets go of comes back, to be laid on the ground.
+   */
+  carry(kind: GunKind, o: { stats?: Partial<GunStats>; ammo?: number; left?: number; most?: number; note?: string; /** Takes the place of this one, whatever he holds. */ instead?: GunKind } = {}): Readonly<Slot> | null {
+    const base = GUN_STATS[kind]; if (!base) throw new Error(`Unknown gun "${String(kind)}". There is ${GUN_KINDS.join(', ')}`)
+    const stats = { ...base, ...this.o.stats?.[kind], ...o.stats }, slot: Slot = { kind, stats, ammo: Math.min(o.ammo ?? stats.magazine, stats.magazine), left: Math.round(o.left ?? stats.magazine * 2), note: o.note }
+    const guns = this.slots.filter((k) => k.kind !== 'knife'), held = this.slots[this.at]!, blade = held.kind === 'knife'
+    let old: Slot | null = guns.find((k) => k.kind === o.instead) ?? null, i: number
+    if (old) { i = this.slots.indexOf(old); this.slots[i] = slot } else if (guns.length < (o.most ?? 2)) { i = guns.length; this.slots.splice(i, 0, slot); if (this.at >= i) this.at++ } else { old = blade ? guns.reduce((a, b) => (a.ammo + a.left <= b.ammo + b.left ? a : b)) : held; i = this.slots.indexOf(old); this.slots[i] = slot }
+    this.busy = 0; this.after = null; this.raised = 0.9
+    this.view.holster(() => this.equip(i))
+    this.ctx.input.bind('next', { touch: 'Swap' })
+    return old
+  }
   /** Takes everything away and gives this gun instead, for a match in which it changes with every rival who is beaten. */
   only(kind: GunKind) { const base = GUN_STATS[kind]; if (!base) throw new Error(`Unknown gun "${String(kind)}". There is ${GUN_KINDS.join(', ')}`); const stats = { ...base, ...this.o.stats?.[kind] }; this.slots.splice(0, Infinity, { kind, stats, ammo: stats.magazine, left: Math.round(stats.spare * (this.o.spare ?? 1)) }); this.busy = 0; this.after = null; this.equip(0) }
   /** share 1 fills everything up. Returns false when it was full. */
@@ -111,7 +127,7 @@ export class Loadout {
   private show() {
     const s = this.slots[this.at]!, hud = this.ctx.hud, blade = s.kind === 'knife'
     hud.ammo(blade || this.gone ? null : s.ammo, s.left, s.stats.name); hud.slots(this.slots.map((k) => k.stats.name), this.at)
-    if (this.o.grenades !== undefined) hud.stat('grenades', 'Grenades', this.grenades)
+    if (this.o.grenades !== undefined) hud.stat('grenades', 'Grenades', this.grenades || (this.o.grenades > 0 ? 0 : null))
   }
   reload() {
     const s = this.slots[this.at]!
