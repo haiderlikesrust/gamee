@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { STEP_TEXT } from '@/components/game/build-steps'
+import { STEP_TEXT } from '@/lib/step-text'
 import { CheckIcon } from '@/components/game/icons'
 import { Slider } from '@/components/rules/fields'
 import { cx } from '@/components/ui'

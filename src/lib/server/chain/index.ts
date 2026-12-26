@@ -94,7 +94,7 @@ export type FullAdapter = Omit<ChainAdapter, 'claimFees'> & {
 }
 
 /** What a wallet needs besides the first buy: rent for the new accounts and network fees, in lamports, with a little room. */
-const REAL_LAUNCH_COST = 25_000_000n
+export const REAL_LAUNCH_COST = 25_000_000n
 export const launchCost = () => (env().CHAIN_MODE === 'demo' ? 0n : REAL_LAUNCH_COST)
 
 /**

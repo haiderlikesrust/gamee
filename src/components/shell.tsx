@@ -25,6 +25,7 @@ const NAV = [
   { href: '/stats', label: 'Stats' },
   { href: '/create', label: 'Create' },
   { href: '/how', label: 'How it works' },
+  { href: '/docs', label: 'Docs' },
 ]
 
 export function Shell({ mode, children }: { mode: ChainMode; children: ReactNode }) {

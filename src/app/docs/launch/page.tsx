@@ -1,0 +1,91 @@
+import type { Metadata } from 'next'
+import { B, List, Note, P, Prompt, Section, Shot, Table, To, Top } from '@/components/docs/parts'
+import { ButtonLink } from '@/components/ui'
+import { docsPage } from '@/lib/docs-pages'
+import { REAL_LAUNCH_COST } from '@/lib/server/chain'
+import { PROMPTS } from '@/lib/server/docs-examples'
+import { env } from '@/lib/server/env'
+import { higgsfieldOn } from '@/lib/server/docs-facts'
+
+export const metadata: Metadata = { title: 'Launch a game', description: docsPage('launch').line }
+
+export default function LaunchPage() {
+  const cost = Number(REAL_LAUNCH_COST) / 1e9
+  return (
+    <>
+      <Top slug="launch">Three steps and one signature. Only the first two need an answer from you, and the page remembers what you typed if you leave.</Top>
+
+      <Section page="launch" id="before">
+        <List>
+          <li><B>A Solana wallet</B> such as Phantom or Solflare. You connect it at the end, so you can look at everything first.</li>
+          <li><B>About {cost} SOL</B> for the accounts that a new coin needs on Solana, and for network fees. What you want to buy of your own coin comes on top.</li>
+          <li><B>A name, a ticker, a logo</B> and an idea in a few sentences.</li>
+        </List>
+        <Note title="A coin is public and permanent">Name, ticker and logo cannot be changed after the launch, and nobody can undo one. The game, its rules and its description can change.</Note>
+      </Section>
+
+      <Section page="launch" id="coin">
+        <Shot name="coin" alt="Step 1 of the launch with name, ticker, logo and description filled in">Step 1, filled in for an invented coin.</Shot>
+        <Table label="Fields of step 1" head={['Field', 'What to write', 'Example']} rows={[
+          ['Name', 'The name of the coin and its game. Up to 32 characters.', 'Lantern Bay'],
+          ['Ticker', '2 to 10 letters or numbers. Players see it everywhere in the game.', 'GLOW'],
+          ['Logo', 'A picture up to 25 MB. You can move and cut it. It also hangs in the game on posters and flags.', 'A lantern on dark blue'],
+          ['Description', 'Optional, up to 500 characters. What people read under the name.', 'Keep the harbour lit until morning.'],
+          ['Links', 'Optional. X, Telegram and a website.', 'x.com/yourgame'],
+          ['Dev buy', 'Optional. How much SOL you spend on your own coin in the same moment it launches. Everybody can see it.', '0.5'],
+        ]} />
+        <P>Do not use the name, logo or characters of somebody else. Such coins and games can be taken down.</P>
+      </Section>
+
+      <Section page="launch" id="game">
+        <P>Describe the game in your own words, from 8 up to 2,000 characters. Ploot picks the closest starting game by itself and shows you which one. You can play that one before you launch, and pick another.</P>
+        <Prompt label="An example">{PROMPTS[0]!.prompt}</Prompt>
+        <Shot name="prompt" alt="Step 2 of the launch with a description of a game and the starting game that fits it">Step 2. Below the description stand the starting game that fits, and what the AI is going to build.</Shot>
+        <P>Then come a few choices. All of them have a sensible answer already:</P>
+        <List>
+          <li><B>Questions from the AI.</B> Short ones with answers to tap, about what your description leaves open. Skip what you do not care about.</li>
+          <li><B>What must be in it, and what never.</B> One line each. The AI gets them with every build step.</li>
+          <li><B>Playing together.</B> Alone, as a team or against each other. See <To page="together">Playing together</To>.</li>
+          <li><B>Who builds it.</B> Claude or ChatGPT. You can change that later.</li>
+          <li><B>Your coin in the game.</B> Its logo and ticker on posters, flags and boards. On, unless you switch it off.</li>
+          {higgsfieldOn() && <li><B>Pictures from Higgsfield.</B> The AI may order pictures for your game there. They are paid from the building money of your game.</li>}
+        </List>
+        <Note title="Ploot does not launch what it cannot build">If you ask for something the games here cannot do, the page says so before the launch and offers what comes closest. You take that or change your words. Until then the launch button waits.</Note>
+      </Section>
+
+      <Section page="launch" id="rules">
+        <P>Everything in this step is optional, and all of it can be changed after the launch for free. Skip it, and your game runs by itself: half of the treasury’s fees fill the prize pot, which pays the best players of every day, and half buy back the coin.</P>
+        <Shot name="book" alt="Step 3 of the launch, with the chapters for money, rules, players, shop and feel">Step 3. Open only the chapters you care about.</Shot>
+        <List>
+          <li><B>Money, contests and events:</B> <To page="rules">Rules and rewards</To>.</li>
+          <li><B>Players, shop and treasury:</B> <To page="holders">Holders, shop and treasury</To>.</li>
+          <li><B>Feel:</B> light, weather, how long a run lasts, and the numbers the game runs on, like how fast somebody walks.</li>
+          <li><B>Notes for the AI:</B> a wish for every build step.</li>
+        </List>
+        <P>Did you write a rule into your description, like “give 500 coins for every boss”? Then it waits here as a finished rule. It counts once you add it.</P>
+      </Section>
+
+      <Section page="launch" id="sign">
+        <List steps>
+          <li>The box beside the steps, or below them on a phone, always shows your coin, the fee and what your wallet pays. Read it once more.</li>
+          <li>Press <B>Launch</B>. If you have not yet, you connect your wallet and sign in. That is a message, not a payment.</li>
+          <li>Read what your wallet shows you. Then sign.</li>
+          <li>A sheet says that your coin is live, with the link to play and the link to your studio.</li>
+        </List>
+        <Shot name="summary" alt="The summary before the launch, with the coin, the game and what the wallet pays">The box, before anything is signed. In our test copy a launch costs nothing.</Shot>
+        <P>The coin starts at a market cap of <B>${env().START_CAP_USD.toLocaleString('en-US')}</B>. If the wallet or the network says no, nothing is launched and your answers are still there.</P>
+      </Section>
+
+      <Section page="launch" id="first-hour">
+        <P>The starting game is playable at once. The AI begins with your own version of it as soon as it is its turn, and goes on as people trade. A good first hour:</P>
+        <List steps>
+          <li><B>Play your own game</B> full screen, so you know what people see.</li>
+          <li><B>Share the play link,</B> not only the chart. A game is the reason to stay.</li>
+          <li><B>Start one short contest.</B> For example every 30 minutes, for the best 3. See <To page="rules" section="contests">Contests</To>.</li>
+          <li><B>Open the studio</B> and say what should come first. See <To page="studio">Direct the AI</To>.</li>
+        </List>
+        <div className="pt-3"><ButtonLink href="/create" tone="ink" size="lg">Launch a coin</ButtonLink></div>
+      </Section>
+    </>
+  )
+}
