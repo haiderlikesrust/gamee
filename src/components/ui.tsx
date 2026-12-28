@@ -1,12 +1,13 @@
 'use client'
 
 import { BRAND } from '@/lib/types'
+import { cx } from './cx'
 import Link from 'next/link'
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 
 // Every page is built from these. Add variants here instead of restyling in place.
 
-export const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' ')
+export { cx }
 
 type Tone = 'coin' | 'ink' | 'quiet' | 'ghost' | 'danger'
 type Size = 'sm' | 'md' | 'lg'

@@ -5,17 +5,10 @@ import Link from 'next/link'
 import type { Starter } from '@/lib/server/starters'
 import { PlayIcon } from '../game/icons'
 import { ButtonLink, cx } from '../ui'
-import { NoCoin } from './stage'
 
-/** What the home page shows in place of the coins as long as there are none, and after them while there are few. */
-export function StartGames({ games, alone }: { games: Starter[]; /** No coins yet, so a link to the games of the site means these. */ alone?: boolean }) {
-  return (
-    <section id="starts" aria-labelledby={alone ? 'games' : 'starts-title'} className="scroll-mt-6">
-      <h2 id={alone ? 'games' : 'starts-title'} className="text-4xl sm:text-5xl">Games to start from</h2>
-      <p className="mb-8 mt-3 max-w-2xl text-lg text-ink-2">Every coin starts with the one closest to its idea, so its game can be played from the first minute. Then its trading fees pay the AI to turn it into a game of its own.</p>
-      <StartGrid games={games} />
-    </section>
-  )
+/** Where a game has no coin yet: the outline of one, never in yellow. */
+function NoCoin({ className }: { className?: string }) {
+  return <svg viewBox="0 0 56 56" className={cx('shrink-0 text-ink-3', className)} fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden><circle cx="28" cy="28" r="25" strokeDasharray="7.2 5.9" /><path d="M28 20v16" /></svg>
 }
 
 /** Three or four next to each other, whichever leaves the smaller hole in the last row. */

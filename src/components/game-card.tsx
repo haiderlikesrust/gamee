@@ -37,7 +37,7 @@ export function EarnLine({ game, brief }: { game: Pick<Game, 'prize' | 'rulePay'
 }
 
 /** Two links that never sit inside each other: the name covers the whole card, and Play lies on top of it. */
-export function GameCard({ game, className }: { game: Game; className?: string }) {
+export function GameCard({ game, className, light }: { game: Game; className?: string; /** On a phone a picture with two dots per point is enough here, because the page has films to load as well. */ light?: boolean }) {
   const change = game.change24h
   const building = game.milestone.state === 'building'
   const now = cardEarning(game)
@@ -46,7 +46,7 @@ export function GameCard({ game, className }: { game: Game; className?: string }
     <article className={cx('group relative min-w-0', game.platform && 'on-gold', className)}>
       {game.platform && <GoldPlate className="-inset-3 rounded-[36px]" />}
       <div className="relative aspect-[16/9] overflow-hidden rounded-card bg-sunken">
-        <Cover game={game} label sizes="(min-width: 1024px) 400px, (min-width: 640px) 50vw, 100vw" className="group-hover:scale-[1.03]" />
+        <Cover game={game} label sizes={`(min-width: 1024px) 400px, (min-width: 640px) 50vw, ${light ? '55vw' : '100vw'}`} className="group-hover:scale-[1.03]" />
         {event ? <Tag right={game.platform} icon={<CalendarIcon className="size-4" />}>{event.name}</Tag> : building && <Tag right={game.platform} icon={<WrenchIcon className="size-4 animate-working" />}>Being built</Tag>}
       </div>
       {game.versionN !== null && (

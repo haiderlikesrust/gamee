@@ -7,7 +7,14 @@
 
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
-:root {
+/* Screens that are much wider than high, only used on the home page. A picture over their whole width would show a strip
+   of the game, so words stand beside it: side is the first screen, beside one star scene, trio all three in one row. */
+@custom-variant side { @media (min-width: 1900px) and (min-aspect-ratio: 23/10), (min-width: 3200px) { @slot; } }
+@custom-variant beside { @media (min-width: 1900px) and (max-width: 3899px) and (min-aspect-ratio: 23/10), (min-width: 3200px) and (max-width: 3899px), (min-width: 3900px) and (max-aspect-ratio: 2299/1000) { @slot; } }
+@custom-variant trio { @media (min-width: 3900px) and (min-aspect-ratio: 23/10) { @slot; } }
+
+/* data-theme can also stand on a part of a page: the wallet of the home page is always dark, and the field in it always light. */
+:root, [data-theme='light'] {
   color-scheme: light;
   --bg: #f3f5f8;
   --surface: #ffffff;
@@ -30,6 +37,8 @@
   --pot-build: #4391de;
   --pot-burn: #cb5626;
   --float: 0 1px 2px rgb(23 25 31 / 0.04), 0 18px 40px -18px rgb(23 25 31 / 0.18);
+  /* The wallet on the home page. Light text stands on it in both themes. */
+  --pocket: #17191f;
 }
 
 [data-theme='dark'] {
@@ -50,6 +59,7 @@
   --down: #f4928a;
   --down-soft: #3a1f1f;
   --float: 0 1px 2px rgb(0 0 0 / 0.3), 0 22px 48px -20px rgb(0 0 0 / 0.7);
+  --pocket: #272c37;
 }
 
 @theme inline {
@@ -68,6 +78,7 @@
   --color-up-soft: var(--up-soft);
   --color-down: var(--down);
   --color-down-soft: var(--down-soft);
+  --color-pocket: var(--pocket);
   --color-pot-prizes: var(--pot-prizes);
   --color-pot-events: var(--pot-events);
   --color-pot-build: var(--pot-build);
@@ -188,6 +199,28 @@
   [data-theme='dark'] & { background: linear-gradient(90deg, transparent, rgb(255 226 150 / 0.13), transparent); }
   @media (prefers-reduced-motion: reduce) { animation: none !important; }
 }
+
+/* The large words of the home page. */
+@utility loud { font-family: var(--font-display); font-weight: 700; letter-spacing: -0.035em; line-height: 0.95; text-wrap: balance; }
+
+/* The coin that looks at you: the eye of the logo, see components/home/coin.tsx. */
+@utility eye {
+  position: relative;
+  display: block;
+  border-radius: 50%;
+  background: var(--coin);
+  container-type: inline-size;
+  & > i { position: absolute; inset: 0; border-radius: 50%; }
+  & > i::after { content: ''; position: absolute; left: 28.5%; top: 28.5%; width: 43%; height: 43%; border-radius: 50%; background: var(--coin-ink); transform: translate(calc(var(--px, 0.62) * 24cqw), calc(var(--py, 0.17) * 24cqw)); transition: transform 180ms ease-out; }
+}
+@utility seat {
+  &.seat-empty > * { visibility: hidden; }
+  &.seat-land > * { animation: seat-land 480ms var(--ease-soft); }
+}
+@utility seat-ring {
+  &.seat-empty::before { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 3px dashed color-mix(in oklab, var(--ink) 34%, transparent); }
+}
+@keyframes seat-land { 0% { transform: translateY(-14%); } 45% { transform: translateY(5%); } 100% { transform: none; } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; scroll-behavior: auto !important; }

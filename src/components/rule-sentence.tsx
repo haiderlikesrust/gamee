@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { CheckIcon, PauseIcon, PlayIcon, SparkIcon } from './game/icons'
+import { useMoving, useSeen } from './home/moving'
 import { needsAi, next, optionText, OPTIONS, PARTS, pieces, put, ruleAt, type Part, type Picked } from './rule-options'
 import { cx } from './ui'
 
@@ -9,17 +10,8 @@ const START: Picked = { when: 0, who: 1, then: 0, limit: 0 }
 const EVERY = 3200
 const NAMES: Record<Part, string> = { when: 'When it happens', who: 'Who it is for', then: 'What happens', limit: 'How often' }
 
-/** True while the element is on screen, so nothing moves where nobody looks. */
-function useSeen<T extends Element>() {
-  const ref = useRef<T>(null)
-  const [seen, setSeen] = useState(false)
-  useEffect(() => {
-    const o = new IntersectionObserver(([e]) => setSeen(!!e?.isIntersecting), { threshold: 0.4 })
-    if (ref.current) o.observe(ref.current)
-    return () => o.disconnect()
-  }, [])
-  return [ref, seen] as const
-}
+/** Four parts, each a little further in than the one before, like steps. */
+const INDENT = ['', 'sm:ml-[4vw]', 'sm:ml-[8vw]', 'sm:ml-[12vw]']
 
 /** A rule in one sentence. Every part is a button, and pressing it puts in the next thing that is possible. */
 function Sentence({ picked, active, onPick, className }: { picked: Picked; /** The part whose options are open below. */ active?: Part; onPick: (part: Part) => void; className?: string }) {
@@ -50,11 +42,12 @@ function Works({ picked }: { picked: Picked }) {
 
 /** For the home page: the sentence changes by itself until somebody takes over. */
 export function RuleTeaser() {
-  const [ref, seen] = useSeen<HTMLDivElement>()
+  const [ref, seen] = useSeen<HTMLDivElement>(0.4)
   const [picked, setPicked] = useState(START)
-  const [moving, setMoving] = useState(false)
+  /** The page has one switch for everything that moves, and this has its own on top, because somebody may want to read. */
+  const page = useMoving()
+  const [held, setHeld] = useState(false), moving = page && !held
   const turn = useRef(0)
-  useEffect(() => setMoving(!matchMedia('(prefers-reduced-motion: reduce)').matches), [])
   useEffect(() => {
     if (!moving || !seen) return
     const t = setInterval(() => {
@@ -64,17 +57,23 @@ export function RuleTeaser() {
     return () => clearInterval(t)
   }, [moving, seen])
 
+  const text = pieces(ruleAt(picked)!)
   return (
     <div ref={ref}>
       {/* As tall as the longest sentence, so nothing below moves. */}
-      <div className="min-h-[7.2em] text-[30px] leading-[1.2] sm:min-h-[4.8em] sm:text-[44px] lg:min-h-[3.6em] lg:text-[54px]">
-        <Sentence picked={picked} onPick={(part) => { setMoving(false); setPicked((p) => next(p, part)) }} />
+      <div className="flex min-h-[9.2em] flex-col items-start justify-center gap-2 text-[clamp(27px,4.5vw,84px)] sm:min-h-[6.6em] sm:gap-3">
+        {PARTS.map((part, i) => (
+          <button key={part} type="button" onClick={() => { setHeld(true); setPicked((p) => next(p, part)) }} aria-label={`${text[part]} Change: ${NAMES[part].toLowerCase()}`}
+            className={cx('loud max-w-full rounded-[0.72em] bg-surface px-[0.5em] pb-[0.32em] pt-[0.28em] text-left leading-[1.02]! transition duration-200 ease-soft hover:bg-ink hover:text-bg active:scale-[0.99]', INDENT[i])}>
+            <span key={text[part]} className="inline-block animate-swap">{text[part]}</span>
+          </button>
+        ))}
       </div>
       <div className="mt-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <Works picked={picked} />
-        <button type="button" onClick={() => setMoving((m) => !m)} className="-mx-3 inline-flex h-11 items-center gap-1.5 rounded-control px-3 text-[15px] font-semibold text-ink-2 transition hover:bg-sunken hover:text-ink dark:hover:bg-line/60">
+        {page && <button type="button" onClick={() => setHeld(!held)} className="-mx-3 inline-flex h-11 items-center gap-1.5 rounded-control px-3 text-[15px] font-semibold text-ink-2 transition hover:bg-sunken hover:text-ink dark:hover:bg-line/60">
           {moving ? <PauseIcon className="size-4.5" /> : <PlayIcon className="size-4.5" />}{moving ? 'Hold still' : 'Show me more'}
-        </button>
+        </button>}
       </div>
       <p role="status" className="sr-only">{moving ? '' : Object.values(pieces(ruleAt(picked)!)).join(' ')}</p>
     </div>

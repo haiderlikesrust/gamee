@@ -13,7 +13,7 @@ import { useWallet, WalletButton, WalletProvider, type ChainMode } from './walle
 const pageClass = 'mx-auto w-full max-w-[1280px] px-5 sm:px-8'
 
 /** Only the page of a game itself and the list of all of them. A studio is a page like any other. */
-const wide = (path: string) => /^\/(g\/[^/]+|explore)$/.test(path) && WIDE
+const wide = (path: string) => (path === '/' ? 'max-w-[1920px]! lg:px-10!' : /^\/(g\/[^/]+|explore)$/.test(path) && WIDE)
 
 /** Page width and side padding. Every full page uses this. */
 export function Page({ className, children }: { className?: string; children: ReactNode }) {
@@ -85,7 +85,7 @@ function Header() {
   useStartAtTop(path)
 
   return (
-    <header className={cx(pageClass, wide(path), 'flex h-[72px] items-center gap-2')}>
+    <header className={cx(pageClass, wide(path), path === '/' && 'side:max-w-none!', 'flex h-[72px] items-center gap-2')}>
       <Link href="/" className="group -ml-1 flex h-11 items-center rounded-control px-1" aria-label={`${BRAND.name} home`}>
         <Wordmark className="h-9 w-auto" />
       </Link>
@@ -122,9 +122,11 @@ function Header() {
 function Footer() {
   const nav = useNav()
   const path = usePathname()
+  /** The home page ends in a dark wallet, and the footer is its lower part. */
+  const inside = path === '/'
   return (
     // --dock: the bar a page keeps at the bottom of a small screen.
-    <footer className={cx(pageClass, wide(path), 'mt-24 pb-[calc(2.5rem+var(--dock,0px))]')}>
+    <footer className={inside ? 'bg-pocket' : 'mt-24'}><div data-theme={inside ? 'dark' : undefined} className={cx(pageClass, wide(path), inside && 'text-ink', 'pb-[calc(2.5rem+var(--dock,0px))]')}>
       <div className="flex flex-col gap-6 pt-8 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <Wordmark className="h-8 w-auto" />
@@ -134,6 +136,6 @@ function Footer() {
           {nav.map((n) => <Link key={n.href} href={n.href} className="flex h-11 items-center rounded-control px-3 text-sm font-medium text-ink-2 hover:text-ink">{n.label}</Link>)}
         </nav>
       </div>
-    </footer>
+    </div></footer>
   )
 }
