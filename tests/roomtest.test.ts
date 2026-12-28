@@ -42,6 +42,7 @@ describe('what the test makes of what it has seen', () => {
     ['result', { ended: false }],
     ['result', { results: [{ says }, null] }],
     ['result', { results: [{ says }, { says: null }] }],
+    ['result', { results: [{ says }, { says: [] }] }],
     ['again', { second: null }],
     ['again', { second: [proof({ moved: nobody, heard: 0 }), proof({ moved: nobody, heard: 0 })] }],
     ['refused', { played: [proof(), proof({ refused: 1 })] }],
@@ -85,6 +86,7 @@ describe('what the test makes of what it has seen', () => {
     expect(judge({ way: 'versus', as: 'last' }, { ...rounds, round: false, second: null }, 'rounds')).toEqual([SAYS.round])
     expect(judge({ way: 'versus', as: 'last' }, { ...rounds, second: [proof(), proof({ begun: 8 })] }, 'rounds')).toEqual([SAYS.begun])
     const sides = { ...good, second: null, without: null, late: null }
+    const nobody = [{ says: [0, 0, 0, 0, 0, 0, 0, 0] }, { says: [0, 0, 0, 0, 0, 0, 0, 0] }]; expect(judge({ way: 'versus', as: 'race' }, { ...sides, results: nobody }, 'sides')).toEqual([]); expect(judge({ way: 'versus', as: 'fight' }, { ...sides, results: nobody }, 'sides')).toEqual([SAYS.result])
     expect(judge({ way: 'versus', as: 'fight' }, sides, 'sides')).toEqual([]); expect(judge({ way: 'versus', as: 'fight' }, { ...sides, ended: false }, 'sides')).toEqual([SAYS.result])
   })
   test('and never at more than two of them, however much a game can do', () => {

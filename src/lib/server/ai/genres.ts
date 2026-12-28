@@ -496,6 +496,23 @@ export const GENRES: Record<TemplateId, Genre> = {
     ],
     ranks: ['Starter', 'Captain', 'Club legend'],
   },
+  // Only whole phrases about real driving. A bare "racing" stays with the racer, and every phrase here is longer than the one of the racer in it.
+  motorsport: {
+    near: ['racer', 'carball', 'city'],
+    has: ['racer'],
+    does: [
+      ['(?:super |very |highly |ultra |really )?realistic (?:\\w+ )?rac(?:e|es|ing)(?: games?| sims?)?', 'realistic (?:car |driving )+(?:games?|sims?)', 'rac(?:e|es|ing) games? (?:\\w+ ){0,3}(?:realistic|photo ?realistic)', 'rac(?:e|ing) sim(?:ulator|ulation)?s?', 'motor ?sports?', '(?:super|hyper) ?cars? rac(?:e|es|ing)', 'rac(?:e|es|ing) (?:super|hyper) ?cars?', 'gt3? rac(?:e|es|ing)', 'touring car rac(?:e|es|ing)'],
+      ['(?:cliff|coast|coastal|ocean|seaside) roads? rac(?:e|es|ing)', 'rac(?:e|es|ing) (?:\\w+ ){0,3}(?:cliff|coast|coastal) roads?', 'real racing lines?', 'braking points?'],
+    ],
+    abroad: ['carreras? realistas?', 'realistisches? (?:autorennen|rennspiel)', 'corridas? realistas?', 'course de voitures realiste'],
+    about: [[1, 'realistic tyres?', 'grip of the tyres'], [1, 'start lights']],
+    famous: [],
+    shop: [
+      ['Spare tyres', TRY, 'lives', 1, 25_000], ['Grandstand', SCORE, 'score', 1.2, 40_000],
+      ['{a} engine map', 'A top speed that is 5% higher.', 'speed', 1.05, 450_000], ['Lighter wheels', 'Another 5% speed from less weight.', 'speed', 1.05, 300_000], ['{a} livery', 'New colours for your car.', 'skin', 1, 750_000],
+    ],
+    ranks: ['Test driver', 'Race driver', 'Team principal'],
+  },
   carball: {
     near: ['racer', 'football', 'runner'],
     has: ['racer', 'football'],

@@ -40,8 +40,11 @@ export interface UseRoom {
   close: () => void
 }
 
-/** who: the signed-in wallet. told: a match has brought something, or has not. */
-export function useRoom({ mint, who, told }: { mint: string; who: string | null; told: World['told'] }): UseRoom {
+/**
+ * who: the signed-in wallet. told: a match has brought something, or has not. own: answers the questions about a match itself, for a
+ * game without a coin, and remembers the seat itself. It has to stay the same object.
+ */
+export function useRoom({ mint, who, told, own }: { mint: string; who: string | null; told: World['told']; own?: Pick<World, 'enter' | 'worth' | 'got' | 'report' | 'keep'> }): UseRoom {
   const [view, setView] = useState<LinkView | null>(null)
   const link = useRef<Link | null>(null)
   const tell = useRef(told)
@@ -59,8 +62,9 @@ export function useRoom({ mint, who, told }: { mint: string; who: string | null;
       after(ms, run) { const t = setTimeout(run, ms); return () => clearTimeout(t) },
       keep: (code) => remember(mint, code),
       told: (got, current) => tell.current(got, current),
+      ...own,
     }
-  }, [mint])
+  }, [mint, own])
 
   const enter = useCallback((body: RoomEntryBody) => {
     if (!link.current) {
@@ -73,20 +77,20 @@ export function useRoom({ mint, who, told }: { mint: string; who: string | null;
   const close = useCallback(() => {
     link.current?.end()
     link.current = null
-    remember(mint, null)
+    world.keep(null)
     setView(null)
-  }, [mint])
+  }, [world])
 
   useEffect(() => {
     const seen = () => link.current?.hide(document.visibilityState === 'hidden')
     // The time counts from when the tab was left, not from when somebody came in.
-    const left = () => { const v = link.current?.view; if (v?.open && v.code && v.step !== 'out') remember(mint, v.code) }
+    const left = () => { const v = link.current?.view; if (v?.open && v.code && v.step !== 'out') world.keep(v.code) }
     const online = () => link.current?.awake()
     document.addEventListener('visibilitychange', seen)
     window.addEventListener('online', online)
     window.addEventListener('pagehide', left)
     return () => { document.removeEventListener('visibilitychange', seen); window.removeEventListener('pagehide', left); window.removeEventListener('online', online) }
-  }, [mint])
+  }, [world])
   useEffect(() => () => { link.current?.end(); link.current = null }, [])
 
   // Signing in between two matches keeps the seat, and the next match counts. During one the next ticket does it.

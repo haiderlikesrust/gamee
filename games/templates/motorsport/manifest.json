@@ -1,0 +1,37 @@
+{
+  "engine": 1,
+  "template": "motorsport",
+  "look": "real",
+  "title": "Coast Lap",
+  "tagline": "Eight fast cars, one coast road, two laps. First over the line wins.",
+  "rooms": [{ "way": "versus", "as": "race", "most": 8, "line": "Up to {n} racers on one coast.", "bots": true }],
+  "match": { "most": 8, "side": 4, "goals": [{ "is": "finish" }], "beaten": [], "has": ["bots"], "variants": [{ "id": "car", "name": "Car" }], "load": 45, "least": { "seconds": 108, "per": "laps" } },
+  "without": ["time", "weather"],
+  "controls": [
+    { "keys": "W S or ↑ ↓", "action": "Gas and brake, hold the brake to reverse" },
+    { "keys": "A D or ← →", "action": "Steer" },
+    { "keys": "Space", "action": "Handbrake" },
+    { "keys": "C", "action": "Camera behind the car or on the bonnet" },
+    { "keys": "V", "action": "Hold to look back" },
+    { "keys": "R", "action": "Back on the road" },
+    { "keys": "Gamepad", "action": "Triggers drive, A is the handbrake" }
+  ],
+  "scoring": { "label": "Points", "maxPerSecond": 100, "maxPerRun": 20000 },
+  "theme": { "primary": "#ffcf4a", "secondary": "#17191f", "accent": "#ffcf4a", "sky": "#8b97a6", "ground": "#5a574c", "fog": "#17191f", "time": "dusk", "weather": "clear" },
+  "params": { "laps": 2, "rivals": 7, "level": 1 },
+  "dials": [
+    { "key": "laps", "label": "Laps", "hint": "One lap is 6.4 kilometres, a bit more than two minutes.", "min": 1, "max": 5, "step": 1 },
+    { "key": "rivals", "label": "Other cars", "hint": "Alone. With 0 it is a race against the clock.", "min": 0, "max": 7, "step": 1 },
+    { "key": "level", "label": "How good the others drive", "hint": "0 easy, 1 normal, 2 hard. A first race is a step easier, players can choose.", "min": 0, "max": 2, "step": 1 }
+  ],
+  "moments": [
+    { "key": "sharp-start", "label": "a player hits the green light", "also": ["a perfect start", "a flying start"] },
+    { "key": "overtake", "label": "a player moves up a place", "also": ["pass a rival", "an overtake", "pass another car"] },
+    { "key": "lead", "label": "a player takes the lead" },
+    { "key": "lap-finished", "label": "a lap is finished", "also": ["drive a lap", "a lap"] },
+    { "key": "best-lap", "label": "a lap is faster than the ones before" },
+    { "key": "race-finished", "label": "a race is finished", "also": ["finish a race", "cross the finish line"] },
+    { "key": "podium", "label": "a race ends in the first three", "also": ["a podium", "top three"] },
+    { "key": "race-won", "label": "a race is won", "also": ["win", "win a race", "first place"] }
+  ]
+}

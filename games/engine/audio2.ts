@@ -4,7 +4,7 @@ import { clamp, Rng, TAU } from './math'
 // instruments and the written moods. audio.ts plays all of it.
 
 export type Gen = (t: number, i: number) => number
-export interface Recipe { seconds: number; make: (sr: number) => Gen; volume?: number; loop?: boolean; /** Pitch it was made at, for instruments. 60 is middle C. */ note?: number; /** Scaled so that its loudest point is always the same. */ even?: boolean }
+export interface Recipe { seconds: number; make: (sr: number) => Gen; volume?: number; loop?: boolean; /** A loop whose end already fits its beginning. */ round?: boolean; /** Pitch it was made at, for instruments. 60 is middle C. */ note?: number; /** Scaled so that its loudest point is always the same. */ even?: boolean }
 
 const rng = new Rng(99)
 export const nz = () => rng.next() * 2 - 1

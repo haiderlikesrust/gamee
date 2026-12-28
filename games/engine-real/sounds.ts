@@ -358,4 +358,4 @@ export function footstep(ctx: Ctx, kind = 'concrete', at?: THREE.Vector3, o: { r
   sound(ctx, R[`step-${k}`] ? `step-${k}` : 'step-concrete', { at, volume: v, vary: 0.11 })
   if (o.gear !== false && luck() < (o.run ? 0.55 : 0.25)) sound(ctx, luck() < 0.6 ? 'cloth' : 'gear', { at, volume: v * 0.8, vary: 0.15 })
 }
-onEffects((ctx) => { speaker(ctx) })
+onEffects((ctx, guns) => { if (guns) speaker(ctx) })

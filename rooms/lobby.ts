@@ -6,10 +6,15 @@ import {
 import type { Kept, Report } from '../src/lib/chat-wire'
 import { toTell, type OpenLobby } from '../src/lib/lobby'
 import { tableFor } from '../src/lib/match'
+import { isTry, TRY_LIMITS } from '../src/lib/try-rooms'
 import { createRoom, type Room } from './room'
 
 // All rooms of this program: who goes into which one, and what our site hears about them. Still no network in here.
 // It remembers nothing longer than TIMES.receipt, and nothing on disk.
+//
+// Rooms of the free try pages (try-rooms.ts) are ordinary rooms, but they never take anything from the players of coin games:
+// their people, addresses, rooms and reports are counted apart, they are the first to go when there is too much to do, and
+// nobody can ask for their matches.
 
 export interface LobbyOptions {
   mac: Mac
@@ -19,6 +24,8 @@ export interface LobbyOptions {
   random?: () => number
   /** The computer has so much to do that new people would make it bad for all. Whoever comes back to his seat still gets in. */
   crowded?: () => boolean
+  /** The same for try pages. It comes sooner. */
+  loaded?: () => boolean
   /** An error in one room closes that room and nothing else. */
   oops?: (e: unknown) => void
   /** A ticket that is not good. old: the clocks of the two computers differ, or it was on its way for very long. key: not signed with our key. */
@@ -48,8 +55,8 @@ const newCode = () => Array.from(randomBytes(CODE_LENGTH), (b) => CODE_LETTERS[b
 const secure = () => randomInt(2 ** 32) / 2 ** 32
 
 export type Lobby = ReturnType<typeof createLobby>
-export function createLobby({ mac, today, random = secure, crowded = () => false, oops = () => {}, odd = () => {} }: LobbyOptions) {
-  const rooms = new Map<string, Entry>(), guests = new Set<{ game: string; open: boolean; from: string | null }>()
+export function createLobby({ mac, today, random = secure, crowded = () => false, loaded = crowded, oops = () => {}, odd = () => {} }: LobbyOptions) {
+  const rooms = new Map<string, Entry>(), guests = new Set<{ game: string; open: boolean; from: string | null; free: boolean }>()
   /** Which room knows about a match, and which results the site has got. */
   const matches = new Map<string, Entry>(), told = new Set<string>()
   /**
@@ -68,12 +75,25 @@ export function createLobby({ mac, today, random = secure, crowded = () => false
   /** The code of another game opens a room of its own. Nobody comes from one game into the room of another. */
   const keyOf = (game: string, code: string) => `${code} ${game}`
   function make(first: Ticket, code: string, now: number): Entry {
-    const id = () => { const m = randomBytes(18).toString('base64url'); matches.set(m, e); return m }
+    const free = isTry(first.game)
+    // A match of a try page is not on the list. So nobody can ever ask for its result, and a program that stops does not wait until somebody has.
+    const id = () => { const m = randomBytes(18).toString('base64url'); if (!free) matches.set(m, e); return m }
     const expect = (party: string) => parties.get(keyOf(first.game, party))?.n ?? 1, seek = (party: string, n: number) => { parties.set(keyOf(first.game, party), { n, until: latest + PARTY }) }
-    const keep = (r: Kept) => { if (reports.size >= REPORT.most) reports.delete(reports.keys().next().value!); const no = randomBytes(18).toString('base64url'); reports.set(no, { ...r, game: first.game }); return no }
+    const keep = (r: Kept) => { const same = [...reports].filter(([, x]) => isTry(x.game) === free); if (same.length >= (free ? TRY_LIMITS.reports : REPORT.most)) reports.delete(same[0]![0]); const no = randomBytes(18).toString('base64url'); reports.set(no, { ...r, game: first.game }); return no }
     const e: Entry = { key: keyOf(first.game, code), room: createRoom({ code, met: first.met, first, now, random, id, played, expect, seek, quiet: () => quiet, keep }), due: now + random() * TIMES.gather }
     rooms.set(e.key, e)
     return e
+  }
+  const tryRooms = () => [...rooms.values()].filter((e) => isTry(e.room.game))
+  /** A new room. null: try pages have all of theirs. One that nobody is connected to makes room, and its link still opens a new one. */
+  function fresh(t: Ticket, code: string, now: number): Entry | null {
+    const all = isTry(t.game) ? tryRooms() : []
+    if (all.length >= TRY_LIMITS.rooms) {
+      const empty = all.find((e) => within(e, () => e.room.people(), 0) === 0)
+      if (!empty) return null
+      rooms.delete(empty.key)
+    }
+    return make(t, code, now)
   }
   /** Runs something in a room. When it breaks, only this room is gone, and the site hears that its matches are not known. */
   function within<T>(e: Entry, fn: () => T, otherwise: T): T {
@@ -98,19 +118,19 @@ export function createLobby({ mac, today, random = secure, crowded = () => false
     if (there) return within(there, () => there.room.has(t.p), false) ? there : undefined
     return t.met === 'open' ? openOnes(t.game).find((e) => within(e, () => e.room.sits(t.p), false)) : undefined
   }
-  function placeFor(t: Ticket, now: number): Entry {
+  function placeFor(t: Ticket, now: number): Entry | null {
     const there = named(t)
     if (there) return there
-    if (t.met === 'link') return make(t, t.room ?? newCode(), now)
+    if (t.met === 'link') return fresh(t, t.room ?? newCode(), now)
     // To his friends, also when their match runs already: then he is in the next one.
     const friends = t.party ? openOnes(t.game).find((e) => within(e, () => e.room.party(t.party!), false)) : undefined
     if (friends) return friends
     // Whoever is here. Also when an open room is gone since the last visit, for example after a restart: all of them meet again like this.
     const fit = openOnes(t.game).flatMap((e) => within(e, () => { const s = e.room.suits(t, now); return s ? [{ e, ...s, runs: e.room.look(now).phase === 'match' }] : [] }, []))
-    if (t.facts.formats) return tableFor(fit.map((f) => ({ ...f, format: f.format ?? '', most: f.most ?? 0, takes: true })), t.wants ?? null, t.opens)?.e ?? make(t, newCode(), now)
+    if (t.facts.formats) return tableFor(fit.map((f) => ({ ...f, format: f.format ?? '', most: f.most ?? 0, takes: true })), t.wants ?? null, t.opens)?.e ?? fresh(t, newCode(), now)
     const best = (list: typeof fit) => list.toSorted((a, b) => b.people - a.people || a.inMs - b.inMs)[0]?.e
     // One that starts soon, else a match that lets people in, else one to watch until the next match, else a new one.
-    return best(fit.filter((r) => !r.runs && r.inMs <= TIMES.soon)) ?? best(fit.filter((r) => r.runs && r.inMs < Infinity)) ?? best(fit.filter((r) => r.inMs === Infinity)) ?? make(t, newCode(), now)
+    return best(fit.filter((r) => !r.runs && r.inMs <= TIMES.soon)) ?? best(fit.filter((r) => r.runs && r.inMs < Infinity)) ?? best(fit.filter((r) => r.inMs === Infinity)) ?? fresh(t, newCode(), now)
   }
 
   function open(sealed: string, now: number): Ticket | null {
@@ -124,14 +144,17 @@ export function createLobby({ mac, today, random = secure, crowded = () => false
   return {
     enter(sealed: string, back: { match: number; seen: number } | undefined, line: RoomLine, now: number): Guest | { no: CloseCode } {
       latest = now; began ??= now
-      const t = open(sealed, now), { people, perAddress } = LIMITS.program
+      const t = open(sealed, now)
       if (!t) return { no: 4003 }
+      const free = isTry(t.game), { people, perAddress } = free ? TRY_LIMITS : LIMITS.program, same = [...guests].filter((g) => g.free === free)
       const seat0 = seatOf(t)
       // Until the end somebody can still come back into the match he is in.
       if (resting && !(seat0 && within(seat0, () => seat0.room.busy() && seat0.room.sits(t.p), false))) return { no: 1012 }
       // Whoever has a seat gets back to it, however full it is. A page can say that it comes back without having been here.
-      if (!seat0 && (guests.size >= people || (crowded() && !(back && now - began < WARM)) || (t.a !== null && [...guests].filter((g) => g.from === t.a).length >= perAddress))) return { no: 1013 }
-      const e = seat0 ?? placeFor(t, now), { room } = e, me = { game: t.game, open: room.met === 'open', from: t.a }
+      if (!seat0 && (same.length >= people || (free ? loaded() : crowded() && !(back && now - began < WARM)) || (t.a !== null && same.filter((g) => g.from === t.a).length >= perAddress))) return { no: 1013 }
+      const e = seat0 ?? placeFor(t, now)
+      if (!e) return { no: 1013 }
+      const { room } = e, me = { game: t.game, open: room.met === 'open', from: t.a, free }
       let seat = -1, gone = false
       const leave = () => { gone = true; guests.delete(me) }
       // Whoever comes by quick join, comes without a code, also when his page still knows an old one.
@@ -179,6 +202,19 @@ export function createLobby({ mac, today, random = secure, crowded = () => false
       for (const [id, e] of matches) if (!within(e, () => e.room.one(id, now), null)) { matches.delete(id); told.delete(id) }
     },
 
+    /**
+     * There is far too much to do. One room of the try pages goes, where most people play first: the traffic of a room grows
+     * faster than its people, so the fewest are disturbed like that. Nothing is lost with it. false: there is none.
+     */
+    shed(): boolean {
+      const all = tryRooms().map((e) => ({ e, plays: within(e, () => e.room.busy(), false), people: within(e, () => e.room.people(), 0) }))
+      const first = all.toSorted((a, b) => Number(b.plays) - Number(a.plays) || b.people - a.people)[0]?.e
+      if (!first) return false
+      rooms.delete(first.key)
+      within(first, () => first.room.shut(1013), undefined)
+      return true
+    },
+
     // ---- What our site asks ---------------------------------------------------------------
 
     matches: (ids: readonly string[], now: number): (RoomMatch | null)[] => ids.map((id) => {
@@ -200,12 +236,12 @@ export function createLobby({ mac, today, random = secure, crowded = () => false
       const { at, lines, ...rest } = r, ago = (t: number) => Math.max(0, Math.round(now - t))
       return { id, ...rest, ago: ago(at), lines: lines.map(({ at: t, ...l }) => ({ ...l, ago: ago(t) })) }
     },
-    /** open: only those whom a stranger could meet. lobbies: what the list on the page of a game shows, without anything that tells one from the other. */
-    stats(now: number): RoomStats & { open: Record<string, number> } {
+    /** open: only those whom a stranger could meet. lobbies: what the list on the page of a game shows, without anything that tells one from the other. tries: this program knows the rooms of try pages. A site offers them only then. */
+    stats(now: number): RoomStats & { open: Record<string, number>; tries: true } {
       const games: Record<string, number> = Object.create(null), open: Record<string, number> = Object.create(null), all: Record<string, OpenLobby[]> = Object.create(null)
       for (const g of guests) { games[g.game] = (games[g.game] ?? 0) + 1; if (g.open) open[g.game] = (open[g.game] ?? 0) + 1 }
       for (const e of rooms.values()) { const l = within(e, () => e.room.shown(now), null); if (l) (all[e.room.game] ??= []).push(l) }
-      return { people: guests.size, games, open, lobbies: Object.fromEntries(Object.entries(all).map(([game, l]) => [game, toTell(l)])) }
+      return { people: guests.size, tries: true, games, open, lobbies: Object.fromEntries(Object.entries(all).map(([game, l]) => [game, toTell(l)])) }
     },
 
     // ---- Stopping -------------------------------------------------------------------------------
@@ -222,6 +258,8 @@ export function createLobby({ mac, today, random = secure, crowded = () => false
     },
     /** Every match that can be asked for. */
     known: () => matches.keys(),
+    /** Of those: people and rooms of try pages. */
+    tries: () => ({ people: [...guests].filter((g) => g.free).length, rooms: tryRooms().length }),
     size: () => ({ people: guests.size, rooms: rooms.size, matches: [...rooms.values()].filter((e) => within(e, () => e.room.busy(), false)).length }),
   }
 }

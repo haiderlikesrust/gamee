@@ -76,6 +76,8 @@ const EVENTS = LIMITS.event.perSecond - 2
 const round = (x: number) => Math.round(x * 1000) / 1000
 const mix = (a: number, b: number, c: number) => { let h = Math.imul(a ^ Math.imul(b + 0x9e37, 0x85ebca6b), 0xc2b2ae35) ^ Math.imul(c + 1, 0x27d4eb2f); h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); return (h ^ (h >>> 13)) >>> 0 }
 const V = new THREE.Vector3(), W = new THREE.Vector3(), Q = new THREE.Quaternion()
+/** Metres that count as way between two packets. A plane covers 9 where a runner covers 1. */
+const reach = (v: THREE.Vector3) => Math.max(8, 0.12 * v.length())
 
 export class SeatX implements Seat<Player> {
   /** Given with room.bind. */
@@ -144,6 +146,7 @@ export class Room implements RoomApi<Player, Thing, Character> {
   /** Your own number. */
   seat = 0
   info: RoomInfo | null = null
+  /** Which kind of match this is, where a game has several: 'car', 'boat'. null when it has one. */ variant: string | null = null
   bots: boolean
   /** Runs again what happened before somebody came: no sound, no effects, no points, and nobody is "me". */
   quiet = false; nobody = false
@@ -216,7 +219,7 @@ export class Room implements RoomApi<Player, Thing, Character> {
   constructor(readonly ctx: Ctx, private given: RoomSetup, private boot: Boot, private root: HTMLElement) {
     const r = given.room
     this.solo = !r; this.together = !!r
-    this.way = r?.way ?? null; this.as = r?.as ?? null; this.seat = r?.seat ?? 0; this.bots = !r; this.format = r?.format ?? null
+    this.way = r?.way ?? null; this.as = r?.as ?? null; this.seat = r?.seat ?? 0; this.bots = !r; this.format = r?.format ?? null; this.variant = (r?.format as { variant?: string | null } | undefined)?.variant ?? null
     this.things_ = {
       pack: (v) => v instanceof THREE.Vector3 ? { tag: 0, write: (w) => w.f32(v.x).f32(v.y).f32(v.z) } : v instanceof THREE.Color ? { tag: 1, write: (w) => w.u8(v.r * 255).u8(v.g * 255).u8(v.b * 255) }
         : v instanceof Mob ? { tag: 2, write: (w) => w.u32(v.net) } : v instanceof SeatX ? { tag: 3, write: (w) => w.u8(v.n) } : null,
@@ -621,8 +624,8 @@ export class Room implements RoomApi<Player, Thing, Character> {
   private opens(before: Ev[], mine = false) {
     const { time } = this.ctx, was = this.late, into = this.format?.late ?? lateInto(this.way!, this.as)
     this.late = false
-    // Whoever cannot come in waits for the next one.
-    const again = mine || this.info?.people.some((p) => p.seat === this.seat && (p.state === 'playing' || p.state === 'out'))
+    // Whoever cannot come in waits for the next one. The list of people may be older than the match, but "you" is only said to whoever has a place in it.
+    const again = mine || this.more?.you !== undefined || this.info?.people.some((p) => p.seat === this.seat && (p.state === 'playing' || p.state === 'out'))
     if (was && !again && (into === 'next' || (into === 'seat' && before.some((e) => e.body[0] === 1 && e.body[1] === T.home)))) { this.coming = false; this.ui?.room(this.info!, false); return }
     this.quiet = was
     this.runs = true
@@ -942,12 +945,13 @@ export class Room implements RoomApi<Player, Thing, Character> {
       if (!s) continue
       const lead = from === this.info?.host
       // Somebody who comes late gets the place of the computer he takes over.
-      if (f.seat === this.seat) { if (s.heard === -2 && lead) { if (s.thing) { s.heard = at; this.set(s, s.thing, f, 0) } else if (this.own?.onPlaced) { s.heard = at; this.own.onPlaced(f.p) } } continue }
+      // And while the host drives for him, because his window was away, his own screen follows: he goes on from there and not from where he left.
+      if (f.seat === this.seat) { if (lead && s.thing && !s.there && this.runs && !this.over_) { if (at > s.heard) { s.heard = at; this.set(s, s.thing, f, now - at) } } else if (s.heard === -2 && lead) { if (s.thing) { s.heard = at; this.set(s, s.thing, f, 0) } else if (this.own?.onPlaced) { s.heard = at; this.own.onPlaced(f.p) } } continue }
       if (f.seat !== from && !(lead && !s.there)) continue
       if (at <= s.heard || s.out && this.as === 'last') continue
       const p = s.thing ?? this.bodyFor(s)
       if (!p) { s.heard = at; continue }
-      if (s.heard >= 0) this.moved[s.n]! += Math.min(8, f.p.distanceTo(s.last))
+      if (s.heard >= 0) this.moved[s.n]! += Math.min(reach(f.v), f.p.distanceTo(s.last))
       s.last.copy(f.p); s.heard = at
       if (s.thing) this.set(s, p, f, now - at); else this.walks(p as Remote, f, at)
     }
@@ -963,14 +967,14 @@ export class Room implements RoomApi<Player, Thing, Character> {
     p.position.copy(f.p); p.velocity.copy(f.v); p.yaw = f.yaw; p.grounded = !!(f.flags & 1); p.health = (f.a / 255) * p.maxHealth
     if (p instanceof Vehicle) { p.speed = f.b / 100; p.control(f.c / 100 - 1, f.d / 100 - 1, !!(f.flags & 16)) }
     s.also.forEach((k, i) => { const v = f.also[i]; if (typeof v === typeof any[k]) any[k] = v })
-    any.placed?.()
+    any.placed?.(ago, this.ctx.time.now - ago)
     // The rest of the way until now, with the same steps as at home.
     const was = this.quiet, n = clamp(Math.round(ago / STEP), 0, 30)
     this.quiet = true
     try { for (let i = 0; i < n; i++) { p.tick(STEP); for (const b of this.balls) b.note(s, n - 1 - i) } } finally { this.quiet = was }
     if (!o || s.n === this.seat) return
     s.off.copy(V).sub(o.position); s.turn.copy(Q).multiply(W4.copy(o.quaternion).invert()); s.shift = 1
-    if (s.off.length() > 6) { s.off.set(0, 0, 0); s.shift = 0 } else this.drawn(s, o)
+    if (s.off.length() > Math.max(6, 0.12 * f.v.length())) { s.off.set(0, 0, 0); s.shift = 0 } else this.drawn(s, o)
   }
   /** Draws a vehicle where it was a moment ago. The difference fades within a fifth of a second. */
   private drawn(s: SeatX, o: THREE.Object3D) { if (s.shift < 0.01) return; o.position.addScaledVector(s.off, s.shift); o.quaternion.premultiply(Q.identity().slerp(s.turn, s.shift)) }
@@ -1096,7 +1100,7 @@ export class Room implements RoomApi<Player, Thing, Character> {
     this.trace()
     if (this.solo) { this.alone_(dt); return }
     // For the room test: whoever is moved here counts here. A jump is a new place and no way.
-    for (const s of this.list) if (s.player && this.mine(s)) { const p = s.player.position, d = p.distanceTo(s.last); if (d < 1.5) this.moved[s.n]! += d; s.last.copy(p) }
+    for (const s of this.list) if (s.player && this.mine(s)) { const p = s.player.position, d = p.distanceTo(s.last); if (d < Math.max(1.5, (1.6 * s.player.velocity.length()) / 60)) this.moved[s.n]! += d; s.last.copy(p) }
     this.lives(); this.ring(dt); this.aims(dt)
     const now = performance.now()
     for (const [id, w] of this.wishes) if (w.at < 0) { this.wishes.delete(id); const m = this.things.get(w.net); if (m instanceof Mob && !m.dead) this.put(TO_HOST, (x) => x.raw(w.w), {}) } else if (now - w.at > 4000) this.wishes.delete(id)
@@ -1548,6 +1552,8 @@ export class Room implements RoomApi<Player, Thing, Character> {
       for (const s of all) { const v = home(s) === Infinity ? 0 : g.counts === 'all' ? (all.length - place(s)) / all.filter((o) => o.side === s.side).length : 1 / Math.max(0.001, home(s)), was = worth.get(s.side) ?? 0; worth.set(s.side, g.counts === 'all' ? was + v : Math.max(was, v)) }
     } else for (const s of people) worth.set(s.side, this.scored?.worth(s.side) ?? this.tally(s.side))
     const those = [...new Set(people.map((s) => s.side))]
+    // Nobody is at the finish: then nobody was first there, and nobody has a place.
+    if (g.is === 'finish' && !those.some((o) => (worth.get(o) ?? 0) > 0)) return out
     for (const s of people) out[s.n] = 1 + those.filter((o) => (worth.get(o) ?? 0) > (worth.get(s.side) ?? 0)).length
     return out
   }

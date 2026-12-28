@@ -497,6 +497,10 @@ export interface Facts {
   ways: Pick<RoomWayView, 'way' | 'as' | 'most' | 'side' | 'bots'>[]
   /** The formats of the creator. `ways` are then the old ways of them, for a program that does not know formats yet. */
   formats?: MatchFormat[]
+  /** Seconds everybody has to load before a match starts without him, when the game needs more than TIMES.load. */
+  load?: number
+  /** Seconds in which nobody can have finished a race of this game. Whoever says so sooner does not hurry the others. */
+  least?: number
 }
 
 /** Our site signs one for each person before each match. It has no wallet, no balance and no tier in it. */
@@ -766,7 +770,7 @@ export interface MatchGot { waits: boolean; place: number | null; won: boolean; 
 /** POST /api/games/[slug]/rooms/look, for the card behind a link. */
 export const roomLookBody = /* @__PURE__ */ (() => z.object({ code: z.string().max(40) }))()
 /** people 0: nobody is there right now. That is no error, whoever goes in opens the room again. */
-export interface RoomLook { names: string[]; people: number; most: number; way: RoomWay | null; phase: RoomPhase; left: number | null }
+export interface RoomLook { names: string[]; people: number; most: number; way: RoomWay | null; phase: RoomPhase; left: number | null; /** When somebody new can play while they do. A program from before does not say it. */ late?: 'now' | 'seat' | 'next' }
 
 /** Errors of both routes, as {error, code}. */
 export const ROOM_ERRORS = {
@@ -1080,7 +1084,7 @@ export type RoomFromGame =
  * All a frame for a room may say. The page drops everything else from it: no purchase, no item used up, no pack, no end of a
  * run. "rule" is in it: the page reports a moment like in a run alone, and it waits for the receipt.
  */
-export const ROOM_FRAME_SAYS: ReadonlySet<string> = /* @__PURE__ */ new Set(['hello', 'ready', 'error', 'perf', 'muted', 'net', 'start', 'leave', 'slow', 'done', 'over', 'score', 'result', 'rule', 'deal', 'proof', 'chat'])
+export const ROOM_FRAME_SAYS: ReadonlySet<string> = /* @__PURE__ */ new Set(['hello', 'loading', 'ready', 'error', 'perf', 'muted', 'net', 'start', 'leave', 'slow', 'done', 'over', 'score', 'result', 'rule', 'deal', 'proof', 'chat'])
 
 const whole = (v: unknown, least: number, most: number): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= least && v <= most ? v : null)
 const wayOf = (v: unknown): RoomWay | null => (v === 'team' || v === 'versus' ? v : null)

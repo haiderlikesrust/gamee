@@ -420,13 +420,13 @@ export class RealFx {
 }
 const C = new THREE.Color(), V = new THREE.Vector3()
 
-const made = new WeakMap<Ctx, RealFx>(), alsoReady: ((ctx: Ctx) => void)[] = []
+const made = new WeakMap<Ctx, RealFx>(), alsoReady: ((ctx: Ctx, guns: boolean) => void)[] = []
 /** The other effect files get their meshes and sounds ready together with this one. */
-export function onEffects(fn: (ctx: Ctx) => void) { alsoReady.push(fn) }
-/** Gets the effects ready. Call it once in setup, so nothing has to load or compile in the middle of a fight. */
-export function effects(ctx: Ctx, o: { wind?: Vec3 } = {}): RealFx {
+export function onEffects(fn: (ctx: Ctx, guns: boolean) => void) { alsoReady.push(fn) }
+/** Gets the effects ready. Call it once in setup, so nothing has to load or compile in the middle of a fight. guns: false in the first call: a game without fights does not work out their sounds. */
+export function effects(ctx: Ctx, o: { wind?: Vec3; guns?: boolean } = {}): RealFx {
   let f = made.get(ctx)
-  if (!f) { f = new RealFx(ctx); made.set(ctx, f); for (const fn of alsoReady) fn(ctx) } else f.sync()
+  if (!f) { f = new RealFx(ctx); made.set(ctx, f); for (const fn of alsoReady) fn(ctx, o.guns !== false) } else f.sync()
   if (o.wind) { f.sprites.wind.set(...o.wind); veil(ctx).wind.set(...o.wind) }
   return f
 }

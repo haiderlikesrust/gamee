@@ -129,6 +129,7 @@ export function trace(ctx: Ctx): string {
 // ---- Together -----------------------------------------------------------------------------------------
 
 export interface TableOptions extends From {
+  /** Seconds nobody can be faster than, see Facts. */ least?: number
   seed?: number; wire?: WireOptions; /** Which of the game's ways, by "team", "race", "fight", "last" or "turns". Default: the first. */ kind?: string
   minutes?: number; dials?: Record<string, number>; most?: number; side?: number; bots?: boolean; met?: 'open' | 'link'
   /** Instead of one of its ways: formats of a creator. */ formats?: MatchFormat[]
@@ -161,7 +162,7 @@ export async function table(game: Source, o: TableOptions = {}) {
   const bench = createBench({ seed, wire }), { time, lobby, site } = bench
   const mine = (manifest.rooms ?? []).find((r) => !o.kind || (r.way === 'team' ? 'team' : r.as ?? 'race') === o.kind), way = o.formats ? { ...oldWay(o.formats[0]!), line: '' } : mine && waysOf({ way: mine.way, ...(mine.way === 'versus' && { as: mine.as ?? 'race' }) } as Together, [mine], 'works').ways[0]
   if (!way) throw new Error('This game has no "rooms" in its manifest')
-  const facts: Facts = o.formats ? { ...formatFacts(o.formats, o.minutes), settings: { dials: o.dials ?? {}, look: {}, minutes: o.minutes ?? 0 } as Facts['settings'] } : { version: 1, settings: { dials: o.dials ?? {}, look: {}, minutes: o.minutes ?? 0 } as Facts['settings'], ways: [{ way: way.way, as: way.as, most: o.most ?? way.most, side: o.side ?? way.side, bots: o.bots ?? way.bots }] }
+  const facts: Facts = { ...(o.least && { least: o.least }), ...(o.formats ? { ...formatFacts(o.formats, o.minutes), settings: { dials: o.dials ?? {}, look: {}, minutes: o.minutes ?? 0 } as Facts['settings'] } : { version: 1, settings: { dials: o.dials ?? {}, look: {}, minutes: o.minutes ?? 0 } as Facts['settings'], ways: [{ way: way.way, as: way.as, most: o.most ?? way.most, side: o.side ?? way.side, bots: o.bots ?? way.bots }] }) }
   const chairs: Chair[] = []
   let count = 0
 

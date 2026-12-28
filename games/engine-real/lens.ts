@@ -5,7 +5,7 @@ import { Pace } from '../engine/pace'
 import { drawsAlone, plain, plainPrint, usePlain } from '../engine/plain'
 import type { Post, Renderer } from '../engine/render'
 import { PROBE_READ, Probes, type BounceOptions } from './probes'
-import { CASCADES, SHADOW_AIR } from './shadows'
+import { CASCADES, extras, LAND_SUN, MoverShadows, SHADOW_AIR } from './shadows'
 import { work } from './later'
 import { bakeNow, bakeShaders, useRenderer } from './surface'
 import { evening, MOODS, type Grade, type RealSky } from './sky'
@@ -66,6 +66,9 @@ const AO_STEPS = 6
 const AIR = /* glsl */ `
 uniform sampler2D tDepth; uniform mat4 uCamM; uniform vec3 uSun, uSunC; uniform vec4 uAir; uniform float uSteps;
 ${SHADOW_AIR}
+#ifdef RL_SUNMAP
+${LAND_SUN}
+#endif
 ${PROBE_READ}
 // Rooms are dusty: a beam through a window can be seen from the side, in the street it cannot.
 float dust(vec3 p){
@@ -80,7 +83,11 @@ void main(){
   float g = dot(d, uSun), phase = .06 + .28 * pow(max(g, 0.), 4.) + .9 * pow(max(g, 0.), 24.), sum = 0., last = 0., j = noise(gl_FragCoord.xy);
   for (float i = 0.; i < uSteps; i++) {
     float t = far * pow((i + j) / uSteps, 1.6); vec3 p = cam + d * t;
-    float lit = sunAt(p); if (lit > 0.) lit *= dust(p);
+    float lit = sunAt(p);
+#ifdef RL_SUNMAP
+    lit = min(lit, rlLandSun(p));
+#endif
+    if (lit > 0.) lit *= dust(p);
     sum += lit * exp(-max(p.y - uAir.y, 0.) / uAir.z) * (t - last) ; last = t;
   }
   o = vec4(uSunC * phase * min(sum * uAir.x, 3.), clamp(z / 120., 0., 1.));
@@ -193,6 +200,40 @@ void main(){
   o = vec4(c, 1.);
 }`
 
+/** How many things may have a movement of their own. */
+const BOXES = 9
+// How far every dot has moved while the shutter was open: with the camera, or with the vehicle whose box it is in. Then how far away it is, and 1 for what stays sharp.
+const MOVE = /* glsl */ `
+uniform sampler2D tDepth; uniform mat4 uBack, uIn[${BOXES}], uWas[${BOXES}]; uniform float uOwn[${BOXES}], uSmear, uMost; uniform int uCount;
+void main(){
+  float raw = textureLod(tDepth, vUv, 0.).r; if (raw < .03) { o = vec4(0., 0., linZ(raw / .03), 1.); return; }
+  float z = linZ(raw); vec4 p = vec4((vUv * 2. - 1.) * uTan * z, -z, 1.), q = uBack * p;
+  for (int i = 0; i < uCount; i++) {
+    vec3 l = (uIn[i] * p).xyz; if (max(abs(l.x), max(abs(l.y), abs(l.z))) > 1.) continue;
+    if (uOwn[i] > .5) { if (l.y < uOwn[i] - 2.) break; o = vec4(0., 0., z, 1.); return; } // The ground in the box moves like all ground.
+    q = uWas[i] * vec4(l, 1.); break;
+  }
+  vec2 v = q.w > .01 ? (vUv - (q.xy / q.w * .5 + .5)) * uSmear : vec2(0.); float far = length(v * vec2(uTan.x / uTan.y, 1.));
+  o = vec4(v * min(1., uMost / max(far, 1e-6)), z, 0.);
+}`
+// Two kinds of streaks: my own over what lies behind me, and that of a vehicle passing in front of me, which reaches past its outline.
+const SMEAR = /* glsl */ `
+uniform sampler2D t, tMove; uniform vec4 uRect[${BOXES}]; uniform vec2 uGo[${BOXES}]; uniform int uCount; uniform float uN;
+void main(){
+  vec4 m = textureLod(tMove, vUv, 0.); vec3 c = textureLod(t, vUv, 0.).rgb; o = vec4(c, 1.); if (m.w > .5) return;
+  vec2 as = vec2(uTan.x / uTan.y, 1.), v = m.xy, d = v; float lv = length(v * as), ld = lv;
+  for (int i = 0; i < uCount; i++) { vec4 r = uRect[i]; if (vUv.x > r.x && vUv.y > r.y && vUv.x < r.z && vUv.y < r.w) { float l = length(uGo[i] * as); if (l > ld) { d = uGo[i]; ld = l; } } }
+  if (ld < .0007) return;
+  float n = noise(gl_FragCoord.xy), w = 1.;
+  for (float k = 0.; k < uN; k++) {
+    vec2 off = (mod(k, 2.) < .5 ? v : d) * ((k + n) / uN - .5), uv = vUv + off; vec4 q = textureLod(tMove, uv, 0.); if (q.w > .5) continue;
+    float far = length(off * as), soft = m.z * .02 + .03, front = clamp((m.z - q.z) / soft + 1., 0., 1.), back = clamp((q.z - m.z) / soft + 1., 0., 1.);
+    float g = min(1., front * step(far, length(q.xy * as) * .5 + .0004) + back * step(far, lv * .5 + .0004));
+    c += textureLod(t, uv, 0.).rgb * g; w += g;
+  }
+  o = vec4(c / w, 1.);
+}`
+
 const FILM = /* glsl */ `
 uniform sampler2D tLit, tBloom, tEye; uniform float uBloom, uExposure, uVignette, uSat, uContrast; uniform vec3 uShade, uLight; uniform vec4 uTint; uniform vec3 uLift; uniform float uWound;
 // AgX by Troy Sobotka, in the fit by Benjamin Wrensch: bright colours lose colour the way film does.
@@ -252,7 +293,13 @@ void main(){
   o = vec4(c, 1.);
 }`
 
+/** A moving thing in the motion blur. half and middle are its box, in its own axes. */
+export interface BlurBox { object: THREE.Object3D; half: THREE.Vector3; middle: THREE.Vector3; /** The one the player looks at: it stays sharp. */ own: boolean }
+
 export interface RealPost extends Post {
+  /** Things with a movement of their own, at most 9. Without any, only the movement of the camera counts. */ boxes: BlurBox[]
+  /** Brightest highlight a lamp or the sun may leave on a material, before exposure. 0 is no limit. A car in evening sun looks right at 24. */ glint: number
+  /** Smooth edges in the weakest step of quality too. Set it, then call resize() once. */ edges: boolean
   /** Film grain, 0 to 0.1. */ grain: number
   /** Light shafts and lit haze, 1 is the mood's own. */ shafts: number
   /** Thin dark shadows where things touch, 0 to 1. */ contact: number
@@ -261,9 +308,12 @@ export interface RealPost extends Post {
   /** Metres to what is sharp. */ focus: number
   /** How badly the player is hurt, 0 to 1: colour goes and the rim closes in. The health of a first-person player adds to it by itself. */ wound: number
   /** How far the eye may adapt: 0 is a fixed exposure, 1 the full range of the mood. */ adapt: number
+  /** Clean air over open water: 0 leaves the shafts and the dust of the mood, 1 takes them away. A sea with the option clearAir sets it by itself. Default 0. */ clear: number
+  /** An exposure that is set by hand, at once and for as long as it stands here (1 to 5 on an evening). 0 leaves it to the eye. For films. Default 0. */ eye: number
 }
 
 const LEVELS = 6
+const AT = new THREE.Vector3(), TO = new THREE.Vector3(), BOX = new THREE.Matrix4(), NOW = new THREE.Matrix4(), CORNER = new THREE.Vector4()
 
 /** Same outside as Renderer in engine/render.ts. Pass a Renderer instead of an element to take over its canvas. */
 export class RealRenderer {
@@ -287,17 +337,20 @@ export class RealRenderer {
   /** Exposure limits and colours of the mood. */
   grade: Grade = MOODS.noon.grade
   private sky: RealSky | null = null; private lit = false
+  /** The shadow of the sun: reach of its maps, and the shade of the land. */ get shadow() { return this.sky!.shadow }
   private main!: THREE.WebGLRenderTarget; private half: THREE.WebGLRenderTarget[] = []; private air: THREE.WebGLRenderTarget[] = []; private hdr: THREE.WebGLRenderTarget[] = []; private ldr!: THREE.WebGLRenderTarget; private chain: THREE.WebGLRenderTarget[] = []
   /** Brightness of an ordinary street in this mood. */ private normal = 0.1
   private meter: THREE.WebGLRenderTarget; private eyes: THREE.WebGLRenderTarget[]; private cut = 3; private clock = 0
   private quad = new THREE.Mesh(TRI); private stage = new THREE.Scene(); private flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
+  private movers: MoverShadows | null = null; private asked = 0
+  /** Made when the first vehicle asks for blur of its own. */ private streaks: { move: THREE.ShaderMaterial; smear: THREE.ShaderMaterial; map: THREE.WebGLRenderTarget | null; count: number; was: WeakMap<THREE.Object3D, { m: THREE.Matrix4; n: number }>; eye: THREE.Vector3 } | null = null
   private m; private shadowIn = 0; private pace: Pace
   /** The one step to the screen without a graphics card. */ private short: THREE.ShaderMaterial | null = null
   private was = new THREE.Matrix4(); private tmp = new THREE.Matrix4(); private eye = new THREE.Vector3(); private quit = new AbortController()
 
   constructor(from: HTMLElement | Renderer) {
     const old = from instanceof Element ? null : from
-    this.post = { bloom: 0.55, bloomThreshold: 1.6, ao: 0.95, outline: 0, vignette: 0.22, exposure: 1, saturation: 1, contrast: 0, tint: old?.post.tint ?? new THREE.Vector4(), lift: new THREE.Color(0.004, 0.005, 0.007), grain: 0.016, shafts: 1, contact: 0.8, motionBlur: 0, blur: 0, focus: 12, adapt: 1, wound: 0 }
+    this.post = { bloom: 0.55, bloomThreshold: 1.6, ao: 0.95, outline: 0, vignette: 0.22, exposure: 1, saturation: 1, contrast: 0, tint: old?.post.tint ?? new THREE.Vector4(), lift: new THREE.Color(0.004, 0.005, 0.007), grain: 0.016, shafts: 1, contact: 0.8, motionBlur: 0, blur: 0, focus: 12, adapt: 1, wound: 0, boxes: [], glint: 0, edges: false, clear: 0, eye: 0 }
     if (old) { this.canvas = old.canvas; this.three = old.three; this.touch = old.touch; this.software = old.software; this.quality = old.quality; this.scale = old.scale }
     else {
       this.canvas = document.createElement('canvas'); this.canvas.className = 'cg-canvas'; this.canvas.tabIndex = -1; (from as HTMLElement).appendChild(this.canvas)
@@ -358,12 +411,13 @@ export class RealRenderer {
   }
 
   private allocate() {
+    if (this.streaks) { this.streaks.map?.dispose(); this.streaks.map = null }
     for (const t of [this.main, this.ldr, ...this.half, ...this.air, ...this.hdr, ...this.chain]) t?.dispose()
     // Most of the cost is in the pixels, so the lower levels also draw fewer of them. The text on top stays sharp.
     const q = this.quality, pr = Math.min(this.three.getPixelRatio(), q === 2 ? 2 : q === 1 ? 1.5 : 1) * Math.min(this.scale, q || this.short ? 1 : 0.8), w = Math.max(2, Math.round(this.width * pr)), h = Math.max(2, Math.round(this.height * pr))
     if (this.short) { this.main = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, stencilBuffer: false }); this.half = []; this.air = []; this.hdr = []; this.chain = []; this.ldr = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false }); return }
     const depth = new THREE.DepthTexture(w, h, THREE.UnsignedIntType)
-    this.main = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: q === 2 ? 4 : q === 1 ? 2 : 0, depthTexture: depth, stencilBuffer: false })
+    this.main = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: q === 2 ? 4 : q === 1 || this.post.edges ? 2 : 0, depthTexture: depth, stencilBuffer: false })
     const make = (sw: number, sh: number, type: THREE.TextureDataType = THREE.HalfFloatType, format: THREE.PixelFormat = THREE.RGBAFormat) => new THREE.WebGLRenderTarget(Math.max(1, sw | 0), Math.max(1, sh | 0), { type, format, depthBuffer: false, stencilBuffer: false })
     this.half = q > 0 ? [make(w / 2, h / 2, THREE.HalfFloatType, THREE.RGFormat), make(w / 2, h / 2, THREE.HalfFloatType, THREE.RGFormat)] : []
     this.air = q > 0 ? [make(w / 4, h / 4), make(w / 4, h / 4)] : []
@@ -379,19 +433,29 @@ export class RealRenderer {
     this.quad.material = material; this.three.setRenderTarget(t); this.three.render(this.stage, this.flat)
   }
 
+  /** Shaders are built again when a game asks for the shade of the land or a limit for highlights, or gives it up. */
+  private ask(scene: THREE.Scene) {
+    extras.uniforms.uRlGlint.value = this.post.glint || 1e9; extras.ask('RL_GLINT', this.post.glint > 0)
+    if (extras.change === this.asked) return
+    this.asked = extras.change
+    const done = new Set<THREE.Material>(), again = (m?: THREE.Material | THREE.Material[]) => { for (const x of Array.isArray(m) ? m : m ? [m] : []) if (!done.has(x)) { done.add(x); x.needsUpdate = true } }
+    scene.traverse((o) => { const x = o as THREE.Mesh; again(x.material); again(x.customDepthMaterial) })
+    again(this.m.air)
+  }
+
   /** Builds the shaders and lights the level before the first picture. */
   compile(scene: THREE.Scene, camera: THREE.Camera) {
     const r = this.three
     if (this.short) return this.begin(scene, camera)
-    bakeNow()
+    bakeNow(); this.ask(scene)
     // The graphics card builds the shaders on the side while the bounce light is worked out.
     r.setRenderTarget(this.main); r.compile(scene, camera)
     this.ensureLight(scene, camera); r.setRenderTarget(this.main); this.rehearse(scene, camera)
     // The one pass that otherwise builds its shader when the player aims for the first time.
-    this.draw(this.m.focus, this.hdr[1]!); r.setRenderTarget(null)
+    this.draw(this.m.focus, this.hdr[1]!); if (this.post.boxes.length && this.quality > 0) this.streak(this.hdr[0]!, camera as THREE.PerspectiveCamera, 0); r.setRenderTarget(null)
   }
   /** The same ahead of time, for what is in the level so far. */
-  begin(scene: THREE.Scene, camera: THREE.Camera) { const r = this.three; r.setRenderTarget(this.main); r.compile(scene, camera); r.setRenderTarget(null) }
+  begin(scene: THREE.Scene, camera: THREE.Camera) { const r = this.three; if (!this.short) this.ask(scene); r.setRenderTarget(this.main); r.compile(scene, camera); r.setRenderTarget(null) }
   /** One picture of everything, however hidden or far away. Pictures and shapes reach the graphics card while the game loads, not in the first second of a run. */
   private rehearse(scene: THREE.Scene, camera: THREE.Camera) {
     const r = this.three, back: (() => void)[] = [], lit = new Set<THREE.Object3D>()
@@ -433,7 +497,10 @@ export class RealRenderer {
     if (shadows) this.shadowIn = every
     r.shadowMap.autoUpdate = every === 1; r.shadowMap.needsUpdate = shadows
     if (shadows) sky?.shadow.plan(sky.sun, camera)
-    r.setRenderTarget(this.main); r.autoClear = true; r.render(scene, camera)
+    this.ask(scene); if (sky?.shadow.movers.length) this.movers ??= new MoverShadows(r, () => this.sky)
+    if (this.movers) this.movers.eye = camera
+    r.setRenderTarget(this.main); r.autoClear = true
+    try { r.render(scene, camera) } finally { if (this.movers) this.movers.eye = null }
     if (shadows) { this.drawCalls = r.info.render.calls; this.triangles = r.info.render.triangles }
     r.autoClear = false; r.shadowMap.autoUpdate = false; r.shadowMap.needsUpdate = false
 
@@ -443,7 +510,7 @@ export class RealRenderer {
     for (const x of Object.values(m)) { x.uniforms.uNF!.value.set(camera.near, camera.far); x.uniforms.uTan!.value.set(wide || tan * camera.aspect, high || tan) }
     let lit: THREE.WebGLRenderTarget = this.main
     if (q > 0) {
-      const ao = p.ao > 0, map = sky?.shadow.map?.depthTexture, shafts = sky && map ? MOODS[sky.mood].shafts * p.shafts : 0
+      const ao = p.ao > 0, map = sky?.shadow.map?.depthTexture, shafts = sky && map ? MOODS[sky.mood].shafts * p.shafts * (1 - 0.92 * p.clear) : 0
       if (ao) {
         const [a, b] = this.half as [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget]
         m.ao.uniforms.tDepth!.value = depth; m.ao.uniforms.uSteps!.value = q === 2 ? AO_STEPS : 3; this.draw(m.ao, a); this.blur(a, b, 0)
@@ -457,12 +524,13 @@ export class RealRenderer {
       u.tScene!.value = this.main.texture; u.tDepth!.value = depth; u.tAO!.value = ao ? this.half[0]!.texture : null; u.tAir!.value = this.air[0]!.texture; u.uAO!.value = ao ? p.ao : 0; u.uShafts!.value = shafts; u.uOutline!.value = p.outline
       u.uContact!.value = sky && q === 2 ? p.contact : 0; if (sky) u.uSunV!.value.copy(sky.sunDirection).transformDirection(camera.matrixWorldInverse)
       lit = this.hdr[0]!; this.draw(m.lit, lit)
-      const aim = clamp(this.aiming()), smear = p.motionBlur * Math.min(1.5, 0.0167 / Math.max(dt, 0.004)) * 0.6
+      const aim = clamp(this.aiming()), shutter = p.motionBlur * Math.min(1.5, 0.0167 / Math.max(dt, 0.004)), smear = p.boxes.length ? 0 : shutter * 0.6
       this.tmp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+      if (p.boxes.length && shutter > 0.01) lit = this.streak(lit, camera, shutter)
       if (aim > 0.01 || p.blur > 0.01 || smear > 0.01) {
         const f = m.focus.uniforms
         f.t!.value = lit.texture; f.tDepth!.value = depth; f.uFocus!.value.set(p.focus, aim, 0.012 * p.blur, 0); f.uSmear!.value = smear; f.uBack!.value.multiplyMatrices(this.was, camera.matrixWorld)
-        lit = this.hdr[1]!; this.draw(m.focus, lit)
+        lit = lit === this.hdr[1] ? this.hdr[0]! : this.hdr[1]!; this.draw(m.focus, lit)
       }
       this.was.copy(this.tmp)
     }
@@ -479,6 +547,43 @@ export class RealRenderer {
     this.draw(m.print, null)
   }
 
+  /** Blur of a picture in which vehicles have a movement of their own. shutter: share of a sixtieth of a second that it is open. */
+  private streak(lit: THREE.WebGLRenderTarget, camera: THREE.PerspectiveCamera, shutter: number) {
+    const v = <T>(value: T) => ({ value }), many = <T>(f: () => T) => v(Array.from({ length: BOXES }, f)), to = this.hdr[1]!
+    const s = (this.streaks ??= {
+      move: pass(MOVE, { tDepth: v(null), uBack: v(new THREE.Matrix4()), uIn: many(() => new THREE.Matrix4()), uWas: many(() => new THREE.Matrix4()), uOwn: v(new Array(BOXES).fill(0)), uSmear: v(0), uMost: v(0.025), uCount: v(0) }),
+      smear: pass(SMEAR, { t: v(null), tMove: v(null), uRect: many(() => new THREE.Vector4()), uGo: many(() => new THREE.Vector2()), uCount: v(0), uN: v(8) }), map: null, count: 0, was: new WeakMap(), eye: new THREE.Vector3(1e9, 0, 0),
+    })
+    s.map ??= new THREE.WebGLRenderTarget(to.width, to.height, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, stencilBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter })
+    const a = s.move.uniforms, b = s.smear.uniforms, wide = 1 / camera.projectionMatrix.elements[0]!, high = 1 / camera.projectionMatrix.elements[5]!
+    for (const u of [a, b]) { u.uNF!.value.set(camera.near, camera.far); u.uTan!.value.set(wide, high) }
+    // After a cut there is nothing to blur.
+    s.count++; if (s.eye.distanceToSquared(AT.setFromMatrixPosition(camera.matrixWorld)) > 144) shutter = 0
+    s.eye.copy(AT); let n = 0
+    // The own one first: where boxes overlap it counts.
+    for (const pass of [true, false]) for (const x of this.post.boxes) {
+      if (x.own !== pass || n >= BOXES) continue
+      const now = x.object.matrixWorld, old = s.was.get(x.object), jump = !old || old.n !== s.count - 1 || AT.setFromMatrixPosition(old.m).distanceToSquared(TO.setFromMatrixPosition(now)) > 144
+      BOX.makeScale(x.half.x, x.half.y, x.half.z).setPosition(x.middle); const was = (a.uWas!.value as THREE.Matrix4[])[n]!.multiplyMatrices(this.was, jump ? now : old.m).multiply(BOX)
+      const here = NOW.multiplyMatrices(now, BOX); (a.uIn!.value as THREE.Matrix4[])[n]!.copy(here).invert().multiply(camera.matrixWorld); (a.uOwn!.value as number[])[n] = x.own ? 1 + 0.035 / x.half.y : 0
+      here.premultiply(this.tmp)
+      // Its place on the screen, and how far its middle has moved there.
+      const rect = (b.uRect!.value as THREE.Vector4[])[n]!.set(2, 2, -1, -1), go = (b.uGo!.value as THREE.Vector2[])[n]!.set(0, 0)
+      if (!x.own) {
+        const we = here.elements, le = was.elements
+        if (we[15]! > 0.5 && le[15]! > 0.5) { go.set((we[12]! / we[15]! - le[12]! / le[15]!) / 2, (we[13]! / we[15]! - le[13]! / le[15]!) / 2).multiplyScalar(shutter); const far = Math.hypot((go.x * wide) / high, go.y); go.multiplyScalar(Math.min(1, 0.025 / Math.max(far, 1e-6))) }
+        for (let i = 0; i < 8; i++) { const c = CORNER.set(i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1, 1).applyMatrix4(here); if (c.w < 0.05) { rect.set(0, 0, 1, 1); break } const X = c.x / c.w / 2 + 0.5, Y = c.y / c.w / 2 + 0.5; rect.set(Math.min(rect.x, X), Math.min(rect.y, Y), Math.max(rect.z, X), Math.max(rect.w, Y)) }
+        const ex = Math.abs(go.x) / 2 + 0.001, ey = Math.abs(go.y) / 2 + 0.001; rect.x -= ex; rect.z += ex; rect.y -= ey; rect.w += ey
+      }
+      if (old) { old.m.copy(now); old.n = s.count } else s.was.set(x.object, { m: now.clone(), n: s.count })
+      n++
+    }
+    a.tDepth!.value = this.main.depthTexture; a.uBack!.value.multiplyMatrices(this.was, camera.matrixWorld); a.uSmear!.value = shutter; a.uCount!.value = b.uCount!.value = n
+    b.t!.value = lit.texture; b.tMove!.value = s.map.texture; b.uN!.value = this.quality === 2 ? 18 : 9
+    this.draw(s.move, s.map); this.draw(s.smear, to)
+    return to
+  }
+
   private blur(a: THREE.WebGLRenderTarget, b: THREE.WebGLRenderTarget, alpha: number) {
     const u = this.m.blur.uniforms; u.uAlpha!.value = alpha
     u.t!.value = a.texture; u.uDir!.value.set(1.3 / a.width, 0); this.draw(this.m.blur, b)
@@ -492,8 +597,12 @@ export class RealRenderer {
     u.tMeter!.value = this.meter.texture; u.tOld!.value = this.eyes[0]!.texture
     u.uRange!.value.set(mid * (g.exposure[0] / mid) ** k, mid * (g.exposure[1] / mid) ** k, g.key, this.normal); u.uSpeed!.value = this.cut > 0 ? 1 : 1 - Math.exp(-dt * 1.7)
     if (this.cut > 0) this.cut--
+    if (this.post.eye > 0) { u.uRange!.value.set(this.post.eye, this.post.eye, g.key, this.normal); u.uSpeed!.value = 1 }
     this.draw(m.adapt, this.eyes[1]!); this.eyes.reverse()
   }
+
+  /** A cut in a film: the eye has the exposure of the next picture at once and does not swim there. Call it before that picture is drawn. */
+  cutTo() { this.cut = Math.max(this.cut, 2) }
 
   private glow(lit: THREE.WebGLRenderTarget) {
     const d = this.m.down, up = this.m.up

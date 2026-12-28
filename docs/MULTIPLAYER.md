@@ -125,6 +125,21 @@ A lobby is a room. The word is for people, the code says room.
 - The list is the same for everybody (`GET /rooms/lobbies`, `src/lib/lobby.ts`), a cache may keep it for two seconds, and it has no code of any room in it. So a rush of people asks the rooms program no more often than one person does.
 - **Private is decided when the run is opened**, by our site, and stands in `sessions.room`. `pointsCount()` in `src/lib/matches.ts` says it for the pages and the books, and walls in the database refuse everything else. A match that had begun before this came keeps what it was told.
 
+#### One game, several kinds of match
+
+A game can be played with different things: cars, later bikes, boats and planes. Its manifest lists them, and nothing else has to change:
+
+- `match.variants` is a list of `{ id, name }`. A format carries the id of one as `variant`. People with different ones never stand in one line and never come into one room (`queuesOf()` in `src/lib/match.ts`).
+- **With one kind nobody is asked.** The ready format is called "Race", and the word for the kind appears nowhere. With two or more there is one race of each ("Car race", "Boat race"), and the form for own formats gets one more choice.
+- A format without a kind is one of the first kind. One whose kind is gone waits, and the nearest one is offered.
+- The game reads it from `ctx.room.format.variant`.
+
+#### Large games
+
+- `match.load` in the manifest is how many whole seconds a window may take to load before the others begin without it, 20 to 60. Left out, it is `TIMES.load`.
+- After the first person is home, the others get 45 seconds or a quarter of his time, whichever is more. A race of ten minutes needs more than one of one minute.
+- **Who comes late to a race** in a private lobby waits in it, sees who is driving, and drives in the next one. Whoever loads the page again keeps his seat and his place on the road.
+
 ### 3b. The chat
 
 People in a lobby can write to each other, while they wait and during a match, to all or to their own side. **The page draws it over the game, and the game never sees a word of it.** So no AI-built code can read it, change it or speak in it.
@@ -136,6 +151,17 @@ People in a lobby can write to each other, while they wait and during a match, t
 - **Two switches.** The creator turns it off for the game (`settings.chat`, "no chat" in the description does the same). The owner turns it off everywhere: the stop `chat`, and running rooms hear of it within seconds.
 
 A list of words can never know everything. That is why there are names nobody chose, a report, and a switch.
+
+### 3c. Trying a base game together
+
+`/try/<kind>` has the same two lobbies for the base games, for everybody without a wallet or a coin. **Nothing in them counts and nothing is written down**, so none of section 6 applies.
+
+- **Below the game** stands the choice: Alone, With others, With friends. One line under it is the game's own, from `rooms` in its manifest, and next to it how many people are in public lobbies now. Whoever plays alone is not counted, because nobody writes him down.
+- **With others** leads to whoever is here (`want: 'open'`), or into one way from the list. When nobody is here the strip below the game says so at once, with every way on: start with computer players, invite a friend, play alone. "Start" by one person works only in a lobby he has opened, and only for its first match (`least()` in `rooms/room.ts`). After that the strip offers a new lobby.
+- **With friends** opens a private lobby. Its link is `/try/<kind>#room=<code>`. `#friends` and `#others` lead straight there from our own pages.
+- **The window is the one of a coin game** (`room-window.tsx`), given a `RoomGame` with `free` in it (`room-game.ts`). Left out, every line does what it did before. `try-world.ts` answers what a match is worth: always nothing. `try-words.ts` has every sentence of the strip.
+- **After a match** the strip has the place, "Again" among friends, "Play alone" and the way to a coin. In a public lobby the next match starts by itself with whoever stays, so there is no button for it.
+- **Loading the page again** keeps the seat: code and number of the window go into `sessionStorage` when the page goes away, and are read once. A copied tab is somebody new.
 
 ## 4. The program and the wire
 

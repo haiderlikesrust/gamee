@@ -16,9 +16,9 @@ const keyOf = (w: RoomWayView) => w.format ?? w.way
 /** So many lines for one way. The button leads into the first one anyway. */
 const SHOWN = 3
 
-/** go: on the play page a press leads there at once. Left out: links to the play page. */
-export function LobbyWays({ game, go, every = 5000, className }: { game: GameDetail; go?: (way: RoomWayView) => void; every?: number; className?: string }) {
-  const { data, error } = useApi<LobbyList>(`/api/games/${game.mint}/rooms/lobbies`, { every })
+/** go: on the play page a press leads there at once. Left out: links to the play page. list: where the lobbies are read, if not from the game of a coin. about: each way says in a line what it is. */
+export function LobbyWays({ game, go, every = 5000, className, list, about }: { game: Pick<GameDetail, 'mint' | 'together'>; go?: (way: RoomWayView) => void; every?: number; className?: string; list?: string; about?: boolean }) {
+  const { data, error } = useApi<LobbyList>(list ?? `/api/games/${game.mint}/rooms/lobbies`, { every })
   const ways = game.together?.ways ?? []
   return (
     <ul className={cx('divide-y divide-line', className)}>
@@ -28,8 +28,9 @@ export function LobbyWays({ game, go, every = 5000, className }: { game: GameDet
         return (
           <li key={key} className="flex items-center gap-x-5 gap-y-3 py-3.5 max-sm:flex-wrap">
             <div className="min-w-0 flex-1 basis-60">
-              <p className="font-semibold leading-snug [overflow-wrap:anywhere]">{name}<span className="num font-normal text-ink-2">, up to {w.most}</span></p>
-              <Lines row={row} at={data?.at ?? 0} failed={!data && error !== undefined} />
+              <p className="font-semibold leading-snug [overflow-wrap:anywhere]">{name}{!about && <span className="num font-normal text-ink-2">, up to {w.most}</span>}</p>
+              {about && <p className="mt-0.5 text-pretty text-[15px] leading-snug">{w.line}</p>}
+              {(!about || !!row?.lobbies.length || (!data && error !== undefined)) && <Lines row={row} at={data?.at ?? 0} failed={!data && error !== undefined} />}
             </div>
             {go ? <Button tone={row?.go === 'join' ? 'ink' : 'quiet'} className={look} aria-label={label} onClick={() => go(w)}>{word}</Button>
               // A plain link: browsers read the game's app manifest on a full page load.

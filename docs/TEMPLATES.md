@@ -53,6 +53,7 @@ Original designs in all three: no real weapon or car brands, no uniforms, maps, 
 | tactics | Squad tactics | Four units, one grid, think before you move | chess, turn based, strategy, xcom, war strategy, fire emblem |
 | football | Night match | Five against five under floodlights, most goals win | football, soccer, fifa, futsal, penalties, world cup, five a side |
 | carball | Floodlight cup | Rocket cars, one big ball and two goals | rocket league, car soccer, football with cars, ice hockey with cars |
+| motorsport | Cliff coast racing | Eight supercars, one road along the cliffs, two laps | realistic car racing, realistic racing game, racing simulator, supercar racing |
 | golf | Tiny golf | Nine odd holes, as few strokes as you can | golf, mini golf, bowling, billiards, marble |
 | puzzle | Gem trays | Match, chain and beat the goal | candy crush, match three, tetris, puzzle, brain |
 | party | Wobble run | Thirty racers, one obstacle course, few qualify | fall guys, party, obstacle course, battle of friends |

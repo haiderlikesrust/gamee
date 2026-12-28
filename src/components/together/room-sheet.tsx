@@ -8,20 +8,17 @@ import { Choice } from '@/components/rules/fields'
 import { linesOf, oldWay } from '@/lib/match'
 import { allEven } from '@/lib/places'
 import { roomPath, TIMES, WAY_NAMES, type RoomWay } from '@/lib/rooms'
-import type { GameDetail } from '@/lib/types'
-import { FREE_LINE } from './lines'
+import { FREE_LINE, PRACTICE_LINE } from './lines'
 import type { Link, LinkView } from './link'
 import { PeopleList } from './people'
-import { formatIn, freePlaces, needsOneMore, PRIVATE_COUNTS, placedIn, startWords, whyNotTogether } from './room-words'
-
-/** Only call it in the browser. */
-export const roomLink = (mint: string, code: string) => location.origin + roomPath(mint, code)
+import type { RoomGame } from './room-game'
+import { formatIn, freePlaces, needsOneMore, PRACTICE_FRIENDS, PRIVATE_COUNTS, placedIn, startWords, whyNotTogether } from './room-words'
 
 /** The link of a room, to send or to copy. On a phone sending is the large button. */
-export function InviteLink({ mint, name, code }: { mint: string; name: string; code: string }) {
+export function InviteLink({ path, name }: { path: string; name: string }) {
   const copy = useCopy()
   const native = useBrowser(() => typeof navigator.share === 'function' && window.matchMedia('(pointer: coarse)').matches, false)
-  const url = useBrowser(() => roomLink(mint, code), '')
+  const url = useBrowser(() => location.origin + path, '')
   const [copied, setCopied] = useState(false)
   useEffect(() => {
     if (!copied) return
@@ -50,7 +47,7 @@ export function InviteLink({ mint, name, code }: { mint: string; name: string; c
 }
 
 /** Before a match with friends: the link, who is here, and Start. In a room of strangers only who is here. */
-export function RoomSheet({ open, onClose, game, link, view }: { open: boolean; onClose: () => void; game: GameDetail; link: Link; view: LinkView }) {
+export function RoomSheet({ open, onClose, game, link, view }: { open: boolean; onClose: () => void; game: RoomGame; link: Link; view: LinkView }) {
   const { room, code, match } = view
   const [pressed, setPressed] = useState(false)
   const phase = room?.phase, waits = phase === 'waiting' || phase === 'result'
@@ -67,7 +64,7 @@ export function RoomSheet({ open, onClose, game, link, view }: { open: boolean; 
   return (
     <Sheet calm open={open} onClose={onClose} title={view.open ? 'Public lobby' : 'Private lobby'}>
       <div className="space-y-5">
-        {!view.open && <div className="space-y-3"><p className="text-ink-2">Send this link to your friends. Whoever opens it plays with you. {PRIVATE_COUNTS}</p><InviteLink mint={game.mint} name={game.name} code={code} /></div>}
+        {!view.open && <div className="space-y-3"><p className="text-ink-2">Send this link to your friends. Whoever opens it plays with you. {game.free ? PRACTICE_FRIENDS : PRIVATE_COUNTS}</p><InviteLink path={game.free ? game.free.link(code) : roomPath(game.mint, code)} name={game.name} /></div>}
         {!view.open && formats.length > 1 && waits && (
           <Choice label="How you play" hideLabel value={format?.id ?? ''} onChange={(id) => { const f = formats.find((x) => x.id === id); if (f) link.way(oldWay(f).way, f.id) }} options={formats.map((f) => ({ id: f.id, name: f.name }))} />
         )}
@@ -91,13 +88,14 @@ export function RoomSheet({ open, onClose, game, link, view }: { open: boolean; 
             {waits && format && oldWay(format).way === 'versus' && (apart ? <p className="px-3 text-[15px] text-ink-2">{apart}</p> : (
               <div>
                 <Button size="lg" className="w-full" disabled={pressed} onClick={link.seek}>{room.people.length > 1 ? 'Play against others together' : 'Play against others'}</Button>
-                <p className="mt-2 px-3 text-[15px] text-ink-2">{room.people.length > 1 ? 'Everybody here comes along, and you stay on one side.' : 'You go into a public lobby.'} There it counts.</p>
+                <p className="mt-2 px-3 text-[15px] text-ink-2">{room.people.length > 1 ? 'Everybody here comes along, and you stay on one side.' : 'You go into a public lobby.'}{!game.free && ' There it counts.'}</p>
               </div>
             ))}
           </div>
         )}
-        {view.open && <p className="px-3 text-[15px] text-ink-2">Anybody can come in here. For a lobby of your own, leave this one and press Private lobby. Nothing counts in there.</p>}
-        <p className="border-t border-line px-3 pt-4 text-[13px] text-ink-3">{FREE_LINE}</p>
+        {view.open && game.free && <div><Button size="lg" className="w-full" onClick={() => { onClose(); game.free!.friends() }}>Play with friends instead</Button><p className="mt-2 px-3 text-[15px] text-ink-2">Anybody can come in here. With friends you get a lobby of your own, and a link to send.</p></div>}
+        {view.open && !game.free && <p className="px-3 text-[15px] text-ink-2">Anybody can come in here. For a lobby of your own, leave this one and press Private lobby. Nothing counts in there.</p>}
+        <p className="border-t border-line px-3 pt-4 text-[13px] text-ink-3">{game.free ? PRACTICE_LINE : FREE_LINE}</p>
       </div>
     </Sheet>
   )

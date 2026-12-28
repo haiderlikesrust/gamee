@@ -118,6 +118,9 @@ export const PRIVATE_LINE = 'With friends. Nothing in it counts.'
 /** Always there where somebody could think that he plays for his own coins. */
 export const FREE_LINE = 'Prizes come from the treasury of the game. Nobody pays to play, and nobody loses coins.'
 
+/** The same place in a starting game of /try. There is no treasury behind it. */
+export const PRACTICE_LINE = 'This is practice. Nobody pays, nothing can be won, and nothing is saved.'
+
 /** On the page of a game, next to Play. Null when nobody can play it together now. */
 export function pageLine(game: LineGame & Pick<GameDetail, 'together'>): string | null {
   const ways = game.together?.ways ?? []

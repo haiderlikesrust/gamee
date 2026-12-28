@@ -10,15 +10,15 @@ import { Button, cx, Spinner } from '@/components/ui'
 import { useWallet } from '@/components/wallet'
 import { serverNow } from '@/lib/clock'
 import { WORTH_SAYS } from '@/lib/rooms'
-import type { GameDetail } from '@/lib/types'
 import { ChatButton, ChatOver } from './chat'
-import { FREE_LINE } from './lines'
+import { FREE_LINE, PRACTICE_LINE } from './lines'
 import { CoverCard } from './link-card'
 import type { Link, LinkView } from './link'
 import { Faces } from './people'
 import { RoomFrame, type RoomFrameHandle } from './room-frame'
+import type { RoomGame } from './room-game'
 import { RoomSheet } from './room-sheet'
-import { barWords, outOf, prizeLine, resultOf, worthLines } from './room-words'
+import { barWords, formatIn, outOf, prizeLine, resultOf, worthLines } from './room-words'
 import { useChat } from './use-chat'
 
 // The whole window while somebody plays with others: the frame of the game, a bar above it before and after a match, and the
@@ -30,22 +30,27 @@ const DOCK_MS = 1700
 const WORTH_MS = 6500
 const NOTE_MS = 5000
 
+/** What a page puts below the game between two matches, instead of the lines in the bar. says: the same in a few words, for a phone held sideways, where beside stands in the bar on the left. */
+export interface RoomFoot { says: string; strip: ReactNode; beside?: ReactNode }
+
 export interface RoomWindowProps {
-  game: GameDetail; account: PlayerAccount | null; link: Link | null; view: LinkView
+  game: RoomGame; account: PlayerAccount | null; link: Link | null; view: LinkView
   /** Out of the room, back to the game for one player. */ onAlone: () => void
   /** Tries the same room again. */ onAgain: () => void
   onChanged: () => void
   /** A phone held sideways: the bar stands on the left. */ side: boolean
   full: { on: boolean; can: boolean; toggle: () => void }
   /** Something from a match before this one. */ news: { id: number; text: string } | null
+  foot?: (result: ReturnType<typeof resultOf>, openSheet: () => void) => RoomFoot
 }
 
-export function RoomWindow({ game, account, link, view, onAlone, onAgain, onChanged, side, full, news }: RoomWindowProps) {
+export function RoomWindow({ game, account, link, view, onAlone, onAgain, onChanged, side, full, news, foot: footer }: RoomWindowProps) {
   const { room, match, step, open } = view, phase = room?.phase ?? null
   const { session } = useWallet()
   const [muted, setMuted] = useMuted()
-  const frame = useRef<RoomFrameHandle>(null), bar = useRef<HTMLElement>(null)
+  const frame = useRef<RoomFrameHandle>(null), bar = useRef<HTMLElement>(null), below = useRef<HTMLElement>(null)
   const [height, setHeight] = useState(64)
+  const [footHeight, setFootHeight] = useState(0)
   const [sheet, setSheet] = useState(false)
   const [held, setHeld] = useState(false)
   const [settled, setSettled] = useState(false)
@@ -94,6 +99,19 @@ export function RoomWindow({ game, account, link, view, onAlone, onAgain, onChan
     return () => watch.disconnect()
   }, [side, docked, step, here])
 
+  const openSheet = useCallback(() => setSheet(true), [])
+  /** Whoever is in the match only gets the bar, with the way back into it. */
+  const between = here && docked && (!playing || !!watching)
+  useLayoutEffect(() => {
+    const el = below.current
+    if (!el) { setFootHeight(0); return }
+    const measure = () => setFootHeight(Math.ceil(el.getBoundingClientRect().height))
+    measure()
+    const watch = new ResizeObserver(measure)
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [side, between, step])
+
   const worthId = match?.worth ? `${match.id}` : null
   const [fresh, setFresh] = useState<string | null>(null)
   useEffect(() => {
@@ -132,6 +150,7 @@ export function RoomWindow({ game, account, link, view, onAlone, onAgain, onChan
   const showWorth = worth !== null && !docked && (phase === 'countdown' || fresh === worthId)
   const prize = phase === 'match' && !docked && !showWorth && !watching ? prizeLine(match?.worth ?? null, game) : null
   const alone = open && room.people.length === 1 && !playing
+  const foot = between && footer ? footer(result, openSheet) : null, format = formatIn(view)
 
   const people = (
     <button type="button" onClick={() => setSheet(true)} aria-label={`Who is here: ${room.people.length} of ${room.most}`}
@@ -143,7 +162,7 @@ export function RoomWindow({ game, account, link, view, onAlone, onAgain, onChan
 
   return (
     <div className="contents">
-      <div className="size-full" style={side ? undefined : ({ '--bar': `${height}px` } as React.CSSProperties)}>
+      <div className="size-full" style={side ? undefined : ({ '--bar': `${height}px`, ...(foot && { '--bottom': `${footHeight}px` }) } as React.CSSProperties)}>
         <RoomFrame ref={frame} game={game} account={account} link={link} view={view} paused={sheet || held} docked={docked ? (side ? 'left' : 'top') : false} onNote={onNote} onEarned={onChanged}>
           {docked && (
             <nav ref={bar} aria-label="Room" className={cx('absolute left-0 top-0 z-10 bg-bg text-ink', side ? 'flex h-full w-(--bar) flex-col items-center gap-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[env(safe-area-inset-left)] pt-[max(0.5rem,env(safe-area-inset-top))]' : 'w-full pt-[env(safe-area-inset-top)]')}>
@@ -151,20 +170,24 @@ export function RoomWindow({ game, account, link, view, onAlone, onAgain, onChan
                 <button type="button" onClick={onAlone} aria-label="Leave the lobby" className={cx('flex h-10 min-w-10 shrink-0 items-center justify-center gap-1.5 rounded-full font-semibold hover:bg-sunken dark:hover:bg-line/60', !side && 'pl-2 pr-4')}>
                   <BackIcon className="size-5 shrink-0 text-ink-2" /><span className={side ? 'sr-only' : undefined}>Leave</span>
                 </button>
-                {!side && <p role="status" className="num min-w-0 flex-1 truncate text-center text-[15px] text-ink-2 max-sm:hidden">{status}</p>}
+                {!side && (foot ? <p className="min-w-0 flex-1 truncate text-center text-[15px] text-ink-2 max-sm:hidden"><b className="font-semibold text-ink">{game.name}</b>{format && `, ${format.name}`}</p>
+                  : <p role="status" className="num min-w-0 flex-1 truncate text-center text-[15px] text-ink-2 max-sm:hidden">{status}</p>)}
                 {!side && <span className="flex-1 sm:hidden" />}
-                {alone && !side && <Button tone="ink" size="sm" className="h-10! rounded-full!" onClick={onAlone}>Play alone</Button>}
-                {!open && !playing && !side && <Button tone="ink" size="sm" className="h-10! rounded-full!" onClick={() => setSheet(true)}>{result ? 'Next match' : 'Invite and start'}</Button>}
+                {alone && !side && !foot && <Button tone="ink" size="sm" className="h-10! rounded-full!" onClick={onAlone}>Play alone</Button>}
+                {!open && !playing && !side && !foot && <Button tone="ink" size="sm" className="h-10! rounded-full!" onClick={() => setSheet(true)}>{result ? 'Next match' : 'Invite and start'}</Button>}
                 {held && !side && <Button tone="ink" size="sm" className="h-10! rounded-full!" onClick={() => setHeld(false)}>Back to the match</Button>}
+                {side && foot?.beside}
                 {people}
                 <ChatButton chat={chat} />
                 <IconButton label={muted ? 'Turn sound on' : 'Turn sound off'} onClick={() => setMuted(!muted)}>{muted ? <MutedIcon /> : <SoundIcon />}</IconButton>
                 {full.can && <IconButton label={full.on ? 'Leave fullscreen' : 'Fullscreen'} onClick={full.toggle} className={side ? undefined : 'max-sm:hidden'}>{full.on ? <ShrinkIcon /> : <ExpandIcon />}</IconButton>}
               </div>
-              {!side && !result && <p className="num px-4 pb-2.5 text-center text-[14px] text-ink-2 sm:hidden">{status}</p>}
-              {!side && result && <ResultLines result={result} status={status} />}
+              {!side && !result && !foot && <p className="num px-4 pb-2.5 text-center text-[14px] text-ink-2 sm:hidden">{status}</p>}
+              {!side && result && !foot && <ResultLines result={result} status={status} free={!!game.free} />}
             </nav>
           )}
+
+          {foot && !side && <section ref={below} aria-label="Before the next match" className="absolute inset-x-0 bottom-0 z-10 bg-bg pb-[env(safe-area-inset-bottom)] text-ink">{foot.strip}</section>}
 
           {!docked && (
             <button type="button" aria-label="Show the bar. The match goes on" onClick={() => setHeld(true)} className="group absolute left-1/2 top-[env(safe-area-inset-top)] flex h-8 w-24 -translate-x-1/2 touch-none justify-center pt-1">
@@ -178,8 +201,8 @@ export function RoomWindow({ game, account, link, view, onAlone, onAgain, onChan
           <Over side={side && docked} below={docked && !side} under={showWorth}>
             {showWorth && <Plate key="worth" large><b className="num block text-[17px] font-semibold leading-snug sm:text-lg">{worth.text}</b>{worth.why && <span className="num mt-1 block text-[14px] leading-snug text-ink-2 sm:text-[15px]">{worth.why}</span>}</Plate>}
             {prize && <Plate key="prize" thin><span className="num block text-[13px] font-semibold leading-5">{prize}</span></Plate>}
-            {side && docked && result && <Plate key="result" large><ResultText result={result} small /></Plate>}
-            {side && docked && !result && <Plate key="status"><span className="text-[13px] font-medium">{status}</span></Plate>}
+            {side && docked && result && !foot && <Plate key="result" large><ResultText result={result} small /></Plate>}
+            {side && docked && (foot || !result) && <Plate key="status"><span className="num text-[13px] font-medium">{foot ? foot.says : status}</span></Plate>}
             {step === 'lost' && !docked && <Plate key="lost"><span className="text-[14px] font-semibold">{status}</span></Plate>}
             {note && <Plate key={note.id} bad={note.tone === 'bad'}><span className="num text-[14px] font-medium sm:text-[15px]">{note.text}</span></Plate>}
           </Over>
@@ -211,13 +234,13 @@ function ResultText({ result, small }: { result: Shown; small?: boolean }) {
     </>
   )
 }
-function ResultLines({ result, status }: { result: Shown; status: ReactNode }) {
+function ResultLines({ result, status, free }: { result: Shown; status: ReactNode; free: boolean }) {
   const wallet = useWallet(), problem = useProblem()
   return (
     <div role="status" className="mx-auto max-w-2xl space-y-1 px-5 pb-3 text-center">
       <ResultText result={result} />
       {result.guest && <Button tone="ink" size="sm" className="my-1! h-10!" busy={wallet.connecting} onClick={() => void wallet.signIn().catch(problem)}>Sign in</Button>}
-      <p className="text-[13px] leading-snug text-ink-3"><span className="sm:hidden">{status}. </span>{FREE_LINE}</p>
+      <p className="text-[13px] leading-snug text-ink-3"><span className="sm:hidden">{status}. </span>{free ? PRACTICE_LINE : FREE_LINE}</p>
     </div>
   )
 }

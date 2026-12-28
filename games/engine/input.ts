@@ -31,7 +31,7 @@ export interface Swipes { left?: string; right?: string; up?: string; down?: str
 /** Finger travel in CSS pixels that makes a swipe. */
 const SWIPE = 18
 
-interface State { held: boolean; pressed: boolean; released: boolean; wantPress: boolean; wantRelease: boolean; bot: boolean; touch: boolean; pad: boolean; keys: number }
+interface State { /** Travel of an analog trigger, 0 to 1. */ pull: number; /** The same for this update. */ pulled: number; held: boolean; pressed: boolean; released: boolean; wantPress: boolean; wantRelease: boolean; bot: boolean; touch: boolean; pad: boolean; keys: number }
 
 export class Input {
   /** Movement, -1 to 1. x is right, y is forward. */
@@ -111,7 +111,7 @@ export class Input {
   bind(action: string, b: Binding) {
     const old = this.bindings.get(action), n = { ...old, ...b }
     this.bindings.set(action, n)
-    if (!this.states.has(action)) this.states.set(action, { held: false, pressed: false, released: false, wantPress: false, wantRelease: false, bot: false, touch: false, pad: false, keys: 0 })
+    if (!this.states.has(action)) this.states.set(action, { pull: 0, pulled: 0, held: false, pressed: false, released: false, wantPress: false, wantRelease: false, bot: false, touch: false, pad: false, keys: 0 })
     this.byKey.clear(); this.changes++
     for (const [a, q] of this.bindings) for (const k of q.keys ?? []) { const l = this.byKey.get(k); if (l) l.push(a); else this.byKey.set(k, [a]) }
     if (this.ui && n.touch) this.touchButton(action, n)
@@ -159,6 +159,8 @@ export class Input {
   }
   /** True while held. */
   down(action: string) { return this.state(action).held }
+  /** How far a trigger of the gamepad is pulled, 0 to 1. Keys, buttons and fingers give 0 or 1. */
+  pull(action: string) { return this.state(action).pulled }
   /** True for one update when it goes down. */
   pressed(action: string) { return this.state(action).pressed }
   released(action: string) { return this.state(action).released }
@@ -179,7 +181,7 @@ export class Input {
     if (on) this.downKeys.add(code); else this.downKeys.delete(code)
     for (const a of this.byKey.get(code) ?? []) { const s = this.states.get(a)!; s.keys += on ? 1 : -1; if (on) s.wantPress = true }
   }
-  private release() { this.downKeys.clear(); this.fingers.clear(); this.flicked.clear(); this.stick.set(0, 0); for (const s of this.states.values()) { s.keys = 0; s.touch = s.pad = false } }
+  private release() { this.downKeys.clear(); this.fingers.clear(); this.flicked.clear(); this.stick.set(0, 0); for (const s of this.states.values()) { s.keys = s.pull = 0; s.touch = s.pad = false } }
 
   /** Captures the mouse. The engine does this for first and third person controllers. */
   capture(on: boolean) { this.wantLock = on; if (!on && this.locked) document.exitPointerLock() }
@@ -220,7 +222,7 @@ export class Input {
     if (this.device !== 'pad') return
     this.stick.set(lx, -ly)
     if (this.enabled) { this.look.x += rx * Math.abs(rx) * 3.4 * dt; this.look.y -= ry * Math.abs(ry) * 2.4 * dt * (this.invertY ? -1 : 1) }
-    for (const [a, b] of this.bindings) { const s = this.states.get(a)!, on = (b.pad ?? []).some((i) => (pad.buttons[i]?.value ?? 0) > 0.35); if (on && !s.pad && this.enabled) s.wantPress = true; s.pad = on }
+    for (const [a, b] of this.bindings) { const s = this.states.get(a)!, on = (b.pad ?? []).some((i) => (pad.buttons[i]?.value ?? 0) > 0.35); if (on && !s.pad && this.enabled) s.wantPress = true; s.pad = on; s.pull = 0; for (const i of b.pad ?? []) s.pull = Math.max(s.pull, pad.buttons[i]?.value ?? 0) }
     if (pad.buttons[9]?.pressed) { if (!this.startHeld) this.onPause?.(); this.startHeld = true } else this.startHeld = false
   }
   private startHeld = false
@@ -229,7 +231,7 @@ export class Input {
   step() {
     // A swiped action stays down for a moment, and as long as the finger rests after the swipe.
     for (const [a, n] of this.flicked) { if (n > 0) this.flicked.set(a, n - 1); else { let rests = false; for (const f of this.fingers.values()) if (f.action === a) rests = true; if (!rests) { this.states.get(a)!.touch = false; this.flicked.delete(a) } } }
-    for (const s of this.states.values()) { const was = s.held; s.held = s.keys > 0 || s.touch || s.pad || s.bot; s.pressed = s.wantPress; s.released = was && !s.held; s.wantPress = false }
+    for (const s of this.states.values()) { const was = s.held; s.held = s.keys > 0 || s.touch || s.pad || s.bot; s.pressed = s.wantPress; s.released = was && !s.held; s.wantPress = false; s.pulled = s.keys > 0 || s.touch || s.bot ? 1 : s.pull < 0.04 ? 0 : clamp((s.pull - 0.04) / 0.94) }
     const k = (a: string) => (this.states.get(a)!.keys > 0 || this.states.get(a)!.bot || (this.device === 'pad' && this.states.get(a)!.pad) ? 1 : 0)
     let x = k('right') - k('left'), y = k('up') - k('down')
     this.edge('right', this.stick.x > 0.5); this.edge('left', this.stick.x < -0.5); this.edge('up', this.stick.y > 0.6); this.edge('down', this.stick.y < -0.6)
@@ -238,7 +240,7 @@ export class Input {
     const l = Math.hypot(x, y)
     if (l > 1) { x /= l; y /= l }
     this.move.set(x, y)
-    if (this.frozen) { this.move.set(0, 0); for (const s of this.states.values()) s.held = s.pressed = s.released = false }
+    if (this.frozen) { this.move.set(0, 0); for (const s of this.states.values()) s.held = s.pressed = s.released = false; for (const s of this.states.values()) s.pulled = 0 }
   }
   private stickOn: Record<string, boolean> = {}
   /** A flick of the stick counts as a press of that direction. */

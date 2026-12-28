@@ -7,6 +7,7 @@ import { WebSocketServer, type WebSocket } from './ws'
 import { z } from 'zod'
 import { CHAT_OFF } from '../src/lib/chat-wire'
 import { CLOSED, LIMITS, matchesBody, meter, PROGRAM_PATHS, readToProgram, roomMatchSchema, TIMES, type CloseCode } from '../src/lib/rooms'
+import { TRY_LIMITS } from '../src/lib/try-rooms'
 import { macOf, NONCE, PROOF, proofOf } from './key'
 import { createLobby, type Guest } from './lobby'
 
@@ -75,7 +76,8 @@ export async function startProgram({ key, origins, port, host = '127.0.0.1', log
   const written = meter(FAULTS / 60, FAULTS)
   /** A fault that is there all the time must not fill the disk. */
   const fault = (what: string, e: unknown) => { count.faults++; if (written(performance.now())) log(`${what}: ${e instanceof Error ? e.stack : String(e)}`) }
-  const lobby = createLobby({ mac, today: Date.now, crowded: () => (busy?.() ?? load) > MOST_BUSY, oops: (e) => fault('A room broke and was closed', e), odd: (what) => { odd[what]++ } })
+  const above = (part: number) => (busy?.() ?? load) > part
+  const lobby = createLobby({ mac, today: Date.now, crowded: () => above(MOST_BUSY), loaded: () => above(TRY_LIMITS.load), oops: (e) => fault('A room broke and was closed', e), odd: (what) => { odd[what]++ } })
   /**
    * The clock of all rooms. It only goes forward, and while this program stands still it stands still too. Else everybody
    * would have been silent for so long, and after ten seconds all of them would be out at once.
@@ -132,7 +134,7 @@ export async function startProgram({ key, origins, port, host = '127.0.0.1', log
 
   // Node looks after slow ones only every 30 s when nobody says something else.
   const server = http.createServer({ headersTimeout: 10_000, requestTimeout: 10_000, connectionsCheckingInterval: 2000 }, (req, res) => { answer(req, res).catch(() => { res.destroy() }) })
-  server.maxConnections = limits.people + limits.unknown + 100
+  server.maxConnections = limits.people + TRY_LIMITS.people + limits.unknown + 100
   // Whoever gets at this port past the web server could take all of these.
   const raw = new Map<string, Set<Socket>>()
   server.on('connection', (socket) => {
@@ -224,6 +226,8 @@ export async function startProgram({ key, origins, port, host = '127.0.0.1', log
     const t = now(), sofar = performance.eventLoopUtilization()
     load += (performance.eventLoopUtilization(sofar, before).utilization - load) / 5
     before = sofar
+    // Matches that can bring something come first. A room of a try page a second, until there is less to do.
+    if (above(MOST_BUSY)) lobby.shed()
     for (const c of conns) {
       if (!c.guest) { if (t - c.born > TIMES.enter) shut(c, 4000); continue }
       if (c.owes) {

@@ -111,7 +111,8 @@ export function judge(r: Pick<ManifestRoom, 'way' | 'as'>, s: Seen, shape?: 'rou
   if (s.late === false) out.push(SAYS.late)
   if (s.beaten !== null && s.beaten > STEP) out.push(SAYS.last)
   if (shape === 'rounds') { if (!s.round) out.push(SAYS.round) }
-  else if (!s.ended || s.results.some((x) => !x || (r.way === 'versus' && !x.says?.some((n) => n > 0)))) out.push(SAYS.result)
+  // A race can end before anybody is at the finish, and then nobody has a place (sideRanks() in games/engine/room.ts).
+  else if (!s.ended || s.results.some((x) => !x || (r.way === 'versus' && !((r.as ?? 'race') === 'race' ? x.says?.length : x.says?.some((n) => n > 0))))) out.push(SAYS.result)
   // The second one has to live like the first, not only begin.
   else if (!shape && (!s.second || (life(s.played) > 1 && life(s.second) === 0))) out.push(SAYS.again)
   if ([...s.first, ...s.played, ...s.without?.after ?? [], ...s.second ?? []].some((p) => p.refused > 0)) out.push(SAYS.refused)

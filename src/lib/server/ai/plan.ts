@@ -25,7 +25,7 @@ import { besideWins, winsInPrompt } from './read-together'
 import { canPay, timedInPrompt } from './read/times'
 import { CHAT as SHORT } from './read/words'
 import { askSmall, object } from './small-model'
-import { nearestOf, templateDir, templateMoments, templatesOnDisk } from './templates'
+import { isHidden, nearestOf, templateDir, templateMoments, templatesOnDisk } from './templates'
 
 // Works out from the prompt which template a game starts from, whether it asks for
 // card packs, and what could be in its shop, tiers, rules and treasury. The words
@@ -253,7 +253,8 @@ export function kindSaid(prompt: string): Matched {
 /** other: the words for a kind of game that is none of ours. alone: something in it is done as in this kind, and in no other nearly as much, or the kind is named and no other. */
 interface Matched { template: TemplateId; clear: boolean; found: boolean; own: boolean; other: string | null; alone: boolean }
 function matched(text: string): Matched {
-  const hits = RULES.flatMap((rule) => [...text.matchAll(rule.re)].map((m) => ({ rule, words: m[0].split(' ').length, at: m.index, end: m.index + m[0].length })))
+  // Words for a game that is still hidden mean what they meant before there was one.
+  const hits = RULES.filter(({ side }) => side === null || side === 'other' || !isHidden(side)).flatMap((rule) => [...text.matchAll(rule.re)].map((m) => ({ rule, words: m[0].split(' ').length, at: m.index, end: m.index + m[0].length })))
   // The longer phrase wins, so "god of war" is never read as "war" and "puzzle platformer" is not a puzzle.
   // A name counts as longer than something the player does: "dance battle with robots" is about dancing.
   type Hit = (typeof hits)[number]

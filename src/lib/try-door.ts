@@ -1,0 +1,19 @@
+// The page in front of a starting game that is played with others as much as alone: how to play it, and three ways in.
+// Only games that stand here have one. Every other game begins with its own title.
+
+export interface Door { line: string; how: string; keys: { keys: string[]; does: string }[]; /** The same for thumbs. */ touch: { keys: string[]; does: string }[]; alone: string; others: string; friends: string; /** Below each way. */ about: { alone: string; others: string; friends: string } }
+
+const DOORS: Record<string, Door> = {
+  motorsport: {
+    line: 'Eight fast cars, one coast road, two laps. The first over the line wins.',
+    how: 'How to drive',
+    keys: [
+      { keys: ['W', '↑'], does: 'Gas' }, { keys: ['S', '↓'], does: 'Brake, hold it to reverse' }, { keys: ['A', 'D', '←', '→'], does: 'Steer' },
+      { keys: ['Space'], does: 'Handbrake' }, { keys: ['R'], does: 'Back on the road' }, { keys: ['C'], does: 'Change the camera' },
+    ],
+    touch: [{ keys: ['Left thumb'], does: 'Steer' }, { keys: ['Brake'], does: 'Slow down before a bend' }, { keys: ['Slide'], does: 'Handbrake' }, { keys: ['View'], does: 'Change the camera' }],
+    alone: 'Race alone', others: 'Find a race', friends: 'Race with friends',
+    about: { alone: 'Against seven computers', others: 'Meet whoever is here', friends: 'Send a link, up to 8 drivers' },
+  },
+}
+export const doorOf = (id: string): Door | null => (Object.hasOwn(DOORS, id) ? DOORS[id]! : null)

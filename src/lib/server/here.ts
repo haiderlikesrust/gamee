@@ -1,7 +1,7 @@
-import { askStats } from '../../../rooms/ask'
-import { lobbyWays, type LobbyList } from '../lobby'
+import { askStats, type Around } from '../../../rooms/ask'
+import { lobbyWays, type LobbyList, type OpenLobby } from '../lobby'
 import { factsWays, meetOf } from '../match'
-import { TIMES, type Facts, type RoomStats, type RoomsTested, type TogetherView } from '../rooms'
+import { TIMES, type Facts, type RoomsTested, type TogetherView } from '../rooms'
 import type { Manifest } from '../types'
 import { get, type GameRow } from './db'
 import { roomsAt } from './env'
@@ -14,7 +14,7 @@ import { stopped } from './stops'
 // ---- What the program says about everybody ---------------------------------------------
 
 /** at: when it was asked last. good: when it answered last. */
-let seen: { at: number; good: number; is: RoomStats | null } = { at: -Infinity, good: -Infinity, is: null }
+let seen: { at: number; good: number; is: Around | null } = { at: -Infinity, good: -Infinity, is: null }
 let asking: Promise<void> | null = null
 const since = (t: number) => Math.abs(Date.now() - t)
 /** Asks the program who is in its rooms, once for everybody who wants to know at the same time. */
@@ -32,7 +32,7 @@ export async function lookQuickly(older?: number): Promise<void> {
 }
 
 /** The last answer, also when it is some seconds old. Pages of all games read it, so it is never waited for here. */
-function around(): RoomStats | null {
+function around(): Around | null {
   void lookAround()
   return seen.is && since(seen.good) < 30 * SECOND ? seen.is : null
 }
@@ -41,12 +41,22 @@ const away = () => seen.at > -Infinity && seen.is === null && since(seen.good) >
 /** People in public lobbies of this game: only those whom a stranger could meet. Who sits in a private one is nobody's business. */
 export const inRoomsOf = (gameId: string) => { const all = around()?.open; return all && Object.hasOwn(all, gameId) ? all[gameId]! : 0 }
 
+/**
+ * Public lobbies of a base game on /try, by its name for the program (tryRoomGame). null: the program does not answer, or this site has none.
+ * old: it answers and is from before there were such rooms, so nobody is sent there.
+ */
+export function tryAround(game: string): { here: number; lobbies: readonly OpenLobby[] } | 'old' | null {
+  const all = roomsAt() && around()
+  if (!all) return null
+  return all.tries ? { here: inRoomsOf(game), lobbies: all.lobbies && Object.hasOwn(all.lobbies, game) ? all.lobbies[game]! : [] } : 'old'
+}
+
 // ---- One game ------------------------------------------------------------------------------
 
 const testedOf = (row: GameRow): RoomsTested => get<{ rooms: RoomsTested }>('SELECT rooms FROM versions WHERE game_id = ? AND n = ?', row.id, row.version_n)?.rooms ?? null
 const playsOf = (row: GameRow, manifest?: Manifest | null) => (manifest === undefined ? liveManifest(row) : manifest) ?? { rooms: [] }
 /** For a ticket: what togetherOf() shows, as the program needs it. */
-export const factsFor = (row: GameRow): Pick<Facts, 'ways' | 'formats'> => factsWays(settingsOf(row), playsOf(row), testedOf(row))
+export const factsFor = (row: GameRow): Pick<Facts, 'ways' | 'formats' | 'load' | 'least'> => factsWays(settingsOf(row), playsOf(row), testedOf(row))
 
 /** GameDetail.together. Null: this site has no program, or the creator wants it for one player. */
 export function togetherOf(row: GameRow, manifest?: Manifest | null): TogetherView | null {

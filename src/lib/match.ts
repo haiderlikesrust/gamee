@@ -79,7 +79,7 @@ export function settle(d: MatchDraft, most: number = FIT.people): Settled {
   const many = rounds.of > 1, time = take('time', { minutes: needs ? 5 : many ? 3 : 0, up: 'best' }, needs ? 'It ends after 5 minutes at the latest.' : many ? 'A round ends after 3 minutes at the latest.' : '')
   const computers = !(goal.is === 'own' || turns), fill = Math.min(top, sides.as === 'equal' && !full ? sides.of * 3 : 8)
   const format: MatchFormat = {
-    id: d.id ?? slug(d.name ?? nameFor(sides, goal)), name: d.name ?? nameFor(sides, goal), ...(d.known && { known: d.known }), sides, people, goal, beaten, rounds, time, turns,
+    id: d.id ?? slug(d.name ?? nameFor(sides, goal)), name: d.name ?? nameFor(sides, goal), ...(d.known && { known: d.known }), ...(d.variant && { variant: d.variant }), sides, people, goal, beaten, rounds, time, turns,
     ring: take('ring', goal.is === 'last' && !turns ? 'normal' : null, goal.is === 'last' && !turns ? 'A ring closes, so nobody can hide forever.' : ''), friendlyFire: take('friendlyFire', false, side ? 'You cannot hurt your own side.' : ''), roles: d.roles ?? [],
     fill: take('fill', computers ? fill : 0, computers ? 'Computers stand in empty places, so nobody has to wait.' : ''), kit: d.kit ?? { find: false, climb: false },
     late: d.late ?? (goal.is === 'last' || goal.is === 'plant' || goal.is === 'finish' || knockout || turns || rounds.of > 1 ? 'next' : 'now'), join: d.join ?? (side && !turns ? ['alone', 'party', 'link'] : ['alone', 'link']),
@@ -154,6 +154,7 @@ export function nearest(f: MatchFormat, has: ManifestMatch): MatchFormat | null 
   const then = !has.beaten.length ? { then: 'back' as const, help: false } : has.beaten.includes(f.beaten.then) ? f.beaten : has.beaten.includes('back') && is !== 'last' ? { then: 'back' as const, after: 3, help: false } : { then: 'out' as const, help: f.beaten.help }
   const rounds = f.rounds.of > 1 && is === 'last' && can('rounds') ? { of: f.rounds.of | 1, win: 'best' as const, swap: false } : { of: 1, win: 'best' as const, swap: false }
   const { format } = settle({
+    ...(has.variants && { variant: (has.variants.find((v) => v.id === f.variant) ?? has.variants[0]!).id }),
     // With another goal it is another game, so it must not be called like the one that cannot be had. And "11 v 11" with five on a side is "5 v 5".
     ...(same && !(!f.known && s.as === 'equal' && s.count === 2 && f.name === nameFor(s, f.goal) && f.name !== nameFor(sides, goal)) ? { id: f.id, name: f.name, ...(f.known && { known: f.known }) } : { name: nameFor(sides, goal) }), goal, sides, people: { least: Math.min(f.people.least, most), most: sides.as === 'equal' && sides.count ? Math.min(most, sides.of * sides.count) : most },
     ...(is !== 'finish' && !all && (is !== 'last' || then.then !== 'back' || then.lives !== undefined) && { beaten: { ...then, help: then.help && can('help') && sides.as !== 'each' } }), rounds,
@@ -174,6 +175,7 @@ export function missing(f: MatchFormat, m: ManifestMatch): string[] {
   if (calm && f.beaten.then === 'back' && !f.beaten.lives) m = { ...m, beaten: ['back'] }
   const no: string[] = calm && 'of' in f.goal && f.goal.of === 'beaten' ? ['beating each other'] : [], has = (x: ManifestMatch['has'][number]) => m.has.includes(x), side = f.sides.as === 'equal' ? f.sides.of : f.sides.as === 'uneven' ? restOf(f.sides.sizes, f.people.most) : 1
   if (!m.goals.some((g) => g.is === f.goal.is && (f.goal.is !== 'own' || g.id === f.goal.id))) no.push(`the goal: ${(linesOf(f)[1] ?? f.goal.is).replace(/\..*$/, '')}`)
+  if (f.variant !== undefined && !m.variants?.some((v) => v.id === f.variant)) no.push(`a match with “${f.variant}”`)
   if (f.people.most > mostOf(f, m)) no.push(`room for ${f.people.most} people`)
   if (f.sides.as === 'equal' && side > m.side) no.push(`places where ${side} people begin beside each other`)
   if (f.sides.as === 'uneven' && !has('uneven')) no.push('sides that are not equal')
@@ -218,8 +220,10 @@ export function abilityOf(rooms: readonly ManifestRoom[], match?: ManifestMatch)
 /**
  * The same format without a word about what goes by itself in this game: being beaten, where nobody can be, and moving one
  * after the other at a table. A game whose cards are dealt by the program has no other way, whatever the wish says.
+ * And with a word about what it is played with, where nobody has said it: that is the first of its kinds.
  */
-export const calmly = (f: MatchFormat, { beaten, has }: Pick<ManifestMatch, 'beaten' | 'has'>): MatchFormat =>
+export const calmly = (f: MatchFormat, m: Pick<ManifestMatch, 'beaten' | 'has' | 'variants'>): MatchFormat => (m.variants && f.variant === undefined ? { ...plainly(f, m), variant: m.variants[0]!.id } : plainly(f, m))
+const plainly = (f: MatchFormat, { beaten, has }: Pick<ManifestMatch, 'beaten' | 'has'>): MatchFormat =>
   (!beaten.length ? { ...f, beaten: { then: 'back', help: false } } : has.includes('turns') ? { ...f, turns: true, ring: null } : f)
 /** The old way of a format: for matches.kind, sessions.room, `counts` of rules, games that only know ctx.room.as, and everything else that stays. */
 export function oldWay(f: MatchFormat): { way: RoomWay; as: RoomKind | null; most: number; side: number; bots: boolean } {
@@ -259,8 +263,8 @@ export function formatsOf(chosen: { together?: Together | undefined; match?: Mat
 // ---- What the pages and the tickets take from it ----------------------------------------------------------------------------
 
 /** What a game says about playing together in its manifest. match is left out by games from before there were formats. */
-export type Plays = { rooms: readonly ManifestRoom[]; match?: ManifestMatch | undefined }
-type Chosen = { together?: Together | undefined; match?: MatchSettings | undefined }
+export type Plays = { rooms: readonly ManifestRoom[]; match?: ManifestMatch | undefined; params?: Readonly<Record<string, unknown>> }
+type Chosen = { together?: Together | undefined; match?: MatchSettings | undefined; dials?: Readonly<Record<string, number>> | undefined }
 /** People on the side of a winner, at most. Not the `side` of oldWay(), which is 1 wherever an old program would not know what to do with sides. */
 export const onSide = ({ sides, people }: Pick<MatchFormat, 'sides' | 'people'>) => (sides.as === 'equal' ? sides.of : sides.as === 'uneven' ? Math.max(...sides.sizes, restOf(sides.sizes, people.most)) : 1)
 
@@ -277,10 +281,11 @@ export function meetOf(chosen: Chosen, game: Plays, tested: RoomsTested): Togeth
 export const togetherFor = (formats: readonly MatchFormat[]): Together => { const ways = new Set(formats.map((f) => oldWay(f).way)); return { way: ways.size === 2 ? 'both' : [...ways][0] ?? 'alone' } }
 
 /** For a ticket. Next to the formats stand the old ways, one of each sort and no larger than a program from before takes them. */
-export function factsWays(chosen: Chosen, game: Plays, tested: RoomsTested): Pick<Facts, 'ways' | 'formats'> {
-  const { formats } = formatsOf(chosen, game, tested), ways = formats.map(({ old: { way, as, most, side, bots } }) => ({ way, as, most, side, bots }))
-  if (!chosen.match) return { ways }
-  return { ways: ways.filter((w, i) => ways.findIndex((x) => x.way === w.way) === i).map((w) => ({ ...w, most: Math.min(w.most, WAY_MOST), side: Math.min(w.side, WAY_MOST / 2) })), formats: formats.map((v) => v.format) }
+export function factsWays(chosen: Chosen, game: Plays, tested: RoomsTested): Pick<Facts, 'ways' | 'formats' | 'load' | 'least'> {
+  const { formats } = formatsOf(chosen, game, tested), ways = formats.map(({ old: { way, as, most, side, bots } }) => ({ way, as, most, side, bots })), { load: long, least } = game.match ?? {}, times = least?.per === undefined ? 1 : Number(chosen.dials?.[least.per] ?? game.params?.[least.per] ?? 1)
+  const load = { ...(long !== undefined && { load: long }), ...(least && { least: least.seconds * (times > 0 ? times : 1) }) }
+  if (!chosen.match) return { ways, ...load }
+  return { ...load, ways: ways.filter((w, i) => ways.findIndex((x) => x.way === w.way) === i).map((w) => ({ ...w, most: Math.min(w.most, WAY_MOST), side: Math.min(w.side, WAY_MOST / 2) })), formats: formats.map((v) => v.format) }
 }
 
 /** The ready-made formats this game can play, for the buttons. The others are not shown: nobody picks what does not work. */
@@ -288,10 +293,13 @@ export const readyFor = (has: ManifestMatch): MatchFormat[] => {
   const all = (Object.keys(KNOWN) as KnownId[]).flatMap((id) => {
     const d: MatchDraft = KNOWN[id], sides = d.sides ?? USUAL(d.goal, has)
     const { format } = settle({ ...d, id, known: id, sides }, mostOf({ sides }, has))
-    return missing(format, has).length || problemsOf(format).length ? [] : [format]
+    if (missing(format, has).length || problemsOf(format).length) return []
+    // With several kinds there is one of each: "Car race", "Boat race". With one kind nobody hears a word about it.
+    const kinds = has.variants ?? []
+    return kinds.length < 2 ? [calmly(format, has)] : kinds.map((v): MatchFormat => { const name = `${v.name} ${format.name.toLowerCase()}`.slice(0, 24).trim(); return { ...format, id: slug(`${id}-${v.id}`), name, variant: v.id } })
   })
   // Two names for the same match with another number of people are one button.
-  return all.filter((f, i) => !all.slice(0, i).some((x) => JSON.stringify(x.sides) === JSON.stringify(f.sides) && linesOf(x).slice(1).join() === linesOf(f).slice(1).join()))
+  return all.filter((f, i) => !all.slice(0, i).some((x) => x.variant === f.variant && JSON.stringify(x.sides) === JSON.stringify(f.sides) && linesOf(x).slice(1).join() === linesOf(f).slice(1).join()))
 }
 /** Who plays with whom behind a name that everybody knows, where the name does not say it: two sides wherever somebody has to reach a number or bring something home. */
 const USUAL = (goal: Goal | undefined, has: ManifestMatch): Sides => (goal && ['first', 'carry', 'hold', 'plant'].includes(goal.is) ? { as: 'equal', of: Math.min(4, has.side, Math.floor(has.most / 2)), count: 2 } : { as: 'each' })
@@ -405,12 +413,13 @@ export function rolesFor(f: Pick<MatchFormat, 'roles'>, bodies: readonly { seat:
 // ---- One table for all formats of a game -----------------------------------------------------------------------------------
 
 /**
- * Formats that can share a room: a duel for two does not stand in one line with squads for twenty-four. The first list has the
+ * Formats that can share a room: a duel for two does not stand in one line with squads for twenty-four, and whoever wants to race
+ * boats never lands among cars. The first list has the
  * format that takes the most. One line is one kind of room in the program.
  */
 export function queuesOf(formats: readonly MatchFormat[]): MatchFormat[][] {
   const out: MatchFormat[][] = []
-  for (const f of formats.toSorted((a, b) => b.people.most - a.people.most)) { const q = out.find((l) => f.people.most * 2 >= l[0]!.people.most); if (q) q.push(f); else out.push([f]) }
+  for (const f of formats.toSorted((a, b) => b.people.most - a.people.most)) { const q = out.find((l) => l[0]!.variant === f.variant && f.people.most * 2 >= l[0]!.people.most); if (q) q.push(f); else out.push([f]) }
   return out.map((l) => l.toSorted((a, b) => formats.indexOf(a) - formats.indexOf(b)))
 }
 export interface Wish { party: string | null; /** Id of a format, or null: whatever comes. */ wants: string | null; /** Matches in which he did not get his wish. */ waited: number }

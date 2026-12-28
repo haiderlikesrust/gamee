@@ -1,14 +1,14 @@
 import { existsSync } from 'node:fs'
 import { baseHash, baseState } from '@/lib/server/ai/base-state'
 import { readManifest } from '@/lib/server/ai/policy'
-import { folderProblem, templateDir } from '@/lib/server/ai/templates'
+import { folderProblem, isHidden, templateDir } from '@/lib/server/ai/templates'
 import { TEMPLATE_IDS, TEMPLATES } from '@/lib/types'
 import type { BaseLine } from './bases'
 import type { Alert } from './safety'
 
 /** Every finished game a coin can start from, and whether somebody has seen it run. */
 export function basesView(): BaseLine[] {
-  return TEMPLATE_IDS.filter((id) => existsSync(templateDir(id))).map((id): BaseLine => {
+  return TEMPLATE_IDS.filter((id) => !isHidden(id) && existsSync(templateDir(id))).map((id): BaseLine => {
     const line = { id, name: TEMPLATES[id].name }
     const problem = folderProblem(id)
     const m = readManifest(templateDir(id))

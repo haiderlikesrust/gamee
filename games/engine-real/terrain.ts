@@ -34,7 +34,11 @@ export interface TerrainOptions {
   /** Invisible walls around the world. Default true. */ bounds?: boolean
   /** Hills and woods beyond the edge. Default true. */ horizon?: boolean
   /** How far one can see, in metres. Thins the haze to match. Default 1100. */ view?: number
+  /** Heights that were worked out before: row by row, z then x, from the corner -size / 2, 1024 or 1025 a side (512 or 513 up to 700 m). Metres are heights x unit. Replaces hills, height and noise. */ table?: { heights: Int16Array; unit: number }
+  /** Boxes in which the land is not drawn: mouths of tunnels. Middle, turn around Y, half sides. At most 4. The physics keeps the ground. */ holes?: readonly LandHole[]
+  /** Lets the fine tiles reach farther where the cells are bigger than 1.17 m, so that big worlds stay as fine on the screen. Default false. */ scaleLevels?: boolean
 }
+export interface LandHole { at: Vec3; yaw: number; half: Vec3 }
 /** What stands on a streamed tile. Everything returned or handed to keep() goes away with the tile. */
 export interface StreamOptions {
   /** Side of a tile in metres. Default 80. */ tile?: number
@@ -112,17 +116,24 @@ export class Terrain {
   private readonly trash: { dispose(): void }[] = []
   private streams: (() => void)[] = []
   private readonly u = { uEye: { value: new THREE.Vector3() } }
+  /** Metres where the levels of the land end, and whether they were asked to grow with the cells. */
+  private readonly steps = new THREE.Vector4(70, 165, 380, 1e9); private readonly grown: number = 0; private readonly holes: readonly LandHole[]; private readonly own: boolean
 
   constructor(readonly ctx: Ctx, o: TerrainOptions = {}) {
     const size = (this.size = o.size ?? 1200), seed = (this.seed = o.seed ?? 1), hills = o.hills ?? 26, look = (this.look = o.look ?? 'temperate')
     if (!LOOK[look]) throw new Error(`Unknown look "${look}". Looks: ${Object.keys(LOOK).join(', ')}`)
-    this.water = o.water ?? -Infinity
+    this.water = o.water ?? -Infinity; this.holes = (o.holes ?? []).slice(0, 4); this.own = !!o.table
     const n = (this.n = size <= 700 ? 512 : 1024), cell = (this.cell = size / n), half = (this.half = size / 2), N = n + 1, h = (this.grid = new Float32Array(N * N)), way = (this.way = new Float32Array(N * N).fill(12))
     const own = o.height ?? ((x: number, z: number) => {
       const a = fbm(x / 420 + 7, z / 420, 3, seed) * 0.5 + 0.5, b = fbm(x / 130, z / 130 + 3, 4, seed + 5), c = 1 - Math.abs(noise(x / 260, z / 260, seed + 9))
       return hills * (a * a * 1.5 + b * 0.22 + c * c * a * 0.35) + fbm(x / 23, z / 23, 3, seed + 2) * Math.min(1, hills / 12) * 0.55
     })
-    for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++, k++) h[k] = own(i * cell - half, j * cell - half)
+    if (o.table) {
+      const { heights: t, unit } = o.table, W = t.length === n * n ? n : N
+      if (t.length !== W * W) throw new Error(`A table for a land of ${size} m has ${n} or ${N} heights a side, this one has ${t.length} in all`)
+      for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++, k++) h[k] = t[Math.min(j, W - 1) * W + Math.min(i, W - 1)]! * unit
+    } else for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++, k++) h[k] = own(i * cell - half, j * cell - half)
+    if (o.scaleLevels) { this.grown = Math.max(1, cell / 1.17); for (const k of ['x', 'y', 'z'] as const) this.steps[k] *= this.grown }
     for (const f of o.flats ?? []) { const y = f.height ?? this.sample(f.at[0], f.at[1]); this.around(f.at[0], f.at[1], f.radius * 1.9 + 8, (k, x, z) => { const d = Math.hypot(x - f.at[0], z - f.at[1]); h[k] = lerp(y, h[k]!, smooth((d - f.radius) / (f.radius * 0.9 + 8))) }) }
     this.bank = new Float32Array(N * N).fill(12)
     this.rivers = (o.rivers ?? []).map((r) => { const p = new LandRoad({ points: r.points, width: r.width ?? 8 }); this.dig(p, r.depth ?? 1.5); return p })
@@ -255,13 +266,15 @@ export class Terrain {
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); g.setAttribute('iTile', at); g.setIndex(idx); g.instanceCount = 0
       at.setUsage(THREE.DynamicDrawUsage)
       const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.userData.noBounce = true; mesh.name = `land${l}`; mesh.renderOrder = 5
-      this.object.add(mesh); this.levels.push({ mesh, at, reach: [70, 165, 380, 1e9][l]! }); this.trash.push(g)
+      this.object.add(mesh); this.levels.push({ mesh, at, reach: this.steps.getComponent(l) }); this.trash.push(g)
     }
   }
 
   private frame() {
     const cam = this.ctx.camera, e = this.u.uEye.value.setFromMatrixPosition(cam.matrixWorld), r = (CELLS * this.cell) / 2, near = this.ctx.renderer.quality === 0 ? 0.6 : 1
     FR.setFromProjectionMatrix(M4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
+    // The slide into the coarser shape has to end where the coarser level begins, on weak machines too.
+    if (this.grown) for (const k of [0, 1, 2]) this.steps.setComponent(k, this.levels[k]!.reach * near)
     for (const l of this.levels) l.mesh.geometry.instanceCount = 0
     for (const t of this.tiles) {
       BOX.min.set(t.x - r, t.lo, t.z - r); BOX.max.set(t.x + r, t.hi, t.z + r)
@@ -276,15 +289,18 @@ export class Terrain {
   /** Uniforms and shader parts that read the lie of the land. */
   private material(def: LookDef) {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.95 }), names = [def.flat, def.bare, def.steep, def.low], sets = names.map((t) => tileSet(t)), flash = { value: new THREE.Vector4() }
-    const tint = def.tint.map((c) => toColor(c))
+    const tint = def.tint.map((c) => toColor(c)), holes = this.holes
+    // Soil and shore are often the same photo. A land from a table reads it through one door, which leaves a place for the shade of the land: there are only sixteen.
+    const twin = this.own && def.bare === def.low, head = `${twin ? '#define tC3 tC1\n#define tM3 tM1\n' : ''}${holes.length ? `#define HOLES ${holes.length}\n` : ''}`
     m.onBeforeCompile = (s, r) => {
       useRenderer(r)
-      Object.assign(s.uniforms, sharedUniforms(flash), this.u, { tHeight: { value: this.heights }, tLie: { value: this.lie }, tGloom: { value: this.dusk }, uGrid: { value: new THREE.Vector4(-this.half, -this.half, this.cell, this.n) }, uSteps: { value: new THREE.Vector4(70, 165, 380, 1e9) }, uTint: { value: tint }, uKeepC: { value: def.keep }, uShore: { value: Number.isFinite(this.water) ? this.water : -9999 }, uSnowy: { value: def.snow }, uFlatRough: { value: this.look === 'desert' ? 1 : 0 } })
+      Object.assign(s.uniforms, sharedUniforms(flash), this.u, { tHeight: { value: this.heights }, tLie: { value: this.lie }, tGloom: { value: this.dusk }, uGrid: { value: new THREE.Vector4(-this.half, -this.half, this.cell, this.n) }, uSteps: { value: this.steps }, uTint: { value: tint }, uKeepC: { value: def.keep }, uShore: { value: Number.isFinite(this.water) ? this.water : -9999 }, uSnowy: { value: def.snow }, uFlatRough: { value: this.look === 'desert' ? 1 : 0 } })
+      if (holes.length) Object.assign(s.uniforms, { uHoleAt: { value: holes.map((q) => new THREE.Vector4(q.at[0], q.at[1], q.at[2], q.yaw)) }, uHoleHalf: { value: holes.map((q) => new THREE.Vector3(...q.half)) } })
       sets.forEach((t, i) => { s.uniforms[`tC${i}`] = t.color; s.uniforms[`tM${i}`] = t.map; s.uniforms[`uS${i}`] = t.slope })
       s.vertexShader = s.vertexShader.replace('#include <common>', LAND_VERT).replace('#include <begin_vertex>', LAND_POS)
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', LAND_PARS).replace('#include <color_fragment>', LAND_COLOR + PLAIN_LAND).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gR;').replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(gN, 0.)).xyz);')
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', head + (twin ? LAND_PARS.replace('tC2, tC3', 'tC2').replace('tM2, tM3', 'tM2') : LAND_PARS)).replace('#include <color_fragment>', (holes.length ? LAND_HOLES : '') + LAND_COLOR + PLAIN_LAND).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gR;').replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(gN, 0.)).xyz);')
     }
-    m.customProgramCacheKey = () => 'realland'
+    m.customProgramCacheKey = () => `realland${head}`
     this.trash.push(m)
     return m
   }
@@ -415,8 +431,14 @@ const LAND_PARS = /* glsl */ `
 #include <common>
 varying highp vec3 vLand; uniform vec3 uEye;
 uniform sampler2D tC0, tC1, tC2, tC3, tM0, tM1, tM2, tM3, tLie, tMacro, tGloom; uniform float uS0, uS1, uS2, uS3, uKeepC, uShore, uSnowy, uFlatRough; uniform vec4 uGrid, uReal; uniform vec3 uTint[5];
+#ifdef HOLES
+uniform vec4 uHoleAt[HOLES]; uniform vec3 uHoleHalf[HOLES];
+#endif
 vec3 gN; float gR;
 ${TILE_READ}`
+/** Mouths of tunnels: the land is not there. */
+const LAND_HOLES = /* glsl */ `
+for (int i = 0; i < HOLES; i++) { vec3 h = vLand - uHoleAt[i].xyz; float c = cos(uHoleAt[i].w), s = sin(uHoleAt[i].w); h.xz = vec2(c * h.x - s * h.z, s * h.x + c * h.z); if (abs(h.x) < uHoleHalf[i].x && abs(h.y) < uHoleHalf[i].y && abs(h.z) < uHoleHalf[i].z) discard; }`
 const LAND_COLOR = /* glsl */ `
 {
   vec2 q = vLand.xz, dx = dFdx(q), dy = dFdy(q); vec4 lie = texture2D(tLie, (q - uGrid.xy) / (uGrid.z * uGrid.w)); float dist = distance(vLand, uEye);

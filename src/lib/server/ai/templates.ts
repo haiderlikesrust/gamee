@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
-import { ENGINE_FILES, TEMPLATE_IDS, type GameLook, type Moment, type TemplateId } from '../../types'
+import { ENGINE_FILES, TEMPLATE_IDS, TEST_GAMES, type GameLook, type Moment, type TemplateId } from '../../types'
 import { failedBefore, filesChanged } from './base-state'
 import { GENRES } from './genres'
 import { readManifest } from './policy'
@@ -59,8 +59,11 @@ export function templateMoments(id: string | null): Moment[] {
   return read && 'manifest' in read ? read.manifest.moments : []
 }
 
+/** A game that is still being made. Nobody sees it, plays it or gets it from the AI, unless the setting PLOOT_TEST_GAMES of this server names it: "motorsport", or several with commas. */
+export const isHidden = (id: TemplateId) => TEST_GAMES.includes(id) && !(process.env.PLOOT_TEST_GAMES ?? '').split(',').some((s) => s.trim() === id)
+
 /** Templates a game can start from right now. Asked every time, so a new one counts without a restart. */
-export const templatesOnDisk = () => TEMPLATE_IDS.filter((id) => templateProblem(id) === null)
+export const templatesOnDisk = () => TEMPLATE_IDS.filter((id) => !isHidden(id) && templateProblem(id) === null)
 
 /** The template itself when it exists, otherwise its nearest neighbour that does, or a neighbour of a neighbour. */
 export function nearestOf(want: TemplateId, ready: readonly TemplateId[]): TemplateId | undefined {

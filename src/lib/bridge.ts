@@ -114,6 +114,8 @@ export type HostToGame =
 export type GameToHost =
   /** Sent again and again until "setup" arrives, before anything is built. A game goes on without an answer after two seconds. */
   | { t: 'hello'; v: typeof BRIDGE_VERSION }
+  /** How far it is with what it builds, 0 to 1. Only games that take a while say so. */
+  | { t: 'loading'; share: number }
   | { t: 'ready'; v: typeof BRIDGE_VERSION }
   /** Somebody pressed Play. The run begins when "seed" is there. Not sent where no run counts: see practice in "init". */
   | { t: 'play' }
@@ -249,6 +251,8 @@ export function parseGameMessage(data: unknown): GameToHost | null {
   switch (m.t) {
     case 'hello':
       return { t: 'hello', v: BRIDGE_VERSION }
+    case 'loading':
+      return typeof m.share === 'number' && m.share >= 0 && m.share <= 1 ? { t: 'loading', share: m.share } : null
     case 'ready':
       return { t: 'ready', v: BRIDGE_VERSION }
     case 'play':

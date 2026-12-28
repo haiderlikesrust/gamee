@@ -10,7 +10,7 @@ import { packedDir, packedName } from './files'
 // Without this step everything works the same and is only larger.
 
 const [br, gz] = [promisify(brotliCompress), promisify(gzip)]
-const PACKS = /\.(js|css|json|map|txt|svg|glb|hdr|wasm)$/
+const PACKS = /\.(js|css|json|map|txt|svg|glb|hdr|wasm|bin)$/
 /** Below this the headers around it are larger than what is saved. */
 const LEAST = 1000
 

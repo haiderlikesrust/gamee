@@ -21,7 +21,7 @@ export function Formats({ has, value, onChange }: { has: ManifestMatch; value: M
     onChange(next); setAdding(false); setShaping(false)
     if (show) setOpen(next.match?.formats.at(-1)?.id ?? null)
   }
-  const left = readyFor(has).filter((r) => !formats.some((f) => lines(f) === lines(r)))
+  const left = readyFor(has).filter((r) => !formats.some((f) => lines(f) === lines(r) && (f.variant ?? has.variants?.[0]?.id) === r.variant))
   return (
     <div className="mt-5 space-y-5">
       {formats.length > 0 && (
@@ -139,6 +139,7 @@ function Fields({ f, has, names, onChange }: { f: MatchFormat; has: ManifestMatc
     <div className="space-y-6">
       <TextField label="Name" value={name} max={24} checked={name !== f.name} error={!name.trim() ? 'Give it a name. Players choose by it.' : taken ? 'Another way to play has this name.' : undefined}
         onChange={(n) => { setName(n); if (n.trim() && !names.some((x) => x.trim().toLowerCase() === n.trim().toLowerCase())) onChange({ ...f, name: n.trim() }) }} />
+      {(has.variants?.length ?? 0) > 1 && <Pick label="What it is played with" value={f.variant ?? has.variants![0]!.id} onChange={(variant) => set({ variant })} options={has.variants!} />}
       <Pick label="Who plays with whom?" value={who} onChange={(w) => { if (w !== who) set({ sides: WHO[w].sides(has), ...((w === 'together') !== together && { goal: w === 'together' ? { is: 'game' } : WIN[winsFor(has, { as: 'each' })[0]!.id].goal }) }) }}
         options={(Object.keys(WHO) as Who[]).filter((w) => WHO[w].can(has)).map((id) => ({ id, name: WHO[id].name }))} />
       {sides.as === 'equal' && (

@@ -46,6 +46,7 @@ export const TEMPLATES = {
   tactics: { name: 'Squad tactics', blurb: 'Four units, one grid, think before you move.', cover: '/brand/covers/tactics.png' },
   football: { name: 'Night match', blurb: 'Five against five under floodlights, most goals win.', cover: '/brand/covers/football.png' },
   carball: { name: 'Floodlight cup', blurb: 'Rocket cars, one big ball and two goals.', cover: '/brand/covers/carball.png' },
+  motorsport: { name: 'Cliff coast racing', blurb: 'Eight supercars, one road along the cliffs, two laps.', cover: '/brand/covers/motorsport.png' },
   golf: { name: 'Tiny golf', blurb: 'Nine odd holes, as few strokes as you can.', cover: '/brand/covers/golf.png' },
   puzzle: { name: 'Gem trays', blurb: 'Match, chain and beat the goal.', cover: '/brand/covers/puzzle.png' },
   party: { name: 'Wobble run', blurb: 'Thirty racers, one obstacle course, few qualify.', cover: '/brand/covers/party.png' },
@@ -55,6 +56,8 @@ export const TEMPLATES = {
 } satisfies Record<string, { name: string; blurb: string; cover: string }>
 export type TemplateId = keyof typeof TEMPLATES
 export const TEMPLATE_IDS = Object.keys(TEMPLATES) as [TemplateId, ...TemplateId[]]
+/** Not finished: only a server whose PLOOT_TEST_GAMES names one shows it anywhere. Take it out of this list to release it. See isHidden() in templates.ts. */
+export const TEST_GAMES: readonly TemplateId[] = ['motorsport']
 
 export const BUILDERS = ['claude', 'chatgpt'] as const
 export type Builder = (typeof BUILDERS)[number]

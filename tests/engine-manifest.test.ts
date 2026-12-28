@@ -72,6 +72,11 @@ describe('manifest check of the engine', () => {
     for (const v of VALUES) { match(v); for (const k of Object.keys(base)) match({ ...base, [k]: v }); match({ ...base, goals: [{ is: 'last', id: v }] }); match({ ...base, goals: [{ is: 'own', id: v }] }); match({ ...base, goals: [v] }); match({ ...base, has: [v] }) }
     for (const most of [2, FIT.people, FIT.people + 1]) for (const side of [1, FIT.side, FIT.side + 1]) match({ ...base, most, side })
     match({ ...base, goals: GOALS.map((is) => ({ is })) }); match({ ...base, goals: GOALS.filter((g) => g !== 'own').map((is) => ({ is })) }); match({ ...base, goals: Array(21).fill({ is: 'last' }) }); match({ ...base, has: [...ABLE] }); match({ ...base, has: [...ABLE, 'ring'] }); match({ ...base, beaten: ['out', 'back', 'side', 'out'] }); match({ ...base, extra: 1 })
+    // Kinds of match on one map, and seconds to load.
+    const car = { id: 'car', name: 'Car' }, boat = { id: 'boat', name: 'Boat' }; expect(manifestSchema.safeParse({ ...good, match: { ...base, variants: [car, boat], load: 45 } }).success).toBe(true)
+    match({ ...base, variants: [car, boat] }); match({ ...base, variants: [car, car] }); match({ ...base, variants: [] }); match({ ...base, variants: Array.from({ length: FIT.formats + 1 }, (_, i) => ({ id: `k${i}`, name: 'x' })) }); match({ ...base, variants: [{ ...car, extra: 1 }] })
+    for (const v of VALUES) { match({ ...base, variants: v }); match({ ...base, variants: [v] }); match({ ...base, variants: [{ ...car, id: v }] }); match({ ...base, variants: [{ ...car, name: v }] }); match({ ...base, load: v }) }
+    for (const load of [19, 20, 45, 45.5, 60, 61]) match({ ...base, load })
   })
   it('takes a game from before there were looks as soft', () => { const { look: _, ...old } = good; expect(checkManifest(old).look).toBe('soft'); expect(manifestSchema.parse(old).look).toBe('soft') })
   it('names everything that is wrong at once', () => { expect(() => checkManifest({ ...good, title: '', theme: { ...good.theme, sky: 'blue' } })).toThrow(/title: .*; .*|theme\.sky: .*; title: /) })

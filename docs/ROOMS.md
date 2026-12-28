@@ -186,6 +186,20 @@ After a change in `.env.rooms` type `systemctl restart rooms`. It waits for the 
 
 Lines that people have reported stand on the admin page under "Reported lines", for 14 days. To stop the chat on the whole site, use the switch "Chat" there, or type `npm run stop -- chat`. The matches go on. Lobbies that are open hear of it within seconds, and nobody can write until `npm run go -- chat`. More in [MULTIPLAYER.md](MULTIPLAYER.md), 3b.
 
+## The free try pages
+
+People can also play the base games on `/try` together, without a coin and for nothing. Their rooms run in the same program and never take anything from coin games (`TRY_LIMITS` in `src/lib/try-rooms.ts`):
+
+- At most 300 people, 16 of one address and 150 rooms. They are counted apart, so all 2,000 places of coin games stay free. The line in the log says how many people are on try pages.
+- From 50% busy on the program takes nobody new from a try page. Above 80% it closes one room of a try page a second until it is calm. Those people read "Too many people are playing together right now." Nothing is lost, because nothing counts there.
+- Reported lines from there stand on the admin page too, as "Drift racer, try page". At most 100 of them are kept, beside the 500 of coin games.
+- A stop waits for their matches like for all others, but not for a result: there is none to fetch.
+- The site shows the choice only when the program says that it knows these rooms. So either of the two can be updated first.
+
+The numbers 300, 16, 150 and 50% were chosen and not measured. By the table below, 300 people take about a sixth of one core and up to 22 Mbit/s of traffic out in rooms of 8.
+
+A game that is still being made has a try page only on a server with its name in `PLOOT_TEST_GAMES`, for example `PLOOT_TEST_GAMES=motorsport`. The live site leaves the setting out, and then the game is on no list, no page and in no room.
+
 ## When it is down
 
 Nobody loses money, and every game can still be played alone.

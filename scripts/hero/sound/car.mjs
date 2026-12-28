@@ -1,0 +1,32 @@
+// Everything of the car that is not the engine, and the sounds for the cuts.
+import { SR, TAU, Biquad, Svf, Pink, rng, gauss, wander, buf, clamp, lerp, smooth, fade, drive, filter, steep, db } from './dsp.mjs'
+/** Tyres rolling: broad, with its hill near 900 Hz as asphalt has it, louder by about 9 dB for each doubling of speed; the bumps of the road below. */
+export function roll(speed, seed = 21) {
+  const n = speed.length, o = new Float32Array(n), R = rng(seed), p = new Pink(R), a = new Biquad('bp', 900, 0.75), b = new Biquad('bp', 210, 0.8), c = new Biquad('bp', 2600, 0.7), w = wander(R, 9), w2 = wander(R, 31)
+  for (let i = 0; i < n; i++) { if (i % 64 === 0) { const v = speed[i]; a.set(620 + 5.2 * v); c.set(1700 + 22 * v) } const x = p.run() * 3, v = speed[i] / 60; o[i] = (a.run(x) * 1.2 + b.run(x) * 1.0 + c.run(x) * 0.45 * v) * v ** 1.5 * (1 + 0.16 * w() + 0.10 * w2()) * 0.62 } return o
+}
+/** Rubber that slides: each tyre sings its own unsteady note with overtones, over a tearing hiss. slip 0..1, spin 0..1 (wheels faster than the road: deeper, rougher). */
+export function squeal(slip, spin, speed, seed = 33, pitch = null) {
+  const n = slip.length, o = new Float32Array(n), R = rng(seed), V = [0, 1, 2].map(k => ({ p: R(), f: [610, 742, 905][k], w: wander(R, 11 + k * 3), w2: wander(R, 47 + k * 9), g: wander(R, 5 + k), a: 0 })), h = new Biquad('bp', 1500, 0.6), h2 = new Biquad('bp', 420, 0.7), f1 = new Biquad('peak', 1250, 1.6, 6), f2 = new Biquad('hp', 330, 0.7), gr = wander(R, 63); let S = 0, Q = 0
+  for (let i = 0; i < n; i++) {
+    S += (clamp(slip[i]) - S) / (0.035 * SR); Q += (clamp(spin[i]) - Q) / (0.05 * SR); if (S < 0.002 && Q < 0.002) { h.run(0); h2.run(0); continue } let y = 0
+    for (const v of V) { const f = v.f * (0.86 + 0.20 * S - 0.16 * Q + 0.10 * v.w() + 0.035 * v.w2()) * (0.85 + 0.15 * clamp(speed[i] / 40)) * (pitch ? pitch[i] : 1); v.p = (v.p + f / SR) % 1; const x = Math.sin(TAU * v.p + 0.9 * Math.sin(TAU * v.p) + 0.5 * Math.sin(TAU * 2 * v.p + 1)); y += x * clamp(0.5 + 0.8 * v.g()) }
+    const nz = R() * 2 - 1, rough = 1 - 0.45 * Q * (0.5 + 0.5 * gr()); o[i] = f2.run(f1.run(y * 0.16 * (S ** 1.4 * 0.9 + Q * 0.35) * rough)) + (h.run(nz) * 0.30 + h2.run(nz) * 0.55) * (S ** 1.5 * 0.45 + Q * 0.8) * rough
+  } return o
+}
+/** Air around the body, heard from outside. */
+export function rush(speed, seed = 41) { const n = speed.length, o = new Float32Array(n), R = rng(seed), p = new Pink(R), a = new Svf(), w = wander(R, 4); for (let i = 0; i < n; i++) { const v = speed[i] / 70; a.run(p.run() * 3, 260 + 900 * v, 0.7); o[i] = a.bp * v ** 2.2 * 0.8 * (1 + 0.25 * w()) } return o }
+/** Wind in a microphone that rides along: deep, with gusts, never a steady hiss. */
+export function wind(speed, seed = 51) { const mk = c => { const n = speed.length, o = new Float32Array(n), R = rng(seed + c * 7), p = new Pink(R), a = new Svf(), b = new Svf(), w = wander(R, 2.3), g = wander(R, 13), h = new Biquad('hp', 55, 0.7); for (let i = 0; i < n; i++) { const v = clamp(speed[i] / 75, 0, 1.3), x = p.run() * 3, gust = 0.62 + 0.30 * w() + 0.22 * g(); a.run(x, 150 + 330 * v * gust, 0.8); b.run(x, 900 + 900 * v * gust, 0.6); o[i] = h.run(a.lp * 0.75 + b.bp * 0.20 * gust) * v ** 1.9 * gust } return o }; return [mk(0), mk(1)] }
+/** Sea far below and a soft breeze, for the calm part. */
+export function coast(s, seed = 61) { const mk = c => { const R = rng(seed + c), p = new Pink(R), a = new Svf(), b = new Svf(), k = rng(99); const waves = Array.from({ length: Math.ceil(s / 3) + 2 }, (_, i) => ({ t: i * 3.4 - 2 + k() * 1.5, d: 2.4 + k() * 1.6, g: 0.6 + 0.6 * k() })), w = wander(R, 0.4), o = buf(s); for (let i = 0; i < o.length; i++) { const t = i / SR; let e = 0.16; for (const q of waves) { const u = (t - q.t) / q.d; if (u > 0 && u < 1) e += q.g * (u < 0.35 ? smooth(0, 0.35, u) : 1 - smooth(0.35, 1, u)) } const x = p.run() * 2; a.run(x, 380 + 900 * e, 0.6); b.run(x, 480 + 160 * w(), 1.4); o[i] = a.lp * 0.5 * e + b.bp * 0.10 } return o }; return [mk(0), mk(1)] }
+/** The starter motor: a geared whine that sags on every compression. crank: 0..1 per sample. */
+export function starter(crank, seed = 71) { const n = crank.length, o = new Float32Array(n), R = rng(seed), b = new Biquad('bp', 1500, 0.6), l = new Biquad('peak', 700, 1, 6); let p = 0, q = 0, a = 0; for (let i = 0; i < n; i++) { a += (crank[i] - a) / (0.012 * SR); if (a < 0.001) continue; q += 18 / SR; const sag = 1 - 0.30 * Math.max(0, Math.sin(TAU * q)) ** 2; p = (p + 470 * a ** 0.4 * sag / SR) % 1; const x = Math.sin(TAU * p) + 0.6 * Math.sin(TAU * 2 * p + 1) + 0.4 * Math.sin(TAU * 3 * p) + 0.3 * Math.sin(TAU * 7 * p); o[i] = l.run(x * 0.06 * (0.6 + 0.5 * R()) + b.run(R() * 2 - 1) * 0.42) * a * sag ** 2 } return o }
+
+// ---- for the cuts
+/** Something passes the ear: rises, peaks at `at` seconds, falls. */
+export function whoosh(len = 0.7, at = 0.42, { deep = 0.5, seed = 81, turn = 1 } = {}) { const mk = c => { const R = rng(seed + c), a = new Svf(), b = new Svf(), p = new Pink(R), o = buf(len); for (let i = 0; i < o.length; i++) { const t = i / SR, u = t < at ? t / at : 1 - (t - at) / (len - at), e = t < at ? u ** 2.6 : u ** 2.2, x = p.run() * 3; a.run(x, 240 + 3600 * e * (1 - deep * 0.6), 1.1); b.run(x, 90 + 260 * e, 0.9); const pan = clamp((t - at) / len * 2.2, -1, 1) * turn * (c ? 1 : -1); o[i] = (a.bp * 0.75 + b.lp * deep * 0.55) * e * (1 + 0.45 * pan) } return fade(o, 0.01, 0.03) }; return [mk(0), mk(1)] }
+/** A hit: skin, body and ground. weight 0..1: how much of the deep part. */
+export function hit(weight = 1, seed = 91) { const R = rng(seed), len = 0.5 + 1.3 * weight, low = buf(len), side = c => { const r = rng(seed + 3 + c), b = new Biquad('lp', 2600, 0.6), a = buf(len); for (let i = 0; i < a.length; i++) { const t = i / SR; a[i] = b.run(r() * 2 - 1) * (Math.exp(-t / 0.02) * 0.9 + Math.exp(-t / 0.14) * 0.28) } return a }; let p = 0; for (let i = 0; i < low.length; i++) { const t = i / SR; p += (43 + 120 * Math.exp(-t / 0.03)) / SR; low[i] = Math.sin(TAU * p) * Math.exp(-t / (0.10 + 0.34 * weight)) * Math.min(1, t / 0.001) * (0.45 + 0.55 * weight) } const s = [side(0), side(1)]; for (const b of s) { for (let i = 0; i < b.length; i++) b[i] += low[i]; drive(b, 1.6); fade(b, 0.0005, len * 0.4) } void R; return s }
+/** Air sucked backwards into a cut. */
+export function suck(len = 0.6, seed = 95) { const w = whoosh(len, len - 0.006, { deep: 0.2, seed, turn: 0 }); for (const b of w) for (let i = 0; i < b.length; i++) b[i] *= (i / b.length) ** 1.4; return w }

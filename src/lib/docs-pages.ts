@@ -23,7 +23,7 @@ export const DOCS = [
     { id: 'say', title: 'Say what should change' }, { id: 'plan', title: 'The plan' }, { id: 'care', title: 'How careful, and for how much' }, { id: 'look', title: 'See a version before players do' }, { id: 'locks', title: 'Locks and tests' }, { id: 'repairs', title: 'Repairs' }, { id: 'grow', title: 'A world that grows by itself' },
   ] },
   { slug: 'together', title: 'Playing together', line: 'Teams, duels, last one standing, lobbies and chat.', for: 'creator', sections: [
-    { id: 'which', title: 'What each game can do' }, { id: 'ask', title: 'Switch it on' }, { id: 'lobbies', title: 'Public and private lobbies' }, { id: 'prize', title: 'A prize for the winner' }, { id: 'chat', title: 'Chat' },
+    { id: 'which', title: 'What each game can do' }, { id: 'try', title: 'Try it with others first' }, { id: 'ask', title: 'Switch it on' }, { id: 'lobbies', title: 'Public and private lobbies' }, { id: 'prize', title: 'A prize for the winner' }, { id: 'chat', title: 'Chat' },
   ] },
   { slug: 'money', title: 'Fees and costs', line: 'What a trade pays, what a build costs, and what a launch costs.', for: 'creator', sections: [
     { id: 'fee', title: 'The fee on every trade' }, { id: 'example', title: 'What that means in dollars' }, { id: 'build', title: 'What each build step costs' }, { id: 'curve', title: 'From launch to bonding' },
