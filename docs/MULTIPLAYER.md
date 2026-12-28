@@ -137,6 +137,19 @@ People in a lobby can write to each other, while they wait and during a match, t
 
 A list of words can never know everything. That is why there are names nobody chose, a report, and a switch.
 
+### 3c. Trying a base game together
+
+`/try/<kind>` has the same two lobbies for the base games, for everybody without a wallet or a coin. **Nothing in them counts and nothing is written down**, so none of section 6 applies.
+
+- **Below the game** stands the choice: Alone, With others, With friends. One line under it is the game's own, from `rooms` in its manifest, and next to it how many people are in public lobbies now. Whoever plays alone is not counted, because nobody writes him down.
+- **With others** leads to whoever is here (`want: 'open'`), or into one way from the list. When nobody is here the strip below the game says so at once, with every way on: start with computer players or play with friends instead. The way out is Leave, in the bar. Whoever has closed the page is not counted, and nobody new is put beside him. "Start" by one person works only in a lobby he has opened, and only for its first match (`least()` in `rooms/room.ts`). After that the strip offers a new lobby.
+- **With friends** opens a private lobby. Its link is `/try/<kind>#room=<code>`. `#friends` and `#others` lead straight there from our own pages.
+- **The window is the one of a coin game** (`room-window.tsx`), given a `RoomGame` with `free` in it (`room-game.ts`). Left out, every line does what it did before. `try-world.ts` answers what a match is worth: always nothing. `try-words.ts` has every sentence of the strip.
+- **Places.** No site decides anything here, and in "last one standing" the game gives everybody the first place. So the page counts from what the program has told: who was out when, and who has won which round (`own-places.ts`). When that is not certain it says "The match is over." and names nobody.
+- **A friend who comes during a match** reads that they start together after it, and how long it takes at most when that is known. The one who plays reads that he is here. Against computers only, he has a button that begins again with both.
+- **After a match** the strip has the place, "Again" among friends, "Play alone" and the way to a coin. In a public lobby the next match starts by itself with whoever stays, so there is no button for it.
+- **Loading the page again** keeps the seat: code and number of the window go into `sessionStorage` when the page goes away, and are read once. A copied tab is somebody new.
+
 ## 4. The program and the wire
 
 - **`rooms/` is a Node program of its own**, with `ws`. Next cannot hold such connections (`route-go.md:487`) **[code]**. It has no database, no wallet and no way into the site.

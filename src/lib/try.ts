@@ -1,5 +1,6 @@
 import { gamePlayer, gameRule } from './bridge'
 import { describeLimit, describeWhen } from './rules'
+import type { RoomWayView } from './rooms'
 import type { GamePlayer, Item, Moment, PlaySettings, Rule, Tier } from './types'
 import type { Starter } from './server/starters'
 
@@ -19,6 +20,12 @@ export interface TryGame extends Starter {
   moments: Moment[]
   /** What earns practice coins in it. */
   rules: Rule[]
+  /** The number of this build, as in the facts of a room. See tryRoomFrame() in try-rooms.ts. */
+  version: number
+  /** The ways to play it with others, the first one for whoever does not choose. null: only alone, because it has none or nobody can be connected right now. */
+  together: RoomWayView[] | null
+  /** The game's own line about the first of them, from its manifest: "Up to 8 drivers in one race." null: there is none. */
+  meet: string | null
   /** How its creator has set the game. Only for a version of a real coin. */
   setup?: PlaySettings
 }

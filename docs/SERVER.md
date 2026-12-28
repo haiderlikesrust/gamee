@@ -201,7 +201,7 @@ The second command plays every starting game that has changed, on a pretend desk
 
 It takes about ten minutes for all games, less when only a few have changed. Always do it last: any later change to the engine makes the whole list old.
 
-**Push to the branch, then press Deploy on the web, on the worker when the web is healthy, and on rooms last.** Rooms only has to follow when something under `rooms/` or `src/lib/rooms.ts` has changed. Or let a push do it: every service has a *Webhook URL* under **Deployments**. Add both in GitHub under Settings, Webhooks, with the content type `application/json`, and switch **Autodeploy** on. Those addresses are secret: whoever knows one can start a build.
+**Push to the branch, then press Deploy on the web, on the worker when the web is healthy, and on rooms last.** Rooms only has to follow when something under `rooms/`, `src/lib/rooms.ts` or `src/lib/try-rooms.ts` has changed. Or let a push do it: every service has a *Webhook URL* under **Deployments**. Add both in GitHub under Settings, Webhooks, with the content type `application/json`, and switch **Autodeploy** on. Those addresses are secret: whoever knows one can start a build.
 
 The test programs are built and started again together with the worker, so both always have the same files. A test that was running is done again.
 

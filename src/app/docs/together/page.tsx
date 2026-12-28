@@ -26,6 +26,16 @@ export default function TogetherPage() {
         <P>The AI can shape these into your own kind of match: two against two, four squads, rounds, a shrinking circle, or one strong player against the rest. What a game can be shaped into depends on the game. If something you ask for does not work there, the page says so before the launch.</P>
       </Section>
 
+      <Section page="together" id="try">
+        <P>Every starting game can be played for free before you launch anything, for example <To href="/try/racer">the racing game</To>. Nobody needs a wallet, a coin or an account. Below the game you choose:</P>
+        <Table label="Ways to try a starting game" head={['Choice', 'What happens']} rows={[
+          ['Alone', 'You press Play in the game.'],
+          ['With others', 'You go to whoever is here. When nobody is, the page says so. You can wait, play with friends instead, or start alone. Most games add computer players then.'],
+          ['With friends', 'You get a link to send. Whoever opens it comes into the same lobby, on a phone too.'],
+        ]} />
+        <P>All of it is practice. A match there gives no coins, no points and no prizes, and it is on no leaderboard. If playing together is not possible right now, the choice is not there and you can still play alone.</P>
+      </Section>
+
       <Section page="together" id="ask">
         <P>Write it into your description, or choose it below the description. These work:</P>
         <div className="space-y-3">{SAID_TOGETHER.map((s) => <Prompt key={s}>{s}</Prompt>)}</div>

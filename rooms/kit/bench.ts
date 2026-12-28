@@ -58,9 +58,9 @@ export interface JoinOptions extends Who, Partial<Omit<PlayerOptions, 'time' | '
 }
 
 export type Bench = ReturnType<typeof createBench>
-export function createBench({ seed = 1, wire = { ping: 40 }, oops = (e: unknown) => { throw e } }: { seed?: number; wire?: WireOptions; oops?: (e: unknown) => void } = {}) {
+export function createBench({ seed = 1, wire = { ping: 40 }, oops = (e: unknown) => { throw e }, crowded, loaded }: { seed?: number; wire?: WireOptions; oops?: (e: unknown) => void; /** How much the program has to do, see LobbyOptions. */ crowded?: () => boolean; loaded?: () => boolean } = {}) {
   const time = fakeTime(), start = 1_800_000_000_000, today = () => start + Math.floor(time.now()), mac = macOf(roomsKey('only for tests')), site = pretendSite(mac, today, seed)
-  const lobby = createLobby({ mac, today, random: chance(seed), oops })
+  const lobby = createLobby({ mac, today, random: chance(seed), oops, ...(crowded && { crowded }), ...(loaded && { loaded }) })
   let count = 0, pace = 5
   const tick = () => { lobby.tick(time.now()); time.after(pace, tick) }
   tick()

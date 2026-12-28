@@ -81,6 +81,17 @@ export const lateNews = (got: MatchGot, game: RoomGame): string | null => {
 
 // ---- Who is here ---------------------------------------------------------------------------------
 
+/** Who has come while a match runs and is in the next one. null: nobody. */
+export function waitsFor(room: Pick<RoomInfo, 'people' | 'seat'> | null): { seats: number[]; text: string } | null {
+  const seats = room?.people.filter((p) => p.state === 'watching').map((p) => p.seat) ?? []
+  return seats.length === 0 ? null : { seats, text: seats.length === 1 ? 'Your friend is here and waits for the next match.' : `${seats.length} friends are here and wait for the next match.` }
+}
+/** He is the only person who plays, so he can end the match for himself. With rounds only this round would be over. */
+export const canBeginAnew = (room: Pick<RoomInfo, 'people' | 'seat'>, f: MatchFormat | null) => (f?.rounds.of ?? 1) < 2 && room.people.every((p) => p.seat === room.seat || p.state === 'watching')
+
+/** The room with only those who are really there. Whoever has closed the page or put it aside keeps his seat for a while, and nobody can play with him. */
+export const present = <R extends Pick<RoomInfo, 'people' | 'seat'>>(room: R): R => ({ ...room, people: room.people.filter((p) => p.seat === room.seat || p.state !== 'away') })
+
 const STATE: Record<PersonState, string> = { loading: 'Loading', here: '', playing: 'Playing', out: 'Out', watching: 'Comes in next', away: 'Away' }
 export const stateWords = (p: Person, phase: RoomInfo['phase']) => (p.state === 'playing' && phase !== 'match' ? '' : STATE[p.state])
 
@@ -104,6 +115,9 @@ export function startWords(room: Pick<RoomInfo, 'people' | 'bots' | 'as' | 'side
 /** Said in a private lobby before the start, and on the card behind its link. The same rule as pointsCount() on the server. */
 export const PRIVATE_COUNTS = 'This is a private lobby, so nothing in it counts: no points, no coins, no progress.'
 
+/** The same in a starting game of /try, where nothing ever counts. */
+export const PRACTICE_FRIENDS = 'It is practice, so nothing in it counts.'
+
 /** The card behind a link: who is there, and what happens to somebody who comes in now. */
 export function lookWords(look: RoomLook, as: RoomKind | null): string {
   const { names, people, most, way, phase } = look
@@ -114,6 +128,17 @@ export function lookWords(look: RoomLook, as: RoomKind | null): string {
   if (phase !== 'match' && phase !== 'countdown') return here
   const into = way && lateInto(way, as)
   return `${here} They are playing. ${into === 'now' ? 'You come in at once.' : into === 'seat' ? 'You take the place of a computer player, or come in with the next match.' : 'You come in with the next match.'}`
+}
+
+/** The same for a link into a starting game. Whoever opens it knows one of them, but not under the name he has in here. */
+export function friendWords(look: RoomLook, as: RoomKind | null): string {
+  const { names, people, most, way, phase } = look, more = most - people
+  if (people === 0) return 'Nobody is there right now. Go in first, and the others find you there.'
+  const here = people === 1 ? `Your friend is here${names[0] ? ` as ${names[0]}` : ''}.` : `${people} people are here.`
+  if (more <= 0) return `${here} Every place is taken right now.`
+  if (phase !== 'match' && phase !== 'countdown') return `${here} There is room for ${more} more.`
+  const into = way && lateInto(way, as)
+  return `${here} ${people === 1 ? 'A match has begun.' : 'They are playing.'} ${into === 'now' ? 'You come in at once.' : into === 'seat' ? 'You take the place of a computer player, or come in with the next match.' : 'You come in with the next match.'}`
 }
 
 /** One line about the room for the bar at the top. */

@@ -11,9 +11,10 @@ import { BRIDGE_VERSION, gameRule, parseGameMessage, type GameRule, type HostToG
 import { api, errorText } from '@/lib/client'
 import { payHours } from '@/lib/limits'
 import { meter, ROOM_FRAME_SAYS, roomItems, roomPlayer, roomRules, type RoomFromGame, type RoomToGame, type RoomWay } from '@/lib/rooms'
-import { signsOf } from '@/lib/signs'
+import { NO_COIN, signsOf } from '@/lib/signs'
 import type { GameDetail, RuleHit } from '@/lib/types'
 import type { Link, LinkView } from './link'
+import type { RoomGame } from './room-game'
 
 // The game while people play it together. It is a frame of its own, so nothing the game knew from a run alone comes along:
 // a game in a room can pass on what it knows to strangers. So it never hears of a wallet, a balance, a tier, a badge, a sum
@@ -30,12 +31,15 @@ export function rulesInRoom(game: Pick<GameDetail, 'economy' | 'waitingRules' | 
   return roomRules(game.economy.rules.filter((r) => r.on && !r.who.tier && !r.who.group && !off.has(r.id) && r.when.on !== 'won' && (!r.counts || r.counts.includes(way))).map((r) => gameRule(r)))
 }
 
+/** Read instead of the game by somebody who came in while a match of the version before was running. */
+export const CHANGED = 'This game has just been updated. You come in with the next match.'
+
 export interface RoomFrameHandle { focus: () => void }
 
 const writing = () => !!document.activeElement?.matches('input, textarea')
 
 export function RoomFrame({ game, account, link, view, paused, docked, onNote, onEarned, ref, children }: {
-  game: GameDetail; account: PlayerAccount | null; link: Link; view: LinkView
+  game: RoomGame; account: PlayerAccount | null; link: Link; view: LinkView
   /** A sheet of the page lies over the game. The match goes on, only this player stands still. */ paused: boolean
   docked: Dock
   /** Something the player should read. It may be about coins, so it stays on the page. */ onNote: (text: string, tone?: 'plain' | 'bad') => void
@@ -55,7 +59,7 @@ export function RoomFrame({ game, account, link, view, paused, docked, onNote, o
   useEffect(() => { live.current = { game, player, frame, muted, key, session, open: view.open } })
 
   const post = useCallback((m: HostToGame) => el.current?.contentWindow?.postMessage(m, '*'), [])
-  const signs = useSigns(signsOf(game), game.logo, post)
+  const signs = useSigns(game.free ? NO_COIN : signsOf(game), game.free ? null : game.logo, post)
   const toldMuted = useRef<boolean | null>(null), told = useRef('')
   /** Everything a game in a room ever hears about its own player. */
   const tell = useCallback((what: 'init' | 'player') => {
@@ -139,7 +143,7 @@ export function RoomFrame({ game, account, link, view, paused, docked, onNote, o
         case 'error':
           if (m.phase === 'load' && NO_ENGINE.test(m.message)) { setPhase({ of: s.key, is: 'missing' }); break }
           if (m.phase === 'load' && UNREACHED.test(m.message)) { setPhase({ of: s.key, is: 'unreached' }); if (!navigator.onLine) break } else if (m.phase === 'load' || m.phase === 'setup') setPhase({ of: s.key, is: 'crashed' })
-          report(m)
+          if (!s.game.free) report(m)
           break
         case 'perf': fps.current = m.fps; break
         default: link.fromFrame(m as RoomFromGame)
@@ -153,21 +157,34 @@ export function RoomFrame({ game, account, link, view, paused, docked, onNote, o
   // Somebody who writes to the others while it loads keeps the keyboard.
   useEffect(() => { if (is === 'ready' && !writing()) el.current?.focus({ preventScroll: true }) }, [is])
 
+  /**
+   * A starting game keeps only its newest version. Whoever comes into a match of the one before gets no frame of it, and the next
+   * match has the new one for all. Asked once for each frame, so one that stands is never taken away.
+   */
+  const old = useRef({ key: -1, is: false })
+  if (frame && session && old.current.key !== frame.key) old.current = { key: frame.key, is: !!game.free && session.version !== frame.facts.version }
+  const changed = !!frame && old.current.is
+
   const again = () => { link.unready(); setTried((n) => n + 1) }
   return (
     <div className="relative isolate size-full overflow-hidden bg-(--behind,#0d0f13)">
-      {frame && (
-        <iframe key={key} ref={el} title={`${game.name}, together with others`} src={`/api/play/${game.id}/${frame.facts.version}/index.html`} sandbox="allow-scripts allow-pointer-lock" allow="fullscreen; gamepad; autoplay"
+      {frame && !changed && (
+        <iframe key={key} ref={el} title={`${game.name}, together with others`} src={game.free ? game.free.frame(frame.facts.version) : `/api/play/${game.id}/${frame.facts.version}/index.html`} sandbox="allow-scripts allow-pointer-lock" allow="fullscreen; gamepad; autoplay"
           className={cx('absolute bottom-(--bottom,0px) right-(--right,0px) border-0',
             docked === 'left' ? 'w-[calc(100%-var(--bar)-var(--right,0px))]' : 'w-[calc(100%-var(--left,0px)-var(--right,0px))]',
             docked === 'top' ? 'h-[calc(100%-var(--bar)-var(--bottom,0px))]' : 'h-[calc(100%-var(--top,0px)-var(--bottom,0px))]')} />
       )}
-      {is !== 'ready' && (
+      {changed ? (
+        <div className="absolute inset-0 grid place-items-center">
+          <Image src={game.cover} alt="" fill sizes="100vw" className="object-cover" />
+          <p role="status" className="relative mx-4 max-w-sm rounded-3xl bg-surface px-6 py-5 text-center text-ink shadow-float">{CHANGED}</p>
+        </div>
+      ) : is !== 'ready' && (
         // A game that holds the mouse waits for a click before it is ready, so a click goes through the picture.
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
           <Image src={game.cover} alt="" fill sizes="100vw" preload className="object-cover" />
           <div role="status" className="relative mx-4 max-w-sm rounded-3xl bg-surface px-6 py-5 text-center text-ink shadow-float [&_button]:pointer-events-auto">
-            {is === 'crashed' ? <CoverMessage text="The game crashed while starting. The AI has the crash report." action="Load it again" onClick={again} />
+            {is === 'crashed' ? <CoverMessage text={game.free ? 'The game crashed while starting.' : 'The game crashed while starting. The AI has the crash report.'} action="Load it again" onClick={again} />
               : is === 'unreached' ? <CoverMessage text="Part of the game did not arrive. Check your connection, then load it again." action="Load it again" onClick={again} />
               : is === 'missing' ? <CoverMessage text="This game needs a part of our site that is not there yet. Your connection is fine. Please come back later." action="Try again" onClick={again} />
               : is === 'slow' ? <CoverMessage text="Still loading. You come in on your own once everything has arrived." action="Load it again" onClick={again} />

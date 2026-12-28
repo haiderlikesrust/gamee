@@ -5,6 +5,7 @@ import {
 import { oldWay } from '@/lib/match'
 import type { TalkTo } from '@/lib/chat-wire'
 import type { PlaySession } from '@/lib/types'
+import { lastPlaces, saidPlaces } from './own-places'
 import { hear, isTalk, mute, NO_TALK, NOT_REPORTED, REPORTED, says, type TalkView } from './talk'
 
 // The page's end of a room: it gets a place from our site, connects to the program that passes messages on, and hands them
@@ -41,6 +42,8 @@ export interface World {
   keep(code: string | null): void
   /** What a match has brought is known. current: it is still the last match, so the page shows it anyway. */
   told(got: MatchGot, current: boolean): void
+  /** No site knows how a match went, so the page itself says who came in where, see own-places.ts. Only for a game without a coin. */
+  free?: true
 }
 
 /** Why somebody is not in the room any more, or never got in. */
@@ -66,6 +69,8 @@ export interface MatchView {
   sides?: Record<number, number>
   /** It ran already when he came in, so nothing was set aside for him. */
   midway: boolean
+  /** He was one of them, from the start or later. False: he has only waited for its end. */
+  played?: boolean
 }
 export interface LinkView {
   /** asking: not in yet. lost: the connection is gone, and it comes back by itself. */
@@ -104,6 +109,8 @@ const WAIT_FOR_GOT = 4000
 const UNHEARD = 16 * LIMITS.event.perSecond
 /** body: of an event, which comes back to whoever has said it. off: said while the connection was gone, so nobody can have heard it. */
 interface Said { m: ArrayBuffer | ToProgram; body: Uint8Array | null; off: boolean }
+/** Somebody asks for the result of a match. on: the first answer is there, or it took too long. next: a ticket for the next match is needed. renewed: it is on its way. */
+interface Asking { on: boolean; next: boolean; renewed: boolean }
 const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i])
 /** What the program allows, with a little room: above it the program would close the connection. */
 const { state, event, keep, parcel, rate } = LIMITS
@@ -157,10 +164,14 @@ export function createLink(world: World, changed: () => void) {
   let hidden = false, slow = false
   /** The match as far as the frame has heard of it. seen 0: it still waits for what happened before. */
   let begin = 0, seed = -1, seats: number[] = [], outs = new Map<number, number>(), heard = 0, late = false, parts = 0
+  /** The round of that match, from 0, and who has won the ones before it. */
+  let nth = 0, won: readonly (number | null)[] = []
   /** What nobody has answered yet in this match, and whether the program takes something for it: not while he comes back. */
   let unheard: Said[] = [], through = true
   /** The run of each match, and the session it was opened in. Both can be new ones after a match. asking: results that somebody asks for already. */
-  const runs = new Map<number, { runId: string; sessionId: string }>(), sessions = new Map<string, string>(), asking = new Set<string>()
+  const runs = new Map<number, { runId: string; sessionId: string }>(), sessions = new Map<string, string>(), asking = new Map<string, Asking>()
+  /** He wants to stop the match that runs and begin again with whoever waits. */
+  let anew = false
   let meters = fresh()
   function fresh() {
     return {
@@ -323,15 +334,19 @@ export function createLink(world: World, changed: () => void) {
       case 'go': {
         // After a crash the program counts from 1 again, but no two matches have the same seed.
         const same = view.match?.n === m.match && seed === m.seed && !view.match.over
+        // The next round of the same match comes with a new seed. The number, the run and what it is worth stay, and nobody asks for a result before the end.
+        const now = m.more?.round ?? 0, round = !same && view.match?.n === m.match && !view.match.over && now > nth && m.seats.join() === seats.join()
+        nth = now; won = m.more?.won ?? []
         begin = world.now() + m.in; seed = m.seed; seats = m.seats; outs = new Map(); heard = 0; late = m.in < 0; parts = 0
         knows = stands
         // The story from the host also has what he said himself, and nobody can see it in there. Only what was said without a connection is surely not in it.
         if (!same) { unheard = []; through = true } else if (late) unheard = unheard.filter((x) => x.off || !x.body)
-        if (ticket && view.session && !(same && runs.has(m.match))) runs.set(m.match, { runId: ticket.id, sessionId: view.session.sessionId })
+        if (ticket && view.session && !((same || round) && runs.has(m.match))) runs.set(m.match, { runId: ticket.id, sessionId: view.session.sessionId })
         // The program was gone in the middle of the last one, or he was gone when it said that it is time to ask. Our site knows how it ended.
-        if (!same && view.match?.id && !view.match.got) void result(view.match.id, false)
+        if (!same && !round && view.match?.id && !view.match.got) void result(view.match.id, false)
         const start = view.frame?.start, sides = start?.format ? m.more?.sides : start && start.side > 1 ? m.seats.map((_, i) => sideOf(i, start.side)) : undefined
-        if (!same) set({ match: { n: m.match, id: null, names: named({}), worth: null, got: null, over: null, places: null, midway: m.in < 0, ...(sides && { sides: Object.fromEntries(m.seats.map((n, i) => [n, sides[i]!])) }) } })
+        if (round) setMatch({ places: null })
+        else if (!same) set({ match: { n: m.match, id: null, names: named({}), worth: null, got: null, over: null, places: null, midway: m.in < 0, played: m.seats.includes(seat), ...(sides && { sides: Object.fromEntries(m.seats.map((n, i) => [n, sides[i]!])) }) } })
         post(m)
         break
       }
@@ -340,10 +355,13 @@ export function createLink(world: World, changed: () => void) {
       case 'over': {
         unheard = []
         const places = view.frame?.start.as === 'last' && !view.frame.start.format && view.match?.n === m.match ? standing() : null
+        // The game is told what it always is. Only the page says more, where there is no site that does.
+        const own = !world.free ? places?.map((p) => p || null) : view.frame?.start.as === 'last' && view.match ? lastPlaces({ seats, sides: view.match.sides, outs, won, why: m.why, at: world.now() - begin }, view.frame.start) : null
         // Whoever came in later is not in the list of the start.
         const later = Object.fromEntries((view.room?.people ?? []).flatMap((p) => (p.side === undefined ? [] : [[p.seat, p.side]])))
-        if (view.match?.n === m.match) setMatch({ over: m.why, ...(places && { places: places.map((p) => p || null) }), ...((view.match.sides || Object.keys(later).length > 0) && { sides: { ...view.match.sides, ...later } }) })
+        if (view.match?.n === m.match) setMatch({ over: m.why, ...(own && { places: own }), ...((view.match.sides || Object.keys(later).length > 0) && { sides: { ...view.match.sides, ...later } }) })
         post({ t: 'over', match: m.match, why: m.why, places })
+        if (anew) { anew = false; say({ t: 'start' }) }
         break
       }
       // A friend has pressed it for all of them: away from here and into an open match, as one party.
@@ -362,6 +380,8 @@ export function createLink(world: World, changed: () => void) {
   function room(r: RoomInfo) {
     const now = world.now()
     if (r.phase === 'match') {
+      const mine = r.people.find((p) => p.seat === r.seat)?.state
+      if (view.match && !view.match.played && r.match === view.match.n && (mine === 'playing' || mine === 'out')) view = { ...view, match: { ...view.match, played: true } }
       const there = new Map(r.people.map((p) => [p.seat, p.state]))
       for (const s of seats) if (!outs.has(s) && (!there.has(s) || there.get(s) === 'out')) outs.set(s, Math.max(0, now - begin))
     }
@@ -407,14 +427,19 @@ export function createLink(world: World, changed: () => void) {
       if (view.match?.id === id) setMatch({ worth: w })
     } catch { /* Nobody knows what it is worth, so nothing is said. The result tells it. */ }
   }
+  const ticketFor = (q: Asking) => { if (q.renewed) return; q.renewed = true; if (!over) void renew() }
   /** next: this was the end of a match, so a ticket for the next one is needed. */
   async function result(id: string, next = true) {
     const sessionId = sessions.get(id) ?? view.session?.sessionId
-    if (!sessionId || asking.has(id)) return
-    asking.add(id)
+    const had = asking.get(id)
+    // Somebody asks already, since a moment in which this page was gone. The next match still needs its ticket.
+    if (had && next && !had.next) { had.next = true; if (had.on) ticketFor(had) }
+    if (!sessionId || had) return
+    const mine: Asking = { on: false, next, renewed: false }
+    asking.set(id, mine)
     if (view.match && view.match.id === null) setMatch({ id })
     // The answer first and then the ticket, because the site closes the last run before it opens the next one.
-    const on = () => { if (next) { next = false; if (!over) void renew() } }
+    const on = () => { mine.on = true; if (mine.next) ticketFor(mine) }
     world.after(WAIT_FOR_GOT, on)
     for (let i = 0; i < ASKS; i++) {
       let got: MatchGot | null = null
@@ -447,12 +472,12 @@ export function createLink(world: World, changed: () => void) {
     if (m.t === 'chat') return keys.can && !keys.on ? set({ talk: { ...view.talk, key: m.key, asked: view.talk.asked + (m.open ? 1 : 0) } }) : undefined
     if (m.t === 'together' || m.t === 'proof' || !meters.text(world.now())) return
     if (m.t === 'done' || m.t === 'over' || m.t === 'deal') { keepSaid(m); if (!through) return }
-    if (m.t === 'result' && m.says && view.match?.n === m.match && !view.match.places) setMatch({ places: m.says.map((p) => p || null) })
+    if (m.t === 'result' && m.says && view.match?.n === m.match && !view.match.places) setMatch({ places: world.free && view.frame ? saidPlaces(m.says, view.frame.start) : m.says.map((p) => p || null) })
     say(m)
   }
 
   function begun(body: RoomEntryBody) {
-    wish = body; tries = 0; over = false; welcomed = false; stopWaiting()
+    wish = body; tries = 0; over = anew = false; welcomed = false; stopWaiting()
     view = { ...EMPTY, session: view.session, frame: view.frame, code: body.code ?? null, open: body.want !== 'friends', talk: { ...view.talk, on: false } }
     changed()
     const mine = turn + 1
@@ -479,6 +504,8 @@ export function createLink(world: World, changed: () => void) {
     /** The frame is gone. */
     unready() { post = () => {}; stands = knows = false },
     start: () => say({ t: 'start' }),
+    /** Alone against computers in a private lobby, and a friend has come: this match ends, and the next one begins with both. */
+    anew() { const r = view.room; if (r?.phase !== 'match' || view.open) return; anew = true; say({ t: 'over', era: r.era }) },
     way: (way: RoomStart['way'], format?: string) => say({ t: 'way', way, ...(format && { format }) }),
     /** Friends look for others to play against. Everybody in the room goes along. */
     seek: () => say({ t: 'seek' }),

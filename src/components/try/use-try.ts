@@ -133,8 +133,9 @@ export function useTry(game: TryIn, frame: RefObject<HTMLIFrameElement | null>, 
     if (halted.current === paused) return
     halted.current = paused
     post({ t: paused ? 'pause' : 'resume' })
-    if (!paused) frame.current?.focus({ preventScroll: true })
-  }, [phase, paused, post, frame])
+    // Between two runs a sheet has given the focus back to the button that opened it, and there it stays.
+    if (!paused && (running || document.activeElement === document.body)) frame.current?.focus({ preventScroll: true })
+  }, [phase, paused, running, post, frame])
   useEffect(() => { if (phase === 'ready') frame.current?.focus() }, [phase, frame])
 
   return { phase, load, reload, running, last, purse, setPurse: change, muted, setMuted }

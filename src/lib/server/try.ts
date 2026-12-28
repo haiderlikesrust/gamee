@@ -2,14 +2,17 @@ import { statSync } from 'node:fs'
 import { readFile, realpath } from 'node:fs/promises'
 import path from 'node:path'
 import { suggestedRules, type TryGame } from '../try'
+import { BUILD_DIGITS, buildNumber, tryRoomGame } from '../try-rooms'
 import { ENGINE_FILES, TEMPLATES, type Manifest, type TemplateId } from '../types'
 import { shopFromWords, suggested } from './ai/plan-economy'
 import { ASSET_EXT, bundle, formatViolations, listFiles, readManifest } from './ai/policy'
 import { templateDir } from './ai/templates'
 import { hashSource } from './ai/versions'
+import { lookQuickly, tryAround } from './here'
 import { HttpError, logError } from './http'
 import { gameHeaders, gameHtml, hasEngine, newNonce, SEGMENT, TYPES } from './play'
 import { starterOf } from './starters'
+import { tryWays, wayLine } from './try-ways'
 
 // A base game, played straight from its folder in games/templates: no coin, no version and no row in the database.
 // It runs in the same frame, with the same page and the same headers as every other game, which is why its files are
@@ -22,7 +25,7 @@ const builds = new Map<TemplateId, { looks: string; build: Promise<Build> }>()
 
 async function make(kind: TemplateId): Promise<Build> {
   const dir = templateDir(kind)
-  const read = readManifest(dir), hash = hashSource(dir).slice(0, 16)
+  const read = readManifest(dir), hash = hashSource(dir).slice(0, BUILD_DIGITS)
   if ('error' in read) throw new Error(read.error)
   // The same scan and bundler as for a game an AI has written.
   const b = await bundle(dir)
@@ -48,7 +51,8 @@ export function baseGame(kind: TemplateId): Promise<Build> {
 const missing = () => new HttpError(404, 'not_found', 'There is no such file in this game.')
 const frameUrl = (kind: TemplateId, hash: string) => `/api/play/try/${kind}/${hash}/index.html`
 
-export async function serveTry(origin: string, kind: string, hash: string, parts: string[]): Promise<Response> {
+/** room: the frame of a match with others. */
+export async function serveTry(origin: string, kind: string, hash: string, parts: string[], room = false): Promise<Response> {
   const id = starterOf(kind)?.id
   if (!id || !parts.every((p) => SEGMENT.test(p) && !p.includes('..') && !p.endsWith('.'))) throw missing()
   const build = await baseGame(id).catch((e: unknown) => {
@@ -61,8 +65,9 @@ export async function serveTry(origin: string, kind: string, hash: string, parts
   })
   if (hash !== build.hash) {
     // Somebody opened the page just before the game was updated. Only the page may move on: a file under an old
-    // address would be kept for good with the wrong content.
-    if (file === 'index.html') return new Response(null, { status: 307, headers: { ...gameHeaders(origin), Location: origin + frameUrl(id, build.hash), 'Cache-Control': 'no-store' } })
+    // address would be kept for good with the wrong content. In a room everybody has the same version, so nobody is
+    // sent to another one there: his page says that he comes in with the next match.
+    if (!room && file === 'index.html') return new Response(null, { status: 307, headers: { ...gameHeaders(origin), Location: origin + frameUrl(id, build.hash), 'Cache-Control': 'no-store' } })
     throw missing()
   }
   if (file === 'index.html') {
@@ -90,8 +95,12 @@ export async function tryGame(kind: string): Promise<TryGame | null> {
   const { hash, manifest } = await baseGame(starter.id)
   // What we would suggest to a creator for this kind of game. Nobody pays for it here.
   const { items, tiers } = shopFromWords(starter.name, starter.id)
+  // Waits for the rooms program for less than half a second, and only when nobody has asked it lately.
+  await lookQuickly()
+  const around = tryAround(tryRoomGame(starter.id)), together = around && around !== 'old' ? tryWays(starter.id, manifest)?.ways ?? null : null
   return {
     ...starter, src: frameUrl(starter.id, hash), behind: manifest.theme.fog, items, tiers, moments: manifest.moments,
+    version: buildNumber(hash), together, meet: together && wayLine(together, manifest.rooms),
     rules: suggestedRules(suggested(items, tiers, manifest.moments).rules, manifest.moments),
   }
 }

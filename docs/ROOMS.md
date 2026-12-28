@@ -186,6 +186,20 @@ After a change in `.env.rooms` type `systemctl restart rooms`. It waits for the 
 
 Lines that people have reported stand on the admin page under "Reported lines", for 14 days. To stop the chat on the whole site, use the switch "Chat" there, or type `npm run stop -- chat`. The matches go on. Lobbies that are open hear of it within seconds, and nobody can write until `npm run go -- chat`. More in [MULTIPLAYER.md](MULTIPLAYER.md), 3b.
 
+## The free try pages
+
+People can also play the base games on `/try` together, without a coin and for nothing. Their rooms run in the same program and never take anything from coin games (`TRY_LIMITS` in `src/lib/try-rooms.ts`):
+
+- At most 300 people, 16 of one address and 150 rooms. They are counted apart, so all 2,000 places of coin games stay free. The line in the log says how many people are on try pages.
+- From 50% busy on the program takes nobody new from a try page. Above 80% it closes a quarter of the rooms of try pages every second until it is calm, those with a match and the most people first. A player of a coin game who comes in that moment is let in, and one room of a try page closes for him. Those people read "Too many people are playing together right now." Nothing is lost, because nothing counts there.
+- What goes out to all of them together has a limit too, because it costs a lot of line and little work. Above 5 MB (40 Mbit) a second nobody new comes in, and above 8 MB (64 Mbit) the rooms that send the most are closed until it fits, and for 30 seconds nobody new comes in. What a coin game sends is not counted.
+- In a public lobby of a try page everybody behind one address shares one limit for the chat, and one number to mute. Coming back as somebody new changes neither.
+- Reported lines from there stand on the admin page too, as "Drift racer, try page". At most 100 of them are kept, beside the 500 of coin games.
+- A stop closes their rooms at once and waits only for matches of coin games. Their players read "Connection lost. Coming back", and the page tries to bring them back for a few seconds. After that they play alone or press once more.
+- The site shows the choice only when the program says that it knows these rooms. So either of the two can be updated first.
+
+The limits were chosen. What they lead to was measured on the computer this was built on, before the headers of the packets: 300 people who play normally send out 1.3 MB (10 Mbit) a second in rooms of 8 and 4.1 MB (33 Mbit) in rooms of 24, and take 11 to 21% of one core. When 300 people send as much as they are allowed to, in rooms of 24, about 5.5 MB (44 Mbit) a second remain, after a few seconds of up to 60 MB. The match of a coin game beside it stayed open, and new players of coin games came in.
+
 ## When it is down
 
 Nobody loses money, and every game can still be played alone.

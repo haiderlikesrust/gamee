@@ -58,9 +58,9 @@ try {
   // One line a minute while somebody is here. No name, no code, no address.
   let was = { ...program.count }
   setInterval(() => {
-    const { people, rooms, matches } = program.lobby.size(), n = { ...program.count }
+    const { people, rooms, matches } = program.lobby.size(), free = program.lobby.tries().people, n = { ...program.count }
     const kb = (a: number, b: number) => Math.round((a - b) / 60 / 1024)
-    if (people || n.in > was.in) log(`${people} people, ${rooms} rooms, ${matches} matches, ${kb(n.inBytes, was.inBytes)} KB/s in, ${kb(n.outBytes, was.outBytes)} KB/s out, ${Math.round(program.load() * 100)}% busy, ${Math.round(process.memoryUsage.rss() / 2 ** 20)} MB${n.refused > was.refused ? `, ${n.refused - was.refused} refused` : ''}`)
+    if (people || n.in > was.in) log(`${people} people${free ? ` (${free} on try pages)` : ''}, ${rooms} rooms, ${matches} matches, ${kb(n.inBytes, was.inBytes)} KB/s in, ${kb(n.outBytes, was.outBytes)} KB/s out, ${Math.round(program.load() * 100)}% busy, ${Math.round(process.memoryUsage.rss() / 2 ** 20)} MB${n.refused > was.refused ? `, ${n.refused - was.refused} refused` : ''}`)
     for (const hint of program.hints()) log(hint)
     was = n
   }, 60_000).unref()
