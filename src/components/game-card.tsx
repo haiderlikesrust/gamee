@@ -24,7 +24,7 @@ export function buildLine(game: Pick<Game, 'milestone' | 'status'>): string {
 }
 
 /** What can be earned in a game right now, in one line. The sums are what is there, however small. */
-export function EarnLine({ game, brief }: { game: Pick<Game, 'prize' | 'rulePay' | 'symbol'>; /** For a small place. */ brief?: boolean }) {
+export function EarnLine({ game, brief }: { game: Pick<Game, 'prize' | 'rulePay' | 'symbol'> & Partial<Pick<Game, 'prizes'>>; /** For a small place. */ brief?: boolean }) {
   const now = cardEarning(game)
   const strong = (text: string) => <span className="font-semibold text-ink">{text}</span>
   const today = now.is === 'earn' && allDay(now.endsAt) && ' today'
@@ -32,6 +32,7 @@ export function EarnLine({ game, brief }: { game: Pick<Game, 'prize' | 'rulePay'
     case 'win': return <>{strong(usd(cents(now.usd)))} in {!brief && `${game.symbol} `}prizes, <StillLeft ts={now.endsAt} /></>
     case 'earn': return brief ? <>Earn up to {strong(`${compact(now.coins)} ${game.symbol}`)}{today}</> : <>Play and earn up to {strong(`${coins(now.coins)} ${game.symbol}`)}{today}</>
     case 'empty': return <>{now.event ? 'An event' : 'A contest'} is on, but its pot is still empty</>
+    case 'later': return brief ? <>Prizes start with the first version</> : <>Prizes start when the AI has built the first version. {now.how}</>
     case 'nothing': return <>Nothing to earn now</>
   }
 }
@@ -46,7 +47,8 @@ export function GameCard({ game, className, light }: { game: Game; className?: s
     <article className={cx('group relative min-w-0', game.platform && 'on-gold', className)}>
       {game.platform && <GoldPlate className="-inset-3 rounded-[36px]" />}
       <div className="relative aspect-[16/9] overflow-hidden rounded-card bg-sunken">
-        <Cover game={game} label sizes={`(min-width: 1024px) 400px, (min-width: 640px) 50vw, ${light ? '55vw' : '100vw'}`} className="group-hover:scale-[1.03]" />
+        {game.hasGame === false ? <Image src={game.logo} alt="" width={192} height={192} className="absolute inset-0 m-auto size-24 rounded-full object-cover transition duration-300 ease-soft group-hover:scale-[1.03]" />
+          : <Cover game={game} label sizes={`(min-width: 1024px) 400px, (min-width: 640px) 50vw, ${light ? '55vw' : '100vw'}`} className="group-hover:scale-[1.03]" />}
         {event ? <Tag right={game.platform} icon={<CalendarIcon className="size-4" />}>{event.name}</Tag> : building && <Tag right={game.platform} icon={<WrenchIcon className="size-4 animate-working" />}>Being built</Tag>}
       </div>
       {game.versionN !== null && (
@@ -75,9 +77,9 @@ export function GameCard({ game, className, light }: { game: Game; className?: s
         </div>
       </div>
       {/* What can be earned here now. A game that pays nothing says so, and how far its build is. */}
-      <div className="mt-3 flex h-6 items-center gap-2 text-[15px] text-ink-2">
-        {now.is !== 'nothing' && <TrophyIcon className="size-4.5 shrink-0 text-ink-3" />}
-        <p className="num truncate"><EarnLine game={game} />{now.is === 'nothing' && `. ${buildLine(game)}`}</p>
+      <div className={cx('mt-3 flex gap-2 text-[15px] text-ink-2', now.is === 'later' ? 'min-h-6 leading-snug' : 'h-6 items-center')}>
+        {now.is !== 'nothing' && game.hasGame !== false && <TrophyIcon className={cx('size-4.5 shrink-0 text-ink-3', now.is === 'later' && 'mt-px')} />}
+        <p className={cx('num', now.is === 'later' ? 'line-clamp-2' : 'truncate')}>{game.hasGame === false ? 'This coin has no game yet' : <><EarnLine game={game} />{now.is === 'nothing' && `. ${buildLine(game)}`}</>}</p>
       </div>
     </article>
   )

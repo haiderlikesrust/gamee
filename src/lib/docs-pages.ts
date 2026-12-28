@@ -26,7 +26,7 @@ export const DOCS = [
     { id: 'which', title: 'What each game can do' }, { id: 'ask', title: 'Switch it on' }, { id: 'lobbies', title: 'Public and private lobbies' }, { id: 'prize', title: 'A prize for the winner' }, { id: 'chat', title: 'Chat' },
   ] },
   { slug: 'money', title: 'Fees and costs', line: 'What a trade pays, what a build costs, and what a launch costs.', for: 'creator', sections: [
-    { id: 'fee', title: 'The fee on every trade' }, { id: 'example', title: 'What that means in dollars' }, { id: 'build', title: 'What each build step costs' }, { id: 'curve', title: 'From launch to bonding' },
+    { id: 'fee', title: 'The fee on every trade' }, { id: 'example', title: 'What that means in dollars' }, { id: 'build', title: 'What each build step costs' }, { id: 'curve', title: 'From launch to the open market' },
   ] },
   { slug: 'earn', title: 'Earn by playing', line: 'For players: how to earn a coin, when it is paid, and why a run may not count.', for: 'player', sections: [
     { id: 'first', title: 'Your first run that counts' }, { id: 'ways', title: 'Three ways to earn' }, { id: 'paid', title: 'When you are paid' }, { id: 'not', title: 'Why a run may not count' }, { id: 'safe', title: 'Stay safe' },

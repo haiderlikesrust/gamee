@@ -99,7 +99,7 @@ test('the best of a day from the description and from an answer are one contest,
 })
 
 test('the card next to the launch button names the buybacks the coin will have, from the description or by themselves', () => {
-  const config = { fees: { totalBps: 300, treasuryBps: 120, opsBps: 120, meteoraBps: 60 }, chainMode: 'demo', launchCost: '0', startCapUsd: 2000, bondCapUsd: 30_000, solUsd: 150 } as unknown as PublicConfig
+  const config = { fees: { curve: { totalBps: 125, creatorBps: 30, protocolBps: 95, lpBps: 0 }, steps: [], toBuilding: 50 }, chainMode: 'demo', launch: { startCapSol: 27.96, fullCapSol: 410.88, fees: { totalBps: 125, creatorBps: 30, protocolBps: 95, lpBps: 0 }, firstSlotTaxBps: 100, vToken: '1073000000000000', vQuote: '30000000000', realToken: '793100000000000', launchCost: '7000000' }, solUsd: 150 } as unknown as PublicConfig
   const card = (buyback?: BuybackSaid) => renderToStaticMarkup(h(Summary, { form: blankForm('Last Alive', 'ALIVE'), base: 'Modern shooter', plays: { rooms: [] }, written: false, buyback, config, children: null })).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
   expect(card()).toMatch(/Buybacks \d+% of the treasury fees, every hour/)
   expect(card({ said: '30% buybacks every day', percent: 30, buybacks: [{ on: 'minutes', every: 1440, share: 100 }] })).toContain('Buybacks 30% of the treasury fees, every day')

@@ -16,7 +16,7 @@ import { FakeRouter, pictureFailed, pictureLost, pictureReply, type Seen } from 
 const DATA = mkdtempSync(path.join(tmpdir(), 'ploot-queue-'))
 Object.assign(process.env, {
   DATA_DIR: DATA, CHAIN_MODE: 'demo', AI_MODE: 'openrouter', OPENROUTER_API_KEY: 'test-key-not-real', SESSION_SECRET: 'x'.repeat(40),
-  SITE_URL: 'http://localhost:3101', STARTER_BUDGET_USD: '0.5', DEMO_AI_LIMIT_USD: '1000',
+  SITE_URL: 'http://localhost:3101', STARTER_BUDGET_USD: '0.5', DEMO_AI_LIMIT_USD: '1000', STARTERS_A_DAY: '1000',
 })
 const stage = vi.hoisted(() => ({ view: null as unknown as (gameId: string) => Promise<Buffer>, taken: 0 }))
 vi.mock('../src/lib/server/ai/stage', async (original) => ({
@@ -45,7 +45,8 @@ const { GET: shared } = await import('../src/app/g/[slug]/opengraph-image/route'
 const { sharePicture } = await import('../src/lib/server/share')
 
 const router = new FakeRouter()
-const creator = bs58.encode(nacl.sign.keyPair().publicKey)
+/** Somebody new for each coin: a wallet gets the starter money at once for two coins a day only. */
+const somebody = () => bs58.encode(nacl.sign.keyPair().publicKey), creator = somebody()
 const never = new AbortController().signal
 const hash = (b: Buffer | string) => createHash('sha256').update(b).digest('hex')
 /** Shapes that belong to one text, so that no two look alike. */
@@ -81,7 +82,7 @@ const paintAll = async (n: number, cost = 0.05) => { router.replies = await Prom
 async function prepared(d: Partial<Draft> = {}) {
   // The same draft twice within an hour is one coin. These tests want a new one each time.
   D.run(`UPDATE intents SET created_at = 1 WHERE kind = 'launch'`)
-  const p = await launch.prepareLaunch({ ...draft, ...d }, creator, 0n)
+  const creator = somebody(), p = await launch.prepareLaunch({ ...draft, ...d }, creator, 0n)
   return { id: p.gameId, pay: () => launch.settleIntent(p.signable.intent, `demo:${p.signable.intent}`, creator) }
 }
 async function coin(d: Partial<Draft> = {}) { const p = await prepared(d); await p.pay(); return p.id }
@@ -106,7 +107,7 @@ test('a launch that nobody pays for costs nothing. A live coin orders its cover 
   expect(L.budget(p.id)).toMatchObject({ earned: 500_000, spent: 0, reserved: 80_000, available: 420_000 })
   // The first build starts seconds later and takes what is there, but not that.
   S.scheduleBuilds()
-  expect(D.get('SELECT milestone, budget_usd FROM jobs WHERE game_id = ?', p.id)).toEqual({ milestone: 'playable', budget_usd: 420_000 })
+  expect(D.get('SELECT milestone, budget_usd FROM jobs WHERE game_id = ?', p.id)).toEqual({ milestone: 'playable', budget_usd: 300_000 })
 
   // The painter waits for the title view, because that is what he goes by.
   await paintAll(1, 0.0487)
@@ -120,7 +121,7 @@ test('a launch that nobody pays for costs nothing. A live coin orders its cover 
   expect(spent(p.id)).toEqual([{ usd: -48_700, ref: 'gen-p1', note: 'cover picture' }])
   expect(order(p.id)).toMatchObject({ state: 'done', held_usd: 0, paid: 1, asked: null, tries: 0 })
   // What was not needed is free again.
-  expect(L.budget(p.id)).toMatchObject({ spent: 48_700, reserved: 420_000, available: 31_300 })
+  expect(L.budget(p.id)).toMatchObject({ spent: 48_700, reserved: 300_000, available: 151_300 })
   const { body } = router.pictures[0]!
   expect(body).toMatchObject({ model: 'openai/gpt-image-2.6-sunburst', quality: 'high', aspect_ratio: '16:9' })
   for (const words of ['neon arena shooter', 'giant robot spider']) expect(body.prompt).toContain(words)

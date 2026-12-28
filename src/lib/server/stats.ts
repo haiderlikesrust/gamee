@@ -1,6 +1,6 @@
 import { COIN_DECIMALS, USD } from '../types'
 import { all, get, kvGet, kvSet, type GameRow } from './db'
-import { tradeFees } from './fees'
+
 import { logError } from './http'
 import { coinPriceUsd, solPriceUsd, utcDay } from './lookup'
 import { platformMint } from './platform'
@@ -57,16 +57,18 @@ export interface SiteStats {
   /** What the treasuries hold at this moment: lamports, and everything together in dollars. */
   treasuries: { quote: string; usd: number }
   /**
-   * Lamports. Everything that traders ever paid, and who got it. waiting: not collected from the pools yet. partly: a game
-   * was put back from the chain alone, which may have forgotten old collections, so those are in waiting too.
+   * Lamports. Everything that traders paid since this site knows each coin, and who got it. pump: what is not for the creator
+   * of a coin, and all of a coin that was launched elsewhere, whose creator fees do not come here. waiting: the games' part
+   * that is not collected or not divided yet. partly: a game was put back from the chain alone, which may have forgotten old
+   * collections, so those are in waiting too.
    */
-  fee: { total: string; treasury: string; building: string; meteora: string; waiting: string; partly: boolean }
+  fee: { total: string; treasury: string; building: string; pump: string; waiting: string; partly: boolean }
   top: { traded: Ranked[]; earned: Ranked[]; played: Ranked[] }
 }
 
 const LISTED = 5
 /** Another number when the shape changes, so nobody reads an answer from before. */
-const KEY = 'stats.2'
+const KEY = 'stats.3'
 /** The worker comes once a minute. When it does not, whoever asks works it out. */
 const TOO_OLD = 2.5 * MINUTE
 
@@ -234,29 +236,25 @@ function barOf(starts: number[], ts: number): number {
 
 // ---- The answer -------------------------------------------------------------------------
 
-type Coin = Pick<GameRow, 'id' | 'mint' | 'price_quote' | 'market_cap_usd' | 'volume_usd' | 'graduated_at'> & { launched: number }
+type Coin = Pick<GameRow, 'id' | 'mint' | 'price_quote' | 'market_cap_usd' | 'graduated_at' | 'origin'> & { launched: number }
 
 const middle = (xs: number[]) => { const s = xs.sort((a, b) => a - b); return s[s.length >> 1] ?? 0 }
 const total = (m: Map<unknown, number>) => { let n = 0; for (const v of m.values()) n += v; return n }
 const big = (n: bigint) => String(n)
 
-interface Totals { hours: { hour: number; quote: number }[]; tradedNow: Map<string, Record<Exclude<Span, 'all'>, bigint>>; tradedAll: Map<string, { quote: bigint; fees: bigint }> }
+interface Totals { hours: { hour: number; quote: number }[]; tradedNow: Map<string, Record<Exclude<Span, 'all'>, bigint>>; tradedAll: Map<string, { quote: bigint; fees: bigint; creator: bigint }> }
 
-function readTraded(now: number, coins: Coin[], t: Tally): Totals {
+function readTraded(now: number, coins: Coin[]): Totals {
   const since = SPANS.slice(0, 3).map((s) => FROM[s](now))
   const sum = (when: string) => `CAST(COALESCE(SUM(CASE WHEN hour >= ${when} THEN CAST(quote AS INTEGER) END), 0) AS TEXT)`
   const recent = all<{ id: string; a: string; b: string; c: string }>(`SELECT game_id id, ${sum('?1')} a, ${sum('?2')} b, ${sum('?3')} c FROM traded WHERE hour >= ?3 GROUP BY game_id`, ...since)
-  const known = new Map(all<{ id: string; quote: string; fees: string }>('SELECT game_id id, quote, fees FROM traded_until').map((r) => [r.id, r]))
+  const known = new Map(all<{ id: string; quote: string; fees: string; creator: string }>('SELECT game_id id, quote, fees, creator FROM traded_until').map((r) => [r.id, r]))
   return {
     hours: all<{ hour: number; quote: string }>('SELECT hour, quote FROM site_hours ORDER BY hour').map((h) => ({ hour: h.hour, quote: Number(h.quote) })),
     tradedNow: new Map(recent.map((r) => [r.id, { '24h': BigInt(r.a), '7d': BigInt(r.b), '30d': BigInt(r.c) }])),
     tradedAll: new Map(coins.map((c) => {
       const k = known.get(c.id)
-      if (k) return [c.id, { quote: BigInt(k.quote), fees: BigInt(k.fees) }]
-      // Not looked at since the recording began, so take what its page says.
-      const sol = solPriceUsd(c)
-      const quote = sol > 0 ? BigInt(Math.round((c.volume_usd / sol) * 1e9)) : 0n
-      return [c.id, { quote, fees: (quote * BigInt(Math.round(tradeFees().totalBps * 100))) / 1_000_000n }]
+      return [c.id, { quote: BigInt(k?.quote ?? 0), fees: BigInt(k?.fees ?? 0), creator: c.origin === 'launched' ? BigInt(k?.creator ?? 0) : 0n }]
     })),
   }
 }
@@ -273,9 +271,9 @@ async function workOut(t: Tally, now: number): Promise<Record<Span, SiteStats>> 
   await readLedger(t)
   await readRuns(t, now)
   await breathe()
-  const coins = all<Coin>(`SELECT id, mint, price_quote, market_cap_usd, volume_usd, graduated_at, COALESCE(launched_at, created_at) launched FROM games WHERE status = 'live' AND off_at IS NULL`)
+  const coins = all<Coin>(`SELECT id, mint, price_quote, market_cap_usd, graduated_at, origin, COALESCE(launched_at, created_at) launched FROM games WHERE status = 'live' AND off_at IS NULL`)
   await breathe()
-  const traded = readTraded(now, coins, t)
+  const traded = readTraded(now, coins)
   await breathe()
   // One price of SOL and one price per coin for the whole page, the ones the pages of the coins show.
   const solUsd = middle(coins.map(solPriceUsd).filter((p) => p > 0))
@@ -290,9 +288,8 @@ async function workOut(t: Tally, now: number): Promise<Record<Span, SiteStats>> 
   const since = traded.hours[0]?.hour ?? null
   const watched = new Set(traded.hours.map((h) => h.hour))
   const paid = coins.reduce((n, c) => n + traded.tradedAll.get(c.id)!.fees, 0n)
-  const { meteoraBps, totalBps } = tradeFees()
-  const meteora = (paid * BigInt(Math.round((meteoraBps / totalBps) * 10_000))) / 10_000n
-  const waiting = paid - meteora - t.fees.treasury - t.fees.building
+  const pump = paid - coins.reduce((n, c) => n + traded.tradedAll.get(c.id)!.creator, 0n)
+  const waiting = paid - pump - t.fees.treasury - t.fees.building
   const back = all<{ value: string }>(`SELECT value FROM kv WHERE key LIKE 'recovered:%'`).map((r) => JSON.parse(r.value) as Recovered)
   const [partly, ageless] = [back.length > 0, back.some((r) => r.ageless)]
   const held = coins.reduce((sum, c) => { const b = t.banks.get(c.id); return b ? { quote: sum.quote + b.quote, usd: sum.usd + usdOf(b.quote) + worth(c.id, b.coin) } : sum }, { quote: 0n, usd: 0 })
@@ -353,7 +350,7 @@ async function workOut(t: Tally, now: number): Promise<Record<Span, SiteStats>> 
       ai: { now: sum(t.ai) / USD, total: total(t.ai) / USD },
       burned: { now: burned.now, total: burned.total, coins: burned.coins },
       treasuries: { quote: big(held.quote), usd: held.usd },
-      fee: { total: big(paid), treasury: big(t.fees.treasury), building: big(t.fees.building), meteora: big(meteora), waiting: big(waiting > 0n ? waiting : 0n), partly },
+      fee: { total: big(paid), treasury: big(t.fees.treasury), building: big(t.fees.building), pump: big(pump), waiting: big(waiting > 0n ? waiting : 0n), partly },
       top: {
         traded: best(coins.map((c) => [c.id, usdOf(soldBy(c.id)), ''])),
         earned: best([...earned.by].map(([id, coin]) => [id, worth(id, coin), big(coin)])),

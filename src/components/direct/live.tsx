@@ -18,7 +18,7 @@ export function Made({ v, game }: { v: VersionView; game: GameDetail }) {
 
 export function LiveVersion({ game, base }: { game: GameDetail; base: string }) {
   const v = game.versions.find((x) => x.n === game.versionN)
-  if (!v) return <p className="text-ink-2">The first version is being published.</p>
+  if (!v) return <p className="text-ink-2">The starting game is being published.</p>
   const alt = `${game.name}, version ${v.n}`, sizes = '(min-width: 1280px) 360px, 100vw'
   return (
     <section aria-label="The version players have">

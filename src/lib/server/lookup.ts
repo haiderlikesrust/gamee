@@ -3,7 +3,7 @@ import { readEconomy } from '../rules'
 import { COIN_DECIMALS, COIN_SUPPLY, manifestSchema, settingsSchema, USD, type DialView, type Economy, type Manifest, type Settings } from '../types'
 import { chain } from './chain'
 import type { GameRef } from './chain/types'
-import { all, get, kvGet, type GameRow } from './db'
+import { all, get, type GameRow } from './db'
 import { dataPath, env } from './env'
 import { fail, logError } from './http'
 import { DAY } from './rate'
@@ -54,7 +54,9 @@ export function findGame(text: string, off = false): GameRow | undefined {
 }
 
 /** Wallets that can play and never win anything of this game, whatever the way: no prize, no place, no coins from a rule. Everything that pays somebody asks here. */
-export const cannotWin = (row: Pick<GameRow, 'creator' | 'treasury'>): ReadonlySet<string> => new Set([row.creator, row.treasury])
+export const cannotWin = (row: Pick<GameRow, 'id' | 'creator' | 'treasury'>): ReadonlySet<string> =>
+  // Whoever entered the coin of this site by hand decides about its game like a creator.
+  new Set([row.creator, row.treasury, ...all<{ w: string }>('SELECT by_wallet w FROM platform_coin WHERE game_id = ?', row.id).map((r) => r.w)])
 
 /** A launched game, or a 404 the page can show. */
 export const liveGame = (address: string): GameRow => findGame(address) ?? fail(404, 'not_found', 'There is no game at this address.')
@@ -66,9 +68,13 @@ export function tradedGame(address: string, side: 'buy' | 'sell' | null): GameRo
   return off ?? liveGame(address)
 }
 
+/** A coin from before this site used pump.fun. Its page stays, and nothing is traded or claimed. */
+export const isOlder = (row: Pick<GameRow, 'config'>) => row.config !== null
+
 export function gameRef(row: GameRow): GameRef {
-  if (!row.mint || !row.pool || !row.config) fail(409, 'not_launched', 'This coin has not launched yet.')
-  return { gameId: row.id, mint: row.mint, pool: row.pool, config: row.config, dammPool: row.damm_pool, treasury: row.treasury }
+  if (!row.mint || !row.pool) fail(409, 'not_launched', 'This coin has not launched yet.')
+  if (isOlder(row)) fail(409, 'older_coin', 'This coin is from an older test. It cannot be traded here any more.')
+  return { gameId: row.id, mint: row.mint, pool: row.pool, ammPool: row.damm_pool, treasury: row.treasury, road: row.fee_road, origin: row.origin }
 }
 
 export function mustOwn(row: GameRow, wallet: string) {
@@ -114,8 +120,8 @@ export const dialsOf = (m: Pick<Manifest, 'dials' | 'params'> | null): DialView[
 
 // ---- Money ----------------------------------------------------------------
 
-/** The fee this pool was created with. TRADE_FEE_BPS may have changed since. */
-export const feeBpsOf = (config: string) => kvGet<number>(`fee-bps:${config}`) ?? env().TRADE_FEE_BPS
+/** What a trade of this coin cost at the last look, in hundredths of a percent. pump.fun starts every coin with this. */
+export const feeBpsOf = (row: Pick<GameRow, 'fee_bps'>) => row.fee_bps || 125
 export const coinPriceUsd = (row: Pick<GameRow, 'market_cap_usd'>) => row.market_cap_usd / COIN_SUPPLY
 /** The SOL price the last sync used. Keeps page views off the network and consistent with the market cap shown. */
 export const solPriceUsd = (row: Pick<GameRow, 'market_cap_usd' | 'price_quote'>) => (row.price_quote > 0 ? coinPriceUsd(row) / row.price_quote : 0)
@@ -145,6 +151,12 @@ export const forgetBalance = (wallet: string, mint: string | null) => void balan
 export const payoutsOn = () => env().CHAIN_MODE === 'demo' || env().PAYOUTS_ENABLED
 /** They are on, and stand still for the moment. Then no page may say when something is paid. */
 export const payoutsPaused = () => payoutsOn() && payoutsHeld() !== null
+
+/** Whether coins can be won in this game at all: the AI has built its first version, and treasuries can pay. A run or match that began before that moment earns nothing, so compare its start with prizes_at too. */
+export const prizesOpen = (row: Pick<GameRow, 'prizes_at' | 'config'>) => payoutsOn() && row.prizes_at !== null && !isOlder(row)
+
+/** The same for something that began at this moment, like a run or a match. */
+export const paysSince = (row: Pick<GameRow, 'prizes_at' | 'config'>, began: number) => prizesOpen(row) && began >= row.prizes_at!
 
 /** The scripted builder makes no pictures, so there it costs nothing to say yes. */
 export const higgsfieldOn = () => env().AI_MODE === 'demo' || (env().HIGGSFIELD_KEY_ID !== undefined && env().HIGGSFIELD_KEY_SECRET !== undefined)

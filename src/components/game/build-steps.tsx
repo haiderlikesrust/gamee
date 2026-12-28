@@ -5,7 +5,7 @@ import { cx, Meter, Spinner } from '@/components/ui'
 import { usd } from '@/lib/client'
 import { startsLine, takesLine } from '@/lib/in-line'
 import type { BuildEvent, GameDetail, MilestoneView } from '@/lib/types'
-import { STEP_TEXT } from '@/lib/step-text'
+import { partText, STEP_TEXT } from '@/lib/step-text'
 import { TimeLeft } from './bits'
 import { CheckIcon } from './icons'
 
@@ -54,7 +54,7 @@ function stateText(m: Step): string {
   }
 }
 
-function StepRow({ m, current, last }: { m: Step; current: boolean; last: boolean }) {
+function StepRow({ m, from, current, last }: { m: Step; /** Where its money comes from. */ from: string; current: boolean; last: boolean }) {
   const open = current || m.state === 'building' || m.state === 'queued' || m.state === 'failed'
   return (
     <li className="relative flex gap-4 pb-6 last:pb-0" aria-current={current ? 'step' : undefined}>
@@ -65,17 +65,20 @@ function StepRow({ m, current, last }: { m: Step; current: boolean; last: boolea
           <h3 className={cx('text-lg', !open && m.state !== 'done' && 'text-ink-2')}>{m.name}</h3>
           <span className="num shrink-0 text-[15px] text-ink-2">{stateText(m)}</span>
         </div>
-        {open && <p className="mt-1.5 max-w-[60ch] text-[15px] text-ink-2">{m.state === 'failed' ? 'This part is not in the game, and building goes on without it. The creator can still ask the AI for parts of it.' : STEP_TEXT[m.id]}</p>}
+        {open && <p className="mt-1.5 max-w-[60ch] text-[15px] text-ink-2">{m.state === 'failed' ? m.id === 'playable' ? 'It did not work out. The money is kept for the next try, and prizes start once it has worked.' : 'This part is not in the game, and building goes on without it. The creator can still ask the AI for parts of it.' : `${STEP_TEXT[m.id]}${m.id === 'playable' && m.state !== 'done' ? ' Prizes start with it.' : ''}`}</p>}
         {current && m.toGo > 0 && (m.state === 'locked' || m.retry) && (
           <div className="mt-3.5 max-w-lg">
             <Meter value={m.paid} label={`${m.name} funding`} />
-            <p className="num mt-1.5 text-[15px] text-ink-2">{usd(m.toGo)} more in trading fees {m.retry ? 'pays for another try' : 'to go'}</p>
+            <p className="num mt-1.5 text-[15px] text-ink-2">{usd(m.toGo)} more {from} {m.retry ? 'pays for another try' : 'to go'}</p>
           </div>
         )}
       </div>
     </li>
   )
 }
+
+/** Where the money for the next part comes from. The trading fees of a coin that was launched elsewhere are not the game's. */
+const from = (g: Pick<GameDetail, 'origin'>) => (g.origin === 'registered' ? 'set aside for building' : 'in trading fees')
 
 /** The milestone the money goes to: the first one that can still be built. After its last try a milestone is "failed" for good. */
 const upNext = (steps: Step[]) => steps.find((m) => m.state !== 'done' && m.state !== 'failed' && m.state !== 'out')
@@ -85,7 +88,7 @@ export function Steps({ game }: { game: GameDetail }) {
   const next = upNext(steps)
   return (
     <ol className="flex flex-col">
-      {steps.map((m, i) => <StepRow key={m.id} m={m} current={m.id === next?.id} last={i === steps.length - 1} />)}
+      {steps.map((m, i) => <StepRow key={m.id} m={m} from={from(game)} current={m.id === next?.id} last={i === steps.length - 1} />)}
     </ol>
   )
 }
@@ -111,18 +114,18 @@ export function doing(game: GameDetail): ReactNode {
     if (job.kind === 'request') return running ? <>The AI is making <Strong>a change the creator asked for</Strong>.{takesLine(job.line)}</> : <><Strong>A change the creator asked for</Strong> {startsLine(job.line)}.</>
     const name = steps.find((m) => m.id === job.milestone)?.name ?? 'The next milestone'
     const meanwhile = job.milestone === 'playable' && job.line?.ahead ? ' The game can be played all the time.' : ''
-    return running ? <>The AI is working on <Strong>{name.toLowerCase()}</Strong>.{takesLine(job.line)}</> : <><Strong>{name}</Strong> is paid for and {startsLine(job.line)}.{meanwhile}</>
+    return running ? <>The AI is working on <Strong>{partText(job.milestone)}</Strong>.{takesLine(job.line)}</> : <><Strong>{name}</Strong> is paid for and {startsLine(job.line)}.{meanwhile}</>
   }
   const next = upNext(steps)
   if (game.tryout) return <>The creator looks at <Strong>a new version</Strong> first. Without an answer players get it in <TimeLeft ts={game.tryout.live} />.</>
   if (game.versionN !== null && game.settings.build?.paused) return 'The creator has paused building. Bugs are still repaired.'
-  if (game.versionN === null) return 'The first version is being published. Building starts right after.'
+  if (game.versionN === null) return 'The starting game is being published. Building starts right after.'
   if (!next) return steps.some((m) => m.state === 'failed') ? 'Nothing is left to build. Fees now pay for bug fixes and changes.' : 'Every milestone is built. Fees now pay for bug fixes and changes.'
   if (next.retry) {
-    return next.toGo > 0 ? <><Strong>{next.name}</Strong> did not work out yet. <Strong>{usd(next.toGo)}</Strong> more in trading fees pays for another try.</>
+    return next.toGo > 0 ? <><Strong>{next.name}</Strong> did not work out yet. <Strong>{usd(next.toGo)}</Strong> more {from(game)} pays for another try.</>
       : <><Strong>{next.name}</Strong> did not work out yet. The last working version stays live, and the AI tries again in a few minutes.</>
   }
-  if (next.id === 'upkeep') return <>Nothing is being built. The next <Strong>{usd(next.toGo)}</Strong> in trading fees goes to bug fixes and changes.</>
+  if (next.id === 'upkeep') return <>Nothing is being built. The next <Strong>{usd(next.toGo)}</Strong> {from(game)} goes to bug fixes and changes.</>
   if (next.toGo === 0) return <><Strong>{next.name}</Strong> is paid for and starts soon.</>
-  return <>Nothing is being built. <Strong>{usd(next.toGo)}</Strong> more in trading fees starts {next.name.toLowerCase()}.</>
+  return <>Nothing is being built. <Strong>{usd(next.toGo)}</Strong> more {from(game)} starts {partText(next.id)}.</>
 }

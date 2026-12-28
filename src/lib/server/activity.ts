@@ -1,4 +1,5 @@
-import { MILESTONES, TEMPLATES, type GameCard, type TemplateId } from '../types'
+import { partText } from '../step-text'
+import { TEMPLATES, type GameCard, type TemplateId } from '../types'
 import { templatesOnDisk } from './ai/templates'
 import { all, get } from './db'
 import { earningOf } from '../explore'
@@ -23,19 +24,18 @@ interface Row { id: number; ts: number; type: string; level: string; message: st
 
 /** The first sentence, so a line stays a line. A price like 1.5 does not end it. */
 const first = (text: string) => /^.*?[.!?](?=\s|$)/.exec(text)?.[0] ?? text
-const partName = (id: string | null) => MILESTONES.find((m) => m.id === id)?.name.toLowerCase() ?? 'the next part'
 
 function told(r: Row): { kind: ActivityKind; text: string } | null {
   switch (r.type) {
     case 'launch': return r.level === 'good' ? { kind: 'launched', text: 'A new coin with a game to play.' } : null
-    case 'build_started': return r.job_status === 'running' ? { kind: 'building', text: r.job_kind === 'autofix' ? 'The AI is fixing a bug.' : r.job_kind === 'request' ? 'The AI is making a change for the creator.' : `The AI is building ${partName(r.milestone)}.` } : null
+    case 'build_started': return r.job_status === 'running' ? { kind: 'building', text: r.job_kind === 'autofix' ? 'The AI is fixing a bug.' : r.job_kind === 'request' ? 'The AI is making a change for the creator.' : `The AI is building ${partText(r.milestone)}.` } : null
     case 'published':
       // The version a game launches with is not news of its own.
       return r.job_kind === null ? null : r.job_kind === 'autofix' ? { kind: 'fixed', text: 'The AI fixed a bug.' }
-        : { kind: 'built', text: r.job_kind === 'request' ? 'A change the creator asked for is in.' : `The AI finished ${partName(r.milestone)}.` }
+        : { kind: 'built', text: r.job_kind === 'request' ? 'A change the creator asked for is in.' : `The AI finished ${partText(r.milestone)}.` }
     case 'round': return r.level === 'good' ? { kind: / has started\./.test(r.message) ? 'event' : 'won', text: first(r.message) } : null
     case 'burn': return { kind: 'burned', text: r.message }
-    case 'bonded': return { kind: 'bonded', text: 'The coin bonded. Its liquidity is locked for good.' }
+    case 'bonded': return { kind: 'bonded', text: 'The coin bonded. It trades on the open market now, and nobody can take the money out of its pool.' }
     default: return null
   }
 }
@@ -102,16 +102,16 @@ export function kinds(): Kind[] {
   return templatesOnDisk().map((id) => ({ id, name: TEMPLATES[id].name, blurb: TEMPLATES[id].blurb, cover: TEMPLATES[id].cover, games: live.get(id) ?? 0 }))
 }
 
-/** What stands large at the top: the site's own coin, an event that is on, then games where something can be earned, and among those the ones most people play. Only games that can be opened. */
+/** What stands large at the top: the site's own coin, an event that is on, then games where something can be earned, and among those the ones most people play. Only games that can be opened, so a coin without a game is never here. */
 export function featured(limit = 5): GameCard[] {
   const played = listGames({ sort: 'played' }).filter((g) => g.versionN !== null)
   const rank = (g: GameCard) => (g.prize?.event ? 2 : earningOf(g) ? 1 : 0)
   return played.sort((a, b) => Number(b.platform) - Number(a.platform) || rank(b) - rank(a)).slice(0, limit)
 }
 
-/** The newest coins in full rows of three, without those that stand at the top of the page already, as long as there are enough others. */
+/** The newest coins in full rows of three, without those that stand at the top of the page already, as long as there are enough others. The site's own coin is among them while it has no game, because then it is not at the top. */
 export function justLaunched(top: GameCard[]): GameCard[] {
   const newest = listGames({ sort: 'new', limit: 12 })
-  const others = newest.filter((g) => !g.platform && !top.some((t) => t.id === g.id))
+  const others = newest.filter((g) => !(g.platform && g.hasGame) && !top.some((t) => t.id === g.id))
   return others.length >= 3 ? others.slice(0, others.length >= 6 ? 6 : 3) : newest.slice(0, 3)
 }

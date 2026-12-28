@@ -32,7 +32,7 @@ describe('the seed has leaked', () => {
     await k.chain().buyback(k.games.gameRef(before), SOL / 100n, 'by-hand')
     await k.trade(big.id, wallet(), 'buy', SOL)
     const [quote, coin] = await has(before.treasury, before.mint!)
-    const waiting = (await k.chain().pool(k.games.gameRef(before)))!.claimableTreasury
+    const waiting = (await k.chain().pool(k.games.gameRef(before)))!.claimable
     expect([quote > 0n, coin > 0n, waiting > 0n]).toEqual([true, true, true])
 
     S.stop('payouts', 'a test')

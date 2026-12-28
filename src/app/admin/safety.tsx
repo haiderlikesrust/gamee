@@ -54,7 +54,7 @@ export function SafetySection({ view: { books, backups, real, keeper } }: { view
             {last && <p className="mt-1 text-ink-2">{last}</p>}
             {books.report?.found.notes.map((n) => <p key={n} className="mt-1 text-ink-2">{n}</p>)}
           </Row>
-          {keeper && <Row name="Keeper wallet" pill={<Pill>{keeper.sol.toFixed(3)} SOL</Pill>}><p className="wrap-anywhere">It pays network fees and the curves of new coins. Seen {ago(keeper.at)}. {keeper.address}</p></Row>}
+          {keeper && <Row name="Keeper wallet" pill={<Pill>{keeper.sol.toFixed(3)} SOL</Pill>}><p className="wrap-anywhere">It pays network fees and the coin accounts of new winners. Seen {ago(keeper.at)}. {keeper.address}</p></Row>}
           {backups && s ? (
             <>
               <Row name="Money, every hour" pill={s.money ? <Pill>{ago(s.money.at)}</Pill> : <Pill tone="down">No copy yet</Pill>}><p className="wrap-anywhere">{s.money ? `${backups.dir}, ${s.money.name}` : `It goes to ${backups.dir}.`}</p></Row>

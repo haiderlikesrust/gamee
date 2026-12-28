@@ -17,7 +17,7 @@ const game = (buybacks: Buyback[] | undefined, more: Partial<Economy> = {}) => k
 const bought = (id: string) => all(`SELECT 1 FROM ledger WHERE game_id = ? AND kind = 'buyback'`, id).length
 const inPot = (id: string) => L.pots(id).burn.quote
 /** More trading fees for the treasury. */
-const income = async (id: string) => { await k.trade(id, buyer, 'buy', 3n * SOL); await k.syncGame(id); await k.claimGameFees(id) }
+const income = async (id: string) => { await k.trade(id, buyer, 'buy', 3n * SOL); await k.syncGame(id); await k.earn(id, 60_000_000n) }
 
 
 describe('on every X', () => {

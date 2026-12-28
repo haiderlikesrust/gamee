@@ -12,7 +12,7 @@ import { claimsProved, isProved, judged, lookAt, provedYet, stillProved } from '
 import { isKnown, noteHeld } from './fair/runs'
 import { logError } from './http'
 import { pots } from './ledger'
-import { cannotWin, COIN_UNIT, economyOf, gameById, payoutsOn, settingsOf, utcDay } from './lookup'
+import { cannotWin, COIN_UNIT, economyOf, gameById, payoutsOn, prizesOpen, settingsOf, utcDay } from './lookup'
 import { DAY, HOUR, MINUTE, oneAtATime, SECOND } from './rate'
 import { compareBooks } from './reconcile'
 import { roundId } from './schema'
@@ -90,7 +90,7 @@ function openNext(row: GameRow, c: Contest, now: number, beside: number): number
   // Somebody who swaps contests all the time gets no more rounds and winners out of it.
   if (on.length >= AT_A_TIME || winnersAnHour([...on.map((r) => rulesOf<Contest>(r)), c]) > SHORT.winnersAnHour) return Math.min(...on.map((r) => r.ends_at), now + HOUR)
   // A run is written down a little after it ended, so the last seconds are always in it.
-  const from = Math.max(last?.ends_at ?? 0, whole ? Math.max(period, row.launched_at ?? 0) : last ? now - COUNTED_AFTER : now)
+  const from = Math.max(last?.ends_at ?? 0, whole ? Math.max(period, beganAt(row)) : last ? now - COUNTED_AFTER : now)
   const to = (whole ? period : from) + length
   run(`INSERT OR IGNORE INTO rounds(id, game_id, kind, contest_id, rules, status, starts_at, ends_at, capped, beside, created_at) VALUES(?,?,'contest',?,?,'running',?,?,1,?,?)`,
     `${row.id}-c-${c.id}-${minuteOf(from)}`, row.id, c.id, JSON.stringify(promised(row, c)), from, to, beside, now)
@@ -100,8 +100,12 @@ function openNext(row: GameRow, c: Contest, now: number, beside: number): number
 /** What an event sets aside: its share of the savings, as if what was paid later for older events since it was announced was still there. */
 export const partOfSavings = (saved: Sum, gone: Sum, share: number): Sum => ({ quote: least(saved.quote, percentOf(saved.quote + gone.quote, share)), coin: least(saved.coin, percentOf(saved.coin + gone.coin, share)) })
 
+/** Contests of the first day begin with the first version that the AI has built, and not in the past. */
+const beganAt = (row: GameRow) => Math.max(row.launched_at ?? 0, row.prizes_at ?? 0)
+
 /**
  * Opens the rounds of today and of this week, and starts events that are due. Cheap when there is nothing to do.
+ * Before the first version of a game is out it does nothing.
  * The worker calls it, and so does everything that has to happen in the right round: a run that ends, a new plan.
  */
 export function openRounds(gameId: string, now = Date.now()): void {
@@ -112,7 +116,7 @@ export function openRounds(gameId: string, now = Date.now()): void {
   const [lastDay, lastWeek] = [utcDay(now + HOUR), utcWeek(now + HOUR)]
   const behind = (row: GameRow) => (row.opened_day ?? 0) < today || row.opened_day! > lastDay || (row.opened_week ?? 0) < week || row.opened_week! > lastWeek || (row.next_round !== null && row.next_round <= now)
   const seen = gameById(gameId)
-  if (seen?.status !== 'live' || !payoutsOn() || (!behind(seen) && due().length === 0) || clockOff()) return
+  if (seen?.status !== 'live' || !prizesOpen(seen) || (!behind(seen) && due().length === 0) || clockOff()) return
   tx(() => {
     const row = gameById(gameId)!
     if ((row.opened_day ?? 0) > lastDay) row.opened_day = null
@@ -130,7 +134,7 @@ export function openRounds(gameId: string, now = Date.now()): void {
         // One that was added in the middle of a round starts with the next one, and one that ran for longer before ends first.
         if ((opened ?? 0) >= period || get(`SELECT 1 FROM rounds WHERE game_id = ? AND contest_id = ? AND kind = 'contest' AND status = 'running' AND ends_at > ?`, gameId, c.id, now)) continue
         run(`INSERT OR IGNORE INTO rounds(id, game_id, kind, contest_id, rules, status, starts_at, ends_at, capped, beside, created_at) VALUES(?,?,'contest',?,?,'running',?,?,1,?,?)`,
-          roundId(gameId, c.id, period), gameId, c.id, JSON.stringify(promised(row, c)), Math.max(period, row.launched_at ?? 0), period + length, beside, now)
+          roundId(gameId, c.id, period), gameId, c.id, JSON.stringify(promised(row, c)), Math.max(period, beganAt(row)), period + length, beside, now)
       }
       if (paysCoins(rules)) {
         const pay = openRuleDay(gameId, now, treasury.rulePay)
@@ -756,7 +760,7 @@ export function releaseMatch(match: string): void {
 export function dueGames(now = Date.now()): GameRow[] {
   if (!payoutsOn() || clockOff()) return []
   // While payouts are stopped, new rounds still start. Everything else waits, and must not be asked about every two seconds.
-  return all<GameRow>(`SELECT * FROM games WHERE status = 'live' AND id IN (
+  return all<GameRow>(`SELECT * FROM games WHERE status = 'live' AND prizes_at IS NOT NULL AND config IS NULL AND id IN (
     SELECT game_id FROM rounds WHERE status <> 'done' AND status = 'paying'
     ${payoutsHeld() ? '' : `UNION SELECT game_id FROM rounds WHERE status <> 'done' AND status = 'running' AND ends_at <= ?1
     UNION SELECT game_id FROM rounds WHERE status <> 'done' AND status = 'waiting' AND starts_at <= ?2`}

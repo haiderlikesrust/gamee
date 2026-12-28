@@ -1,6 +1,7 @@
 'use client'
 
 import type { ReactNode } from 'react'
+import { feeShares, PRIZES_LATER } from '@/lib/prizes'
 import { ofTrades } from '@/lib/split'
 import { cx } from '@/components/ui'
 import { coins, playPath, shortAddress, usd } from '@/lib/client'
@@ -15,16 +16,16 @@ import { SparkIcon, TrophyIcon } from './icons'
 /** Nothing has come in yet. */
 export const isFresh = (game: Pick<GameDetail, 'treasury'>) => game.treasury.earnedUsd < CENT
 
-/** What so much trading brings: for the pots of the game, for the AI, and for Meteora. Known before anybody has traded. */
+/** What so much trading brings now: for the treasury of the game, for the AI, and for pump.fun. Known before anybody has traded. */
 export const HUNDRED = '$100'
-export const ofHundred = (config: PublicConfig | undefined) => {
-  const { treasuryBps, opsBps, meteoraBps } = config?.fees ?? { treasuryBps: 120, opsBps: 120, meteoraBps: 60 }
-  return { bps: treasuryBps, game: ofTrades(100, 100, treasuryBps), ai: ofTrades(100, 100, opsBps), meteora: ofTrades(100, 100, meteoraBps) }
+export const ofHundred = (game: Pick<GameDetail, 'fees' | 'prizes'>, config: PublicConfig | undefined) => {
+  const s = feeShares(game.fees, config, game.prizes.open), of = (bps: number) => ofTrades(100, 100, bps)
+  return { treasury: of(s.treasury), ai: of(s.build), others: of(s.others) }
 }
 
 export function FirstDay({ game, config, className }: { game: GameDetail; config: PublicConfig | undefined; className?: string }) {
   const [best] = game.leaderboard
-  const of = ofHundred(config)
+  const of = ofHundred(game, config), ours = game.origin === 'launched'
   return (
     <section aria-labelledby="first" className={cx('rounded-card bg-surface p-5 sm:p-7', className)}>
       <h2 id="first" className="text-[26px] sm:text-[30px]">This game is new. What comes first?</h2>
@@ -34,10 +35,10 @@ export function FirstDay({ game, config, className }: { game: GameDetail; config
           <a href={playPath(game.mint)} className="whitespace-nowrap font-semibold text-ink underline decoration-line decoration-2 underline-offset-4 hover:decoration-ink">Play it</a>
         </First>
         <First mark={<CoinLogo src={game.logo} size={40} />} name="The first trade">
-          {game.volumeUsd > 0 ? `${usd(game.volumeUsd)} has been traded so far.` : `Nobody has bought ${game.symbol} yet.`} Of every {HUNDRED} that people trade, {usd(of.game)} goes into the pots of this game.
+          {game.volumeUsd > 0 ? `${usd(game.volumeUsd)} has been traded so far.` : `Nobody has bought ${game.symbol} yet.`} {!ours ? 'Its trading fees go to the wallet that launched it.' : `Of every ${HUNDRED} that people trade, ${game.prizes.open ? `${usd(of.treasury)} goes into the pots of this game.` : `${usd(of.ai)} pays the AI that builds this game.`}`}
         </First>
         <First mark={<span className="grid size-10 place-items-center rounded-[14px] bg-ink text-bg"><SparkIcon /></span>} name="The first build">
-          {doing(game)} After that, {usd(of.ai)} of every {HUNDRED} traded pays the AI.
+          {doing(game)} {!game.prizes.open ? PRIZES_LATER : ours && `After that, ${usd(of.ai)} of every ${HUNDRED} traded pays the AI.`}
         </First>
       </ul>
     </section>

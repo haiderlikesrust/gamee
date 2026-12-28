@@ -1,6 +1,6 @@
-import { browserRpc, chain, launchCost } from '@/lib/server/chain'
+import { browserRpc, chain } from '@/lib/server/chain'
 import { env, roomsAt } from '@/lib/server/env'
-import { tradeFees } from '@/lib/server/fees'
+import { TO_BUILDING } from '@/lib/server/fees'
 import { higgsfieldOn, payoutsOn } from '@/lib/server/games'
 import { siteStates } from '@/lib/server/plugins/settings'
 import { MINUTE } from '@/lib/server/rate'
@@ -11,17 +11,15 @@ import { route } from '../handler'
 export const dynamic = 'force-dynamic'
 
 export const GET = route({ name: 'config', same: 5, limits: [{ per: 'ip', max: 1_200, every: MINUTE }] }, async (): Promise<PublicConfig> => {
-  const e = env()
+  const e = env(), { steps, ...launch } = await chain().launchTerms()
   return {
     brand: BRAND,
     chainMode: e.CHAIN_MODE,
     aiMode: e.AI_MODE,
     higgsfield: higgsfieldOn(),
     rpcUrl: browserRpc(),
-    launchCost: String(launchCost()),
-    fees: tradeFees(),
-    startCapUsd: e.START_CAP_USD,
-    bondCapUsd: e.BOND_CAP_USD,
+    fees: { curve: launch.fees, steps, toBuilding: TO_BUILDING },
+    launch,
     targetBudgetUsd: e.TARGET_BUDGET_USD,
     starterBudgetUsd: e.STARTER_BUDGET_USD,
     solUsd: await chain().solUsd(),

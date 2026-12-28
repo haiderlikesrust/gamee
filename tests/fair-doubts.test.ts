@@ -109,7 +109,7 @@ describe('the owner says yes', () => {
     expect(line(d.id).state).toBe('open')
     // Trades fill it a little: not enough for all of it, and the page says how much.
     let some = lines(g.id)[0]!
-    for (let i = 0; i < 20 && !some.now; i++) { await k.trade(g.id, wallet(), 'buy', 1_000_000_000n); await k.syncGame(g.id); await k.claimGameFees(g.id, { force: true }); some = lines(g.id)[0]! }
+    for (let i = 0; i < 20 && !some.now; i++) { await k.syncGame(g.id); await k.earn(g.id, 25_000_000n); some = lines(g.id)[0]! }
     expect(some.now).toBeGreaterThan(0)
     expect(some.now).toBeLessThan(d.coins)
     await pay(d.id); await k.work(g.id, 2)

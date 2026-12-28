@@ -1,11 +1,11 @@
 import path from 'node:path'
-import { afterAll, beforeEach, expect, test } from 'vitest'
+import { afterAll, beforeEach, expect, test, vi } from 'vitest'
 import { HOUR, kit, SOL, wallet } from './kit'
 
 // What the admin page says about copies and books, and when it says nothing.
 
 const k = await kit('safety')
-const { backupAlerts, rushAlerts, safetyView } = await import('../src/app/admin/safety-server')
+const { backupAlerts, pumpAlerts, rushAlerts, safetyView } = await import('../src/app/admin/safety-server')
 const { BACKUP_STATE } = await import('../src/lib/server/backup-state')
 const { demoSend } = await import('../src/lib/server/chain/demo')
 const { comparePass } = await import('../src/lib/server/reconcile')
@@ -91,6 +91,55 @@ test('a test program that stays away is named, and it is only bad when no other 
   expect(said(here, gone)).toEqual([{ bad: false, title: 'One test program does not work', text: expect.stringMatching(/^The others go on.* 172\.18\.0\.5:3500: It does not answer/) }])
   expect(said(gone)).toMatchObject([{ bad: true, text: expect.stringMatching(/^The worker tests every game by itself/) }])
   expect(said()).toEqual([])
+})
+
+test('creator fees that pump.fun pays to somebody else are said, with the names of the games', async () => {
+  const { kvSet } = await import('../src/lib/server/db'), { marketKey } = await import('../src/lib/server/fees')
+  const fees = { totalBps: 125, creatorBps: 30, othersBps: 95 }, [a, b, c, off] = [await k.game({}), await k.game({}), await k.game({}), await k.game({})]
+  const road = (g: { id: string }, way: string) => kvSet(marketKey(g.id), { fees, road: way })
+  road(a, 'own'); road(b, 'shared')
+  expect(pumpAlerts()).toEqual([])
+  road(c, 'lost'); road(off, 'lost')
+  // A coin that was launched somewhere else never paid this site.
+  k.run(`UPDATE games SET origin = 'registered' WHERE id = ?`, off.id)
+  expect(pumpAlerts()).toEqual([{ bad: true, title: 'pump.fun pays the creator fees of one game to somebody else', text: expect.stringContaining(k.row(c.id).name) }])
+  k.run(`UPDATE games SET origin = 'launched' WHERE id = ?`, off.id)
+  expect(pumpAlerts()[0]!.title).toBe('pump.fun pays the creator fees of 2 games to somebody else')
+  k.run(`DELETE FROM kv WHERE key LIKE 'market:%'`)
+})
+
+test('the worker rehearses in turns, says a change once, and the owner reads it until it works again', async () => {
+  const { chain } = await import('../src/lib/server/chain'), { rehearseNext } = await import('../src/lib/server/pump-watch')
+  type Said = Awaited<ReturnType<ReturnType<typeof chain>['rehearse']>>
+  const g = await k.game({}), asked: string[] = [], says: Record<string, Said> = { curve: { ok: true }, pool: { ok: true }, claim: null }
+  const spy = vi.spyOn(chain(), 'rehearse').mockImplementation(async (what, ref) => { asked.push(what + (ref ? ' ' + ref.gameId : '')); return says[what]! })
+  const T0 = Date.now(), MIN = 60_000
+  // Before a coin has moved there is only the curve. Then one question a time, and none until it is time again.
+  k.run('UPDATE games SET graduated_at = NULL')
+  expect(await rehearseNext(T0)).toBeNull()
+  expect(await rehearseNext(T0 + MIN)).toBeNull()
+  expect(asked).toEqual(['curve'])
+  k.run('UPDATE games SET graduated_at = 5 WHERE id = ?', g.id)
+  for (const s of [90, 120, 150, 180]) await rehearseNext(T0 + s * 1000)
+  expect(asked).toEqual(['curve', `pool ${g.id}`, `claim ${g.id}`])
+  expect(pumpAlerts()).toEqual([])
+
+  says.curve = { ok: false, step: 'a buy', why: 'error 3005', changed: true }
+  expect(await rehearseNext(T0 + 6 * MIN)).toMatch(/^a buy on the curve would fail now: error 3005\. pump\.fun changed something/)
+  expect(pumpAlerts()).toEqual([{ bad: true, title: 'pump.fun changed something, and this site does not fit it any more', text: expect.stringMatching(/Coins on the curve: a buy fails since .*error 3005/) }])
+  // Looked at again a minute later. It is said once. An answer that does not come changes nothing.
+  asked.length = 0
+  expect(await rehearseNext(T0 + 7 * MIN)).toBeNull()
+  spy.mockRejectedValueOnce(new Error('offline'))
+  await expect(rehearseNext(T0 + 20 * MIN)).rejects.toThrow('offline')
+  says.curve = { ok: null, why: 'poor' }
+  await rehearseNext(T0 + 21 * MIN); await rehearseNext(T0 + 21 * MIN + 1); await rehearseNext(T0 + 21 * MIN + 2)
+  expect(pumpAlerts()).toHaveLength(1)
+  says.curve = { ok: true }
+  const lines = [await rehearseNext(T0 + 40 * MIN), await rehearseNext(T0 + 40 * MIN + 1), await rehearseNext(T0 + 40 * MIN + 2)].filter(Boolean)
+  expect(lines).toEqual(['trades on the curve work again'])
+  expect(pumpAlerts()).toEqual([])
+  spy.mockRestore()
 })
 
 test('a long line of new coins is said before anybody has to ask', async () => {

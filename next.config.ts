@@ -16,7 +16,7 @@ const config: NextConfig = {
   // Lets several dev servers run side by side (each needs its own build folder).
   distDir: process.env.NEXT_DIST_DIR || '.next',
   poweredByHeader: false,
-  serverExternalPackages: ['playwright-core', 'esbuild', 'sharp', '@meteora-ag/dynamic-bonding-curve-sdk', '@meteora-ag/cp-amm-sdk'],
+  serverExternalPackages: ['playwright-core', 'esbuild', 'sharp'],
   outputFileTracingExcludes: { '*': ['data/**'] },
   // Pictures arrive while the site is running. Next only serves files that were in public/ when it started.
   async rewrites() {

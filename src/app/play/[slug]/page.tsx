@@ -64,6 +64,8 @@ export default async function Page({ params }: Props) {
   const off = game ? undefined : findGame(slug, true)
   if (off) redirect(`/g/${off.mint}`)
   if (!game) notFound()
+  // A coin that was launched somewhere else has no game at first, only a page.
+  if (!game.hasGame) redirect(`/g/${game.mint}`)
   return (
     <>
       {/* Goes away with this page. */}

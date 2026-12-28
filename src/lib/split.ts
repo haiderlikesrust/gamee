@@ -59,7 +59,7 @@ export function likeTrades({ prizes, events, burn }: Treasury['fees']): Treasury
 }
 
 /** What each part gets, in dollars, when this much is traded. */
-export const ofTrades = (percent: number, traded: number, treasuryBps: number) => (traded * treasuryBps * percent) / 1_000_000
+export const ofTrades = (percent: number, traded: number, bps: number) => (traded * bps * percent) / 1_000_000
 
 /** What each winner gets of a prize, as a fraction. The same weights the server pays by. */
 export function places(split: 'ladder' | 'steep' | 'even', winners: number): number[] {

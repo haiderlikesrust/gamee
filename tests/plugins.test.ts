@@ -195,7 +195,7 @@ vi.stubGlobal('fetch', async (input: string, init?: RequestInit): Promise<Respon
 })
 
 // The pretend chain keeps its intents with the real functions of chain/foreign.ts, so a change there shows up here.
-vi.mock('../src/lib/server/chain/meteora', async (original) => ({ ...(await original<object>()), meteoraAdapter: () => fakeChain() }))
+vi.mock('../src/lib/server/chain/pump', async (original) => ({ ...(await original<object>()), pumpAdapter: () => fakeChain() }))
 async function fakeChain(): Promise<FullAdapter> {
   const f = await import('../src/lib/server/chain/foreign')
   const { ChainError } = await import('../src/lib/server/chain/intents')

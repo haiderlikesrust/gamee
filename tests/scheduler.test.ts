@@ -104,7 +104,7 @@ test('three failed tries, with a wait in between, then the next milestone', () =
   expect(active(g)!.milestone).toBe('core')
 })
 
-test('hourly check: only when due, files bugs once, fixes within 3 dollars', async () => {
+test('hourly check: only when due, files bugs once, fixes for one dollar at most', async () => {
   const fresh = newGame({ earned: 20_000_000 })
   const due = newGame({ earned: 20_000_000, launched: Date.now() - 2 * HOUR })
   const busy = newGame({ earned: 20_000_000, launched: Date.now() - 2 * HOUR })
@@ -113,7 +113,7 @@ test('hourly check: only when due, files bugs once, fixes within 3 dollars', asy
   await S.autofixSweep()
   expect(pt.played).toEqual([due])
   expect(D.all('SELECT status, source, count FROM bugs WHERE game_id = ?', due)).toEqual([{ status: 'open', source: 'auto', count: 1 }])
-  expect(active(due)).toMatchObject({ kind: 'autofix', budget_usd: 3_000_000 })
+  expect(active(due)).toMatchObject({ kind: 'autofix', budget_usd: 1_000_000 })
   await S.autofixSweep()
   expect(pt.played).toEqual([due])
   // Checked again an hour later: the same bug, counted, not duplicated.
@@ -151,7 +151,7 @@ test('no money: one clear event per day, then a fix as soon as fees arrive', asy
   expect(events(g, 'no_funds')).toHaveLength(1)
   earn(g, 1_000_000)
   await S.autofixSweep()
-  expect(active(g)).toMatchObject({ kind: 'autofix', budget_usd: 1_099_999 })
+  expect(active(g)).toMatchObject({ kind: 'autofix', budget_usd: 1_000_000 })
 })
 
 test('a bug is given up after three tries, and says so', () => {
@@ -308,7 +308,7 @@ test('a milestone that was taken down is queued again once, as a repair', async 
   // The crash belongs to a version nobody plays, so it is not worth a separate fix.
   expect(S.scheduleFix(row(g))).toBeNull()
   S.scheduleBuilds()
-  expect(active(g)).toMatchObject({ milestone: 'core', budget_usd: 3_000_000 })
+  expect(active(g)).toMatchObject({ milestone: 'core', budget_usd: 1_000_000 })
   expect(events(g, 'funded').at(-1)!.message).toContain('because version 2 was taken down')
 
   // The repair is taken down as well: that is enough, on to the next one.

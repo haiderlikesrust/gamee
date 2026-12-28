@@ -29,7 +29,7 @@ afterEach(() => { resetMachine(); vi.restoreAllMocks(); vi.unstubAllEnvs() })
 async function three(more: Partial<Economy> = {}, c: Partial<Contest> = {}, buys = [5n, 5n, 5n], behind = false) {
   k.on()
   const who = [wallet(), wallet(), wallet()]
-  const g = await k.game(paying([ten(c)], more), { buyers: [] })
+  const g = await k.game(paying([ten(c)], more), { buyers: [], earned: 555_000_000n })
   for (const [i, w] of who.entries()) if (buys[i]) await k.trade(g.id, w, 'buy', buys[i]! * SOL)
   await k.syncGame(g.id); await k.claimGameFees(g.id)
   k.rounds.openRounds(g.id)

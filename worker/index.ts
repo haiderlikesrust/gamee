@@ -18,7 +18,7 @@ import { autofixSweep, rollbackCheck, scheduleBuilds, testRoomsNext } from '../s
 import { errand } from '../src/lib/server/ai/places'
 import { browsersNow, GaveWay, requirePlaytest, watchTesters } from '../src/lib/server/ai/stage'
 import { backupRound } from '../src/lib/server/backups'
-import { claimGameFees, syncGame } from '../src/lib/server/chain/sync'
+import { claimGameFees, startAllLate, syncGame } from '../src/lib/server/chain/sync'
 import { compareClock } from '../src/lib/server/clock'
 import { watchKeeper } from '../src/lib/server/keeper'
 import { checkTapes } from '../src/lib/server/fair/check'
@@ -31,6 +31,7 @@ import { tidyReports } from '../src/lib/server/chat-reports'
 import { tellChat } from '../src/lib/server/here'
 import { noteSeed, sweepLaunches } from '../src/lib/server/launch'
 import { sweepOrders } from '../src/lib/server/plugins'
+import { rehearseNext } from '../src/lib/server/pump-watch'
 import { comparePass } from '../src/lib/server/reconcile'
 import { tidyMatches, watchMatches } from '../src/lib/server/matches'
 import { tidySaves } from '../src/lib/server/saves'
@@ -108,7 +109,8 @@ async function loop(name: string, every: number, fn: () => unknown) {
   }
 }
 
-const live = () => all<GameRow>(`SELECT * FROM games WHERE status = 'live' ORDER BY launched_at DESC`)
+/** Coins from before this site used pump.fun only have their page. */
+const live = () => all<GameRow>(`SELECT * FROM games WHERE status = 'live' AND config IS NULL ORDER BY launched_at DESC`)
 
 /** Does something for every live game, a few at a time. A failure is logged and skips only that game. */
 async function forLive(name: string, width: number, fn: (g: GameRow) => Promise<string | void>, queue = live()) {
@@ -226,7 +228,8 @@ async function main() {
     // Every game gets a picture of its own title view. With real AI that is what its cover is painted from.
     loop('views', 3 * SECOND, () => errand('calm', () => coverSweep(stopping.signal), true)),
     ...Array.from({ length: PAINTERS }, () => loop('covers', 2 * SECOND, painter)),
-    loop('orders', MINUTE, orderMissing),
+    // Coins that had to wait for their starter money, and pictures that nobody has ordered.
+    loop('orders', MINUTE, () => { startAllLate(); orderMissing() }),
     // A round can last ten minutes, and its winners are waiting. One short query says which games have something to do.
     loop('rounds', 2 * SECOND, rounds),
     // Matches with others. A page says when one is over, and this is for when all of them are closed.
@@ -252,6 +255,8 @@ async function main() {
     loop('the chat switch', 10 * SECOND, () => tellChat()),
     loop('launches', MINUTE, () => sweepLaunches()),
     loop('keeper', 5 * MINUTE, watchKeeper),
+    // Whether pump.fun still takes what this site sends. Most rounds find nothing due.
+    loop('pump.fun', 30 * SECOND, async () => { const said = await rehearseNext(); if (said) log(`[pump.fun] ${said}`) }),
     // Every finished game is opened once per version of its files, so that no coin starts from one that does not run. Until then nobody can start from it.
     loop('bases', 20 * SECOND, async () => { const done = await errand('now', () => checkBases(stopping.signal)); if (done) log(`[bases] ${done}`) }),
     loop('backups', MINUTE, async () => { const done = await backupRound(); if (done) log(`[backups] ${done}`) }),

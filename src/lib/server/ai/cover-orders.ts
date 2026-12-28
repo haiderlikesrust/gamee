@@ -40,9 +40,10 @@ export function orderCover(gameId: string) {
     gameId, wanted ? 'waiting' : 'done', wanted ? Math.min(HOLD_USD, Math.max(0, budget(gameId).available)) : 0, now, now, wanted ? null : now)
 }
 
-/** Orders a picture for every live coin from before there were any. */
+/** Orders a picture for every live game that has none and has money for one. A coin that waits for its starter money gets both together, and one without a game has nothing to paint. */
 export function orderMissing() {
-  if (painting()) for (const { id } of all<{ id: string }>(`SELECT id FROM games WHERE status = 'live' AND id NOT IN (SELECT game_id FROM covers)`)) tx(() => orderCover(id))
+  if (painting()) for (const { id } of all<{ id: string }>(`SELECT id FROM games WHERE status = 'live' AND config IS NULL AND version_n IS NOT NULL AND id NOT IN (SELECT game_id FROM covers)
+    AND EXISTS (SELECT 1 FROM ledger l WHERE l.game_id = games.id AND l.account = 'ops' AND l.usd > 0)`)) tx(() => orderCover(id))
 }
 
 /** How the note of a cover begins that only waits for trading fees. */

@@ -13,16 +13,19 @@ import { terminal } from './keys/terminal'
 //
 //   npm run move-treasuries              shows what would move, and changes nothing
 //   npm run move-treasuries -- --really  moves it, after you typed a word. Safe to run again: it does what is left
+//   npm run move-treasuries -- --coin <address>  also a coin that never had a claim. Can be there many times
+//
+// pump.fun lets the right to the creator fees of a coin move one time only. A second new seed gets the money, not the right.
 
-const { values: o } = parseArgs({ options: { really: { type: 'boolean', default: false }, keeper: { type: 'string' }, coin: { type: 'string' } } })
+const { values: o } = parseArgs({ options: { really: { type: 'boolean', default: false }, keeper: { type: 'string' }, coin: { type: 'string', multiple: true } } })
 const sol = (n: bigint) => `${(Number(n) / 1e9).toFixed(4)} SOL`
-const holds = ({ old }: Task) => `${sol(old.quote)}, ${(Number(old.coin) / 1e6).toLocaleString('en-US')} coins and ${sol(old.unclaimed)} of fees in the pool`
+const holds = ({ old }: Task) => `${sol(old.quote)}, ${(Number(old.coin) / 1e6).toLocaleString('en-US')} coins and ${sol(old.unclaimed)} of fees that wait`
 
 async function main() {
-  for (const v of [o.keeper, o.coin]) if (v && !isAddress(v)) throw new Error('--keeper and --coin need a Solana address.')
+  for (const v of [o.keeper ?? [], o.coin ?? []].flat()) if (!isAddress(v)) throw new Error('--keeper and --coin need a Solana address.')
   bothSeeds()
   if (!existsSync(dataPath('ploot.db'))) console.log(`There is no database at ${dataPath('ploot.db')}. The treasuries can move without one.`)
-  const f = await finder({ keeper: o.keeper, coin: o.coin })
+  const f = await finder({ keeper: o.keeper, coins: o.coin })
   console.log(`Looking for all treasuries on the ${env().CHAIN_MODE} chain ...`)
   const all = await tasks(f)
   const open = all.filter((t) => !t.done)

@@ -1,17 +1,23 @@
 import { readEconomy } from '../rules'
 import { MILESTONES, POT_IDS, USD, type MilestoneId, type PotId } from '../types'
-import { all, get, run, tx } from './db'
+import type { ClaimResult, Collected } from './chain/types'
+import { all, get, kvGet, run, tx } from './db'
 import { env } from './env'
 import { noteSpent } from './spent-file'
 
 // The only code allowed to write the ledger and the pots.
 //
-// ops      = the expenses half of the fee. Its money sits at OPS_WALLET, which
-//            funds the OpenRouter card. The ledger records how much of it each
-//            game earned, so one coin never pays for another coin's build.
+// ops      = the part of the creator fees that pays the AI: all of them until the
+//            first version of the game is out, half of them from then on. Its money
+//            sits at OPS_WALLET, which funds the OpenRouter card. The ledger records
+//            how much of it each game earned, so one coin never pays for another
+//            coin's build.
 // treasury = the in-game half. Its money sits in the game's own treasury wallet.
 //            Every entry of it is divided over the four pots in the same step, so
 //            the pots always add up to the treasury, to the last base unit.
+// fees_in  = creator fees as they reach the treasury. Anybody can make pump.fun pay
+//            them out, so they can lie there before a claim has divided them. That
+//            part is in no pot, and nobody may spend it: see unsorted().
 
 export type LedgerKind =
   | 'ops_fee' | 'starter' | 'ai_spend' | 'build_credit'
@@ -88,18 +94,46 @@ export const quoteToUsdMicros = (quote: bigint, solUsd: number) => Math.round((N
 /** What the AI can really spend of it: the haircut covers card, FX and top-up fees. */
 const afterHaircut = (micros: number) => Math.floor((micros * (10_000 - env().OPS_HAIRCUT_BPS)) / 10_000)
 
-/** Records fees that have landed on-chain. The treasury's part is divided by the plan the creator has right now. */
-export function creditFees(gameId: string, signature: string, opsQuote: bigint, treasuryQuote: bigint, solUsd: number) {
-  tx(() => {
-    if (opsQuote > 0n) {
-      const gross = quoteToUsdMicros(opsQuote, solUsd)
-      post({ gameId, account: 'ops', kind: 'ops_fee', usd: afterHaircut(gross), quote: opsQuote, ref: signature, note: `gross ${gross}` })
+// ---- Creator fees --------------------------------------------------------------
+
+/** Income of this transaction, and what it divides. Both can only be learned once, and one can come before the other. */
+function noteFees(gameId: string, signature: string, quote: bigint, sorted: bigint, at: number): boolean {
+  return run('INSERT OR IGNORE INTO fees_in(signature, game_id, quote, sorted, at) VALUES(?,?,?,?,?)', signature, gameId, String(quote), String(sorted), at).changes === 1
+}
+
+/**
+ * Books a claim that has landed: its part for the AI, and the rest of the income into the pots by the plan the creator has
+ * right now. Which part that is was decided before it was sent. False for one that is in the books already.
+ */
+export function bookClaim(gameId: string, c: ClaimResult, solUsd: number, at = Date.now()): boolean {
+  return tx(() => {
+    if (!noteFees(gameId, c.signature, c.collected, c.terms.income, at)) return false
+    const keeps = c.terms.income - c.ops
+    if (keeps < 0n) throw new Error(`The claim ${c.signature} gave away more than it divided.`)
+    if (c.ops > 0n) {
+      const gross = quoteToUsdMicros(c.ops, solUsd)
+      post({ gameId, account: 'ops', kind: 'ops_fee', usd: afterHaircut(gross), quote: c.ops, ref: c.signature, note: `gross ${gross}`, at })
     }
-    if (treasuryQuote > 0n) {
-      post({ gameId, account: 'treasury', kind: 'treasury_fee', usd: quoteToUsdMicros(treasuryQuote, solUsd), quote: treasuryQuote, ref: signature, to: planOf(gameId).fees })
+    if (keeps > 0n) {
+      post({ gameId, account: 'treasury', kind: 'treasury_fee', usd: quoteToUsdMicros(keeps, solUsd), quote: keeps, ref: c.signature, to: planOf(gameId).fees, at })
     }
+    return true
   })
 }
+
+/** Creator fees that came in without a claim of ours, because somebody else asked pump.fun for them. The next claim divides them. */
+export const bookCollected = (gameId: string, c: Collected): boolean => c.quote > 0n && noteFees(gameId, c.signature, c.quote, 0n, c.at)
+
+/**
+ * Creator fees in the treasury that no claim has divided yet. They are nobody's yet: not the AI's, not the players'. It is
+ * less than nothing for a moment when a claim divided what somebody else had collected and that has not been read yet.
+ */
+export function unsortedFees(gameId: string): bigint {
+  const r = get<{ n: string }>(`SELECT CAST(COALESCE(SUM(CAST(quote AS INTEGER) - CAST(sorted AS INTEGER)), 0) AS TEXT) n FROM fees_in WHERE game_id = ?`, gameId)!
+  return BigInt(r.n)
+}
+/** The same for whoever wants to divide it or leave it alone. */
+export const unsorted = (gameId: string): bigint => { const n = unsortedFees(gameId); return n > 0n ? n : 0n }
 
 /** Records coins a player paid in the shop. False for one that is already there. */
 export const creditPurchase = (gameId: string, signature: string, coin: bigint, usd: number, itemId: string): boolean =>
@@ -112,9 +146,50 @@ export function creditBuild(gameId: string, moveId: string, quote: bigint, solUs
   return post({ gameId, account: 'treasury', kind: 'build', usd: -gross, quote: -quote, ref: moveId, note: signature, to })
 }
 
-export function creditStarter(gameId: string) {
+// ---- Starter money --------------------------------------------------------------
+
+const DAY = 24 * 3_600_000
+/** So many coins of one wallet get their starter money at once, in 24 hours. */
+const STARTERS_A_WALLET = 2
+/** A coin that had to wait gets it when its own creator fees have brought this much. That takes real trading, so nobody launches coins only for our money. */
+const STARTER_AFTER_USD = 0.25 * USD
+
+/** Whether a coin that this wallet launches now begins with starter money. The create page says so before anybody signs. */
+export function starterNow(wallet: string): boolean {
+  const since = Date.now() - DAY
+  const n = get<{ every: number; mine: number | null }>(`SELECT COUNT(*) every, SUM(g.creator = ?) mine FROM ledger l JOIN games g ON g.id = l.game_id
+    WHERE l.kind = 'starter' AND l.created_at > ? AND g.origin = 'launched'`, wallet, since)!
+  return n.every < env().STARTERS_A_DAY && (n.mine ?? 0) < STARTERS_A_WALLET
+}
+/** What this site put into a game at the start, in micros. */
+export const starterOf = (gameId: string) => get<{ usd: number }>(`SELECT usd FROM ledger WHERE kind = 'starter' AND ref = ?`, gameId)?.usd ?? 0
+const hasStarter = (gameId: string) => get(`SELECT 1 FROM ledger WHERE kind = 'starter' AND ref = ?`, gameId) !== undefined
+
+/** False when this game has to earn its starter money first. Whoever gets true also orders its cover. */
+export function creditStarter(gameId: string): boolean {
   const usd = usdMicros(env().STARTER_BUDGET_USD)
-  if (usd > 0) post({ gameId, account: 'ops', kind: 'starter', usd, ref: gameId })
+  return tx(() => {
+    if (usd <= 0 || hasStarter(gameId)) return true
+    const g = get<{ creator: string; origin: string }>('SELECT creator, origin FROM games WHERE id = ?', gameId)!
+    // The coin of the site gets its game with a signature of the owner, so nobody can use that up.
+    if (g.origin === 'launched' && !starterNow(g.creator)) return false
+    post({ gameId, account: 'ops', kind: 'starter', usd, ref: gameId })
+    return true
+  })
+}
+
+/**
+ * The starter money of a coin that had to wait for it. True when it came just now, and then its cover has to be ordered too.
+ * One that came back from the chain alone had its own long ago.
+ */
+export function lateStarter(gameId: string): boolean {
+  const usd = usdMicros(env().STARTER_BUDGET_USD)
+  if (usd <= 0) return false
+  return tx(() => {
+    if (hasStarter(gameId) || kvGet(`recovered:${gameId}`)) return false
+    const own = get<{ usd: number | null }>(`SELECT SUM(usd) usd FROM ledger WHERE game_id = ? AND kind IN ('ops_fee','treasury_fee')`, gameId)!.usd ?? 0
+    return own >= STARTER_AFTER_USD && post({ gameId, account: 'ops', kind: 'starter', usd, ref: gameId })
+  })
 }
 
 /** Records what OpenRouter actually charged. Called after every single request. at: for a charge that the database had lost. False when it was there. */
@@ -166,7 +241,7 @@ export function pots(gameId: string): Record<PotId, Money> {
   })) as Record<PotId, Money>
 }
 
-const inTheBooks = `SELECT 1 FROM ledger WHERE game_id = ?1 AND ref = ?2 UNION ALL SELECT 1 FROM ledger WHERE game_id = ?1 AND note = ?2 LIMIT 1`
+const inTheBooks = `SELECT 1 FROM ledger WHERE game_id = ?1 AND ref = ?2 UNION ALL SELECT 1 FROM ledger WHERE game_id = ?1 AND note = ?2 UNION ALL SELECT 1 FROM fees_in WHERE signature = ?2 AND game_id = ?1 LIMIT 1`
 /** Whether the books of this game already have a transaction. */
 export const isBooked = (gameId: string, signature: string) => get(inTheBooks, gameId, signature) !== undefined
 

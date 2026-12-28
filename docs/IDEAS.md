@@ -10,8 +10,8 @@ How to read it:
 
 ## Four facts behind the ranking
 
-1. **Most games will be poor.** The AI budget is about 1.08% of trading volume (3% fee, minus Meteora's fifth, half of the rest, minus the 10% reserve). The full $100 build needs about **$9,260 of volume** [calc]. Buys alone, all the way to bonding, bring only about **$69** [calc]. On pump.fun, only about 0.26% of coins were bonding in June 2026 [1]. So the free first version and cheap running count for more than the last milestones.
-2. **After $100 nobody plans new work.** The scheduler stops at the last milestone. After that, fees only pay for fixes and for what the creator asks.
+1. **Most games will be poor.** On pump.fun the creator fee is 0.30% of a trade until the coin bonds. All of it pays the AI until the first version is built, then half, minus the 10% reserve: 0.135% of trading volume. The full $30 build needs about **$21,900 of volume** [calc]. On pump.fun, only about 0.26% of coins were bonding in June 2026 [1]. So the free first version and cheap running count for more than the last milestones.
+2. **After the last milestone nobody plans new work.** The scheduler stops at the last milestone. After that, fees only pay for fixes and for what the creator asks.
 3. **The creator earns nothing from fees, and neither does the owner.** One half goes to the AI, one half to the treasury. A creator can only earn by selling their own coins. That is a push in the wrong direction.
 4. **Nothing in a game lasted** when this was written. Since then saved progress ([SAVES.md](SAVES.md)), matches between players and checked runs ([FAIR-PLAY.md](FAIR-PLAY.md)) were built.
 
@@ -53,21 +53,21 @@ How to read it:
 
 ### 3. Share the building fee once the game is built
 
-**What:** When the $100 build is paid, the AI half of the fee is split between upkeep, the creator and the platform.
+**What:** When the build is paid, the AI half of the fee is split between upkeep, the creator and the platform.
 
 **What people see:** The creator sees "Your game is finished. You now earn a share of its fees." Everyone sees the split on the game page.
 
 **Why it matters:** It gives creators a reason to stay that is not selling. It gives the owner an income. Before that point every cent still builds the game.
 
-**Example:** At $100,000 of volume in a month, the AI half is about $1,200 [calc]. A split of 50% upkeep, 25% creator, 25% platform would be $600, $300 and $300. The split is a suggestion [guess].
+**Example:** At $100,000 of volume in a month, the AI half is about $150 on the curve [calc]. A split of 50% upkeep, 25% creator, 25% platform would be $75, $37.50 and $37.50. The split is a suggestion [guess].
 
-**How it fits:** The fee claim in `chain/meteora.ts` already passes this half through our keeper wallet before sending it on. A split is a few more transfers in the same transaction. New entry kinds in `ledger.ts`, one place that decides the split, and new text on `/how`.
+**How it fits:** The fee claim in `chain/pump.ts` already sends this half on from the treasury in the same transaction. A split is a few more transfers in the same transaction. New entry kinds in `ledger.ts`, one place that decides the split, and new text on `/how`.
 
 **Effort:** medium. **Running cost:** none, apart from network fees.
 
 **Main risk:** Pump.fun's plain creator fees brought many low effort launches and did not change how most creators behaved [5]. So pay only for a finished game that people really play, and keep an upkeep reserve first. **Legal check needed:** sharing income from trading can change how the law sees the coin.
 
-**Checked in code:** Nothing exists. The on-chain fee split does **not** have to change. But the public promise does, so decide it before the first real launch.
+**Checked in code:** Nothing exists. The fee on the chain does **not** have to change. But the public promise does, so decide it before the first real launch.
 
 ### 4. Holders choose what gets built next
 
@@ -250,4 +250,4 @@ Opened and read, unless marked otherwise.
 
 Also looked at: flip.money and its beta page. It is a closed beta. The waiting page lets you play a small game before you sign up, which is a good lesson for us. It says nothing about how creators earn.
 
-The calculations use the code's default settings: 3% fee, 10% reserve, $2k start, $30k bond.
+The calculations use the fee pump.fun takes on its curve (1.25%, of which 0.30% is the creator fee), a target of $30 for the whole build and a reserve of 10%. They were done again on 28 December 2026, when coins moved to pump.fun.

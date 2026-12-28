@@ -86,7 +86,7 @@ export function Explore({ initial, look: remembered, payouts, starts }: { initia
           <div role="group" aria-label="Only some coins" className="swipe -mx-5 items-center gap-2 scroll-px-5 px-5 py-1 sm:-mx-8 sm:scroll-px-8 sm:px-8 lg:mx-0 lg:flex-wrap lg:px-0">
             <Pick label="Kind of game" value={choice.kind ?? ''} onChange={(kind) => go({ kind: (kind || null) as TemplateId | null })} on={!!choice.kind} className="shrink-0">
               <option value="">All kinds of games</option>
-              {[...(counts?.kinds ?? [])].sort((a, b) => TEMPLATES[a.id].name.localeCompare(TEMPLATES[b.id].name)).map((k) => <option key={k.id} value={k.id}>{TEMPLATES[k.id].name} ({number(k.n)})</option>)}
+              {(counts?.kinds ?? []).filter((k) => k.id in TEMPLATES).sort((a, b) => TEMPLATES[a.id].name.localeCompare(TEMPLATES[b.id].name)).map((k) => <option key={k.id} value={k.id}>{TEMPLATES[k.id].name} ({number(k.n)})</option>)}
             </Pick>
             {MARKS.filter((m) => payouts || (m.id !== 'earn' && m.id !== 'event')).map((m) => {
               const on = choice.is.includes(m.id)
@@ -250,10 +250,10 @@ function NothingFits({ choice, found, onGo, onClear }: { choice: Choice; found: 
   const ways = used.filter((l) => found.counts.without[l]! > 0)
   const alone = used.length === 1
   const [title, text] = alone && choice.q ? [`Nothing called ${names.q}`, 'Check the spelling, or paste the address of the coin.']
-    : alone && choice.is[0] === 'earn' ? ['Nothing to earn right now', 'Prizes come out of what a coin earned from trading, and they start again with every new contest.']
+    : alone && choice.is[0] === 'earn' ? ['Nothing to earn right now', 'Prizes start when the AI has built the first version of a game, and they come out of what its coin earned from trading.']
     : alone && choice.is[0] === 'event' ? ['No event is on right now', 'Creators plan them, and each one shows here while it runs.']
     : alone && choice.is[0] === 'building' ? ['Nothing is being built right now', 'The AI starts on the next part of a game once trading has paid for it.']
-    : alone && choice.is[0] === 'bonded' ? ['No coin has bonded yet', 'A coin bonds when enough has been bought. “Close to bonding” shows who is next.']
+    : alone && choice.is[0] === 'bonded' ? ['No coin has bonded yet', 'A coin bonds when enough has been bought. Then it moves from the curve of pump.fun to PumpSwap, its open market. “Close to bonding” shows who is next.']
     : alone && choice.is[0] === 'unbonded' ? ['Every coin has bonded', 'New ones start again from the beginning.']
     : ['Nothing fits all of this', `You asked for ${new Intl.ListFormat('en').format(used.map((l) => (l === 'q' || l === 'kind' ? names[l] : names[l].toLowerCase())))}.`]
   return (

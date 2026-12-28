@@ -7,7 +7,7 @@ import { waitingRules } from './ai/wiring'
 import { all, get, run, tx, type GameRow, type RoundRow, type RuleHitRow } from './db'
 
 import { fail } from './http'
-import { cannotWin, COIN_UNIT, economyOf, gameById, liveManifest, payoutsOn, utcDay } from './lookup'
+import { cannotWin, COIN_UNIT, economyOf, gameById, liveManifest, paysSince, prizesOpen, utcDay } from './lookup'
 import { standingOf, type Standing } from './players'
 import { DAY, MINUTE, SECOND } from './rate'
 import { openRuleDay, titleOf, WON } from './rounds'
@@ -60,7 +60,7 @@ function openTo(row: GameRow, who: Standing, economy: Economy, at = Date.now()):
 
 /** What a game is told: the rules that can still count, and how often. */
 export function rulesLeft(row: GameRow, wallet: string, who: Standing, economy = economyOf(row)): Record<string, number> {
-  const useless = (r: Rule) => r.then.every((t) => t.do === 'coins') && (!mayEarn(row, wallet) || !economy.treasury.rulePay.share || !payoutsOn())
+  const useless = (r: Rule) => r.then.every((t) => t.do === 'coins') && (!mayEarn(row, wallet) || !economy.treasury.rulePay.share || !prizesOpen(row))
   return Object.fromEntries(openTo(row, who, economy).filter((r) => !useless(r)).map((r) => [r.id, leftOf(row.id, wallet, r)] as const).filter(([, n]) => n > 0))
 }
 
@@ -83,12 +83,12 @@ export const coinRulesLeft = (row: GameRow, wallet: string) => Math.max(COIN_RUL
 const TOO_SHORT = `A run has to last ${COIN_RUN_SECONDS} seconds before it can pay coins.`
 const TODAY_IS_DONE = `You have had coins from rules ${COIN_RULES_A_DAY} times today. There can be more tomorrow.`
 
-/** Takes coins out that this player cannot have, and says why. */
-function withoutBarred(row: GameRow, wallet: string, who: Known, economy: Economy, kept: Kept[]): { kept: Kept[]; note: string | null } {
+/** Takes coins out that this player cannot have, and says why. began: when the run started, or when it happened. */
+function withoutBarred(row: GameRow, wallet: string, who: Known, economy: Economy, kept: Kept[], began: number): { kept: Kept[]; note: string | null } {
   if (!kept.some((k) => k.do === 'coins')) return { kept, note: null }
   const { share, minHold } = economy.treasury.rulePay
   const no = (note: string | null) => ({ kept: withoutCoins(kept), note })
-  if (!share || !payoutsOn()) return no(null)
+  if (!share || !paysSince(row, began)) return no(null)
   if (!mayEarn(row, wallet)) return no('The creator of a game gets no coins from its rules.')
   // Whoever gets coins is asked again on the day they are paid. So nobody loses them because Solana did not answer just now.
   if (who.sure !== false && who.balance < minHold) return no(`Hold ${minHold.toLocaleString('en-US')} ${row.symbol} to get coins from rules.`)
@@ -150,7 +150,7 @@ export function reportRule(row: GameRow, r: OpenRun, ruleId: string, who: Known)
     const early = rule.when.on === 'seconds' ? Date.now() - r.startedAt + 2 * SECOND < rule.when.seconds * SECOND : rule.when.on === 'score' && (all.length ? r.open : r.reach) < rule.when.points
     if (early) fail(409, 'too_early', 'That cannot have happened yet.')
     if (leftOf(row.id, r.wallet, rule, HELD) < 1) return []
-    const { kept, note: why } = withoutBarred(row, r.wallet, who, economy, all)
+    const { kept, note: why } = withoutBarred(row, r.wallet, who, economy, all, r.startedAt)
     // Coins were all there was to keep. The rule stays open, so it can still pay them another time.
     if (all.length > 0 && kept.length === 0) return why ? [{ rule: rule.id, given: [], note: why }] : []
     note(row, rule, r.wallet, r.id, kept, economy)
@@ -193,11 +193,12 @@ export function noticed(row: GameRow, wallet: string, who: Known, what: Seen): R
   if (!economy.rules.some((r) => r.on && matches(r))) return []
   // One streak a day, however many runs the day has.
   const ref = what.on === 'end' ? what.run : what.on === 'won' ? `${WON}${what.run}` : what.on === 'buy' ? `buy:${what.purchase}` : what.on === 'pack' ? `pack:${what.order}` : `streak:${utcDay(Date.now())}`
-  return tx(() => openTo(row, who, economy, Date.now() - ('lasted' in what ? what.lasted : 0)).filter(matches).flatMap((r) => {
+  const began = Date.now() - ('lasted' in what ? what.lasted : 0)
+  return tx(() => openTo(row, who, economy, began).filter(matches).flatMap((r) => {
     if (get('SELECT 1 FROM rule_hits WHERE ref = ? AND rule_id = ? AND wallet = ? AND game_id = ?', ref, r.id, wallet, row.id)) return []
     if (leftOf(row.id, wallet, r, HELD) < 1) return []
     const all = keptBy(r, economy)
-    let { kept, note: why } = withoutBarred(row, wallet, who, economy, all)
+    let { kept, note: why } = withoutBarred(row, wallet, who, economy, all, began)
     if ('lasted' in what && what.lasted < LONG_ENOUGH && coinsIn(kept)) [kept, why] = [withoutCoins(kept), TOO_SHORT]
     // Coins were all there was to keep, so the rule stays open. Or the game does everything by itself, and nothing has to be counted.
     if (!kept.length && (all.length > 0 || (r.limit.per === 'run' && !buysBack(r)))) return why ? [{ rule: r.id, given: [], note: why }] : []

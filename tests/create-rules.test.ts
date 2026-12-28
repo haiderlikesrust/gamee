@@ -76,7 +76,7 @@ const live = (rules: Rule[], waitingRules: string[] = []) => ({ economy: eco({ r
 
 test('a rule says whether it works now, and why not', () => {
   const now = (r: Rule, o: { live?: GameDetail; without?: Without[]; packs?: boolean; pays?: boolean } = {}) => ruleStatus(r, { moments, without: o.without ?? [], live: o.live ?? null }, o.packs ?? true, o.pays ?? true)
-  expect(now(boss)).toMatchObject({ is: 'works', why: 'Works from the first run. The coins are paid when the day is over.' })
+  expect(now(boss)).toMatchObject({ is: 'works', why: 'Begins when the AI has built the first version. The coins are paid when the day is over.' })
   expect(now(boss, { pays: false }).is).toBe('never')
   expect(now({ ...boss, on: false }).is).toBe('off')
   expect(now(rule({ id: 'x', when: { on: 'moment', key: 'gone', nth: 1 }, then: [{ do: 'life', lives: 1 }] })).is).toBe('waits')
@@ -143,7 +143,7 @@ test('every change is told once, under the time from which it counts', () => {
   const got = Object.fromEntries(changesOf(before, after, { symbol: 'FOG', moments, dials, works }).map((c) => [c.when, c.lines.join(' | ')]))
   expect(Object.keys(got)).toEqual(['Right away', 'From the next trade and the next purchase', 'From the next round', 'The next time somebody opens the game', 'With the next build of the AI'])
   expect(got['Right away']).toMatch(/switched off.*Gold.*Potion costs 200 FOG.*Hello.*Card packs are on/s)
-  expect(got['From the next trade and the next purchase']).toMatch(/50% of the trading fees/)
+  expect(got['From the next trade and the next purchase']).toMatch(/50% of the treasury’s fees/)
   expect(got['From the next round']).toMatch(/Best of the day/)
   expect(got['The next time somebody opens the game']).toMatch(/Speed.*2/)
   expect(got['With the next build of the AI']).toMatch(/ghost.*must never build.*where packs belong/s)

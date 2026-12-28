@@ -19,7 +19,7 @@ const { servePlay } = await import('../src/lib/server/play')
 const { sessionCookie } = await import('../src/lib/server/auth')
 const route = async (file: string) => (await import(`../src/app/api/${file}/route`)) as Record<'GET' | 'POST', (r: Request, c: { params: Promise<Record<string, string>> }) => Promise<Response>>
 const swap = await route('games/[slug]/swap'), quote = await route('games/[slug]/quote'), player = await route('games/[slug]/player'), session = await route('games/[slug]/session')
-const detail = await route('games/[slug]'), metadata = await route('metadata/[mint]'), uploads = await route('uploads/[file]'), admin = await route('admin/games')
+const detail = await route('games/[slug]'), metadata = (await import('../src/app/m/[mint]/route')) as unknown as Awaited<ReturnType<typeof route>>, uploads = await route('uploads/[file]'), admin = await route('admin/games')
 
 const at = 'http://localhost:3101'
 const ask = (r: Awaited<ReturnType<typeof route>>, params: Record<string, string>, o: { who?: string; body?: unknown; q?: string } = {}) =>

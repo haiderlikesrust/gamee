@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import type { Coin, Finder, Holdings } from './chain/find'
 import { gameIdOf, seeds, treasuryAddresses } from './chain/keys'
 import { reason, type Move, type Mover } from './chain/move'
-import { addEvent, get, kvGet, run, tx } from './db'
+import { addEvent, all, get, kvGet, run, tx } from './db'
 import { dataPath } from './env'
 import { logError } from './http'
 import { compareBooks } from './reconcile'
@@ -29,7 +29,6 @@ async function taskOf(f: Finder, coin: Coin): Promise<Task | null> {
   const row = inDatabase(coin)
   // Not one of ours: neither wallet earns, holds or ever was the treasury.
   if (![now, old].some((s) => s.weight > 0n || s.quote > 0n || s.coin > 0n || s.address === coin.creator || s.address === row?.treasury)) return null
-  // After bonding anybody can send either wallet a small position, so the bigger one counts.
   const moved = now.weight > old.weight
   return { coin, id: row?.id ?? gameIdOf(coin.mint), name: row?.name ?? coin.name ?? coin.mint, old, now, moved, done: moved && old.quote === 0n && old.coin === 0n && (!row || row.treasury === now.address) }
 }
@@ -37,7 +36,11 @@ async function taskOf(f: Finder, coin: Coin): Promise<Task | null> {
 /** Most valuable first, because somebody else may be doing the same. */
 export async function tasks(f: Finder): Promise<Task[]> {
   const out: Task[] = []
-  for (const coin of await f.coins()) { const t = await taskOf(f, coin); if (t) out.push(t) }
+  const coins = await f.coins(), known = new Set(coins.map((c) => c.mint))
+  // The chain leads only to coins that had a claim. The others can have money too, and the database knows them.
+  const rows = noDatabase() ? [] : all<{ mint: string }>(`SELECT mint FROM games WHERE status = 'live' AND origin = 'launched' AND config IS NULL AND mint IS NOT NULL`)
+  for (const { mint } of rows) if (!known.has(mint)) { const c = await f.coin(mint); if (c) coins.push(c) }
+  for (const coin of coins) { const t = await taskOf(f, coin); if (t) out.push(t) }
   const worth = (t: Task) => t.old.quote + t.old.unclaimed
   return out.sort((a, b) => Number(a.done) - Number(b.done) || (worth(a) < worth(b) ? 1 : worth(a) > worth(b) ? -1 : Number(b.old.coin - a.old.coin)))
 }
@@ -71,7 +74,8 @@ export async function moveOne(f: Finder, mover: Mover, t: Task): Promise<Outcome
     run('UPDATE games SET treasury = ? WHERE id = ?', m.from, row.id)
     await compareBooks(row.id, true)
     tx(() => {
-      run('UPDATE games SET treasury = ? WHERE id = ?', m.to, row.id)
+      // From now on its creator fees come through the fee sharing that was made on the way.
+      run('UPDATE games SET treasury = ?, fee_road = ? WHERE id = ?', m.to, fresh!.road, row.id)
       out.task = { ...after, done: after.old.quote === 0n && after.old.coin === 0n }
       if (row.treasury === m.from) addEvent(t.id, 'info', 'treasury_moved', `Ploot moved the treasury of this game to a new wallet, ${m.to}. Everything in it went along, and it pays the same prizes as before.`)
     })

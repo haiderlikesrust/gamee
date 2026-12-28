@@ -2,15 +2,15 @@ import type { Metadata } from 'next'
 import { B, List, Note, P, Prompt, Section, Shot, Table, To, Top } from '@/components/docs/parts'
 import { ButtonLink } from '@/components/ui'
 import { docsPage } from '@/lib/docs-pages'
-import { REAL_LAUNCH_COST } from '@/lib/server/chain'
+import { chain, REAL_LAUNCH_COST } from '@/lib/server/chain'
 import { PROMPTS } from '@/lib/server/docs-examples'
-import { env } from '@/lib/server/env'
+import { percentOf } from '@/lib/prizes'
 import { higgsfieldOn } from '@/lib/server/docs-facts'
 
 export const metadata: Metadata = { title: 'Launch a game', description: docsPage('launch').line }
 
-export default function LaunchPage() {
-  const cost = Number(REAL_LAUNCH_COST) / 1e9
+export default async function LaunchPage() {
+  const cost = Number(REAL_LAUNCH_COST) / 1e9, terms = await chain().launchTerms()
   return (
     <>
       <Top slug="launch">Three steps and one signature. Only the first two need an answer from you, and the page remembers what you typed if you leave.</Top>
@@ -34,6 +34,7 @@ export default function LaunchPage() {
           ['Links', 'Optional. X, Telegram and a website.', 'x.com/yourgame'],
           ['Dev buy', 'Optional. How much SOL you spend on your own coin in the same moment it launches. Everybody can see it.', '0.5'],
         ]} />
+        {terms.firstSlotTaxBps > 0 && <P>pump.fun takes {percentOf(terms.firstSlotTaxBps)} more from a buy in the first second of a coin. That is also true for a dev buy, so it pays {percentOf(terms.fees.totalBps + terms.firstSlotTaxBps)}. The page counts that in when it tells you how many coins you get.</P>}
         <P>Do not use the name, logo or characters of somebody else. Such coins and games can be taken down.</P>
       </Section>
 
@@ -55,6 +56,7 @@ export default function LaunchPage() {
 
       <Section page="launch" id="rules">
         <P>Everything in this step is optional, and all of it can be changed after the launch for free. Skip it, and your game runs by itself: half of the treasury’s fees fill the prize pot, which pays the best players of every day, and half buy back the coin.</P>
+        <P>Prizes, contests, events and buybacks start when the AI has built the first version of your game. What you set here waits until then.</P>
         <Shot name="book" alt="Step 3 of the launch, with the chapters for money, rules, players, shop and feel">Step 3. Open only the chapters you care about.</Shot>
         <List>
           <li><B>Money, contests and events:</B> <To page="rules">Rules and rewards</To>.</li>
@@ -73,15 +75,15 @@ export default function LaunchPage() {
           <li>A sheet says that your coin is live, with the link to play and the link to your studio.</li>
         </List>
         <Shot name="summary" alt="The summary before the launch, with the coin, the game and what the wallet pays">The box, before anything is signed. In our test copy a launch costs nothing.</Shot>
-        <P>The coin starts at a market cap of <B>${env().START_CAP_USD.toLocaleString('en-US')}</B>. If the wallet or the network says no, nothing is launched and your answers are still there.</P>
+        <P>Your coin launches on pump.fun, at a market cap of <B>{Math.round(terms.startCapSol)} SOL</B> like every new coin there. If the wallet or the network says no, nothing is launched and your answers are still there.</P>
       </Section>
 
       <Section page="launch" id="first-hour">
-        <P>The starting game is playable at once. The AI begins with your own version of it as soon as it is its turn, and goes on as people trade. A good first hour:</P>
+        <P>The starting game is playable at once. The AI begins with your own version of it as soon as it is its turn. When that first version is published, prizes start, and the AI goes on as people trade. A good first hour:</P>
         <List steps>
           <li><B>Play your own game</B> full screen, so you know what people see.</li>
           <li><B>Share the play link,</B> not only the chart. A game is the reason to stay.</li>
-          <li><B>Start one short contest.</B> For example every 30 minutes, for the best 3. See <To page="rules" section="contests">Contests</To>.</li>
+          <li><B>Prepare one short contest.</B> For example every 30 minutes, for the best 3. It begins by itself once the first version is there. See <To page="rules" section="contests">Contests</To>.</li>
           <li><B>Open the studio</B> and say what should come first. See <To page="studio">Direct the AI</To>.</li>
         </List>
         <div className="pt-3"><ButtonLink href="/create" tone="ink" size="lg">Launch a coin</ButtonLink></div>

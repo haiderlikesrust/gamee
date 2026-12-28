@@ -6,9 +6,9 @@ import type { Contest, Treasury } from '../../types'
 import { standings, type Place, type Standing } from '../boards'
 import { chain } from '../chain'
 import { all, get, kvGet, kvSet, run, tx, type GameRow, type RoundRow } from '../db'
-import { tradeFees } from '../fees'
+
 import { fail } from '../http'
-import { cannotWin, COIN_UNIT, economyOf, gameById, worthUsd } from '../lookup'
+import { cannotWin, COIN_UNIT, economyOf, feeBpsOf, gameById, worthUsd } from '../lookup'
 import { DAY, HOUR, MINUTE, oneAtATime } from '../rate'
 import { barred, contestPrizes, costOf, forEarned, partOfSavings, podium, rulesOf, rulesPart, taken, tooLittle, type EventRules, type List, type Plan, type Podium } from '../rounds'
 import { nameOfPrize } from '../rulebook'
@@ -123,7 +123,7 @@ function withHim(lists: List[], d: Doubtful): List[] {
 
 /** What is left of SOL and coins when the SOL is turned into coins, at the price of now. Without the fee for that, like everything a page shows. */
 export const inCoins = (row: GameRow, { quote, coin }: Sum): bigint => {
-  const sol = quote >= DUST ? (quote * BigInt(10_000 - tradeFees().totalBps)) / 10_000n : 0n
+  const sol = quote >= DUST ? (quote * 10_000n) / BigInt(10_000 + feeBpsOf(row)) : 0n
   return coin + (row.price_quote > 0 ? BigInt(Math.floor(Number(sol) / 1e9 / row.price_quote)) * COIN_UNIT : 0n)
 }
 

@@ -29,7 +29,7 @@ import { AGAIN, playsTogether, rollback, versionDir } from './versions'
 const usd = (micros: number) => `$${(Math.max(0, micros) / USD).toFixed(2)}`
 
 /** Without those that came back from the chain alone, as long as their books do not say what they have spent already. */
-const liveGames = () => all<GameRow>(`SELECT * FROM games WHERE status = 'live' AND off_at IS NULL AND version_n IS NOT NULL
+const liveGames = () => all<GameRow>(`SELECT * FROM games WHERE status = 'live' AND off_at IS NULL AND version_n IS NOT NULL AND config IS NULL
   AND NOT EXISTS (SELECT 1 FROM kv WHERE key = 'recovered:' || games.id AND json_extract(value, '$.levelled') IS NULL) ORDER BY launched_at`)
 
 // ---- The plan ---------------------------------------------------------------------

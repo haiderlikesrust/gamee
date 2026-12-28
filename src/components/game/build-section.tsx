@@ -13,7 +13,7 @@ import { doing, pause, Steps } from './build-steps'
 /** Who makes what, in one line. */
 function madeBy(g: GameDetail, config?: PublicConfig): string {
   const coder = g.builder === 'claude' ? 'Claude' : 'ChatGPT'
-  const line = `Code by ${coder}${g.higgsfield ? ', art by Higgsfield' : ''}. Started from the ${TEMPLATES[g.template].name.toLowerCase()} base.`
+  const line = `Code by ${coder}${g.higgsfield ? ', art by Higgsfield' : ''}. ${g.hasGame ? `Started from the ${TEMPLATES[g.template].name.toLowerCase()} base.` : ''}`
   return config?.aiMode === 'demo' ? `${line} In this demo a script stands in for the AI.` : line
 }
 
@@ -33,8 +33,9 @@ export function BuildSection({ game, events, feedError, config, onReport, getSes
             <h2 className="text-2xl">Right now</h2>
             <Working game={game} events={events} className="mt-2.5" />
             {!!game.ideas && <p className="num mt-2 text-[15px] text-ink-2">{game.ideas === 1 ? 'One idea of the creator waits' : `${game.ideas} ideas of the creator wait`} on the plan.</p>}
-            <dl className="num mt-5 flex gap-x-8 border-t border-line pt-4 text-[15px]">
-              <div><dt className="text-ink-3">Earned for the AI</dt><dd className="font-display text-xl font-semibold">{usd(game.budget.earnedUsd)}</dd></div>
+            <dl className="num mt-5 flex flex-wrap gap-x-8 gap-y-3 border-t border-line pt-4 text-[15px]">
+              <div><dt className="text-ink-3">Earned for the AI</dt><dd className="font-display text-xl font-semibold">{usd(game.budget.earnedUsd - game.budget.starterUsd)}</dd></div>
+              {game.budget.starterUsd > 0 && <div><dt className="text-ink-3">Starter money from Ploot</dt><dd className="font-display text-xl font-semibold">{usd(game.budget.starterUsd)}</dd></div>}
               <div><dt className="text-ink-3">Spent</dt><dd className="font-display text-xl font-semibold">{usd(game.budget.spentUsd)}</dd></div>
             </dl>
           </section>
@@ -87,7 +88,7 @@ const FIRST = 4
 function Story({ game }: { game: GameDetail }) {
   const [all, setAll] = useState(false)
   const versions = [...game.versions].sort((a, b) => b.n - a.n)
-  if (versions.length === 0) return <p className="rounded-card bg-sunken px-6 py-8 text-ink-2">The first version is being published. Every version gets a note and a picture here.</p>
+  if (versions.length === 0) return <p className="rounded-card bg-sunken px-6 py-8 text-ink-2">The starting game is being published. Every version gets a note and a picture here.</p>
   return (
     <>
       <ol className="space-y-8">
@@ -128,7 +129,7 @@ export function BuildDigest({ game, events, onGo, large, className }: { game: Ga
   const live = game.versions.find((v) => v.n === game.versionN)
   return (
     <section className={className}>
-      <SectionHead title="How it grows" aside={<GoTo onClick={onGo}>The whole story</GoTo>} >{large ? 'Trading fees pay the AI for one part after the other.' : undefined}</SectionHead>
+      <SectionHead title="How it grows" aside={<GoTo onClick={onGo}>The whole story</GoTo>} >{!large ? undefined : game.origin === 'registered' ? 'The AI builds one part after the other, from money set aside for it.' : 'Trading fees pay the AI for one part after the other.'}</SectionHead>
       <Working game={game} events={events} />
       {large && <div className="mt-6 max-w-2xl"><Steps game={game} /></div>}
       {live && !large && (

@@ -6,10 +6,10 @@ import { waitingRules } from './ai/wiring'
 import { all, booksHeld, get, type GameRow, type RoundRow } from './db'
 import { doubtsOf, laterGone } from './fair/doubts'
 import type { Money } from './ledger'
-import { COIN_UNIT, coinPriceUsd, coinValueMicros, economyOf, gameById, liveManifest, payoutsOn, utcDay, worthUsd } from './lookup'
+import { COIN_UNIT, coinPriceUsd, coinValueMicros, economyOf, feeBpsOf, gameById, liveManifest, prizesOpen, utcDay, worthUsd } from './lookup'
 import { MINUTE } from './rate'
 import { contestPrizes, forEarned, partOfSavings, passedBefore, ruleRound, rulesOf, rulesPart, sharesNow, taken, tooLittle, unpaidRounds, upTo, winnersNow, wonNow, type EventRules, type Plan, type RuleRound, type Settled } from './rounds'
-import { tradeFees } from './fees'
+
 import { comingTo, MATCH_WON } from './rulebook'
 import { stopped } from './stops'
 import { DUST, free, lamportsOf, least } from './treasury'
@@ -24,8 +24,8 @@ const whole = (coin: bigint) => Number(coin / COIN_UNIT)
  * the smallest purchase buys nothing and stays in its pot, so it is not shown as something that can be won. Buying also
  * moves the price a little. That is only known in the moment it happens, and it is small, because rounds.ts buys less when it is not.
  */
-export const payable = ({ quote, coin }: { quote: bigint; coin: bigint }) =>
-  ({ quote: quote >= DUST ? (quote * BigInt(10_000 - tradeFees().totalBps)) / 10_000n : 0n, coin })
+export const payable = (row: Pick<GameRow, 'fee_bps'>, { quote, coin }: { quote: bigint; coin: bigint }) =>
+  ({ quote: quote >= DUST ? (quote * 10_000n) / BigInt(10_000 + feeBpsOf(row)) : 0n, coin })
 
 // ---- Rounds that are over and not paid yet ------------------------------------------------
 //
@@ -122,13 +122,13 @@ function wonBy(row: GameRow, wallet: string, now: number): Coming[] {
       const { to } = JSON.parse(r.plan!) as Plan
       const mine = to.find((w) => w.wallet === wallet)
       if (!mine) return []
-      const [prize, sum] = [inCoins(row, payable({ quote: BigInt(r.quote), coin: BigInt(r.coin) })), to.reduce((n, w) => n + BigInt(w.weight), 0n)]
+      const [prize, sum] = [inCoins(row, payable(row, { quote: BigInt(r.quote), coin: BigInt(r.coin) })), to.reduce((n, w) => n + BigInt(w.weight), 0n)]
       return coming(mine.rank, (prize * BigInt(mine.weight)) / sum, {})
     }
     const prize = r.kind === 'event' ? eventPrize(row, r, now) : waiting(row, now).each.get(r.id)
     if (!prize || !winnersOver(row, r, now)) return []
     // What is taken is only the part that was won, so it is divided by the weights alone.
-    const mine = sharesNow(row, r, inCoins(row, payable(prize)), r.kind !== 'event').find((s) => s.wallet === wallet)
+    const mine = sharesNow(row, r, inCoins(row, payable(row, prize)), r.kind !== 'event').find((s) => s.wallet === wallet)
     return mine ? coming(mine.rank, mine.coin, keep(row, minHold)) : []
   })
 }
@@ -155,9 +155,9 @@ const begins = (most: number, first: number, prize: (others: number) => number) 
 /** For the page of a game: with everybody there and with one other. With formats also for each of them, for one winner in the first place. Only the start of a match asks the chain what the SOL buys, here it is the last price without the fee. */
 export function winNow(row: GameRow, { most, side }: { most: number; side: number }, now = Date.now(), shaped?: readonly MatchFormat[]): DetailTogether['winNow'] {
   const set = economyOf(row).treasury.matchPrize, formats = shaped?.filter((f) => !forPoints(f))
-  if ((shaped?.length && !formats!.length) || !set || !payoutsOn() || stopped('matches') || !(row.price_quote > 0)) return null
+  if ((shaped?.length && !formats!.length) || !set || !prizesOpen(row) || stopped('matches') || !(row.price_quote > 0)) return null
   const { left, before } = waiting(row, now), took = taken(row.id, now, before), sol = 1_000_000_000n
-  const rate: Rate = { in: sol, out: BigInt(Math.floor((Number(payable({ quote: sol, coin: 0n }).quote) / 1e9 / row.price_quote) * Number(COIN_UNIT))), most: left.quote }
+  const rate: Rate = { in: sol, out: BigInt(Math.floor((Number(payable(row, { quote: sol, coin: 0n }).quote) / 1e9 / row.price_quote) * Number(COIN_UNIT))), most: left.quote }
   const all = (others: number) => whole(prizeOver(row, set.share, others, left, took, rate)?.promise ?? 0n), over = (others: number) => Math.floor(all(others) / side)
   if (formats?.length) {
     // The first of several places gets only his part, and everybody on a side the same. The smallest side against all others wins the most.
@@ -178,15 +178,15 @@ function rulePart(row: GameRow, r: RuleRound, now: number) {
   const { left, each, before } = waiting(row, now)
   // One that is over has its part already. When it is being paid, that is written down in it.
   const paying = r.status === 'paying' ? get<{ quote: string; coin: string }>('SELECT quote, coin FROM rounds WHERE id = ?', r.id) : undefined
-  const part = payable(paying ? { quote: BigInt(paying.quote), coin: BigInt(paying.coin) }
+  const part = payable(row, paying ? { quote: BigInt(paying.quote), coin: BigInt(paying.coin) }
     : r.ends_at <= now ? each.get(r.id!) ?? { quote: 0n, coin: 0n }
       : rulesPart(row.id, r, left, { before }))
   return { part, coins: whole(inCoins(row, part)) }
 }
 
-/** What rules can pay in coins with the next payment. Null when payouts are off, no such rule is on, built and open, or rules get no part of the pot. */
+/** What rules can pay in coins with the next payment. Null when no coins can be won here yet, no such rule is on, built and open, or rules get no part of the pot. */
 export function rulePot(row: GameRow, economy: Economy = economyOf(row), now = Date.now()): RulePot | null {
-  if (!payoutsOn()) return null
+  if (!prizesOpen(row)) return null
   const paying = economy.rules.filter((r) => r.on && r.then.some((t) => t.do === 'coins') && ruleOpenAt(r.time, now, row.launched_at))
   if (paying.length === 0) return null
   const waits = new Set(waitingRules(row, economy, liveManifest(row)))
@@ -237,7 +237,7 @@ export function comingFor(row: GameRow, wallet: string, now = Date.now()): Comin
     const sum = coming.reduce((n, x) => n + (x.upTo && x.at === c.at ? x.coins : 0), 0)
     return { ...c, ...(sum > coins ? { coins: Math.floor((c.coins / sum) * coins) } : {}), ...(c.at <= now ? keep(row, minHold) : {}) }
   })
-  return [...fromRules, ...(payoutsOn() ? wonBy(row, wallet, now) : [])]
+  return [...fromRules, ...(prizesOpen(row) ? wonBy(row, wallet, now) : [])]
 }
 
 /** Everything a wallet has earned on the site, by game, with what is still on its way. */

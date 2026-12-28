@@ -23,7 +23,7 @@ export function openBuyback(said: BuybackSaid | null | undefined, e: Economy): B
 /** One sentence for each part of it. */
 export function buybackLines(said: BuybackSaid, terms: Terms): string[] {
   return [
-    ...(said.percent === 0 ? ['Nothing goes to buybacks.'] : said.percent !== undefined ? [`${said.percent}% of the trading fees and of the coins from the shop go to buybacks.`] : []),
+    ...(said.percent === 0 ? ['Nothing goes to buybacks.'] : said.percent !== undefined ? [`${said.percent}% of the treasury’s fees and of the coins from the shop go to buybacks.`] : []),
     ...said.buybacks.map((b) => describeBuyback(b, terms.symbol)), ...(said.rule ? [describeRule(said.rule, terms)] : []),
   ]
 }

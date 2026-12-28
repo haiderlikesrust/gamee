@@ -7,6 +7,7 @@ import { contest, event, fees, HOUR, kit, plan, rule, SOL, tier, wallet } from '
 const k = await kit('creator')
 const { all, games, rounds } = k
 const creator = await import('../src/lib/server/creator')
+const { openPrizes } = await import('../src/lib/server/prizes-open')
 const { textProblem } = await import('../src/lib/server/wording')
 const { sessionCookie } = await import('../src/lib/server/auth')
 const { saveImage } = await import('../src/lib/server/uploads')
@@ -78,17 +79,22 @@ describe('at the launch', () => {
     const d = games.gameDetail(k.row(id))
     expect(d.economy).toEqual(runsByItself(blankEconomy()))
     expect({ ...d.economy, treasury: null }).toEqual({ ...blankEconomy(), treasury: null })
-    expect(d.contests).toMatchObject([{ name: 'Best of the day', state: 'running' }])
+    // Nothing can be won before the AI has built the first version, and from then on everything runs by itself.
+    expect([d.contests, d.prizes.open]).toEqual([[], false])
+    openPrizes(id, Date.now())
+    expect(games.gameDetail(k.row(id)).contests).toMatchObject([{ name: 'Best of the day', state: 'running' }])
     expect([d.shop, d.results, d.changes, d.handPicked]).toEqual([[], [], [], {}])
     expect(d.settings).toMatchObject({ dials: {}, look: {}, minutes: 0, news: '', never: '' })
     expect(d.dials.length).toBeGreaterThan(0)
     expect(d.moments.length).toBeGreaterThan(0)
   })
 
-  test('everything the creator wrote is kept, and the first round starts at once', async () => {
+  test('everything the creator wrote is kept, and the first round starts with the first version', async () => {
     const economy = { ...blankEconomy(), treasury: plan({ fees: fees({ prizes: 100 }), contests: [contest(), contest({ id: 'week', name: 'Best of the week', every: 'week' })] }) }
     const settings: Settings = { dials: {}, look: { time: 'night' }, minutes: 5, news: 'Welcome', wishes: { core: 'a rain boss' }, never: 'blood' }
     const id = await launched(await draft({ economy, settings }), wallet())
+    expect(games.gameDetail(k.row(id)).contests).toEqual([])
+    openPrizes(id, Date.now())
     expect(games.gameDetail(k.row(id))).toMatchObject({
       // The coins from the shop go the way of the trades, as long as nobody says something else.
       economy: { ...economy, treasury: { ...economy.treasury, shop: likeTrades(economy.treasury.fees) } }, settings,

@@ -10,7 +10,7 @@ import { settingsSchema, type Economy, type Item, type PublicConfig, type Rule }
 import { contest, rule as fullRule, tier } from './kit'
 
 const settings = settingsSchema.parse({})
-const config = { higgsfield: true, startCapUsd: 2000, bondCapUsd: 30_000, solUsd: 100, fees: { totalBps: 300 }, plugins: { jupiter: { mode: 'demo', why: null }, 'collector-crypt': { mode: 'demo', why: null } } } as unknown as PublicConfig
+const config = { higgsfield: true, solUsd: 100, launch: { startCapSol: 27.96, fullCapSol: 410.88, fees: { totalBps: 125, creatorBps: 30, protocolBps: 95, lpBps: 0 }, firstSlotTaxBps: 100, vToken: '1073000000000000', vQuote: '30000000000', realToken: '793100000000000', launchCost: '7000000' }, fees: { curve: { totalBps: 125, creatorBps: 30, protocolBps: 95, lpBps: 0 }, steps: [], toBuilding: 50 }, plugins: { jupiter: { mode: 'demo', why: null }, 'collector-crypt': { mode: 'demo', why: null } } } as unknown as PublicConfig
 const item = (more: Partial<Item>): Item => ({ id: 'potion', name: 'Potion', description: '', price: 100, kind: 'consumable', effect: { key: 'lives', value: 1 }, ...more })
 const rule = (more: Partial<Rule>): Rule => fullRule({ id: 'r', when: { on: 'start' }, then: [{ do: 'points', points: 5 }], ...more })
 /** Out to the browser and back. */

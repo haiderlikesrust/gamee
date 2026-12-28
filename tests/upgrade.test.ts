@@ -64,6 +64,8 @@ test('an old database keeps every promise and every unit of money', async () => 
     run('UPDATE games SET economy = ?, launched_at = ?, last_reward_at = ?', old(true), yesterday - DAY, today + 1000)
     run('UPDATE games SET last_reward_at = ? WHERE id = ?', yesterday + 1000, late.id)
     run('UPDATE games SET economy = ? WHERE id = ?', old(false), off.id)
+    // The AI had built all of them.
+    for (const g of every) run(`INSERT INTO jobs(id, game_id, kind, milestone, status, budget_usd, created_at, finished_at) VALUES(?,?,'milestone','playable','passed',1,?,?)`, `job-${g.id}`, g.id, yesterday - DAY, yesterday - DAY)
     run(`INSERT INTO rewards(id, game_id, round, wallet, rank, coin, created_at) VALUES('old-1', ?, '2027-01-12', ?, 1, '5000000', ?)`, owes.id, bob, today)
     run(`INSERT INTO kv(key, value, updated_at) VALUES(?,?,?), (?,?,?), ('buyback-done:x','{}',1)`,
       `buyback-pending:${sent.id}`, JSON.stringify({ quote: String(half) }), today, `buyback-pending:${lost.id}`, JSON.stringify({ quote: String(half) }), today)

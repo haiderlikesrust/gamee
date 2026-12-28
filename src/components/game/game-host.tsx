@@ -534,7 +534,7 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
         <div className="absolute inset-0 grid items-end justify-items-center pb-[max(1rem,5%)]">
           <Cover game={game} sizes={strip ? '100vw' : '(min-width: 1024px) 840px, 100vw'} preload />
           <div role="status" className="relative mx-4 max-w-sm rounded-3xl bg-surface px-6 py-5 text-center text-ink shadow-float">
-            {!playable ? <p>The first version is being published, which takes a minute or two. It starts here on its own.</p>
+            {!playable ? <p>The starting game is being published, which takes a minute or two. It starts here on its own.</p>
               : failure ? <CoverMessage text={failure} action="Try again" onClick={start} />
               : phase === 'crashed' ? <CoverMessage text={`Version ${version} crashed while starting. The AI has the crash report, and a fixed version starts here on its own.`} action="Load it again" onClick={start} />
               : phase === 'unreached' ? <CoverMessage text="Part of the game did not arrive. Check your connection, then load it again." action="Load it again" onClick={start} />

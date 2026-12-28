@@ -1,23 +1,22 @@
 import { randomBytes } from 'node:crypto'
-import BN from 'bn.js'
 import bs58 from 'bs58'
-import { MigrationOption, getMigrationBaseToken, getMigrationThresholdPrice, type ConfigParameters, type QuotePoolConfig } from '@meteora-ag/dynamic-bonding-curve-sdk'
-import { getFeeMode, getSwapResultFromExactInput, getSwapResultFromPartialInput } from '@meteora-ag/dynamic-bonding-curve-sdk/math'
-import { COIN_DECIMALS, type QuoteView } from '../../types'
+import type { QuoteView } from '../../types'
 import { all, get, kvGet, kvSet, run, tx } from '../db'
+import { MIN_CLAIM_USD, MOVING, assertTrade, metadataUriFor, purchaseIntent, purchaseMemo } from './facts'
 import { assertAlone, assertPromise, finish, foreignIntent, isForeign, keepForeign, keepSignature, savedState, swapEstimate, usdcFor } from './foreign'
-import type { TreasuryTx } from './history'
+import { claimMemo, claimOf, type TreasuryTx } from './history'
 import { mayLeaveTreasury, type FullAdapter } from './index'
 import { ChainError, closeIntent, createIntent, getIntent, type Intent } from './intents'
 import { isAddress, newCoin, opsAddress, treasuryAddress } from './keys'
-import { MAX_BUYBACK_IMPACT, MIN_CLAIM_USD, assertTrade, big, bn, curveConfig, curveSettings, impactOf, metadataUriFor, priceFromSqrt, purchaseIntent, purchaseMemo } from './meteora'
 import { solUsd } from './price'
-import type { ChainTrade, TradeMark } from './trades'
-import type { ClaimResult, GameRef } from './types'
+import { SEEN_RULES as RULES, asFeeRate, curveBuy, curveSell, endsOf, feesOf, hardStopFor, poolBuy, poolSell, priceOf, quoteOf, ratesOf, spotOf, type Curve, type Market, type Part } from './pump-math'
+import { termsOf } from './settings'
+import { payoutsHeld } from '../stops'
+import type { ChainTrade, Reserves, TradeMark } from './trades'
+import type { ClaimResult, ClaimSide, GameRef, PoolState } from './types'
 
-// A pretend chain in SQLite. Trades use Meteora's own curve math with the same
-// settings as the real thing, so prices, fees and bonding match. No network,
-// no real coins, and every wallet starts with 100 play SOL.
+// A pretend chain in SQLite. Trades use the same math as the real thing, with the rules pump.fun had on 28 Dec 2026, so
+// prices, fees and the move to the open market match. No network, no real coins, and every wallet starts with 100 play SOL.
 
 const SOL = 'SOL'
 /** Pretend USDC. Wallets start without any, so the swap can be seen too. */
@@ -27,23 +26,20 @@ const PACK_SHOP = 'demo-pack-shop'
 const START_BALANCE = 100_000_000_000n
 /** Shown for a first buy and for a trade. */
 const NOT_ENOUGH_SOL = 'This demo wallet does not hold that much SOL. Enter a smaller amount.'
-/** Meteora keeps a fifth of every fee, before and after bonding. */
-const PROTOCOL_PERCENT = 20n
+/** Whole units as text, because JSON has no big integers. */
+type InText<T> = { [K in keyof T]: string }
 
-/** Every amount is a decimal string, because JSON has no big integers. */
 export interface DemoPool {
+  /** The curve. */
   pool: string
-  config: string
-  curve: { sqrtStartPrice: string; quoteTarget: string; baseFee: { cliffFeeNumerator: string; firstFactor: number; secondFactor: string; thirdFactor: string; baseFeeMode: number }; points: { sqrtPrice: string; liquidity: string }[] }
-  feeBps: number
-  sqrtPrice: string
-  quoteReserve: string
-  opsFees: string
-  treasuryFees: string
-  totalFees: string
-  /** Set once bonded: the constant product pool that took over. */
-  damm: { address: string; coin: string; quote: string } | null
-  /** What a real chain remembers about a launch. Coins from before this was kept have none. */
+  curve: InText<Curve>
+  /** The pool on the open market, once it has moved. virtual: the part of the SOL that is not really there. */
+  amm: { address: string; base: string; quote: string; virtual: string } | null
+  /** Creator fees that nobody has collected yet, in both places. */
+  waiting: { curve: string; pool: string }
+  /** Coins that were taken out of the supply. */
+  burned: string
+  /** What a real chain remembers about a launch. treasury: the wallet that earns the creator fees. */
   launch?: { wallet: string; signature: string; at: number; name: string; symbol: string; uri: string; treasury: string }
 }
 
@@ -51,101 +47,69 @@ export interface DemoTrade {
   /** What the trader pays and receives, in base units. */
   paid: bigint
   received: bigint
+  /** All fees, and the creator's part of them. */
   fee: bigint
-  spot: number
+  creatorFee: bigint
   impact: number
   next: DemoPool
+  /** The events it leaves behind. Two when a buy fills the curve and spends the rest of its money beyond it. */
+  events: Omit<ChainTrade, 'at'>[]
 }
 
-export function newDemoPool(params: ConfigParameters, feeBps: number): DemoPool {
-  const { baseFee } = params.poolFees
-  return {
-    pool: randomAddress(), config: randomAddress(), feeBps,
-    curve: {
-      sqrtStartPrice: params.sqrtStartPrice.toString(), quoteTarget: params.migrationQuoteThreshold.toString(),
-      baseFee: { cliffFeeNumerator: baseFee.cliffFeeNumerator.toString(), firstFactor: baseFee.firstFactor, secondFactor: baseFee.secondFactor.toString(), thirdFactor: baseFee.thirdFactor.toString(), baseFeeMode: baseFee.baseFeeMode },
-      points: params.curve.map((p) => ({ sqrtPrice: p.sqrtPrice.toString(), liquidity: p.liquidity.toString() })),
-    },
-    sqrtPrice: params.sqrtStartPrice.toString(), quoteReserve: '0', opsFees: '0', treasuryFees: '0', totalFees: '0', damm: null,
-  }
+const inText = (c: Curve) => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, String(v)])) as unknown as InText<Curve>
+const curveIn = (p: DemoPool) => Object.fromEntries(Object.entries(p.curve).map(([k, v]) => [k, BigInt(v)])) as unknown as Curve
+const reservesIn = (m: Market): Reserves => (m.at === 'curve' ? { coin: m.curve.vToken, quote: m.curve.vQuote } : { coin: m.pool.base, quote: m.pool.quote })
+
+export const newDemoPool = (): DemoPool => ({ pool: randomAddress(), curve: inText(RULES.start), amm: null, waiting: { curve: '0', pool: '0' }, burned: '0' })
+
+/** Null while it is moving: the curve is sold out and the pool is not there yet. */
+function marketIn(p: DemoPool): Market | null {
+  if (p.amm) return { at: 'pool', pool: { base: BigInt(p.amm.base), quote: BigInt(p.amm.quote) + BigInt(p.amm.virtual), supply: RULES.start.supply - BigInt(p.burned) } }
+  const curve = curveIn(p)
+  return curve.realToken > 0n ? { at: 'curve', curve } : null
+}
+const placeOf = (p: DemoPool) => marketIn(p)?.at ?? 'moving'
+function mustTrade(p: DemoPool): Market {
+  const m = marketIn(p)
+  if (!m) throw new ChainError('graduating', MOVING)
+  return m
 }
 
-function quoteConfig(p: DemoPool): QuotePoolConfig {
-  const curve = p.curve.points.map((c) => ({ sqrtPrice: new BN(c.sqrtPrice), liquidity: new BN(c.liquidity) }))
-  const sqrtStartPrice = new BN(p.curve.sqrtStartPrice)
-  const migrationQuoteThreshold = new BN(p.curve.quoteTarget)
-  const f = p.curve.baseFee
-  return {
-    poolFees: {
-      baseFee: { cliffFeeNumerator: new BN(f.cliffFeeNumerator), firstFactor: f.firstFactor, secondFactor: new BN(f.secondFactor), thirdFactor: new BN(f.thirdFactor), baseFeeMode: f.baseFeeMode },
-      dynamicFee: { initialized: 0, binStep: 0, variableFeeControl: 0 },
-    },
-    collectFeeMode: 0, sqrtStartPrice, migrationQuoteThreshold, migrationSqrtPrice: getMigrationThresholdPrice(migrationQuoteThreshold, sqrtStartPrice, curve),
-    curve, enableFirstSwapWithMinFee: 0, quoteTokenFlag: 0, transferFeeFlag: 0, transferFeeBasisPoints: 0,
-  }
+/** SOL per whole coin. */
+export const demoPrice = (p: DemoPool) => spotOf(marketIn(p) ?? { at: 'curve', curve: curveIn(p) })
+
+/** pump.fun keeps a little for its work and puts the rest of the SOL and the coins that were not for sale into the pool. */
+function opened(p: DemoPool): DemoPool {
+  const c = curveIn(p)
+  return { ...p, amm: { address: randomAddress(), base: String(c.base), quote: String(c.realQuote - RULES.moveCost), virtual: '0' } }
 }
+const earned = (p: DemoPool, at: 'curve' | 'pool', fee: bigint): DemoPool['waiting'] => ({ ...p.waiting, [at]: String(BigInt(p.waiting[at]) + fee) })
 
-export const demoPrice = (p: DemoPool) =>
-  p.damm ? (Number(p.damm.quote) / 1e9) / (Number(p.damm.coin) / 10 ** COIN_DECIMALS) : priceFromSqrt(new BN(p.sqrtPrice))
+/** Works out one trade without touching anything. The caller stores `next`. tax: only for a buy in the transaction of the launch. */
+export function demoTrade(p: DemoPool, side: 'buy' | 'sell', amountIn: bigint, tax = 0n): DemoTrade {
+  const market = mustTrade(p), quote = quoteOf(market, RULES, side, amountIn, 0, tax), before = reservesIn(market)
+  if (quote.amountOut === '0') throw new ChainError('bad_amount', 'That amount is too small to trade.')
+  const out = { paid: amountIn, received: BigInt(quote.amountOut), fee: BigInt(quote.feeQuote), impact: quote.priceImpact }
+  const event = (t: Part, after: Reserves, from = before): DemoTrade['events'][number] => ({ side, price: priceOf(after.quote, after.coin), volume: t.quote, fee: feesOf(t), creatorFee: t.creator, before: from, after })
 
-function addFee(p: DemoPool, trading: bigint, protocol: bigint): Pick<DemoPool, 'opsFees' | 'treasuryFees' | 'totalFees'> {
-  // The program rounds the creator's half down and leaves the odd lamport with the partner.
-  const treasury = trading / 2n
-  return {
-    opsFees: String(BigInt(p.opsFees) + trading - treasury),
-    treasuryFees: String(BigInt(p.treasuryFees) + treasury),
-    totalFees: String(BigInt(p.totalFees) + trading + protocol),
+  if (market.at === 'pool') {
+    const t = side === 'buy' ? poolBuy(market.pool, amountIn, RULES) : poolSell(market.pool, amountIn, RULES), n = side === 'buy' ? 1n : -1n
+    const base = market.pool.base - n * t.coin, inPool = BigInt(p.amm!.quote) + n * t.quote + t.lp
+    const next = { ...p, waiting: earned(p, 'pool', t.creator), amm: { ...p.amm!, base: String(base), quote: String(inPool) } }
+    return { ...out, creatorFee: t.creator, next, events: [event(t, { coin: base, quote: inPool + BigInt(p.amm!.virtual) })] }
   }
-}
 
-/** Works out one trade without touching anything. The caller stores `next`. */
-export function demoTrade(p: DemoPool, side: 'buy' | 'sell', amountIn: bigint): DemoTrade {
-  const spot = demoPrice(p)
-  if (p.damm) return dammTrade(p, p.damm, side, amountIn, spot)
-
-  const config = quoteConfig(p)
-  const pool = { poolState: { sqrtPrice: new BN(p.sqrtPrice), quoteReserve: new BN(p.quoteReserve), activationPoint: new BN(0), hasSwap: 1, volatilityTracker: { volatilityAccumulator: new BN(0) } } }
-  const direction = side === 'buy' ? 1 : 0
-  // Like the real swap: the last buy fills what is left of the curve and keeps the change.
-  const swap = side === 'buy' ? getSwapResultFromPartialInput : getSwapResultFromExactInput
-  const r = swap(pool, config, bn(amountIn), getFeeMode(0, direction, false), direction, new BN(0), false)
-  const paid = big(r.includedFeeInputAmount)
-  const received = big(r.outputAmount)
-  if (paid <= 0n || received <= 0n) throw new ChainError('bad_amount', 'That amount is too small to trade.')
-  const trading = big(r.tradingFee)
-  const protocol = big(r.protocolFee)
-  const fee = trading + protocol
-  const reserve = BigInt(p.quoteReserve) + (side === 'buy' ? big(r.excludedFeeInputAmount) : -(received + fee))
-  const next: DemoPool = { ...p, sqrtPrice: r.nextSqrtPrice.toString(), quoteReserve: String(reserve), ...addFee(p, trading, protocol) }
-  const target = BigInt(p.curve.quoteTarget)
-  if (reserve >= target) {
-    const coin = getMigrationBaseToken(bn(target), config.migrationSqrtPrice, MigrationOption.MET_DAMM_V2)
-    next.damm = { address: randomAddress(), coin: coin.toString(), quote: String(target) }
+  const c = market.curve, bought = side === 'buy' ? curveBuy(c, amountIn, RULES, tax) : null, t = bought ?? curveSell(c, amountIn, RULES, tax), n = bought ? 1n : -1n
+  const curve: Curve = { ...c, vToken: c.vToken - n * t.coin, vQuote: c.vQuote + n * t.quote, realToken: c.realToken - n * t.coin, realQuote: c.realQuote + n * t.quote, base: c.base - n * t.coin }
+  const after = reservesIn({ at: 'curve', curve }), events = [event(t, after)], more = bought?.more
+  if (more) {
+    // Paid at the price of the pool that opens next, whose coins and SOL still lie in the curve.
+    curve.base -= more.coin
+    curve.realQuote += more.quote
+    events.push({ ...event(more, after, after), price: priceOf(curve.realQuote - RULES.moveCost, curve.base) })
   }
-  const impact = side === 'buy' ? impactOf('buy', spot, paid - fee, received) : impactOf('sell', spot, received + fee, amountIn)
-  return { paid, received, fee, spot, impact, next }
-}
-
-function dammTrade(p: DemoPool, d: NonNullable<DemoPool['damm']>, side: 'buy' | 'sell', amountIn: bigint, spot: number): DemoTrade {
-  const coin = BigInt(d.coin)
-  const quote = BigInt(d.quote)
-  const feeOn = (amount: bigint) => (amount * BigInt(p.feeBps) + 9_999n) / 10_000n
-  const gross = side === 'buy' ? amountIn : (quote * amountIn) / (coin + amountIn)
-  const fee = feeOn(gross)
-  const net = gross - fee
-  const received = side === 'buy' ? (coin * net) / (quote + net) : net
-  if (net <= 0n || received <= 0n) throw new ChainError('bad_amount', 'That amount is too small to trade.')
-  const protocol = (fee * PROTOCOL_PERCENT) / 100n
-  return {
-    paid: amountIn, received, fee, spot,
-    impact: side === 'buy' ? impactOf('buy', spot, net, received) : impactOf('sell', spot, gross, amountIn),
-    next: {
-      ...p, ...addFee(p, fee - protocol, protocol),
-      damm: side === 'buy'
-        ? { ...d, coin: String(coin - received), quote: String(quote + net) }
-        : { ...d, coin: String(coin + amountIn), quote: String(quote - gross) },
-    },
-  }
+  const creatorFee = t.creator + (more?.creator ?? 0n), next: DemoPool = { ...p, curve: inText(curve), waiting: earned(p, 'curve', creatorFee) }
+  return { ...out, creatorFee, events, next: quote.fills && !kvGet(SLOW_MOVE) ? opened(next) : next }
 }
 
 const randomAddress = () => bs58.encode(randomBytes(32))
@@ -166,8 +130,9 @@ function move(owner: string, mint: string, delta: bigint) {
 }
 
 function stored(mint: string): DemoPool | undefined {
-  const row = get<{ state: string }>('SELECT state FROM demo_pools WHERE mint = ?', mint)
-  return row ? (JSON.parse(row.state) as DemoPool) : undefined
+  const row = get<{ state: string }>('SELECT state FROM demo_pools WHERE mint = ?', mint), p = row && (JSON.parse(row.state) as DemoPool)
+  // One from before this site used pump.fun. It is only shown.
+  return p?.curve.vToken ? p : undefined
 }
 
 function mustExist(mint: string): DemoPool {
@@ -181,8 +146,53 @@ const save = (mint: string, p: DemoPool) =>
 
 /** Remembers what touched a treasury, like the chain does for every address. */
 function remember(treasury: string, t: Pick<TreasuryTx, 'signature' | 'signed' | 'memo'> & Partial<TreasuryTx>) {
-  const tx = { quote: String(t.quote ?? 0n), coin: String(t.coin ?? 0n), ops: String(t.ops ?? 0n), others: (t.others ?? []).map((o) => ({ wallet: o.wallet, coin: String(o.coin) })), signed: t.signed, memo: t.memo }
+  const tx = {
+    quote: String(t.quote ?? 0n), collected: String(t.collected ?? 0n), coin: String(t.coin ?? 0n), ops: String(t.ops ?? 0n),
+    others: (t.others ?? []).map((o) => ({ wallet: o.wallet, coin: String(o.coin) })), signed: t.signed, memo: t.memo,
+  }
   run('INSERT INTO demo_txs(treasury, signature, tx, at) VALUES(?,?,?,?)', treasury, t.signature, JSON.stringify(tx), Date.now())
+}
+
+// ---- For tests: what can go wrong on a real chain --------------------------------------
+
+/** While this is set, a full curve waits for demoMove(). On the real chain that takes some seconds. */
+const SLOW_MOVE = 'demo:slow-move'
+export const demoSlowMove = (on: boolean) => (on ? kvSet(SLOW_MOVE, true) : void run('DELETE FROM kv WHERE key = ?', SLOW_MOVE))
+export const demoMove = (mint: string) => tx(() => { const p = mustExist(mint); if (placeOf(p) === 'moving') save(mint, opened(p)) })
+
+/** The next claim stops right after its terms were written down, or right after it has landed. Both only once. */
+export type ClaimBreak = 'written' | 'landed'
+const BREAK = 'demo:claim-breaks'
+export const demoBreakClaim = (when: ClaimBreak) => kvSet(BREAK, when)
+function breaks(when: ClaimBreak) {
+  if (kvGet<ClaimBreak>(BREAK) !== when) return
+  run('DELETE FROM kv WHERE key = ?', BREAK)
+  throw new Error(`The demo stopped a claim that was ${when}.`)
+}
+
+/** Creator fees that wait go to the wallet that earns them. Inside tx(). */
+function collect(mint: string, p: DemoPool): bigint {
+  const all = BigInt(p.waiting.curve) + BigInt(p.waiting.pool)
+  if (all > 0n) {
+    move(p.launch!.treasury, SOL, all)
+    save(mint, { ...p, waiting: { curve: '0', pool: '0' } })
+  }
+  return all
+}
+/** Anybody can make pump.fun pay the creator fees out to whoever earns them. Null when nothing waits. */
+export const demoCollect = (mint: string): string | null => tx(() => {
+  const p = mustExist(mint), quote = collect(mint, p), signature = `demo-collected:${randomAddress()}`
+  if (quote > 0n) remember(p.launch!.treasury, { signature, signed: false, memo: null, quote, collected: quote })
+  return quote > 0n ? signature : null
+})
+/** Creator fees of trading that nobody has to act out trade by trade. They wait like all others. */
+export const demoEarned = (mint: string, quote: bigint) => tx(() => { const p = mustExist(mint); save(mint, { ...p, waiting: earned(p, p.amm ? 'pool' : 'curve', quote) }) })
+
+/** A coin that somebody launched on pump.fun without this site. Its creator fees go to that wallet. */
+export function demoOutside(o: { wallet: string; name: string; symbol: string; uri?: string }): string {
+  const mint = newCoin().mint
+  save(mint, { ...newDemoPool(), launch: { ...o, uri: o.uri ?? '', signature: `demo-outside:${mint}`, at: Date.now(), treasury: o.wallet } })
+  return mint
 }
 
 /**
@@ -201,17 +211,23 @@ export function demoSend(mint: string, from: string, to: string, what: { quote?:
 }
 
 /** Trades for real, at whatever the price is now, or throws and changes nothing. */
-function execute(mint: string, owner: string, side: 'buy' | 'sell', amountIn: bigint, minOut: bigint): DemoTrade {
-  const t = demoTrade(mustExist(mint), side, amountIn)
+function execute(mint: string, owner: string, side: 'buy' | 'sell', amountIn: bigint, minOut: bigint, tax = 0n): DemoTrade {
+  const t = demoTrade(mustExist(mint), side, amountIn, tax)
   if (t.received < minOut) throw new ChainError('failed', 'The price moved past your slippage limit, so nothing was traded. Try again.')
   move(owner, side === 'buy' ? SOL : mint, -t.paid)
   move(owner, side === 'buy' ? mint : SOL, t.received)
+  const at = placeOf(mustExist(mint)) === 'pool' ? 'pool' : 'curve'
   save(mint, t.next)
   // Like the event that every real swap leaves behind.
-  const volume = side === 'buy' ? t.paid : t.received + t.fee
-  run('INSERT INTO demo_trades(mint, price, volume, fee, at) VALUES(?,?,?,?,?)', mint, demoPrice(t.next), String(volume), String(t.fee), Date.now())
+  for (const e of t.events) {
+    const inWords = (r: Reserves) => ({ coin: String(r.coin), quote: String(r.quote) })
+    run('INSERT INTO demo_trades(mint, price, volume, fee, more, at) VALUES(?,?,?,?,?,?)', mint, e.price, String(e.volume), String(e.fee),
+      JSON.stringify({ at, side, creatorFee: String(e.creatorFee), before: inWords(e.before), after: inWords(e.after) } satisfies TradeWords), Date.now())
+  }
   return t
 }
+/** The rest of a trade in demo_trades, as JSON. */
+interface TradeWords { at: 'curve' | 'pool'; side: 'buy' | 'sell'; creatorFee: string; before: InText<Reserves>; after: InText<Reserves> }
 
 /** Somebody trades with another app, past this site. The most that fits: nobody spends more than they hold. */
 export function demoSwap(mint: string, owner: string, side: 'buy' | 'sell', amountIn: bigint): void {
@@ -225,10 +241,10 @@ function apply(intent: Intent) {
   const d = intent.data as Record<string, string>
   if (intent.kind === 'launch') {
     const pool = intent.data.state as DemoPool
-    if (stored(d.mint!)) throw new ChainError('intent_closed', 'This coin already exists.')
+    if (get('SELECT 1 FROM demo_pools WHERE mint = ?', d.mint!)) throw new ChainError('intent_closed', 'This coin already exists.')
     save(d.mint!, { ...pool, launch: { wallet: intent.wallet, signature: `demo:${intent.id}`, at: Date.now(), name: d.name!, symbol: d.symbol!, uri: d.uri!, treasury: d.treasury! } })
     move(d.treasury!, SOL, -balance(d.treasury!, SOL))
-    if (BigInt(d.firstBuy!) > 0n) execute(d.mint!, intent.wallet, 'buy', BigInt(d.firstBuy!), BigInt(d.minOut!))
+    if (BigInt(d.firstBuy!) > 0n) execute(d.mint!, intent.wallet, 'buy', BigInt(d.firstBuy!), BigInt(d.minOut!), RULES.firstSlotTax)
   } else if (intent.kind === 'swap') {
     execute(d.mint!, intent.wallet, d.side === 'sell' ? 'sell' : 'buy', BigInt(d.amountIn!), BigInt(d.minOut!))
   } else if (intent.kind === 'purchase') {
@@ -270,10 +286,19 @@ function once(kind: string, id: string, treasury: string, terms: Record<string, 
 export function demoAdapter(): FullAdapter {
   async function quote(ref: GameRef, side: 'buy' | 'sell', amountIn: bigint, slippageBps: number): Promise<QuoteView> {
     assertTrade(amountIn, slippageBps)
-    const t = demoTrade(mustExist(ref.mint), side, amountIn)
+    const q = quoteOf(mustTrade(mustExist(ref.mint)), RULES, side, amountIn, slippageBps)
+    if (q.amountOut === '0') throw new ChainError('bad_amount', 'That amount is too small to trade.')
+    return q
+  }
+  function stateOf(p: DemoPool, treasury: string | null): PoolState {
+    const m = marketIn(p), c = curveIn(p), start = endsOf(RULES.start), ends = m?.at === 'curve' ? endsOf(m.curve) : start, at = m?.at ?? 'moving', full = at === 'moving' ? c.realQuote : ends.full
+    const r = reservesIn(m ?? { at: 'curve', curve: c })
     return {
-      side, amountIn: String(t.paid), amountOut: String(t.received), minOut: String((t.received * BigInt(10_000 - slippageBps)) / 10_000n), feeQuote: String(t.fee),
-      priceImpact: t.impact,
+      priceQuote: demoPrice(p), startPrice: priceOf(RULES.start.vQuote, RULES.start.vToken), bondPrice: ends.bondPrice,
+      quoteRaised: at === 'curve' ? c.realQuote : full, quoteTarget: full, place: at, ammPool: p.amm?.address ?? null,
+      fees: asFeeRate(ratesOf(m ?? { at: 'pool', pool: { base: c.vToken, quote: c.vQuote, supply: c.supply } }, RULES)),
+      claimable: BigInt(p.waiting.curve) + BigInt(p.waiting.pool), road: p.launch?.treasury === treasury ? 'own' : 'lost',
+      mark: { at, coin: String(r.coin), quote: String(r.quote), virtual: String(at === 'pool' ? p.amm!.virtual : RULES.start.vQuote), waiting: at === 'pool' ? p.waiting.pool : p.waiting.curve },
     }
   }
   const wallet = (address: string) => {
@@ -287,6 +312,14 @@ export function demoAdapter(): FullAdapter {
     treasuryAddress,
     opsAddress,
     quote,
+    launchTerms: async () => termsOf(RULES, 0n),
+    lookAt: async (mint) => {
+      if (!isAddress(mint)) return { refused: 'That is not the address of a coin on Solana.' }
+      const p = stored(mint)
+      if (!p?.launch) return { refused: 'There is no coin with this address.' }
+      const { treasury: creator, name, symbol, uri } = p.launch
+      return { mint, pool: p.pool, creator, name, symbol, uri, state: stateOf(p, creator), tokenProgram: 'token2022' }
+    },
     coinBalance: async (owner, mint) => balance(owner, mint),
     // Play money has no accounts and no rent.
     opensAccount: async () => false,
@@ -342,41 +375,33 @@ export function demoAdapter(): FullAdapter {
       wallet(input.creator)
       if (input.firstBuy < 0n) throw new ChainError('bad_amount', 'Enter a first buy of zero or more.')
       if (balance(input.creator, SOL) < input.firstBuy) throw new ChainError('low_balance', NOT_ENOUGH_SOL)
-      const settings = curveSettings()
-      const params = curveConfig(await solUsd(), settings)
       const { mint } = input.coin ?? newCoin()
       const uri = metadataUriFor(input.metadataUri, mint)
-      const state = newDemoPool(params, settings.feeBps)
-      let minOut = 0n
+      const state = newDemoPool(), { full } = endsOf(RULES.start)
+      let minOut = 0n, first: QuoteView | null = null
       if (input.firstBuy > 0n) {
-        const t = demoTrade(state, 'buy', input.firstBuy)
-        if (t.paid !== input.firstBuy) throw new ChainError('bad_amount', `The first buy can be at most ${(Number(t.paid) / 1e9).toFixed(2)} SOL: that already buys the whole curve.`)
-        minOut = (t.received * 99n) / 100n
+        const q = first = quoteOf({ at: 'curve', curve: RULES.start }, RULES, 'buy', input.firstBuy, 100, RULES.firstSlotTax)
+        if (q.fills) throw new ChainError('bad_amount', `The first buy has to stay under ${(Number(full) / 1e9).toFixed(2)} SOL: that already buys the whole curve.`)
+        minOut = BigInt(q.minOut)
+        if (minOut <= 0n) throw new ChainError('bad_amount', 'That first buy is too small. Enter more, or zero.')
       }
-      const prepared = { mint, treasury: treasuryAddress(mint), pool: state.pool, config: state.config }
-      kvSet(`fee-bps:${state.config}`, settings.feeBps)
+      const prepared = { mint, treasury: treasuryAddress(mint), pool: state.pool }
       const intent = createIntent({
         kind: 'launch', gameId: input.gameId, wallet: input.creator, ttlMs: 10 * 60_000,
         data: { ...prepared, name: input.name, symbol: input.symbol, uri, firstBuy: String(input.firstBuy), minOut: String(minOut), state },
       })
-      return { ...prepared, signable: { kind: 'demo', intent }, quoteTarget: BigInt(state.curve.quoteTarget) }
+      return { ...prepared, signable: { kind: 'demo', intent }, quoteTarget: full, firstBuy: first }
     },
     async openLaunch(id) {
       const i = getIntent(id)
       return i?.status === 'open' && i.expiresAt > Date.now() ? { signable: { kind: 'demo', intent: id }, fresh: true } : null
     },
     async keeper() { return null },
-    async readyToLaunch() {},
+    async rehearse() { return null },
 
     async pool(ref) {
       const p = stored(ref.mint)
-      if (!p) return null
-      return {
-        priceQuote: demoPrice(p), startPrice: priceFromSqrt(new BN(p.curve.sqrtStartPrice)), bondPrice: priceFromSqrt(quoteConfig(p).migrationSqrtPrice as BN),
-        quoteRaised: p.damm ? BigInt(p.curve.quoteTarget) : BigInt(p.quoteReserve), quoteTarget: BigInt(p.curve.quoteTarget),
-        graduated: p.damm !== null, dammPool: p.damm?.address ?? null, totalFeesQuote: BigInt(p.totalFees),
-        claimableOps: BigInt(p.opsFees), claimableTreasury: BigInt(p.treasuryFees),
-      }
+      return p ? stateOf(p, ref.treasury) : null
     },
 
     async prepareSwap(ref, owner, side, amountIn, slippageBps) {
@@ -411,28 +436,47 @@ export function demoAdapter(): FullAdapter {
       return { signature }
     },
 
-    async claimFees(ref, opts = {}) {
-      const price = await solUsd()
-      const key = `claim:${ref.gameId}`
-      return tx((): ClaimResult | null => {
-        const prior = kvGet<Recorded>(key)
-        // Paid out but never written to the ledger (a crash in between): hand it back again.
-        if (prior && !get(`SELECT 1 FROM ledger WHERE ref = ? AND kind IN ('ops_fee','treasury_fee')`, prior.signature)) {
-          return { signature: prior.signature, ops: BigInt(prior.ops!), treasury: BigInt(prior.treasury!) }
-        }
+    async claimFees(ref, ask) {
+      if (ref.origin === 'registered') return null
+      const least = ask.force ? 0 : MIN_CLAIM_USD / (await solUsd()), sent = `claim:${ref.gameId}`, kept = `claim-terms:${ref.gameId}`
+      // Two steps like on the real chain: what is asked is written down first, and then it lands.
+      const terms = tx(() => {
+        const prior = kvGet<Recorded>(sent)
+        // Landed but never written to the ledger (a crash in between): hand it back instead of claiming again.
+        if (prior && !get(`SELECT 1 FROM ledger WHERE ref = ? AND kind IN ('ops_fee','treasury_fee')`, prior.signature)) return prior
+        if (prior) run('DELETE FROM kv WHERE key IN (?,?)', sent, kept)
         const p = mustExist(ref.mint)
-        const ops = BigInt(p.opsFees)
-        const treasury = BigInt(p.treasuryFees)
-        if (ops <= 0n || treasury <= 0n) return null
-        if (!opts.force && (Number(ops + treasury) / 1e9) * price < MIN_CLAIM_USD) return null
-        const signature = `demo-claim:${randomAddress()}`
-        move(opsAddress(), SOL, ops)
-        move(ref.treasury, SOL, treasury)
-        save(ref.mint, { ...p, opsFees: '0', treasuryFees: '0' })
-        kvSet(key, { signature, ops: String(ops), treasury: String(treasury) } satisfies Recorded)
-        remember(ref.treasury, { signature, signed: true, memo: null, quote: treasury, ops })
-        return { signature, ops, treasury }
+        if (p.launch?.treasury !== ref.treasury) return null
+        const free = payoutsHeld() === null, due = BigInt(p.waiting.curve) + BigInt(p.waiting.pool), spare = balance(ref.treasury, SOL) + due
+        const old = kvGet<Recorded>(kept)
+        // While payouts are held, a claim only passes on what it brings itself.
+        if (old && BigInt(old.ops!) <= (free ? spare : due)) return old
+        if (old && !free) return null
+        const income = due + (free ? ask.unsorted() : 0n)
+        if (income <= 0n || Number(income) / 1e9 < least) return null
+        const side = (old?.side as ClaimSide | undefined) ?? ask.side(), part = side === 'build' ? income : income / 2n, ops = part < spare ? part : spare
+        if (ops <= 0n) return null
+        const fresh: Recorded = { signature: '', id: old?.id ?? crypto.randomUUID(), side, income: String(side === 'build' ? ops : income), ops: String(ops) }
+        kvSet(kept, fresh)
+        return fresh
       })
+      if (!terms) return null
+      const result = (r: Recorded): ClaimResult => ({
+        signature: r.signature, terms: { id: r.id!, side: r.side as ClaimSide, income: BigInt(r.income!), ops: BigInt(r.ops!) }, collected: BigInt(r.collected!), ops: BigInt(r.ops!),
+      })
+      if (terms.signature) return result(terms)
+      breaks('written')
+      const landed = tx(() => {
+        const collected = collect(ref.mint, mustExist(ref.mint)), ops = BigInt(terms.ops!), signature = `demo-claim:${terms.id}`
+        move(ref.treasury, SOL, -ops)
+        move(opsAddress(), SOL, ops)
+        remember(ref.treasury, { signature, signed: true, memo: claimMemo(terms.id!, terms.side as ClaimSide), quote: collected - ops, collected, ops })
+        const out: Recorded = { ...terms, signature, collected: String(collected) }
+        kvSet(sent, out)
+        return out
+      })
+      breaks('landed')
+      return result(landed)
     },
 
     spendable: async (ref) => balance(ref.treasury, SOL),
@@ -440,10 +484,10 @@ export function demoAdapter(): FullAdapter {
     async buyback(ref, quoteIn, id) {
       if (quoteIn <= 0n) throw new ChainError('bad_amount', 'Enter an amount above zero.')
       const r = once('buyback', id, ref.treasury, { quoteIn: String(quoteIn), mint: ref.mint }, () => {
-        const preview = demoTrade(mustExist(ref.mint), 'buy', quoteIn)
-        if (preview.paid !== quoteIn) throw new ChainError('too_big', 'There is not that much left on the curve. Use a smaller amount.')
-        if (preview.impact > MAX_BUYBACK_IMPACT) throw new ChainError('too_big', `This purchase would move the price by ${(preview.impact * 100).toFixed(1)}%. The limit is 5%, so use a smaller amount.`)
-        const { received } = execute(ref.mint, ref.treasury, 'buy', quoteIn, preview.received)
+        const preview = quoteOf(mustTrade(mustExist(ref.mint)), RULES, 'buy', quoteIn, 0), most = hardStopFor(preview.fees.totalBps)
+        if (preview.priceImpact > most) throw new ChainError('too_big', `This purchase would move the price by ${(preview.priceImpact * 100).toFixed(1)}%. The limit is ${(most * 100).toFixed(1)}%, so use a smaller amount.`)
+        if (preview.fills) throw new ChainError('too_big', 'The curve is almost full. Use a smaller amount.')
+        const { received } = execute(ref.mint, ref.treasury, 'buy', quoteIn, BigInt(preview.amountOut))
         return { quote: -quoteIn, coin: received, more: { coinOut: String(received) } }
       })
       return { signature: r.signature, coinOut: BigInt(r.coinOut!) }
@@ -464,8 +508,9 @@ export function demoAdapter(): FullAdapter {
     async burn(ref, coin, id) {
       if (coin <= 0n) throw new ChainError('bad_amount', 'There is nothing to burn.')
       const { signature } = once('burn', id, ref.treasury, { coin: String(coin), mint: ref.mint }, () => {
-        mustExist(ref.mint)
+        const p = mustExist(ref.mint)
         move(ref.treasury, ref.mint, -coin)
+        save(ref.mint, { ...p, burned: String(BigInt(p.burned) + coin) })
         return { coin: -coin }
       })
       return { signature }
@@ -491,24 +536,22 @@ export function demoAdapter(): FullAdapter {
       return signatures.map((signature) => {
         const r = get<{ tx: string }>('SELECT tx FROM demo_txs WHERE treasury = ? AND signature = ?', ref.treasury, signature)
         if (!r) throw new ChainError('pending', 'This demo transaction does not exist.')
-        const t = JSON.parse(r.tx) as { signed: boolean; memo: string | null; quote: string; coin: string; ops: string; others: { wallet: string; coin: string }[] }
-        return { signature, signed: t.signed, memo: t.memo, quote: BigInt(t.quote), coin: BigInt(t.coin), ops: BigInt(t.ops), others: t.others.map((o) => ({ wallet: o.wallet, coin: BigInt(o.coin) })) }
+        const t = JSON.parse(r.tx) as { signed: boolean; memo: string | null; quote: string; collected?: string; coin: string; ops: string; others: { wallet: string; coin: string }[] }
+        return { signature, signed: t.signed, memo: t.memo, quote: BigInt(t.quote), collected: BigInt(t.collected ?? 0), claim: t.signed ? claimOf(t.memo) : null, coin: BigInt(t.coin), ops: BigInt(t.ops), others: t.others.map((o) => ({ wallet: o.wallet, coin: BigInt(o.coin) })) }
       })
     },
 
     async newTrades(ref, from) {
-      const list = all<{ id: number; at: number }>('SELECT id, at FROM demo_trades WHERE mint = ? AND id > ? ORDER BY id', ref.mint, from.slot)
-      return { marks: list.map((t): TradeMark => ({ signature: String(t.id), slot: t.id, at: t.at, pool: ref.pool })), whole: true }
+      const list = all<{ id: number; at: number; place: string | null }>(`SELECT id, at, json_extract(more, '$.at') place FROM demo_trades WHERE mint = ? AND id > ? ORDER BY id`, ref.mint, from.slot)
+      return { marks: list.map((t): TradeMark => ({ signature: String(t.id), slot: t.id, at: t.at, pool: t.place === 'pool' ? ref.ammPool ?? ref.pool : ref.pool })), whole: true }
     },
 
     async readTrades(_ref, marks) {
       return marks.map((m): ChainTrade[] => {
-        const t = get<{ price: number; volume: string; fee: string; at: number }>('SELECT price, volume, fee, at FROM demo_trades WHERE id = ?', m.slot)!
-        return [{ price: t.price, volume: BigInt(t.volume), fee: BigInt(t.fee), at: t.at }]
+        const t = get<{ price: number; volume: string; fee: string; more: string; at: number }>('SELECT price, volume, fee, more, at FROM demo_trades WHERE id = ?', m.slot)!
+        const { side, creatorFee, before, after } = JSON.parse(t.more) as TradeWords, back = (r: InText<Reserves>): Reserves => ({ coin: BigInt(r.coin), quote: BigInt(r.quote) })
+        return [{ price: t.price, volume: BigInt(t.volume), fee: BigInt(t.fee), at: t.at, side, creatorFee: BigInt(creatorFee), before: back(before), after: back(after) }]
       })
     },
-
-    // Demo pools bond inside the trade that fills them.
-    graduate: async () => false,
   }
 }

@@ -76,7 +76,7 @@ export function opsAddress(): string {
 
 export const keeperPath = () => path.resolve(/* turbopackIgnore: true */ process.cwd(), env().KEEPER_KEYPAIR_PATH)
 
-/** The keeper pays network fees, creates curve configs and signs fee claims. */
+/** The keeper pays network fees and signs claims. It earns nothing. */
 export function keeperSecretKey(file = keeperPath()): Uint8Array {
   if (!existsSync(/* turbopackIgnore: true */ file)) throw new Error(`No keeper key at ${file}. Run "npm run chain:setup" to create one.`)
   let bytes: unknown

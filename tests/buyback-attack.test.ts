@@ -25,7 +25,7 @@ const count = (id: string, kind: string) => all(`SELECT 1 FROM ledger WHERE game
 const bought = (id: string) => count(id, 'buyback'), burned = (id: string) => count(id, 'burn')
 const pot = (id: string) => L.pots(id).burn
 const priceOf = async (id: string) => (await k.chain().pool(k.games.gameRef(k.row(id))))!.priceQuote
-const income = async (id: string, sol = 3n) => { await k.trade(id, buyer, 'buy', sol * SOL); await k.syncGame(id); await k.claimGameFees(id) }
+const income = async (id: string, sol = 3n) => { await k.trade(id, buyer, 'buy', sol * SOL); await k.syncGame(id); await k.earn(id, 60_000_000n) }
 /** Money that somebody sent for buybacks, so that the pot is much larger than the market. */
 const gift = async (id: string, sol: bigint) => {
   for (let left = sol; left > 0n; left -= 100n) demoSend(k.row(id).mint!, wallet(), k.row(id).treasury, { quote: (left < 100n ? left : 100n) * SOL })
@@ -140,7 +140,7 @@ describe('one reason is one purchase, wherever it stops', () => {
 })
 
 describe('nobody earns on a buyback', () => {
-  test('it moves the price by at most 5%, as the pages say, however much there is', async () => {
+  test('it moves the price by less than a purchase and a sale cost, however much there is', async () => {
     for (const set of [[bb({ on: 'runs', every: 1 })], undefined]) {
       const g = await game(set)
       await gift(g.id, 20n)
@@ -150,8 +150,9 @@ describe('nobody earns on a buyback', () => {
       await work(g.id)
       expect(bought(g.id)).toBe(n + 1)
       const moved = await priceOf(g.id) / before - 1
-      expect(moved).toBeGreaterThan(0.02)
-      expect(moved).toBeLessThanOrEqual(0.05)
+      // 1.25% twice, a little less than that. A purchase is halved until it fits, so it is at least half of what it may be.
+      expect(moved).toBeGreaterThan(0.011)
+      expect(moved).toBeLessThanOrEqual(0.024)
     }
   })
   test('buying right before it and selling right after it loses money', async () => {
@@ -166,6 +167,30 @@ describe('nobody earns on a buyback', () => {
       await k.trade(g.id, thief, 'sell', await k.chain().coinBalance(thief, k.row(g.id).mint!))
       expect([sol, await sum() < had]).toEqual([sol, true])
     }
+  })
+  test('the same in the pool, at every step of the fee, down to the lowest one', async () => {
+    const seen = new Set<number>()
+    // The more the coin is worth, the smaller the fee is, and the less a purchase may move the price.
+    for (const whale of [1n, 100n, 400n, 1500n, 6000n, 40_000n]) {
+      const g = await game([bb({ on: 'runs', every: 1 })]), thief = wallet(), rich = wallet()
+      for (const w of [thief, rich]) run(`INSERT INTO demo_balances(owner, mint, amount) VALUES(?,'SOL',?)`, w, String(100_000n * SOL))
+      for (const part of [90n, whale]) await k.trade(g.id, rich, 'buy', part * SOL)
+      await gift(g.id, 5000n); await k.syncGame(g.id); await work(g.id)
+      k.played(g.id, thief, 1)
+      const row = k.row(g.id), before = await priceOf(g.id), n = bought(g.id)
+      expect(row.graduated_at).not.toBeNull()
+      const sum = () => k.chain().quoteBalance(thief), had = await sum()
+      await k.trade(g.id, thief, 'buy', (whale * SOL) / 20n)
+      await work(g.id)
+      expect(bought(g.id)).toBe(n + 1)
+      const fee = k.row(g.id).fee_bps
+      seen.add(fee)
+      await k.trade(g.id, thief, 'sell', await k.chain().coinBalance(thief, row.mint!))
+      expect([fee, await sum() < had]).toEqual([fee, true])
+      expect(await priceOf(g.id) / before - 1).toBeLessThanOrEqual((2 * fee) / 10_000)
+    }
+    expect([...seen].length, [...seen].join()).toBeGreaterThan(3)
+    expect(Math.min(...seen)).toBeLessThanOrEqual(30)
   })
   test('a pot that is far too large for the market still buys, a little at a time', async () => {
     const g = await game([bb({ on: 'minutes', every: 10 })])

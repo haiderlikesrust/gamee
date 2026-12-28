@@ -63,7 +63,7 @@ export function LiveNow({ game, wallet, onMore }: { game: GameDetail; wallet: st
     ...(again ? [{ at: againAt(again, planOf(again)!), line: <Again key="again" c={again} plan={planOf(again)!} /> }] : []),
   ].toSorted((a, b) => a.at - b.at)
   const past = game.results.length > 0 || (game.counting?.length ?? 0) > 0
-  if (!running.length && !waiting.length && !past) return null
+  if ((!running.length && !waiting.length && !past) || !game.prizes.open) return null
   return (
     <section aria-label="Contests and events" className="mt-5 grid gap-x-12 gap-y-8 rounded-card bg-surface p-5 sm:p-7 md:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(260px,1fr))]">
       {running.length > 0 && (

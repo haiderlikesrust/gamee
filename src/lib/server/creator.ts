@@ -22,7 +22,7 @@ import { roomsAt } from './env'
 import { notePast } from './fair/runs'
 import { fail, parse } from './http'
 import { budget, usdMicros } from './ledger'
-import { dialsOf, economyOf, findGame, gameById, liveManifest, mustOwn, payoutsOn, settingsOf } from './lookup'
+import { dialsOf, economyOf, findGame, gameById, liveManifest, mustOwn, payoutsOn, prizesOpen, settingsOf } from './lookup'
 import { DAY, MINUTE } from './rate'
 import { openRounds, ruleRound, rulesOf, type EventRules } from './rounds'
 import { keepSold } from './shop'
@@ -252,17 +252,18 @@ export function checkLaunchEvents(cups: LaunchCup[], dials: DialView[], without:
   return cups.map((c) => ({ ...c, twist: { ...c.twist, dials: checkDials(c.twist.dials, dials), look: lookIn(c.twist.look, without) } }))
 }
 
-/** The coin is out, so its events get their times. Called once, in the same step that makes the game live. */
-export function startLaunchEvents(gameId: string): void {
+/** The first version is out, so the events planned with the launch get their times. Called once, by openPrizes(). */
+export function startLaunchEvents(gameId: string, from: number): void {
   const row = gameById(gameId)
-  if (!row?.launch_events || !row.launched_at) return
-  for (const c of JSON.parse(row.launch_events) as LaunchCup[]) addPlanned(row, atLaunch(c, row.launched_at))
+  if (!row?.launch_events) return
+  for (const c of JSON.parse(row.launch_events) as LaunchCup[]) addPlanned(row, atLaunch(c, from))
 }
 
 /** meant: as above. */
 export function planEvent(row: GameRow, wallet: string, input: unknown, meant = false): { id: string } {
   mustOwn(row, wallet)
   if (!payoutsOn()) fail(409, 'payouts_off', 'Payouts are switched off on this site right now, so there is no prize to plan with.')
+  if (!prizesOpen(row)) fail(409, 'prizes_later', 'You can plan events as soon as the AI has built the first version of this game. Until then all trading fees pay for building it, so there is nothing to win yet.')
   const { startsAt, endsAt, ...rules }: CupInput = parse(cupSchema, input)
   if (withOthers(rules)) needsRooms([rules.name])
   const now = Date.now()
@@ -304,7 +305,7 @@ export const MIN_REQUEST_USD = 0.5
  */
 export function requestChange(row: GameRow, wallet: string, instructions: string, budgetUsd: number, meant = false): string | null {
   mustOwn(row, wallet)
-  if (!row.version_n) fail(409, 'no_version', 'The first version is still being published. Try again in a minute.')
+  if (!row.version_n) fail(409, 'no_version', 'The starting game is still being published. Try again in a minute.')
   const micros = Math.min(usdMicros(budgetUsd), DIRECT.most)
   if (micros < usdMicros(MIN_REQUEST_USD)) fail(400, 'too_small', `Give the AI at least $${MIN_REQUEST_USD.toFixed(2)} for a change.`)
   const open = meant ? undefined : openRequest(instructions, storedBrief(row.id)?.not ?? [], madeOf(row))

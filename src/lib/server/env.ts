@@ -67,12 +67,6 @@ const schema = z.object({
   SITE_URL: z.preprocess(blankAsUndefined, z.url().default('http://localhost:3000')),
   SESSION_SECRET: str(),
   ADMIN_WALLETS: str(),
-  /**
-   * The address of the site's own coin, once it is launched here like any other. Pages pin it and show it in gold. Only
-   * here and never on the admin page: a stolen admin session must not be able to point everybody at another coin.
-   * A wrong address stops nothing, it counts as not set. The log and the admin page say why, see platform.ts.
-   */
-  PLATFORM_MINT: str(),
   OPS_WALLET: str(),
   OPENROUTER_API_KEY: str(),
   HIGGSFIELD_KEY_ID: str(),
@@ -92,11 +86,10 @@ const schema = z.object({
   /** Only while games move to a new seed: the one before, so that treasuries which have not moved yet still open. */
   TREASURY_SEED_OLD: str(),
   PAYOUTS_ENABLED: z.preprocess((v) => String(v ?? '').trim().toLowerCase() === 'true', z.boolean()),
-  TRADE_FEE_BPS: num(300, 25, 1000),
-  START_CAP_USD: num(2000, 100, 1e7),
-  BOND_CAP_USD: num(30000, 1000, 1e9),
-  TARGET_BUDGET_USD: num(100, 5, 100000),
+  TARGET_BUDGET_USD: num(30, 5, 100000),
   STARTER_BUDGET_USD: num(0.5, 0, 50),
+  /** New games that get starter money and a picture in one day, for the whole site. The ones after that get it as soon as their own creator fees come in. */
+  STARTERS_A_DAY: int(60, 0, 100_000),
   OPS_HAIRCUT_BPS: num(1000, 0, 9000),
   AUTOFIX_INTERVAL_MINUTES: num(60, 1, 10080),
   /** Browsers that the worker has open at the same time to test games. Without a graphics card each one takes all the processor it gets. */
@@ -146,10 +139,16 @@ function agreed(note: string | undefined) {
   return Date.parse(day) <= Date.now() + 86_400_000
 }
 
+/** With the longest name and a first buy, a launch is then exactly as large as Solana allows. scripts/chain-prove.ts measures it. */
+export const LONGEST_SITE = 28
+/** Settings that meant something before coins launched on pump.fun. */
+const GONE = ['TRADE_FEE_BPS', 'START_CAP_USD', 'BOND_CAP_USD', 'PLATFORM_MINT']
+
 function load() {
   const env = schema.parse(process.env)
+  const gone = GONE.filter((name) => process.env[name]?.trim())
+  if (gone.length) console.warn(`[settings] ${gone.join(', ')} no longer ${gone.length === 1 ? 'does' : 'do'} anything and can go from .env.local. pump.fun sets the fees and the prices, and your own coin is chosen on the admin page.`)
   const problems: string[] = []
-  if (env.BOND_CAP_USD <= env.START_CAP_USD) problems.push('BOND_CAP_USD must be higher than START_CAP_USD')
   if (env.AI_MODE === 'openrouter' && !env.OPENROUTER_API_KEY) problems.push('AI_MODE=openrouter needs OPENROUTER_API_KEY')
   if (!env.HIGGSFIELD_KEY_ID !== !env.HIGGSFIELD_KEY_SECRET) problems.push('HIGGSFIELD_KEY_ID and HIGGSFIELD_KEY_SECRET belong together: set both or neither')
   const rooms = env.ROOMS_URL ? urlProblem(env.ROOMS_URL) : null
@@ -166,6 +165,7 @@ function load() {
     if (env.CHAIN_MODE === 'mainnet') {
       if (!env.RPC_URL) problems.push('RPC_URL is required on mainnet')
       if (!env.SITE_URL.startsWith('https://')) problems.push('SITE_URL must be your public https domain on mainnet')
+      if (new URL(env.SITE_URL).origin.length > LONGEST_SITE) problems.push(`SITE_URL may have ${LONGEST_SITE} characters at most, because the launch of every coin carries it and has to fit in one transaction`)
       if (env.COLLECTOR_CRYPT_MODE === 'live') {
         if (!env.COLLECTOR_CRYPT_API_KEY) problems.push('COLLECTOR_CRYPT_MODE=live needs COLLECTOR_CRYPT_API_KEY')
         if (!agreed(env.COLLECTOR_CRYPT_APPROVAL)) problems.push('COLLECTOR_CRYPT_MODE=live needs COLLECTOR_CRYPT_APPROVAL: who agreed in writing and when, for example "Jane Doe, 2027-01-15"')

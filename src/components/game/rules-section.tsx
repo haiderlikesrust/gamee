@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from 'react'
 import { MiniBar, POT_FILL } from '@/components/rules/split-bar'
 import { PotIcon } from '@/components/rules/icons'
+import { feeShares, percentOf, PRIZES_LATER } from '@/lib/prizes'
 import { ofTrades } from '@/lib/split'
 import { TogetherRules } from '@/components/together/page-bits'
 import { Button, cx } from '@/components/ui'
@@ -10,7 +11,7 @@ import { coins, usd } from '@/lib/client'
 import { describeGroup, describePerks, describeRule, describeRulePay, describeSplit } from '@/lib/rules'
 import { POT_IDS, POTS, type GameDetail, type PlayerState, type PotId, type PublicConfig } from '@/lib/types'
 import { Ago, CoinLogo, GoTo, SectionHead, TimeLeft, together } from './bits'
-import { HUNDRED, isFresh, ofHundred } from './first-day'
+import { HUNDRED, isFresh } from './first-day'
 import { CheckIcon, SparkIcon } from './icons'
 
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
@@ -59,13 +60,16 @@ export function Treasury({ game, config, payouts }: { game: GameDetail; config: 
   const { treasury: t } = game
   const { fees, shop } = game.economy.treasury
   const used = POT_IDS.filter((p) => fees[p] > 0 || (p !== 'build' && shop[p] > 0) || t.pots[p].usd >= 0.01)
-  const of = ofHundred(config)
+  /** What the treasury gets of a trade from the first version on. */
+  const bps = feeShares(game.fees, config).treasury, ours = game.origin === 'launched'
   // Before the first trade there would be a zero in every pot. What a trade does is known already.
-  const fresh = isFresh(game) && t.usd < 0.01
+  const fresh = isFresh(game) && t.usd < 0.01, open = game.prizes.open
   return (
     <section>
       <SectionHead title="Where the money goes" aside={!fresh && <p className="num text-[17px] text-ink-2">Holds <span className="font-display text-2xl font-semibold text-ink">{usd(t.usd)}</span>, earned {usd(t.earnedUsd)}</p>}>
-        {fresh ? `Nobody has traded yet. Of every ${HUNDRED} that people trade, ${usd(of.game)} goes to the treasury of this game. This is what the creator wants to do with it.` : 'A part of every trade goes to the treasury of this game, and the creator decides what it is for.'}
+        {!ours ? 'The trading fees of this coin go to the wallet that launched it. The treasury holds what is sent to it and what players spend in the shop, and this is what it is for.'
+          : !open ? `Until the AI has built the first version, everything this game gets from trading pays the AI. After that, ${percentOf(bps)} of every trade goes to the treasury of this game. This is what the creator wants to do with it.`
+          : fresh ? `Of every ${HUNDRED} that people trade, ${usd(ofTrades(100, 100, bps))} goes to the treasury of this game. This is what the creator wants to do with it.` : 'A part of every trade goes to the treasury of this game, and the creator decides what it is for.'}
       </SectionHead>
       <MiniBar parts={fees} className="h-5!" />
       <ul className={cx('num mt-6 grid gap-x-10 gap-y-6 sm:grid-cols-2', used.length >= 4 ? 'lg:grid-cols-4' : used.length === 3 && 'lg:grid-cols-3')}>
@@ -74,7 +78,7 @@ export function Treasury({ game, config, payouts }: { game: GameDetail; config: 
             <span className={cx('grid size-10 shrink-0 place-items-center rounded-[14px] text-white', POT_FILL[p])}><PotIcon pot={p} /></span>
             <div className="min-w-0">
               <h3 className="text-lg leading-tight">{POTS[p].name}{fees[p] > 0 && <span className="font-sans font-normal text-ink-3"> {fees[p]}%</span>}</h3>
-              <p className="mt-0.5 font-display text-2xl font-semibold leading-tight">{!fresh ? usd(t.pots[p].usd) : fees[p] > 0 ? <>{usd(ofTrades(fees[p], 100, of.bps))} <span className="font-sans text-[15px] font-normal text-ink-2">of {HUNDRED} traded</span></> : <span className="font-sans text-[17px] font-normal">From the shop</span>}</p>
+              <p className="mt-0.5 font-display text-2xl font-semibold leading-tight">{!fresh ? usd(t.pots[p].usd) : fees[p] > 0 && !ours ? <span className="font-sans text-[17px] font-normal">Empty so far</span> : fees[p] > 0 ? <>{usd(ofTrades(fees[p], 100, bps))} <span className="font-sans text-[15px] font-normal text-ink-2">of {HUNDRED} traded</span></> : <span className="font-sans text-[17px] font-normal">From the shop</span>}</p>
               <p className="mt-1 max-w-[46ch] text-[15px] text-ink-2">{fresh ? willLine(p, game) : didLine(p, game)}</p>
             </div>
           </li>
@@ -110,7 +114,7 @@ export function RuleLine({ rule, game, brief }: { rule: GameDetail['economy']['r
       <span aria-hidden className={cx('mt-0.5 grid size-7 shrink-0 place-items-center rounded-full', waits ? 'bg-sunken text-ink-2 dark:bg-line' : 'bg-up-soft text-up')}>{waits ? <SparkIcon className="size-4" /> : <CheckIcon className="size-4" />}</span>
       <div className="min-w-0">
         <p className="num max-w-[60ch] text-lg leading-snug [overflow-wrap:anywhere] sm:text-xl sm:leading-snug">{describeRule(rule, game)}</p>
-        {(waits || !brief) && <p className="mt-1 text-[15px] text-ink-3">{over ? 'Its time is over.' : waits ? 'Not in the game yet. It comes with the next build.' : 'Works now'}</p>}
+        {(waits || !brief) && <p className="mt-1 text-[15px] text-ink-3">{over ? 'Its time is over.' : waits ? 'Not in the game yet. It comes with the next build.' : !game.prizes.open && rule.then.some((t) => t.do === 'coins') ? 'Pays coins once the first version is built' : 'Works now'}</p>}
       </div>
     </li>
   )
@@ -125,7 +129,7 @@ function RuleList({ game, payouts }: { game: GameDetail; payouts: boolean | unde
     <section>
       <SectionHead title="What happens when">{rules.length ? undefined : 'The creator has not written a rule for this game yet. It plays the way it was built.'}</SectionHead>
       {rules.length > 0 && <ul className={cx('grid gap-x-12 gap-y-7', rules.length > 3 && 'lg:grid-cols-2')}>{rules.map((r) => <RuleLine key={r.id} rule={r} game={game} />)}</ul>}
-      {pays && payouts !== false && <p className="num mt-7 max-w-[70ch] text-[15px] text-ink-2">{pays}{game.rulePot?.older && <> This counts from the next payment, in <TimeLeft ts={game.rulePot.endsAt} />.</>}</p>}
+      {pays && payouts !== false && <p className="num mt-7 max-w-[70ch] text-[15px] text-ink-2">{!game.prizes.open && `${PRIZES_LATER} Until then no rule pays coins. `}{pays}{game.rulePot?.older && <> This counts from the next payment, in <TimeLeft ts={game.rulePot.endsAt} />.</>}</p>}
     </section>
   )
 }

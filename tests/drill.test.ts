@@ -12,7 +12,8 @@ import { contest, event, fees, HOUR, kit, plan, SOL, UNIT, wallet } from './kit'
 
 const k = await kit('drill')
 const { all, chain, L, rounds, treasury } = k
-const { demoSend } = await import('../src/lib/server/chain/demo')
+const { openPrizes } = await import('../src/lib/server/prizes-open')
+const { demoEarned, demoSend } = await import('../src/lib/server/chain/demo')
 const { finder } = await import('../src/lib/server/chain/find')
 const { saveImage } = await import('../src/lib/server/uploads')
 const { preparePurchase } = await import('../src/lib/server/shop')
@@ -35,12 +36,17 @@ async function launched(name: string, buyers: string[]) {
   const draft: Draft = { name, symbol: 'DRILL', logo, description: name, links: {}, prompt: 'Drift racing in the rain', builder: 'claude', higgsfield: false, plugins: {}, settings: { dials: {}, look: {}, minutes: 0, news: '', wishes: {}, never: '' }, economy }
   const p = await k.launch.prepareLaunch(draft, who, 0n)
   await k.launch.settleIntent(p.signable.intent, `demo:${p.signable.intent}`, who)
+  // The first claims pay the AI alone. Then its first version is out, and half of what comes in fills the pots.
+  await k.earn(p.gameId, 30_000_000n)
+  openPrizes(p.gameId, Date.now())
   await busy(p.gameId, buyers)
-  rounds.openRounds(p.gameId)
+  // Runs in these tests began a minute before they are written down.
+  k.pass(2 * 60_000)
   return { id: p.gameId, creator: who }
 }
 async function busy(id: string, buyers: string[]) {
-  for (const b of buyers) await k.trade(id, b, 'buy', 6n * SOL)
+  // Each of them stands for many others who trade as well.
+  for (const b of buyers) { await k.trade(id, b, 'buy', 6n * SOL); demoEarned(k.row(id).mint!, 130_000_000n) }
   await k.syncGame(id)
   await k.claimGameFees(id, { force: true })
 }
@@ -189,7 +195,10 @@ test('a copy that knows the winners: one was paid later, the others get exactly 
 
   await disaster(async () => { await B.restoreCopy({ copy: (await B.listCopies(PLACE))[0]! }) })
   await comparePass()
-  expect(all('SELECT id, wallet, coin FROM rewards WHERE game_id = ? ORDER BY rank', id)).toEqual(promised)
+  // Their parts are worked out from the one part that the chain knows, so rounding may leave them one millionth of a coin short, and never above.
+  const again = all<{ id: string; wallet: string; coin: string }>('SELECT id, wallet, coin FROM rewards WHERE game_id = ? ORDER BY rank', id)
+  expect(again.map((r) => [r.id, r.wallet])).toEqual(promised.map((r) => [r.id, r.wallet]))
+  for (const [i, r] of again.entries()) expect([0n, 1n]).toContain(BigInt(promised[i]!.coin) - BigInt(r.coin))
   expect(all('SELECT status FROM rewards WHERE game_id = ? ORDER BY rank', id).map((r) => (r as { status: string }).status)).toEqual(['pending', 'paid', 'pending'])
   await work([id])
   expect(all(`SELECT 1 FROM rewards WHERE status = 'pending'`)).toEqual([])

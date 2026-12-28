@@ -1,40 +1,46 @@
-import { get, kvGet, run } from './db'
+import { get, run } from './db'
 import { HOUR } from './rate'
-import type { Recovered } from './recover'
 
-// How much was traded, hour by hour. The chain only knows the fees of a coin's whole life, and every trade pays the same
-// rate, so what a look finds on top of the look before it was traded in between. The past before the first look is one
-// number without a time, and nobody spreads it over hours.
+// How much was traded, hour by hour. pump.fun keeps no sum over the life of a coin, so this one is ours: every trade is read
+// once from the chain and counted in the hour in which it happened. candles.ts reads them, and calls this in the same
+// transaction in which it writes down how far it has read. So nothing counts twice and nothing is left out, whatever is cut
+// off, started twice or put back from a copy.
+//
+// When a coin is too busy to be read trade by trade, a part of them is read and the rest worked out. Those hours say so.
 
 export const hourOf = (ts: number) => Math.floor(ts / HOUR) * HOUR
 
-/** Lifetime volume in lamports. A rate can have a fraction of a hundredth of a percent. */
-export const volumeOf = (fees: bigint, feeBps: number) => (fees * 1_000_000n) / BigInt(Math.round(feeBps * 100))
+/** Lamports. quote: what reached the price. fees: everything the traders paid on top, creator: the part of it for the creator. */
+export interface Sold { at: number; quote: bigint; fees: bigint; creator: bigint }
 
-/**
- * Writes down what was traded since the last look, in the hour of this look. Call it in the transaction that writes the
- * price. Each line is the difference of two lifetime sums, so the lines of a coin always add up to what the chain says,
- * whatever was missed: a stopped worker, a failed look, or the time since a backup that was restored.
- */
-export function recordTrades(gameId: string, launchedAt: number | null, fees: bigint, feeBps: number, now = Date.now()): void {
-  const hour = hourOf(now)
-  run('INSERT OR IGNORE INTO site_hours(hour) VALUES(?)', hour)
-  const quote = volumeOf(fees, feeBps)
-  let last = get<{ quote: string }>('SELECT quote FROM traded_until WHERE game_id = ?', gameId)
-  if (!last) {
-    // A coin that is older than the recording was traded before, and nobody knows when. One that came later starts at zero.
-    // The day of a launch that the chain has forgotten is only the day on which the coin was put back.
-    const known = launchedAt !== null && !kvGet<Recovered>(`recovered:${gameId}`)?.ageless
-    const began = get<{ hour: number }>('SELECT MIN(hour) hour FROM site_hours')!.hour
-    last = { quote: known && launchedAt >= began - HOUR ? '0' : String(quote) }
-    run('INSERT INTO traded_until(game_id, quote, fees) VALUES(?,?,?)', gameId, last.quote, String(fees))
+/** The site has looked at the chain in this hour. An hour without a line was not watched. */
+export const noteLook = (now: number) => void run('INSERT OR IGNORE INTO site_hours(hour) VALUES(?)', hourOf(now))
+
+/** Only inside the transaction that moves the place up to which the trades of this coin are read. about: worked out, not read. */
+export function bookTrades(gameId: string, trades: Sold[], about = false): void {
+  const hours = new Map<number, bigint>(), sum = { quote: 0n, fees: 0n, creator: 0n }
+  for (const t of trades) {
+    hours.set(hourOf(t.at), (hours.get(hourOf(t.at)) ?? 0n) + t.quote)
+    sum.quote += t.quote; sum.fees += t.fees; sum.creator += t.creator
   }
-  const added = quote - BigInt(last.quote)
-  // Less than before: an RPC node that is a little behind. The next look has it.
-  if (added <= 0n) return
-  run('UPDATE traded_until SET quote = ?, fees = ? WHERE game_id = ?', String(quote), String(fees), gameId)
-  const more = (now: string | undefined) => String(BigInt(now ?? 0) + added)
-  run('INSERT INTO traded(hour, game_id, quote) VALUES(?1,?2,?3) ON CONFLICT(hour, game_id) DO UPDATE SET quote = ?3', hour, gameId,
-    more(get<{ quote: string }>('SELECT quote FROM traded WHERE hour = ? AND game_id = ?', hour, gameId)?.quote))
-  run('UPDATE site_hours SET quote = ? WHERE hour = ?', more(get<{ quote: string }>('SELECT quote FROM site_hours WHERE hour = ?', hour)?.quote), hour)
+  if (!trades.length) return
+  const more = (was: string | undefined, n: bigint) => String(BigInt(was ?? 0) + n), rough = about ? 1 : 0
+  for (const [hour, quote] of hours) {
+    noteLook(hour)
+    run('INSERT INTO traded(hour, game_id, quote, about) VALUES(?1,?2,?3,?4) ON CONFLICT(hour, game_id) DO UPDATE SET quote = ?3, about = MAX(about, ?4)', hour, gameId,
+      more(get<{ quote: string }>('SELECT quote FROM traded WHERE hour = ? AND game_id = ?', hour, gameId)?.quote, quote), rough)
+    run('UPDATE site_hours SET quote = ?, about = MAX(about, ?) WHERE hour = ?', more(get<{ quote: string }>('SELECT quote FROM site_hours WHERE hour = ?', hour)?.quote, quote), rough, hour)
+  }
+  const was = get<{ quote: string; fees: string; creator: string }>('SELECT quote, fees, creator FROM traded_until WHERE game_id = ?', gameId)
+  run('INSERT INTO traded_until(game_id, quote, fees, creator) VALUES(?1,?2,?3,?4) ON CONFLICT(game_id) DO UPDATE SET quote = ?2, fees = ?3, creator = ?4', gameId,
+    more(was?.quote, sum.quote), more(was?.fees, sum.fees), more(was?.creator, sum.creator))
 }
+
+/** Something was traded in this hour that could not be read, so its number is only about right. */
+export function missedIn(gameId: string, at: number): void {
+  run('UPDATE traded SET about = 1 WHERE hour = ? AND game_id = ?', hourOf(at), gameId)
+  run('UPDATE site_hours SET about = 1 WHERE hour = ?', hourOf(at))
+}
+
+/** Lamports that were traded since this site knows the coin. */
+export const soldEver = (gameId: string): bigint => BigInt(get<{ quote: string }>('SELECT quote FROM traded_until WHERE game_id = ?', gameId)?.quote ?? 0)

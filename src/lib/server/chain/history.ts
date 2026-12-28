@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { seeds } from './keys'
+import type { ClaimSide } from './types'
 
 // What a treasury has done, as the chain remembers it. Everything we send carries a memo that says what it was for, so
 // the books can be put right from the chain when our own notes are older than it. Changing a memo orphans what is out there.
@@ -8,6 +9,8 @@ import { seeds } from './keys'
 //   ploot:buyback:<move id>               SOL of a pot for coins of the same pot
 //   ploot:burn:<move id>
 //   ploot:build:<move id>                 SOL for the expenses address
+//   ploot:claim:<claim id>:b              creator fees that came in, all of them on to the expenses address
+//   ploot:claim:<claim id>:s              the same, but one half stays for prizes
 //   ploot:moved:<game id>                 to the wallet of a newer seed. The books go along, so nothing is booked
 //   ploot:<offer id> <item id> <stamp>    a player pays for an item
 
@@ -31,8 +34,12 @@ export interface TreasuryTx {
   signed: boolean
   /** Without the "ploot:" in front. Null when it does not come from this site. */
   memo: string | null
-  /** What the treasury gained. Negative for what left it. */
+  /** What the treasury gained, wrapped SOL included. Negative for what left it. */
   quote: bigint
+  /** Creator fees that this transaction brought it, whoever asked for it. Part of quote. */
+  collected: bigint
+  /** One of our own claims. */
+  claim: { id: string; side: ClaimSide } | null
   coin: bigint
   /** What the expenses address gained. */
   ops: bigint
@@ -43,6 +50,13 @@ export interface TreasuryTx {
 export const MEMO = 'ploot:'
 
 export interface Offer { id: string; mint: string; wallet: string; item: string; coin: bigint }
+
+export const claimMemo = (id: string, side: ClaimSide) => `claim:${id}:${side === 'build' ? 'b' : 's'}`
+/** From the words after "ploot:". */
+export function claimOf(memo: string | null): { id: string; side: ClaimSide } | null {
+  const m = /^claim:([\w-]+):([bs])$/.exec(memo ?? '')
+  return m ? { id: m[1]!, side: m[2] === 'b' ? 'build' : 'split' } : null
+}
 
 /** Only this site can make it, so an item can be handed out for a payment that no database remembers. Whoever writes a memo by hand gets nothing. */
 const stamp = (seed: string, o: Offer) =>

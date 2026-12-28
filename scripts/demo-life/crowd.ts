@@ -41,7 +41,7 @@ export function crowdTimes(name: string, n: number, from: number, to: number): n
   return times.sort((a, b) => a - b)
 }
 
-/** filled: how much of the way to bonding is done, from 0 to 1. */
+/** quote: SOL that makes the price right now. filled: how much of the way to bonding is done, from 0 to 1. */
 export interface Market { price: number; bonded: boolean; quote: number; filled: number }
 
 /**
@@ -57,8 +57,8 @@ export function crowd(name: string) {
   let back = 0
   const normal = () => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random())
   return (at: number, m: Market): { owner: string; side: 'buy' | 'sell'; amount: bigint } | null => {
-    // About how much SOL moves the price by all of itself: more once more SOL is in the pool.
-    const depth = (m.bonded ? m.quote : 5.3 * Math.sqrt(m.price * 1e9)) / 2
+    // About how much SOL moves the price by all of itself: more the more SOL is in there.
+    const depth = m.quote / 2
     const mood = waves.reduce((sum, w) => sum + w.size * Math.sin((at / w.every) * 2 * Math.PI + w.at), 0) / 3.2
     const bull = 0.5 + 0.3 * mood - Math.max(-0.35, Math.min(0.35, (net / depth - 0.06) * 2.5))
     let side: 'buy' | 'sell' = random() < bull ? 'buy' : 'sell'

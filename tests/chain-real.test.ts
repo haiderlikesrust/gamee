@@ -1,51 +1,34 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
-import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Keypair } from '@solana/web3.js'
 import { afterAll, expect, test, vi } from 'vitest'
+import { fakeChain } from './fake-chain'
 
-// The guards that stand between a wrong setting and real money. The full flow
-// against the real programs is in scripts/chain-check.ts.
+// The guards that stand between a wrong setting and real money. The full flow against the programs of pump.fun is in
+// scripts/chain-check.ts, and scripts/chain-prove.ts rehearses every transaction on mainnet.
 
 const DATA = mkdtempSync(path.join(tmpdir(), 'ploot-chain-real-'))
-const methods: string[] = []
-const rpc = createServer((req, res) => {
-  let body = ''
-  req.on('data', (d: Buffer) => { body += d })
-  req.on('end', () => {
-    const { id, method } = JSON.parse(body) as { id: string; method: string }
-    methods.push(method)
-    const results: Record<string, unknown> = {
-      getGenesisHash: '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d',
-      getLatestBlockhash: { context: { slot: 1 }, value: { blockhash: Keypair.generate().publicKey.toBase58(), lastValidBlockHeight: 100 } },
-    }
-    res.setHeader('content-type', 'application/json')
-    res.end(JSON.stringify({ jsonrpc: '2.0', id, result: results[method] ?? null }))
-  })
-})
-await new Promise<void>((ready) => rpc.listen(0, '127.0.0.1', ready))
-
-const ops = Keypair.generate().publicKey.toBase58()
+const fake = await fakeChain('5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d')
+const ops = Keypair.generate().publicKey.toBase58(), mint = Keypair.generate().publicKey
 const keeperFile = path.join(DATA, 'keeper.json')
 Object.assign(process.env, {
-  CHAIN_MODE: 'devnet', AI_MODE: 'demo', DATA_DIR: DATA, SITE_URL: 'http://localhost:3103', RPC_URL: `http://127.0.0.1:${(rpc.address() as AddressInfo).port}`, OPS_WALLET: ops,
+  CHAIN_MODE: 'devnet', AI_MODE: 'demo', DATA_DIR: DATA, SITE_URL: 'http://localhost:3103', RPC_URL: fake.url, OPS_WALLET: ops,
   KEEPER_KEYPAIR_PATH: keeperFile, TREASURY_SEED: 't'.repeat(32), SESSION_SECRET: 's'.repeat(32), PAYOUTS_ENABLED: 'false',
 })
-const { db, kvGet, run } = await import('../src/lib/server/db')
+const { all, db, run } = await import('../src/lib/server/db')
 const { chain, ChainError } = await import('../src/lib/server/chain')
-const { meteoraAdapter } = await import('../src/lib/server/chain/meteora')
+const { treasuryAddress } = await import('../src/lib/server/chain/keys')
 const { solUsd } = await import('../src/lib/server/chain/price')
 
 afterAll(() => {
   vi.unstubAllGlobals()
-  rpc.close()
+  fake.close()
   db().close()
   rmSync(DATA, { recursive: true, force: true })
 })
 
-const ref = { gameId: 'g', mint: ops, pool: ops, config: ops, dammPool: null, treasury: ops }
+const ref = { gameId: 'g', mint: mint.toBase58(), pool: ops, ammPool: null, treasury: treasuryAddress(mint.toBase58()), road: 'own' as const, origin: 'launched' as const }
 
 test('without a keeper key the error says what to run, and it works once the key exists', async () => {
   await expect(chain().pool(ref)).rejects.toThrow(/npm run chain:setup/)
@@ -57,10 +40,12 @@ test('without a keeper key the error says what to run, and it works once the key
 })
 
 test('a mainnet RPC in devnet mode never sees a transaction', async () => {
-  await expect(meteoraAdapter().ensureConfig(100)).rejects.toThrow(/points at mainnet, but CHAIN_MODE is devnet/)
-  expect(methods).not.toContain('sendTransaction')
-  expect(kvGet('config-tx')).toBeUndefined()
-  expect(kvGet('lock:config')).toBeUndefined()
+  const wrong = /points at mainnet, but CHAIN_MODE is devnet/, person = Keypair.generate().publicKey
+  fake.sol(person, 5_000_000_000)
+  await expect(chain().prepareLaunch({ gameId: 'g', creator: person.toBase58(), name: 'A', symbol: 'A', metadataUri: 'https://ploot.example/m/', firstBuy: 0n })).rejects.toThrow(wrong)
+  await expect(chain().claimFees(ref, { side: () => 'build', unsorted: () => 0n })).rejects.toThrow(wrong)
+  expect(fake.calls).not.toContain('sendTransaction')
+  expect(all(`SELECT key FROM kv WHERE key LIKE 'claim%'`)).toEqual([])
 })
 
 test('with real money at stake, a missing or disputed SOL price is an error', async () => {

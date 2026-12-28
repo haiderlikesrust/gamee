@@ -24,6 +24,7 @@ Object.assign(process.env, { DATA_DIR: DATA, CHAIN_MODE: 'demo', AI_MODE: 'demo'
 const { db, get, run } = await import('../src/lib/server/db')
 const { closeIntent } = await import('../src/lib/server/chain/intents')
 const F = await import('../src/lib/server/chain/foreign')
+const { transactionReader } = await import('../src/lib/server/chain/read')
 const { CARD_COLLECTIONS, ChainError, chain, packNetwork } = await import('../src/lib/server/chain')
 type Promised = import('../src/lib/server/chain').ForeignPromise
 
@@ -458,7 +459,7 @@ const server = createServer((req, res) => {
 await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready))
 afterAll(() => { server.close() })
 const connection = new Connection(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, { commitment: 'confirmed', disableRetryOnRateLimit: true })
-const real = F.foreignChain({ connection, ready: async () => {}, net })
+const real = F.foreignChain({ connection, ready: async () => {}, net, read: transactionReader(connection.rpcEndpoint) })
 
 let orders = 0
 beforeEach(() => {

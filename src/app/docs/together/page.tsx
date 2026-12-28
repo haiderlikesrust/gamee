@@ -44,6 +44,7 @@ export default function TogetherPage() {
       <Section page="together" id="prize">
         <P>You can give the winner of a public match a part of the prize pot. The site then tells players: “{describeMatchPrize({ share: 3, minHold: 10_000 }, COIN)}”</P>
         <List>
+          <li>Prizes start when the AI has built the first version of the game.</li>
           <li>One match pays {MATCH_PRIZE.share}% of the pot at most, however you set it.</li>
           <li>One player can win {MATCH_PRIZE.wins} such prizes a day.</li>
           <li>Beating the same person again on one day brings no second prize.</li>

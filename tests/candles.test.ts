@@ -6,9 +6,11 @@ import { DAY, HOUR, SOL, kit, wallet } from './kit'
 
 const k = await kit('candles')
 const { candlesOf, followTrades, openCandles, stepsOf } = await import('../src/lib/server/candles')
-const { demoSwap } = await import('../src/lib/server/chain/demo')
+const { demoOutside, demoSwap } = await import('../src/lib/server/chain/demo')
 const { GET } = await import('../src/app/api/games/[slug]/candles/route')
 const MIN = 60_000
+/** What reaches the price of so many SOL that a buyer pays: 1.25% go on top. */
+const net = (sol: number) => sol / 1.0125
 
 const ask = async (slug: string, query = '') => {
   const res = await GET(new Request(`http://localhost:3101/api/games/${slug}/candles${query}`), { params: Promise.resolve({ slug }) })
@@ -17,10 +19,10 @@ const ask = async (slug: string, query = '') => {
 /** A coin that somebody launched and nobody traded, with no worker beside the site. */
 async function coin() {
   const creator = wallet()
-  const p = await k.chain().prepareLaunch({ gameId: `c${++n}`, creator, name: `Coin ${n}`, symbol: 'COIN', metadataUri: 'http://localhost:3101/api/metadata/', firstBuy: 0n })
+  const p = await k.chain().prepareLaunch({ gameId: `c${++n}`, creator, name: `Coin ${n}`, symbol: 'COIN', metadataUri: 'http://localhost:3101/m/', firstBuy: 0n })
   await k.chain().settle(p.signable.intent, `demo:${p.signable.intent}`)
-  k.run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, economy, creator, treasury, mint, pool, config, target_usd, version_n, created_at, launched_at)
-         VALUES(?,?,'live','','racer','claude','Coin','COIN','','','{}',?,?,?,?,?,1,1,?,?)`, `c${n}`, `coin-${n}`, creator, p.treasury, p.mint, p.pool, p.config, Date.now(), Date.now())
+  k.run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, economy, creator, treasury, mint, pool, target_usd, version_n, created_at, launched_at)
+         VALUES(?,?,'live','','racer','claude','Coin','COIN','','','{}',?,?,?,?,1,1,?,?)`, `c${n}`, `coin-${n}`, creator, p.treasury, p.mint, p.pool, Date.now(), Date.now())
   await k.syncGame(`c${n}`)
   return { id: `c${n}`, mint: p.mint, slug: `coin-${n}`, creator }
 }
@@ -35,8 +37,8 @@ describe('from the launch on', () => {
     const { status, body } = await ask(c.mint)
     expect(status).toBe(200)
     expect(body).toMatchObject({ step: '1m', candles: [], more: false, launchedAt: k.row(c.id).launched_at, now: Date.now(), steps: ['1m'] })
-    expect(body.start * 150).toBeCloseTo(2000, -1)
-    expect(body.bond! * 150).toBeCloseTo(30_000, -2)
+    expect(body.start).toBeCloseTo(27.96, 2)
+    expect(body.bond!).toBeCloseTo(410.9, 0)
     expect(body.live).toEqual([minuteNow(), body.start, body.start, body.start, body.start, 150, 0])
     expect(body.rough).toBeUndefined()
   })
@@ -52,7 +54,7 @@ describe('from the launch on', () => {
     const { body } = await ask(c.mint)
     const [t, o, h, l, close, usd, v] = body.live
     expect([t, o, usd]).toEqual([minuteNow(), body.start, 150])
-    expect(v).toBeCloseTo(1.5, 8)
+    expect(v).toBeCloseTo(net(1.5), 7)
     expect([h, l]).toEqual([close, o])
     expect(close).toBeCloseTo(k.row(c.id).price_quote * 1e9, 4)
     // A minute later it is closed, and the next one is flat at its end.
@@ -82,7 +84,9 @@ describe('from the launch on', () => {
     // It went up a lot and came all the way back within two seconds.
     near(a.candles[0]!, [a.start, seen[0]!, Math.min(a.start, seen[1]!), seen[2]!])
     near(a.live, [seen[2]!, seen[3]!, seen[2]!, seen[3]!])
-    expect(k.get('SELECT fees FROM candle_state WHERE game_id = ?', c.id)).toEqual({ fees: String((await k.chain().pool(k.games.gameRef(k.row(c.id))))!.totalFeesQuote) })
+    // It knows what the coin holds now, so the next look asks for nothing.
+    const { mark } = (await k.chain().pool(k.games.gameRef(k.row(c.id))))!
+    expect(k.get('SELECT known, looks_from FROM candle_state WHERE game_id = ?', c.id)).toEqual({ known: `curve ${mark.coin} ${mark.quote}`, looks_from: null })
   })
 
   test('SOL that gets cheaper without a trade moves the dollars and not the candle', async () => {
@@ -117,7 +121,7 @@ describe('from the launch on', () => {
     expect(a.bond).toBeNull()
     expect(a.candles).toEqual([])
     expect(a.live[1]).toBe(a.start)
-    expect(a.live[2] * 150).toBeGreaterThan(30_000)
+    expect(a.live[2]).toBeGreaterThan(411)
     expect(a.live[4]).toBeLessThan(a.live[2])
     expect(a.live[4]).toBeCloseTo(k.row(c.id).price_quote * 1e9, 3)
   })
@@ -183,7 +187,7 @@ describe('longer times', () => {
     // And it goes on.
     demoSwap(c.mint, c.creator, 'buy', SOL)
     await k.syncGame(c.id)
-    expect(of(c.id).live[6]).toBeCloseTo(1, 6)
+    expect(of(c.id).live[6]).toBeCloseTo(net(1), 6)
   })
 
   test('a step that does not reach back to the launch says where it begins, and never makes up what was before', async () => {
@@ -216,44 +220,48 @@ describe('longer times', () => {
   })
 })
 
-describe('a coin from before there were candles', () => {
-  test('its old prices are its chart from the first moment, marked as rough, and new trades are exact', async () => {
+describe('what nobody can read any more', () => {
+  test('trades that the chain has forgotten are given up, said so, and new ones are exact again', async () => {
     const c = await coin()
     k.pass(3 * MIN)
-    for (let i = 0; i < 30; i++) { await k.trade(c.id, c.creator, i % 4 < 3 ? 'buy' : 'sell', i % 4 < 3 ? SOL / 2n : 10n ** 12n); await k.syncGame(c.id); k.pass(4 * MIN) }
-    const exact = of(c.id, '1h')
-    // As an earlier version left it: prices and volume by the hour, no candles, and a chain that tells nothing about old trades.
-    k.db().exec(`DELETE FROM candles; DELETE FROM candle_state; DELETE FROM demo_trades`)
-    const { body } = await ask(c.mint, '?step=1h')
-    expect(body.candles.length).toBe(exact.candles.length)
+    for (let i = 0; i < 6; i++) { demoSwap(c.mint, c.creator, 'buy', SOL / 2n); k.pass(4 * MIN) }
+    k.db().exec('DELETE FROM demo_trades')
+    for (let i = 0; i < 5; i++) { k.pass(15_000); await k.syncGame(c.id) }
+    const { body } = await ask(c.mint)
     expect(body.rough!.length).toBeGreaterThan(0)
-    for (const [i, x] of body.candles.entries()) {
-      expect(x[0]).toBe(exact.candles[i]![0])
-      for (const j of [1, 4]) expect(x[j]! / exact.candles[i]![j]!).toBeCloseTo(1, 2)
-      expect(x[6]).toBeCloseTo(exact.candles[i]![6], 5)
-    }
-    expect(body).toMatchObject({ start: exact.start, bond: exact.bond })
+    expect(body.live[4]).toBeCloseTo(k.row(c.id).price_quote * 1e9, 4)
+    // The creator fees that came in say how much it was.
+    expect(k.row(c.id).volume_usd / 150).toBeCloseTo(net(3), 3)
+    expect(k.all('SELECT DISTINCT about FROM traded WHERE game_id = ?', c.id)).toEqual([{ about: 1 }])
     k.pass(5 * MIN)
     await k.trade(c.id, c.creator, 'buy', SOL)
     await k.syncGame(c.id)
     const now = of(c.id)
-    expect(now.live[6]).toBeCloseTo(1, 6)
-    expect(now.live[1]).toBeCloseTo(exact.live[4], 5)
-    expect(now.live[4]).toBeCloseTo(k.row(c.id).price_quote * 1e9, 4)
+    expect(now.live[6]).toBeCloseTo(net(1), 6)
+    expect(now.live[1]).toBeCloseTo(body.live[4], 5)
     expect(now.rough).not.toContain(now.live[0])
+    expect(k.row(c.id).volume_usd / 150).toBeCloseTo(net(4), 3)
   })
 
-  test('a price that only moved with SOL makes no candle', async () => {
-    const c = await coin()
-    k.pass(DAY)
-    for (let i = 0; i < 20; i++) {
-      k.pass(10 * MIN)
-      k.run('INSERT OR IGNORE INTO site_hours(hour) VALUES(?)', Math.floor(Date.now() / HOUR) * HOUR)
-      k.run('INSERT OR REPLACE INTO prices(game_id, ts, price_usd, market_cap_usd) VALUES(?,?,?,?)', c.id, minuteNow(), 1, 2000 + i * 3)
-    }
-    k.run('DELETE FROM candles WHERE game_id = ?', c.id)
-    k.run('DELETE FROM candle_state WHERE game_id = ?', c.id)
-    expect((await ask(c.mint)).body.candles).toEqual([])
+  test('a coin that was launched elsewhere begins with what it is now, and counts from then on', async () => {
+    const owner = wallet(), mint = demoOutside({ wallet: owner, name: 'Outside', symbol: 'OUT' }), id = `c${++n}`
+    for (let i = 0; i < 5; i++) { k.pass(3 * MIN); demoSwap(mint, wallet(), 'buy', 2n * SOL) }
+    k.pass(10 * MIN)
+    k.run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, economy, creator, treasury, mint, pool, origin, target_usd, created_at, launched_at)
+           VALUES(?,?,'live','','racer','claude','Outside','OUT','','','{}',?,'t',?,'p','registered',1,?,?)`, id, `coin-${n}`, owner, mint, Date.now(), Date.now())
+    await k.syncGame(id)
+    const first = of(id)
+    expect(first).toMatchObject({ candles: [], more: false })
+    expect(first.live[4]).toBeCloseTo(k.row(id).price_quote * 1e9, 4)
+    expect(k.row(id).volume_usd).toBe(0)
+    k.pass(2 * MIN)
+    demoSwap(mint, wallet(), 'buy', SOL)
+    await k.syncGame(id)
+    const now = of(id)
+    expect(now.candles).toEqual([])
+    expect(now.live[1]).toBeCloseTo(first.live[4], 4)
+    expect(now.live[6]).toBeCloseTo(net(1), 6)
+    expect(k.row(id).volume_usd / 150).toBeCloseTo(net(1), 6)
   })
 })
 
@@ -271,12 +279,16 @@ test('numbers that cannot be are left out', async () => {
   const ref = k.games.gameRef(k.row(c.id))
   const state = (await k.chain().pool(ref))!
   openCandles(c.id, state)
-  for (const priceQuote of [NaN, Infinity, 0, -1]) await followTrades(ref, { ...state, priceQuote, totalFeesQuote: 999n }, 150, 300)
-  await followTrades(ref, state, NaN, 300)
+  const moved = (quote: number) => ({ ...state, mark: { ...state.mark, quote: String(quote) } })
+  for (const priceQuote of [NaN, Infinity, 0, -1]) await followTrades(ref, { ...moved(999), priceQuote }, 150)
+  await followTrades(ref, moved(998), NaN)
   expect(of(c.id)).toMatchObject({ candles: [] })
-  for (const price of [Infinity, 0, -4]) k.run('INSERT INTO demo_trades(mint, price, volume, fee, at) VALUES(?,?,?,?,?)', c.mint, price, '5', '1', Date.now())
-  k.run('INSERT INTO demo_trades(mint, price, volume, fee, at) VALUES(?,?,?,?,?)', c.mint, state.priceQuote * 2, '1000000000', '1', Date.now() + DAY)
-  await followTrades(ref, { ...state, totalFeesQuote: 4n }, 150, 300)
+  expect(k.row(c.id).volume_usd).toBe(0)
+  const trade = (price: number, volume: string, at: number) => k.run('INSERT INTO demo_trades(mint, price, volume, fee, more, at) VALUES(?,?,?,?,?,?)', c.mint, price, volume, '1',
+    JSON.stringify({ at: 'curve', side: 'buy', creatorFee: '1', before: { coin: '1', quote: '1' }, after: { coin: '1', quote: '1' } }), at)
+  for (const price of [Infinity, 0, -4]) trade(price, '5', Date.now())
+  trade(state.priceQuote * 2, '1000000000', Date.now() + DAY)
+  await followTrades(ref, { ...moved(997), priceQuote: state.priceQuote * 2 }, 150)
   const { live } = of(c.id)
   expect(live.every(Number.isFinite)).toBe(true)
   expect(live[0]).toBe(minuteNow())

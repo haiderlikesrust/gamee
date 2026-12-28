@@ -1,6 +1,7 @@
 'use client'
 
 import { cx } from '@/components/ui'
+import { PRIZES_LATER } from '@/lib/prizes'
 import type { BuildEvent, GameDetail, PlayerState, PublicConfig } from '@/lib/types'
 import { GoTo, SectionHead } from './bits'
 import { BuildDigest } from './build-section'
@@ -15,6 +16,7 @@ import { YouCard } from './you-card'
 
 /** What leads the page: the event that is on, as long as it pays something, otherwise the largest prize, otherwise what comes next. */
 export function leading(game: GameDetail) {
+  if (!game.prizes.open) return undefined
   const running = game.contests.filter((c) => c.state === 'running')
   return running.find((c) => c.every === 'event' && toWin(c) >= CENT) ?? running.toSorted((a, b) => toWin(b) - toWin(a))[0] ?? game.contests.find((c) => c.state === 'waiting')
 }
@@ -34,7 +36,7 @@ export function Overview({ game, config, events, wallet, player, payouts, onGo, 
   const runs = !lead && !(fresh && game.leaderboard.length === 0) && (
     <section className={young ? 'order-3' : 'order-1'}>
       <SectionHead title="Best runs of today" aside={<GoTo onClick={() => onGo('prizes')}>More</GoTo>}>
-        {game.leaderboard.length === 0 ? 'No score with a wallet yet today. The first one takes the top spot.' : payouts === false ? 'Payouts are switched off on this site right now. Scores still count.' : 'No contest is on, so places win nothing right now.'}
+        {game.leaderboard.length === 0 ? 'No score with a wallet yet today. The first one takes the top spot.' : payouts === false ? 'Payouts are switched off on this site right now. Scores still count.' : !game.prizes.open ? `Places win nothing yet. ${PRIZES_LATER}` : 'No contest is on, so places win nothing right now.'}
       </SectionHead>
       {game.leaderboard.length > 0 && <div className="-mx-3"><Board rows={game.leaderboard} wallet={wallet} label={game.scoreLabel} max={5} /></div>}
     </section>

@@ -20,7 +20,8 @@ import { pretendStage, type Match } from './match-stage'
 const FAIR = process.env.WORST_FAIR !== 'off'
 const k = await kit('worst-money', { ROOMS_URL: 'http://localhost:3699', FAIR_PLAY: FAIR ? 'on' : 'off' })
 const { all, chain, rounds, treasury } = k
-const { demoSend } = await import('../src/lib/server/chain/demo')
+const { demoCollect, demoEarned, demoSend } = await import('../src/lib/server/chain/demo')
+const { openPrizes } = await import('../src/lib/server/prizes-open')
 const { saveImage } = await import('../src/lib/server/uploads')
 const { preparePurchase } = await import('../src/lib/server/shop')
 const { compareBooks, comparePass, booksView } = await import('../src/lib/server/reconcile')
@@ -56,13 +57,16 @@ function played(id: string, p: string, score: number, came: 'same' | 'open' = 's
 beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}) })
 afterEach(() => { vi.restoreAllMocks() })
 
-async function launched(name: string) {
+/** open: the first version that the AI has built is out as well, so coins can be won. */
+async function launched(name: string, open = true) {
   const who = wallet()
   const p = await k.launch.prepareLaunch(draft(name), who, 0n)
   await k.launch.settleIntent(p.signable.intent, `demo:${p.signable.intent}`, who)
-  rounds.openRounds(p.gameId)
+  if (open) openPrizes(p.gameId, Date.now())
   return p.gameId
 }
+/** Trading of many others, as far as it matters here. */
+const busy = (id: string, lamports: bigint) => demoEarned(k.row(id).mint!, lamports)
 /** What the chain remembers of payments. */
 const paidOut = () => all<{ treasury: string; tx: string }>('SELECT treasury, tx FROM demo_txs ORDER BY id').map((t) => ({ treasury: t.treasury, ...(JSON.parse(t.tx) as { memo: string | null; signed: boolean; others: { wallet: string; coin: string }[] }) })).filter((t) => t.signed && t.memo?.startsWith('reward:'))
 
@@ -122,15 +126,19 @@ test.each(Array.from({ length: SEEDS }, (_, i) => FIRST + i))('a bad month, numb
     }
   }
   /** Everybody has coins, and the treasury has its first fees. */
-  const begun = async (name: string) => {
-    const id = await launched(name)
+  const opened = new Set<string>()
+  const begun = async (name: string, open = d.chance(0.5)) => {
+    // Some games are still being built, so nothing can be won there and all fees pay the AI.
+    const id = await launched(name, open)
+    if (open) opened.add(id)
     for (const p of players) await k.trade(id, p, 'buy', BigInt(d.upTo(5)) * SOL)
+    busy(id, BigInt(d.upTo(5)) * 100_000_000n)
     await k.syncGame(id)
     await k.claimGameFees(id, { force: true })
     for (const p of players) played(id, p, d.upTo(1000), 'open')
     return id
   }
-  let ids = [await begun('Worst One'), await begun('Worst Two')]
+  let ids = [await begun('Worst One', true), await begun('Worst Two', false)]
   const log: string[] = []
 
   // Every payment can be cut off before it was sent, or after it, before anybody could write it down.
@@ -219,7 +227,11 @@ test.each(Array.from({ length: SEEDS }, (_, i) => FIRST + i))('a bad month, numb
     away: async () => { stage.down(true) },
     back: async () => { stage.down(false) },
     forgets: async () => { if (d.chance(0.4)) { stage.kill(); going.length = 0 } },
-    buy: async () => { const id = d.pick(ids); await k.trade(id, d.pick(players), 'buy', BigInt(d.upTo(6)) * SOL); await k.syncGame(id) },
+    buy: async () => { const id = d.pick(ids); await k.trade(id, d.pick(players), 'buy', BigInt(d.upTo(6)) * SOL); busy(id, BigInt(d.upTo(6)) * 40_000_000n); await k.syncGame(id) },
+    // Anybody can make pump.fun pay the creator fees out, also a second before we ask for them.
+    stranger: async () => { const id = d.pick(ids); busy(id, 30_000_000n); demoCollect(k.row(id).mint!); if (d.chance(0.4)) await k.claimGameFees(id, { force: true }) },
+    // The AI is done with the first version of a game.
+    opens: async () => { const id = d.pick(ids); if (openPrizes(id, Date.now())) opened.add(id) },
     fees: async () => { await k.claimGameFees(d.pick(ids), { force: true }) },
     play: async () => { const id = d.pick(ids); for (const p of players) if (d.chance(0.6)) await plays(id, p) },
     // Rounds of ten minutes with everybody in them. Sometimes the worker is there in time, sometimes a copy is made in the middle.
@@ -284,7 +296,7 @@ test.each(Array.from({ length: SEEDS }, (_, i) => FIRST + i))('a bad month, numb
       if (d.chance(0.5)) await comparePass()
     },
   }
-  const often = ['match', 'match', 'match', 'match', 'match', 'match', 'begins', 'begins', 'ends', 'ends', 'ends', 'fees', 'fees', 'away', 'back', 'back', 'back', 'forgets', 'tens', 'tens', 'tens', 'tens', 'buy', 'buy', 'buy', 'fees', 'play', 'play', 'play', 'day', 'day', 'work', 'work', 'work', 'shop', 'hours', 'copy', 'compare', 'go', 'go', 'stop', 'stopInTheMiddle', 'byHand', 'giftFromOwner', 'launch', 'diskDies', ...(FAIR ? ['owner', 'owner', 'owner', 'owner'] : [])] as const
+  const often = ['opens', 'stranger', 'stranger', 'match', 'match', 'match', 'match', 'match', 'match', 'begins', 'begins', 'ends', 'ends', 'ends', 'fees', 'fees', 'away', 'back', 'back', 'back', 'forgets', 'tens', 'tens', 'tens', 'tens', 'buy', 'buy', 'buy', 'fees', 'play', 'play', 'play', 'day', 'day', 'work', 'work', 'work', 'shop', 'hours', 'copy', 'compare', 'go', 'go', 'stop', 'stopInTheMiddle', 'byHand', 'giftFromOwner', 'launch', 'diskDies', ...(FAIR ? ['owner', 'owner', 'owner', 'owner'] : [])] as const
   for (let i = 0; i < 105; i++) { const what = d.pick(often); await tried(what, steps[what]!) }
 
   // The network is well again, somebody presses go, and the owner puts enough back for what was moved away by hand.
@@ -378,15 +390,31 @@ test.each(Array.from({ length: SEEDS }, (_, i) => FIRST + i))('a bad month, numb
     const booked = new Map(all<{ ref: string; coin: string }>(`SELECT ref, coin FROM ledger WHERE game_id = ? AND kind = 'reward'`, id).map((b) => [`reward:${b.ref}`, b.coin.slice(1)]))
     for (const t of paidOut().filter((x) => x.treasury === k.row(id).treasury)) expect([t.memo, booked.get(t.memo!)]).toEqual([t.memo, t.others[0]!.coin])
   }
+  // Creator fees: each of them came in once, went to the AI alone as long as nothing could be won, and never again after that.
+  const treasuryTxs = all<{ treasury: string; tx: string }>('SELECT treasury, tx FROM demo_txs ORDER BY id').map((t) => ({ at: t.treasury, ...(JSON.parse(t.tx) as { memo: string | null; collected?: string; ops?: string }) }))
+  let [toBuilding, halves] = [0, 0]
+  for (const id of ids) {
+    const mine = treasuryTxs.filter((t) => t.at === k.row(id).treasury), claims = mine.filter((t) => t.memo?.startsWith('claim:')), sides = claims.map((t) => t.memo!.slice(-1)).join('')
+    expect(new Set(claims.map((t) => t.memo)).size, why()).toBe(claims.length)
+    expect([id, sides], why()).toEqual([id, expect.stringMatching(opened.has(id) ? /^b*s*$/ : /^b*$/)])
+    const sum = (list: (string | undefined)[]) => list.reduce((n, x) => n + BigInt(x ?? 0), 0n)
+    expect(sum(all<{ quote: string }>('SELECT quote FROM fees_in WHERE game_id = ?', id).map((f) => f.quote)), why()).toBe(sum(mine.map((t) => t.collected)))
+    expect(sum(all<{ quote: string }>(`SELECT quote FROM ledger WHERE game_id = ? AND kind = 'ops_fee'`, id).map((f) => f.quote)), why()).toBe(sum(claims.map((t) => t.ops)))
+    if (!opened.has(id)) expect([paidOut().filter((t) => t.treasury === k.row(id).treasury), k.L.treasury(id).earnedUsd, k.row(id).prizes_at], why()).toEqual([[], 0, null])
+    toBuilding += /b/.test(sides) ? 1 : 0; halves += /s/.test(sides) ? 1 : 0
+  }
+  expect([toBuilding, halves].every((n) => n > 0), why()).toBe(true)
   // Who paid for something has it, once, and every coin has its game.
   const bought = all<{ tx: string }>('SELECT tx FROM demo_txs').map((t) => JSON.parse(t.tx) as { signed: boolean; memo: string | null }).filter((t) => !t.signed && t.memo?.includes('hat')).length
   expect(all('SELECT 1 FROM purchases'), why()).toHaveLength(bought)
   expect(all(`SELECT mint FROM games WHERE status = 'live' ORDER BY mint`)).toEqual(all('SELECT mint FROM demo_pools ORDER BY mint'))
   if (process.env.WORST_TELL) console.info('reasons', JSON.stringify(met.reduce<Record<string, number>>((n, { m, winner, who }) => { const i = who.indexOf(winner!), key = i < 0 ? 'nobody won' : `${m.worth(i).why} ${m.worth(i).prize > 0 ? 'promised' : '-'} / ${m.got(i).why}`.slice(0, 60); n[key] = (n[key] ?? 0) + 1; return n }, {})))
   if (process.env.WORST_TELL) console.info(seed, { prizes: names.length, short: names.filter((n) => n.includes('-c-ten-')).length, matches: met.length, prizes_of_matches: names.filter((n) => n.startsWith('reward:m-')).length, exact, rules: names.filter((n) => /-r-\d{4}-/.test(n)).length, later, proved, lines: all('SELECT 1 FROM fair_doubts').length, bought, coins: ids.length, disks: log.filter((l) => l === 'diskDies').length, cutOff: log.filter((l) => l.includes('no answer')).length })
-  // Something did happen.
-  expect(names.length, why()).toBeGreaterThan(0)
+  happened.prizes += names.length; happened.seeds++; happened.claims += treasuryTxs.filter((t) => t.memo?.startsWith('claim:')).length
 })
+// In a very bad month nobody wins anything. Over all of them a lot did happen.
+const happened = { prizes: 0, seeds: 0, claims: 0 }
+test.runIf(SEEDS > 3)('something did happen', () => { expect([happened.prizes > 5 * happened.seeds, happened.claims > 5 * happened.seeds, happened.seeds]).toEqual([true, true, SEEDS]) })
 
 /** One of the four pots of a game, and what a payment for it that was cut off left behind. */
 const inPot = (id: string, pot: 'burn' | 'build' | 'prizes') => k.L.pots(id)[pot]
@@ -396,6 +424,9 @@ async function withWinners() {
   const id = await launched('Cut off')
   const [ann, bob] = [wallet(), wallet()]
   for (const p of [ann, bob]) await k.trade(id, p, 'buy', 5n * SOL)
+  busy(id, 300_000_000n)
+  // A run counts when it began after coins could be won.
+  k.pass(2 * 60_000)
   await k.syncGame(id)
   await k.claimGameFees(id, { force: true })
   played(id, ann, 900)
@@ -466,6 +497,9 @@ async function endedTwice(keep: (id: string) => Promise<unknown>) {
   const id = await launched('Ended twice')
   const [ann, bob] = [wallet(), wallet()]
   for (const p of [ann, bob]) await k.trade(id, p, 'buy', 5n * SOL)
+  busy(id, 300_000_000n)
+  // A run counts when it began after coins could be won.
+  k.pass(2 * 60_000)
   await k.syncGame(id)
   await k.claimGameFees(id, { force: true })
   k.played(id, ann, 900)

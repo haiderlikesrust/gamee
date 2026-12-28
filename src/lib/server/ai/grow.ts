@@ -64,7 +64,7 @@ export function growView(g: GameRow): GrowView {
 /** One thought of the worker: the game that has waited longest gets its next part. Returns a line for the log. */
 export async function growNext(signal?: AbortSignal): Promise<string | void> {
   if (env().AI_MODE !== 'openrouter' || booksHeld() || aiPaused() || stopped('building')) return
-  const ready = all<GameRow>(`SELECT * FROM games WHERE status = 'live' AND off_at IS NULL AND version_n IS NOT NULL
+  const ready = all<GameRow>(`SELECT * FROM games WHERE status = 'live' AND off_at IS NULL AND version_n IS NOT NULL AND config IS NULL
     AND NOT EXISTS (SELECT 1 FROM kv WHERE key = 'recovered:' || games.id AND json_extract(value, '$.levelled') IS NULL)`)
     .map((g) => ({ g, at: kvGet<number>(thoughtKey(g.id)) ?? 0 })).sort((a, b) => a.at - b.at)
   for (const { g } of ready) {

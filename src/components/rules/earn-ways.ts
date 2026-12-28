@@ -5,6 +5,7 @@ import type { ContestView, Economy, GameDetail, GamePlan, Moment, Rule } from '@
 import { notTaken } from './chapters'
 import { stillSaid } from './evening'
 import type { PlannedCup } from './lengths'
+import { percentOf, type FeeShares } from '@/lib/prizes'
 import { ofTrades } from '@/lib/split'
 
 // How players can earn the coin with what a creator has set, and whether there will be money for it.
@@ -66,13 +67,13 @@ export const EXAMPLE_TRADES = 10_000
 export const matchWorth = (pot: number, share: number) => (pot * Math.min(share, MATCH_PRIZE.share) * Number(MATCH_PRIZE.promise)) / 10_000
 
 /** What so much trading leaves for players, with the split as it is. It is an example and says so. The coins of a prize are bought, and that costs the fee of every trade. */
-export function earnExample({ treasury: t, rules }: Economy, { treasuryBps, totalBps }: { treasuryBps: number; totalBps: number }): string {
-  const [prizes, events] = [ofTrades(t.fees.prizes, EXAMPLE_TRADES, treasuryBps), ofTrades(t.fees.events, EXAMPLE_TRADES, treasuryBps)]
-  const start = `Example: after ${usd(EXAMPLE_TRADES)} of trading, `
+export function earnExample({ treasury: t, rules }: Economy, { treasury: bps, total }: Pick<FeeShares, 'treasury' | 'total'>): string {
+  const [prizes, events] = [ofTrades(t.fees.prizes, EXAMPLE_TRADES, bps), ofTrades(t.fees.events, EXAMPLE_TRADES, bps)]
+  const start = `Example: after ${usd(EXAMPLE_TRADES)} of trading with the first version built, `
   if (!prizes && !events) return `${start}your split leaves nothing for players.`
   if (!prizes) return `${start}${usd(events)} is saved for events, and the prize pot is still empty.`
   const pots = `${start}your split has put ${usd(prizes)} in the prize pot${events ? ` and ${usd(events)} in the event pot` : ''}.`
-  const less = `before the ${totalBps / 100}% fee for buying the coins.`
+  const less = `before the ${percentOf(total)} fee for buying the coins.`
   const [c] = t.contests.filter((x) => Number.isFinite(x.share))
   if (c) return `${pots} From that, ${c.name.trim() ? `“${c.name.trim()}”` : 'your contest'} pays ${usd((prizes * c.share) / 100)} the first time, ${less}`
   if (t.matchPrize && Number.isFinite(t.matchPrize.share)) return `${pots} From that, the winner of the first full match gets coins for about ${usd(matchWorth(prizes, t.matchPrize.share))}, ${less}`

@@ -1,4 +1,4 @@
-import type { MilestoneId } from './types'
+import { MILESTONES, type MilestoneId } from './types'
 
 /** What each part of the build adds, for somebody who plays. */
 export const STEP_TEXT: Record<MilestoneId, string> = {
@@ -10,3 +10,6 @@ export const STEP_TEXT: Record<MilestoneId, string> = {
   polish: 'Animation, camera, sound, menus, touch controls, speed.',
   upkeep: 'Kept for bug fixes and the changes the creator asks for.',
 }
+
+/** A part of the build within a sentence: "the first own version", "world and art". */
+export const partText = (id: string | null | undefined): string => (id === 'playable' ? 'the first own version' : MILESTONES.find((m) => m.id === id)?.name.toLowerCase() ?? 'the next part')

@@ -13,19 +13,21 @@ import { Events } from './events'
 import { TextButton } from './fields'
 import { PotIcon, TickIcon } from './icons'
 import { MatchPrizePart } from '../together/match-prize'
+import { feeShares, newCoinShares, percentOf } from '@/lib/prizes'
 import { likeTrades, ofTrades } from '@/lib/split'
 import { MiniBar, SplitBar } from './split-bar'
 
-const TRADED = 1000
+const TRADED = 10_000
 const SPENT = 10_000
 
-/** Every cent of $1,000 counts here, so amounts always have two decimals. */
+/** Every cent counts here, so amounts always have two decimals. */
 const cents = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
 export function Money() {
   const desk = useDesk(), { book, change, game } = desk
   const t = book.economy.treasury, auto = itself(desk), runs = asItRuns(desk).treasury
-  const bps = game.config?.fees.treasuryBps ?? 120
+  // From the first version on. Until then all of it pays the AI.
+  const bps = (game.live ? feeShares(game.live.fees, game.config) : newCoinShares(game.config)).treasury, open = !!game.live?.prizes.open, registered = game.live?.origin === 'registered'
   // Whoever moves anything here has decided, also when everything is saved in the end.
   const set = (next: Partial<Treasury>) => change({ treasury: { ...t, ...next, own: true } })
   const byItself = () => { const { own: _own, ...rest } = t; setOwn({}); change({ treasury: { ...rest, ...pickSplit(blankEconomy().treasury) } }) }
@@ -36,16 +38,16 @@ export function Money() {
   const decided = { fees: own.fees || t.own || t.fees.events < 100, shop: own.shop || t.own || t.shop.events < 100 }
   return (
     <>
-      <Part title={`Of every trade, ${bps / 100}% goes to your game. What should happen with it?`}
-        text={`When people trade ${usd(TRADED)} of ${game.symbol}, that is ${cents((TRADED * bps) / 10_000)}.${decided.fees ? ' Drag the dividers, or use the buttons.' : ''}`}>
+      <Part title={registered ? 'What should happen with the money in the treasury?' : `Of every trade, ${percentOf(bps)} goes to the treasury of your game. What should happen with it?`}
+        text={`${registered ? 'The trading fees of this coin go to your wallet. This divides what you send to the treasury.' : `When people trade ${usd(TRADED)} of ${game.symbol}, that is ${cents((TRADED * bps) / 10_000)}.`}${open || registered ? '' : ' It starts when the AI has built the first version of your game. Until then everything pays the AI.'}${decided.fees ? ' Drag the dividers, or use the buttons.' : ''}`}>
         <Plans current={t} decided={!!decided.fees} onUse={(plan) => { setOwn({ fees: true, shop: true }); set(plan.treasury) }} />
         {auto ? (
-          <Undecided pot="burn" text={<>Until you decide, it runs by itself: {describeSplit(runs.fees, 'fees').replace(/^Of the trading fees,? /, '').replace(/\.$/, '')} of what comes in.{askedNow(desk).length ? ' The contests of your description pay the prizes.' : runs.contests.length > t.contests.length && ' The best players of every day win the prizes.'} Buybacks take the coins they buy out of the supply for good.</>}>
+          <Undecided pot="burn" text={<>Until you decide, it runs by itself: {describeSplit(runs.fees, 'fees')}{askedNow(desk).length ? ' The contests of your description pay the prizes.' : runs.contests.length > t.contests.length && ' The best players of every day win the prizes.'}</>}>
             <TextButton onClick={() => { change({ treasury: runs, rules: asItRuns(desk).rules }); setAsked('fees') }}>Divide it myself</TextButton>
             <TextButton onClick={() => set({})}>Save all of it for events</TextButton>
           </Undecided>
         ) : !decided.fees ? <Undecided text="Nothing is decided yet. Until then, all of it is saved for events."><TextButton onClick={() => { setOwn({ ...own, fees: true }); setAsked('fees') }}>Divide it myself</TextButton></Undecided>
-          : <div className="mt-6"><SplitBar focus={asked === 'fees'} label="Where the trading fees go" parts={t.fees} onChange={(fees) => set({ fees })} column={`of ${usd(TRADED)} traded`} amount={(p) => cents(ofTrades(p, TRADED, bps))} />{!game.live && <TextButton className="mt-2" onClick={byItself}>Let it run by itself instead</TextButton>}</div>}
+          : <div className="mt-6"><SplitBar focus={asked === 'fees'} label="Where the treasury’s fees go" parts={t.fees} onChange={(fees) => set({ fees })} column={`of ${usd(TRADED)} traded`} amount={(p) => cents(ofTrades(p, TRADED, bps))} />{!game.live && <TextButton className="mt-2" onClick={byItself}>Let it run by itself instead</TextButton>}</div>}
       </Part>
 
       <Part title="And the coins from the shop?" text={`Every ${game.symbol} that players spend in the shop comes back to your game. This is where it goes.`}>

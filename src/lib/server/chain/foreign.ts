@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import {
-  AddressLookupTableAccount, PublicKey, VersionedMessage, VersionedTransaction, type Connection, type VersionedTransactionResponse,
+  AddressLookupTableAccount, PublicKey, VersionedMessage, VersionedTransaction, type Connection,
 } from '@solana/web3.js'
 import { ASSOCIATED_TOKEN_PROGRAM_ID, AccountLayout, NATIVE_MINT, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from '@solana/spl-token'
 import bs58 from 'bs58'
@@ -9,7 +9,7 @@ import { all, tx as dbTx } from '../db'
 import { CARD_COLLECTIONS, type Card, type CardList, type ForeignMoves, type ForeignPromise, type ForeignRequest, type ForeignState, type PackNetwork, type Received, type SwapEstimate } from './index'
 import { ChainError, closeIntent, createIntent, extendIntent, getIntent, type Intent } from './intents'
 import { isAddress } from './keys'
-import { coinDelta, factsOf } from './meteora'
+import { coinDelta, type TxFacts } from './read'
 import { PLUGIN_INTENTS, STILL_OPEN } from './types'
 
 // Transactions that another company built and a player pays with: a swap by
@@ -535,7 +535,7 @@ export function keepSignature(id: string, signed: string, txid: string | null): 
 
 // ---- The real chain -----------------------------------------------------------------------------
 
-export function foreignChain({ connection, ready, net }: { connection: Connection; ready: () => Promise<void>; net: PackNetwork }) {
+export function foreignChain({ connection, ready, net, read }: { connection: Connection; ready: () => Promise<void>; net: PackNetwork; read: (signature: string) => Promise<TxFacts | null> }) {
   async function accounts(keys: string[]): Promise<Snapshots> {
     const out: Snapshots = {}
     for (let i = 0; i < keys.length; i += 100) {
@@ -635,8 +635,8 @@ export function foreignChain({ connection, ready, net }: { connection: Connectio
   }
 
   const messageOf = (i: ForeignIntent) => split(Buffer.from(i.data.transaction!, 'base64')).message
-  const read = (signature: string) => connection.getTransaction(signature, { commitment: 'confirmed', maxSupportedTransactionVersion: 0 })
-  const isOurs = (i: ForeignIntent, t: VersionedTransactionResponse) => same(t.transaction.message.serialize(), messageOf(i))
+  /** The first signature of a transaction is made over all of its message. So when it fits ours, it is ours, to the byte. */
+  const isOurs = (i: ForeignIntent, t: TxFacts) => nacl.sign.detached.verify(messageOf(i), bs58.decode(t.signature), bs58.decode(t.signers[0]!))
 
   /**
    * Looks for a transaction whose id we do not know: a market maker signs first, and it signs last.
@@ -669,7 +669,7 @@ export function foreignChain({ connection, ready, net }: { connection: Connectio
     // Confirmed, but its details are not there yet. The next look finds them.
     if (!t) return { ...savedState(i), status: 'waiting', signature }
     if (!isOurs(i, t)) throw new ChainError('mismatch', 'That transaction does not belong to this order.')
-    const f = factsOf(t)
+    const f = t
     if (f.failed) return finish(i.id, 'failed', { txid: signature, why: whyNot(f.failed, true).message })
     const moved = { sol: f.lamports[i.wallet] ?? 0n, usdc: coinDelta(f, i.wallet, net.usdc) }
     if (i.data.step === 'pay' && moved.usdc !== -BigInt(i.data.terms.usdc!)) throw new ChainError('mismatch', 'The payment does not have the right amount.')
@@ -723,12 +723,10 @@ export function foreignChain({ connection, ready, net }: { connection: Connectio
     if (!isSignature(signature)) return null
     const t = await read(signature)
     if (!t) return null
-    const f = factsOf(t)
-    const place = f.accounts.indexOf(usdcAccount(owner, net.usdc))
-    const held = (list: NonNullable<VersionedTransactionResponse['meta']>['preTokenBalances']) => BigInt(list?.find((b) => b.accountIndex === place && b.mint === net.usdc)?.uiTokenAmount.amount ?? 0)
+    const place = usdcAccount(owner, net.usdc)
     // What the player sent or swapped alone is nobody's refund.
-    const usdc = f.failed || f.signers.includes(owner) ? 0n : held(t.meta?.postTokenBalances) - held(t.meta?.preTokenBalances)
-    return { usdc, at: t.blockTime ? t.blockTime * 1000 : null }
+    const usdc = t.failed || t.signers.includes(owner) ? 0n : t.coins.reduce((sum, c) => (c.account === place && c.mint === net.usdc ? sum + c.delta : sum), 0n)
+    return { usdc, at: t.at }
   }
 
   return {
@@ -793,12 +791,11 @@ async function indexed(endpoint: string, id: string): Promise<DasAsset | null | 
  * Whether a card really reached this wallet. True also when the player has passed it on since, if the
  * transaction that brought it shows that. Null when this RPC cannot tell: a compressed card needs an asset index.
  */
-async function gotCard(connection: Connection, read: (signature: string) => Promise<VersionedTransactionResponse | null>, owner: string, mint: string, signature: string | null): Promise<boolean | null> {
+async function gotCard(connection: Connection, read: (signature: string) => Promise<TxFacts | null>, owner: string, mint: string, signature: string | null): Promise<boolean | null> {
   if (signature && isSignature(signature)) {
     const t = await read(signature)
     if (t) {
-      const f = factsOf(t)
-      if (!f.failed && coinDelta(f, owner, mint) > 0n) return true
+      if (!t.failed && coinDelta(t, owner, mint) > 0n) return true
     }
   }
   const account = await connection.getAccountInfo(new PublicKey(mint))

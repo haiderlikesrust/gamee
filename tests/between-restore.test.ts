@@ -38,7 +38,7 @@ const answer = () => vi.stubGlobal('fetch', async (url: string | URL) => {
 
 test('money the AI has cost after the copy was made is not spent a second time', { timeout: 60_000 }, async () => {
   answer()
-  const g = await k.game({ treasury: plan({ fees: fees({ prizes: 100 }) }) })
+  const g = await k.game({ treasury: plan({ fees: fees({ prizes: 100 }) }) }, { earned: 0n })
   L.post({ gameId: g.id, account: 'ops', kind: 'ops_fee', usd: 13_000_000 - L.budget(g.id).earned, ref: 'fees' })
   L.recordSpend(g.id, null, 'gen-start', 0.4, 'starter')
   used = 7.4

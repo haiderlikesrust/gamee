@@ -1,26 +1,29 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import BN from 'bn.js'
-import { Keypair, SystemProgram, TransactionInstruction, TransactionMessage, PublicKey, type VersionedTransactionResponse } from '@solana/web3.js'
+import { Keypair, SystemProgram, TransactionInstruction, TransactionMessage, PublicKey } from '@solana/web3.js'
+import bs58 from 'bs58'
 import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { blankEconomy } from '../src/lib/rules'
+import type { RawTx } from '../src/lib/server/chain/read'
 
 const DATA = mkdtempSync(path.join(tmpdir(), 'ploot-chain-'))
-Object.assign(process.env, { DATA_DIR: DATA, CHAIN_MODE: 'demo', AI_MODE: 'demo', SITE_URL: 'http://localhost:3102', TRADE_FEE_BPS: '300', START_CAP_USD: '2000', BOND_CAP_USD: '30000', TREASURY_SEED: '', OPS_WALLET: '' })
+Object.assign(process.env, { DATA_DIR: DATA, CHAIN_MODE: 'demo', AI_MODE: 'demo', SITE_URL: 'http://localhost:3102', TREASURY_SEED: '', OPS_WALLET: '' })
 
 const { db, get, kvGet, run } = await import('../src/lib/server/db')
 const { chain } = await import('../src/lib/server/chain')
 type ForeignPromise = import('../src/lib/server/chain').ForeignPromise
 const { closeIntent, createIntent, getIntent } = await import('../src/lib/server/chain/intents')
 const { claimGameFees, syncGame } = await import('../src/lib/server/chain/sync')
-const { demoTrade, newDemoPool, demoPrice } = await import('../src/lib/server/chain/demo')
-const M = await import('../src/lib/server/chain/meteora')
+const { demoCollect, demoEarned, demoMove, demoOutside, demoPrice, demoSlowMove, demoSwap, demoTrade, newDemoPool } = await import('../src/lib/server/chain/demo')
+const { checkIntent, metadataUriFor } = await import('../src/lib/server/chain/facts')
+const { factsOf } = await import('../src/lib/server/chain/read')
+const { unsorted } = await import('../src/lib/server/ledger')
+const { gameById, gameRef } = await import('../src/lib/server/lookup')
 const price = await import('../src/lib/server/chain/price')
 const { treasuryAddress, treasurySecretKey } = await import('../src/lib/server/chain/keys')
 
 const SOL = 1_000_000_000n
-const settings = { feeBps: 300, startCapUsd: 2000, bondCapUsd: 30000 }
 const wallet = () => Keypair.generate().publicKey.toBase58()
 const answer = (body: unknown) => new Response(JSON.stringify(body))
 const code = (p: Promise<unknown>) => p.then(() => 'accepted', (e: { code?: string }) => e.code)
@@ -39,9 +42,9 @@ async function launch(firstBuy = 0n, creator = wallet()) {
   const gameId = `game${n++}`
   const p = await chain().prepareLaunch({ gameId, creator, name: 'Rain Line', symbol: 'RAIN', metadataUri: `http://localhost:3102/api/metadata/${gameId}`, firstBuy })
   await chain().settle(p.signable.intent, `demo:${p.signable.intent}`)
-  run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, economy, creator, treasury, mint, pool, config, target_usd, created_at)
-       VALUES(?,?,'live','','racer','claude','Rain Line','RAIN','','',?,?,?,?,?,?,100000000,?)`, gameId, gameId, JSON.stringify(blankEconomy()), creator, p.treasury, p.mint, p.pool, p.config, Date.now())
-  return { ref: { gameId, mint: p.mint, pool: p.pool, config: p.config, dammPool: null, treasury: p.treasury }, creator, intent: p.signable.intent, target: p.quoteTarget }
+  run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, economy, creator, treasury, mint, pool, target_usd, created_at)
+       VALUES(?,?,'live','','racer','claude','Rain Line','RAIN','','',?,?,?,?,?,100000000,?)`, gameId, gameId, JSON.stringify(blankEconomy()), creator, p.treasury, p.mint, p.pool, Date.now())
+  return { ref: gameRef(gameById(gameId)!), creator, intent: p.signable.intent, target: p.quoteTarget }
 }
 type Ref = Awaited<ReturnType<typeof launch>>['ref']
 async function swap(ref: Ref, owner: string, side: 'buy' | 'sell', amount: bigint) {
@@ -50,54 +53,45 @@ async function swap(ref: Ref, owner: string, side: 'buy' | 'sell', amount: bigin
   return s.quote
 }
 
-describe('curve', () => {
-  test.each([57, 250])('starts at $2,000 and bonds at $30,000 with SOL at $%i', (sol) => {
-    const params = M.curveConfig(sol, settings)
-    const pool = newDemoPool(params, 300)
-    expect(demoPrice(pool) * 1e9 * sol).toBeCloseTo(2000, -1)
-    const full = demoTrade(pool, 'buy', 10_000n * SOL)
-    const bonded = M.priceFromSqrt(new BN(full.next.sqrtPrice)) * 1e9 * sol
-    expect(Math.abs(bonded / 30_000 - 1)).toBeLessThan(0.002)
-    const raised = (Number(params.migrationQuoteThreshold.toString()) / 1e9) * sol
-    expect(Math.abs(raised / 6156 - 1)).toBeLessThan(0.005)
-    // The pool that takes over opens where the curve ended.
-    expect(Math.abs((demoPrice(full.next) * 1e9 * sol) / bonded - 1)).toBeLessThan(0.002)
-  })
+/** So many creator fees come in as if many others had traded, and coins can be won or not. */
+async function funded(ref: Ref, lamports: bigint, open = true) {
+  if (open) run('UPDATE games SET prizes_at = 1 WHERE id = ?', ref.gameId)
+  demoEarned(ref.mint, lamports)
+  await claimGameFees(ref.gameId)
+}
 
-  test('a stored config is reused only within 3% of the price and with the same settings', () => {
-    const base = { ...settings, address: 'A', keeper: 'K', solUsd: 100, quoteTarget: '1', createdAt: 1 }
-    const want = { ...settings, keeper: 'K', solUsd: 102.9 }
-    expect(M.reusableConfig([base, { ...base, address: 'B', createdAt: 2 }], want)?.address).toBe('B')
-    expect(M.reusableConfig([base], { ...want, solUsd: 103.1 })).toBeUndefined()
-    expect(M.reusableConfig([base], { ...want, solUsd: 96.9 })).toBeUndefined()
-    expect(M.reusableConfig([base], { ...want, feeBps: 200 })).toBeUndefined()
-    expect(M.reusableConfig([base], { ...want, bondCapUsd: 40_000 })).toBeUndefined()
-    expect(M.reusableConfig([base], { ...want, keeper: 'other' })).toBeUndefined()
+describe('the pretend curve and pool', () => {
+  const whole = 1_000_000n, held = (p: ReturnType<typeof newDemoPool>) => BigInt(p.waiting.curve) + BigInt(p.waiting.pool)
+  test('a coin starts at about 28 SOL and moves to PumpSwap at about 411, whatever SOL costs', () => {
+    const start = newDemoPool()
+    expect(demoPrice(start) * 1e9).toBeCloseTo(27.96, 2)
+    const full = demoTrade(start, 'buy', 1000n * SOL)
+    expect(full.paid).toBe(1000n * SOL)
+    expect(full.next.amm).not.toBeNull()
+    // The first event is where the curve ended, and the pool goes on from a price close to it.
+    expect(full.events).toHaveLength(2)
+    expect(full.events[0]!.price * 1e9).toBeCloseTo(410.9, 0)
+    expect(full.events[0]!.volume / SOL).toBe(85n)
   })
-})
-
-describe('fees', () => {
-  test('a 1 SOL buy pays 0.03: 0.012 for expenses, 0.012 for the treasury, 0.006 for Meteora', () => {
-    const t = demoTrade(newDemoPool(M.curveConfig(150, settings), 300), 'buy', SOL)
-    expect(t.fee).toBe(30_000_000n)
-    expect([t.next.opsFees, t.next.treasuryFees, t.next.totalFees]).toEqual(['12000000', '12000000', '30000000'])
+  test('a purchase of 1 SOL costs 1.25%, and 0.30% of it waits for the game', () => {
+    const t = demoTrade(newDemoPool(), 'buy', SOL)
+    const { volume, fee, creatorFee } = t.events[0]!
+    expect(volume + fee).toBeLessThanOrEqual(SOL)
+    expect(SOL - volume - fee).toBeLessThan(5n)
+    expect([Number(fee) / Number(volume), Number(creatorFee) / Number(volume)].map((x) => x.toFixed(6))).toEqual(['0.012500', '0.003000'])
+    expect([t.fee, t.creatorFee, held(t.next)]).toEqual([fee, creatorFee, creatorFee])
   })
-
-  test('no lamport is lost on odd amounts, before or after bonding, on buys or sells', () => {
-    const start = demoTrade(newDemoPool(M.curveConfig(150, settings), 300), 'buy', 3n * SOL).next
-    const bonded = demoTrade(start, 'buy', 1000n * SOL).next
-    expect(bonded.damm).not.toBeNull()
-    for (const pool of [start, bonded]) {
-      for (const [side, amount] of [['buy', 1_234_567n], ['buy', 999_999_999n], ['sell', 7_654_321_987n], ['sell', 1_000_003n * 1_000_000n]] as const) {
-        const t = demoTrade(pool, side, amount)
-        const gross = side === 'buy' ? amount : t.received + t.fee
-        expect(t.fee).toBe((gross * 300n + 9_999n) / 10_000n)
-        const trading = t.fee - t.fee / 5n
-        const treasury = BigInt(t.next.treasuryFees) - BigInt(pool.treasuryFees)
-        const ops = BigInt(t.next.opsFees) - BigInt(pool.opsFees)
-        expect(treasury).toBe(trading / 2n)
-        expect(ops + treasury).toBe(trading)
-        expect(BigInt(t.next.totalFees) - BigInt(pool.totalFees)).toBe(t.fee)
+  test('no lamport and no coin is lost on odd amounts, on the curve or in the pool, buying or selling', () => {
+    const start = demoTrade(newDemoPool(), 'buy', 3n * SOL).next, open = demoTrade(start, 'buy', 1000n * SOL).next
+    for (const pool of [start, open]) {
+      for (const [side, amount] of [['buy', 1_234_567n], ['buy', 999_999_999n], ['sell', 7_654_321_987n], ['sell', 1_000_003n * whole]] as const) {
+        const t = demoTrade(pool, side, amount), e = t.events[0]!
+        // What reached the price and all fees are what was paid, or what was given up. A lamport or two of rounding stay with the buyer.
+        if (side === 'sell') expect(t.received + t.fee).toBe(e.volume)
+        else { expect(e.volume + t.fee).toBeLessThanOrEqual(amount); expect(amount - e.volume - t.fee).toBeLessThan(5n) }
+        expect(held(t.next) - held(pool)).toBe(t.creatorFee)
+        const [was, is] = pool.amm ? [pool.amm.base, t.next.amm!.base] : [pool.curve.vToken, t.next.curve.vToken]
+        expect(BigInt(was) - BigInt(is)).toBe(side === 'buy' ? t.received : -amount)
       }
     }
   })
@@ -107,7 +101,8 @@ describe('demo chain', () => {
   test('launching, trading and claiming moves exactly the quoted amounts', async () => {
     const { ref, creator } = await launch(SOL)
     expect(await chain().quoteBalance(creator)).toBe(99n * SOL)
-    expect(await chain().coinBalance(creator, ref.mint)).toBeGreaterThan(20_000_000n * 1_000_000n)
+    // 1.25% and one percent more for the slot of the launch.
+    expect(await chain().coinBalance(creator, ref.mint)).toBeGreaterThan(33_000_000n * 1_000_000n)
     const buyer = wallet()
     const bought = await swap(ref, buyer, 'buy', 2n * SOL)
     expect(await chain().coinBalance(buyer, ref.mint)).toBe(BigInt(bought.amountOut))
@@ -118,16 +113,20 @@ describe('demo chain', () => {
 
     await syncGame(ref.gameId)
     const row = get<{ volume_usd: number; market_cap_usd: number }>('SELECT * FROM games WHERE id = ?', ref.gameId)!
-    const solMoved = 3 + (Number(sold.amountOut) + Number(sold.feeQuote)) / 1e9
+    // What reached the price: a buyer pays the fee on top of it, a seller gets it taken off.
+    const solMoved = 1 / 1.0225 + 2 / 1.0125 + (Number(sold.amountOut) + Number(sold.feeQuote)) / 1e9
     expect(row.volume_usd).toBeCloseTo(solMoved * 150, 2)
-    expect(row.market_cap_usd).toBeGreaterThan(2000)
+    expect(row.market_cap_usd).toBeGreaterThan(28 * 150)
     expect(get('SELECT 1 FROM prices WHERE game_id = ?', ref.gameId)).toBeDefined()
 
-    const { treasury } = ref
-    const state = (await chain().pool(ref))!
+    // Nothing was built yet, so all of it pays the AI.
+    const { treasury } = ref, { claimable } = (await chain().pool(ref))!, ops = () => chain().quoteBalance(chain().opsAddress()), had = await ops()
+    expect(claimable).toBeGreaterThan(8_000_000n)
     expect(await claimGameFees(ref.gameId)).toBe(true)
-    expect(await chain().quoteBalance(treasury)).toBe(state.claimableTreasury)
+    expect([await chain().quoteBalance(treasury), await ops() - had]).toEqual([0n, claimable])
     expect(await claimGameFees(ref.gameId)).toBe(false)
+    await funded(ref, 10_000_001n)
+    expect([await chain().quoteBalance(treasury), await ops() - had]).toEqual([5_000_001n, claimable + 5_000_000n])
   })
 
   test('settling twice moves the coins once', async () => {
@@ -172,37 +171,69 @@ describe('demo chain', () => {
     expect(await code(chain().preparePurchase(ref, wallet(), 1n, 'sword'))).toBe('low_balance')
   })
 
-  test('filling the curve bonds the coin once, and trades keep paying fees', async () => {
+  test('filling the curve moves the coin to PumpSwap once, and trades keep paying fees', async () => {
     const { ref, target } = await launch()
     const whale = wallet()
     const q = await swap(ref, whale, 'buy', 90n * SOL)
-    expect(BigInt(q.amountIn)).toBeLessThan(90n * SOL)
+    expect(q).toMatchObject({ fills: true, amountIn: String(90n * SOL) })
     const state = (await chain().pool(ref))!
-    expect(state).toMatchObject({ graduated: true, quoteRaised: target, quoteTarget: target })
+    expect(state).toMatchObject({ place: 'pool', quoteRaised: target, quoteTarget: target, ammPool: expect.any(String), fees: { creatorBps: 95 } })
     await syncGame(ref.gameId)
     await syncGame(ref.gameId)
     expect(get<{ c: number }>(`SELECT COUNT(*) c FROM events WHERE game_id = ? AND type = 'bonded'`, ref.gameId)!.c).toBe(1)
-    const pool = JSON.parse(get<{ state: string }>('SELECT state FROM demo_pools WHERE mint = ?', ref.mint)!.state) as { damm: { coin: string } }
-    const supply = BigInt(q.amountOut) + BigInt(pool.damm.coin)
-    expect(supply <= 1_000_000_000_000_000n && supply > 999_000_000_000_000n).toBe(true)
+    expect(gameById(ref.gameId)!.damm_pool).toBe(state.ammPool)
+    const pool = JSON.parse(get<{ state: string }>('SELECT state FROM demo_pools WHERE mint = ?', ref.mint)!.state) as { amm: { base: string } }
+    expect(BigInt(q.amountOut) + BigInt(pool.amm.base)).toBe(1_000_000_000_000_000n)
     await swap(ref, whale, 'sell', BigInt(q.amountOut) / 10n)
-    expect((await chain().pool(ref))!.totalFeesQuote).toBeGreaterThan(state.totalFeesQuote)
+    expect((await chain().pool(ref))!.claimable).toBeGreaterThan(state.claimable)
+  })
+
+  test('while the coin is moving nobody trades and no price jumps', async () => {
+    const { ref } = await launch(), whale = wallet()
+    demoSlowMove(true)
+    try {
+      // Just enough to take the last coin of the curve.
+      await swap(ref, whale, 'buy', 86_100_000_000n)
+      const moving = (await chain().pool(ref))!
+      expect(moving).toMatchObject({ place: 'moving', ammPool: null })
+      expect(moving.priceQuote * 1e9).toBeCloseTo(411, 0)
+      expect(await code(chain().quote(ref, 'buy', SOL, 100))).toBe('graduating')
+      demoMove(ref.mint)
+      const there = (await chain().pool(ref))!
+      expect(there.place).toBe('pool')
+      expect(Math.abs(there.priceQuote / moving.priceQuote - 1)).toBeLessThan(0.01)
+      await chain().quote(ref, 'buy', SOL, 100)
+    } finally { demoSlowMove(false) }
+  })
+
+  test('a coin from outside pays its own creator, and nothing of it is ever claimed', async () => {
+    const owner = wallet(), mint = demoOutside({ wallet: owner, name: 'Ploot', symbol: 'PLOOT' })
+    const seen = await chain().lookAt(mint)
+    expect(seen).toMatchObject({ mint, creator: owner, name: 'Ploot', state: { place: 'curve' } })
+    demoSwap(mint, wallet(), 'buy', 5n * SOL)
+    const ref = { gameId: 'outside', mint, pool: 'x', ammPool: null, treasury: treasuryAddress(mint), road: 'own', origin: 'registered' } as const
+    expect((await chain().pool(ref))!.road).toBe('lost')
+    expect(await chain().claimFees(ref, { force: true, side: () => 'split', unsorted: () => 0n })).toBeNull()
+    demoCollect(mint)
+    expect(await chain().quoteBalance(owner)).toBeGreaterThan(100n * SOL)
+    expect(await chain().lookAt(wallet())).toEqual({ refused: 'There is no coin with this address.' })
   })
 
   test('a claim that landed just before a crash is recorded by the next run, once', async () => {
-    const { ref, creator } = await launch()
-    await swap(ref, creator, 'buy', 2n * SOL)
-    const lost = (await chain().claimFees(ref))!
+    const { ref } = await launch()
+    run('UPDATE games SET prizes_at = 1 WHERE id = ?', ref.gameId)
+    demoEarned(ref.mint, 20_000_000n)
+    const lost = (await chain().claimFees(ref, { side: () => 'split', unsorted: () => unsorted(ref.gameId) }))!
     expect(await claimGameFees(ref.gameId)).toBe(true)
-    expect(get<{ quote: string }>(`SELECT quote FROM ledger WHERE kind = 'treasury_fee' AND ref = ?`, lost.signature)?.quote).toBe(String(lost.treasury))
+    expect(get<{ quote: string }>(`SELECT quote FROM ledger WHERE kind = 'treasury_fee' AND ref = ?`, lost.signature)?.quote).toBe('10000000')
     expect(await claimGameFees(ref.gameId)).toBe(false)
-    expect(await chain().quoteBalance(ref.treasury)).toBe(lost.treasury)
+    expect(await chain().quoteBalance(ref.treasury)).toBe(10_000_000n)
   })
 
-  test('buybacks are capped at 5% price impact and rewards pay once per id', async () => {
+  test('a buyback never moves the price by more than a trade costs, and rewards pay once per id', async () => {
     const { ref, creator } = await launch()
     await swap(ref, creator, 'buy', 20n * SOL)
-    await claimGameFees(ref.gameId)
+    await funded(ref, 40n * SOL)
     const { treasury } = ref
     const { coinOut } = await chain().buyback(ref, SOL / 10n, 'buy-1')
     expect(await chain().coinBalance(treasury, ref.mint)).toBe(coinOut)
@@ -210,7 +241,7 @@ describe('demo chain', () => {
     expect((await chain().buyback(ref, SOL / 10n, 'buy-1')).coinOut).toBe(coinOut)
     expect(await chain().coinBalance(treasury, ref.mint)).toBe(coinOut)
     expect(await code(chain().buyback(ref, SOL / 5n, 'buy-1'))).toBe('mismatch')
-    expect(await code(chain().buyback(ref, 10n * SOL, 'buy-2'))).toBe('too_big')
+    expect(await code(chain().buyback(ref, 2n * SOL, 'buy-2'))).toBe('too_big')
     const winner = wallet()
     await chain().payReward(ref, winner, 9n, 'round-1')
     await chain().payReward(ref, winner, 9n, 'round-1')
@@ -221,7 +252,7 @@ describe('demo chain', () => {
   test('burning and paying the AI happen once per id, and never take more than there is', async () => {
     const { ref, creator } = await launch()
     await swap(ref, creator, 'buy', 20n * SOL)
-    await claimGameFees(ref.gameId)
+    await funded(ref, 40n * SOL)
     const { treasury } = ref
     const { coinOut } = await chain().buyback(ref, SOL / 100n, 'buy-3')
     expect((await chain().burn(ref, 1000n, 'burn-1')).signature).toBe((await chain().burn(ref, 1000n, 'burn-1')).signature)
@@ -318,8 +349,8 @@ describe('checking a confirmed transaction', () => {
   const memoProgram = new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr')
   const intent = { id: 'abc123', kind: 'purchase' as const, wallet: player.publicKey.toBase58(), data: { mint, treasury, coin: '500' } }
 
-  /** A confirmed transfer in the shape the RPC returns it. */
-  function response({ amount = 500n, to = treasury, coin = mint, memo = 'ploot:abc123', signer = player, err = null as unknown } = {}): VersionedTransactionResponse {
+  /** A confirmed transfer in the shape the RPC returns it, as JSON. */
+  function response({ amount = 500n, to = treasury, coin = mint, memo = 'ploot:abc123', signer = player, err = null as unknown } = {}): RawTx {
     const message = new TransactionMessage({
       payerKey: signer.publicKey, recentBlockhash: wallet(),
       instructions: [
@@ -327,18 +358,18 @@ describe('checking a confirmed transaction', () => {
         new TransactionInstruction({ programId: memoProgram, keys: [], data: Buffer.from(memo) }),
       ],
     }).compileToV0Message()
-    const token = (accountIndex: number, owner: string, value: bigint) => ({ accountIndex, owner, mint: coin, uiTokenAmount: { amount: String(value), decimals: 6, uiAmount: null } })
+    const token = (accountIndex: number, owner: string, value: bigint) => ({ accountIndex, owner, mint: coin, uiTokenAmount: { amount: String(value) } })
     const from = signer.publicKey.toBase58()
     return {
-      slot: 1, transaction: { message, signatures: [] },
+      slot: 1, transaction: { signatures: ['s'], message: { accountKeys: message.staticAccountKeys.map((k) => k.toBase58()), header: message.header, instructions: message.compiledInstructions.map((i) => ({ programIdIndex: i.programIdIndex, accounts: i.accountKeyIndexes, data: bs58.encode(i.data) })) } },
       meta: {
-        err, fee: 5000, preBalances: [10_000, 0, 0, 0], postBalances: [4_999, 1, 0, 0],
+        err, preBalances: [10_000, 0, 0, 0], postBalances: [4_999, 1, 0, 0],
         // The destination account is new, so it is missing from the "before" list.
         preTokenBalances: [token(4, from, 900n)], postTokenBalances: [token(4, from, 900n - amount), token(5, to, amount)],
       },
-    } as unknown as VersionedTransactionResponse
+    }
   }
-  const verify = (r: VersionedTransactionResponse, i = intent) => () => M.checkIntent(i, M.factsOf(r))
+  const verify = (r: RawTx, i = intent) => () => checkIntent(i, factsOf(r))
 
   test('the right payment passes', () => expect(verify(response())).not.toThrow())
   test.each([
@@ -377,10 +408,10 @@ test('treasury wallets are stable, separate and never stored', () => {
 })
 
 test('metadata addresses can carry the mint, and an over-long one is refused', () => {
-  expect(M.metadataUriFor('https://x.y/{mint}.json', 'M')).toBe('https://x.y/M.json')
-  expect(M.metadataUriFor('https://x.y/m/', 'M')).toBe('https://x.y/m/M')
-  expect(M.metadataUriFor('https://x.y/id', 'M')).toBe('https://x.y/id')
-  expect(() => M.metadataUriFor(`https://${'x'.repeat(200)}`, 'M')).toThrow(/200 bytes/)
+  expect(metadataUriFor('https://x.y/{mint}.json', 'M')).toBe('https://x.y/M.json')
+  expect(metadataUriFor('https://x.y/m/', 'M')).toBe('https://x.y/m/M')
+  expect(metadataUriFor('https://x.y/id', 'M')).toBe('https://x.y/id')
+  expect(() => metadataUriFor(`https://${'x'.repeat(200)}`, 'M')).toThrow(/200 bytes/)
 })
 
 describe('SOL price', () => {

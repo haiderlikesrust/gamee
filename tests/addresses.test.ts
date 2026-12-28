@@ -16,7 +16,7 @@ const { listGames } = await import('../src/lib/server/explore')
 const { coinProblem, textProblem } = await import('../src/lib/server/wording')
 const { updateEconomy } = await import('../src/lib/server/creator')
 const { GET: gameRoute } = await import('../src/app/api/games/[slug]/route')
-const { GET: metadataRoute } = await import('../src/app/api/metadata/[mint]/route')
+const { GET: metadataRoute } = await import('../src/app/m/[mint]/route')
 const { GET: manifestRoute } = await import('../src/app/api/pwa/[slug]/route')
 
 const mintOf = (id: string) => k.row(id).mint!

@@ -22,7 +22,7 @@ Where something stands in `<` and `>`, type your own instead, without the two si
 2. To stop only payouts: `npm run stop -- payouts`. The admin page has the same switches. The pages then tell players that payouts are paused, and name no time for a payment. What you stop with a command goes on only with a command. What was stopped on the admin page can go on there, and your wallet has to sign for it. Somebody wins matches with others in a way that cannot be right? `npm run stop -- matches` stops only what they bring. People can still play together, and runs alone go on as always. The chat in lobbies gets out of hand? `npm run stop -- chat` stops it on the whole site within seconds, and the matches go on. What people have reported stands on the admin page under "Reported lines" for 14 days.
 3. To take the whole site down as well, press Ctrl+C in the window where it runs.
 
-Trading cannot be stopped. It happens on Meteora, not here. Fees wait there and are not lost.
+Trading cannot be stopped. It happens on pump.fun, not here. Fees wait there and are not lost.
 No terminal? Make an empty file called `payouts` in the folder `data/stop`. That stops payouts too.
 
 ## 2. Open one treasury in a wallet
@@ -50,7 +50,7 @@ First make sure that the old computer is off and stays off. Two sites must never
 1. On the new computer install Node 24 and Chrome, get the project folder from GitHub, open a terminal in it and type `npm install`.
 2. Put `.env.local` into the folder, and `keeper.json` into its `keys` folder. No `.env.local` left? Copy `.env.example` to `.env.local` and fill it in like the first time (README, "Going live"), but with the `TREASURY_SEED` from your paper, never a new one. `SESSION_SECRET` can be new.
 3. **With a backup:** type `npm run restore -- newest --from <folder with the copies>`. It is the folder that has folders like `2027-01-13_11-30-00_day` in it. The command also looks on the chain for coins that launched after the copy was made. If it says that this did not work, type `npm run recover -- --write` later. Then go to step 5.
-4. **Without any backup:** type `npm run recover` to see all coins with their treasuries, then `npm run recover -- --write` to put the games back. Contests, shops, rules, briefs, scores and purchases are not on the chain, so creators have to set their rules and write their brief again. Prizes that were won and not sent yet are not on it either, and only a backup knows who they belong to. Games without files start again from a base. If `keeper.json` is lost too, add `--coin <address of any coin of the site>`.
+4. **Without any backup:** type `npm run recover` to see all coins with their treasuries, then `npm run recover -- --write` to put the games back. Contests, shops, rules, briefs, scores and purchases are not on the chain, so creators have to set their rules and write their brief again. Prizes that were won and not sent yet are not on it either, and only a backup knows who they belong to. Games without files start again from a base. Read the list with care: the command finds coins by what the keeper wallet has done for them, so a coin that was never paid anything is not in it. Name such coins yourself: `--coin <address>`, once for each. If `keeper.json` is lost, add `--keeper <its address>`, or name every coin. The site's own coin, if it was launched by hand, is never found this way: register it again on the admin page.
 5. Type `npm run build`, then `npm start`.
 6. Look at "Books and backups" on the admin page. Payouts wait until every treasury was compared with the chain, so nobody is paid twice. Then they go on by themselves.
 
@@ -67,13 +67,16 @@ They can empty every treasury. Be quick. If somebody got into the computer itsel
 2. Make a new seed: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Write it on paper, twice.
 3. In `.env.local` change the name `TREASURY_SEED` to `TREASURY_SEED_OLD`. Below it add a line `TREASURY_SEED=` with the new seed.
 4. Type `npm run move-treasuries`. It shows what will move and changes nothing.
-5. Type `npm run move-treasuries -- --really`, then `MOVE`. Coins, SOL and the right to future fees of every game go to new wallets, the fullest first. The keeper wallet pays the network fees, so it needs some SOL.
+5. Type `npm run move-treasuries -- --really`, then `MOVE`. Coins, SOL and the right to future fees of every game go to new wallets, the fullest first. The keeper wallet pays the network fees, so it needs some SOL: about 0.003 for each coin.
+   **The right to the fees can only be moved once per coin**, because pump.fun allows no more. If the new seed is seen too, the money still moves, as often as you like, but the fees of that coin keep going to the wallet of the second seed. So look after the new seed better than the old one.
 6. If one says NOT DONE, type the same again until nothing is left. Then once more after ten minutes.
 7. Start the site with `npm start`, type `npm run go -- all`, and make a fresh copy with `npm run backup`.
 8. After a day delete the line `TREASURY_SEED_OLD`. Keep the old seed on paper: if you ever restore a copy from before the move, put the line back and do steps 4 to 6 again.
 
 If all of `.env.local` was seen: delete the OpenRouter key on openrouter.ai and make a new one, and change `SESSION_SECRET` (everybody has to sign in again).
-If `keys/keeper.json` was seen: prizes are safe, but the SOL in that wallet and the expenses half of the fees are not. Meteora does not let a coin that exists change to another keeper, so there is no command for this. Keep little SOL in it, leave the site running so that fees never pile up, and get help before the next launch.
+If `keys/keeper.json` was seen: only the SOL in that wallet is in danger. It earns no fees and holds no prizes. Stop the site, write down the address of the old one, move the file away, type `npm run chain:setup`, which makes a new one, and send 0.1 SOL to it. Keep the old address: `npm run recover` needs it to find the coins from before.
+
+pump.fun is another company. By its own rules it can change its fees, or give the creator fees of a coin to somebody else. We cannot prevent that.
 
 If somebody has got into your admin page: type `npm run stop -- all`, which they cannot undo there. Then sign out on the site, which ends every session of your wallet on every computer. If they have the wallet itself, take its address out of `ADMIN_WALLETS` in `.env.local` and start the site again. That ends its admin sessions too.
 
@@ -90,7 +93,8 @@ If somebody has got into your admin page: type `npm run stop -- all`, which they
 Two places means two buildings. Paper or a USB stick, never a chat, an e-mail or a photo.
 
 - [ ] **`TREASURY_SEED`**, on paper. It opens every treasury, also of coins that launch later. Without it, all that money is gone for good.
-- [ ] **`keys/keeper.json`** on a USB stick. Without it, the expenses half of all fees of every coin launched so far is lost.
+- [ ] **`keys/keeper.json`** on a USB stick. No fee depends on it, but `npm run recover` finds the coins by it.
+- [ ] The addresses of all coins, on the same stick. The backups have them too.
 - [ ] The key of the wallet behind `OPS_WALLET`. The site does not know it. It is in the wallet app where you made it.
 - [ ] A copy of `.env.local` on a USB stick.
 - [ ] `npm run keys -- export --to <file>`: all keys in one file that a password locks. Make a new one when coins were added.

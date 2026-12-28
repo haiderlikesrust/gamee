@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { CheckIcon, PauseIcon, PlayIcon, SparkIcon } from './game/icons'
 import { useMoving, useSeen } from './home/moving'
-import { needsAi, next, optionText, OPTIONS, PARTS, pieces, put, ruleAt, type Part, type Picked } from './rule-options'
+import { needsAi, next, optionText, OPTIONS, PARTS, pieces, put, ruleAt, worksWhen, type Part, type Picked } from './rule-options'
 import { cx } from './ui'
 
 const START: Picked = { when: 0, who: 1, then: 0, limit: 0 }
@@ -31,11 +31,11 @@ function Sentence({ picked, active, onPick, className }: { picked: Picked; /** T
 }
 
 function Works({ picked }: { picked: Picked }) {
-  const ai = needsAi(ruleAt(picked)!)
+  const rule = ruleAt(picked)!, ai = needsAi(rule)
   return (
     <p className="flex items-center gap-2.5 text-[17px] text-ink-2">
       <span className={cx('grid size-7 shrink-0 place-items-center rounded-full', ai ? 'bg-sunken text-ink-2 dark:bg-line' : 'bg-up-soft text-up')}>{ai ? <SparkIcon className="size-4" /> : <CheckIcon className="size-4" />}</span>
-      {ai ? 'In your own words, so the AI adds it to the game.' : 'Works the moment you save it.'}
+      {worksWhen(rule)}
     </p>
   )
 }

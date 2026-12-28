@@ -25,7 +25,7 @@ export function Versions() {
     <>
       <p className="max-w-[62ch] px-1 text-[17px] text-ink-2 sm:px-2">Play any of them, and nothing counts while you do.{two ? ' Tick two to see them side by side.' : ''}</p>
       {back !== null && <p role="status" className="mt-5 flex items-center gap-3 rounded-[20px] bg-surface px-5 py-4 sm:px-7"><Spinner className="shrink-0" />Version {back} is on its way back. Our test player plays it first.</p>}
-      {!list.length && <p className="mt-6 rounded-card bg-surface px-6 py-8 text-ink-2">The first version is being published.</p>}
+      {!list.length && <p className="mt-6 rounded-card bg-surface px-6 py-8 text-ink-2">The starting game is being published.</p>}
       <ol className="mt-6 grid gap-5 lg:grid-cols-2">
         {list.map((v) => <Version key={v.n} v={v} game={game} base={base} ticked={ticked.includes(v.n)} onTick={two ? () => tick(v.n) : undefined} onBack={() => setTo(v.n)} busy={back !== null} />)}
       </ol>

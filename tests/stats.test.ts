@@ -5,10 +5,10 @@ import { contest, DAY, fees, HOUR, kit, plan, SOL, wallet } from './kit'
 const k = await kit('stats')
 const { all, db, get, L, pass, played, row, rounds, run, treasury } = k
 const S = await import('../src/lib/server/stats')
-const { hourOf, recordTrades, volumeOf } = await import('../src/lib/server/traded')
-const { coinPriceUsd, solPriceUsd, worthUsd } = await import('../src/lib/server/lookup')
-const { tradeFees } = await import('../src/lib/server/fees')
-const { env } = await import('../src/lib/server/env')
+const { bookTrades, hourOf, missedIn, noteLook, soldEver } = await import('../src/lib/server/traded')
+const { coinPriceUsd, worthUsd } = await import('../src/lib/server/lookup')
+const { pinCoin, unpinCoin } = await import('../src/lib/server/platform')
+const { demoOutside, demoSwap } = await import('../src/lib/server/chain/demo')
 const { GET } = await import('../src/app/api/stats/route')
 
 const MINUTE = 60_000
@@ -17,7 +17,6 @@ const fresh = async () => { S.forgetStats(); run(`DELETE FROM kv WHERE key LIKE 
 const lines = (id: string) => all<{ hour: number; quote: string }>('SELECT hour, quote FROM traded WHERE game_id = ? ORDER BY hour', id)
 const sum = (rows: { quote: string }[]) => rows.reduce((n, r) => n + BigInt(r.quote), 0n)
 const add = (xs: number[]) => xs.reduce((a, b) => a + b, 0)
-const until = (id: string) => BigInt(get<{ quote: string }>('SELECT quote FROM traded_until WHERE game_id = ?', id)!.quote)
 const ask = (query: string) => GET(new Request(`http://localhost:3101/api/stats${query}`) as never, { params: Promise.resolve({}) } as never)
 afterEach(() => { vi.restoreAllMocks() })
 
@@ -33,52 +32,32 @@ test('an empty site has nothing to show and says so', async () => {
 describe('the hours of trading', () => {
   const T0 = Date.UTC(2020, 0, 1, 10, 20)
   const wipe = () => db().exec('DELETE FROM site_hours; DELETE FROM traded; DELETE FROM traded_until')
-  const look = (id: string, volume: bigint, at: number, launched = T0) => recordTrades(id, launched, volume / 50n, 200, at)
+  const sold = (sol: bigint, at: number) => ({ at, quote: sol * SOL, fees: (sol * SOL) / 80n, creator: (sol * SOL * 3n) / 1000n })
+  const hours = () => all<{ hour: number; quote: string; about: number }>('SELECT hour, quote, about FROM site_hours ORDER BY hour').map((h) => [(h.hour - hourOf(T0)) / HOUR, BigInt(h.quote) / SOL, h.about])
 
-  test('add up to all that was ever traded, also with looks that were missed', () => {
+  test('every trade counts in the hour in which it happened, also when it is read much later', () => {
     wipe()
-    look('a', 0n, T0)
-    look('a', 100n * SOL, T0 + 5 * MINUTE)
-    look('a', 130n * SOL, T0 + 10 * MINUTE)
-    // Two hours without a look. What came in between belongs to the look that found it.
-    look('a', 200n * SOL, T0 + 3 * HOUR)
-    look('a', 200n * SOL, T0 + 4 * HOUR)
-    expect(lines('a')).toEqual([{ hour: hourOf(T0), quote: String(130n * SOL) }, { hour: hourOf(T0 + 3 * HOUR), quote: String(70n * SOL) }])
-    expect(sum(lines('a'))).toBe(200n * SOL)
-    // The hours without a look can be told from the hours without a trade.
-    expect(all<{ hour: number }>('SELECT hour FROM site_hours ORDER BY hour').map((h) => (h.hour - hourOf(T0)) / HOUR)).toEqual([0, 3, 4])
+    bookTrades('a', [sold(100n, T0), sold(30n, T0 + 5 * MINUTE)])
+    bookTrades('b', [sold(7n, T0 + 2 * MINUTE)])
+    // Read three hours later in one go. Two of them are from the time in between.
+    bookTrades('a', [sold(10n, T0 + HOUR), sold(20n, T0 + HOUR + MINUTE), sold(40n, T0 + 3 * HOUR)])
+    expect(lines('a').map((l) => [(l.hour - hourOf(T0)) / HOUR, BigInt(l.quote) / SOL])).toEqual([[0, 130n], [1, 30n], [3, 40n]])
+    expect(hours()).toEqual([[0, 137n, 0], [1, 30n, 0], [3, 40n, 0]])
+    expect([soldEver('a'), soldEver('b'), soldEver('nobody')]).toEqual([200n * SOL, 7n * SOL, 0n])
+    expect(get('SELECT fees, creator FROM traded_until WHERE game_id = ?', 'a')).toEqual({ fees: String((200n * SOL) / 80n), creator: String((200n * SOL * 3n) / 1000n) })
   })
-  test('a node that is behind takes nothing away, and nothing counts twice', () => {
-    look('a', 150n * SOL, T0 + 4 * HOUR + MINUTE)
-    look('a', 210n * SOL, T0 + 4 * HOUR + 2 * MINUTE)
-    look('a', 210n * SOL, T0 + 4 * HOUR + 2 * MINUTE)
-    expect(sum(lines('a'))).toBe(210n * SOL)
+  test('an hour in which the site looked and nobody traded can be told from one without a look', () => {
+    noteLook(T0 + 4 * HOUR); noteLook(T0 + 4 * HOUR + MINUTE); noteLook(T0)
+    bookTrades('a', [])
+    expect(hours()).toEqual([[0, 137n, 0], [1, 30n, 0], [3, 40n, 0], [4, 0n, 0]])
   })
-  test('a coin from before the recording brings one number without a time, a new one starts at zero', () => {
-    look('old', 900n * SOL, T0 + 5 * HOUR, T0 - 30 * DAY)
-    look('new', 40n * SOL, T0 + 5 * HOUR, T0 + 4 * HOUR)
-    look('old', 903n * SOL, T0 + 6 * HOUR, T0 - 30 * DAY)
-    expect([lines('old').map((l) => l.quote), until('old')]).toEqual([[String(3n * SOL)], 903n * SOL])
-    expect(sum(lines('new'))).toBe(40n * SOL)
-    const hours = sum(all<{ quote: string }>('SELECT quote FROM site_hours'))
-    expect(hours).toBe(sum(all<{ quote: string }>('SELECT quote FROM traded')))
-  })
-  test('a backup from yesterday catches up with the next look and leaves the lost hours open', () => {
+  test('what was worked out and not read is marked, for the coin and for the site, and stays so', () => {
+    bookTrades('b', [sold(5n, T0 + HOUR)], true)
+    bookTrades('b', [sold(1n, T0 + HOUR)])
+    missedIn('a', T0 + 3 * HOUR)
+    expect(hours()).toEqual([[0, 137n, 0], [1, 36n, 1], [3, 40n, 1], [4, 0n, 0]])
+    expect(all('SELECT game_id g, about FROM traded WHERE about = 1 ORDER BY g')).toEqual([{ g: 'a', about: 1 }, { g: 'b', about: 1 }])
     wipe()
-    look('a', 10n * SOL, T0)
-    const [h, t, u] = ['site_hours', 'traded', 'traded_until'].map((name) => all<Record<string, string | number>>(`SELECT * FROM ${name}`))
-    for (let i = 1; i <= 24; i++) look('a', BigInt(10 + i) * SOL, T0 + i * HOUR)
-    wipe()
-    for (const [name, rows] of [['site_hours', h], ['traded', t], ['traded_until', u]] as const) for (const r of rows!) run(`INSERT INTO ${name}(${Object.keys(r).join()}) VALUES(${Object.keys(r).map(() => '?').join()})`, ...Object.values(r))
-    look('a', 35n * SOL, T0 + 25 * HOUR)
-    expect(sum(lines('a'))).toBe(35n * SOL)
-    expect(lines('a').map((l) => l.hour)).toEqual([hourOf(T0), hourOf(T0 + 25 * HOUR)])
-    expect(all('SELECT hour FROM site_hours')).toHaveLength(2)
-    wipe()
-  })
-  test('a fee with a fraction of a hundredth of a percent', () => {
-    expect(volumeOf(25n, 250)).toBe(1000n)
-    expect(volumeOf(125n, 12.5)).toBe(100_000n)
   })
 })
 
@@ -111,13 +90,14 @@ describe('the whole site', () => {
   test('four coins live for some days', async () => {
     const people = Array.from({ length: 6 }, wallet)
     for (let i = 0; i < 4; i++) {
-      ids.push((await k.game(paying, { buyers: people.slice(0, 2) })).id)
+      // Only real trades here, so that every lamport of the fees can be followed.
+      ids.push((await k.game(paying, { buyers: people.slice(0, 2), earned: 0n })).id)
       rounds.openRounds(ids[i]!)
       pass(HOUR)
     }
     for (let day = 0; day < 9; day++) {
       for (const [i, id] of ids.entries()) {
-        await k.trade(id, people[(i + day) % 6]!, 'buy', BigInt(1 + ((i * 5 + day) % 7)) * SOL)
+        await k.trade(id, day % 3 ? wallet() : people[(i + day) % 6]!, 'buy', BigInt(3 + 3 * ((i * 5 + day) % 7)) * SOL)
         for (let p = 0; p <= i; p++) for (let r = 0; r <= day % 3; r++) played(id, people[(p + day) % 6]!, 100 + p + r)
         // Somebody without a wallet, with another name every day.
         run(`INSERT INTO sessions(id, game_id, version_n, visitor, tier, started_at, last_seen, runs) VALUES(?,?,1,?,'everyone',?,?,1)`, `v${id}${day}`, id, `${Math.floor(Date.now() / DAY)}.somebody`, Date.now(), Date.now())
@@ -152,8 +132,12 @@ describe('the whole site', () => {
     expect([s.earned.coins.total, s.burned.coins.total].map(BigInt)).toEqual([-of('reward', 'coin'), -of('burn', 'coin')])
     expect(Math.round(s.ai.total * 1e6)).toBe(-add(ledger.filter((l) => l.kind === 'ai_spend').map((l) => l.usd)))
     // Everything a trader paid is somewhere, to the last lamport.
-    const { total, treasury: t, building, meteora, waiting } = s.fee
-    expect(BigInt(t) + BigInt(building) + BigInt(meteora) + BigInt(waiting)).toBe(BigInt(total))
+    const { total, treasury: t, building, pump, waiting } = s.fee
+    expect(BigInt(t) + BigInt(building) + BigInt(pump) + BigInt(waiting)).toBe(BigInt(total))
+    // What waits is what no claim has brought yet, and nothing else.
+    let left = 0n
+    for (const r of rows) left += (await k.chain().pool(k.games.gameRef(r)))!.claimable
+    expect(BigInt(waiting)).toBe(left)
     expect(BigInt(total)).toBe(rows.reduce((n, r) => n + BigInt(get<{ fees: string }>('SELECT fees FROM traded_until WHERE game_id = ?', r.id)!.fees), 0n))
 
     // Coins that players got, by the list of payments and at the price of each coin.
@@ -198,7 +182,7 @@ describe('the whole site', () => {
   test('the lists are true, and the coin of the site is not moved up', async () => {
     const before = (await fresh()).all.top
     const own = ids.map(row).find((r) => r.mint === before.traded.at(-1)!.mint)!
-    env().PLATFORM_MINT = own.mint!
+    pinCoin(own, wallet())
     try {
       const { all: s } = await fresh()
       const order = (top: typeof before) => Object.values(top).map((list) => list.map((r) => r.mint))
@@ -212,7 +196,7 @@ describe('the whole site', () => {
       expect(add(s.top.played.map((r) => Number(r.more)))).toBe(s.runs.total)
       expect(add(s.top.earned.map((r) => r.value))).toBeCloseTo(s.earned.total, 6)
       expect(s.top.earned.reduce((n, r) => n + BigInt(r.more), 0n)).toBe(BigInt(s.earned.coins.total))
-    } finally { env().PLATFORM_MINT = undefined }
+    } finally { unpinCoin() }
   })
 
   test('reading only what is new gives the same as reading everything, also after months', async () => {
@@ -223,7 +207,7 @@ describe('the whole site', () => {
         run(`INSERT INTO sessions(id, game_id, version_n, wallet, visitor, tier, started_at, last_seen, runs) VALUES(?,?,1,?,?,'everyone',?,?,1)`, `m${month}${i}`, ids[i]!, who, who ? null : `${Math.floor(Date.now() / DAY)}.late`, Date.now(), Date.now())
         run('INSERT INTO runs(id, session_id, game_id, started_at) VALUES(?,?,?,?)', `m${month}${i}`, `m${month}${i}`, ids[i]!, Date.now())
       }
-      await k.trade(ids[month]!, row(ids[month]!).creator, 'buy', SOL)
+      await k.trade(ids[month]!, row(ids[month]!).creator, 'buy', 5n * SOL)
       await work()
       await S.prepareStats()
       pass(20 * DAY)
@@ -252,14 +236,18 @@ describe('the whole site', () => {
     for (const [t, rows] of kept) { run(`DELETE FROM ${t}`); for (const r of rows) run(`INSERT INTO ${t}(${Object.keys(r).join()}) VALUES(${Object.keys(r).map(() => '?').join()})`, ...Object.values(r)) }
   })
 
-  test('a coin that was not looked at since the recording began counts with what its page says', async () => {
-    const id = ids[3]!
-    const kept = get<{ quote: string; fees: string }>('SELECT quote, fees FROM traded_until WHERE game_id = ?', id)!
-    run('DELETE FROM traded_until WHERE game_id = ?', id)
-    const { all: s } = await fresh()
-    run('INSERT INTO traded_until(game_id, quote, fees) VALUES(?,?,?)', id, kept.quote, kept.fees)
-    expect(s.traded.total).toBeCloseTo(add(ids.map((x) => row(x).volume_usd)), 2)
-    expect(Number(s.fee.total)).toBeCloseTo((s.traded.total / solPriceUsd(row(id))) * 1e9 * (tradeFees().totalBps / 10_000), -3)
+  test('the creator fees of a coin that was launched elsewhere do not wait for us', async () => {
+    const before = (await fresh()).all, mint = demoOutside({ wallet: wallet(), name: 'Outside', symbol: 'OUT' })
+    run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, economy, creator, treasury, mint, pool, origin, target_usd, created_at, launched_at)
+         VALUES('out','out','live','','racer','claude','Outside','OUT','','','{}','c','t',?,'p','registered',1,?,?)`, mint, Date.now(), Date.now())
+    await k.syncGame('out')
+    demoSwap(mint, wallet(), 'buy', 10n * SOL)
+    await k.syncGame('out')
+    const { all: s } = await fresh(), more = (f: 'total' | 'pump' | 'waiting') => BigInt(s.fee[f]) - BigInt(before.fee[f])
+    expect(more('total')).toBeGreaterThan(120_000_000n)
+    expect([more('pump'), more('waiting')]).toEqual([more('total'), 0n])
+    expect(s.traded.total - before.traded.total).toBeCloseTo((10 / 1.0125) * s.solUsd, 3)
+    for (const t of ['traded', 'traded_until', 'candles', 'candle_state', 'prices', 'events', 'games']) run(`DELETE FROM ${t} WHERE ${t === 'games' ? 'id' : 'game_id'} = 'out'`)
   })
 })
 
@@ -289,7 +277,7 @@ describe('one answer for everybody', () => {
     expect((await S.siteStats('all')).at).toBe(Date.now())
   })
   test('an answer from the future or with another shape is thrown away', async () => {
-    k.kvSet('stats.2', { at: Date.now() + DAY, spans: { all: {} } })
+    k.kvSet('stats.3', { at: Date.now() + DAY, spans: { all: {} } })
     S.forgetStats()
     expect((await S.siteStats('all')).at).toBe(Date.now())
   })

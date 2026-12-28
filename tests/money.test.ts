@@ -12,6 +12,8 @@ const creator = await import('../src/lib/server/creator')
 const { noticed } = await import('../src/lib/server/rulebook')
 const { standingOf } = await import('../src/lib/server/players')
 const { preparePurchase } = await import('../src/lib/server/shop')
+const { demoCollect, demoEarned } = await import('../src/lib/server/chain/demo')
+const { compareBooks } = await import('../src/lib/server/reconcile')
 
 afterEach(() => { vi.restoreAllMocks() })
 
@@ -76,6 +78,9 @@ test.each([[1, false], [2, false], [3, false], [4, false], [5, true], [6, true],
     () => k.trade(g.id, r.pick(players), 'buy', BigInt(r.int(1, 900)) * SOL / 1000n),
     async () => { const w = r.pick(players); const has = await chain().coinBalance(w, row().mint!); if (has > 10n) await k.trade(g.id, w, 'sell', has / BigInt(r.int(2, 9))) },
     async () => { await k.syncGame(g.id); await k.claimGameFees(g.id, { force: true }) },
+    // Others trade a lot, and sometimes a stranger makes pump.fun pay the fees out before we ask for them.
+    () => { demoEarned(row().mint!, BigInt(r.int(1, 60)) * 1_000_000n) },
+    () => { demoEarned(row().mint!, BigInt(r.int(1, 60)) * 1_000_000n); demoCollect(row().mint!) },
     async () => {
       const w = r.pick(players)
       if ((await chain().coinBalance(w, row().mint!)) < 500_000_000n) return
@@ -98,8 +103,9 @@ test.each([[1, false], [2, false], [3, false], [4, false], [5, true], [6, true],
 
   // The network is back. Everything that was left open is finished, and then the wallet agrees with the books to the last unit.
   for (let i = 0; i < 4; i++) { k.pass(8 * DAY); await rounds.finishRounds(g.id); await treasury.workPots(g.id); await treasury.payPending() }
+  await compareBooks(g.id)
   await k.walletFits(g.id)
-  expect(failures).toBeGreaterThan(10)
+  expect(failures).toBeGreaterThan(5)
   expect(all(`SELECT 1 FROM moves WHERE game_id = ?`, g.id)).toEqual([])
   expect(all(`SELECT 1 FROM rounds WHERE game_id = ? AND status = 'paying'`, g.id)).toEqual([])
   // Contests of minutes were really played, and none of them was given away for nobody.

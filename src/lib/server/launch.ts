@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { customAlphabet } from 'nanoid'
 import { runsByItself } from '../rules'
 import { asSaid } from '../together'
-import { draftSchema, TEMPLATES, type Draft, type GamePlan, type RuleHit, type Signable } from '../types'
+import { draftSchema, TEMPLATES, type Draft, type GamePlan, type QuoteView, type RuleHit, type Signable } from '../types'
 import { orderCover } from './ai/cover-orders'
 import { planFor } from './ai/plan'
 import { lookAgain, untried } from './ai/base-state'
@@ -15,7 +15,7 @@ import { chain } from './chain'
 import { gameIdOf, newCoin, treasuryAddress } from './chain/keys'
 import { closeIntent, extendIntent, getIntent, type Intent } from './chain/intents'
 import { syncGame } from './chain/sync'
-import { checkEconomy, checkLaunchEvents, checkRulesFit, checkSettings, startLaunchEvents } from './creator'
+import { checkEconomy, checkLaunchEvents, checkRulesFit, checkSettings } from './creator'
 import { addEvent, all, get, kvGet, kvSet, run, tx, type GameRow } from './db'
 import { env, isAdmin } from './env'
 import { fail, logError, parse, siteOrigin } from './http'
@@ -24,7 +24,6 @@ import { economyOf, forgetBalance, gameById, gameBySlug, gameRef, higgsfieldOn }
 import { owns } from './players'
 import { checkPlugins, savePlugins } from './plugins/settings'
 import { HOUR, MINUTE, oneAtATime } from './rate'
-import { openRounds } from './rounds'
 import { forgetGame } from './saves'
 import { starterClash } from './starters'
 import { noticePurchase } from './rulebook'
@@ -73,8 +72,8 @@ export function freeSlug(name: string, symbol: string): string {
 
 // ---- Launch ---------------------------------------------------------------
 
-/** live: this coin is on the chain already, so there is nothing left to sign. */
-export interface PreparedLaunch { gameId: string; slug: string; mint: string; signable: Signable; live?: true }
+/** live: this coin is on the chain already, so there is nothing left to sign. firstBuy: what the dev buy brings and costs, to the unit. Null without one. */
+export interface PreparedLaunch { gameId: string; slug: string; mint: string; signable: Signable; firstBuy: QuoteView | null; live?: true }
 
 const baseNote = ({ template, chosen }: GamePlan) => `This game starts from the ${TEMPLATES[template].name} base, ${chosen ? 'which its creator chose' : 'the closest match to its prompt'}.`
 
@@ -128,7 +127,7 @@ async function sameLaunch(wallet: string, of: string): Promise<PreparedLaunch | 
   return oneAtATime(`launch:${known.game_id}`, async () => {
     const row = gameById(known.game_id)
     if (!row?.mint) return null
-    const same = { gameId: row.id, slug: row.slug, mint: row.mint }
+    const same = { gameId: row.id, slug: row.slug, mint: row.mint, firstBuy: (getIntent(known.id)?.data.buys as QuoteView | undefined) ?? null }
     const live = { ...same, signable: { kind: 'demo' as const, intent: known.id }, live: true as const }
     if (row.status === 'live') return live
     let open = await chain().openLaunch(known.id)
@@ -216,15 +215,15 @@ async function prepare(input: unknown, wallet: string, firstBuy: bigint): Promis
   try {
     await buildFirst(id)
     // The chain layer adds the coin's address after the slash.
-    const p = await chain().prepareLaunch({ gameId: id, coin, creator: wallet, name: draft.name, symbol: draft.symbol, metadataUri: `${siteOrigin()}/api/metadata/`, firstBuy })
+    const p = await chain().prepareLaunch({ gameId: id, coin, creator: wallet, name: draft.name, symbol: draft.symbol, metadataUri: `${siteOrigin()}/m/`, firstBuy })
     // Fees go to the wallet the signed launch names, so a page that shows another one would be a lie about money.
     if (p.mint !== coin.mint || p.treasury !== treasury) throw new Error('The launch was prepared for another coin or another treasury.')
     tx(() => {
-      extendIntent(p.signable.intent, { of })
-      run('UPDATE games SET mint = ?, pool = ?, config = ?, quote_target = ? WHERE id = ?', p.mint, p.pool, p.config, String(p.quoteTarget), id)
+      extendIntent(p.signable.intent, { of, buys: p.firstBuy })
+      run('UPDATE games SET mint = ?, pool = ?, quote_target = ? WHERE id = ?', p.mint, p.pool, String(p.quoteTarget), id)
       addEvent(id, 'info', 'base', baseNote(plan))
     })
-    return { gameId: id, slug, mint: p.mint, signable: p.signable }
+    return { gameId: id, slug, mint: p.mint, signable: p.signable, firstBuy: p.firstBuy }
   } catch (e) {
     // Nobody has signed anything yet, so there is nothing to keep. What a busy file keeps back is swept later.
     try { forget(id) } catch (x) { logError(`forget ${id}`, x) }
@@ -268,17 +267,13 @@ async function goLive(gameId: string, signature: string | null): Promise<void> {
     if (version) run('UPDATE games SET version_n = COALESCE(version_n, ?) WHERE id = ?', version, gameId)
     const first = run(`UPDATE games SET status = 'live', launched_at = ?, launch_signature = COALESCE(launch_signature, ?), error = NULL WHERE id = ? AND status = 'launching'`,
       Date.now(), signature, gameId).changes === 1
-    // One that came back from the chain alone has had its own long ago.
-    if (!kvGet(`recovered:${gameId}`)) creditStarter(gameId)
+    // One that came back from the chain alone has had its own long ago. When today's are used up, the coin gets its starter
+    // money and its picture later, see ledger.ts.
+    const paid = kvGet(`recovered:${gameId}`) ? true : creditStarter(gameId)
     // Only now, because a launch that nobody paid for must not cost a picture.
-    orderCover(gameId)
-    if (first) addEvent(gameId, 'good', 'launch', `${row.symbol} is live. Trading fees now pay for the game.`)
+    if (paid) orderCover(gameId)
+    if (first) addEvent(gameId, 'good', 'launch', `${row.symbol} is live. Its creator fees now pay the AI that builds the game.`)
     if (first && broken) addEvent(gameId, 'bad', 'launch', 'The starter version did not publish. Ploot will keep trying.')
-    // The first rounds start together with the coin.
-    if (first) {
-      startLaunchEvents(gameId)
-      openRounds(gameId)
-    }
     return first
   })
   if (launched) await refresh(gameId)
@@ -330,7 +325,7 @@ const stuck = new Set<string>()
  */
 export async function sweepLaunches(): Promise<void> {
   const now = Date.now()
-  const rows = all<GameRow>(`SELECT * FROM games WHERE status = 'launching' OR (status = 'live' AND version_n IS NULL) ORDER BY created_at LIMIT 200`)
+  const rows = all<GameRow>(`SELECT * FROM games WHERE origin = 'launched' AND (status = 'launching' OR (status = 'live' AND version_n IS NULL)) ORDER BY created_at LIMIT 200`)
   for (const row of rows) {
     try {
       await oneAtATime(`launch:${row.id}`, async () => {
@@ -346,7 +341,7 @@ export async function sweepLaunches(): Promise<void> {
         if (!abandoned && (looked.get(row.id) ?? fresh.created_at) > now - LOOK_EVERY) return
         looked.set(row.id, now)
         // Only our own half-signed transaction can create this mint, so a pool on-chain means the launch went through.
-        const pool = fresh.mint && fresh.pool && fresh.config ? await chain().pool(gameRef(fresh)) : null
+        const pool = fresh.mint && fresh.pool && fresh.config === null ? await chain().pool(gameRef(fresh)) : null
         if (pool || abandoned) looked.delete(row.id)
         if (pool) return goLive(row.id, null)
         if (!abandoned) return

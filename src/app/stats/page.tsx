@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { PayoutsPaused } from '@/components/game/bits'
 import { Page } from '@/components/shell'
 import { Stats } from '@/components/stats/stats'
+import { chain } from '@/lib/server/chain'
 import { env } from '@/lib/server/env'
 import { payoutsOn, payoutsPaused } from '@/lib/server/games'
 import { SPANS, siteStats, type Span } from '@/lib/server/stats'
@@ -26,7 +27,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
       <p className="mb-9 mt-4 max-w-2xl text-lg text-ink-2">All of {BRAND.name} in numbers, from the same books that builds and prizes are paid from.{MONEY[e.CHAIN_MODE as keyof typeof MONEY]}</p>
       <PayoutsPaused on={payoutsPaused()} className="mb-9" />
       {!payoutsOn() && <p className="mb-9 text-[15px] font-medium">Payouts are switched off on this site right now, so no game sends coins to players.</p>}
-      <Stats initial={stats} bondsAt={e.BOND_CAP_USD} />
+      <Stats initial={stats} bondsAt={(await chain().launchTerms()).fullCapSol} />
     </Page>
   )
 }

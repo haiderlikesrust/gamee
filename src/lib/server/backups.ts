@@ -652,7 +652,7 @@ async function fetchFiles(d: DatabaseSync, c: Copy, others: string[], data: stri
     if (next !== null) d.prepare(`UPDATE versions SET status = 'live' WHERE game_id = ? AND n = ?`).run(g.id, next)
     d.prepare('UPDATE games SET version_n = ? WHERE id = ?').run(next, g.id)
     d.prepare(`INSERT INTO events(game_id, level, type, message, ts) VALUES(?,'warn','restored',?,?)`)
-      .run(g.id, next === null ? 'The files of this game were lost with the old server. It starts again from its first version.' : `Version ${g.version_n} was lost with the old server. Version ${next} is live again.`, now)
+      .run(g.id, next === null ? 'The files of this game were lost with the old server. It begins again with its starting game.' : `Version ${g.version_n} was lost with the old server. Version ${next} is live again.`, now)
     ;(next === null ? result.bare : result.older).push(g.mint ? `${g.name} at /g/${g.mint}` : g.slug)
   }
 }

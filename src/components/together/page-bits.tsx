@@ -6,6 +6,7 @@ import { buttonClass, cx } from '@/components/ui'
 import { friendsPath, KIND_NAMES, ROOM_ERRORS, WAY_NAMES } from '@/lib/rooms'
 import { LOBBY_LINE } from '@/lib/lobby'
 import { describeMatchPrize } from '@/lib/rules'
+import { howFar, PRIZES_LATER } from '@/lib/prizes'
 import type { GameDetail } from '@/lib/types'
 import { pageLine, PRIVATE_LINE } from './lines'
 import { LobbyWays } from './lobbies'
@@ -33,7 +34,7 @@ export function PlayTogether({ game }: { game: GameDetail }) {
         </div>
         <a href={friendsPath(game.mint)} className={buttonClass('quiet', 'md', 'w-36 max-sm:w-full')}>Open one</a>
       </div>
-      <p className="mt-3.5 text-pretty text-[13px] leading-snug text-ink-3">{LOBBY_LINE}</p>
+      <p className="mt-3.5 text-pretty text-[13px] leading-snug text-ink-3">{game.prizes.open ? LOBBY_LINE : `${PRIZES_LATER} ${howFar(game.prizes)} Until then matches are for fun.`}</p>
     </section>
   )
 }
@@ -63,7 +64,7 @@ export function TogetherRules({ game }: { game: GameDetail }) {
           </li>
         ))}
       </ul>
-      {matchPrize && versus && <p className="num mt-7 max-w-[70ch] text-[15px] text-ink-2">{describeMatchPrize(matchPrize, game.symbol)}{together.ways.some((w) => w.way === 'versus' && w.side > 1) && ' People on one side share what their side wins.'}</p>}
+      {matchPrize && versus && <p className="num mt-7 max-w-[70ch] text-[15px] text-ink-2">{!game.prizes.open && `${PRIZES_LATER} Until then a match pays nothing. `}{describeMatchPrize(matchPrize, game.symbol)}{together.ways.some((w) => w.way === 'versus' && w.side > 1) && ' People on one side share what their side wins.'}</p>}
     </section>
   )
 }

@@ -6,27 +6,27 @@ import { parseArgs } from 'node:util'
 import { Connection, Keypair, PublicKey, SystemProgram, Transaction, VersionedTransaction } from '@solana/web3.js'
 import { blankEconomy } from '../src/lib/rules'
 import type { Signable } from '../src/lib/types'
+import type { ClaimSide } from '../src/lib/server/chain/types'
 
-// Proves the real chain code end to end with throwaway keys and test SOL:
-// launch, trade, pay in the game, claim, buy coins, pay a prize, burn, pay for
-// building. Then it reads all of that back from the chain, as after a restore,
-// and moves the treasury to the wallet of a new seed. It reads the balances from
-// the chain and checks the fee split to the lamport.
+// Plays the whole life of a coin through the site's own chain code with throwaway keys and test SOL: launch, trade, pay in
+// the game, claim before and after the first version, a stranger who collects for us, buy coins, pay a prize, burn, pay for
+// building. Then it reads all of that back from the chain, and moves the treasury to the wallet of a new seed.
+// Every amount is compared with what the chain says, to the lamport. scripts/chain-prove.ts does without money, on mainnet.
 //
 //   npm run chain:check                      on devnet
 //   npm run chain:check -- --rpc <url>       on another test RPC, such as a local validator
-//   npm run chain:check -- --graduate        also fills the curve and trades after bonding (needs $8,000 worth of test SOL)
+//   npm run chain:check -- --full            also fills the curve and goes on after the move to PumpSwap (needs 100 test SOL)
 
-const { values: args } = parseArgs({ options: { rpc: { type: 'string', default: 'https://api.devnet.solana.com' }, graduate: { type: 'boolean', default: false } } })
+const { values: args } = parseArgs({ options: { rpc: { type: 'string', default: 'https://api.devnet.solana.com' }, full: { type: 'boolean', default: false } } })
 const dir = mkdtempSync(path.join(tmpdir(), 'ploot-chain-check-'))
 const opsWallet = Keypair.generate().publicKey
 const keeper = Keypair.generate()
 writeFileSync(path.join(dir, 'keeper.json'), JSON.stringify([...keeper.secretKey]), { mode: 0o600 })
 // Set before anything reads the settings, so a real .env.local can never be used here.
 Object.assign(process.env, {
-  CHAIN_MODE: 'devnet', AI_MODE: 'demo', RPC_URL: args.rpc, SITE_URL: 'https://ploot.example', DATA_DIR: dir, KEEPER_KEYPAIR_PATH: path.join(dir, 'keeper.json'),
+  CHAIN_MODE: 'devnet', AI_MODE: 'demo', RPC_URL: args.rpc, SITE_URL: 'https://ploot.games', DATA_DIR: dir, KEEPER_KEYPAIR_PATH: path.join(dir, 'keeper.json'),
   OPS_WALLET: opsWallet.toBase58(), TREASURY_SEED: randomBytes(32).toString('hex'), SESSION_SECRET: randomBytes(32).toString('hex'), PAYOUTS_ENABLED: 'true',
-  TRADE_FEE_BPS: '300', START_CAP_USD: '2000', BOND_CAP_USD: '30000', OPS_HAIRCUT_BPS: '1000',
+  TREASURY_SEED_OLD: '', OPS_HAIRCUT_BPS: '1000',
 })
 
 const SOL = 1_000_000_000n
@@ -70,7 +70,7 @@ async function fund(needed: bigint): Promise<Keypair> {
   let refusal = ''
   for (let i = 0; i < 4 && (await balance()) < needed; i++) {
     try {
-      await confirmed(await connection.requestAirdrop(payer.publicKey, Number(args.graduate ? needed : SOL)))
+      await confirmed(await connection.requestAirdrop(payer.publicKey, Number(args.full ? needed : SOL)))
     } catch (e) {
       const text = (e as Error).message
       refusal = (/"message":\s*"([^"]+)"/.exec(text)?.[1] ?? text.split('\n')[0]!).slice(0, 300)
@@ -89,24 +89,18 @@ async function fund(needed: bigint): Promise<Keypair> {
 async function main() {
   const { get, run } = await import('../src/lib/server/db')
   const { chain } = await import('../src/lib/server/chain')
-  const { claimGameFees, syncGame } = await import('../src/lib/server/chain/sync')
-  const { finder } = await import('../src/lib/server/chain/find')
+  const { finder, treasuryNow } = await import('../src/lib/server/chain/find')
   const { mover } = await import('../src/lib/server/chain/move')
   const { env } = await import('../src/lib/server/env')
-  const { treasurySecretKey } = await import('../src/lib/server/chain/keys')
-  const { treasury: books } = await import('../src/lib/server/ledger')
-  const { compareBooks } = await import('../src/lib/server/reconcile')
-  const c = chain()
+  const { liveReader } = await import('../src/lib/server/chain/live')
+  const X = await import('../src/lib/server/chain/pump-ix')
+  const c = chain(), { live, rent } = liveReader(connection, async () => {})
 
-  const creator = Keypair.generate()
-  const player = Keypair.generate()
-  const winner = Keypair.generate().publicKey.toBase58()
-  const spend = args.graduate ? BigInt(Math.ceil(8000 / (await c.solUsd()))) * SOL : SOL
-  const payer = await fund(spend + SOL)
+  const creator = Keypair.generate(), player = Keypair.generate(), stranger = Keypair.generate(), winner = Keypair.generate().publicKey.toBase58(), me = player.publicKey.toBase58(), opsAddress = opsWallet.toBase58()
+  const spend = args.full ? 100n * SOL : SOL, payer = await fund(spend + 2n * SOL), wallet = await rent(0)
   await confirmed(await connection.sendTransaction(new Transaction().add(
-    SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: keeper.publicKey, lamports: SOL / 10n }),
-    SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: creator.publicKey, lamports: SOL / 2n }),
-    SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: player.publicKey, lamports: spend }),
+    ...([[keeper.publicKey, SOL / 10n], [creator.publicKey, SOL / 2n], [stranger.publicKey, SOL / 10n], [player.publicKey, spend]] as const)
+      .map(([to, lamports]) => SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: to, lamports })),
   ), [payer]))
   say(`funded throwaway wallets on ${new URL(args.rpc).host}`)
 
@@ -121,142 +115,170 @@ async function main() {
     return signature
   }
 
+  // ---- Launch ----
   const gameId = `check${randomBytes(6).toString('hex')}`
-  const p = await c.prepareLaunch({ gameId, creator: creator.publicKey.toBase58(), name: 'Ploot Check Longest Name 32 chr', symbol: 'CHECKCOIN1', metadataUri: `https://ploot.example/api/metadata/${gameId}`, firstBuy: SOL / 10n })
+  const p = await c.prepareLaunch({ gameId, creator: creator.publicKey.toBase58(), name: 'Ploot Check Longest Name 32 char', symbol: 'CHECKCOIN1', metadataUri: 'https://ploot.games/m/', firstBuy: SOL / 10n })
+  const mint = new PublicKey(p.mint)
   let treasury = p.treasury
   check(treasury === c.treasuryAddress(p.mint), 'the treasury follows from the seed and the coin alone')
-  run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, economy, creator, treasury, mint, pool, config, target_usd, created_at)
-       VALUES(?,?,'live','check','fps','claude','Chain check','CHECK','','',?,?,?,?,?,?,100000000,?)`, gameId, gameId, JSON.stringify(blankEconomy()), creator.publicKey.toBase58(), treasury, p.mint, p.pool, p.config, Date.now())
-  const ref = { gameId, mint: p.mint, pool: p.pool, config: p.config, dammPool: null as string | null, treasury }
-  check((await c.pool(ref)) === null, 'the pool does not exist before the creator signs')
+  run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, economy, creator, treasury, mint, pool, target_usd, created_at)
+       VALUES(?,?,'live','check','fps','claude','Chain check','CHECK','','',?,?,?,?,?,100000000,?)`, gameId, gameId, JSON.stringify(blankEconomy()), creator.publicKey.toBase58(), treasury, p.mint, p.pool, Date.now())
+  const ref = { gameId, mint: p.mint, pool: p.pool, ammPool: null as string | null, treasury, road: 'own' as 'own' | 'shared', origin: 'launched' as const }
+  const state = async () => (await c.pool(ref))!
+  check((await c.pool(ref)) === null, 'the coin does not exist before the creator signs')
   await c.settle(p.signable.intent, await signAndSend(p.signable, creator))
-  const launchCost = SOL / 2n - SOL / 10n - (await c.quoteBalance(creator.publicKey.toBase58()))
-  check(launchCost < 25_000_000n, `launching cost the creator ${sol(launchCost)} SOL besides the first buy, less than the wallet check asks for`)
-  const price = await c.solUsd()
-  await syncGame(gameId)
-  const row = () => get<{ market_cap_usd: number; volume_usd: number; graduated_at: number | null; damm_pool: string | null }>('SELECT * FROM games WHERE id = ?', gameId)!
-  check(row().market_cap_usd > 2000 && row().market_cap_usd < 2100, `launched with a 0.1 SOL first buy, market cap $${row().market_cap_usd.toFixed(0)} at $${price.toFixed(2)} per SOL`)
+  const paid = SOL / 2n - SOL / 10n - (await c.quoteBalance(creator.publicKey.toBase58()))
+  check(paid <= BigInt((await c.launchTerms()).launchCost), `launching cost the creator ${sol(paid)} SOL besides the first buy, no more than the page says`)
   check((await c.coinBalance(creator.publicKey.toBase58(), p.mint)) > 0n, 'the creator holds the coins from the first buy')
+  check((await state()).road === 'own' && (await state()).place === 'curve', 'the creator fees belong to the treasury')
 
-  let fees = SOL / 10n * 3n / 100n
-  let trades = 1n
+  // ---- Trades ----
   async function trade(who: Keypair, side: 'buy' | 'sell', amount: bigint) {
-    const { signable, quote } = await c.prepareSwap(ref, who.publicKey.toBase58(), side, amount, 100)
-    const before = await c.coinBalance(who.publicKey.toBase58(), p.mint)
+    const at = who.publicKey.toBase58(), { signable, quote } = await c.prepareSwap(ref, at, side, amount, 100), before = await c.coinBalance(at, p.mint)
     await c.settle(signable.intent, await signAndSend(signable, who))
-    const moved = (await c.coinBalance(who.publicKey.toBase58(), p.mint)) - before
+    const moved = (await c.coinBalance(at, p.mint)) - before
     check(moved === (side === 'buy' ? BigInt(quote.amountOut) : -amount), `${side} moved exactly the quoted ${Number(moved) / 1e6} coins, fee ${sol(BigInt(quote.feeQuote))} SOL`)
-    fees += BigInt(quote.feeQuote)
-    trades++
   }
   await trade(player, 'buy', SOL / 2n)
-  await trade(player, 'sell', (await c.coinBalance(player.publicKey.toBase58(), p.mint)) / 3n)
+  await trade(player, 'sell', (await c.coinBalance(me, p.mint)) / 3n)
 
-  const cost = 1_234_567_890n
-  const me = player.publicKey.toBase58()
-  const paid = await c.preparePurchase(ref, me, cost, 'check:sword')
-  const signature = await signAndSend(paid, player)
-  await c.settle(paid.intent, signature)
+  const cost = 1_234_567_890n, order = await c.preparePurchase(ref, me, cost, 'check:sword'), payment = await signAndSend(order, player)
+  await c.settle(order.intent, payment)
   check((await c.coinBalance(treasury, p.mint)) === cost, 'the game treasury received exactly the item price')
   const again = await c.preparePurchase(ref, me, cost, 'check:sword')
-  await refused('one payment cannot buy two items', 'mismatch', () => c.settle(again.intent, signature))
+  await refused('one payment cannot buy two items', 'mismatch', () => c.settle(again.intent, payment))
   const other = await c.prepareSwap(ref, me, 'buy', SOL / 100n, 100)
-  await refused('a payment cannot stand in for a trade', 'mismatch', () => c.settle(other.signable.intent, signature))
+  await refused('a payment cannot stand in for a trade', 'mismatch', () => c.settle(other.signable.intent, payment))
 
-  const state = (await c.pool(ref))!
-  check(state.totalFeesQuote === fees, `the chain counted ${sol(fees)} SOL in fees, the same as the quotes`)
-
-  async function claim(label: string, expected: bigint, tolerance: bigint) {
-    const before = { ops: await c.quoteBalance(opsWallet.toBase58()), treasury: await c.quoteBalance(treasury) }
-    check(await claimGameFees(gameId, { force: true }), `${label}: claimed`)
-    const ops = (await c.quoteBalance(opsWallet.toBase58())) - before.ops
-    const game = (await c.quoteBalance(treasury)) - before.treasury
-    const near = (a: bigint) => (a > expected ? a - expected : expected - a) <= tolerance
-    check(near(ops), `${label}: OPS_WALLET got ${sol(ops)} SOL, 50% of 80% of the fee (expected ${sol(expected)})`)
-    check(near(game), `${label}: game treasury got ${sol(game)} SOL, 50% of 80% of the fee`)
-    const booked = get<{ quote: string }>(`SELECT quote FROM ledger WHERE game_id = ? AND kind = 'ops_fee' ORDER BY id DESC LIMIT 1`, gameId)
-    check(BigInt(booked!.quote) === ops, `${label}: the ledger has the same amount`)
+  // ---- Claims ----
+  /** What the books say came in and was not divided. Here it is kept in one number. */
+  let unsorted = 0n
+  async function claim(label: string, side: ClaimSide) {
+    const [due, had, held] = [(await state()).claimable, await c.quoteBalance(opsAddress), await c.quoteBalance(treasury)]
+    const r = await c.claimFees(ref, { side: () => side, unsorted: () => unsorted, force: true })
+    if (!r) throw new Error(`Check failed: ${label} found nothing`)
+    const all = due + unsorted, room = held + due - wallet, half = all / 2n < room ? all / 2n : room, ops = (await c.quoteBalance(opsAddress)) - had
+    check(r.collected === due, `${label}: ${sol(due)} SOL came in`)
+    check(ops === r.ops && ops === r.terms.ops && (side === 'split' ? r.terms.income === all && ops === half : ops === r.terms.income && ops <= all), `${label}: ${side === 'build' ? 'all of it but the rent went' : half < all / 2n ? 'as much of one half as can leave the wallet went' : 'exactly half went'} to the expenses address, ${sol(ops)} SOL`)
+    check((await c.quoteBalance(treasury)) - held === due - ops, `${label}: the rest is in the treasury`)
+    unsorted = all - r.terms.income
+    // Until it is in the books, the same claim comes back.
+    check((await c.claimFees(ref, { side: () => 'split', unsorted: () => 0n, force: true }))?.signature === r.signature, `${label}: before it is booked, asking again gives the same one`)
+    run(`INSERT INTO ledger(game_id, account, kind, usd, quote, ref, created_at) VALUES(?, 'ops', 'ops_fee', 0, ?, ?, ?)`, gameId, String(ops), r.signature, Date.now())
+    check((await c.claimFees(ref, { side: () => side, unsorted: () => 0n, force: true })) === null, `${label}: after that there is nothing more`)
   }
-  // Each trade rounds twice, by less than one lamport each time.
-  await claim('curve fees', (fees * 80n) / 100n / 2n, trades * 2n)
-  check(!(await claimGameFees(gameId, { force: true })), 'a second claim finds nothing')
+  // The expenses address is empty, and Solana refuses a first payment below its rent.
+  if ((await state()).claimable < 2n * wallet) await trade(player, 'buy', SOL / 4n)
+  await claim('first claim', 'build')
+  check((await c.quoteBalance(treasury)) === wallet && unsorted === wallet, `the treasury kept ${sol(wallet)} SOL, which its account needs, and the next claim divides it`)
+  await trade(player, 'buy', SOL / 20n)
+  await claim('claim after the first version', 'split')
 
-  const bought = await c.buyback(ref, SOL / 1000n, `${gameId}-buy`)
-  const twice = await c.buyback(ref, SOL / 1000n, `${gameId}-buy`)
-  check(bought.coinOut > 0n && twice.signature === bought.signature && (await c.coinBalance(treasury, p.mint)) === cost + bought.coinOut, `the treasury bought ${Number(bought.coinOut) / 1e6} coins, once`)
-  trades++
-  const reward = await c.payReward(ref, winner, 5_000_000n, `${gameId}-1`)
-  const repeat = await c.payReward(ref, winner, 5_000_000n, `${gameId}-1`)
-  check(reward.signature === repeat.signature && (await c.coinBalance(winner, p.mint)) === 5_000_000n, 'a prize paid twice only pays once')
-
-  const supply = async () => BigInt((await connection.getTokenSupply(new PublicKey(p.mint))).value.amount)
-  const [held, all] = [await c.coinBalance(treasury, p.mint), await supply()]
-  const burn = await c.burn(ref, 1_000_000n, `${gameId}-burn`)
-  check((await c.burn(ref, 1_000_000n, `${gameId}-burn`)).signature === burn.signature, 'burning the same coins twice burns them once')
-  check(held - (await c.coinBalance(treasury, p.mint)) === 1_000_000n && all - (await supply()) === 1_000_000n, 'burned coins left the treasury and the supply')
-  const ops = await c.quoteBalance(opsWallet.toBase58())
-  const build = await c.fundBuild(ref, SOL / 1000n, `${gameId}-build`)
-  check((await c.fundBuild(ref, SOL / 1000n, `${gameId}-build`)).signature === build.signature && (await c.quoteBalance(opsWallet.toBase58())) - ops === SOL / 1000n, 'money for building reached OPS_WALLET once, to the lamport')
-  await syncGame(gameId)
-  check(books(gameId).quote > 0n && row().volume_usd > 0, `synced: volume $${row().volume_usd.toFixed(2)}`)
-
-  /** As after a restore. Only the fee claims were written down here, so everything else has to be found on the chain. */
-  async function compare(label: string) {
-    // The list of what a wallet did can be a few seconds behind.
-    await new Promise((r) => setTimeout(r, 5000))
-    const found = await compareBooks(gameId, true)
-    const [says, quote, coin] = [books(gameId), await c.quoteBalance(treasury), await c.coinBalance(treasury, p.mint)]
-    check(says.quote === quote && says.coin === coin, `${label}: the books say exactly what is in the wallet, ${sol(quote)} SOL and ${coin} coin units`)
-    return found
+  /** Anybody can collect the fees of anybody. */
+  async function collectedByStranger(at: 'curve' | 'pool') {
+    const l = (await live(p.mint, treasury))!, before = await c.quoteBalance(treasury), due = (await state()).claimable, owner = new PublicKey(treasury), s = stranger.publicKey
+    const steps = l.road === 'own' ? [at === 'curve' ? X.sweepCurve(mint, s, owner) : X.sweepPool(mint, s, owner), ...(at === 'pool' ? [X.joinVaults(s, owner)] : []), X.collect(owner)]
+      : [...(at === 'curve' ? [X.sweepCurve(mint, s, l.earner)] : [X.sweepPool(mint, s, l.earner), X.joinVaults(s, l.earner)]), X.distribute(mint, s, [owner])]
+    // Without a wrapped account the money arrives plain. With one it would arrive wrapped, so the stranger opens it first.
+    await confirmed(await connection.sendTransaction(new Transaction().add(X.openAccount(s, owner, X.SOL, X.SOL_PROGRAM), ...steps), [stranger]))
+    check((await c.spendable(ref)) >= before - wallet + due, `a stranger collected ${sol(due)} SOL for the treasury`)
+    unsorted += due
   }
-  await confirmed(await connection.sendTransaction(new Transaction().add(
-    SystemProgram.transfer({ fromPubkey: new PublicKey(treasury), toPubkey: creator.publicKey, lamports: SOL / 1000n }),
-  ), [creator, Keypair.fromSecretKey(treasurySecretKey(p.mint, treasury))]))
-  const found = await compare('compared with the chain')
-  check(found.prizes === 1 && found.moves === 3 && found.sentIn === 1 && found.byHand === 1 && found.fees === 0 && !found.notes.length, 'it found the prize, the buyback, the burn, the build money, the payment in the shop and what left by hand')
-  const nothing = await compareBooks(gameId, true)
-  check(nothing.prizes + nothing.moves + nothing.sentIn + nothing.byHand + nothing.fees === 0, 'comparing again finds nothing new')
+  await trade(player, 'buy', SOL / 20n)
+  await collectedByStranger('curve')
+  await trade(player, 'buy', SOL / 20n)
+  await (async () => {
+    const [due, had] = [(await state()).claimable, await c.quoteBalance(opsAddress)], r = (await c.claimFees(ref, { side: () => 'split', unsorted: () => unsorted, force: true }))!
+    check(r.terms.income === due + unsorted && (await c.quoteBalance(opsAddress)) - had === r.terms.income / 2n, 'the next claim divides that too')
+    unsorted = 0n
+    run(`INSERT INTO ledger(game_id, account, kind, usd, quote, ref, created_at) VALUES(?, 'ops', 'ops_fee', 0, ?, ?, ?)`, gameId, String(r.ops), r.signature, Date.now())
+  })()
 
-  /** Somebody has seen the seed. waiting: fees that nobody has claimed yet, they go along with the right to them. */
-  async function newSeed(label: string, waiting: bigint) {
-    const holds = async (who: string) => `${sol(await c.quoteBalance(who))} SOL and ${await c.coinBalance(who, p.mint)} coin units`
-    const [old, had] = [treasury, await holds(treasury)]
+  // ---- What a treasury does ----
+  async function moves(label: string) {
+    const [quote, coins, gas] = [await c.quoteBalance(treasury), await c.coinBalance(treasury, p.mint), await c.quoteBalance(keeper.publicKey.toBase58())], amount = SOL / 2000n
+    const bought = await c.buyback(ref, amount, `${gameId}-buy-${label}`), twice = await c.buyback(ref, amount, `${gameId}-buy-${label}`)
+    check(bought.coinOut > 0n && twice.signature === bought.signature && (await c.coinBalance(treasury, p.mint)) === coins + bought.coinOut, `${label}: the treasury bought ${Number(bought.coinOut) / 1e6} coins, once`)
+    check(quote - (await c.quoteBalance(treasury)) === amount, `${label}: it paid exactly ${sol(amount)} SOL, and the keeper paid the rest, ${sol(gas - (await c.quoteBalance(keeper.publicKey.toBase58())))} SOL`)
+    const before = await c.coinBalance(winner, p.mint), reward = await c.payReward(ref, winner, 5_000_000n, `${gameId}-${label}`), repeat = await c.payReward(ref, winner, 5_000_000n, `${gameId}-${label}`)
+    check(reward.signature === repeat.signature && (await c.coinBalance(winner, p.mint)) - before === 5_000_000n, `${label}: a prize paid twice only pays once`)
+    const supply = async () => BigInt((await connection.getTokenSupply(mint)).value.amount), [held, all] = [await c.coinBalance(treasury, p.mint), await supply()]
+    const burn = await c.burn(ref, 1_000_000n, `${gameId}-burn-${label}`)
+    check((await c.burn(ref, 1_000_000n, `${gameId}-burn-${label}`)).signature === burn.signature && held - (await c.coinBalance(treasury, p.mint)) === 1_000_000n && all - (await supply()) === 1_000_000n, `${label}: burned coins left the treasury and the supply, once`)
+    const ops = await c.quoteBalance(opsAddress), sent = await c.fundBuild(ref, amount, `${gameId}-build-${label}`)
+    check((await c.fundBuild(ref, amount, `${gameId}-build-${label}`)).signature === sent.signature && (await c.quoteBalance(opsAddress)) - ops === amount, `${label}: money for building arrived once, to the lamport`)
+    return [bought.signature, reward.signature, burn.signature, sent.signature]
+  }
+  // Fees of so few trades are too little to do anything with, so somebody sends the game something.
+  await confirmed(await connection.sendTransaction(new Transaction().add(SystemProgram.transfer({ fromPubkey: stranger.publicKey, toPubkey: new PublicKey(treasury), lamports: SOL / 100n })), [stranger]))
+  const four = await moves('on the curve')
+
+  // ---- Read back, as after a restore ----
+  async function readBack(label: string) {
+    const all = await c.mentions(ref, { wallet: null, coins: null }, true), did = await c.readTreasury(ref, all.map((x) => x.signature))
+    const [quote, coin] = [did.reduce((n, x) => n + x.quote, 0n), did.reduce((n, x) => n + x.coin, 0n)]
+    const lamports = await c.quoteBalance(treasury), l = (await live(p.mint, treasury))!
+    // The rent of the account for wrapped SOL counts from the moment on in which that is closed.
+    check(quote === lamports + (l.treasury.wrapped ?? 0n) && coin === (await c.coinBalance(treasury, p.mint)), `${label}: ${did.length} transactions add up to what the treasury holds`)
+    return did
+  }
+  const did = await readBack('read back')
+  check(four.every((s) => did.find((x) => x.signature === s)?.signed) && did.filter((x) => x.claim?.side === 'build').length === 1 && did.filter((x) => x.claim?.side === 'split').length === 2 && did.filter((x) => x.collected > 0n).length === 4,
+    'every claim, purchase, prize and burn is known by its memo, and so is what a stranger collected')
+
+  // ---- Volume ----
+  const { marks, whole } = await c.newTrades(ref, { pool: null, signature: null, slot: 0, seen: [] }), read = (await c.readTrades(ref, marks)).flatMap((x) => x ?? [])
+  let last = null as null | { coin: bigint; quote: bigint }, holes = 0
+  for (const t of read) { if (last && (last.coin !== t.before.coin || last.quote !== t.before.quote)) holes++; last = t.after }
+  check(whole && read.length > 5 && holes === 0 && String(last!.quote) === (await state()).mark.quote, `${read.length} trades read back join up without a hole and end where the curve is`)
+
+  /** Somebody has seen the seed. */
+  async function newSeed(label: string) {
+    const holds = async (who: string) => ({ sol: await c.quoteBalance(who), coins: await c.coinBalance(who, p.mint) }), old = treasury, l = (await live(p.mint, old))!, had = await holds(old), due = (await state()).claimable
+    const wrapped = l.treasury.wrapped === null ? 0n : BigInt(await connection.getBalance(X.solAccountOf(new PublicKey(old))))
     Object.assign(env(), { TREASURY_SEED_OLD: env().TREASURY_SEED, TREASURY_SEED: randomBytes(32).toString('hex') })
     ref.treasury = treasury = c.treasuryAddress(p.mint)
-    const { left } = await (await mover()).move({ coin: (await (await finder({ coin: p.mint })).coin(p.mint))!, gameId, from: old, to: treasury })
-    if (left) say(`    ${left}`)
-    check((await holds(treasury)) === had && (await c.quoteBalance(old)) === 0n, `${label}: ${had} went to the wallet of a new seed`)
-    run('UPDATE games SET treasury = ? WHERE id = ?', treasury, gameId)
-    const before = fees
-    await trade(player, 'buy', SOL / 20n)
-    await claim(`${label}, new seed`, ((waiting + fees - before) * 80n) / 100n / 2n, 10n)
-    await compare(`${label}, new seed`)
+    const f = await finder({ coins: [p.mint] }), done = await (await mover()).move({ coin: (await f.coin(p.mint))!, gameId, from: old, to: treasury })
+    if (done.left) say(`    ${done.left}`)
+    const now = await holds(treasury)
+    check(now.sol === had.sol + wrapped + due && now.coins === had.coins && (await c.quoteBalance(old)) === 0n, `${label}: ${sol(now.sol)} SOL and ${now.coins} coin units went to the wallet of a new seed`)
+    const found = (await f.coin(p.mint))!, who = await treasuryNow(f, found)
+    return { ...done, road: found.road, address: who?.address }
   }
-  // The buyback paid 3% too, and nothing was claimed since.
-  await newSeed('on the curve', (SOL / 1000n * 3n) / 100n)
+  const moved = await newSeed(args.full ? 'on the curve' : 'new seed')
+  check(moved.left === null && moved.road === 'shared' && moved.address === treasury, 'the creator fees come to the new wallet, through a fee sharing')
+  ref.road = 'shared'
+  check((await state()).road === 'shared', 'and the site knows that road')
+  await trade(player, 'buy', SOL / 20n)
+  await claim('claim through the sharing', 'split')
+  run('UPDATE games SET treasury = ? WHERE id = ?', treasury, gameId)
 
-  if (args.graduate) {
-    await trade(player, 'buy', state.quoteTarget / 2n)
-    // The last buy asks for more than the curve can take. It fills the curve and the rest never leaves the wallet.
-    const end = await c.prepareSwap(ref, me, 'buy', state.quoteTarget, 100)
-    check(BigInt(end.quote.amountIn) < state.quoteTarget, `the last buy is cut from ${sol(state.quoteTarget)} to the ${sol(BigInt(end.quote.amountIn))} SOL that still fits`)
+  if (args.full) {
+    const { quoteTarget, quoteRaised } = await state(), end = await c.prepareSwap(ref, me, 'buy', quoteTarget - quoteRaised + 5n * SOL, 100)
+    check(end.quote.fills, 'the site knows that this buy fills the curve')
+    const before = await c.coinBalance(me, p.mint)
     await c.settle(end.signable.intent, await signAndSend(end.signable, player))
-    await refused('trading pauses while a bonded coin moves', 'graduating', () => c.quote(ref, 'buy', SOL, 100))
-    for (let i = 0; i < 60 && !row().graduated_at; i++) {
-      await new Promise((r) => setTimeout(r, 2000))
-      await syncGame(gameId)
-    }
-    check(row().graduated_at !== null, `bonded into DAMM v2 pool ${row().damm_pool}`)
-    ref.dammPool = row().damm_pool
-    await claimGameFees(gameId, { force: true })
-    const base = (await c.pool(ref))!.totalFeesQuote
-    fees = base
+    check((await c.coinBalance(me, p.mint)) - before === BigInt(end.quote.amountOut), 'it brought exactly the quoted coins, from the curve and from what comes after it')
+    check((await state()).place === 'moving', 'the coin is moving')
+    await refused('trading waits meanwhile', 'graduating', () => c.quote(ref, 'buy', SOL, 100))
+    // A local chain has no bot of pump.fun, so it is asked to do that part. Every other one does not know the word.
+    await fetch(args.rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'svm_move', params: [p.mint] }) }).catch(() => null)
+    for (let i = 0; i < 60 && (await state()).place !== 'pool'; i++) await new Promise((r) => setTimeout(r, 2000))
+    const s = await state()
+    check(s.place === 'pool' && s.ammPool !== null && s.road === 'shared', `it trades on PumpSwap at ${s.ammPool}, and pays ${s.fees.creatorBps / 100}% to the game`)
+    ref.ammPool = s.ammPool
     await trade(player, 'buy', SOL)
     await trade(player, 'sell', (await c.coinBalance(me, p.mint)) / 10n)
-    const pool = (await c.pool(ref))!
-    check(pool.totalFeesQuote === fees, 'the DAMM v2 pool counted the same fees as the quotes')
-    await claim('DAMM v2 fees', ((fees - base) * 80n) / 100n / 2n, 10n)
-    await newSeed('after bonding', 0n)
+    await claim('claim after the move', 'split')
+    await trade(player, 'buy', SOL)
+    await collectedByStranger('pool')
+    await trade(player, 'buy', SOL)
+    await claim('claim after a stranger', 'split')
+    await moves('on PumpSwap')
+    const list = await c.newTrades(ref, { pool: null, signature: null, slot: 0, seen: [] }), more = (await c.readTrades(ref, list.marks)).flatMap((x) => x ?? [])
+    check(more.length > 5, `${more.length} trades read back`)
+    const second = await newSeed('second seed')
+    check(second.left !== null, 'the money goes along a second time, the right to the fees does not, and it says so')
   }
 }
 

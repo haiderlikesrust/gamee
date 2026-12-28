@@ -17,7 +17,7 @@ const OPTIONS: { id: Span; label: ReactNode }[] = [
 ]
 
 /** The whole site in numbers. The server works them out once a minute, and everybody gets the same. */
-export function Stats({ initial, bondsAt }: { initial: SiteStats; /** Dollars. */ bondsAt: number }) {
+export function Stats({ initial, bondsAt }: { initial: SiteStats; /** Market cap in SOL. */ bondsAt: number }) {
   const [span, setSpan] = useState(initial.span)
   const { data } = useApi<SiteStats>(`/api/stats?span=${span}`, { every: 60_000, initial })
   // The old numbers stay, paler, until the new ones are here.
@@ -72,7 +72,7 @@ export function Stats({ initial, bondsAt }: { initial: SiteStats; /** Dollars. *
           value={usd(traded.now)} line={partly ? <Since ts={partly}>{(at) => `since ${at}. ${usd(traded.total)} in all`}</Since> : so(usd(traded.total))} empty={nobody.traded}
           soon={enough ? 'The recording is too young for a chart.' : undefined}
           how={<>
-            Every buy and every sell of every coin, in dollars at today’s price of SOL. {traded.early >= 0.01 && traded.since !== null && <Since ts={traded.since}>{(at) => `The hours are recorded since ${at}. ${usd(traded.early)} was traded before that.`}</Since>}
+            Every buy and every sell of every coin, in dollars at today’s price of SOL. An hour with more trades than we can read is worked out from a part of them. {traded.early >= 0.01 && traded.since !== null && <Since ts={traded.since}>{(at) => `The hours are recorded since ${at}. ${usd(traded.early)} was traded before that.`}</Since>}
             {gap && ' In the shaded part the recording stood still. What was traded then is in the bar where it went on.'}
           </>} />
         <Bars {...common} {...dollars} title="Earned by players" bars={earned.bars} coin
@@ -83,7 +83,7 @@ export function Stats({ initial, bondsAt }: { initial: SiteStats; /** Dollars. *
           how={`Wallets with at least one run. People without a wallet count once per day, because we do not follow them.${enough ? ' Somebody can be in more than one bar.' : ''}`} />
         <Bars {...common} {...numbers} title="New coins" bars={launched.bars}
           value={count(launched.now)} line={so(count(launched.total))} empty={`No coin was launched ${time}.`}
-          how="Coins that were launched here. Each one comes with a game." />
+          how="Coins that came to Ploot." />
       </div>
       <p className="mt-4 px-1 text-[15px] text-ink-2">{enough ? `${EACH[s.step]} The last one is still going.` : 'The first coin is still new. The charts begin in the third hour.'}</p>
 
@@ -104,7 +104,7 @@ export function Stats({ initial, bondsAt }: { initial: SiteStats; /** Dollars. *
           <Total name="In the games’ treasuries" value={usd(s.treasuries.usd)} line="right now" how={`${sol(s.treasuries.quote)} SOL, and the rest in the games’ own coins at today’s prices.`} />
           <Total name="Wallets that were paid" value={count(earned.wallets.total)} line={all ? undefined : `${count(earned.wallets.now)} ${time}`} how="Players who got coins from a game. Each wallet counts once." />
           <Total name="Runs played" of={s.runs} time={time} all={all} how="Every start of a game is one run." />
-          <Total name="Coins that bonded" of={s.bonded} time={time} all={all} how={`A coin bonds at a market cap of ${usd(bondsAt)}. Its liquidity is then locked for good.`} />
+          <Total name="Coins that bonded" of={s.bonded} time={time} all={all} how={`At a market cap of about ${Math.round(bondsAt)} SOL a coin moves from the curve of pump.fun to PumpSwap, its open market.`} />
           <Total name="Spent on the AI" value={usd(s.ai.total)} line={all ? undefined : `${usd(s.ai.now)} ${time}`} how="What the models charged for building and fixing." />
           <Total name="Versions shipped" of={s.versions} time={time} all={all} how="Built by the AI, tested and published. The game a coin starts with is not counted." />
           <Total name="Bugs fixed" of={s.bugs} time={time} all={all} how="Found by the regular check or reported by players." />
@@ -116,7 +116,7 @@ export function Stats({ initial, bondsAt }: { initial: SiteStats; /** Dollars. *
         <div className="mb-9 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h2 id="fee" className="text-4xl sm:text-5xl">Where the trading fee went</h2>
-            <p className="mt-3 max-w-2xl text-lg text-ink-2">Traders have paid {usd((Number(s.fee.total) / 1e9) * s.solUsd)} in fees since the first coin. This is where it went, in dollars at today’s price of SOL.</p>
+            <p className="mt-3 max-w-2xl text-lg text-ink-2">Traders have paid {usd((Number(s.fee.total) / 1e9) * s.solUsd)} in fees since the first coin. This is where it went, in dollars at today’s price of SOL. Until the AI has built the first version of a game, all of the game’s part goes to building.</p>
           </div>
           <ButtonLink href="/how#money" className="self-start sm:self-auto">How a fee is split</ButtonLink>
         </div>

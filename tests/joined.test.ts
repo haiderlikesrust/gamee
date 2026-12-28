@@ -128,14 +128,15 @@ describe('the public numbers', () => {
     await k.claimGameFees(g.id, { force: true })
     const { mint } = k.row(g.id)
     k.pass(3 * DAY)
-    const [pools, balances] = ['demo_pools', 'demo_balances'].map((t) => k.all<Record<string, string>>(`SELECT * FROM ${t}`))
+    const [pools, balances, trades] = ['demo_pools', 'demo_balances', 'demo_trades'].map((t) => k.all<Record<string, string>>(`SELECT * FROM ${t}`))
     k.db().close()
     delete (globalThis as { __plootDb?: unknown }).__plootDb
     for (const end of ['', '-wal', '-shm']) rmSync(path.join(k.DATA, `ploot.db${end}`), { force: true })
     for (const p of pools!) k.run('INSERT INTO demo_pools(mint, state) VALUES(?,?)', p.mint!, p.state!)
     for (const b of balances!) k.run('INSERT INTO demo_balances(owner, mint, amount) VALUES(?,?,?)', b.owner!, b.mint!, b.amount!)
+    for (const t of trades!) k.run(`INSERT INTO demo_trades(${Object.keys(t).join()}) VALUES(${Object.keys(t).map(() => '?').join()})`, ...Object.values(t))
     // The site had been running for a while with another coin.
-    const other = await k.game({}, { buyers: [bob] })
+    const other = await k.game({}, { buyers: [bob], earned: 0n })
     for (let i = 0; i < 3; i++) { k.pass(HOUR); await k.syncGame(other.id) }
 
     const chain = await finder()
@@ -149,7 +150,7 @@ describe('the public numbers', () => {
 
     const { all: s, '24h': day } = await fresh()
     expect(s.treasuries.quote).toBe(await onChain())
-    // The old volume counts for the site and has no time.
+    // The old trades are read once more from the chain, each with its own time, so they count for the site and not for today.
     const own = Number(k.get<{ quote: string }>('SELECT quote FROM traded_until WHERE game_id = ?', other.id)!.quote)
     const sol = solPriceUsd(k.row(other.id))
     expect(day.traded.now).toBeCloseTo((own / 1e9) * sol, 2)

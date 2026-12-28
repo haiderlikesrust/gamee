@@ -10,13 +10,15 @@ import { Board, ContestPanel } from './contest-panel'
 import { payHoursNow, shareLine, waysOf } from './earn'
 import { NothingOn, WayLine } from './earn-here'
 import { HUNDRED, ofHundred } from './first-day'
+import { feeShares, percentOf } from '@/lib/prizes'
 import { LastPaid, lastTitle, PaidLine, Winners } from './live-now'
 import { Coming, LookedAt } from './you-card'
 
 /** Everything that pays coins: contests and events with their boards, rules, what is on its way, and who won before. */
 export function PrizesSection({ game, config, wallet, player, payouts }: { game: GameDetail; config: PublicConfig | undefined; wallet: string | null; player: PlayerState | null; /** False: treasuries are locked on this site. */ payouts: boolean | undefined }) {
-  const running = game.contests.filter((c) => c.state === 'running').sort((a, b) => Number(b.every === 'event') - Number(a.every === 'event'))
-  const waiting = game.contests.filter((c) => c.state === 'waiting')
+  const contests = game.prizes.open ? game.contests : []
+  const running = contests.filter((c) => c.state === 'running').sort((a, b) => Number(b.every === 'event') - Number(a.every === 'event'))
+  const waiting = contests.filter((c) => c.state === 'waiting')
   const balance = player?.balance ?? null
   const coming = player?.coming ?? []
   const rules = waysOf(game).filter((w) => w.kind === 'rule')
@@ -69,7 +71,7 @@ export function PrizesSection({ game, config, wallet, player, payouts }: { game:
 
 /** In a sheet over the game: every contest and event with its board, or the best runs of the day. */
 export function PrizesList({ game, wallet, player }: { game: GameDetail; wallet: string | null; player: PlayerState | null }) {
-  const contests = [...game.contests].sort((a, b) => Number(a.state === 'waiting') - Number(b.state === 'waiting') || Number(b.every === 'event') - Number(a.every === 'event'))
+  const contests = (game.prizes.open ? [...game.contests] : []).sort((a, b) => Number(a.state === 'waiting') - Number(b.state === 'waiting') || Number(b.every === 'event') - Number(a.every === 'event'))
   const past = (game.results.length > 0 || !!game.counting?.length) && <section className="pb-6"><h3 className="mb-3 text-xl">{lastTitle(game)}</h3><LastPaid game={game} wallet={wallet} /></section>
   if (contests.length === 0) {
     return (
@@ -86,12 +88,14 @@ export function PrizesList({ game, wallet, player }: { game: GameDetail; wallet:
 /** While nothing is on: what there is for players already, and where more would come from. */
 function Source({ game, config }: { game: GameDetail; config: PublicConfig | undefined }) {
   const { prizes, events } = game.treasury.pots
-  const saved = prizes.usd + events.usd
+  const saved = prizes.usd + events.usd, of = ofHundred(game, config), later = feeShares(game.fees, config)
   return (
     <div className="num rounded-card bg-surface p-5 sm:p-7">
       <h3 className="mb-3 text-xl">Where {game.symbol} for players comes from</h3>
-      <p className="text-ink-2">Of every {HUNDRED} that people trade, {usd(ofHundred(config).game)} goes to the treasury of this game. The creator decides how much of that is for contests, events and rules that pay players. The creator’s wallet gets nothing from it.</p>
-      <p className="mt-3 font-semibold">{saved >= 0.01 ? `${usd(saved)} is saved for players so far.` : 'Nothing is saved yet. It starts with the first trades.'}</p>
+      <p className="text-ink-2">{game.origin === 'registered' ? 'The trading fees of this coin go to the wallet that launched it, not to this game. Prizes come from what somebody sends to the treasury.'
+        : game.prizes.open ? `Of every ${HUNDRED} that people trade, ${usd(of.treasury)} goes to the treasury of this game. The creator decides how much of that is for contests, events and rules that pay players. The creator’s wallet gets nothing from it.`
+        : `Until the first version is built, everything the game gets from trading pays the AI. After that, ${percentOf(later.treasury)} of every trade goes to the treasury of this game, and the creator decides how much of that is for players. The creator’s wallet gets nothing from it.`}</p>
+      <p className="mt-3 font-semibold">{saved >= 0.01 ? `${usd(saved)} is saved for players so far.` : game.prizes.open ? 'Nothing is saved yet. It starts with the next trades.' : 'Nothing is saved for players yet.'}</p>
     </div>
   )
 }

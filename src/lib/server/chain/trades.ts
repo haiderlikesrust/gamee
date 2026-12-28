@@ -1,11 +1,13 @@
-import bs58 from 'bs58'
-import { PublicKey, type Connection, type VersionedTransactionResponse } from '@solana/web3.js'
-import type { GameRef } from './types'
+import { PublicKey, type Connection } from '@solana/web3.js'
+import { priceOf } from './pump-math'
+import { eventsIn } from './pump-ix'
+import type { TxFacts } from './read'
+import type { GameRef, ReserveMark } from './types'
 
-// The trades of a coin, one by one, as the chain remembers them. Every swap leaves an event of Meteora's own program in its
-// transaction, with the price after it and its exact fee. candles.ts decides how many are read, and keeps the place.
+// The trades of a coin, one by one, as the chain remembers them. Every trade leaves an event of pump.fun's own program in its
+// transaction, with the reserves around it and its exact fee. candles.ts decides how many are read, and keeps the place.
 
-/** Where the reader has been: the newest transaction it has read, in the list of the curve or of the pool after bonding. */
+/** Where the reader has been: the newest transaction it has read, in the list of the curve or of the pool after the move. */
 export interface TradesFrom {
   pool: string | null
   signature: string | null
@@ -17,71 +19,76 @@ export interface TradesFrom {
 /** A transaction that names the pool. Whether it traded is only known when it is read. */
 export interface TradeMark { signature: string; slot: number; at: number | null; pool: string }
 
+/** The reserves that make the price: coins, and SOL with its virtual part. */
+export interface Reserves { coin: bigint; quote: bigint }
+
 export interface ChainTrade {
   /** Block time in milliseconds. */
   at: number
+  side: 'buy' | 'sell'
   /** SOL per whole coin after the trade. */
   price: number
-  /** Lamports that changed hands, fee included. */
+  /** Lamports that reached the price, so before any fee. Volume is counted with this. */
   volume: bigint
-  /** Its part of PoolState.totalFeesQuote, in lamports. */
+  /** All fees of the trade, in lamports, and the creator's part of them. */
   fee: bigint
+  creatorFee: bigint
+  /** The next trade in the same place begins where this one ends, or one is missing. */
+  before: Reserves
+  after: Reserves
 }
 
-/** One of Meteora's programs, and its own way to read what it wrote. Null for what is not an event. */
-export interface EventSource { program: string; decode(base64: string): { name: string; data: unknown } | null }
-
-/** What Anchor puts in front of an event that a program sends to itself. */
-const EVENT = Buffer.from('e445a52e51cb9a1d', 'hex')
 const PAGE = 1000
 /** More pages than this and the coin is too busy to be read trade by trade anyway. */
 const PAGES = 3
 
-type Num = { toString(): string }
-const big = (v: Num | undefined) => BigInt((v ?? 0).toString())
+export const reservesOf = (m: ReserveMark): Reserves => ({ coin: BigInt(m.coin), quote: BigInt(m.quote) })
+const same = (a: Reserves, b: Reserves) => a.coin === b.coin && a.quote === b.quote
+/** Whether these trades, oldest first, lead from one state of the coin to the other with none missing. All of one place. */
+export const joined = (from: Reserves, trades: Pick<ChainTrade, 'before' | 'after'>[], to: Reserves): boolean =>
+  same(trades.reduce<Reserves | null>((at, t) => (at && same(at, t.before) ? t.after : null), from) ?? { coin: -1n, quote: -1n }, to)
 
-/**
- * The swaps of one pool in a transaction, in the order in which they happened. Only the program itself can call itself with
- * an event, it checks a signature that nobody else can make. So a stranger's program cannot invent a trade.
- */
-export function swapsOf(t: Pick<VersionedTransactionResponse, 'meta' | 'transaction'>, source: EventSource, pool: string, priceOf: (sqrt: Num) => number): Omit<ChainTrade, 'at'>[] {
-  if (!t.meta || t.meta.err) return []
-  const keys = t.transaction.message.getAccountKeys({ accountKeysFromLookups: t.meta.loadedAddresses }).keySegments().flat()
-  const out: (Omit<ChainTrade, 'at'> & { next: string; names: Set<string> })[] = []
-  for (const group of [...(t.meta.innerInstructions ?? [])].sort((a, b) => a.index - b.index)) {
-    for (const i of group.instructions) {
-      if (keys[i.programIdIndex]?.toBase58() !== source.program) continue
-      const data = Buffer.from(bs58.decode(i.data))
-      if (!data.subarray(0, 8).equals(EVENT)) continue
-      const event = source.decode(data.subarray(8).toString('base64'))
-      if (!event || !/^evtSwap/i.test(event.name)) continue
-      // Newer versions of the events keep the numbers in the event itself, older ones in swapResult.
-      const e = event.data as Record<string, unknown> & { pool: Num; tradeDirection: number; swapResult?: Record<string, Num> }
-      if (e.pool.toString() !== pool) continue
-      const r = (e.swapResult ?? e) as Record<string, Num | undefined>
-      const next = r.nextSqrtPrice!
-      // One swap is told in several versions of the same event, one after the other. It is still one trade.
-      const last = out.at(-1)
-      if (last && last.next === next.toString() && !last.names.has(event.name)) { last.names.add(event.name); continue }
-      const fee = big(r.tradingFee) + big(r.claimingFee) + big(r.compoundingFee) + big(r.protocolFee)
-      const buy = e.tradeDirection === 1
-      const volume = buy
-        ? big(r.includedFeeInputAmount ?? r.includedTransferFeeAmountIn ?? (e.amountIn as Num | undefined) ?? r.actualInputAmount)
-        : big(r.outputAmount ?? r.excludedTransferFeeAmountOut) + fee + big(r.referralFee)
-      out.push({ price: priceOf(next), volume, fee, next: next.toString(), names: new Set([event.name]) })
+const trade = (at: number, side: 'buy' | 'sell', volume: bigint, fee: bigint, creatorFee: bigint, before: Reserves, after: Reserves): ChainTrade =>
+  ({ at, side, price: priceOf(after.quote, after.coin), volume, fee, creatorFee, before, after })
+
+/** The trades of one coin in a transaction, in the order in which they happened. pool: the curve, or the pool on PumpSwap. */
+export function tradesIn(f: TxFacts, ref: Pick<GameRef, 'mint' | 'pool'>, pool: string): ChainTrade[] {
+  if (f.failed) return []
+  const at = f.at ?? Date.now(), out: ChainTrade[] = []
+  for (const e of eventsIn(f.inner)) {
+    if (pool === ref.pool) {
+      if (e.name === 'TradeEvent' && e.data.mint === ref.mint) {
+        const d = e.data, after = { coin: d.virtual_token_reserves, quote: d.virtual_quote_reserves }, n = d.is_buy ? 1n : -1n
+        out.push(trade(at, d.is_buy ? 'buy' : 'sell', d.quote_amount, d.fee + d.creator_fee, d.creator_fee, { coin: after.coin + n * d.token_amount, quote: after.quote - n * d.quote_amount }, after))
+      }
+      // What a buy that filled the curve spent beyond it. The curve itself has nothing more, so its reserves stay.
+      if (e.name === 'PostCompleteBuyEvent' && e.data.mint === ref.mint) {
+        const last = out.at(-1), d = e.data
+        if (last) out.push({ ...trade(at, 'buy', d.quote_in, d.fee + d.creator_fee, d.creator_fee, last.after, last.after), price: priceOf(d.pool_quote_reserves_after, d.pool_base_reserves_after) })
+      }
+    } else if ((e.name === 'BuyEvent' || e.name === 'SellEvent') && e.data.pool === pool) {
+      const d = e.data, before = { coin: d.pool_base_token_reserves, quote: d.pool_quote_token_reserves + d.virtual_quote_reserves }, fee = d.lp_fee + d.protocol_fee + d.coin_creator_fee
+      if (e.name === 'BuyEvent') {
+        // Two kinds of buys fill these two fields the other way round. The smaller one is always the one without fees.
+        const { quote_amount_in: a, user_quote_amount_in: b } = e.data, volume = a < b ? a : b
+        out.push(trade(at, 'buy', volume, fee, d.coin_creator_fee, before, { coin: before.coin - e.data.base_amount_out, quote: before.quote + volume + d.lp_fee }))
+      } else {
+        const volume = e.data.quote_amount_out
+        out.push(trade(at, 'sell', volume, fee, d.coin_creator_fee, before, { coin: before.coin + e.data.base_amount_in, quote: before.quote - volume + d.lp_fee }))
+      }
     }
   }
-  return out.map(({ price, volume, fee }) => ({ price, volume, fee }))
+  return out
 }
 
-interface Reader { connection: Connection; ready(): Promise<void>; curve: EventSource; damm(): Promise<EventSource>; priceOf(sqrt: Num): number }
+interface Reader { connection: Connection; ready(): Promise<void>; read(signature: string): Promise<TxFacts | null> }
 
-export function tradeReader({ connection, ready, curve, damm, priceOf }: Reader) {
+export function tradeReader({ connection, ready, read }: Reader) {
   return {
     async newTrades(ref: GameRef, from: TradesFrom): Promise<{ marks: TradeMark[]; whole: boolean }> {
       await ready()
       // Every trade on the curve is older than every trade in the pool that takes over.
-      const pools = ref.dammPool && from.pool === ref.dammPool ? [ref.dammPool] : ref.dammPool ? [ref.pool, ref.dammPool] : [ref.pool]
+      const pools = ref.ammPool && from.pool === ref.ammPool ? [ref.ammPool] : ref.ammPool ? [ref.pool, ref.ammPool] : [ref.pool]
       const marks: TradeMark[] = []
       let whole = true
       for (const pool of pools) {
@@ -106,10 +113,8 @@ export function tradeReader({ connection, ready, curve, damm, priceOf }: Reader)
       const out: (ChainTrade[] | null)[] = []
       for (let i = 0; i < marks.length; i += 5) {
         out.push(...await Promise.all(marks.slice(i, i + 5).map(async (m) => {
-          const t = await connection.getTransaction(m.signature, { commitment: 'confirmed', maxSupportedTransactionVersion: 0 })
-          if (!t?.meta) return null
-          const at = t.blockTime ? t.blockTime * 1000 : m.at ?? Date.now()
-          return swapsOf(t, m.pool === ref.pool ? curve : await damm(), m.pool, priceOf).map((s) => ({ ...s, at }))
+          const f = await read(m.signature)
+          return f && tradesIn({ ...f, at: f.at ?? m.at }, ref, m.pool)
         })))
         // What comes after a missing one cannot be used yet.
         if (out.includes(null)) break

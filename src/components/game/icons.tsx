@@ -29,7 +29,7 @@ export const TrophyIcon = (p: P) => <Icon {...p}><path d="M6.5 3.5h7v4.2a3.5 3.5
 export const CalendarIcon = (p: P) => <Icon {...p}><path d="M5.5 4.8h9a2 2 0 0 1 2 2v7.4a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V6.8a2 2 0 0 1 2-2zM3.5 8.6h13M7 3v3M13 3v3" /></Icon>
 export const WrenchIcon = (p: P) => <Icon {...p}><path d="m11.2 7.2 1.6-3.4a4 4 0 0 0-4.9 5.3l-4.1 4.1a1.6 1.6 0 0 0 0 2.2l.8.8a1.6 1.6 0 0 0 2.2 0l4.1-4.1a4 4 0 0 0 5.3-4.9l-3.4 1.6z" /></Icon>
 export const FlameIcon = (p: P) => <Icon {...p}><path d="M10 17a5 5 0 0 0 5-5c0-3.6-3.4-4.6-3-9-3 1.3-4.2 3.9-3.9 6.2-.9-.4-1.5-1.2-1.6-2.2C5.5 8.3 5 10 5 12a5 5 0 0 0 5 5z" /></Icon>
-export const LockIcon = (p: P) => <Icon {...p}><path d="M6 9h8a1.5 1.5 0 0 1 1.5 1.5v4A1.5 1.5 0 0 1 14 16H6a1.5 1.5 0 0 1-1.5-1.5v-4A1.5 1.5 0 0 1 6 9zM7 9V6.8a3 3 0 0 1 6 0V9" /></Icon>
+export const SwapIcon = (p: P) => <Icon {...p}><path d="M4.5 7h11M12.5 4l3 3-3 3M15.5 13h-11M7.5 10l-3 3 3 3" /></Icon>
 export const SearchIcon = (p: P) => <Icon {...p}><path d="M9 14.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM13.2 13.2l3.3 3.3" /></Icon>
 export const RightIcon = (p: P) => <Icon {...p}><path d="m8 5.5 4.5 4.5L8 14.5" /></Icon>
 export const BagIcon = (p: P) => <Icon {...p}><path d="M5 7h10l.8 8a1.5 1.5 0 0 1-1.5 1.6H5.7A1.5 1.5 0 0 1 4.2 15zM7.3 9V6.2a2.7 2.7 0 0 1 5.4 0V9" /></Icon>

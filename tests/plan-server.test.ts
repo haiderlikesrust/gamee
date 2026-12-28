@@ -251,14 +251,14 @@ describe('small repairs', () => {
     const g = await grown(5)
     does(g, { do: 'set', repair: { ask: true } }); bug(g.id, 'The hat has the wrong colour')
     expect(S.scheduleFix(k.row(g.id))).toBeNull()
-    expect(studioPlan(k.row(g.id)).repairs).toEqual({ waiting: 1, why: 'ask', most: 3_000_000 })
+    expect(studioPlan(k.row(g.id)).repairs).toEqual({ waiting: 1, why: 'ask', most: 1_000_000 })
     expect(S.scheduleFix(k.row(g.id), true)).not.toBeNull()
   })
   test('wait for the hours and the limit of the creator', async () => {
     const g = await grown(5)
     // It is half past eleven, a little later in this file.
     does(g, { do: 'set', repair: { hours: { from: 1, to: 7, zone: 'UTC' } } }); bug(g.id, 'The hat has the wrong colour')
-    vi_hour(12); expect([S.scheduleFix(k.row(g.id)), studioPlan(k.row(g.id)).repairs]).toEqual([null, { waiting: 1, why: 'later', most: 3_000_000 }])
+    vi_hour(12); expect([S.scheduleFix(k.row(g.id)), studioPlan(k.row(g.id)).repairs]).toEqual([null, { waiting: 1, why: 'later', most: 1_000_000 }])
     vi_hour(3); expect(S.scheduleFix(k.row(g.id))).not.toBeNull()
   })
   test('nobody waits when the game cannot be played', async () => {

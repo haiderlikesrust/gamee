@@ -49,6 +49,8 @@ function runsOf(game: Pick<GameRow, 'id'>, b: Board) {
   const from = `FROM runs r JOIN sessions s ON s.id = r.session_id LEFT JOIN fair_runs f ON f.run_id = r.id${beaten ? ' JOIN beats x ON x.run_id = r.id' : ''}`
   const values: (string | number)[] = [game.id, b.from, b.to]
   let where = `r.game_id = ? AND r.accepted = 1 AND r.wallet IS NOT NULL AND ${points} > 0 AND r.ended_at >= ? AND r.ended_at < ?`
+  // A run from before coins could be won in this game wins none, also when it ends after that.
+  if (b.round) { where += ' AND r.started_at >= COALESCE((SELECT prizes_at FROM games WHERE id = ?), 0)'; values.push(game.id) }
   if (b.event) { where += ' AND r.round_id = ?'; values.push(b.event) }
   where += played(b.counts)
   // A run with others has no line in fair_runs. The rooms program has judged it, so nothing here takes it away.
