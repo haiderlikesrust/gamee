@@ -24,9 +24,10 @@ function drive(name: string, { laps = 1, level = 1, rivals = 7, seed = 1, tier =
   const f = s.field(course, { n: rivals + 1, me: true, level: ['easy', 'normal', 'hard'][level], laps, seed, dials, ctx: s.world(seed, { together }) }), book = new Score(motorsport.scoring as never)
   const points = s.createPoints({ ...f.ctx, run: { add: (n: number) => book.add(n, tier, null) } }, f.race, { level, others: rivals }), log: [number, number][] = [], events: unknown[] = []
   f.race.on('sector', (e: any, n: number, t: number, clean: boolean) => { events.push([n, t, clean]); points.sector(n, t, clean); log.push([f.race.t, book.total]) })
+  const laps_: [number, boolean][] = []; f.race.on('lap', (e: any, n: number, _t: number, best: boolean) => { if (e.me) laps_.push([n, best]) })
   f.race.on('home', (e: any) => { if (e.me) { points.finish(); points.place(e.place) } })
   while (!f.race.own.time && !f.race.over && f.race.t < seconds) f.step((e: any, r: any) => { if (e) r.command(...press(e, r)) })
-  const own = f.race.own; return { score: book.total, uncut: points.total, time: own.time as number, place: own.place as number, log, events, race: f.race, book, points }
+  const own = f.race.own; return { score: book.total, uncut: points.total, time: own.time as number, place: own.place as number, told: laps_, best: own.laps as number[], log, events, race: f.race, book, points }
 }
 const mean = (l: number[]) => l.reduce((a, b) => a + b, 0) / l.length
 /** Mean of three races, and points a minute from Play to the end card. */
@@ -35,6 +36,11 @@ const usual = (name: string, o: Drive = {}) => { const all = [1, 2, 3].map((seed
 describe('what a driver earns', () => {
   test.each([['clumsy', 1, 4490], ['beginner', 1, 4870], ['normal', 1, 5990], ['perfect', 1, 8010], ['clumsy', 3, 12_700], ['normal', 3, 18_100]] as const)('%s, %i laps: about %i points', (name, laps, points) => {
     const u = usual(name, { laps }); expect(u.all.every((x) => x.time > 0)).toBe(true); expect(Math.abs(u.score / points - 1)).toBeLessThan(0.1)
+  }, 60_000)
+  // Creators pay for "a lap is finished". It paid one lap of two, and nothing in a race of one lap.
+  test.each([1, 2, 3])('%i laps: every lap is told once, the last one too, and the best is named as the best', (laps) => {
+    const r = drive('normal', { laps }); expect(r.time).toBeGreaterThan(0); expect(r.told.map(([n]) => n)).toEqual(Array.from({ length: laps }, (_, i) => i + 1))
+    r.told.forEach(([, best], i) => expect(best).toBe(r.best.slice(0, i).every((t) => t > r.best[i]!)))
   }, 60_000)
   test('whoever drives better earns more, and the last one at the finish earns too', () => {
     const [a, b, c] = ['clumsy', 'normal', 'perfect'].map((n) => usual(n).score) as [number, number, number]; expect(a).toBeLessThan(b); expect(b).toBeLessThan(c)

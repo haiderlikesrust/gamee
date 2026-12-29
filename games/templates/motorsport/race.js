@@ -166,7 +166,8 @@ export function createRace(ctx, { course, laps = 2, level = 'normal', before = 0
     if (e.time) return true; if (!e.craft.mine && !fair(e, time)) return false
     e.time = time; e.craft.guide = null; if (e.bot) e.seat.came = time; if (!first || time < first) first = time
     if (e.laps.length < laps) { e.last = time - e.since; e.laps.push(e.last); if (!e.best || e.last < e.best) e.best = e.last }
-    places(); tell('home', e, time, e.place); return true
+    // The last lap is a lap too: coins for a lap and for a best lap count it, also when there is only one.
+    tell('lap', e, laps, e.last, e.laps.every((t, i) => i === e.laps.length - 1 || t > e.last)); places(); tell('home', e, time, e.place); return true
   }
 
   function places() {
