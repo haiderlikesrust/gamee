@@ -22,6 +22,7 @@ globalThis.fetch = async () => { throw new Error('offline') }
 const { db, get, all, run } = await import('../src/lib/server/db')
 const { chain } = await import('../src/lib/server/chain')
 const { claimGameFees, syncGame } = await import('../src/lib/server/chain/sync')
+const { demoEarned } = await import('../src/lib/server/chain/demo')
 const { gameById, gameRef, economyOf } = await import('../src/lib/server/games')
 const { publishTemplate, versionDir } = await import('../src/lib/server/ai/versions')
 const { finishRounds, openRounds } = await import('../src/lib/server/rounds')
@@ -53,16 +54,19 @@ try {
   const contest: Contest = { id: 'ten', name: 'Ten minutes', every: 'minute', step: 10, share: 5, measure: 'best', boosts: false, winners: Math.min(5, players), split: 'ladder', minHold: 0, minScore: 0, sitOut: 0 }
   const base = blankEconomy(), economy = { ...base, treasury: { ...base.treasury, fees: { prizes: 100, events: 0, build: 0, burn: 0 }, contests: [contest] } }
   const creator = wallet(), id = 'check'
-  const p = await chain().prepareLaunch({ gameId: id, creator, name: 'Check', symbol: 'CHECK', metadataUri: 'http://localhost:3101/api/metadata/', firstBuy: 0n })
+  const p = await chain().prepareLaunch({ gameId: id, creator, name: 'Check', symbol: 'CHECK', metadataUri: 'http://localhost:3101/m/', firstBuy: 0n })
   await chain().settle(p.signable.intent, `demo:${p.signable.intent}`)
-  run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, economy, creator, treasury, mint, pool, config, target_usd, created_at, launched_at)
-       VALUES(?,?,'live','',?,'claude','Check','CHECK','','',?,?,?,?,?,?,100000000,?,?)`, id, 'check', template, JSON.stringify(economy), creator, p.treasury, p.mint, p.pool, p.config, Date.now(), Date.now())
+  run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, economy, creator, treasury, mint, pool, target_usd, created_at, launched_at)
+       VALUES(?,?,'live','',?,'claude','Check','CHECK','','',?,?,?,?,?,100000000,?,?)`, id, 'check', template, JSON.stringify(economy), creator, p.treasury, p.mint, p.pool, Date.now(), Date.now())
   await publishTemplate(gameById(id)!)
   const row = () => gameById(id)!, who = Array.from({ length: players }, wallet)
   for (const w of who) {
     const { signable } = await chain().prepareSwap(gameRef(row()), w, 'buy', 5n * SOL, 5000)
     await chain().settle(signable.intent, `demo:${signable.intent}`)
   }
+  // As if its first own version were out, and others had traded before: that is when a treasury fills up.
+  run('UPDATE games SET prizes_at = ? WHERE id = ?', Date.now(), id)
+  demoEarned(p.mint, 500_000_000n)
   await syncGame(id); await claimGameFees(id)
   openRounds(id)
   const dir = versionDir(id, row().version_n!)

@@ -19,7 +19,7 @@ const { noticed } = await import('../src/lib/server/rulebook')
 const { standingOf } = await import('../src/lib/server/players')
 const { payable } = await import('../src/lib/server/earn')
 /** What so much SOL out of a pot brings its winners. Buying their coins costs the fee of every trade, and the pages show what is left. */
-const brings = (quote: bigint, usd: number) => (Number(payable({ quote, coin: 0n }).quote) / 1e9) * usd
+const brings = (quote: bigint, usd: number) => (Number(payable({ fee_bps: 125 }, { quote, coin: 0n }).quote) / 1e9) * usd
 const { taken } = await import('../src/lib/server/rounds')
 
 const MINUTE = 60_000
@@ -34,7 +34,7 @@ const three = () => [wallet(), wallet(), wallet()]
 const inPot = (id: string) => L.pots(id).prizes.quote
 const allPlay = (id: string, who: string[], top = 100) => who.forEach((w, i) => k.played(id, w, top - i))
 const shown = (id: string, contestId: string) => games.gameDetail(k.row(id)).contests.find((c) => c.id === contestId)!
-const percent = (part: bigint, whole: bigint) => Number((part * 10_000n) / whole) / 100
+const percent = (part: bigint, whole: bigint) => Number((part * 10_000n + whole / 2n) / whole) / 100
 afterEach(() => { vi.restoreAllMocks(); price.known = true })
 
 describe('a creator with ten wallets', () => {
@@ -193,7 +193,7 @@ describe('rounds that share one pot', () => {
       if (pick([0, 0, 0, 1])) try {
         save(g, paying(['a', 'b', 'c'].slice(0, pick([0, 1, 2, 3])).map((id) => short({ id, ...pick(kinds) })), { rulePay: { share: pick([0, 5, 20]), minHold: 0, hours: pick([1, 6, 24]) } as Treasury['rulePay'] }))
       } catch { /* too many winners an hour */ }
-      if (pick([0, 0, 0, 0, 1])) { await k.trade(g.id, pick(who), 'buy', SOL / 5n); await k.syncGame(g.id); await k.claimGameFees(g.id, { force: true }) }
+      if (pick([0, 0, 0, 0, 1])) { await k.trade(g.id, pick(who), 'buy', SOL / 5n); await k.syncGame(g.id); await k.earn(g.id, 5_000_000n) }
       rounds.openRounds(g.id)
       if (pick([0, 1])) allPlay(g.id, who, pick([100, 200, 300]))
       const w = pick(who)

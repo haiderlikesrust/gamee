@@ -4,14 +4,16 @@ import { chain } from './chain'
 import { offerOf, type Seen, type TreasuryTx } from './chain/history'
 import { closeIntent, getIntent } from './chain/intents'
 import { treasuryAddresses } from './chain/keys'
+import { startLate } from './chain/sync'
 import { addEvent, all, booksHeld, get, holdBooks, kvGet, kvSet, releaseBooks, run, tx, type BooksHeld, type GameRow, type MoveRow, type RoundRow } from './db'
 import { credits, KEY_USED, siteSpendUsd, type KeyUsed } from './ai/openrouter'
 import { backupPlaces } from './backup-state'
 import { env } from './env'
 import { doubtOf, laterOnChain, laterRound, PAID_LATER } from './fair/doubts'
-import { budget, creditFees, divide, isBooked, post, pots, recordSpend, takenByHand, treasury, type Money, type Parts } from './ledger'
-import { coinValueMicros, economyOf, gameById, gameRef, utcDay, worthUsd } from './lookup'
+import { bookClaim, bookCollected, budget, divide, isBooked, post, pots, recordSpend, takenByHand, treasury, unsorted, unsortedFees, type Money, type Parts } from './ledger'
+import { coinValueMicros, economyOf, gameById, gameRef, isOlder, utcDay, worthUsd } from './lookup'
 import { DAY, HOUR, MINUTE, oneAtATime, SECOND } from './rate'
+import { openPrizes } from './prizes-open'
 import type { Recovered } from './recover'
 import { bookRound, finished, freePlace, titleOf, type Plan } from './rounds'
 import { recordPurchase } from './shop'
@@ -319,12 +321,37 @@ function sentIn(row: GameRow, t: TreasuryTx, found: Found) {
   const got: Money = { quote: t.quote >= DUST ? t.quote : 0n, coin: t.coin >= MIN_PRIZE ? t.coin : 0n }
   if (got.quote === 0n && got.coin === 0n) return
   const did = parts(putInto(row, got), none())
-  post({ gameId: row.id, account: 'treasury', kind: 'sent_in', usd: valueOf(row, got), ...did, ref: t.signature })
+  if (!post({ gameId: row.id, account: 'treasury', kind: 'sent_in', usd: valueOf(row, got), ...did, ref: t.signature })) return
   found.sentIn++
   if (worthUsd(row, got) >= 1) addEvent(row.id, 'good', 'sent_in', `Somebody sent ${amount(row, got)} to the treasury.`)
 }
 
-function record(row: GameRow, t: TreasuryTx, at: number, solUsd: number, found: Found) {
+/** A claim of ours says in its memo which one it was and whose it is. What it divided was written down before it was sent. */
+function ourClaim(row: GameRow, t: TreasuryTx, claim: NonNullable<TreasuryTx['claim']>, at: number, solUsd: number, found: Found) {
+  const kept = [`claim-terms:${row.id}`, `claim:${row.id}`].map((key) => kvGet<{ id?: string; income?: string }>(key)).find((k) => k?.id === claim.id && k.income)
+  // Without that note, after a restore: half and half means twice the part of the AI, to one lamport.
+  const income = kept ? BigInt(kept.income!) : claim.side === 'build' ? t.ops : t.collected > 2n * t.ops ? t.collected : 2n * t.ops
+  if (bookClaim(row.id, { signature: t.signature, terms: { ...claim, income, ops: t.ops }, collected: t.collected, ops: t.ops }, solUsd, at)) found.fees++
+  // Terms that came back with an old copy must not be sent a second time. One that is under way is closed by the chain part.
+  if (!kvGet(`claim:${row.id}`) && kvGet<{ id?: string }>(`claim-terms:${row.id}`)?.id === claim.id) run('DELETE FROM kv WHERE key = ?', `claim-terms:${row.id}`)
+}
+
+const boughtIn = (gameId: string, signature: string) => get(`SELECT 1 FROM ledger WHERE game_id = ? AND ref = ? AND kind = 'purchase'`, gameId, signature) !== undefined
+/** Everything of it. The shop books only the coins of a purchase, and whoever signs one can have it bring SOL along, such as creator fees. */
+const allBooked = (gameId: string, signature: string) => isBooked(gameId, signature) && !(boughtIn(gameId, signature)
+  && !get(`SELECT 1 FROM fees_in WHERE signature = ?1 AND game_id = ?2 UNION ALL SELECT 1 FROM ledger WHERE ref = ?1 AND game_id = ?2 AND kind = 'sent_in'`, signature, gameId))
+
+function record(row: GameRow, it: TreasuryTx, at: number, solUsd: number, found: Found) {
+  // A copy from before the first version of the game was out. The chain says that coins could be won at this time, and that never ends.
+  if (it.claim?.side === 'split' || (it.signed && it.memo?.startsWith('reward:'))) openPrizes(row.id, at)
+  if (it.claim) return ourClaim(row, it, it.claim, at, solUsd, found)
+  // Creator fees belong to nobody until a claim divides them, whoever made pump.fun pay them out. A registered coin has no
+  // claims, so the share that its owner gives the game is like any SOL that is sent to it.
+  const ours = row.origin === 'launched'
+  if (ours && bookCollected(row.id, { signature: it.signature, quote: it.collected, at })) found.fees++
+  const t = { ...it, quote: ours ? it.quote - it.collected : it.quote }
+  // The shop has booked the coins already.
+  if (boughtIn(row.id, it.signature)) return sentIn(row, { ...t, coin: 0n }, found)
   const [, kind, id] = /^(reward|buyback|burn|build|moved):(.+)$/.exec(t.memo ?? '') ?? []
   // The same money in another wallet of the same game.
   if (kind === 'moved') return
@@ -334,7 +361,7 @@ function record(row: GameRow, t: TreasuryTx, at: number, solUsd: number, found: 
     if (offer && recordPurchase(row, offer.id, offer.wallet, offer.item, offer.coin, t.signature)) {
       if (getIntent(offer.id)?.status === 'open') closeIntent(offer.id, t.signature)
       found.purchases++
-      return
+      return sentIn(row, { ...t, coin: 0n }, found)
     }
     return sentIn(row, t, found)
   }
@@ -342,12 +369,6 @@ function record(row: GameRow, t: TreasuryTx, at: number, solUsd: number, found: 
     if (kind === 'reward' ? prize(row, t, id, at, found) : move(row, t, kind as 'burn', id, solUsd, found)) return
     // Its entry is there, with another transaction. That must not happen, and it must not be hidden either.
     found.notes.push(`${row.name}: ${kind} ${id} is on the chain twice. The second time is booked as moved by hand.`)
-  }
-  // Only a claim of trading fees brings money to both sides at once.
-  if (t.signed && t.memo === null && t.quote > 0n && t.ops > 0n && t.coin === 0n) {
-    creditFees(row.id, t.signature, t.ops, t.quote, solUsd)
-    found.fees++
-    return
   }
   byHand(row, t, at, found)
 }
@@ -370,7 +391,7 @@ export async function compareBooks(gameId: string, deep = false): Promise<Found>
   return oneAtATime(`books:${gameId}`, async () => {
     const found = nothing()
     const row = gameById(gameId)
-    if (row?.status !== 'live' || !row.mint) return found
+    if (row?.status !== 'live' || !row.mint || isOlder(row)) return found
     const ref = gameRef(row)
     const seen = lookedAt(row.treasury)
     const save = () => kvSet(`chain.seen:${row.treasury}`, seen)
@@ -378,16 +399,17 @@ export async function compareBooks(gameId: string, deep = false): Promise<Found>
     let settled = true
     for (let i = 0; i < list.length; i += AT_ONCE) {
       const some = list.slice(i, i + AT_ONCE)
-      const fresh = some.filter((m) => !isBooked(gameId, m.signature))
+      const fresh = some.filter((m) => !allBooked(gameId, m.signature))
       const txs = await chain().readTreasury(ref, fresh.map((m) => m.signature))
       const solUsd = txs.some((t) => t.ops > 0n) ? await chain().solUsd() : 0
       tx(() => {
-        const [before, byHandBefore] = [countOf(found), found.byHand]
+        const [before, byHandBefore, feesBefore] = [countOf(found), found.byHand, found.fees]
         txs.forEach((t, n) => {
           // The site may have booked it while we were reading.
-          if (!isBooked(gameId, t.signature)) record(row, t, fresh[n]!.at ?? Date.now(), solUsd, found)
+          if (!allBooked(gameId, t.signature)) record(row, t, fresh[n]!.at ?? Date.now(), solUsd, found)
         })
         if (countOf(found) > before) fitPromises(row, found.byHand > byHandBefore)
+        if (found.fees > feesBefore) startLate(gameId)
         for (const m of some) {
           // One that could still be undone is looked at again next time.
           settled &&= m.final
@@ -416,8 +438,11 @@ async function level(row: GameRow, found: Found) {
   if (!again || again.levelled) return
   const [quote, coin] = await Promise.all([chain().spendable(gameRef(row)), chain().coinBalance(row.treasury, row.mint!)])
   tx(() => {
+    // A claim divided fees whose arrival the chain no longer remembers.
+    const forgotten = -unsortedFees(row.id)
+    if (forgotten > 0n) bookCollected(row.id, { signature: `opening:${row.id}`, quote: forgotten, at: Date.now() })
     const books = treasury(row.id)
-    const more = abs({ quote: quote - books.quote, coin: coin - books.coin })
+    const more = abs({ quote: quote - unsorted(row.id) - books.quote, coin: coin - books.coin })
     if (more.quote >= DUST || more.coin >= MIN_PRIZE) {
       post({ gameId: row.id, account: 'treasury', kind: 'sent_in', usd: valueOf(row, more), ...parts(putInto(row, more), none()), ref: `opening:${row.id}`, note: 'In the wallet when the game was put back' })
       found.notes.push(`${row.name}: the chain did not remember everything. ${amount(row, more)} more than its history explains ${more.coin ? 'are' : 'is'} in its wallet, and in the books now.`)
@@ -448,7 +473,7 @@ const REPORT = 'books.report'
 type Trouble = Record<string, { since: number; message: string }>
 const TROUBLE = 'books.trouble'
 
-const liveGames = () => all<GameRow>(`SELECT * FROM games WHERE status = 'live' AND mint IS NOT NULL ORDER BY launched_at`)
+const liveGames = () => all<GameRow>(`SELECT * FROM games WHERE status = 'live' AND mint IS NOT NULL AND config IS NULL ORDER BY launched_at`)
 
 /** Books every charge of the AI that this database does not know, from the file beside it, and says how many dollars that was. A second time changes nothing. */
 export function replaySpent(): number {

@@ -12,7 +12,7 @@ import { FREE_LINE, PRACTICE_LINE } from './lines'
 import type { Link, LinkView } from './link'
 import { PeopleList } from './people'
 import type { RoomGame } from './room-game'
-import { formatIn, freePlaces, needsOneMore, PRACTICE_FRIENDS, PRIVATE_COUNTS, placedIn, startWords, whyNotTogether } from './room-words'
+import { formatIn, freePlaces, needsOneMore, PRACTICE_FRIENDS, present, PRIVATE_COUNTS, placedIn, startWords, whyNotTogether } from './room-words'
 
 /** The link of a room, to send or to copy. On a phone sending is the large button. */
 export function InviteLink({ path, name }: { path: string; name: string }) {
@@ -60,11 +60,14 @@ export function RoomSheet({ open, onClose, game, link, view }: { open: boolean; 
   useEffect(() => { if (!waits) setPressed(false) }, [waits])
   if (!room || !code) return null
   const ways = view.frame?.facts.ways ?? [], formats = view.frame?.facts.formats ?? [], format = formatIn(view), apart = whyNotTogether(format, room.people.length), loading = room.people.some((p) => p.state === 'loading')
+  // Without a coin: who can really play now, and whether anybody can hear a press. In a private lobby by himself the link comes first.
+  const free = !!game.free, count = free ? present(room) : room, lost = free && view.step === 'lost', by = free && count.people.length === 1
   const places = phase === 'result' && match?.over ? match.places : null, came = (seat: number) => placedIn(view, format, seat), own = places ? came(room.seat) : null
   return (
     <Sheet calm open={open} onClose={onClose} title={view.open ? 'Public lobby' : 'Private lobby'}>
       <div className="space-y-5">
-        {!view.open && <div className="space-y-3"><p className="text-ink-2">Send this link to your friends. Whoever opens it plays with you. {game.free ? PRACTICE_FRIENDS : PRIVATE_COUNTS}</p><InviteLink path={game.free ? game.free.link(code) : roomPath(game.mint, code)} name={game.name} /></div>}
+        {lost && <p role="status" className="flex items-center gap-2.5 rounded-[20px] bg-sunken px-4 py-3.5 font-semibold dark:bg-bg"><Spinner className="shrink-0" />Connection lost. Coming back</p>}
+        {!view.open && !lost && <div className="space-y-3"><p className="text-ink-2">Send this link to your friends. Whoever opens it plays with you. {game.free ? PRACTICE_FRIENDS : PRIVATE_COUNTS}</p><InviteLink path={game.free ? game.free.link(code) : roomPath(game.mint, code)} name={game.name} /></div>}
         {!view.open && formats.length > 1 && waits && (
           <Choice label="How you play" hideLabel value={format?.id ?? ''} onChange={(id) => { const f = formats.find((x) => x.id === id); if (f) link.way(oldWay(f).way, f.id) }} options={formats.map((f) => ({ id: f.id, name: f.name }))} />
         )}
@@ -80,14 +83,14 @@ export function RoomSheet({ open, onClose, game, link, view }: { open: boolean; 
         {!view.open && (
           <div className="space-y-3">
             {waits ? (
-              <Button tone={needsOneMore(room, format) ? 'quiet' : 'ink'} size="lg" className="w-full" disabled={needsOneMore(room, format) || pressed} onClick={() => { setPressed(true); link.start() }}>
-                {pressed ? <><Spinner />{loading ? 'Waiting until everybody has loaded' : 'Starting'}</> : startWords(room, format)}
+              <Button tone={needsOneMore(count, format) || by || lost ? 'quiet' : 'ink'} size="lg" className="w-full" disabled={needsOneMore(count, format) || pressed || lost} onClick={() => { setPressed(true); link.start() }}>
+                {pressed ? <><Spinner />{loading ? 'Waiting until everybody has loaded' : 'Starting'}</> : startWords(count, format)}
               </Button>
             ) : <p className="rounded-[20px] bg-sunken px-4 py-3.5 text-center text-[15px] dark:bg-bg">The match goes on.</p>}
             <p className="px-3 text-[15px] text-ink-2">Anybody here can press Start.</p>
-            {waits && format && oldWay(format).way === 'versus' && (apart ? <p className="px-3 text-[15px] text-ink-2">{apart}</p> : (
+            {waits && format && oldWay(format).way === 'versus' && (apart ? !free && <p className="px-3 text-[15px] text-ink-2">{apart}</p> : (
               <div>
-                <Button size="lg" className="w-full" disabled={pressed} onClick={link.seek}>{room.people.length > 1 ? 'Play against others together' : 'Play against others'}</Button>
+                <Button size="lg" className="w-full" disabled={pressed || lost} onClick={link.seek}>{room.people.length > 1 ? 'Play against others together' : 'Play against others'}</Button>
                 <p className="mt-2 px-3 text-[15px] text-ink-2">{room.people.length > 1 ? 'Everybody here comes along, and you stay on one side.' : 'You go into a public lobby.'}{!game.free && ' There it counts.'}</p>
               </div>
             ))}

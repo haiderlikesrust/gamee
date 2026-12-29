@@ -55,6 +55,8 @@ function Age({ ts }: { ts: number }) {
   return <time dateTime={new Date(ts).toISOString()} title={`Launched ${ago(ts)}`} suppressHydrationWarning>{age(ts)}</time>
 }
 
+/** A coin that was launched somewhere else has no game at first. */
+const kind = (game: Pick<GameCard, 'hasGame' | 'template'>) => (game.hasGame ? TEMPLATES[game.template].name : 'No game yet')
 const players = (n: number) => `${compact(n)} ${n === 1 ? 'player' : 'players'} today`
 
 /** The line under a coin on a phone: first what the list is sorted by, then what else is worth knowing. */
@@ -74,6 +76,7 @@ function Facts({ game, sort }: { game: GameCard; sort: Sort }) {
 
 /** How far the seven parts of a game are. */
 function Build({ game }: { game: GameCard }) {
+  if (!game.hasGame) return <None say="It has no game yet" />
   const { id, name, state } = game.milestone
   const part = MILESTONES.findIndex((m) => m.id === id)
   if (state === 'done') return <>All built</>
@@ -97,18 +100,18 @@ function Row({ game, sort }: { game: GameCard; sort: Sort }) {
           <Link href={gamePath(game.mint)} prefetch={false} className="block truncate font-display text-[17px] font-semibold leading-snug outline-none after:absolute after:inset-0 after:rounded-[20px] focus-visible:after:outline-[2.5px] focus-visible:after:outline-ink">{game.name}</Link>
           {game.platform && <GoldLine className="min-[87.5rem]:hidden" />}
           <div className="num flex min-w-0 items-center gap-1.5 text-sm text-ink-2">
-            <span className="truncate">${game.symbol}<span className="text-ink-3"><span className="xl:hidden">, <Age ts={game.createdAt} /></span><span className="min-[100rem]:hidden">, {TEMPLATES[game.template].name}</span></span></span>
+            <span className="truncate">${game.symbol}<span className="text-ink-3"><span className="xl:hidden">, <Age ts={game.createdAt} /></span><span className="min-[100rem]:hidden">, {kind(game)}</span></span></span>
             {game.platform && <GoldLine className="max-[87.5rem]:hidden" />}
           </div>
         </div>
       </div>
-      <div role="cell" className={cx('truncate text-ink-2', AT.kind)}>{TEMPLATES[game.template].name}</div>
+      <div role="cell" className={cx('truncate text-ink-2', AT.kind)}>{kind(game)}</div>
       <div role="cell" className="num self-end text-right font-display text-[17px] font-semibold leading-snug md:self-auto md:font-sans md:text-[15px]"><span className="sr-only md:hidden">Market cap </span>{usd(game.marketCapUsd)}</div>
       <div role="cell" className={cx('self-start text-right text-sm md:self-auto md:text-[15px]', sort === 'move' && 'font-semibold')}><Change of={game.change24h} /></div>
       <Num on={sort === 'volume'}>{game.volumeUsd > 0 ? usd(game.volumeUsd) : <None say="Not traded yet" />}</Num>
       <Num on={sort === 'played'}>{game.players24h > 0 ? <><span aria-hidden>{compact(game.players24h)}</span><span className="sr-only">{players(game.players24h)}</span></> : <None say="Nobody today" />}</Num>
       <Num on={sort === 'earn'} className="leading-tight">
-        {!now ? <None say="Nothing right now" /> : <>
+        {!game.prizes.open ? <span className="block text-[13px] font-normal text-ink-3">{game.hasGame ? <>With the<span className="block">first version</span></> : 'No game yet'}</span> : !now ? <None say="Nothing right now" /> : <>
           <span className="block truncate">{now.coins === null ? usd(cents(now.usd)) : `${compact(now.coins)} ${game.symbol}`}</span>
           <span className="block text-[13px] font-normal text-ink-3"><StillLeft ts={now.endsAt} /></span>
         </>}

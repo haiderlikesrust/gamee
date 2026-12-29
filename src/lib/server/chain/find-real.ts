@@ -1,132 +1,101 @@
-import bs58 from 'bs58'
-import { AccountLayout, NATIVE_MINT } from '@solana/spl-token'
 import { PublicKey, type Connection } from '@solana/web3.js'
-import { DAMM_V2_MIGRATION_FEE_ADDRESS, DynamicBondingCurveClient, deriveDammV2PoolAddress, type PoolConfig, type VirtualPool } from '@meteora-ag/dynamic-bonding-curve-sdk'
 import type { Coin, Finder } from './find'
+import { MEMO } from './history'
+import { held, liveReader, waiting } from './live'
+import { birthmarkOf, curveOf, poolOf, readAccount, subjectOf } from './pump-ix'
+import { transactionReader, type TxFacts } from './read'
 
 // The real chain for find.ts. Read only, and it knows no key.
+//
+// Nothing on pump.fun lists the coins of one site. What leads to them is our own keeper: it signs every claim, and a claim
+// names the coin. A coin that never had a claim can only be found by its address.
 
-const METADATA = new PublicKey('metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s')
-const metadataAddress = (mint: PublicKey) => PublicKey.findProgramAddressSync([Buffer.from('metadata'), METADATA.toBuffer(), mint.toBuffer()], METADATA)[0]
+/** Transactions that are read at the same time. */
+const AT_ONCE = 5
 
-/** Name, ticker and details address of a coin. The program fills them up with zeros. Null for anything we cannot read. */
-export function readTokenMetadata(b: Buffer): { mint: string; name: string; symbol: string; uri: string } | null {
-  let at = 65
-  const text = () => {
-    const end = at + 4 + b.readUInt32LE(at)
-    if (end > b.length) throw new RangeError('too short')
-    const value = b.toString('utf8', at + 4, end)
-    at = end
-    // eslint-disable-next-line no-control-regex
-    return value.replace(/[\0-\x1f\x7f]/g, '').trim()
-  }
-  try {
-    return b[0] === 4 ? { mint: bs58.encode(b.subarray(33, 65)), name: text(), symbol: text(), uri: text() } : null
-  } catch {
-    return null
-  }
-}
-
-/** keepers: whoever claims the expenses half of our curves. mints: coins whose curves name one. */
 export function realFinder(connection: Connection, where: { keepers: string[]; mints?: string[] }): Finder {
-  const client = new DynamicBondingCurveClient(connection, 'confirmed')
-  const curves = new Map<string, PoolConfig>()
+  const read = transactionReader(connection.rpcEndpoint), { live } = liveReader(connection, async () => {})
 
-  async function curve(address: PublicKey): Promise<PoolConfig | null> {
-    const key = address.toBase58()
-    const known = curves.get(key) ?? (await client.state.getPoolConfig(address))
-    if (known) curves.set(key, known)
-    return known
+  /** Every signature that names an account, newest first. */
+  async function* signatures(address: PublicKey) {
+    for (let before: string | undefined; ;) {
+      const page = await connection.getSignaturesForAddress(address, { limit: 1000, ...(before ? { before } : {}) }, 'confirmed')
+      yield* page
+      if (page.length < 1000) return
+      before = page.at(-1)!.signature
+    }
   }
 
-  async function read(found: { publicKey: PublicKey; account: VirtualPool }[]): Promise<Coin[]> {
-    const out: Coin[] = []
-    for (let i = 0; i < found.length; i += 100) {
-      const part = found.slice(i, i + 100)
-      const details = await connection.getMultipleAccountsInfo(part.map((p) => metadataAddress(p.account.poolState.baseMint)))
-      for (const [n, { publicKey, account: { poolState: s } }] of part.entries()) {
-        const mint = s.baseMint.toBase58()
-        const a = details[n]
-        const m = a?.owner.equals(METADATA) ? readTokenMetadata(a.data) : null
-        const c = s.isMigrated ? await curve(s.config) : null
-        out.push({
-          mint, pool: publicKey.toBase58(), config: s.config.toBase58(), creator: s.creator.toBase58(),
-          dammPool: c ? deriveDammV2PoolAddress(DAMM_V2_MIGRATION_FEE_ADDRESS[c.migrationFeeOption]!, s.baseMint, NATIVE_MINT).toBase58() : null,
-          ...(m?.mint === mint ? { name: m.name, symbol: m.symbol, uri: m.uri } : { name: null, symbol: null, uri: null }),
-        })
+  async function claimed(keeper: string): Promise<Set<string>> {
+    const claims: string[] = [], mints = new Set<string>(), pools = new Set<string>()
+    // The list says which memo each one has, so prizes and purchases are not read at all.
+    for await (const s of signatures(new PublicKey(keeper))) if (!s.err && s.memo?.includes(`${MEMO}claim:`)) claims.push(s.signature)
+    for (let i = 0; i < claims.length; i += AT_ONCE) {
+      for (const f of await Promise.all(claims.slice(i, i + AT_ONCE).map(read))) {
+        // Anybody can write such a memo next to the name of our keeper. Only the keeper can sign.
+        if (!f?.signers.includes(keeper)) continue
+        for (const s of f.steps) { const of = subjectOf(s); if (of) 'mint' in of ? mints.add(of.mint) : pools.add(of.pool) }
       }
     }
-    return out
+    const list = [...pools].map((p) => new PublicKey(p))
+    for (let i = 0; i < list.length; i += 100) for (const a of await connection.getMultipleAccountsInfo(list.slice(i, i + 100))) { const p = readAccount('Pool', a); if (p) mints.add(p.base_mint) }
+    return mints
+  }
+
+  async function coin(mint: string): Promise<Coin | null> {
+    const l = await live(mint, null)
+    if (!l) return null
+    const named = l.pool?.coin_creator ?? l.curve.creator, s = l.sharing, only = s?.status === 'Active' && s.shareholders.length === 1 ? s.shareholders[0]!.address : null
+    // With a fee sharing the chain names that as the creator, and it says who gets the money.
+    const shared = l.road === 'lost' && only !== null && named === l.earner.toBase58()
+    return {
+      mint, pool: curveOf(l.mint).toBase58(), ammPool: l.pool ? poolOf(l.mint).toBase58() : null, creator: shared ? only : named, road: shared ? 'shared' : 'own',
+      name: l.words?.name ?? null, symbol: l.words?.symbol ?? null, uri: l.words?.uri ?? null,
+    }
   }
 
   return {
     async coins() {
-      const keepers = new Set(where.keepers)
-      for (const mint of where.mints ?? []) {
-        const p = await client.state.getPoolByBaseMint(mint)
-        const c = p ? await curve(p.account.poolState.config) : null
-        if (!c) throw new Error(`There is no coin on a Meteora curve at ${mint}.`)
-        keepers.add(c.feeClaimer.toBase58())
+      const mints = new Set<string>()
+      for (const m of where.mints ?? []) {
+        if (!(await coin(m))) throw new Error(`There is no coin of pump.fun at ${m}.`)
+        mints.add(m)
       }
-      const configs = new Set<string>()
-      for (const keeper of keepers) {
-        for (const c of await client.state.getPoolConfigsByOwner(keeper)) {
-          configs.add(c.publicKey.toBase58())
-          curves.set(c.publicKey.toBase58(), c.account)
-        }
-      }
-      const pools = new Map<string, { publicKey: PublicKey; account: VirtualPool }>()
-      for (const c of configs) for (const p of await client.state.getPoolsByConfig(c)) pools.set(p.publicKey.toBase58(), p)
-      return read([...pools.values()])
+      for (const k of new Set(where.keepers)) for (const m of await claimed(k)) mints.add(m)
+      const out: Coin[] = []
+      for (const m of mints) { const c = await coin(m); if (c) out.push(c) }
+      return out
     },
-
-    async coin(mint) {
-      const p = await client.state.getPoolByBaseMint(mint)
-      return p ? (await read([p]))[0]! : null
-    },
+    coin,
 
     async birth(mint) {
-      // Trades never touch the account with the name, so its oldest transaction is found at once.
-      const address = metadataAddress(new PublicKey(mint))
-      let first: { signature: string; blockTime?: number | null } | undefined
-      for (let before: string | undefined; ;) {
-        const page = await connection.getSignaturesForAddress(address, { limit: 1000, ...(before ? { before } : {}) }, 'confirmed')
-        first = page.at(-1) ?? first
-        if (page.length < 1000) break
-        before = first!.signature
-      }
-      if (!first) return null
-      const t = await connection.getTransaction(first.signature, { commitment: 'confirmed', maxSupportedTransactionVersion: 0 })
-      if (!t) return null
-      const keys = t.transaction.message.staticAccountKeys.map((k) => k.toBase58())
+      // Trades never touch this account, so its oldest transaction is found at once.
+      let first: string | undefined
+      for await (const s of signatures(birthmarkOf(new PublicKey(mint)))) first = s.signature
+      const f: TxFacts | null = first ? await read(first) : null
       // The coin signs only its own launch, so this really is that one.
-      if (!keys.slice(0, t.transaction.message.header.numRequiredSignatures).includes(mint)) return null
-      return { wallet: keys[0]!, signature: first.signature, at: (t.blockTime ?? first.blockTime ?? 0) * 1000 }
+      if (!f?.signers.includes(mint)) return null
+      return { wallet: f.signers[0]!, signature: f.signature, at: f.at ?? 0 }
     },
 
-    async holdings(coin, wallet) {
-      const owner = new PublicKey(wallet)
-      const mine = coin.creator === wallet
-      const [lamports, accounts, pool] = await Promise.all([
-        connection.getBalance(owner), connection.getTokenAccountsByOwner(owner, { mint: new PublicKey(coin.mint) }), mine ? client.state.getPool(coin.pool) : null,
-      ])
-      let unclaimed = BigInt(pool?.poolState.creatorQuoteFee.toString() ?? 0)
-      let weight = mine && !coin.dammPool ? 1n : 0n
-      if (coin.dammPool) {
-        const { CpAmm, getUnClaimLpFee } = await import('@meteora-ag/cp-amm-sdk')
-        const amm = new CpAmm(connection)
-        const at = new PublicKey(coin.dammPool)
-        // After bonding, whoever holds the locked position gets the fees.
-        const positions = await amm.getUserPositionByPool(at, owner)
-        if (positions.length) {
-          const state = await amm.fetchPoolState(at)
-          for (const { positionState: p } of positions) {
-            unclaimed += BigInt(getUnClaimLpFee(state, p).feeTokenB.toString())
-            weight += BigInt(p.permanentLockedLiquidity.add(p.vestedLiquidity).add(p.unlockedLiquidity).toString())
-          }
-        }
+    async opened(_coin, treasury) {
+      const claims: string[] = []
+      for await (const s of signatures(new PublicKey(treasury))) if (!s.err && /claim:[\w-]+:s\b/.test(s.memo ?? '')) claims.push(s.signature)
+      for (const signature of claims.reverse()) {
+        const f = await read(signature)
+        // A stranger can write the same words, but only our server signs for the treasury.
+        if (f?.signers.includes(treasury) && f.at) return f.at
       }
-      return { quote: BigInt(lamports), coin: accounts.value.reduce((n, a) => n + AccountLayout.decode(a.account.data).amount, 0n), unclaimed, weight }
+      return null
+    },
+
+    async holdings(c, wallet) {
+      const owner = new PublicKey(wallet), [l, accounts] = await Promise.all([live(c.mint, wallet), connection.getTokenAccountsByOwner(owner, { mint: new PublicKey(c.mint) })])
+      if (!l) throw new Error(`The coin ${c.mint} was not found.`)
+      return {
+        quote: l.treasury.lamports + (l.treasury.wrapped ?? 0n), coin: accounts.value.reduce((n, a) => n + held(a.account), 0n),
+        unclaimed: waiting(l), weight: l.road === 'lost' ? 0n : 1n,
+      }
     },
   }
 }

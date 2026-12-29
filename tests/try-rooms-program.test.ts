@@ -91,7 +91,7 @@ describe('what try pages can use up', () => {
   })
   it('one address that opens a room after the other and leaves keeps nobody out', () => {
     const b = createBench({ seed: 9 }); for (let i = 0; i < 1000; i++) sit(b, { game: TRY, a: 'one house', met: 'link' }).guest!.lost(b.time.now())
-    expect(b.lobby.tries()).toEqual({ people: 0, rooms: TRY_LIMITS.rooms }); expect(sit(b, { game: TRY, met: 'link' }).no).toBeNull()
+    expect(b.lobby.tries()).toMatchObject({ people: 0, rooms: TRY_LIMITS.rooms }); expect(sit(b, { game: TRY, met: 'link' }).no).toBeNull()
   })
   it('reports from there never push out one of a coin game', () => {
     const b = createBench({ seed: 10 }), said = (s: ReturnType<typeof sit>) => s.heard.flatMap((m) => (m.t === 'line' ? [m] : [])), ids = (s: ReturnType<typeof sit>) => s.heard.flatMap((m) => (m.t === 'reported' && m.id ? [m.id] : []))
@@ -121,9 +121,77 @@ describe('when there is much to do', () => {
     expect(b.lobby.shed()).toBe(true); b.time.run(200); expect(shut()).toEqual([true, false, false])
     expect(b.lobby.shed()).toBe(true); b.time.run(200); expect(shut()).toEqual([true, true, false])
     expect(b.lobby.shed()).toBe(true); b.time.run(200); expect(shut()).toEqual([true, true, true])
-    expect(b.lobby.shed()).toBe(false); expect(b.lobby.tries()).toEqual({ people: 0, rooms: 0 })
+    expect(b.lobby.shed()).toBe(false); expect(b.lobby.tries()).toEqual({ people: 0, rooms: 0, flow: 0 })
     expect(b.time.until(() => coin.every((p) => p.asks.some((a) => a.what === 'end')), 200_000)).toBe(true); expect(coin.flatMap((p) => p.closed)).toEqual([])
     const r = b.receipt(coin[0]!.asks.find((a) => a.what === 'end')!.match); expect(r.seats).toHaveLength(2); expect(r.seats.every((s) => s.out === null && s.says !== null)).toBe(true); expect(r.why).not.toBe('restart')
+  })
+})
+
+describe('try pages never stand in the way of a player of a coin game', () => {
+  /** Sends as much as the program allows: a large state and an event of the largest size, about 19 times a second. */
+  const greedy = (state: number, event: number): MakeGame => (s) => ({ on() {}, think(_, hands) { if (event) hands.send('x', 'y'.repeat(event)) }, state: () => new Uint8Array(state), seen() {}, score: () => 0, places: () => null, digest: () => '' + s.me })
+  it('too busy, and rooms of try pages are open: one of them goes for each new player of a coin game, who gets in at once', () => {
+    let much = false; const b = createBench({ seed: 21, crowded: () => much, loaded: () => much }), free = Array.from({ length: 3 }, () => sit(b, { game: TRY, met: 'link' })); much = true
+    for (let n = 1; n <= 3; n++) { expect(sit(b, { game: COIN }).no, `newcomer ${n}`).toBeNull(); expect(free.filter((s) => s.closed.includes(1013))).toHaveLength(n) }
+    // Now nothing is left to make room with.
+    expect(sit(b, { game: COIN }).no).toBe(1013)
+  })
+  it('an empty room of a try page is no room to make', () => {
+    let much = false; const b = createBench({ seed: 22, crowded: () => much }); sit(b, { game: TRY, met: 'link' }).guest!.lost(b.time.now()); much = true
+    expect(b.lobby.shed()).toBe(false); expect(sit(b, { game: COIN }).no).toBe(1013)
+  })
+  it('a quarter of their rooms goes at once', () => {
+    const b = createBench({ seed: 23 }); for (let i = 0; i < 40; i++) sit(b, { game: TRY, met: 'link' })
+    const left = [30, 22, 16]; for (const n of left) { expect(b.lobby.shed(1 / 4)).toBe(true); expect(b.lobby.tries().rooms).toBe(n) }
+  })
+  it('a planned stop closes their rooms at once and waits only for matches of coins', async () => {
+    const b = createBench({ seed: 24 }), free = [1, 2].map(() => b.join({ kind: 'race', of: TRY })), coin = [1, 2].map(() => b.join({ kind: 'race', of: COIN }))
+    expect(b.time.until(() => [...free, ...coin].every((p) => p.room?.phase === 'match'), 60_000)).toBe(true); expect(b.lobby.left(b.time.now()).running).toBe(2)
+    b.lobby.rest(); expect(b.lobby.left(b.time.now()).running).toBe(1); b.time.run(200); expect(free.every((p) => p.closed.includes(1012))).toBe(true); expect(coin.flatMap((p) => p.closed)).toEqual([])
+    expect(b.time.until(() => coin.every((p) => p.asks.some((a) => a.what === 'end')), 200_000)).toBe(true)
+    const only = createBench({ seed: 25 }), two = [1, 2].map(() => only.join({ kind: 'race', of: TRY })); expect(only.time.until(() => two.every((p) => p.room?.phase === 'match'), 60_000)).toBe(true); only.lobby.rest(); expect(only.lobby.left(only.time.now())).toEqual({ running: 0, untold: 0 })
+  })
+  it('what goes out to them has a limit of its own, although it costs the program little work: first nobody new comes in, then the rooms that send the most go', () => {
+    const b = createBench({ seed: 26, wire: { ping: 0 } }), facts = factsOf('race', { most: 24 }), room = (of: string, game: MakeGame) => Array.from({ length: 24 }, () => b.join({ of, facts, game }))
+    const small = room('try:dash', greedy(28, 0)), coin = room(COIN, greedy(1000, 400)); expect(b.time.until(() => [...small, ...coin].every((p) => p.room?.phase === 'match'), 60_000)).toBe(true); b.time.run(8000)
+    // People who play normally are far below it, and what a coin game sends is not counted at all.
+    const normal = b.lobby.tries().flow; expect(normal).toBeGreaterThan(100_000); expect(normal).toBeLessThan(TRY_LIMITS.calm / 5); expect(sit(b, { game: TRY }).no).toBeNull()
+    const large = ['try:fps', 'try:royale', 'try:slasher'].map((of) => room(of, greedy(1000, 400))); let refused = false, most = 0
+    for (let i = 0; i < 60 && !large.some((r) => r.every((p) => p.closed.includes(1013))); i++) { b.time.run(500); most = Math.max(most, b.lobby.tries().flow); if (b.lobby.tries().flow > TRY_LIMITS.calm && !refused) { refused = sit(b, { game: 'try:towers' }).no === 1013; expect(sit(b, { game: COIN }).no).toBeNull() } }
+    // Whoever was sent away does not come back at once to send as much again. Players of coin games come in all the time.
+    b.time.run(6000); expect(sit(b, { game: 'try:towers' }).no).toBe(1013); expect(sit(b, { game: COIN }).no).toBeNull(); expect(refused).toBe(true); expect(large.flat().some((p) => p.closed.includes(1013))).toBe(true); expect(b.lobby.tries().flow).toBeLessThanOrEqual(TRY_LIMITS.line); expect([...small, ...coin].flatMap((p) => p.closed)).toEqual([])
+    // And later it is as before.
+    let back = false; for (let i = 0; i < 80 && !back; i++) { b.time.run(5000); back = sit(b, { game: 'try:towers' }).no === null }
+    expect(back).toBe(true)
+  }, 120_000)
+})
+
+describe('a public lobby of a try page', () => {
+  it('nobody is put beside somebody who has closed the page. In a coin game it is as it was', () => {
+    for (const [game, same] of [[TRY, false], [COIN, true]] as const) {
+      const b = createBench({ seed: 31 }), code = (s: ReturnType<typeof sit>) => (s.heard[0] as { code: string }).code, ada = sit(b, { game, opens: true }); b.time.run(200); ada.guest!.lost(b.time.now()); b.time.run(1000)
+      expect(code(sit(b, { game, opens: true })) === code(ada), game).toBe(same)
+    }
+  })
+  it('whoever waits in a lobby of his own and looks at another page is still found', () => {
+    const b = createBench({ seed: 32 }), code = (s: ReturnType<typeof sit>) => (s.heard[0] as { code: string }).code, ada = sit(b, { game: TRY, opens: true }); ada.guest!.text({ t: 'fit', hidden: true, slow: false }, b.time.now()); b.time.run(8000)
+    expect(code(sit(b, { game: TRY, opens: true }))).toBe(code(ada))
+  })
+  /** One address writes six lines at once and comes back as somebody new, again and again. A stranger reads. */
+  const loud = (game: string, met: 'open' | 'link') => {
+    const b = createBench({ seed: 33 }), at = { game, met, chat: true, ...(met === 'link' ? { room: 'ABCDEFGHJK' } : { opens: true }) } as const, reader = sit(b, { ...at, a: 'another house' }), who = () => reader.heard.flatMap((m) => (m.t === 'line' ? [m] : []))
+    for (let i = 0; i < 12; i++) { const s = sit(b, { ...at, a: 'one house' }); for (let k = 0; k < 6; k++) s.guest!.text({ t: 'chat', to: 'all', text: `hello number ${'abcdefghijkl'[i]} ${'abcdef'[k]}` }, b.time.now()); s.guest!.text({ t: 'leave' }, b.time.now()); b.time.run(290) }
+    return { lines: who().length, people: new Set(who().map((l) => l.who)).size }
+  }
+  it('coming back as somebody new brings no new lines, and a mute holds', () => {
+    // Four at once, and then one in two seconds.
+    const { lines, people } = loud(TRY, 'open'); expect(lines).toBeGreaterThanOrEqual(4); expect(lines).toBeLessThanOrEqual(6); expect(people).toBe(1)
+  })
+  it('among friends and in coin games everybody is counted for himself, as before', () => { expect(loud(TRY, 'link').lines).toBeGreaterThan(40); expect(loud(COIN, 'open').lines).toBeGreaterThan(40) })
+  it('words that make sense only together are read together, also when somebody new says each', () => {
+    const b = createBench({ seed: 34 }), at = { game: TRY, chat: true, opens: true } as const, reader = sit(b, { ...at, a: 'another house' }), said = () => reader.heard.flatMap((m) => (m.t === 'line' ? [m.text] : []))
+    const parts = ['abandon ability', 'able about', 'above absent', 'absorb abstract', 'absurd abuse', 'access accident']; for (const text of parts) { const s = sit(b, { ...at, a: 'one house' }); s.guest!.text({ t: 'chat', to: 'all', text }, b.time.now()); s.guest!.text({ t: 'leave' }, b.time.now()); b.time.run(2100) }
+    expect(said().length).toBeLessThan(parts.length)
   })
 })
 

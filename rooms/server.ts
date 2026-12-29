@@ -226,8 +226,8 @@ export async function startProgram({ key, origins, port, host = '127.0.0.1', log
     const t = now(), sofar = performance.eventLoopUtilization()
     load += (performance.eventLoopUtilization(sofar, before).utilization - load) / 5
     before = sofar
-    // Matches that can bring something come first. A room of a try page a second, until there is less to do.
-    if (above(MOST_BUSY)) lobby.shed()
+    // Matches that can bring something come first. A quarter of the rooms of try pages a second, until there is less to do.
+    if (above(MOST_BUSY)) lobby.shed(1 / 4)
     for (const c of conns) {
       if (!c.guest) { if (t - c.born > TIMES.enter) shut(c, 4000); continue }
       if (c.owes) {

@@ -9,7 +9,7 @@ import { route } from '../../handler'
 export interface AdminOverview {
   modes: { chain: string; ai: string; payouts: boolean }
   /** Dollars. */
-  totals: { games: number; earnedUsd: number; spentUsd: number; treasuryEarnedUsd: number; volumeUsd: number; players24h: number; openBugs: number; activeJobs: number; pendingRewards: number }
+  totals: { games: number; earnedUsd: number; starterUsd: number; spentUsd: number; treasuryEarnedUsd: number; volumeUsd: number; players24h: number; openBugs: number; activeJobs: number; pendingRewards: number }
   /** remainingUsd is null in demo mode and when the key has no limit. paused says why building has stopped, if it has. */
   openrouter: { remainingUsd: number | null; error: string | null; paused: string | null }
   worker: { alive: boolean; startedAt: number | null }
@@ -36,6 +36,7 @@ export const GET = route({ name: 'admin', auth: 'admin', limits: [{ per: 'ip', m
     totals: {
       games: games.length,
       earnedUsd: sum((g) => g.earnedUsd),
+      starterUsd: sum((g) => g.starterUsd),
       spentUsd: sum((g) => g.spentUsd),
       treasuryEarnedUsd: sum((g) => g.treasuryEarnedUsd),
       volumeUsd: sum((g) => g.volumeUsd),

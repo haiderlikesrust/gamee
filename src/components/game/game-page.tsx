@@ -89,6 +89,8 @@ export function GamePage({ initial, payouts: known }: { initial: GameDetail; /**
   const playable = game.versionN !== null
   const lead = leading(game)
   const live = lead?.state === 'running' && lead.every === 'event'
+  // A coin that was launched somewhere else can be here before it has a game. Then its page is about the coin.
+  const { hasGame } = game
 
   return (
     <Page className={WIDE}>
@@ -121,16 +123,16 @@ export function GamePage({ initial, payouts: known }: { initial: GameDetail; /**
       <div ref={stage} className="grid grid-cols-1 gap-5 scroll-mt-4 lg:grid-cols-[minmax(0,1fr)_352px]">
         {/* What can be earned and the trade panel can be higher than the game. Then the game stays in view next to them. */}
         <div className="min-w-0 lg:sticky lg:top-4 lg:self-start">
-          <StageSwitch view={view} onShow={show} onNear={() => fetchAhead(game.mint, game.createdAt)} className="mb-2.5 sm:w-fit" />
-          <Stage game={game} chart={view === 'chart' && <CoinChart mint={game.mint} symbol={game.symbol} launchedAt={game.createdAt} onBuy={openTrade} brief className="size-full" />}>
+          {hasGame && <StageSwitch view={view} onShow={show} onNear={() => fetchAhead(game.mint, game.createdAt)} className="mb-2.5 sm:w-fit" />}
+          <Stage game={game} chart={(view === 'chart' || !hasGame) && <CoinChart mint={game.mint} symbol={game.symbol} launchedAt={game.createdAt} onBuy={openTrade} brief className="size-full" />}>
             {/* Behind the chart a game is paused and moved out of the frame, where the browser stops drawing it. It keeps its size and its run. */}
-            {roomy && met ? <div inert={view === 'chart'} className={cx('absolute inset-0', view === 'chart' && '-translate-x-full')}><GameHost ref={host} game={game} account={account} onOpen={onOpen} onChanged={changed} onRunning={setRunning} onSaved={setSaved} paused={view === 'chart' || reporting || startingOver || buying !== null || trading !== null} className="absolute inset-0 size-full" /></div> : null}
+            {roomy && met && hasGame ? <div inert={view === 'chart'} className={cx('absolute inset-0', view === 'chart' && '-translate-x-full')}><GameHost ref={host} game={game} account={account} onOpen={onOpen} onChanged={changed} onRunning={setRunning} onSaved={setSaved} paused={view === 'chart' || reporting || startingOver || buying !== null || trading !== null} className="absolute inset-0 size-full" /></div> : null}
           </Stage>
           <div className="mt-2 flex min-h-11 items-center gap-3">
             <p className="num min-w-0 text-[15px] text-ink-2 sm:px-1">
-              {view === 'chart' && running ? 'Your run is paused. Go back to the game and it waits for you there.' : playable ? `Free to play, also without a wallet. ${game.symbol} is the money in it.` : 'The first version is being published. It opens here by itself.'}
+              {!hasGame ? 'This coin has no game yet. You can trade it here.' : view === 'chart' && running ? 'Your run is paused. Go back to the game and it waits for you there.' : playable ? `Free to play, also without a wallet. ${game.symbol} is the money in it.` : 'The starting game is being published. It opens here by itself.'}
             </p>
-            {roomy && view === 'game' && <div className="ml-auto flex sm:-mr-2">
+            {roomy && hasGame && view === 'game' && <div className="ml-auto flex sm:-mr-2">
               {saved && !running && <Button tone="ghost" size="sm" className="h-10!" onClick={() => setStartingOver(true)}>Start over</Button>}
               <IconButton label={muted ? 'Turn sound on' : 'Turn sound off'} onClick={() => setMuted(!muted)}>{muted ? <MutedIcon /> : <SoundIcon />}</IconButton>
               {/* Keeps a run going that was started here. */}
@@ -140,28 +142,28 @@ export function GamePage({ initial, payouts: known }: { initial: GameDetail; /**
           <PlayTogether game={game} />
         </div>
         <div className="flex min-w-0 flex-col gap-4">
-          <EarnHere game={game} player={player} payouts={payouts} onMore={() => go('prizes')} onGet={openTrade} />
+          {hasGame && <EarnHere game={game} player={player} payouts={payouts} onMore={() => go('prizes')} onGet={openTrade} />}
           <TradePanel ref={trade} game={game} account={account} onDone={onTraded} className="flex-1 max-lg:hidden" />
         </div>
       </div>
 
       <LiveNow game={game} wallet={session} onMore={() => go('prizes')} />
 
-      {session !== null && session === game.creator && <CreatorTools game={game} />}
+      {hasGame && session !== null && session === game.creator && <CreatorTools game={game} />}
 
       <div ref={sections} className="mt-4 scroll-mt-0 sm:mt-6">
-        <PageNav section={section} onGo={go} live={live} building={isBuilding(game)}>
+        {hasGame && <PageNav section={section} onGo={go} live={live} building={isBuilding(game)}>
           <Button onClick={() => openTrade()}>Trade {game.symbol}</Button>
           {playable && <Button tone="ink" onClick={toStage}><PlayIcon />Play</Button>}
-        </PageNav>
-        <div key={section} id={section} className="animate-swap pb-6 pt-7 sm:pt-9">
+        </PageNav>}
+        {!hasGame ? <div id="coin" className="pb-6 pt-7 sm:pt-9"><CoinSection noChart game={game} config={config} onRules={() => go('rules')} onBuy={openTrade} /></div> : <div key={section} id={section} className="animate-swap pb-6 pt-7 sm:pt-9">
           {section === 'overview' && <Overview game={game} config={config} events={events} wallet={session} player={player} payouts={payouts} onGo={go} onGet={openTrade} />}
           {section === 'rules' && <RulesSection game={game} config={config} player={player} payouts={payouts} onGet={openTrade} />}
           {section === 'prizes' && <PrizesSection game={game} config={config} wallet={session} player={player} payouts={payouts} />}
           {section === 'shop' && <ShopSection game={game} player={player} onBuy={setBuying} />}
           {section === 'build' && <BuildSection game={game} events={events} feedError={feedError} config={config} onReport={() => setReporting(true)} getSession={playable ? getSession : undefined} onSent={changed} />}
           {section === 'coin' && <CoinSection game={game} config={config} onRules={() => go('rules')} onBuy={openTrade} />}
-        </div>
+        </div>}
       </div>
 
       <div className={cx('fixed inset-x-0 bottom-0 z-30 flex gap-2.5 bg-surface px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 shadow-[0_-1px_0_var(--line)] sm:px-8 lg:hidden')}>

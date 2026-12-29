@@ -1,83 +1,118 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import BN from 'bn.js'
 import bs58 from 'bs58'
-import { CpAmm, derivePositionAddress } from '@meteora-ag/cp-amm-sdk'
-import { DAMM_V2_MIGRATION_FEE_ADDRESS, DynamicBondingCurveClient, deriveDammV2PoolAddress, deriveDbcPoolAddress } from '@meteora-ag/dynamic-bonding-curve-sdk'
-import { AccountLayout, NATIVE_MINT, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from '@solana/spl-token'
-import { Connection, Keypair, PublicKey, VersionedTransaction } from '@solana/web3.js'
+import { AccountLayout, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from '@solana/spl-token'
+import { ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, TransactionInstruction, VersionedTransaction } from '@solana/web3.js'
+import idl from '../src/lib/server/chain/pump-idl.json'
+import { AMM, COIN_PROGRAM, FEES, PUMP, SETTINGS, SOL, accountOf, birthmarkOf, curveOf, curveVaultOf, poolOf, sharingOf, sweepCurve } from '../src/lib/server/chain/pump-ix'
+import { SEEN_RULES, type Step } from '../src/lib/server/chain/pump-math'
 
-// Answers like a Solana RPC, on this computer only. Its accounts are written with Meteora's own layouts, so the code that
-// reads the real chain runs here unchanged. It keeps what is sent to it and executes nothing.
+// Answers like a Solana RPC, on this computer only. Its accounts are written by the programs' own description, so the code
+// that reads the real chain runs here unchanged. It keeps what is sent to it and executes nothing.
 
 interface Account { owner: PublicKey; data: Buffer; lamports: number }
-interface IdlType { name: string; type: { kind: string; fields?: { name: string; type: unknown }[]; variants?: { name: string }[] } }
+type Type = string | { array?: [Type, number]; vec?: Type; defined?: { name: string } }
+type Which = keyof typeof idl
+const TYPES = (w: Which) => idl[w].types as unknown as Record<string, [string, Type][] | { enum: string[] }>
+const PROGRAMS = { pump: PUMP, amm: AMM, fees: FEES }
+const MEMO = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr'
+/** What a wallet, and what a coin account has to hold. */
+const RENT = 329_600, COIN_RENT = 2_074_080
 
-const METADATA = new PublicKey('metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s')
-
-/** Every field of an account set to nothing, from the program's own description. */
-function blank(idl: { types: IdlType[] }, type: unknown): unknown {
-  if (type === 'pubkey') return PublicKey.default
-  if (type === 'bool') return false
-  if (typeof type === 'string') return /^[ui](8|16|32)$/.test(type) ? 0 : new BN(0)
-  const t = type as { array?: [unknown, number]; defined?: { name: string }; option?: unknown }
-  if (t.array) return Array.from({ length: t.array[1] }, () => blank(idl, t.array![0]))
-  if (!t.defined) return null
-  const { type: shape } = idl.types.find((x) => x.name === t.defined!.name)!
-  return Object.fromEntries((shape.fields ?? []).map((f) => [f.name, blank(idl, f.type)]))
+/** Bytes of a value. What is not given is nothing. */
+function bytes(w: Which, type: Type, v: unknown): Buffer {
+  if (type === 'pubkey') return ((v as PublicKey | undefined) ?? PublicKey.default).toBuffer()
+  if (type === 'bool') return Buffer.from([v ? 1 : 0])
+  if (type === 'string') { const t = Buffer.from((v as string | undefined) ?? ''), n = Buffer.alloc(4); n.writeUInt32LE(t.length); return Buffer.concat([n, t]) }
+  if (typeof type === 'string') { const size = Number(type.slice(1)) / 8, hex = BigInt.asUintN(size * 8, BigInt((v as bigint | undefined) ?? 0)).toString(16).padStart(size * 2, '0'); return Buffer.from(hex, 'hex').reverse() }
+  if (type.array) return Buffer.concat(Array.from({ length: type.array[1] }, (_, i) => bytes(w, type.array![0], (v as unknown[] | undefined)?.[i])))
+  if (type.vec) { const list = (v as unknown[] | undefined) ?? [], n = Buffer.alloc(4); n.writeUInt32LE(list.length); return Buffer.concat([n, ...list.map((x) => bytes(w, type.vec!, x))]) }
+  const t = TYPES(w)[type.defined!.name]!
+  return Array.isArray(t) ? Buffer.concat(t.map(([name, of]) => bytes(w, of, (v as Record<string, unknown> | undefined)?.[name]))) : Buffer.from([Math.max(0, t.enum.indexOf(v as string))])
 }
-
-type Coder = { idl: unknown; programId: PublicKey; coder: { accounts: { accountLayouts: Map<string, { discriminator: number[]; layout: { encode(value: unknown, to: Buffer): number } }> } } }
-function encode(program: Coder, name: string, change: (v: Record<string, any>) => void): Account { // eslint-disable-line @typescript-eslint/no-explicit-any
-  const v = blank(program.idl as { types: IdlType[] }, { defined: { name } }) as Record<string, unknown>
-  change(v)
-  // Not with the coder's own encode(): its buffer is only 1000 bytes, and some accounts are longer.
-  const { discriminator, layout } = program.coder.accounts.accountLayouts.get(name)!
-  const data = Buffer.alloc(20_000)
-  return { owner: program.programId, data: Buffer.concat([Buffer.from(discriminator), data.subarray(0, layout.encode(v, data))]), lamports: 5_000_000 }
+function account(w: Which, kind: string, v: Record<string, unknown>): Account {
+  return { owner: PROGRAMS[w], data: Buffer.concat([Buffer.from((idl[w].accounts as Record<string, string>)[kind]!, 'hex'), bytes(w, { defined: { name: kind } }, v)]), lamports: 5_000_000 }
 }
+/** An event the way a program tells it to itself. */
+export function eventStep(w: Which, name: string, v: Record<string, unknown>) {
+  return { program: PROGRAMS[w].toBase58(), accounts: [], data: Buffer.concat([Buffer.from('e445a52e51cb9a1d', 'hex'), Buffer.from((idl[w].events as Record<string, string>)[name]!, 'hex'), bytes(w, { defined: { name } }, v)]), outer: 0 }
+}
+const text = (v: string) => bytes('pump', 'string', v)
+const u16 = (n: number) => { const b = Buffer.alloc(2); b.writeUInt16LE(n); return b }
 
-export async function fakeChain() {
+/** The instructions of a transaction, without the two about its price. */
+export const steps = (tx: VersionedTransaction) => {
+  const keys = tx.message.staticAccountKeys
+  return tx.message.compiledInstructions.filter((i) => !keys[i.programIdIndex]!.equals(ComputeBudgetProgram.programId)).map((i) => new TransactionInstruction({
+    programId: keys[i.programIdIndex]!, data: Buffer.from(i.data),
+    keys: i.accountKeyIndexes.map((n) => ({ pubkey: keys[n]!, isSigner: tx.message.isAccountSigner(n), isWritable: tx.message.isAccountWritable(n) })),
+  }))
+}
+const NAMES = new Map(Object.entries(idl).flatMap(([which, p]) => Object.entries(p.instructions).map(([name, i]) => [`${p.program}:${i.id}`, `${which}.${name}`])))
+const TOKEN: Record<number, string> = { 1: 'open', 9: 'close', 12: 'send coins' }
+/** What each instruction is called, in order. */
+export const names = (tx: VersionedTransaction) => steps(tx).map((i) => {
+  const p = i.programId.toBase58()
+  return NAMES.get(`${p}:${i.data.subarray(0, 8).toString('hex')}`) ?? (i.programId.equals(SystemProgram.programId) ? 'send SOL' : p.startsWith('Memo') ? i.data.toString() : TOKEN[i.data[0]!] ?? p)
+})
+
+/** The most units a transaction may use. */
+export const unitsOf = (tx: VersionedTransaction) => Buffer.from(tx.message.compiledInstructions.find((i) => tx.message.staticAccountKeys[i.programIdIndex]!.equals(ComputeBudgetProgram.programId) && i.data[0] === 2)!.data).readUInt32LE(1)
+
+/** What a transaction that was sent changed: SOL and coins by wallet, and the events in it. */
+export interface Effect { sol?: Record<string, bigint | number>; coin?: { owner: string; mint: string; delta: bigint }[]; events?: ReturnType<typeof eventStep>[] }
+
+export async function fakeChain(genesis = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG') {
   const accounts = new Map<string, Account>()
-  const signatures = new Map<string, { signature: string; blockTime: number }[]>()
+  const signatures = new Map<string, { signature: string; blockTime: number; memo: string | null }[]>()
   const transactions = new Map<string, unknown>()
   const calls: string[] = []
-  const sent: VersionedTransaction[] = []
-  let landed: ((tx: VersionedTransaction) => void) | undefined
+  const sent: VersionedTransaction[] = [], simulated: VersionedTransaction[] = []
+  /** Rent of accounts of other sizes, and signatures that landed and failed. */
+  const rents = new Map<number, number>(), failed = new Map<string, unknown>()
+  /** Accounts that were read in a list, in their order. */
+  const asked: string[] = []
+  let landed: ((tx: VersionedTransaction) => Effect | void) | undefined, height = 1, judged: (tx: VersionedTransaction) => { err: unknown; logs?: string[] } = () => ({ err: null })
   const json = (a: Account) => ({ data: [a.data.toString('base64'), 'base64'], executable: false, lamports: a.lamports, owner: a.owner.toBase58(), rentEpoch: 0, space: a.data.length })
   const at = <T>(value: T) => ({ context: { slot: 1 }, value })
 
+  function told(tx: VersionedTransaction, signature: string, e: Effect) {
+    const { message } = tx, own = message.staticAccountKeys.map((k) => k.toBase58()), readonly = [...new Set([...Object.keys(e.sol ?? {}), ...(e.events ?? []).map((x) => x.program)])].filter((k) => !own.includes(k)), keys = [...own, ...readonly]
+    const step = (program: string, list: number[], data: Uint8Array) => ({ programIdIndex: keys.indexOf(program), accounts: list, data: bs58.encode(data) })
+    const token = (after: boolean) => (e.coin ?? []).map((c, i) => ({ accountIndex: i, mint: c.mint, owner: c.owner, uiTokenAmount: { amount: String(10n ** 15n + (after ? c.delta : 0n)) } }))
+    return {
+      slot: 1, blockTime: 1_800_000_000, version: 0,
+      transaction: { signatures: [signature], message: { header: message.header, accountKeys: own, recentBlockhash: message.recentBlockhash, addressTableLookups: [], instructions: message.compiledInstructions.map((i) => step(own[i.programIdIndex]!, i.accountKeyIndexes, i.data)) } },
+      meta: {
+        err: null, fee: 5000, loadedAddresses: { writable: [], readonly }, innerInstructions: [{ index: 0, instructions: (e.events ?? []).map((x) => step(x.program, [], x.data)) }],
+        preBalances: keys.map(() => 10 ** 12), postBalances: keys.map((k) => 10 ** 12 + Number(e.sol?.[k] ?? 0)), preTokenBalances: token(false), postTokenBalances: token(true),
+      },
+    }
+  }
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   function answer(method: string, p: any[]): unknown {
-    const entries = () => [...accounts].map(([pubkey, a]) => ({ pubkey, a }))
     switch (method) {
-      case 'getGenesisHash': return 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG'
+      case 'getGenesisHash': return genesis
       case 'getLatestBlockhash': return at({ blockhash: Keypair.generate().publicKey.toBase58(), lastValidBlockHeight: 1000 })
       case 'getBalance': return at(accounts.get(p[0])?.lamports ?? 0)
-      case 'getMinimumBalanceForRentExemption': return 2_039_280
+      case 'getMinimumBalanceForRentExemption': return p[0] === 0 ? RENT : rents.get(p[0] as number) ?? COIN_RENT
       case 'getAccountInfo': { const a = accounts.get(p[0]); return at(a ? json(a) : null) }
-      case 'getMultipleAccounts': return at((p[0] as string[]).map((k) => { const a = accounts.get(k); return a ? json(a) : null }))
-      case 'getProgramAccounts': {
-        const filters = (p[1]?.filters ?? []) as { dataSize?: number; memcmp?: { offset: number; bytes: string; encoding?: string } }[]
-        return entries().filter(({ a }) => a.owner.toBase58() === p[0] && filters.every((f) => {
-          if (f.dataSize !== undefined) return a.data.length === f.dataSize
-          const want = f.memcmp!.encoding === 'base64' ? Buffer.from(f.memcmp!.bytes, 'base64') : Buffer.from(bs58.decode(f.memcmp!.bytes))
-          return a.data.subarray(f.memcmp!.offset, f.memcmp!.offset + want.length).equals(want)
-        })).map(({ pubkey, a }) => ({ pubkey, account: json(a) }))
-      }
-      case 'getTokenAccountsByOwner': return at(entries().filter(({ a }) => {
+      case 'getMultipleAccounts': asked.push(...(p[0] as string[])); return at((p[0] as string[]).map((k) => { const a = accounts.get(k); return a ? json(a) : null }))
+      case 'getTokenAccountsByOwner': return at([...accounts].filter(([, a]) => {
         if (![TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID].some((t) => t.equals(a.owner)) || a.data.length !== 165) return false
         const t = AccountLayout.decode(a.data)
         return t.owner.toBase58() === p[0] && (p[1].mint ? t.mint.toBase58() === p[1].mint : a.owner.toBase58() === p[1].programId)
-      }).map(({ pubkey, a }) => ({ pubkey, account: json(a) })))
-      case 'getSignaturesForAddress': return (signatures.get(p[0]) ?? []).map((s) => ({ ...s, slot: 1, err: null, memo: null, confirmationStatus: 'finalized' }))
+      }).map(([pubkey, a]) => ({ pubkey, account: json(a) })))
+      case 'getSignaturesForAddress': return [...(signatures.get(p[0]) ?? [])].reverse().map((s) => ({ ...s, slot: 1, err: null, confirmationStatus: 'finalized' }))
       case 'getTransaction': return transactions.get(p[0]) ?? null
-      case 'getSignatureStatuses': return at((p[0] as string[]).map((s) => (transactions.has(s) ? { slot: 1, confirmations: null, err: null, confirmationStatus: 'finalized' } : null)))
-      case 'getBlockHeight': return 1
+      case 'getSignatureStatuses': return at((p[0] as string[]).map((s) => (transactions.has(s) || failed.has(s) ? { slot: 1, confirmations: null, err: failed.get(s) ?? null, confirmationStatus: 'finalized' } : null)))
+      case 'getBlockHeight': return height
+      case 'simulateTransaction': { const tx = VersionedTransaction.deserialize(Buffer.from(p[0] as string, 'base64')); simulated.push(tx); return at({ logs: [], unitsConsumed: 1, ...judged(tx) }) }
       case 'sendTransaction': {
         const tx = VersionedTransaction.deserialize(Buffer.from(p[0] as string, 'base64'))
         const signature = bs58.encode(tx.signatures[0]!)
-        if (!transactions.has(signature)) { landed?.(tx); sent.push(tx); transactions.set(signature, null) }
+        if (!transactions.has(signature)) { const e = landed?.(tx); sent.push(tx); transactions.set(signature, e ? told(tx, signature, e) : null) }
         return signature
       }
       default: return null
@@ -87,7 +122,7 @@ export async function fakeChain() {
     let body = ''
     req.on('data', (d: Buffer) => { body += d })
     req.on('end', () => {
-      const one = ({ id, method, params }: { id: string; method: string; params: unknown[] }) => { 
+      const one = ({ id, method, params }: { id: string; method: string; params: unknown[] }) => {
         calls.push(method)
         try { return { jsonrpc: '2.0', id, result: answer(method, params) } } catch (e) { return { jsonrpc: '2.0', id, error: { code: -32002, message: (e as Error).message } } }
       }
@@ -99,51 +134,84 @@ export async function fakeChain() {
   await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready))
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const connection = new Connection(url, 'confirmed')
-  const dbc = new DynamicBondingCurveClient(connection, 'confirmed').state as unknown as { program: Coder }
-  const amm = new CpAmm(connection) as unknown as { _program: Coder }
   const put = (address: PublicKey, a: Account) => { accounts.set(address.toBase58(), a); return address }
 
-  function token(owner: PublicKey, mint: PublicKey, amount: bigint, program = TOKEN_PROGRAM_ID, address = Keypair.generate().publicKey) {
+  /** What pump.fun has set for everybody. */
+  const receivers = Array.from({ length: 8 }, () => Keypair.generate().publicKey), { start } = SEEN_RULES
+  const steps = (list: Step[]) => ({ fee_tiers: list.map((s) => ({ market_cap_lamports_threshold: s.cap, fees: { lp_fee_bps: s.rates.lp, protocol_fee_bps: s.rates.protocol, creator_fee_bps: s.rates.creator } })) })
+  const rules = (launches = true) => {
+    put(SETTINGS[0]!, account('pump', 'Global', {
+      initialized: true, initial_virtual_token_reserves: start.vToken, initial_virtual_sol_reserves: start.vQuote, initial_real_token_reserves: start.realToken, token_total_supply: start.supply, pool_migration_fee: SEEN_RULES.moveCost,
+      create_v2_enabled: launches, buyback_fee_recipients: receivers, block0_tax_bps: SEEN_RULES.firstSlotTax,
+    }))
+    put(SETTINGS[1]!, account('fees', 'FeeConfig', steps(SEEN_RULES.curve)))
+    put(SETTINGS[2]!, account('amm', 'GlobalConfig', { buyback_fee_recipients: receivers }))
+    put(SETTINGS[3]!, account('fees', 'FeeConfig', steps(SEEN_RULES.pool)))
+  }
+  rules()
+
+  /** address: the standard account of the owner, unless another one is named. */
+  function token(owner: PublicKey, mint: PublicKey, amount: bigint, program = mint.equals(SOL) ? TOKEN_PROGRAM_ID : COIN_PROGRAM, address = accountOf(mint, owner, program)) {
     const data = Buffer.alloc(AccountLayout.span)
     AccountLayout.encode({ mint, owner, amount, delegateOption: 0, delegate: PublicKey.default, state: 1, isNativeOption: 0, isNative: 0n, delegatedAmount: 0n, closeAuthorityOption: 0, closeAuthority: PublicKey.default }, data)
-    return put(address, { owner: program, data, lamports: 2_039_280 })
+    return put(address, { owner: program, data, lamports: COIN_RENT + (mint.equals(SOL) ? Number(amount) : 0) })
   }
-  const text = (v: string, size: number) => { const b = Buffer.alloc(4 + size); b.writeUInt32LE(size); b.write(v, 4); return b }
+  const sol = (owner: PublicKey, lamports: number) => put(owner, { owner: PublicKey.default, data: Buffer.alloc(0), lamports })
+
+  /** A finished transaction, in the lists of these accounts. */
+  function wrote(o: { signers: PublicKey[]; in: PublicKey[]; at: number; memo?: string; steps?: TransactionInstruction[] }) {
+    const signature = bs58.encode(Buffer.from(Keypair.generate().secretKey)), all = [...(o.steps ?? [])]
+    const keys = [...new Set([...o.signers.map(String), ...all.flatMap((s) => [...s.keys.map((k) => k.pubkey.toBase58()), s.programId.toBase58()]), MEMO])]
+    const instructions = all.map((s) => ({ programIdIndex: keys.indexOf(s.programId.toBase58()), accounts: s.keys.map((k) => keys.indexOf(k.pubkey.toBase58())), data: bs58.encode(s.data) }))
+    if (o.memo) instructions.push({ programIdIndex: keys.indexOf(MEMO), accounts: [], data: bs58.encode(Buffer.from(o.memo)) })
+    for (const a of o.in) signatures.set(a.toBase58(), [...(signatures.get(a.toBase58()) ?? []), { signature, blockTime: o.at, memo: o.memo ? `[${o.memo.length}] ${o.memo}` : null }])
+    transactions.set(signature, {
+      slot: 1, blockTime: o.at, version: 0, meta: { err: null, fee: 5000, preBalances: keys.map(() => 0), postBalances: keys.map(() => 0), innerInstructions: [] },
+      transaction: { signatures: [signature], message: { header: { numRequiredSignatures: o.signers.length, numReadonlySignedAccounts: 0, numReadonlyUnsignedAccounts: 0 }, accountKeys: keys, recentBlockhash: PublicKey.default.toBase58(), instructions } },
+    })
+    return signature
+  }
 
   return {
-    url, connection, calls, sent, accounts, token,
+    url, connection, calls, asked, sent, simulated, rents, failed, accounts, token, sol, rules, wrote, receivers,
     close: () => server.close(),
     /** What a transaction does to the accounts, because no program runs here. Throwing is an answer too. */
     onSend: (fn: typeof landed) => { landed = fn },
-    sol: (owner: PublicKey, lamports: number) => put(owner, { owner: PublicKey.default, data: Buffer.alloc(0), lamports }),
-    curve: (feeClaimer: PublicKey) => put(Keypair.generate().publicKey, encode(dbc.program, 'poolConfig', (c) => {
-      Object.assign(c, { quoteMint: NATIVE_MINT, feeClaimer, migrationQuoteThreshold: new BN(1_000_000), migrationFeeOption: 6, migrationOption: 1 })
-    })),
-    coin(o: { mint: PublicKey; config: PublicKey; creator: PublicKey; fees: number; wallet: PublicKey; at: number; name?: string; symbol?: string; uri?: string; bonded?: boolean }) {
-      const pool = put(deriveDbcPoolAddress(NATIVE_MINT, o.mint, o.config), encode(dbc.program, 'virtualPool', (v) => {
-        Object.assign(v.poolState, { config: o.config, creator: o.creator, baseMint: o.mint, creatorQuoteFee: new BN(o.fees), isMigrated: o.bonded ? 1 : 0 })
+    /** Puts a transaction that was sent into the list of an account. */
+    listed: (a: PublicKey, signature: string) => { signatures.set(a.toBase58(), [...(signatures.get(a.toBase58()) ?? []), { signature, blockTime: 1, memo: null }]) },
+    /** What the network answers to a transaction that is only rehearsed. */
+    onSimulate: (fn: typeof judged) => { judged = fn },
+    /** The height of the chain. A transaction made here can land until block 1,000. */
+    block: (n: number) => { height = n },
+    /**
+     * A coin of pump.fun. creator: who the chain says earns. fees: creator fees that wait in the curve, or in the pool when it
+     * has moved. moved: the curve is full, and its pool is open unless it is 'waiting'.
+     */
+    coin(o: { mint: PublicKey; creator: PublicKey; wallet: PublicKey; at: number; fees?: number; name?: string; symbol?: string; uri?: string; moved?: boolean | 'waiting'; curve?: Record<string, unknown> }) {
+      const { mint, creator } = o, pool = curveOf(mint), place = poolOf(mint), fees = BigInt(o.fees ?? 0), named = [text(o.name ?? ''), text(o.symbol ?? ''), text(o.uri ?? ''), Buffer.alloc(4)]
+      const words = Buffer.concat([PublicKey.default.toBuffer(), mint.toBuffer(), ...named]), base = Buffer.alloc(166)
+      base.writeBigUInt64LE(start.supply, 36); base[44] = 6; base[45] = 1; base[165] = 1
+      put(mint, { owner: COIN_PROGRAM, lamports: 4_000_000, data: Buffer.concat([base, u16(18), u16(64), PublicKey.default.toBuffer(), mint.toBuffer(), u16(19), u16(words.length), words]) })
+      put(pool, account('pump', 'BondingCurve', {
+        token_total_supply: start.supply, initial_virtual_quote_reserves: start.vQuote, creator,
+        ...(o.moved ? { complete: true } : { virtual_token_reserves: start.vToken, virtual_quote_reserves: start.vQuote, real_token_reserves: start.realToken, creator_fee: fees }), ...o.curve,
       }))
-      const details = PublicKey.findProgramAddressSync([Buffer.from('metadata'), METADATA.toBuffer(), o.mint.toBuffer()], METADATA)[0]
-      if (o.name !== undefined) put(details, { owner: METADATA, lamports: 1, data: Buffer.concat([Buffer.from([4]), Buffer.alloc(32), o.mint.toBuffer(), text(o.name, 32), text(o.symbol ?? '', 10), text(o.uri ?? '', 200), Buffer.alloc(20)]) })
-      const signature = bs58.encode(Buffer.from(Keypair.generate().secretKey))
-      signatures.set(details.toBase58(), [{ signature, blockTime: o.at }])
-      transactions.set(signature, {
-        slot: 1, blockTime: o.at, version: 0, meta: null,
-        transaction: { signatures: [signature], message: { header: { numRequiredSignatures: 3, numReadonlySignedAccounts: 0, numReadonlyUnsignedAccounts: 0 }, accountKeys: [o.wallet, o.mint, o.creator].map((k) => k.toBase58()), recentBlockhash: PublicKey.default.toBase58(), instructions: [], addressTableLookups: [] } },
-      })
-      return { pool, signature }
+      token(pool, mint, o.moved ? 0n : start.base)
+      if (o.moved === true) {
+        put(place, account('amm', 'Pool', { base_mint: mint, quote_mint: SOL, coin_creator: creator, creator_fees: fees }))
+        token(place, mint, 206_900_000_000_000n)
+        token(place, SOL, 84_990_360_000n)
+      }
+      return { pool, signature: wrote({ signers: [o.wallet, mint], in: [birthmarkOf(mint)], at: o.at }) }
     },
-    /** The pool that takes over after bonding. fees: per unit of liquidity, as the program counts them. */
-    damm: (mint: PublicKey, feePerLiquidity = 0) => put(deriveDammV2PoolAddress(DAMM_V2_MIGRATION_FEE_ADDRESS[6]!, mint, NATIVE_MINT), encode(amm._program, 'pool', (p) => {
-      const perLiquidity = Buffer.alloc(32)
-      perLiquidity.writeUInt32LE(feePerLiquidity, 8)
-      Object.assign(p, { tokenAMint: mint, tokenBMint: NATIVE_MINT, feeBPerLiquidity: [...perLiquidity] })
-    })),
-    position(pool: PublicKey, owner: PublicKey, liquidity: bigint) {
-      const nft = Keypair.generate().publicKey
-      const account = token(owner, nft, 1n, TOKEN_2022_PROGRAM_ID)
-      put(derivePositionAddress(nft), encode(amm._program, 'position', (p) => Object.assign(p, { pool, nftMint: nft, permanentLockedLiquidity: new BN(liquidity.toString()) })))
-      return { nft, account }
+    /** Creator fees that somebody has already taken out of the curve. */
+    vault: (creator: PublicKey, lamports: number) => sol(curveVaultOf(creator), RENT + lamports),
+    /** The coin hands its fees to a fee sharing that names one wallet. */
+    share(mint: PublicKey, admin: PublicKey, to: PublicKey, revoked: boolean) {
+      put(sharingOf(mint), account('fees', 'SharingConfig', { status: 'Active', mint, admin, admin_revoked: revoked, shareholders: [{ address: to, share_bps: 10_000 }] }))
     },
+    /** A claim that the keeper once made for this coin. */
+    claimed: (keeper: PublicKey, mint: PublicKey, treasury: PublicKey, at: number, side: 'b' | 's' = 'b', signers = [keeper, treasury]) =>
+      wrote({ signers, in: [keeper, treasury], at, memo: `ploot:claim:${crypto.randomUUID()}:${side}`, steps: [sweepCurve(mint, keeper, treasury)] }),
   }
 }

@@ -15,7 +15,7 @@ import { drop, load, ruleKey } from './draft'
 import { newRuleId } from './ids'
 import { paidWhen } from './lengths'
 import { RuleLine } from './rule-line'
-import { ruleStatus, withLimit } from './rule-parts'
+import { readyFrom, ruleStatus, withLimit } from './rule-parts'
 import { ThenPicker, WhenPicker } from './rule-pickers'
 import { RuleRow } from './rule-row'
 import { halfToPrizes } from '@/lib/split'
@@ -44,7 +44,7 @@ export function Rules() {
   const ways = waysNow(desk)
   const states = e.rules.map((r) => ruleStatus(r, game, !!plugins['collector-crypt'], true, undefined, ways).is)
   const [works, waits] = [states.filter((s) => s === 'works').length, states.filter((s) => s === 'waits').length]
-  const countLine = [`${e.rules.length} rules.`, ...(works ? [`${works} ${works === 1 ? 'works' : 'work'} ${game.live ? 'already' : 'from the first run'}.`] : []), ...(waits ? [`${waits} ${waits === 1 ? 'waits' : 'wait'} for the AI.`] : [])].join(' ')
+  const countLine = [`${e.rules.length} rules.`, ...(works ? [`${works} ${works === 1 ? 'is' : 'are'} ready.`] : []), ...(waits ? [`${waits} ${waits === 1 ? 'waits' : 'wait'} for the AI.`] : [])].join(' ')
   const said = notTaken(game.said, e.rules)
   const paysCoins = e.rules.some((r) => r.then.some((t) => t.do === 'coins'))
 
@@ -77,7 +77,7 @@ export function Rules() {
       ) : (
         <div className="mt-6">
           <Examples title="Or take one of these">
-            {examples(game.moments).map((r) => <Example key={r.id} name={describeRule(r, terms)} text="Works from the first run." onTake={() => add({ ...r, id: newRuleId() })} />)}
+            {examples(game.moments).map((r) => <Example key={r.id} name={describeRule(r, terms)} text={readyFrom(r, game.live?.prizes?.open)} onTake={() => add({ ...r, id: newRuleId() })} />)}
             <Example name="When somebody finds a hidden door, the lights go out for ten seconds." text="Your own idea. The AI builds it into the game." onTake={() => setText('When somebody finds a hidden door, the lights go out for ten seconds')} />
           </Examples>
         </div>

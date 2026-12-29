@@ -4,6 +4,7 @@ import { useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode
 import { Button, Card, cx, Tabs, useToast } from '@/components/ui'
 import { useWallet } from '@/components/wallet'
 import { api, ApiFailure, coins, errorText, parseUnits, sol, usd, useConfig } from '@/lib/client'
+import { feeShares, percentOf } from '@/lib/prizes'
 import { COIN_DECIMALS, QUOTE_DECIMALS, type GameDetail, type PlayerState, type QuoteView, type Signable } from '@/lib/types'
 import { CoinLogo } from './bits'
 import { waysOf } from './earn'
@@ -87,14 +88,14 @@ export function TradePanel({ game, account, onDone, ref, className, bare, wanted
   const decimals = buying ? QUOTE_DECIMALS : COIN_DECIMALS
   const unit = buying ? 'SOL' : game.symbol
   const amount = parseUnits(text, decimals)
-  const { quote, error, loading } = useQuote(game.mint, side, amount, slippageBps)
+  /** The curve is full and the open market has not begun, so for a moment there is no price. */
+  const moving = game.pool.place === 'moving'
+  const { quote, error, loading } = useQuote(game.mint, side, moving ? null : amount, slippageBps)
 
   const signedIn = wallet.session !== null && account?.player.wallet === wallet.session
   const balance = signedIn && account ? BigInt(buying ? account.quoteBalance : account.coinBalance) : null
   const short = balance !== null && amount !== null && amount > balance
   const impact = quote?.priceImpact ?? 0
-  // The last buy before bonding only takes what the curve still needs.
-  const taken = quote && amount && BigInt(quote.amountIn) < amount ? quote.amountIn : null
 
   const pick = (next: Side) => { setSide(next); setText('') }
 
@@ -102,7 +103,7 @@ export function TradePanel({ game, account, onDone, ref, className, bare, wanted
   const fillFor = async (wholeCoins: number) => {
     setSide('buy')
     const want = BigInt(Math.ceil(wholeCoins)) * COIN_UNIT
-    const fee = (config?.fees.totalBps ?? 300) / 10_000
+    const fee = game.fees.totalBps / 10_000
     let pay = BigInt(Math.max(1000, Math.ceil((wholeCoins * game.pool.priceQuote * 1e9) / (1 - fee))))
     // Round up at the 4th decimal so the typed amount still reaches the goal.
     const show = () => setText(fromUnits((pay / 100_000n + 1n) * 100_000n, QUOTE_DECIMALS))
@@ -159,7 +160,8 @@ export function TradePanel({ game, account, onDone, ref, className, bare, wanted
   }
 
   const label =
-    step === 'preparing' ? 'Preparing'
+    moving ? 'Moving, one moment'
+      : step === 'preparing' ? 'Preparing'
       : step === 'confirming' || (step && wallet.isDemo) ? 'Confirming'
       : step === 'wallet' ? 'Approve in your wallet'
       : !wallet.address ? `Connect to ${side}`
@@ -168,10 +170,9 @@ export function TradePanel({ game, account, onDone, ref, className, bare, wanted
       : buying && impact >= HIGH_IMPACT ? 'Buy anyway'
       : buying ? `Buy ${game.symbol}` : `Sell ${game.symbol}`
 
-  const fees = config?.fees
-  const feeSplit = fees
-    ? `Of each trade, ${fees.treasuryBps / 100}% goes to the game treasury, ${fees.opsBps / 100}% pays the AI that builds it and ${fees.meteoraBps / 100}% goes to Meteora.`
-    : 'Fees from every trade pay the AI that builds this game.'
+  const s = feeShares(game.fees, config, game.prizes.open)
+  const feeSplit = `pump.fun takes ${percentOf(s.total)} of each trade. Ploot adds no fee of its own. ${game.origin === 'registered' ? `${percentOf(s.game)} goes to the wallet that launched this coin.`
+    : game.prizes.open ? `${percentOf(s.treasury)} goes to the treasury of this game and ${percentOf(s.build)} pays the AI that builds it.` : `${percentOf(s.game)} pays the AI that builds this game.`}`
   // Not in a sheet: there the panel would change its height while somebody types. And not when the place above it already says what can be earned here.
   const goals = buying && !text && !bare && waysOf(game).length === 0 ? goalsOf(game, account?.player ?? null) : []
   const Shell = bare ? 'div' : Card
@@ -229,14 +230,16 @@ export function TradePanel({ game, account, onDone, ref, className, bare, wanted
             : <Preset disabled={!text} onClick={() => setText('')}>Clear</Preset>}
         </div>
 
-        <div id={`${id}-note`} aria-live="polite" className={cx('mt-4 text-[15px] transition-opacity', goals.length === 0 && (bare ? 'min-h-[124px]' : 'min-h-[118px]'), loading && 'opacity-50')}>
-          {error ? <p className="text-down">{error}</p>
+        <div id={`${id}-note`} aria-live="polite" className={cx('mt-4 text-[15px] transition-opacity', goals.length === 0 && (bare ? 'min-h-[154px]' : 'min-h-[147px]'), loading && 'opacity-50')}>
+          {moving ? <p className="text-ink-2">The coin is moving to its open market. This usually takes a moment, and nobody can trade until it is done.</p>
+            : error ? <p className="text-down">{error}</p>
             : quote ? (
               <dl className="space-y-1.5">
                 <Row strong label="You get about" value={buying ? <><CoinLogo src={game.logo} size={24} className="mr-2 inline-block align-[-5px]" />{coins(quote.amountOut)} {game.symbol}</> : `${sol(quote.amountOut)} SOL`} />
                 <Row label="At least" value={buying ? coins(quote.minOut) : `${sol(quote.minOut)} SOL`} />
-                <Row label={`Fee, ${(config?.fees.totalBps ?? 300) / 100}%`} value={`${sol(quote.feeQuote)} SOL`} />
+                <Row label={`pump.fun fee, ${percentOf(quote.fees.totalBps)}`} value={`${sol(quote.feeQuote)} SOL`} />
                 <Row label="Price impact" value={percent(impact)} bad={impact >= WARN_IMPACT} />
+                <Row label="Fee of Ploot" value="None" />
               </dl>
             )
             : loading ? <p className="text-ink-2">Getting a price</p>
@@ -260,7 +263,7 @@ export function TradePanel({ game, account, onDone, ref, className, bare, wanted
           </div>
         )}
 
-        {taken && !error && <p className="num mb-3 text-[14px] text-ink-2">Only {buying ? `${sol(taken)} SOL` : `${coins(taken)} ${game.symbol}`} of this gets used, because it completes the curve. The rest stays in your wallet.</p>}
+        {quote?.fills && !error && <p className="num mb-3 text-[14px] text-ink-2">This buys the last coins on the curve. What is left of your SOL then buys at the price of the open market that comes next.</p>}
         {impact >= WARN_IMPACT && !error && (
           <p className="mb-3 rounded-2xl bg-down-soft px-4 py-3 text-[14px] text-down">
             This trade alone moves the price by {percent(impact)}. A smaller amount gets a better price.
@@ -268,7 +271,7 @@ export function TradePanel({ game, account, onDone, ref, className, bare, wanted
         )}
 
         <Button type="submit" size="lg" tone={buying ? 'coin' : 'ink'} busy={step !== null || wallet.connecting} className={cx('w-full', goals.length === 0 && 'mt-auto')}
-          disabled={wallet.address !== null && (!amount || short || !!error)}>
+          disabled={moving || (wallet.address !== null && (!amount || short || !!error))}>
           {label}
         </Button>
       </form>

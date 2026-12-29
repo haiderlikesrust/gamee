@@ -3,13 +3,14 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Keypair, PublicKey } from '@solana/web3.js'
 import { afterAll, expect, test, vi } from 'vitest'
+import { COIN_PROGRAM, curveOf, poolOf, sharingOf } from '../src/lib/server/chain/pump-ix'
 import { fakeChain } from './fake-chain'
 
 // The same search as in recover.test.ts, with the code that reads the real programs.
 
 const DATA = mkdtempSync(path.join(tmpdir(), 'ploot-recover-real-'))
 const fake = await fakeChain()
-const keeper = Keypair.generate()
+const keeper = Keypair.generate(), me = keeper.publicKey
 const keeperFile = path.join(DATA, 'keeper.json')
 writeFileSync(keeperFile, JSON.stringify([...keeper.secretKey]))
 Object.assign(process.env, {
@@ -23,52 +24,69 @@ const { lookOnChain, putBack } = await import('../src/lib/server/recover')
 afterAll(() => { vi.unstubAllGlobals(); fake.close(); db().close(); rmSync(DATA, { recursive: true, force: true }) })
 
 const key = () => Keypair.generate().publicKey
-const [mine, stranger, bonded] = [key(), key(), key()]
+const [mine, stranger, moved, quiet] = [key(), key(), key(), key()]
 const [ann, bob] = [key(), key()]
 const of = (mint: PublicKey) => keys.treasuryAddresses(mint.toBase58()).map((a) => new PublicKey(a)) as [PublicKey, PublicKey]
-const [now, before] = of(bonded)
+const [now, before] = of(moved), home = of(mine)[0]
 
-const [curveA, curveB, other] = [fake.curve(keeper.publicKey), fake.curve(keeper.publicKey), fake.curve(key())]
-const first = fake.coin({ mint: mine, config: curveA, creator: of(mine)[0], fees: 7_000, wallet: ann, at: 1_800_000_000, name: 'Neon Arena', symbol: 'NEON', uri: 'https://ploot.example/api/metadata/x' })
-fake.coin({ mint: stranger, config: curveA, creator: key(), fees: 9, wallet: bob, at: 1_800_000_050 })
-// This one bonded, and its position already moved to the wallet of the new seed. The curve still names the old wallet.
-fake.coin({ mint: bonded, config: curveB, creator: before, fees: 0, wallet: bob, at: 1_800_000_100, name: 'Rain Line', symbol: 'RAIN', bonded: true })
-const damm = fake.damm(bonded, 3)
-fake.position(damm, now, 1_000_000n)
-fake.position(damm, before, 5n)
-fake.coin({ mint: key(), config: other, creator: key(), fees: 0, wallet: bob, at: 1 })
-fake.sol(of(mine)[0], 2_000_000)
-fake.token(of(mine)[0], mine, 4_000_000n)
-fake.token(of(mine)[0], mine, 1_000_000n)
-fake.token(of(mine)[0], key(), 99n)
+const first = fake.coin({ mint: mine, creator: home, fees: 7_000, wallet: ann, at: 1_800_000_000, name: 'Neon Arena', symbol: 'NEON', uri: 'https://ploot.example/m/x' })
+// This one trades on PumpSwap, and the right to its fees has already moved to the wallet of the new seed.
+fake.coin({ mint: moved, creator: sharingOf(moved), wallet: bob, at: 1_800_000_100, name: 'Rain Line', symbol: 'RAIN', moved: true })
+fake.share(moved, before, now, true)
+// Somebody else's coin, for which our keeper once paid a claim. And one of ours that never had a claim.
+fake.coin({ mint: stranger, creator: key(), fees: 9, wallet: bob, at: 1_800_000_050 })
+fake.coin({ mint: quiet, creator: of(quiet)[0], wallet: bob, at: 1_800_000_200, name: 'Quiet', symbol: 'Q' })
+fake.claimed(me, mine, home, 1_800_000_500)
+fake.claimed(me, mine, home, 1_800_000_600)
+fake.claimed(me, moved, before, 1_800_000_700)
+fake.claimed(me, stranger, key(), 1_800_000_800)
+// Our words, written by somebody who is not our keeper.
+const trap = key()
+fake.coin({ mint: trap, creator: of(trap)[0], wallet: bob, at: 1 })
+fake.wrote({ signers: [bob], in: [me], at: 1_800_000_900, memo: 'ploot:claim:x:b' })
+fake.sol(home, 2_000_000)
+fake.token(home, mine, 4_000_000n)
+fake.token(home, mine, 1_000_000n, COIN_PROGRAM, key())
+fake.token(home, key(), 99n)
 
-test('finds the coins on every curve of the keeper, says who launched them, and leaves out strangers', async () => {
+test('the claims of the keeper lead to our coins, and strangers are left out', async () => {
   const f = await finder()
   const { ours, strangers } = await lookOnChain(f)
   expect(strangers).toBe(1)
-  expect(new Set(ours.map((g) => g.coin.mint))).toEqual(new Set([mine.toBase58(), bonded.toBase58()]))
-  const [a, b] = [mine, bonded].map((m) => ours.find((g) => g.coin.mint === m.toBase58())!)
-  expect(a!.coin).toMatchObject({ name: 'Neon Arena', symbol: 'NEON', uri: 'https://ploot.example/api/metadata/x', pool: first.pool.toBase58(), config: curveA.toBase58(), dammPool: null })
-  expect(a!.treasury).toMatchObject({ address: of(mine)[0].toBase58(), quote: 2_000_000n, coin: 5_000_000n, unclaimed: 7_000n })
-  expect(b!.coin.dammPool).toBe(damm.toBase58())
-  // Who holds the bigger locked position earns, whatever the curve says.
+  expect(new Set(ours.map((g) => g.coin.mint))).toEqual(new Set([mine.toBase58(), moved.toBase58()]))
+  const [a, b] = [mine, moved].map((m) => ours.find((g) => g.coin.mint === m.toBase58())!)
+  expect(a!.coin).toEqual({ mint: mine.toBase58(), name: 'Neon Arena', symbol: 'NEON', uri: 'https://ploot.example/m/x', pool: curveOf(mine).toBase58(), ammPool: null, creator: home.toBase58(), road: 'own' })
+  expect(a!.treasury).toMatchObject({ address: home.toBase58(), quote: 2_000_000n, coin: 5_000_000n, unclaimed: 7_000n })
+  expect(b!.coin).toMatchObject({ ammPool: poolOf(moved).toBase58(), road: 'shared' })
   expect(b!.treasury.address).toBe(now.toBase58())
-  expect(b!.treasury.weight).toBe(1_000_000n)
   expect(await f.birth(mine.toBase58())).toEqual({ wallet: ann.toBase58(), signature: first.signature, at: 1_800_000_000_000 })
   expect(await f.coin(key().toBase58())).toBeNull()
 })
 
-test('without the keeper file, its address or any coin of ours is enough', async () => {
+test('a coin without a claim is found by its address, and that is also enough without the keeper file', async () => {
+  const f = await finder({ coins: [quiet.toBase58()] })
+  expect((await lookOnChain(f)).ours.map((g) => g.coin.mint)).toContain(quiet.toBase58())
   rmSync(keeperFile)
   await expect(finder()).rejects.toThrow(/--keeper/)
-  for (const where of [{ keeper: keeper.publicKey.toBase58() }, { coin: mine.toBase58() }]) expect((await lookOnChain(await finder(where))).ours).toHaveLength(2)
-  await expect(lookOnChain(await finder({ coin: key().toBase58() }))).rejects.toThrow(/no coin/)
+  expect((await lookOnChain(await finder({ keeper: me.toBase58() }))).ours).toHaveLength(2)
+  expect((await lookOnChain(await finder({ coins: [mine.toBase58()] }))).ours.map((g) => g.coin.mint)).toEqual([mine.toBase58()])
+  await expect(lookOnChain(await finder({ coins: [key().toBase58()] }))).rejects.toThrow(/no coin/)
+})
+
+test('when prizes began is on the chain too, and only our own signature counts for it', async () => {
+  const f = await finder({ keeper: me.toBase58() }), c = (await f.coin(mine.toBase58()))!
+  fake.claimed(me, mine, home, 1_800_000_950, 's', [bob])
+  expect(await f.opened(c, home.toBase58())).toBeNull()
+  fake.claimed(me, mine, home, 1_800_001_000, 's')
+  fake.claimed(me, mine, home, 1_800_002_000, 's')
+  expect(await f.opened(c, home.toBase58())).toBe(1_800_001_000_000)
 })
 
 test('the games come back into a new database, and nothing is ever sent', async () => {
-  const f = await finder({ coin: mine.toBase58() })
+  const f = await finder({ keeper: me.toBase58() })
   const done = await putBack((await lookOnChain(f)).ours, f, async () => null)
   expect(done.map((g) => g.slug)).toEqual(['neon-arena', 'rain-line'])
-  expect(get('SELECT creator, treasury, damm_pool FROM games WHERE mint = ?', bonded.toBase58())).toEqual({ creator: bob.toBase58(), treasury: now.toBase58(), damm_pool: damm.toBase58() })
+  expect(get('SELECT creator, treasury, damm_pool, fee_road, prizes_at, origin FROM games WHERE mint = ?', moved.toBase58())).toEqual({ creator: bob.toBase58(), treasury: now.toBase58(), damm_pool: poolOf(moved).toBase58(), fee_road: 'shared', prizes_at: null, origin: 'launched' })
+  expect(get('SELECT prizes_at FROM games WHERE mint = ?', mine.toBase58())).toEqual({ prizes_at: 1_800_001_000_000 })
   expect(fake.calls).not.toContain('sendTransaction')
 })

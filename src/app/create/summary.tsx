@@ -4,15 +4,15 @@ import type { ReactNode } from 'react'
 import { cx } from '@/components/ui'
 import { coins, parseUnits, sol, usd } from '@/lib/client'
 import { buybackRules, buybackWhen, runsByItself } from '@/lib/rules'
+import { partText } from '@/lib/step-text'
 import { COIN_SUPPLY, MILESTONES, QUOTE_DECIMALS, type BuybackSaid, type Contest, type PublicConfig } from '@/lib/types'
+import { newCoinShares, percentOf } from '@/lib/prizes'
 import { earnPlan, earnSummary } from '@/components/rules/earn-ways'
 import { usablePlugins } from '@/components/rules/plugins'
 import { meetWords } from '@/components/together/words'
 import type { Plays } from '@/lib/match'
 import type { Form } from './form'
 import { CoinFace } from './logo'
-
-const pct = (bps: number) => `${Number((bps / 100).toFixed(2))}%`
 
 /** What the starter money pays for, in plain words. Milestone costs are shares of the target budget. */
 function starterText(c: PublicConfig): string {
@@ -22,12 +22,14 @@ function starterText(c: PublicConfig): string {
   for (const m of MILESTONES) {
     sum += (c.targetBudgetUsd * m.share) / 100
     if (c.starterBudgetUsd < sum) break
-    covered.push(m.name)
+    covered.push(partText(m.id))
   }
   const money = usd(c.starterBudgetUsd)
-  if (covered.length) return `We add ${money} to start. It covers: ${covered.join(', ').toLowerCase()}.`
+  // Only so many games a day get it at once, see creditStarter().
+  const busy = 'On a day with very many launches it comes as soon as your coin has earned its first fees.'
+  if (covered.length) return `We add ${money} to start. It covers: ${covered.join(', ')}. ${busy}`
   // The first build runs with whatever is there, see the scheduler.
-  return `We add ${money}, so the AI starts on it right after the launch. Trading fees pay for the rest.`
+  return `We add ${money}, so the AI starts on it soon after the launch. Trading fees pay for the rest. ${busy}`
 }
 
 function Line({ label, children, sub }: { label: string; children: ReactNode; sub?: boolean }) {
@@ -41,7 +43,9 @@ function Line({ label, children, sub }: { label: string; children: ReactNode; su
 
 export function Summary({ form, base, plays, written, buyback, asked, config, children }: { /** As it would be launched now. */ form: Form; /** The creator has written rules of their own. */ written: boolean; /** What the description says about buybacks. */ buyback?: BuybackSaid; /** The contests it asks for. */ asked?: Contest[] | undefined; /** Name of the game it starts from. */ base: string | null; /** How people can play that one together. */ plays: Plays; config: PublicConfig; children: ReactNode }) {
   const buy = parseUnits(form.firstBuy || '0', QUOTE_DECIMALS) ?? 0n
-  const cost = BigInt(config.launchCost)
+  const cost = BigInt(config.launch.launchCost), { launch } = config
+  const inSol = (cap: number) => `${Math.round(cap).toLocaleString('en-US')} SOL, about ${usd(Math.round((cap * config.solUsd) / 100) * 100)}`
+  const first = newCoinShares(config, false), later = newCoinShares(config)
   const real = config.chainMode !== 'demo'
   const packs = !!usablePlugins(form.plugins, config)['collector-crypt']
   const set = form.economy.rules.length
@@ -61,8 +65,8 @@ export function Summary({ form, base, plays, written, buyback, asked, config, ch
 
       <dl className="mt-6 space-y-2.5">
         <Line label="Supply, it never grows">{coins(COIN_SUPPLY)}</Line>
-        <Line label="Starts at">{usd(config.startCapUsd)} market cap</Line>
-        <Line label="Bonds at">{usd(config.bondCapUsd)} market cap</Line>
+        <Line label="Market cap at the start">{inSol(launch.startCapSol)}</Line>
+        <Line label="Moves to the open market at">{inSol(launch.fullCapSol)}</Line>
         {base && <Line label="Game starts from">{base}</Line>}
         {packs && <Line label="Card packs">On</Line>}
         {together && <Line label="Together">{together}</Line>}
@@ -70,20 +74,23 @@ export function Summary({ form, base, plays, written, buyback, asked, config, ch
         <Line label={`Ways to earn ${form.symbol || 'the coin'}`}>{earnSummary(earnPlan(runs, null, form.events)) ?? 'None yet'}</Line>
         {fees.burn > 0 && <Line label="Buybacks">{fees.burn}% of the treasury fees, {buybacks?.length ? buybackWhen(buybacks[0]!, form.symbol || 'coins') : own ? 'by your rule' : 'every hour'}{(buybacks?.length ?? 0) > 1 && ' and more'}</Line>}
         <div className="space-y-1.5 pt-1.5">
-          <Line label="Fee on every trade">{pct(config.fees.totalBps)}</Line>
-          <Line sub label="Game treasury">{pct(config.fees.treasuryBps)}</Line>
-          <Line sub label="Building and fixing">{pct(config.fees.opsBps)}</Line>
-          <Line sub label="Meteora">{pct(config.fees.meteoraBps)}</Line>
+          <Line label="Fee on every trade">{percentOf(first.total)}</Line>
+          <Line sub label="pump.fun">{percentOf(first.others)}</Line>
+          <Line sub label="Your game">{percentOf(first.game)}</Line>
         </div>
       </dl>
-      <p className="mt-4 text-sm text-ink-2">The game is playable from the first minute. {starterText(config)}</p>
-      <p className="num mt-2 text-sm text-ink-2">Bonding at {usd(config.bondCapUsd)} means that the coin moves to an open market and the money behind it is locked there for good.</p>
+      <div className="num mt-4 space-y-2 text-sm text-ink-2">
+        <p>The coin launches and trades on pump.fun, which sets the fee. Ploot adds none of its own.</p>
+        <p>The starting game is playable from the first minute. {starterText(config)}</p>
+        <p>Prizes start when the AI has built the first version of your game. Until then your game’s {percentOf(first.game)} pays the AI. After that, {percentOf(later.build)} pays the AI and {percentOf(later.treasury)} goes to the treasury of your game.</p>
+      </div>
 
       <dl className="mt-4 space-y-2.5 rounded-[20px] bg-sunken px-4 py-3.5 dark:bg-line/50">
         <Line label="Dev buy">{buy > 0n ? `${sol(buy)} SOL` : 'None'}</Line>
         <Line label="Launch cost">{real ? `about ${sol(cost)} SOL` : 'Free in demo'}</Line>
         {real && <Line label="You pay about">{sol(buy + cost)} SOL</Line>}
       </dl>
+      {buy > 0n && launch.firstSlotTaxBps > 0 && <p className="num mt-2 px-1 text-sm text-ink-2">In the first second pump.fun takes {percentOf(launch.firstSlotTaxBps)} more. So your dev buy pays {percentOf(launch.fees.totalBps + launch.firstSlotTaxBps)}, which is part of the amount above.</p>}
       {children}
     </>
   )

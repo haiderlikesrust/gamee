@@ -8,11 +8,11 @@ export function FeeParts({ fee, solUsd }: { fee: SiteStats['fee']; solUsd: numbe
   const parts = [
     { id: 'treasury', lamports: fee.treasury, name: 'The games’ treasuries', text: 'For prizes, events, building and buybacks, as each creator has decided.', fill: 'bg-coin text-coin-ink' },
     { id: 'building', lamports: fee.building, name: 'Building and fixing', text: 'Pays the AI that makes the games and repairs them.', fill: 'bg-pot-build text-white' },
-    { id: 'meteora', lamports: fee.meteora, name: 'Meteora', text: 'The exchange all coins trade on.', fill: 'bg-line text-ink' },
+    { id: 'pump', lamports: fee.pump, name: 'pump.fun', text: 'Where all coins trade. Ploot takes nothing from a trade for itself.', fill: 'bg-line text-ink' },
     {
       id: 'waiting', lamports: fee.waiting, ...(fee.partly
-        ? { name: 'Not in our books', text: 'Still in the pools, or collected before some of our records were lost. What is in the pools is split between treasury and building when it is fetched.' }
-        : { name: 'Not collected yet', text: 'Still in the pools. It is fetched when it is worth the network fee, and then split between treasury and building.' }),
+        ? { name: 'Not in our books', text: 'Still at pump.fun, or collected before some of our records were lost. What waits at pump.fun is divided when it is fetched.' }
+        : { name: 'Not collected yet', text: 'Still at pump.fun. It is fetched when it is worth the network fee. Then it goes to building, and from the first version on half of it to the treasury.' }),
       fill: 'bg-surface text-ink inset-ring-2 inset-ring-line dark:inset-ring-ink-3/60',
     },
   ].filter((p) => p.id !== 'waiting' || BigInt(p.lamports) > 0n).map((p) => ({ ...p, usd: (Number(p.lamports) / 1e9) * solUsd }))

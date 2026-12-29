@@ -5,6 +5,7 @@ import type { ManifestRoom } from '@/lib/rooms'
 import { togetherLine } from '../together/words'
 import { buybackWhen, describeRule, listed, type Terms } from '@/lib/rules'
 import { MILESTONES, POT_IDS, POTS, ruleSchema, type DialView, type Economy, type GamePlan, type Plugins, type Rule } from '@/lib/types'
+import { readyFrom } from './rule-parts'
 import type { Book, Chapter } from './problems'
 
 // What each chapter is for, and what is set in it, in one sentence.
@@ -45,7 +46,7 @@ export function chapterLine(id: Chapter, { economy: e, settings: s, events = [] 
       const bought = e.treasury.buybacks ?? []
       if (saves && !contests.length && !events.length && !prize && !bought.length && e.treasury.shop.events === 100) return null
       const parts = POT_IDS.filter((p) => fees[p]).toSorted((a, b) => fees[b] - fees[a]).map((p) => `${fees[p]}% ${POTS[p].name.toLowerCase()}`)
-      return [`Of the trading fees ${listed(parts)}.`, ...(contests.length ? [`${many(contests.length, 'contest')}: ${names(contests, 'one without a name')}.`] : []), ...(prize ? [`The winner of a match gets up to ${num(prize.share)}% of the prize pot.`] : []), ...(bought.length ? [`Buybacks ${listed(bought.map((b) => buybackWhen(b, g.symbol).replace(/\bNaN\b/g, '...')))}.`] : []), ...(events.length ? [`${many(events.length, 'event')} after the launch: ${names(events, 'one without a name')}.`] : [])].join(' ')
+      return [`Of the treasury’s fees ${listed(parts)}.`, ...(contests.length ? [`${many(contests.length, 'contest')}: ${names(contests, 'one without a name')}.`] : []), ...(prize ? [`The winner of a match gets up to ${num(prize.share)}% of the prize pot.`] : []), ...(bought.length ? [`Buybacks ${listed(bought.map((b) => buybackWhen(b, g.symbol).replace(/\bNaN\b/g, '...')))}.`] : []), ...(events.length ? [`${many(events.length, 'event')} after the launch: ${names(events, 'one without a name')}.`] : [])].join(' ')
     }
     case 'rules': {
       if (!e.rules.length) return null
@@ -113,7 +114,7 @@ export function inDescription(plan: Pick<GamePlan, 'said' | 'notes' | 'moments'>
 }
 
 /** What stands under a rule from the description. */
-export const aboutSaid = (r: Rule, notes: Record<string, string> = {}) => [r.when.on === 'words' ? 'The AI builds this moment into the game. Then the rule works.' : 'Works from the first run.', notes[r.id]].filter(Boolean).join(' ')
+export const aboutSaid = (r: Rule, notes: Record<string, string> = {}) => [r.when.on === 'words' ? 'The AI builds this moment into the game. Then the rule works.' : readyFrom(r), notes[r.id]].filter(Boolean).join(' ')
 
 /** A sentence for a rule, also while a number in it is missing. */
 export const ruleLine = (r: Economy['rules'][number], g: Terms) => describeRule(r, g).replace(/\bNaN\b/g, '...')

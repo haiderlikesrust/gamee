@@ -10,9 +10,9 @@ import { blankEconomy } from '../src/lib/rules'
 import type { Draft, Item, PublicConfig } from '../src/lib/types'
 
 const DATA = mkdtempSync(path.join(tmpdir(), 'ploot-api-'))
-Object.assign(process.env, { DATA_DIR: DATA, CHAIN_MODE: 'demo', AI_MODE: 'demo', SITE_URL: 'http://localhost:3101', STARTER_BUDGET_USD: '0.5' })
+Object.assign(process.env, { DATA_DIR: DATA, CHAIN_MODE: 'demo', AI_MODE: 'demo', SITE_URL: 'http://localhost:3101', STARTER_BUDGET_USD: '0.5', TARGET_BUDGET_USD: '100' })
 
-const { all, db, get, run } = await import('../src/lib/server/db')
+const { all, db, get, kvSet, run } = await import('../src/lib/server/db')
 const auth = await import('../src/lib/server/auth')
 const games = await import('../src/lib/server/games')
 const store = await import('../src/lib/server/shop')
@@ -21,7 +21,9 @@ const boards = await import('../src/lib/server/boards')
 const launch = await import('../src/lib/server/launch')
 const play = await import('../src/lib/server/play')
 const L = await import('../src/lib/server/ledger')
-const { chain } = await import('../src/lib/server/chain')
+const { REAL_LAUNCH_COST, chain } = await import('../src/lib/server/chain')
+const { SEEN_RULES } = await import('../src/lib/server/chain/pump-math')
+const { termsOf } = await import('../src/lib/server/chain/settings')
 const keys = await import('../src/lib/server/chain/keys')
 const { imageFile, saveImage } = await import('../src/lib/server/uploads')
 const { clientIp, issueText, redact } = await import('../src/lib/server/http')
@@ -30,7 +32,7 @@ const { POST: settleRoute } = await import('../src/app/api/settle/route')
 const { POST: planRoute } = await import('../src/app/api/plan/route')
 const { POST: uploadRoute } = await import('../src/app/api/upload/route')
 const { GET: uploadedRoute } = await import('../src/app/api/uploads/[file]/route')
-const { GET: metadataRoute } = await import('../src/app/api/metadata/[mint]/route')
+const { GET: metadataRoute } = await import('../src/app/m/[mint]/route')
 
 const person = () => {
   const keys = nacl.sign.keyPair()
@@ -83,8 +85,11 @@ const sig = (intent: string) => `demo:${intent}`
 
 /** The same draft twice within an hour is one coin. These tests want a new one each time. */
 const hourLater = () => run(`UPDATE intents SET created_at = 1 WHERE kind = 'launch'`)
+/** A wallet gets the starter money at once for two coins a day only, so what it got before counts as older here. */
+const dayLater = () => run(`UPDATE ledger SET created_at = created_at - 90000000 WHERE kind = 'starter'`)
 async function launchGame(d: Draft = draft) {
   hourLater()
+  dayLater()
   const p = await launch.prepareLaunch(d, creator.wallet, 0n)
   await launch.settleIntent(p.signable.intent, sig(p.signable.intent), creator.wallet)
   return games.gameById(p.gameId)!
@@ -184,6 +189,18 @@ describe('launch', () => {
     expect(launch.freeSlug('游戏', 'PLAY')).toBe('play')
   })
 
+  test('the page hears what the first buy brings, also when it asks for the same launch again', async () => {
+    hourLater()
+    run('INSERT INTO demo_balances(owner, mint, amount) VALUES(?,?,?) ON CONFLICT DO UPDATE SET amount = excluded.amount', creator.wallet, 'SOL', '9000000000')
+    const p = await launch.prepareLaunch(draft, creator.wallet, 1_000_000_000n)
+    // The buy after the first moment is cheaper, so it brings more coins.
+    expect(BigInt(p.firstBuy!.amountOut)).toBeGreaterThan(0n)
+    expect(p.firstBuy!.fees.totalBps).toBe((await chain().launchTerms()).fees.totalBps + (await chain().launchTerms()).firstSlotTaxBps)
+    expect((await launch.prepareLaunch(draft, creator.wallet, 1_000_000_000n)).firstBuy).toEqual(p.firstBuy)
+    hourLater()
+    expect((await launch.prepareLaunch(draft, creator.wallet, 0n)).firstBuy).toBeNull()
+  })
+
   test('only the wallet that prepared a launch can finish it', async () => {
     hourLater()
     const p = await launch.prepareLaunch(draft, creator.wallet, 0n)
@@ -193,6 +210,7 @@ describe('launch', () => {
 
   test('a paid launch that was cut off is finished, an unsigned one is removed', async () => {
     hourLater()
+    dayLater()
     const paid = await launch.prepareLaunch(draft, creator.wallet, 0n)
     const done = await chain().settle(paid.signable.intent, sig(paid.signable.intent))
     const idle = await launch.prepareLaunch({ ...draft, description: 'Another coin.' }, creator.wallet, 0n)
@@ -293,7 +311,7 @@ describe('pictures', () => {
   })
 
   test('wallets and home screens get the logo', async () => {
-    const res = await metadataRoute(new Request('http://localhost:3101/api/metadata/' + game.mint), { params: Promise.resolve({ mint: game.mint }) })
+    const res = await metadataRoute(new Request('http://localhost:3101/m/' + game.mint), { params: Promise.resolve({ mint: game.mint }) })
     const url = `http://localhost:3101${logo}`
     expect(await res.json()).toMatchObject({ symbol: 'NEON', image: url, properties: { files: [{ uri: url, type: 'image/webp' }] } })
     expect(await sharp(await play.appIcon(game, 192)).metadata()).toMatchObject({ width: 192, height: 192, format: 'png' })
@@ -887,10 +905,12 @@ describe('routes', () => {
     })
     const real = { ...REAL_AI, CHAIN_MODE: 'devnet', TREASURY_SEED: 'y'.repeat(40), OPS_WALLET: stranger.wallet }
     try {
-      expect(await config({})).toMatchObject({ chainMode: 'demo', higgsfield: true, launchCost: '0', rpcUrl: null })
+      expect(await config({})).toMatchObject({ chainMode: 'demo', higgsfield: true, launch: { launchCost: '0' }, rpcUrl: null })
       expect(said).toEqual([])
 
-      expect(await config({ ...real, RPC_URL: 'https://rpc.example/v2/KEY123' })).toMatchObject({ chainMode: 'devnet', higgsfield: false, launchCost: '25000000', rpcUrl: null })
+      // The network does not answer in this test, so the page gets what was read last.
+      kvSet('launch-terms:devnet', termsOf(SEEN_RULES, REAL_LAUNCH_COST))
+      expect(await config({ ...real, RPC_URL: 'https://rpc.example/v2/KEY123' })).toMatchObject({ chainMode: 'devnet', higgsfield: false, launch: { launchCost: '7000000', fees: { totalBps: 125 } }, fees: { toBuilding: 50 }, rpcUrl: null })
       expect(said).toEqual(['[chain] RPC_URL contains a key, so it is kept from browsers. Wallets cannot connect until there is an address for browsers. Set BROWSER_RPC_URL to one that is safe to publish and restart.'])
       expect(warn).not.toHaveBeenCalled()
       await config(real)

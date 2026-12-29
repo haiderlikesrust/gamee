@@ -6,6 +6,7 @@ import { Button, buttonClass, cx } from '@/components/ui'
 import { useApi } from '@/lib/client'
 import { serverNow } from '@/lib/clock'
 import { emptyWords, LOBBY_LINE, lobbyPath, lobbyWords, type LobbyList, type LobbyWay } from '@/lib/lobby'
+import { howFar, PRIZES_LATER } from '@/lib/prizes'
 import { WAY_NAMES, type RoomWayView } from '@/lib/rooms'
 import type { GameDetail } from '@/lib/types'
 
@@ -62,7 +63,7 @@ export function LobbyPanel({ game, onLobby, onPrivate }: { game: GameDetail; onL
   return (
     <div className="space-y-6">
       <div>
-        <p className="text-pretty text-[15px] text-ink-2">{LOBBY_LINE}</p>
+        <p className="text-pretty text-[15px] text-ink-2">{game.prizes.open ? LOBBY_LINE : `Pick a way to play. ${PRIZES_LATER} ${howFar(game.prizes)}`}</p>
         <LobbyWays game={game} go={onLobby} className="mt-2" />
       </div>
       <section className="flex items-center gap-x-5 gap-y-3 rounded-[24px] bg-sunken p-4 max-sm:flex-wrap dark:bg-bg">

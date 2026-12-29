@@ -146,7 +146,7 @@ ADMIN_WALLETS=
 
 | Setting | What it is |
 |---|---|
-| `SITE_URL` | the public address. It has to be right before the first real coin, because every coin points to it for good |
+| `SITE_URL` | the public address. It has to be right before the first real coin, because every coin points to it for good. 28 characters at most |
 | `CHAIN_MODE` | `demo` is play money, `devnet` is the test network, `mainnet` is real |
 | `AI_MODE` | `demo` costs nothing, `openrouter` is the real model |
 | `SESSION_SECRET` | signs people in. The demo needs none: it makes its own and keeps it as `session.key` in `ploot-data`. With real money the web does not get ready without 32 characters or more. Another value signs everybody out |
@@ -159,13 +159,14 @@ Before real money, make the secret on your own computer: `node -e "console.log(r
 | Setting | What it is |
 |---|---|
 | `TREASURY_SEED` | opens every treasury. See below |
-| `OPS_WALLET` | the address that gets the expenses part. Only the address |
+| `OPS_WALLET` | the address that gets the expenses part. Only the address. It has to hold a little SOL already, about 0.001 |
 | `RPC_URL` | your paid Solana connection |
 | `BROWSER_RPC_URL` | one without a key in it, for the wallets of visitors |
 | `PAYOUTS_ENABLED` | `true` lets treasuries pay. Leave it out until fees have arrived |
 | `OPENROUTER_API_KEY` | the key for the model. Give it a spending limit |
+| `STARTERS_A_DAY` | 60 without it. How many new games a day get the starter money for their first version at once. The others get it when their coin has earned its first fees |
+| `TARGET_BUDGET_USD` | 30 without it. What the whole build of one game may cost, from the first version to the last step |
 | `HIGGSFIELD_KEY_ID`, `HIGGSFIELD_KEY_SECRET` | better pictures, both or neither |
-| `PLATFORM_MINT` | the address of your own coin, once it is launched |
 | `BACKUP_MIRROR` | a second place for the copies, see part 5 |
 | `COLLECTOR_CRYPT_...`, `JUPITER_...`, `COUNTRY_HEADER` | card packs, see [PLUGINS.md](PLUGINS.md) |
 
@@ -178,6 +179,8 @@ Before real money, make the secret on your own computer: `node -e "console.log(r
 | `TESTERS`, `TESTERS_KEY` | worker | only the test programs on this server |
 | `BUILDS_AT_ONCE` | worker | 2, and 2 more for each game that can be tested at the same time |
 | `PLANS_USD_PER_DAY` | web | 5. What the plans and questions before a launch may cost in one day, for all visitors together |
+
+`TRADE_FEE_BPS`, `START_CAP_USD`, `BOND_CAP_USD` and `PLATFORM_MINT` are from before coins launched on pump.fun. They do nothing any more, and the log says so while they are still there: take them out. Fee, start and bonding are what pump.fun has set, and your own coin is chosen on the admin page.
 
 Everything else has a good value already. Do not set `DATA_DIR`, `BACKUP_DIR`, `KEEPER_KEYPAIR_PATH` and `BROWSERS_AT_ONCE`: the containers know their folders. They keep everything in the folder `mainnet` of `ploot-data` and `ploot-backups`. What lies beside it is the site with play money from before 2026-12-26. Whoever changes `CHAIN_MODE` on a server gives it another folder first, with `DATA_DIR` and `BACKUP_DIR` in the settings of web and worker, for example `/data/devnet` and `/backups/devnet`: coins of two chains must never meet in one database.
 

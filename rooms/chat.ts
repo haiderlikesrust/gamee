@@ -10,10 +10,21 @@ export interface Talker {
   /** A number nobody else in this room gets. A seat can belong to somebody else a minute later. */
   readonly who: number
   /** What he has said lately, for lines that only make sense together. */
-  readonly said: { text: string; at: number }[]
+  readonly said: Voice['said']
   readonly rate: ReturnType<typeof meter>; readonly reports: ReturnType<typeof meter>
   /** What his page was told about the chat. */
   told: string
+}
+/** What is counted for somebody who writes: his last lines, and how fast. On try pages everybody behind one connection has one together. */
+export interface Voice { readonly said: { text: string; at: number }[]; readonly rate: ReturnType<typeof meter> }
+let shared: Voice | undefined
+/**
+ * Whoever comes into a room while this runs shares the voice. It does not go through room.ts, because a change there makes the
+ * worker play every game with matches again.
+ */
+export function sharing<T>(voice: Voice | undefined, enter: () => T): T {
+  shared = voice
+  try { return enter() } finally { shared = undefined }
 }
 /** Somebody in this moment. side: null when he has none, or everybody plays for himself. */
 export interface Here { talker: Talker; seat: number; name: string; run: string; side: number | null; say(m: FromProgram): void }
@@ -25,9 +36,10 @@ export function createTalk(keep: (r: Omit<Kept, 'open'>) => string | null) {
   let people = 0, count = 0
   const lines: (ChatLine & { at: number; run: string; heard: Set<number>; /** Who has reported it, and under which number. */ told: Map<number, string> })[] = [], known = new Map<string, Talker>()
   return {
-    /** p: the number of this person in his ticket. */
+    /** p: the number of this person in his ticket. Whoever shares a voice shares his number too, so a mute holds for whoever comes back as somebody new. */
     talker(p: string): Talker {
-      const t = known.get(p) ?? { who: ++people, said: [], rate: meter(TALK.perSecond, TALK.atOnce), reports: meter(0.1, 3), told: '' }
+      const voice = shared, like = voice && [...known.values()].find((t) => t.said === voice.said)
+      const t = known.get(p) ?? { who: like?.who ?? ++people, said: voice?.said ?? [], rate: voice?.rate ?? meter(TALK.perSecond, TALK.atOnce), reports: meter(0.1, 3), told: '' }
       known.delete(p); known.set(p, t)
       if (known.size > PEOPLE) known.delete(known.keys().next().value!)
       return t

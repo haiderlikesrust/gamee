@@ -3,12 +3,14 @@ import { inLine } from '@/lib/server/ai/in-line'
 import { UNTESTED, type Untested } from '@/lib/server/ai/jobs'
 import { about } from '@/lib/in-line'
 import { backupPlaces, backupState, GB, LOW_SPACE, type BackupState, type Place } from '@/lib/server/backup-state'
+import { REHEARSALS, noteOf, type Rehearsal } from '@/lib/server/chain/rehearsal'
 import { clockOff } from '@/lib/server/clock'
 import type { MeantNote } from '@/lib/server/ai/lock'
 import { all, kvGet, type JobRow } from '@/lib/server/db'
 import { env } from '@/lib/server/env'
 import { keeperState, LOW_KEEPER } from '@/lib/server/keeper'
 import { sameSeed } from '@/lib/server/launch'
+import { stuckBuilds } from '@/lib/server/prizes-open'
 import { HOUR, MINUTE } from '@/lib/server/rate'
 import { booksView } from '@/lib/server/reconcile'
 import type { Alert, SafetyView } from './safety'
@@ -55,6 +57,26 @@ export function rushAlerts(now = Date.now()): Alert[] {
   return out
 }
 
+const WHAT: Record<Rehearsal, string> = { curve: 'Coins on the curve', pool: 'Coins that have moved to PumpSwap', claim: 'Creator fees of coins that have moved to PumpSwap' }
+/** What pump.fun does not take from this site any more, and coins whose creator fees it pays to somebody else. Exported for the test. */
+export function pumpAlerts(): Alert[] {
+  const out: Alert[] = [], wrong = REHEARSALS.flatMap((what) => { const t = noteOf(what)?.trouble; return t ? [{ what, ...t }] : [] })
+  if (wrong.length) {
+    out.push({
+      bad: true, title: wrong.some((t) => t.changed) ? 'pump.fun changed something, and this site does not fit it any more' : 'A rehearsed trade on pump.fun fails',
+      text: `${wrong.map((t) => `${WHAT[t.what]}: ${t.step} fails since ${day(t.since)} (${t.why}).`).join(' ')} The worker only rehearses this, so nothing was moved.${wrong.some((t) => t.changed && t.what !== 'claim') ? ' Until it works again nobody is asked to sign such a trade, and people read that we are working on it.' : ''} It is tried again every minute. See what npm run chain:prove says.`,
+    })
+  }
+  const lost = all<{ name: string }>(`SELECT g.name FROM kv k JOIN games g ON k.key = 'market:' || g.id WHERE g.status = 'live' AND g.origin = 'launched' AND json_extract(k.value, '$.road') = 'lost' ORDER BY g.launched_at`)
+  if (lost.length) {
+    out.push({
+      bad: true, title: lost.length === 1 ? 'pump.fun pays the creator fees of one game to somebody else' : `pump.fun pays the creator fees of ${lost.length} games to somebody else`,
+      text: `${lost.slice(0, 5).map((g) => g.name).join(', ')}${lost.length > 5 ? ` and ${lost.length - 5} more` : ''}. New trades no longer pay for building or prizes there. What these treasuries already have stays with them. Only pump.fun can do this, so ask them why.`,
+    })
+  }
+  return out
+}
+
 /** Only runs for admins. The page re-renders on a timer, so this stays current. */
 export function safetyView(): SafetyView {
   const [books, to] = [booksView(), backupPlaces()]
@@ -74,12 +96,15 @@ export function safetyView(): SafetyView {
   if (waiting) alerts.push({ bad: true, title: waiting === 1 ? 'A prize waits because its treasury is too empty' : `${waiting} prizes wait because their treasury is too empty`, text: 'The games are listed below. Send coins or SOL to the treasury and the winners are paid by themselves.' })
   const real = env().CHAIN_MODE !== 'demo'
   const keeper = real ? keeperState() : null
-  if (keeper && keeper.sol < LOW_KEEPER) alerts.push({ bad: true, title: `The keeper wallet has only ${keeper.sol.toFixed(3)} SOL left`, text: `It pays the network fees of every prize and claim, and the curves of new coins. When it is empty nobody can launch and nobody is paid. Send some SOL to ${keeper.address}.` })
+  if (keeper && keeper.sol < LOW_KEEPER) alerts.push({ bad: true, title: `The keeper wallet has only ${keeper.sol.toFixed(3)} SOL left`, text: `It pays the network fees of every prize and claim, and the coin accounts of new winners. When it is empty nobody is paid and no trading fee is collected. Send some SOL to ${keeper.address}.` })
+  if (real) alerts.push(...pumpAlerts())
   if (!sameSeed()) alerts.push({ bad: true, title: 'The website and the worker have different seeds', text: 'Nobody can launch until this is right. Stop both, check TREASURY_SEED in .env.local and start them again with npm start.' })
   const names = (list: string[]) => list.slice(0, 5).join(', ') + (list.length > 5 ? ` and ${list.length - 5} more` : '')
   const browser = browserTrouble()
   if (browser) alerts.push({ bad: true, title: 'The worker cannot open a browser', text: `The site runs and coins can launch, but no game can be tested, so nothing is built or changed since ${day(browser.at)}. It is tried again every few minutes. On a server see "The browser" in docs/SERVER.md. ${browser.why}` })
   alerts.push(...rushAlerts())
+  const stuck = stuckBuilds()
+  if (stuck.length) alerts.push({ bad: true, title: stuck.length === 1 ? 'Nobody can win anything in one game, because its first version is not done' : `Nobody can win anything in ${stuck.length} games, because their first version is not done`, text: `${names(stuck.map((g) => `${g.name} (${{ failed: 'three tries failed', stopped: 'building is stopped', waiting: 'it waits for longer than usual' }[g.why]})`))}. Until then all creator fees are kept for building. Look at the failed jobs below.` })
   const slow = untestedBuilds()
   if (slow.length) alerts.push({ bad: true, title: slow.length === 1 ? 'One build waits because this server is too busy to test it' : `${slow.length} builds wait because this server is too busy to test them`, text: `${names(slow.map((b) => b.name))}. The oldest one waits since ${day(slow[0]!.since)}. Each is tried again by itself, at most an hour later. Nobody pays for that, but the money for the build stays set aside. When this stays here, the server needs more processor time or memory, see "The browser" in docs/SERVER.md.` })
   // The demo chain asks for no keys, and older demo data has wallets that no seed makes.

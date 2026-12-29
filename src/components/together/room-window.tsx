@@ -18,7 +18,7 @@ import { Faces } from './people'
 import { RoomFrame, type RoomFrameHandle } from './room-frame'
 import type { RoomGame } from './room-game'
 import { RoomSheet } from './room-sheet'
-import { barWords, formatIn, outOf, prizeLine, resultOf, worthLines } from './room-words'
+import { barWords, canBeginAnew, formatIn, outOf, prizeLine, resultOf, waitsFor, worthLines } from './room-words'
 import { useChat } from './use-chat'
 
 // The whole window while somebody plays with others: the frame of the game, a bar above it before and after a match, and the
@@ -29,6 +29,7 @@ const DOCK_MS = 1700
 /** So long the line about the match stays readable. Then only the prize is left. */
 const WORTH_MS = 6500
 const NOTE_MS = 5000
+const WAITS_MS = 2500
 
 /** What a page puts below the game between two matches, instead of the lines in the bar. says: the same in a few words, for a phone held sideways, where beside stands in the bar on the left. */
 export interface RoomFoot { says: string; strip: ReactNode; beside?: ReactNode }
@@ -68,13 +69,27 @@ export function RoomWindow({ game, account, link, view, onAlone, onAgain, onChan
     return () => clearTimeout(t)
   }, [note])
 
+  // Without a coin friends come and go while somebody plays already. He hears of it, and when only computers play against him he can begin again with them.
+  const waiting = game.free && !open && phase === 'match' && !watching ? waitsFor(room) : null, can = !!waiting && canBeginAnew(room!, formatIn(view))
+  // Somebody who has closed the page keeps his seat for a minute, and only then it works. Then it comes up once more, with the button.
+  const newest = waiting ? `${waiting.seats.join()}${can ? '!' : ''}` : ''
+  const [later, setLater] = useState(''), [stays, setStays] = useState('')
+  useEffect(() => {
+    // Where people come into a match that runs, he waits for a second only, until he has all of it.
+    const t = setTimeout(() => setStays(newest), newest ? WAITS_MS : 0)
+    return () => clearTimeout(t)
+  }, [newest])
+  const friend = waiting && newest === stays && newest !== later ? waiting : null
+
   // Whoever has read "The winner gets up to ..." hears before the end that this one is not for him.
   const midway = open && match?.midway && !watching && phase === 'match' && game.economy.treasury.matchPrize ? match.n : null
   useEffect(() => { if (midway !== null) onNote(WORTH_SAYS.midway) }, [midway, onNote])
 
   // Friends come to send the link and to press Start, so that is what they see first.
   const code = view.code
-  useEffect(() => { if (code && !open && phase === 'waiting') setSheet(true) }, [code, open, phase])
+  // Whoever was sent the link has no friends to invite: he reads below the game who is here and that he can press Start.
+  const came = game.free?.came === true
+  useEffect(() => { if (code && !open && phase === 'waiting' && !came) setSheet(true) }, [code, open, phase, came])
   useEffect(() => { if (playing) { setSheet(false); setHeld(false) } }, [playing])
   // Behind an open sheet nothing can have the keyboard, and closing it gives the keyboard to the page. This runs after the sheet
   // has closed, so whoever holds down a key at the start drives off. A game that needs a click for the mouse still gets its click.
@@ -196,6 +211,18 @@ export function RoomWindow({ game, account, link, view, onAlone, onAgain, onChan
           )}
 
           <ChatOver chat={chat} playing={playing} docked={docked} side={side} hint={!!room && room.people.length > 1 && (phase === 'waiting' || phase === 'countdown' || (worthId !== null && fresh === worthId))} />
+
+          {friend && !docked && (
+            <div role="status" className="pointer-events-none absolute inset-x-0 top-[calc(env(safe-area-inset-top)+5.9rem)] z-10 flex justify-center px-3 [@media(max-height:35rem)]:top-[calc(env(safe-area-inset-top)+3.5rem)]">
+              <div className="pointer-events-auto flex max-w-md animate-sheet-in items-center gap-x-3 gap-y-2 rounded-3xl bg-surface p-2 pl-4 text-ink shadow-float max-sm:flex-wrap max-sm:justify-center max-sm:p-3">
+                <p className="num text-pretty text-[14px] font-semibold leading-snug sm:text-[15px]">{friend.text}</p>
+                <span className="flex shrink-0 gap-1.5">
+                  {can && <Button tone="ink" size="sm" className="h-10!" onClick={() => { setLater(newest); link.anew(); focusGame() }}>Start again together</Button>}
+                  <Button size="sm" className="h-10!" onClick={() => { setLater(newest); focusGame() }}>{can ? 'Later' : 'All right'}</Button>
+                </span>
+              </div>
+            </div>
+          )}
 
           {/* Everything about coins lies over the game, and a press goes through it. */}
           <Over side={side && docked} below={docked && !side} under={showWorth}>

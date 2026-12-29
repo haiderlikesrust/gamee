@@ -110,12 +110,13 @@ describe('a prize is never shown larger than what is paid', () => {
   })
 
   test('money that is too little to buy coins with is not shown as a prize', async () => {
-    expect(payable({ quote: DUST - 1n, coin: 5n })).toEqual({ quote: 0n, coin: 5n })
-    expect(payable({ quote: SOL, coin: 0n })).toEqual({ quote: (SOL * 97n) / 100n, coin: 0n })
+    // The fee goes on top of what reaches the price: 1.25%, or what this coin costs right now.
+    expect(payable({ fee_bps: 125 }, { quote: DUST - 1n, coin: 5n })).toEqual({ quote: 0n, coin: 5n })
+    expect(payable({ fee_bps: 125 }, { quote: SOL, coin: 0n })).toEqual({ quote: (SOL * 10_000n) / 10_125n, coin: 0n })
+    expect(payable({ fee_bps: 60 }, { quote: SOL, coin: 0n })).toEqual({ quote: (SOL * 10_000n) / 10_060n, coin: 0n })
     const g = await k.game({ treasury: both, rules: [pays('end', 40_000)] }, { buyers: [] })
-    await k.trade(g.id, wallet(), 'buy', SOL / 5n)
     await k.syncGame(g.id)
-    await k.claimGameFees(g.id)
+    await k.earn(g.id, 7_000_000n)
     k.rounds.openRounds(g.id)
     const detail = k.games.gameDetail(k.row(g.id))
     expect(detail.treasury.pots.prizes.usd).toBeGreaterThan(0)
@@ -239,7 +240,7 @@ describe('sentences', () => {
 describe('for the creator', () => {
   const e = (t: Partial<Economy['treasury']> = {}, rules: Economy['rules'] = []): Economy => ({ ...blankEconomy(), treasury: plan(t), rules })
   const paid = fees({ prizes: 50, events: 50 })
-  const FEES = { treasuryBps: 120, totalBps: 300 }
+  const FEES = { treasury: 15, total: 125 }
   test('what stops players from earning', () => {
     expect(earnPlan(blankEconomy(), null).missing).toBe('way')
     const none = plan({ fees: fees({ build: 100 }), shop: { prizes: 0, events: 0, burn: 100 }, contests: [contest()] })
@@ -265,13 +266,16 @@ describe('for the creator', () => {
     expect(earnSummary(earnPlan(e({ fees: paid, rulePay: { share: 0, minHold: 0 } }, [pays('a', 5)]), null))).toBe('Rules may pay nothing')
   })
   test('the example uses the split as it is, and says that it is one', () => {
-    expect(earnExample(e({ fees: paid, contests: [contest({ share: 10 })] }), FEES)).toBe('Example: after $10,000 of trading, your split has put $60.00 in the prize pot and $60.00 in the event pot. From that, “Best of the day” pays $6.00 the first time, before the 3% fee for buying the coins.')
-    // $120 in the pot, 5% of it for the winner, and a fifth of that is held back for a price that goes up.
-    expect(earnExample(e({ fees: fees({ prizes: 100 }), matchPrize: { share: 5, minHold: 10_000 } }), FEES)).toContain('the winner of the first full match gets coins for about $4.80, before the 3% fee')
-    expect(earnExample(e({ fees: fees({ build: 100 }) }), FEES)).toBe('Example: after $10,000 of trading, your split leaves nothing for players.')
+    expect(earnExample(e({ fees: paid, contests: [contest({ share: 10 })] }), FEES)).toBe('Example: after $10,000 of trading with the first version built, your split has put $7.50 in the prize pot and $7.50 in the event pot. From that, “Best of the day” pays $0.75 the first time, before the 1.25% fee for buying the coins.')
+    // $15 in the pot, 5% of it for the winner, and a fifth of that is held back for a price that goes up.
+    expect(earnExample(e({ fees: fees({ prizes: 100 }), matchPrize: { share: 5, minHold: 10_000 } }), FEES)).toContain('the winner of the first full match gets coins for about $0.60, before the 1.25% fee')
+    expect(earnExample(e({ fees: fees({ build: 100 }) }), FEES)).toBe('Example: after $10,000 of trading with the first version built, your split leaves nothing for players.')
     expect(earnExample(e({ fees: fees({ prizes: 100 }), contests: [contest({ share: NaN })] }), FEES)).not.toContain('NaN')
   })
   test('a hundred dollars of trading, divided as the fees are', () => {
-    expect(ofHundred(undefined)).toMatchObject({ game: 1.2, ai: 1.2, meteora: 0.6 })
+    const fees = { totalBps: 125, creatorBps: 30, protocolBps: 95, lpBps: 0 }, round = (x: object) => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, Number((v as number).toFixed(4))]))
+    expect(round(ofHundred({ fees, prizes: { open: true } }, undefined))).toEqual({ treasury: 0.15, ai: 0.15, others: 0.95 })
+    // Until the AI has built the first version, all of the game's part pays the AI.
+    expect(round(ofHundred({ fees, prizes: { open: false, progress: 0, state: 'waiting' } }, undefined))).toEqual({ treasury: 0, ai: 0.3, others: 0.95 })
   })
 })

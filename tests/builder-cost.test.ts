@@ -24,6 +24,7 @@ vi.mock('../src/lib/server/ai/playtest', async (original) => ({
     report: { ok: true, reasons: [], readyMs: 900, runStarted: true, runsEnded: 1, bestScore: 900, errors: [], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 120, triangles: 90_000, stands: [], moments: [], rules: [], waiting: [], browser: 'test', durationMs: 1 },
   }),
 }))
+const { env } = await import('../src/lib/server/env')
 const D = await import('../src/lib/server/db')
 const L = await import('../src/lib/server/ledger')
 const O = await import('../src/lib/server/ai/openrouter')
@@ -70,8 +71,9 @@ interface Result { status: string; usd: number; turns: number; written: number; 
 async function simulate(o: { builder: string; milestone: 'playable' | 'core'; /** starter: what a launch leaves for the first build, worked out by the site itself. */ budget: number | 'starter'; work: Work; brief?: Brief; build?: Build }): Promise<Result> {
   const id = `cost-${o.builder}-${o.budget}${o.brief ? '-brief' : ''}${o.build ? '-orders' : ''}-${perToken}`.replace('.', '-')
   D.run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, cover, economy, creator, treasury, target_usd, created_at, launched_at)
-         VALUES(?,?,'live',?,'fps',?,'Frost Line','FROST','Hold the line in the snow.','/x.webp',NULL,?,'c','t',100000000,1,1)`,
-    id, id, 'A wave shooter in a frozen harbour. '.repeat(20), o.builder, JSON.stringify(ECONOMY))
+         VALUES(?,?,'live',?,'fps',?,'Frost Line','FROST','Hold the line in the snow.','/x.webp',NULL,?,?,'t',?,1,1)`,
+    // A creator of its own, because a wallet gets the starter money at once for two coins a day only.
+    id, id, 'A wave shooter in a frozen harbour. '.repeat(20), o.builder, JSON.stringify(ECONOMY), `creator ${id}`, env().TARGET_BUDGET_USD * 1e6)
   await V.publishTemplate(D.get('SELECT * FROM games WHERE id = ?', id)!)
   if (o.budget === 'starter') { L.creditStarter(id); orderCover(id) }
   else L.post({ gameId: id, account: 'ops', kind: 'ops_fee', usd: 60_000_000, ref: id })

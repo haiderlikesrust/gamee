@@ -44,7 +44,7 @@ export default function HoldersPage() {
       </Section>
 
       <Section page="holders" id="treasury">
-        <P>The treasury has four pots, and you say how much of the fees goes into each: <B>prizes</B>, savings for <B>events</B>, <B>building</B> and <B>buybacks</B>. You can start from one of these:</P>
+        <P>The treasury gets its part of the fees from the first version of your game on. Before that everything pays the AI. It has four pots, and you say how much goes into each: <B>prizes</B>, savings for <B>events</B>, <B>building</B> and <B>buybacks</B>. You can start from one of these:</P>
         <Table label="Ready plans for the treasury" head={['Plan', 'Where the money goes']} rows={TREASURY_PLANS.map((p) => [p.name, describeSplit(p.treasury.fees, 'fees')])} />
         <P>If you decide nothing, the game runs by itself: half for prizes, half for buybacks. {POT_RULE} So one lucky evening can never empty it.</P>
         <Note title="Not on offer">You cannot pay yourself from the treasury, give interest for holding, or run a raffle. That is the same for every creator, and it is why players can trust the pots.</Note>
@@ -53,7 +53,7 @@ export default function HoldersPage() {
       <Section page="holders" id="buybacks">
         <P>A buyback uses treasury money to buy your coin on the market. The coins are then burned, so they are gone for good. You write how much and how often:</P>
         <ul className="space-y-3">{BUYBACKS.map((b) => { const r = buybackSaid(b); return <Turns key={b} said={b} into={r.into} /> })}</ul>
-        <P>It can also hang on something in the game, like every 100 runs. A buyback only happens when there is enough money in its pot, and it does not promise anything about the price.</P>
+        <P>It can also hang on something in the game, like every 100 runs. Buybacks start with the first version of your game, like prizes. A buyback only happens when there is enough money in its pot, and it does not promise anything about the price.</P>
         <P>Next: <To page="studio">Direct the AI</To>.</P>
       </Section>
     </>

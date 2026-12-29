@@ -44,7 +44,7 @@ export interface UseRoom {
  * who: the signed-in wallet. told: a match has brought something, or has not. own: answers the questions about a match itself, for a
  * game without a coin, and remembers the seat itself. It has to stay the same object.
  */
-export function useRoom({ mint, who, told, own }: { mint: string; who: string | null; told: World['told']; own?: Pick<World, 'enter' | 'worth' | 'got' | 'report' | 'keep'> }): UseRoom {
+export function useRoom({ mint, who, told, own }: { mint: string; who: string | null; told: World['told']; own?: Pick<World, 'enter' | 'worth' | 'got' | 'report' | 'keep' | 'free'> }): UseRoom {
   const [view, setView] = useState<LinkView | null>(null)
   const link = useRef<Link | null>(null)
   const tell = useRef(told)

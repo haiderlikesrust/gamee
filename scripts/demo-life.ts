@@ -18,9 +18,8 @@ import type { DemoPool } from '../src/lib/server/chain/demo'
 //   npm run demo:life -- --pictures   also takes a picture of every version, one browser at a time
 //   npm run demo:life -- --covers     only gives the coins their painted pictures, also when they have lived already
 //
-// It also launches the site's own coin, with a placeholder name, and prints its address. Start the preview with
-// PLATFORM_MINT=<that address> to see it pinned and in gold. A database that has its life already but not that
-// coin only gets the coin.
+// It also launches the site's own coin, with a placeholder name, and makes it the coin of the site, pinned and in gold.
+// A database that has its life already but not that coin only gets the coin.
 //
 // It refuses to run with a real chain or a real AI.
 
@@ -58,15 +57,19 @@ async function main() {
   const { env } = await import('../src/lib/server/env')
   if (env().CHAIN_MODE !== 'demo' || env().AI_MODE !== 'demo') throw new Error('This only works with CHAIN_MODE=demo and AI_MODE=demo.')
   if (process.argv.includes('--covers')) return console.log(`${await hangCovers()} coins have their painted picture.`)
-  const { addEvent, get, kvGet, kvSet, run, tx } = await import('../src/lib/server/db')
+  const { addEvent, all, get, kvGet, kvSet, run, tx } = await import('../src/lib/server/db')
   const { chain } = await import('../src/lib/server/chain')
   const { demoPrice, demoSwap } = await import('../src/lib/server/chain/demo')
+  const { SEEN_RULES } = await import('../src/lib/server/chain/pump-math')
   const { claimGameFees, syncGame } = await import('../src/lib/server/chain/sync')
   const { claimJob, createJob, failJob, milestoneName } = await import('../src/lib/server/ai/jobs')
   const { copySource, publish, removeDir, sourceDir, templateDir, versionDir } = await import('../src/lib/server/ai/versions')
   const { planEvent, updateEconomy, updateSettings } = await import('../src/lib/server/creator')
   const { economyOf, forgetBalance, gameBySlug, gameRef, liveManifest, solPriceUsd } = await import('../src/lib/server/lookup')
   const { recordSpend, usdMicros } = await import('../src/lib/server/ledger')
+  const { pinCoin } = await import('../src/lib/server/platform')
+  const { openPrizes } = await import('../src/lib/server/prizes-open')
+  const { hourOf } = await import('../src/lib/server/traded')
   const { confirmLaunch, prepareLaunch, settleIntent } = await import('../src/lib/server/launch')
   const { endRun, reportBug, ruleInRun, startRun, startSession } = await import('../src/lib/server/play')
   const { finishRounds } = await import('../src/lib/server/rounds')
@@ -94,6 +97,7 @@ async function main() {
   }, OWNER, 0n)
   await confirmLaunch(own.gameId, `demo:${own.signable.kind === 'demo' ? own.signable.intent : ''}`)
   const row = (s: Story) => gameBySlug(s.slug)!
+  pinCoin(gameBySlug(OWN)!, OWNER)
   const queue: { at: number; name: string; do: () => unknown }[] = []
   const at = (hoursAgo: number, name: string, fn: () => unknown) => queue.push({ at: NOW - hoursAgo * HOUR, name, do: fn })
   const later = (ms: number) => { clock += ms }
@@ -110,6 +114,14 @@ async function main() {
         for (const c of columns) run(`UPDATE ${table} SET ${c} = ${c} + ? WHERE game_id = ?`, by, g.id)
       }
       run('UPDATE demo_trades SET at = at + ? WHERE mint = ?', by, g.mint)
+      run('UPDATE fees_in SET at = at + ? WHERE game_id = ?', by, g.id)
+      // What was traded in the launch itself moves to its hour.
+      for (const t of all<{ hour: number; quote: string }>('SELECT hour, quote FROM traded WHERE game_id = ?', g.id)) {
+        run('DELETE FROM traded WHERE game_id = ? AND hour = ?', g.id, t.hour)
+        run('INSERT INTO traded(hour, game_id, quote) VALUES(?,?,?)', hourOf(t.hour + by), g.id, t.quote)
+      }
+      run('DELETE FROM site_hours')
+      run('INSERT INTO site_hours(hour, quote) SELECT hour, CAST(SUM(CAST(quote AS INTEGER)) AS TEXT) FROM traded GROUP BY hour')
     })
   }
 
@@ -156,7 +168,7 @@ async function main() {
       at((NOW - t) / HOUR, 'crowd', () => {
         const { mint } = row(s)
         const pool = JSON.parse(get<{ state: string }>('SELECT state FROM demo_pools WHERE mint = ?', mint)!.state) as DemoPool
-        const trade = next(clock, { price: demoPrice(pool), bonded: pool.damm !== null, quote: Number(pool.damm?.quote ?? 0) / SOL, filled: Number(pool.quoteReserve) / Number(pool.curve.quoteTarget) })
+        const trade = next(clock, { price: demoPrice(pool), bonded: pool.amm !== null, quote: Number(pool.amm?.quote ?? pool.curve.vQuote) / SOL, filled: 1 - Number(pool.curve.realToken) / Number(SEEN_RULES.start.realToken) })
         if (trade) demoSwap(mint!, trade.owner, trade.side, trade.amount)
       })
     }
@@ -241,7 +253,10 @@ async function main() {
     later(pause)
     if (b.failed) return failJob({ ...job, spent_usd: usdMicros(b.cost) }, b.failed, b.failed)
     const src = draftOf(s, b)
-    const n = await publish({ gameId: g.id, src, jobId: id, notes: b.notes, trustedTemplate: true, onLive: () => run(`UPDATE jobs SET status = 'passed', finished_at = ?, lease_until = NULL WHERE id = ?`, clock, id) })
+    const n = await publish({ gameId: g.id, src, jobId: id, notes: b.notes, trustedTemplate: true, onLive: () => {
+      run(`UPDATE jobs SET status = 'passed', finished_at = ?, lease_until = NULL WHERE id = ?`, clock, id)
+      if (b.milestone === 'playable') openPrizes(g.id, Date.now())
+    } })
     removeDir(src)
     run(`UPDATE bugs SET status = 'fixed', fixed_in = ? WHERE game_id = ? AND status = 'fixing'`, n, g.id)
     addEvent(g.id, 'good', 'published', `Version ${n} is live. ${b.notes}`, id)
@@ -306,7 +321,7 @@ async function main() {
   console.log(`${queue.length} things happened in ${stories.length} ${stories.length === 1 ? 'game' : 'games'}.`)
   for (const [why, n] of refused) console.log(`  ${n} x ${why}`)
   console.log(`${await hangCovers()} coins have their painted picture.`)
-  console.log(`The coin of the site itself is ${own.mint}\nStart the preview with PLATFORM_MINT=${own.mint} to see it pinned.`)
+  console.log(`The coin of the site itself is ${own.mint}.`)
 
   if (process.argv.includes('--pictures')) {
     const { pictureOf, paintCover } = await import('../src/lib/server/ai/cover')

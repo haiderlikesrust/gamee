@@ -53,7 +53,7 @@ function take(): Order | undefined {
   return tx(() => {
     const now = Date.now()
     const next = all<Order>(`SELECT c.* FROM covers c JOIN games g ON g.id = c.game_id
-      WHERE c.state IN ('waiting','painting') AND c.next_at <= ? AND c.lease_until <= ? AND g.status = 'live' AND g.off_at IS NULL ORDER BY g.launched_at DESC LIMIT 50`, now, now)
+      WHERE c.state IN ('waiting','painting') AND c.next_at <= ? AND c.lease_until <= ? AND g.status = 'live' AND g.off_at IS NULL AND g.config IS NULL AND g.version_n IS NOT NULL ORDER BY g.launched_at DESC LIMIT 50`, now, now)
       .find((c) => c.asked || now - c.created_at > WAIT_FOR_VIEW || !viewIsNear(get<GameRow>('SELECT * FROM games WHERE id = ?', c.game_id)!))
     if (!next) return
     const mine: Order = { ...next, state: 'painting', owner: randomUUID(), lease_until: now + LEASE }

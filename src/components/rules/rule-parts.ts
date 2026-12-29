@@ -139,6 +139,11 @@ const sameParts = (a: unknown, b: unknown): boolean => typeof a !== 'object' || 
 
 const quote = (text: string) => `“${text.trim().replace(/[.!?\s]+$/, '')}”`
 
+/** Under a rule that gives coins and nothing else, before prizes are open. */
+export const FROM_FIRST = 'Begins when the AI has built the first version.'
+/** Under a rule that is only offered so far. */
+export const readyFrom = (r: Rule, open = false) => (!open && r.then.length > 0 && r.then.every((t) => t.do === 'coins') ? FROM_FIRST : 'Works from the first run.')
+
 /** Whether a rule does something from the first minute on, and why not if it does not. ways: how people can play it together. */
 export function ruleStatus(r: Rule, game: Pick<Game, 'moments' | 'without' | 'live'>, packs: boolean, /** Something goes to prizes, so coins can be paid. */ pays: boolean, /** Between two payments. */ hours = 24, ways: readonly { way: RoomWay }[] = []): Status {
   if (!r.on) return { is: 'off', why: 'Switched off.' }
@@ -150,7 +155,9 @@ export function ruleStatus(r: Rule, game: Pick<Game, 'moments' | 'without' | 'li
   if (lack) return { is: 'never', why: `${NOT_IN_GAME[lack]} ${r.then.length > 1 ? 'So a part of this rule does nothing.' : 'So this rule does nothing.'}` }
   const coins = r.then.some((t) => t.do === 'coins')
   if (coins && !pays) return { is: 'never', why: 'Nothing goes to prizes yet, so there are no coins to give.' }
-  const later = coins ? ` The coins are paid ${paidWhen(hours, game.live?.payoutsPaused)}.` : ''
+  // Before a launch, and until the AI has built the first version, no rule gives coins. What else it does works all the same.
+  const shut = coins && (!game.live || game.live.prizes?.open === false), only = r.then.every((t) => t.do === 'coins')
+  const later = coins ? `${shut && !only ? ' The coins begin when the AI has built the first version.' : ''} The coins are paid ${paidWhen(hours, game.live?.payoutsPaused)}.` : ''
   const words = [...(r.when.on === 'words' ? [r.when.text] : []), ...r.then.flatMap((t) => (t.do === 'words' ? [t.text] : []))].filter((t) => t.trim())
   const { when: w } = r
   const missing = w.on === 'moment' && !game.moments.some((m) => m.key === w.key)
@@ -159,8 +166,8 @@ export function ruleStatus(r: Rule, game: Pick<Game, 'moments' | 'without' | 'li
   const saved = game.live?.economy.rules.find((x) => x.id === r.id)
   // Changed in a part that needs no building. It works like this only once it is saved.
   const asSaved = (a: Rule) => [a.on, a.when, a.who, a.then, a.limit, a.counts].every((x, i) => sameParts(x, [r.on, w, r.who, r.then, r.limit, r.counts][i]))
-  if (saved && same(saved) && game.live && !game.live.waitingRules.includes(r.id)) return { is: 'works', why: `${asSaved(saved) ? 'Works now.' : 'Works as soon as you save.'}${later}` }
+  if (saved && same(saved) && game.live && !game.live.waitingRules.includes(r.id)) return { is: 'works', why: `${!asSaved(saved) ? 'Works as soon as you save.' : shut && only ? FROM_FIRST : 'Works now.'}${later}` }
   if (words.length) return { is: 'waits', why: `Waits for the AI. It has to build ${words.map(quote).join(' and ')} first.` }
   if (missing) return { is: 'waits', why: 'Waits for the AI. This game does not have that moment yet.' }
-  return { is: 'works', why: `${game.live ? 'Works as soon as you save.' : w.on === 'won' ? 'Works from the first match.' : 'Works from the first run.'}${later}` }
+  return { is: 'works', why: `${shut && only ? FROM_FIRST : game.live ? 'Works as soon as you save.' : w.on === 'won' ? 'Works from the first match.' : 'Works from the first run.'}${later}` }
 }

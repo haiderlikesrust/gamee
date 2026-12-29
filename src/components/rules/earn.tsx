@@ -29,6 +29,7 @@ import { OptionList, Picker, PickerFields } from './picker'
 import { MOST_RULES } from './rules'
 import { ruleStatus, withLimit } from './rule-parts'
 import { WhenPicker } from './rule-pickers'
+import { feeShares, newCoinShares, PRIZES_LATER } from '@/lib/prizes'
 import { halfToPrizes } from '@/lib/split'
 
 const paysCoins = (r: { then: { do: string }[] }) => r.then.some((t) => t.do === 'coins')
@@ -161,7 +162,7 @@ export function EarnFirst() {
             All coin rules together pay {e.treasury.rulePay.share}% of the prize pot a day at most. {e.treasury.rulePay.minHold > 0 ? <>To be paid, a player has to hold {amount(e.treasury.rulePay.minHold)} {game.symbol} ({worth(e.treasury.rulePay.minHold, game.price, usd)}).</> : 'A player does not have to hold any coins to be paid.'}{ours && ' These are our starting numbers.'} <TextButton className="ml-0! mr-0! inline! min-h-0! px-0!" onClick={() => showRule(plan.rules[0]!.id)}>Change them</TextButton>
           </p>
         )}
-        <p className={cx('num max-w-[70ch] text-pretty text-[15px] text-ink-2', plan.missing && 'mt-2')}>{earnExample(runs, game.config?.fees ?? { treasuryBps: 120, totalBps: 300 })} Without trading there is nothing to pay out. <TextButton className="ml-0! mr-0! inline! min-h-0! px-0!" onClick={() => goTo('money')}>Change the split</TextButton></p>
+        <p className={cx('num max-w-[70ch] text-pretty text-[15px] text-ink-2', plan.missing && 'mt-2')}>{(!game.live || !game.live.prizes.open) && `${PRIZES_LATER} What you set here waits until then. `}{game.live?.origin === 'registered' ? 'The trading fees of this coin go to your wallet, so the prizes come from what you send to the treasury.' : <>{earnExample(runs, game.live ? feeShares(game.live.fees, game.config) : newCoinShares(game.config))} Without trading there is nothing to pay out.</>} <TextButton className="ml-0! mr-0! inline! min-h-0! px-0!" onClick={() => goTo('money')}>Change the split</TextButton></p>
       </div>
     </section>
   )

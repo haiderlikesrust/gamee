@@ -18,8 +18,8 @@ export interface Moved { signatures: string[]; left: string | null }
 
 export interface Mover {
   /**
-   * Hands over the right to the game's half of the fees, with everything that is still waiting in the pool, all coins and
-   * all SOL. Each transaction does its part completely or not at all, and doing it again moves whatever is there then.
+   * Takes the fees that are still waiting, all coins and all SOL to the new wallet, and then the right to the creator fees.
+   * Each transaction does its part completely or not at all, and doing it again moves whatever is there then.
    */
   move(m: Move): Promise<Moved>
 }

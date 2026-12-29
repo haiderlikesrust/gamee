@@ -21,7 +21,7 @@ export function Hero({ stars, places, payouts, play, notice }: { stars: Star[]; 
       <div className={cx(EDGE, 'flex items-end justify-between gap-x-8 max-lg:contents side:contents')}>
         <p aria-hidden className={cx(line, 'max-lg:px-5 sm:max-lg:px-8 side:col-start-1 side:row-start-1 side:self-end side:px-10')}>Launch a game.</p>
         <div className="max-w-[620px] pb-[0.4em] max-lg:order-6 max-lg:px-5 max-lg:pt-2 sm:max-lg:px-8 side:col-start-1 side:row-start-3 side:max-w-[min(100%,1100px)] side:px-10 side:pb-4 side:pt-3">
-          <p className="min-w-0 text-[17px] lg:max-xl:text-[15px] leading-snug text-ink-2 xl:text-lg side:text-[clamp(18px,0.62vw,28px)]">Any kind of game, built by an AI from your words. The money in it is a real crypto coin of its own. {payouts ? 'Trading fees pay for what players earn and what the AI builds.' : 'Players cannot earn it yet, because payouts are switched off on this site right now.'}</p>
+          <p className="min-w-0 text-[17px] lg:max-xl:text-[15px] leading-snug text-ink-2 xl:text-lg side:text-[clamp(18px,0.62vw,28px)]">Any kind of game, built by an AI from your words. The money in it is a real crypto coin of its own. {payouts ? 'Trading fees pay the AI, and then the players.' : 'Players cannot earn it yet, because payouts are switched off on this site right now.'}</p>
           <MotionButton className="mt-4 lg:hidden" />
         </div>
       </div>

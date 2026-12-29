@@ -736,11 +736,9 @@ export interface PublicConfig extends ConfigTogether {
   /** Whether the Higgsfield option can be used on this site right now. */
   higgsfield: boolean
   rpcUrl: string | null
-  /** Account rent and network fees of a launch, in lamports. */
-  launchCost: string
-  fees: { totalBps: number; meteoraBps: number; treasuryBps: number; opsBps: number }
-  startCapUsd: number
-  bondCapUsd: number
+  /** What pump.fun takes of a trade and what of it goes to the game. steps: on the open market it falls with the market cap. toBuilding: percent of the game's part that pays the AI once prizes are open, before that it is all of it. */
+  fees: { curve: FeeRate; steps: FeeStep[]; toBuilding: number }
+  launch: LaunchTerms
   targetBudgetUsd: number
   starterBudgetUsd: number
   solUsd: number
@@ -777,6 +775,12 @@ export interface GameCard extends CardTogether {
   volumeUsd: number
   bondProgress: number
   graduated: boolean
+  /** registered: launched somewhere else and entered by the owner of the site. Its trading fees are not the game's. */
+  origin: 'launched' | 'registered'
+  /** Whether there is anything to play. A registered coin has no game at first. */
+  hasGame: boolean
+  /** Coins can only be won once the AI has built the first version. Until then progress says how far it is, 0 to 1. */
+  prizes: { open: true } | { open: false; progress: number; state: 'building' | 'waiting' | 'stopped' }
   /** 0 to 1: how much of the target budget has been earned. */
   budgetProgress: number
   milestone: { id: MilestoneId; name: string; state: 'locked' | 'building' | 'done' }
@@ -900,7 +904,7 @@ export interface GameDetail extends GameCard, DetailTogether {
   controls: Manifest['controls']
   scoreLabel: string
   milestones: MilestoneView[]
-  budget: { earnedUsd: number; spentUsd: number; availableUsd: number; targetUsd: number }
+  budget: { earnedUsd: number; /** The part of it that this site put in at the start. */ starterUsd: number; spentUsd: number; availableUsd: number; targetUsd: number }
   shop: ShopItem[]
   /** Of what the creator decided about the build, only what everybody may read. */
   settings: Settings
@@ -936,7 +940,10 @@ export interface GameDetail extends GameCard, DetailTogether {
   counting?: { id: string; name: string; endedAt: number; /** Its best runs are being played again. */ checking?: true }[]
   results: RoundResult[]
   changes: RuleChange[]
-  pool: { address: string | null; dammPool: string | null; priceUsd: number; priceQuote: number; quoteRaised: number; quoteTarget: number }
+  /** What a trade of this coin pays right now. */
+  fees: FeeRate
+  /** address: the curve on pump.fun. ammPool: its pool on PumpSwap, once it is there. */
+  pool: { address: string | null; ammPool: string | null; place: Place; priceUsd: number; priceQuote: number; quoteRaised: number; quoteTarget: number }
   versions: VersionView[]
   bugs: BugView[]
   leaderboard: ScoreRow[]
@@ -1040,6 +1047,29 @@ export type Signable =
   | { kind: 'sign'; base64: string; intent: string }
   | { kind: 'demo'; intent: string }
 
-export interface QuoteView { side: 'buy' | 'sell'; amountIn: string; amountOut: string; minOut: string; feeQuote: string; priceImpact: number }
+/** Where a coin trades. moving: the curve is full and pump.fun has not opened the pool yet, so for a moment nobody can trade. */
+export type Place = 'curve' | 'moving' | 'pool'
+/** Hundredths of a percent of a trade. creator: the game's part. lp: stays in the pool. */
+export interface FeeRate { totalBps: number; creatorBps: number; protocolBps: number; lpBps: number }
+/** From this market cap on, in SOL. */
+export interface FeeStep { capSol: number; creatorBps: number; totalBps: number }
+
+/** What pump.fun gives every new coin today. The last four are whole units as text, for working out the first buy. */
+export interface LaunchTerms {
+  startCapSol: number
+  /** The curve is full at this market cap, and the coin moves to the open market. */
+  fullCapSol: number
+  fees: FeeRate
+  /** Taken on top of a buy in the same moment in which the coin is made, so also of the first buy. */
+  firstSlotTaxBps: number
+  vToken: string
+  vQuote: string
+  realToken: string
+  /** Account rent and network fees of a launch, in lamports. */
+  launchCost: string
+}
+
+/** fills: this buy empties the curve. */
+export interface QuoteView { side: 'buy' | 'sell'; amountIn: string; amountOut: string; minOut: string; feeQuote: string; fees: FeeRate; priceImpact: number; fills: boolean }
 
 export interface ApiError { error: string; code?: string }

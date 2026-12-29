@@ -48,7 +48,7 @@ export default async function Home() {
         <section aria-labelledby="earn" className={cx(GAP, 'overflow-x-clip')}>
           <div className={EDGE}>
             <Head id="earn" title={payouts ? 'Players earn it by playing.' : 'Your coin is the money in your game.'}>
-              <p>{payouts ? 'Contests, events and rules pay your coin to people who play, from the game’s treasury.' : 'Payouts are switched off on this site right now. When they are on, contests, events and rules pay your coin to people who play, from the game’s treasury.'} Trading fills it, so little trading pays little.</p>
+              <p>{payouts ? 'Contests, events and rules pay your coin to people who play, from the game’s treasury.' : 'Payouts are switched off on this site right now. When they are on, contests, events and rules pay your coin to people who play, from the game’s treasury.'} Trading fills it, so little trading pays little. Prizes start when the AI has built the first version of a game.</p>
             </Head>
           </div>
           <div className="mt-9 sm:mt-14"><Earn game={{ name: arena.name, cover: arena.cover, clip: arena.clip }} payouts={payouts} paused={paused} /></div>
@@ -75,7 +75,7 @@ export default async function Home() {
         </div>
       </section>
 
-      <div className={GAP}><Fee fees={tradeFees()} /></div>
+      <div className={GAP}><Fee fees={await tradeFees()} /></div>
       <div className={GAP}><End play={play} /></div>
       <RollingCoin />
     </>

@@ -3,7 +3,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { getAssociatedTokenAddressSync } from '@solana/spl-token'
+import { MintLayout, TOKEN_2022_PROGRAM_ID, getAssociatedTokenAddressSync } from '@solana/spl-token'
 import { Keypair, PublicKey } from '@solana/web3.js'
 import bs58 from 'bs58'
 import { afterAll, beforeEach, expect, test } from 'vitest'
@@ -21,6 +21,9 @@ interface Line { signature: string; slot: number; blockTime: number; err: unknow
 const lists = new Map<string, Line[]>()
 const details = new Map<string, unknown>()
 const asked: string[] = []
+/** The account of the coin itself. Coins of pump.fun belong to the newer token program. */
+const coinAccount = Buffer.alloc(MintLayout.span)
+MintLayout.encode({ mintAuthorityOption: 0, mintAuthority: PublicKey.default, supply: 10n ** 15n, decimals: 6, isInitialized: true, freezeAuthorityOption: 0, freezeAuthority: PublicKey.default }, coinAccount)
 const rpc = createServer((req, res) => {
   let body = ''
   req.on('data', (d: Buffer) => { body += d })
@@ -30,6 +33,7 @@ const rpc = createServer((req, res) => {
       asked.push(method)
       let result: unknown = null
       if (method === 'getGenesisHash') result = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG'
+      if (method === 'getAccountInfo') result = { context: { slot: 1 }, value: { data: [coinAccount.toString('base64'), 'base64'], executable: false, lamports: 1, owner: TOKEN_2022_PROGRAM_ID.toBase58(), rentEpoch: 0 } }
       if (method === 'getTransaction') result = details.get(p[0]) ?? null
       if (method === 'getSignaturesForAddress') {
         let all = [...(lists.get(p[0]) ?? [])].reverse()
@@ -59,8 +63,8 @@ const { compareBooks, comparePass } = await import('../src/lib/server/reconcile'
 const { post, treasury } = await import('../src/lib/server/ledger')
 
 const wallet = treasuryAddress(mint)
-const coins = getAssociatedTokenAddressSync(new PublicKey(mint), new PublicKey(wallet), true).toBase58()
-const ref = { gameId: 'g', mint, pool: key(), config: key(), dammPool: null, treasury: wallet }
+const coins = getAssociatedTokenAddressSync(new PublicKey(mint), new PublicKey(wallet), true, TOKEN_2022_PROGRAM_ID).toBase58()
+const ref = { gameId: 'g', mint, pool: key(), ammPool: null, treasury: wallet, road: 'own' as const, origin: 'launched' as const }
 
 afterAll(() => {
   rpc.close()
@@ -100,8 +104,8 @@ beforeEach(() => {
   lists.clear()
   asked.length = 0
   for (const t of ['pots', 'ledger', 'purchases', 'rewards', 'rounds', 'events', 'kv', 'games']) run(`DELETE FROM ${t}`)
-  run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, economy, creator, treasury, mint, pool, config, target_usd, created_at, launched_at)
-       VALUES('g','g','live','','racer','claude','G','G','','',?,'c',?,?,?,?,1,1,1)`, JSON.stringify(blankEconomy()), wallet, mint, ref.pool, ref.config)
+  run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, economy, creator, treasury, mint, pool, target_usd, created_at, launched_at)
+       VALUES('g','g','live','','racer','claude','G','G','','',?,'c',?,?,?,1,1,1)`, JSON.stringify(blankEconomy()), wallet, mint, ref.pool)
 })
 
 test('a long history comes in pages, oldest first, without what failed, and the coin account only when asked', async () => {
@@ -133,7 +137,7 @@ test('prizes, purchases, gifts and what the owner moved are told apart by who si
   const hand = landed({ signers: [wallet], sol: { [wallet]: -2_005_000 }, coin: { [wallet]: -4_000_000n, [stranger]: 4_000_000n } })
   post({ gameId: 'g', account: 'treasury', kind: 'treasury_fee', usd: 1, quote: 5_000_000n, ref: 'earlier', to: 'events' })
 
-  expect((await chain().readTreasury(ref, [won]))[0]).toEqual({ signature: won, signed: true, memo: 'reward:g-c-day-2027-01-13-2', quote: 0n, coin: -70_000_000n, ops: 0n, others: [{ wallet: ann, coin: 70_000_000n }] })
+  expect((await chain().readTreasury(ref, [won]))[0]).toEqual({ signature: won, signed: true, memo: 'reward:g-c-day-2027-01-13-2', quote: 0n, collected: 0n, claim: null, coin: -70_000_000n, ops: 0n, others: [{ wallet: ann, coin: 70_000_000n }] })
   expect(await compareBooks('g', true)).toMatchObject({ purchases: 1, sentIn: 1, prizes: 1, byHand: 1, notes: [] })
   expect(all(`SELECT kind, quote, coin, note FROM ledger WHERE ref IN (?,?,?,?) ORDER BY id`, bought, gift, 'g-c-day-2027-01-13-2', hand)).toEqual([
     { kind: 'purchase', quote: '0', coin: '5000000', note: 'hat' }, { kind: 'sent_in', quote: '0', coin: '90000000', note: null },

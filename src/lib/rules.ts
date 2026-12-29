@@ -142,7 +142,7 @@ export function buybackLeft({ on, every, done, enough }: { on: Buyback['on'] | '
 /** Somebody asks for buybacks and gives them no money. */
 export const buybackLacks = (e: Pick<Economy, 'treasury' | 'rules'>) => e.treasury.fees.burn === 0 && e.treasury.shop.burn === 0 && (!!e.treasury.buybacks?.length || buybackRules(e).length > 0)
 /** Whatever number a creator picks. */
-export const BUYBACK_RULE = 'At most one buyback every 10 minutes, and never so big that it moves the price by more than 5%. What is left waits for the next one.'
+export const BUYBACK_RULE = 'At most one buyback every 10 minutes, and never so big that buying right before it and selling right after it pays off. What is left waits for the next one.'
 
 // ---- Small words ---------------------------------------------------------------
 
@@ -361,9 +361,9 @@ const GOES: Record<PotId, string> = {
   prizes: 'to prizes', events: 'into the savings for events', build: 'to the AI that builds the game', burn: 'into buybacks, which take coins out of the supply for good',
 }
 
-/** "70% of the trading fees go to prizes and 30% into the savings for events." */
+/** "70% of the treasury’s fees go to prizes and 30% into the savings for events." Only the treasury’s part of a fee is divided like this, never all of it. */
 export function describeSplit(parts: Partial<Record<PotId, number>>, of: 'fees' | 'shop'): string {
-  const from = of === 'fees' ? 'the trading fees' : 'the coins from the shop'
+  const from = of === 'fees' ? 'the treasury’s fees' : 'the coins from the shop'
   const to = POT_IDS.filter((p) => parts[p]).sort((a, b) => parts[b]! - parts[a]!)
   if (to.length === 1) return `All of ${from} go ${GOES[to[0]!]}.`
   return `${to.map((p, i) => `${parts[p]}% ${i ? '' : `of ${from} go `}${GOES[p]}`).reduce((a, b, i) => `${a}${i === to.length - 1 ? ' and ' : ', '}${b}`)}.`

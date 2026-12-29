@@ -27,6 +27,7 @@ export async function kit(name: string, more: Record<string, string> = {}) {
   const L = await import('../src/lib/server/ledger')
   const { chain, ChainError } = await import('../src/lib/server/chain')
   const { claimGameFees, syncGame } = await import('../src/lib/server/chain/sync')
+  const { demoEarned } = await import('../src/lib/server/chain/demo')
   const games = await import('../src/lib/server/games')
   const launch = await import('../src/lib/server/launch')
   const treasury = await import('../src/lib/server/treasury')
@@ -64,17 +65,32 @@ export async function kit(name: string, more: Record<string, string> = {}) {
     games.forgetBalance(owner, row(id).mint)
   }
 
-  /** A live game with a coin, some trading behind it and fees in its treasury. */
-  async function game(economy: Partial<Economy> = {}, o: { buyers?: string[]; manifest?: Partial<Manifest> } = {}) {
+  /** Trading of many others: so many lamports of creator fees come in, and are claimed. Half of it goes to the treasury. */
+  async function earn(id: string, lamports: bigint) {
+    demoEarned(row(id).mint!, lamports)
+    await claimGameFees(id)
+  }
+
+  /**
+   * A live game with a coin, some trading behind it and fees in its treasury. Its first own version is out, so coins can be won.
+   * open: false for one that the AI is still building. earned: lamports of creator fees beyond those of its buyers here, as if
+   * many others had traded before. That is what a treasury of some size takes now that pump.fun gives a creator 0.3%.
+   */
+  async function game(economy: Partial<Economy> = {}, o: { buyers?: string[]; manifest?: Partial<Manifest>; open?: boolean; earned?: bigint } = {}) {
     const creator = wallet()
     const id = `game${++n}`
-    const p = await chain().prepareLaunch({ gameId: id, creator, name: `Rain Line ${n}`, symbol: 'RAIN', metadataUri: 'http://localhost:3101/api/metadata/', firstBuy: 0n })
+    const p = await chain().prepareLaunch({ gameId: id, creator, name: `Rain Line ${n}`, symbol: 'RAIN', metadataUri: 'http://localhost:3101/m/', firstBuy: 0n })
     await chain().settle(p.signable.intent, `demo:${p.signable.intent}`)
-    D.run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, economy, creator, treasury, mint, pool, config, target_usd, created_at, launched_at)
-           VALUES(?,?,'live','','racer','claude',?,'RAIN','','',?,?,?,?,?,?,100000000,?,?)`,
-      id, `rain-${n}`, `Rain Line ${n}`, JSON.stringify({ ...blankEconomy(), ...economy }), creator, p.treasury, p.mint, p.pool, p.config, Date.now(), Date.now())
+    D.run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, economy, creator, treasury, mint, pool, target_usd, created_at, launched_at)
+           VALUES(?,?,'live','','racer','claude',?,'RAIN','','',?,?,?,?,?,100000000,?,?)`,
+      id, `rain-${n}`, `Rain Line ${n}`, JSON.stringify({ ...blankEconomy(), ...economy }), creator, p.treasury, p.mint, p.pool, Date.now(), Date.now())
+    // Runs in these tests began a minute before they are written down.
+    if (o.open !== false) D.run('UPDATE games SET prizes_at = ? WHERE id = ?', Date.now() - HOUR, id)
     publish(id, o.manifest)
-    for (const b of o.buyers ?? [creator]) await trade(id, b, 'buy', 5n * SOL)
+    const buyers = o.buyers ?? [creator]
+    for (const b of buyers) await trade(id, b, 'buy', 5n * SOL)
+    const more = o.earned ?? BigInt(buyers.length) * 185_000_000n
+    if (more > 0n) demoEarned(p.mint, more)
     await syncGame(id)
     await claimGameFees(id)
     return { id, slug: `rain-${n}`, creator }
@@ -104,10 +120,11 @@ export async function kit(name: string, more: Record<string, string> = {}) {
   }
   async function walletFits(id: string) {
     const books = await balanced(id)
-    expect([await chain().quoteBalance(row(id).treasury), await chain().coinBalance(row(id).treasury, row(id).mint!)]).toEqual([books.quote, books.coin])
+    // Creator fees that no claim has divided yet lie there too, and are in no pot.
+    expect([await chain().quoteBalance(row(id).treasury), await chain().coinBalance(row(id).treasury, row(id).mint!)]).toEqual([books.quote + L.unsortedFees(id), books.coin])
   }
 
-  return { DATA, ...D, L, chain, ChainError, claimGameFees, syncGame, games, launch, treasury, rounds, row, pass, nextDay, publish, trade, game, played, balanced, walletFits }
+  return { DATA, ...D, L, chain, ChainError, claimGameFees, syncGame, games, launch, treasury, rounds, row, pass, nextDay, publish, trade, earn, game, played, balanced, walletFits }
 }
 
 // ---- Short ways to write a rulebook ------------------------------------------------

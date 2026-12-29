@@ -14,7 +14,7 @@ const { noticed, reportRule, rulesLeft, settleHits } = await import('../src/lib/
 const { standingOf } = await import('../src/lib/server/players')
 const { payable } = await import('../src/lib/server/earn')
 /** What so much SOL out of a pot brings its winners. Buying their coins costs the fee of every trade, and the pages show what is left. */
-const brings = (quote: bigint, usd: number) => (Number(payable({ quote, coin: 0n }).quote) / 1e9) * usd
+const brings = (quote: bigint, usd: number) => (Number(payable({ fee_bps: 125 }, { quote, coin: 0n }).quote) / 1e9) * usd
 
 afterEach(() => { vi.restoreAllMocks() })
 
@@ -395,7 +395,7 @@ describe('events in minutes', () => {
     const g = await k.game(saving)
     k.run('UPDATE games SET launch_events = ? WHERE id = ?', JSON.stringify(checked), g.id)
     const launched = k.row(g.id).launched_at!
-    creator.startLaunchEvents(g.id)
+    creator.startLaunchEvents(g.id, launched)
     expect(games.gameDetail(k.row(g.id)).contests).toMatchObject([
       { name: 'First hour', state: 'waiting', startsAt: launched + 30 * MINUTE, endsAt: launched + 90 * MINUTE }, { name: 'Second hour', startsAt: launched + 90 * MINUTE },
     ])

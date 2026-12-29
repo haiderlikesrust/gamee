@@ -7,7 +7,8 @@ import { contest, DAY, event, fees, HOUR, kit, plan, wallet } from './kit'
 // Finding a coin among many: the search, every order, every filter, pages without doubles, and a list that stays fresh.
 
 const OWN = 'CgMiv9LbNyy1NRtbeocPeFhmMBADYVfhHayCNqKC34aW'
-const k = await kit('explore', { PLATFORM_MINT: OWN })
+const k = await kit('explore')
+const { pinCoin } = await import('../src/lib/server/platform')
 const { games, rounds, run } = k
 const { catchUp, findGames, listGames, liveCards, lookAgain } = await import('../src/lib/server/explore')
 const { planEvent } = await import('../src/lib/server/creator')
@@ -174,6 +175,7 @@ describe('with many coins', () => {
       ids.push(id)
     }
     if (!k.get('SELECT 1 FROM games WHERE mint = ?', OWN)) run('UPDATE games SET mint = ? WHERE id = ?', OWN, 'many7')
+    pinCoin(k.row('many7'), wallet())
     catchUp()
   }
 

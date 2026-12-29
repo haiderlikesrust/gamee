@@ -23,8 +23,9 @@ const PICKS: Partial<Record<TemplateId, readonly Wanted[]>> = {
   slasher: ['own:team', 'own:last', 'free-for-all', 'team-deathmatch', 'boss-raid'],
 }
 
-/** What the game itself says about the first of these ways. A format has a line of its own, and that one is the same in every game. */
+/** With one way: what the game itself says about it. With several the line of the first one would hide the others, so it says how many there are. */
 export function wayLine(ways: readonly RoomWayView[], rooms: Manifest['rooms']): string | null {
+  if (ways.length > 1) return `Up to ${Math.max(...ways.map((x) => x.most))} people. ${ways.length} ways to play.`
   const [w] = ways, same = (r: { way: string; as?: string | null }) => r.way === w?.way && (r.way === 'team' || (r.as ?? 'race') === (w.as ?? 'race'))
   return rooms.find(same)?.line.replaceAll('{n}', String(Math.max(...ways.filter(same).map((x) => x.most)))) ?? null
 }

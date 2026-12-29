@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS games (
   mint TEXT UNIQUE,
   pool TEXT,
   config TEXT,
+  -- config is only set for coins from before pump.fun. pool is the curve, damm_pool the pool on PumpSwap after the move.
   damm_pool TEXT,
   treasury TEXT NOT NULL,
   target_usd INTEGER NOT NULL,
@@ -48,7 +49,16 @@ CREATE TABLE IF NOT EXISTS games (
   launch_signature TEXT,
   error TEXT,
   created_at INTEGER NOT NULL,
-  launched_at INTEGER
+  launched_at INTEGER,
+  -- When the AI's first version went live. Until then nobody can win coins here, and all creator fees pay the AI. Set once, see prizes-open.ts.
+  prizes_at INTEGER,
+  -- What a trade cost at the last look, and the creator's part of it. Hundredths of a percent.
+  fee_bps INTEGER NOT NULL DEFAULT 0,
+  creator_bps INTEGER NOT NULL DEFAULT 0,
+  -- How the creator fees reach the treasury: 'own', or 'shared' after its wallet was changed, see move-treasuries.ts.
+  fee_road TEXT NOT NULL DEFAULT 'own',
+  -- 'registered': launched somewhere else and entered by the owner. Its creator fees are not the game's.
+  origin TEXT NOT NULL DEFAULT 'launched'
 ) STRICT;
 CREATE INDEX IF NOT EXISTS games_status ON games(status, launched_at);
 -- What changes with every trade, for explore.ts. A row is long, and this way it does not have to be read.
@@ -465,18 +475,19 @@ CREATE TABLE IF NOT EXISTS prices (
   PRIMARY KEY (game_id, ts)
 ) STRICT, WITHOUT ROWID;
 
--- What was traded, for the stats page. Only traded.ts writes these three, in the moment a price is written. Amounts are lamports.
--- One line per hour in which the site looked at the chain, with the volume of all coins. An hour without a line was not recorded.
-CREATE TABLE IF NOT EXISTS site_hours (hour INTEGER PRIMARY KEY, quote TEXT NOT NULL DEFAULT '0') STRICT;
+-- What was traded, for the stats page. Only traded.ts writes these three, each trade once and in the hour in which it happened. Amounts are lamports.
+-- One line per hour in which the site looked at the chain, with the volume of all coins. An hour without a line was not recorded. about: not every trade could be read.
+CREATE TABLE IF NOT EXISTS site_hours (hour INTEGER PRIMARY KEY, quote TEXT NOT NULL DEFAULT '0', about INTEGER NOT NULL DEFAULT 0) STRICT;
 -- The same by coin. A coin that nobody traded in an hour has no line, so quiet coins take no room.
 CREATE TABLE IF NOT EXISTS traded (
   hour INTEGER NOT NULL,
   game_id TEXT NOT NULL,
   quote TEXT NOT NULL,
+  about INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (hour, game_id)
 ) STRICT, WITHOUT ROWID;
--- Lifetime volume and fees of a coin up to the last look. The next look counts on from here, also after a restart or in a restored backup.
-CREATE TABLE IF NOT EXISTS traded_until (game_id TEXT PRIMARY KEY, quote TEXT NOT NULL, fees TEXT NOT NULL) STRICT, WITHOUT ROWID;
+-- All trades of a coin that were read, added up: volume, all fees, and the creator's part of the fees.
+CREATE TABLE IF NOT EXISTS traded_until (game_id TEXT PRIMARY KEY, quote TEXT NOT NULL, fees TEXT NOT NULL, creator TEXT NOT NULL DEFAULT '0') STRICT, WITHOUT ROWID;
 
 -- What the chart is made of, only written by candles.ts. Amounts are SOL, o to c the market cap. Without a trade there is no line.
 CREATE TABLE IF NOT EXISTS candles (
@@ -499,16 +510,18 @@ CREATE TABLE IF NOT EXISTS candle_state (
   game_id TEXT PRIMARY KEY,
   -- The newest transaction that was read: its list, its name, its slot and what else was read of that slot, as JSON.
   pool TEXT, signature TEXT, slot INTEGER NOT NULL DEFAULT 0, seen TEXT NOT NULL DEFAULT '[]',
-  -- Lifetime fees in lamports: of all trades up to there, at the last full look at the list, and at the last look at the pool.
-  fees TEXT NOT NULL, listed TEXT NOT NULL DEFAULT '', looked TEXT NOT NULL,
+  -- What the coin's account held after the last trade that was read, as "<curve or pool> <coins> <lamports>". Empty: nothing was read yet.
+  known TEXT NOT NULL DEFAULT '',
+  -- The creator fees that waited there when no trade was missing, and the last look at the account, as JSON. For working out what cannot be read.
+  waited TEXT NOT NULL DEFAULT '', look TEXT NOT NULL DEFAULT '',
   -- When the last trade was, the market cap in SOL after it, and the one at the last look.
   at INTEGER NOT NULL DEFAULT 0, close REAL NOT NULL, cap REAL NOT NULL,
   -- Up to and with this minute not every trade is known.
   gap INTEGER NOT NULL DEFAULT 0,
   -- The first look that is only kept until the trades of its time are read.
   looks_from INTEGER,
-  -- Looks in a row after which something was still missing, and the least that was missing in one of them, as fees in lamports.
-  tries INTEGER NOT NULL DEFAULT 0, short TEXT NOT NULL DEFAULT '0',
+  -- Looks in a row after which something was still missing.
+  tries INTEGER NOT NULL DEFAULT 0,
   -- Market cap in SOL at launch and at bonding. 0 when the chain did not say.
   start REAL NOT NULL, bond REAL NOT NULL,
   -- Day up to which old minutes were put together.
@@ -611,14 +624,24 @@ CREATE TABLE IF NOT EXISTS beats (
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS beats_pair ON beats(game_id, winner, day);
 
+-- Creator fees that reached a treasury, one row for each transaction, whoever asked pump.fun for them. Written only by ledger.ts.
+-- sorted: how much of it a claim has divided already. The rest is in no pot and nobody may spend it.
+CREATE TABLE IF NOT EXISTS fees_in (
+  signature TEXT NOT NULL, game_id TEXT NOT NULL REFERENCES games(id), quote TEXT NOT NULL, sorted TEXT NOT NULL DEFAULT '0', at INTEGER NOT NULL, PRIMARY KEY (signature, game_id)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS fees_in_game ON fees_in(game_id, at);
+
+-- The coin of the site itself, one row or none. Pages pin it and show it in gold. Only a fresh signature of the owner writes it.
+CREATE TABLE IF NOT EXISTS platform_coin (one INTEGER PRIMARY KEY CHECK (one = 1), mint TEXT NOT NULL, game_id TEXT NOT NULL REFERENCES games(id), by_wallet TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
+
 -- Demo chain state. Unused on devnet and mainnet.
 CREATE TABLE IF NOT EXISTS demo_pools (mint TEXT PRIMARY KEY, state TEXT NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS demo_balances (owner TEXT NOT NULL, mint TEXT NOT NULL, amount TEXT NOT NULL, PRIMARY KEY (owner, mint)) STRICT;
 -- What touched each treasury, in the order it happened. tx is a TreasuryTx as JSON, see chain/history.ts.
 CREATE TABLE IF NOT EXISTS demo_txs (id INTEGER PRIMARY KEY AUTOINCREMENT, treasury TEXT NOT NULL, signature TEXT NOT NULL, tx TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
 CREATE INDEX IF NOT EXISTS demo_txs_treasury ON demo_txs(treasury, id);
--- Every trade of the demo chain in its order. Amounts are lamports.
-CREATE TABLE IF NOT EXISTS demo_trades (id INTEGER PRIMARY KEY AUTOINCREMENT, mint TEXT NOT NULL, price REAL NOT NULL, volume TEXT NOT NULL, fee TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
+-- Every trade of the demo chain in its order. Amounts are lamports. more: its side and the reserves around it, as JSON.
+CREATE TABLE IF NOT EXISTS demo_trades (id INTEGER PRIMARY KEY AUTOINCREMENT, mint TEXT NOT NULL, price REAL NOT NULL, volume TEXT NOT NULL, fee TEXT NOT NULL, more TEXT NOT NULL DEFAULT '{}', at INTEGER NOT NULL) STRICT;
 CREATE INDEX IF NOT EXISTS demo_trades_mint ON demo_trades(mint, id);
 `
 
@@ -655,6 +678,18 @@ export function migrate(d: DatabaseSync) {
   })
 
   step(() => !knowsMatches(d), () => matchRounds(d))
+
+  // Prizes used to start with the coin. Now they start with the first version the AI has built, and older games had theirs when that was done.
+  step(() => !has('games', 'prizes_at'), () => d.exec(`ALTER TABLE games ADD COLUMN prizes_at INTEGER;
+    UPDATE games SET prizes_at = (SELECT MIN(COALESCE(finished_at, created_at)) FROM jobs WHERE game_id = games.id AND kind = 'milestone' AND milestone = 'playable' AND status = 'passed');`))
+
+  // Coins from before are not traded here any more, so the creator's part of their fees is what was collected.
+  step(() => !has('traded_until', 'creator'), () => d.exec(`ALTER TABLE traded_until ADD COLUMN creator TEXT NOT NULL DEFAULT '0';
+    UPDATE traded_until SET creator = (SELECT CAST(COALESCE(SUM(CAST(quote AS INTEGER)), 0) AS TEXT) FROM ledger WHERE game_id = traded_until.game_id AND kind IN ('ops_fee','treasury_fee'));`))
+
+  // The place in the trades of a coin used to be a sum of fees. Coins from then are not read any more, and only their candles stay.
+  step(() => has('candle_state', 'listed'), () => d.exec(`ALTER TABLE candle_state DROP COLUMN fees; ALTER TABLE candle_state DROP COLUMN listed; ALTER TABLE candle_state DROP COLUMN looked; ALTER TABLE candle_state DROP COLUMN short;
+    ALTER TABLE candle_state ADD COLUMN known TEXT NOT NULL DEFAULT ''; ALTER TABLE candle_state ADD COLUMN waited TEXT NOT NULL DEFAULT ''; ALTER TABLE candle_state ADD COLUMN look TEXT NOT NULL DEFAULT '';`))
 
   // Not in SCHEMA, because there an older table does not have the columns yet.
   d.exec(`
@@ -800,6 +835,9 @@ const RULEBOOK: [table: string, column: string][] = [
   // Formats of a creator. place: only for somebody who gets a part of the prize.
   ['matches', 'format TEXT'], ['seats', 'side INTEGER CHECK (side BETWEEN 0 AND 23)'], ['seats', 'party TEXT'],
   ['prize_seats', 'side INTEGER CHECK (side BETWEEN 0 AND 23)'], ['prize_seats', 'party TEXT'], ['prize_seats', 'place INTEGER CHECK (place BETWEEN 1 AND 3)'],
+  // pump.fun.
+  ['demo_trades', "more TEXT NOT NULL DEFAULT '{}'"], ['site_hours', 'about INTEGER NOT NULL DEFAULT 0'], ['traded', 'about INTEGER NOT NULL DEFAULT 0'],
+  ['games', 'fee_bps INTEGER NOT NULL DEFAULT 0'], ['games', 'creator_bps INTEGER NOT NULL DEFAULT 0'], ['games', "fee_road TEXT NOT NULL DEFAULT 'own'"], ['games', "origin TEXT NOT NULL DEFAULT 'launched'"],
 ]
 
 /**

@@ -13,7 +13,7 @@ export default function EarnPage() {
   const hold = LEAST_HOLD.toLocaleString('en-US')
   return (
     <>
-      <Top slug="earn">Every game pays in its own coin, from a pot that trading fills. You never pay to play, and you never lose coins by losing a run.</Top>
+      <Top slug="earn">Every game pays in its own coin, from a pot that trading fills. Prizes start when the AI has built the first version of a game. You never pay to play, and you never lose coins by losing a run.</Top>
       {!payoutsOn() && <div className="mt-6"><Note title="Payouts are switched off right now">Contests and rules go on and are written down, but nothing is sent until payouts run again.</Note></div>}
 
       <Section page="earn" id="first">
@@ -56,6 +56,7 @@ export default function EarnPage() {
           ['Nobody played', NOBODY_LINE.replace(/^[^.]*\. /, '')],
           ['The score cannot be right', 'The site plays the run of a winner again before it pays. If the result is another one, the run is out.'],
           ['You are the creator', 'The wallet that launched the coin never earns in its own game.'],
+          ['The game has no first version yet', 'Prizes start with it. A run from before that moment counts for the board, but not for a prize.'],
           ['The pot is empty', 'Then even a win is worth nothing. Look at the pot before you play for it.'],
         ]} />
       </Section>

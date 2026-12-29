@@ -6,17 +6,12 @@ import { CheckIcon } from '@/components/game/icons'
 import { Slider } from '@/components/rules/fields'
 import { cx } from '@/components/ui'
 import { usd } from '@/lib/client'
+import { keptBack, percentOf, roughly } from '@/lib/prizes'
 import { MILESTONES } from '@/lib/types'
 
-/** Rounded the way a person would say it, always up, because these are estimates. */
-function roughly(n: number) {
-  const step = n >= 1000 ? 100 : n >= 100 ? 10 : 1
-  return `$${(Math.ceil(n / step) * step).toLocaleString('en-US')}`
-}
-
 /** The build as something to push along: the more is traded, the more of the game exists. */
-export function Milestones({ opsBps, haircutBps, targetUsd, starterUsd }: { opsBps: number; haircutBps: number; targetUsd: number; starterUsd: number }) {
-  const perDollar = (opsBps / 10_000) * (1 - haircutBps / 10_000)
+export function Milestones({ buildBps, haircutBps, targetUsd, starterUsd }: { buildBps: number; haircutBps: number; targetUsd: number; starterUsd: number }) {
+  const perDollar = (buildBps / 10_000) * (1 - haircutBps / 10_000)
   const rows = MILESTONES.map((m, i) => {
     const earned = (targetUsd * MILESTONES.slice(0, i + 1).reduce((n, x) => n + x.share, 0)) / 100
     return { ...m, cost: (targetUsd * m.share) / 100, volume: Math.max(0, earned - starterUsd) / perDollar }
@@ -57,7 +52,7 @@ export function Milestones({ opsBps, haircutBps, targetUsd, starterUsd }: { opsB
         </p>
       </div>
       <p className="mt-5 max-w-3xl px-1 text-[15px] text-ink-3">
-        Bought and sold are added up, in dollars. This is an estimate from the {Number((opsBps / 100).toFixed(2))}% building share{haircutBps > 0 && `, minus ${Number((haircutBps / 100).toFixed(1))}% of it for card and top-up fees`}. A creator can send part of the treasury to building too, and then it goes faster. The AI is billed by use, so a part can cost less than planned but never more than the game has.
+        Bought and sold are added up, in dollars. This is an estimate from the {percentOf(buildBps)} building share of a new coin.{haircutBps > 0 && ` ${keptBack(haircutBps)}.`} On the open market the share changes with the market cap. A creator can send part of the treasury to building too, and then it goes faster. The AI is billed by use, so a part can cost less than planned but never more than the game has.
       </p>
     </div>
   )

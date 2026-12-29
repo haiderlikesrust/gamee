@@ -1,10 +1,11 @@
+import { kvGet, kvSet } from '../db'
 import { env } from '../env'
 import { payoutsHeld } from '../stops'
 import { ChainError } from './intents'
 import * as keys from './keys'
 import { solUsd } from './price'
 import type { Signable } from '../../types'
-import type { ChainAdapter, GameRef } from './types'
+import type { ChainAdapter } from './types'
 
 // The one way into the chain layer. The adapter is imported on first use, so
 // demo mode never opens a connection and real modes never load the simulator.
@@ -62,12 +63,7 @@ export interface CardList { cards: Card[]; complete: boolean }
 /** USDC one finished transaction brought to a wallet that did not sign it. at: block time in milliseconds. */
 export interface Received { usdc: bigint; at: number | null }
 
-export type FullAdapter = Omit<ChainAdapter, 'claimFees'> & {
-  /** force skips the "worth claiming" minimum. */
-  claimFees(ref: GameRef, opts?: { force?: boolean }): ReturnType<ChainAdapter['claimFees']>
-  /** Moves a fully bonded coin to its DAMM v2 pool when nobody else has. True when it moved. */
-  graduate(ref: GameRef): Promise<boolean>
-
+export type FullAdapter = ChainAdapter & {
   /** USDC a pack can be paid with, in base units. */
   usdcBalance(owner: string): Promise<bigint>
   /** Genuine cards in a wallet, with the name on the chain. Demo mode has none. */
@@ -93,8 +89,8 @@ export type FullAdapter = Omit<ChainAdapter, 'claimFees'> & {
   foreignState(intentId: string, signature?: string): Promise<ForeignState>
 }
 
-/** What a wallet needs besides the first buy: rent for the new accounts and network fees, in lamports, with a little room. */
-export const REAL_LAUNCH_COST = 25_000_000n
+/** What a wallet needs besides the first buy: rent for the new accounts and network fees, in lamports, with a little room. Measured: 4,530,000. */
+export const REAL_LAUNCH_COST = 7_000_000n
 export const launchCost = () => (env().CHAIN_MODE === 'demo' ? 0n : REAL_LAUNCH_COST)
 
 /**
@@ -124,12 +120,25 @@ let adapter: Promise<FullAdapter> | undefined
 function load(): Promise<FullAdapter> {
   return (adapter ??= (env().CHAIN_MODE === 'demo'
     ? import('./demo').then((m) => m.demoAdapter())
-    : import('./meteora').then((m) => m.meteoraAdapter())
+    : import('./pump').then((m) => m.pumpAdapter())
   ).catch((e: unknown) => {
     // A failed start (bad key path, wrong network) must be retryable after it is fixed.
     adapter = undefined
     throw e
   }))
+}
+
+/** Every page asks for these and only shows them, so what was read last is good enough while the network does not answer. */
+async function terms(): ReturnType<FullAdapter['launchTerms']> {
+  const key = `launch-terms:${env().CHAIN_MODE}`, last = kvGet<Awaited<ReturnType<FullAdapter['launchTerms']>>>(key)
+  try {
+    const now = await (await load()).launchTerms()
+    if (JSON.stringify(last) !== JSON.stringify(now)) kvSet(key, now)
+    return now
+  } catch (e) {
+    if (last) return last
+    throw e
+  }
 }
 
 const lazy: FullAdapter = {
@@ -138,10 +147,12 @@ const lazy: FullAdapter = {
   time: async () => (await load()).time(),
   treasuryAddress: keys.treasuryAddress,
   opsAddress: keys.opsAddress,
+  launchTerms: terms,
+  lookAt: async (...a) => (await load()).lookAt(...a),
   prepareLaunch: async (...a) => (await load()).prepareLaunch(...a),
   openLaunch: async (...a) => (await load()).openLaunch(...a),
   keeper: async () => (await load()).keeper(),
-  readyToLaunch: async () => (await load()).readyToLaunch(),
+  rehearse: async (...a) => (await load()).rehearse(...a),
   pool: async (...a) => (await load()).pool(...a),
   quote: async (...a) => (await load()).quote(...a),
   prepareSwap: async (...a) => (await load()).prepareSwap(...a),
@@ -160,7 +171,6 @@ const lazy: FullAdapter = {
   readTreasury: async (...a) => (await load()).readTreasury(...a),
   newTrades: async (...a) => (await load()).newTrades(...a),
   readTrades: async (...a) => (await load()).readTrades(...a),
-  graduate: async (...a) => (await load()).graduate(...a),
   usdcBalance: async (...a) => (await load()).usdcBalance(...a),
   cards: async (...a) => (await load()).cards(...a),
   gotCard: async (...a) => (await load()).gotCard(...a),

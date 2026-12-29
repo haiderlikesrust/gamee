@@ -11,6 +11,8 @@ export interface FreeRoom {
   /** The path of the link for friends. */
   link: (code: string) => string
   look: (code: string) => Promise<RoomLook>
+  /** He was sent a link, so he is not asked to send it on before he has played. */
+  came: boolean
   /** Out of a public lobby and into a private one of his own. */
   friends: () => void
 }

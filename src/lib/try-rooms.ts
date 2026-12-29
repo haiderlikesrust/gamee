@@ -13,9 +13,11 @@ export const isTry = (game: string) => game.startsWith(TRY)
 
 /**
  * What the program gives to try pages, counted apart from the players of coin games. load: above this part of its time it takes
- * nobody new from them. Players of coin games are taken up to 0.8, and above that rooms of try pages are closed one by one.
+ * nobody new from them. Players of coin games are taken up to 0.8, and above that a quarter of the rooms of try pages is closed
+ * every second. calm, line: bytes a second that go out to all people of try pages together, over some seconds. Above calm nobody
+ * new comes in, above line the rooms that send the most are closed until it fits. They share one line with coin games.
  */
-export const TRY_LIMITS = { people: 300, perAddress: 16, rooms: 150, load: 0.5, /** Chat reports the program keeps until our site has fetched them. */ reports: 100 } as const
+export const TRY_LIMITS = { people: 300, perAddress: 16, rooms: 150, load: 0.5, calm: 5_000_000, line: 8_000_000, /** Chat reports the program keeps until our site has fetched them. */ reports: 100 } as const
 
 /** GET /api/try/<kind>/rooms/lobbies. The same for everybody. */
 export interface TryHere {

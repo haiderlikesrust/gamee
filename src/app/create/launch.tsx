@@ -14,7 +14,7 @@ const STEPS: { id: Step; title: string; text: string }[] = [
   { id: 'signin', title: 'Log in with your wallet', text: 'Signing a message is free and moves nothing.' },
   { id: 'prepare', title: 'Prepare the coin', text: 'Ploot builds the one transaction you will sign.' },
   { id: 'sign', title: 'Sign the launch', text: 'Check the cost in your wallet, then approve.' },
-  { id: 'confirm', title: 'Wait for the network', text: 'Your coin and the first version of the game go live together.' },
+  { id: 'confirm', title: 'Wait for the network', text: 'Your coin and its starting game go live together.' },
 ]
 
 /**
@@ -256,7 +256,7 @@ function Finished({ mint, name }: { mint: string; name: string }) {
   const link = playLink(mint)
   return (
     <>
-      <p ref={top} tabIndex={-1} className="text-ink-2 outline-none">Your coin is trading. Play the first version of {name} now, or pass the link on.</p>
+      <p ref={top} tabIndex={-1} className="text-ink-2 outline-none">Your coin is trading. Play the starting game of {name} now, or pass the link on. The AI builds the first version next, and prizes start with it.</p>
       <div className="mt-6 grid gap-2">
         <PlayFullScreen mint={mint}>Play it full screen</PlayFullScreen>
         <ButtonLink href={gamePath(mint)} size="lg">Open the game page</ButtonLink>

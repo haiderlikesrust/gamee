@@ -232,7 +232,7 @@ export function visitorOf(address: string): string {
  */
 export async function startSession(row: GameRow, wallet: string | null, address: string | null = null, room: 0 | 1 | 2 = 0): Promise<PlaySession> {
   const version = row.version_n
-  if (!version) fail(409, 'no_version', 'The first version of this game is still being published. Try again in a minute.')
+  if (!version) fail(409, 'no_version', 'The starting game is still being published. Try again in a minute.')
   const player = await playerState(row, wallet)
   const fair = fairBoost(await standingOf(row, wallet), economyOf(row))
   const id = nanoid(24)

@@ -7,7 +7,7 @@ import { cannotPlay } from '@/components/together/words'
 import { parseUnits } from '@/lib/client'
 import type { Plays } from '@/lib/match'
 import { blankEconomy } from '@/lib/rules'
-import { COIN_SUPPLY, QUOTE_DECIMALS, TEMPLATE_IDS, draftSchema, settingsSchema, type DialView, type Draft, type PublicConfig, type TemplateId } from '@/lib/types'
+import { COIN_DECIMALS, COIN_SUPPLY, QUOTE_DECIMALS, TEMPLATE_IDS, draftSchema, settingsSchema, type DialView, type Draft, type PublicConfig, type TemplateId } from '@/lib/types'
 
 /** The page has three steps. The address bar says which one is open, so back, forward and reload all work. */
 export const STEPS = ['coin', 'game', 'rules'] as const
@@ -85,19 +85,15 @@ export const hasRules = (f: Form) => !isBlank(f) || f.events.length > 0
 interface BuyEstimate { usd: number; coins: number; /** 0 to 1 of the supply. */ share: number; /** The most SOL the curve can take. */ maxSol: number }
 
 /**
- * What a buy gets in the launch transaction, where nobody has traded yet. Same curve as the launch:
- * one constant liquidity range from the start cap to the bonding cap, with the whole supply split
- * between the curve and the pool it becomes. Prices are in units of the start price.
+ * What a buy gets in the launch transaction, where nobody has traded yet: the curve of pump.fun as it starts every coin,
+ * after its fee and what it takes on top in the first second. The server works it out to the last unit before anybody signs.
  */
-export function estimateBuy(lamports: bigint, c: PublicConfig): BuyEstimate {
-  const end = Math.sqrt(c.bondCapUsd / c.startCapUsd)
-  const liquidity = COIN_SUPPLY / (1 - 1 / end + (end - 1) / (end * end))
-  const kept = 1 - c.fees.totalBps / 10_000
-  const startPrice = c.startCapUsd / COIN_SUPPLY
-  const usd = (Number(lamports) / 10 ** QUOTE_DECIMALS) * c.solUsd
-  const at = Math.min(1 + (usd * kept) / startPrice / liquidity, end)
-  const got = liquidity * (1 - 1 / at)
-  return { usd, coins: got, share: got / COIN_SUPPLY, maxSol: (liquidity * (end - 1) * startPrice) / c.solUsd / kept }
+export function estimateBuy(lamports: bigint, c: Pick<PublicConfig, 'launch' | 'solUsd'>): BuyEstimate {
+  const [vToken, vQuote, real] = [Number(c.launch.vToken), Number(c.launch.vQuote), Number(c.launch.realToken)]
+  const cost = 1 + (c.launch.fees.totalBps + c.launch.firstSlotTaxBps) / 10_000
+  const reaches = Number(lamports) / cost
+  const got = Math.min((reaches * vToken) / (vQuote + reaches), real) / 10 ** COIN_DECIMALS
+  return { usd: (Number(lamports) / 10 ** QUOTE_DECIMALS) * c.solUsd, coins: got, share: got / COIN_SUPPLY, maxSol: (((real * vQuote) / (vToken - real)) * cost) / 10 ** QUOTE_DECIMALS }
 }
 
 // ---- Checks ---------------------------------------------------------------

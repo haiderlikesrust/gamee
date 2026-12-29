@@ -46,7 +46,7 @@ export const STOP_INFO: Record<StopId, { name: string; stops: string; goesOn: st
 }
 
 /** What no switch here can stop. */
-export const NEVER_STOPS = 'Trading goes on whatever you do, because it happens on Meteora and not here. Playing goes on as long as the site is up.'
+export const NEVER_STOPS = 'Trading goes on whatever you do, because it happens on pump.fun and not here. Playing goes on as long as the site is up.'
 
 /** Read without env(), which refuses to work with a broken configuration. Stopping has to work then too. */
 export const stopFolder = () => path.resolve(/* turbopackIgnore: true */ process.cwd(), process.env.DATA_DIR?.trim() || './data', 'stop')

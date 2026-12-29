@@ -30,7 +30,7 @@ export default function TogetherPage() {
         <P>Every starting game can be played for free before you launch anything, for example <To href="/try/racer">the racing game</To>. Nobody needs a wallet, a coin or an account. Below the game you choose:</P>
         <Table label="Ways to try a starting game" head={['Choice', 'What happens']} rows={[
           ['Alone', 'You press Play in the game.'],
-          ['With others', 'You go to whoever is here. When nobody is, the page says so. You can wait, invite a friend, or start alone. Most games add computer players then.'],
+          ['With others', 'You go to whoever is here. When nobody is, the page says so. You can wait, play with friends instead, or start alone. Most games add computer players then.'],
           ['With friends', 'You get a link to send. Whoever opens it comes into the same lobby, on a phone too.'],
         ]} />
         <P>All of it is practice. A match there gives no coins, no points and no prizes, and it is on no leaderboard. If playing together is not possible right now, the choice is not there and you can still play alone.</P>
@@ -54,6 +54,7 @@ export default function TogetherPage() {
       <Section page="together" id="prize">
         <P>You can give the winner of a public match a part of the prize pot. The site then tells players: “{describeMatchPrize({ share: 3, minHold: 10_000 }, COIN)}”</P>
         <List>
+          <li>Prizes start when the AI has built the first version of the game.</li>
           <li>One match pays {MATCH_PRIZE.share}% of the pot at most, however you set it.</li>
           <li>One player can win {MATCH_PRIZE.wins} such prizes a day.</li>
           <li>Beating the same person again on one day brings no second prize.</li>

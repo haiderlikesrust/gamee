@@ -243,7 +243,7 @@ function pick({ q = '', kind, is = [], creator }: GameQuery) {
     if (fails === 0 || last === 'kind') kinds.set(template, kinds.get(template)! + 1)
     for (const m of Object.keys(MARK) as Mark[]) if ((fails === 0 || last === limitOf(m)) && MARK[m](e)) counts.marks[m]++
   }
-  counts.kinds = [...kinds].map(([id, n]) => ({ id, n }))
+  counts.kinds = [...kinds].filter(([id]) => (id as string) !== 'none').map(([id, n]) => ({ id, n }))
   return { found, counts, address: coin }
 }
 

@@ -258,6 +258,7 @@ export function PlayerWindow({ initial, behind, payouts: known, rooms = false }:
         : player?.wallet === game.creator && ways.length > 0 ? 'Your own game cannot pay you'
         // A run alone brings nothing now, and a match does.
         : rooms && !!game.together?.ways.length && ways.some((w) => pays(w) && !countsWhen(w, 'alone')) ? (game.here > 0 ? `Play with others to earn ${game.symbol}` : `Matches with others earn ${game.symbol}. Nobody else is here now.`)
+        : !game.prizes.open ? 'Prizes start with the first version'
         : stands.is === 'rests' ? restLine(stands.from) : `No ${game.symbol} to earn here right now`}</span>
     </button>
   )

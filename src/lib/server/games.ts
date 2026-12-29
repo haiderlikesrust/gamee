@@ -1,7 +1,7 @@
 import {
   BOARD_ROWS, MILESTONES, POT_IDS, TEMPLATES, USD,
   type BugView, type Builder, type BuildEvent, type Contest, type ContestView, type Economy, type GameCard, type GameDetail, type MilestoneId,
-  type MilestoneView, type PlayerState, type PotId, type PotView, type RoundResult, type TemplateId, type VersionView,
+  type MilestoneView, type Place, type PlayerState, type PotId, type PotView, type RoundResult, type TemplateId, type VersionView,
 } from '../types'
 import { besideOf, byCalendar, isShort, lengthOf, ruleOpenAt, SHORT, startOfNext } from '../limits'
 import { fullPlan, isOwn, mostOf, publicBuild, type Build } from '../director'
@@ -22,9 +22,10 @@ import { clockOf, offBoards } from './fair/places'
 import { noteTold } from './fair/runs'
 import { isByHand } from './fair/view'
 import { firstCover } from './first-cover'
+import { marketOf } from './fees'
 import { hereOf, inRoomsOf, togetherOf, type Asker } from './here'
-import { budget, done, milestoneCost, pots, treasury, type Budget } from './ledger'
-import { COIN_UNIT, coinPriceUsd, dialsOf, economyOf, liveManifest, payoutsOn, payoutsPaused, settingsOf, utcDay, worthUsd } from './lookup'
+import { budget, done, milestoneCost, pots, starterOf, treasury, type Budget } from './ledger'
+import { COIN_UNIT, coinPriceUsd, dialsOf, economyOf, feeBpsOf, liveManifest, payoutsPaused, prizesOpen, settingsOf, utcDay, worthUsd } from './lookup'
 import { isPlatform } from './platform'
 import { badgesOf, inventoryOf, standingOf } from './players'
 import { pluginsOf, spotsOf } from './plugins/settings'
@@ -32,6 +33,7 @@ import { DAY, HOUR, MINUTE } from './rate'
 import { boardView, contestPrizes, minuteOf, restsOf, rivalsNow, rulesOf, taken, titleOf, tooLittle, type EventRules } from './rounds'
 import { coinRulesLeft, rulesLeft, termsOf } from './rulebook'
 import { shopOf } from './shop'
+import { stopped } from './stops'
 import { buybackMoney, buybacksNext, NO_COINS, percentOf } from './treasury'
 import { crashIsPublic } from './wording'
 
@@ -113,6 +115,9 @@ function card(row: GameRow, milestones: MilestoneView[], earned: number, togethe
     volumeUsd: row.volume_usd,
     bondProgress: row.graduated_at ? 1 : target > 0n ? Math.min(Number((BigInt(row.quote_raised) * 10_000n) / target) / 10_000, 1) : 0,
     graduated: row.graduated_at !== null,
+    origin: row.origin,
+    hasGame: row.version_n !== null,
+    prizes: prizesView(row, milestones),
     budgetProgress: Math.min(earned / row.target_usd, 1),
     milestone: { id: current.id as MilestoneId, name: current.name, state: current.state === 'done' ? 'done' : ['building', 'queued', 'look'].includes(current.state) ? 'building' : 'locked' },
     versionN: row.version_n,
@@ -126,9 +131,18 @@ function card(row: GameRow, milestones: MilestoneView[], earned: number, togethe
   }
 }
 
+/** Whether coins can be won, or how far the first version is that this waits for. */
+function prizesView(row: GameRow, milestones: MilestoneView[]): GameCard['prizes'] {
+  if (row.prizes_at !== null) return { open: true }
+  const first = milestones.find((m) => m.id === 'playable')
+  if (!first || row.version_n === null) return { open: false, progress: 0, state: 'waiting' }
+  const works = first.state === 'building' || first.state === 'look', stands = first.state === 'failed' || (!works && first.state === 'queued' && stopped('building'))
+  return { open: false, progress: works || first.missingUsd <= 0 ? 1 : first.funded, state: works ? 'building' : stands ? 'stopped' : 'waiting' }
+}
+
 /** For a card: the event that is on, as long as it pays something, otherwise the contest with the most to win. */
 function largestPrize(row: GameRow, now: number): GameCard['prize'] {
-  if (!payoutsOn()) return null
+  if (!prizesOpen(row)) return null
   const open = all<RoundRow>(`SELECT * FROM rounds WHERE game_id = ? AND kind NOT IN ('rules','match') AND status IN ('waiting','running') AND starts_at <= ? AND ends_at > ?`, row.id, now, now)
   if (open.length === 0) return null
   const { left, before } = waiting(row, now)
@@ -139,7 +153,7 @@ function largestPrize(row: GameRow, now: number): GameCard['prize'] {
     const money = event ? eventPrize(row, r, now) : prizes.get(r.id)!
     // A short round that has too little to send passes it on, so there is nothing to win in it yet.
     const nothing = !event && isShort(rulesOf<Contest>(r)) && tooLittle(row, money, rulesOf<Contest>(r).winners)
-    return { name, usd: nothing ? 0 : worthUsd(row, payable(money)), endsAt: r.ends_at, event }
+    return { name, usd: nothing ? 0 : worthUsd(row, payable(row, money)), endsAt: r.ends_at, event }
   }).sort((a, b) => Number(b.event && b.usd >= 0.01) - Number(a.event && a.usd >= 0.01) || b.usd - a.usd || Number(b.event) - Number(a.event))[0]!
 }
 
@@ -155,7 +169,7 @@ const SEVERAL = 'Runs alone, teams and matches against others each have a list o
 
 /** Today's and this week's contests and the events ahead, with who leads. A contest added in the middle of a round is already here, waiting for its first one. */
 function contestViews(row: GameRow, economy: Economy, now: number): ContestView[] {
-  if (!payoutsOn()) return []
+  if (!prizesOpen(row)) return []
   // Rounds that are over and wait for their coins come first. What they take is not shown again.
   const { left, before } = waiting(row, now)
   const open = all<RoundRow>(`SELECT * FROM rounds WHERE game_id = ? AND kind NOT IN ('rules','match') AND ends_at > ? AND status IN ('waiting','running') ORDER BY status = 'waiting', kind = 'event', starts_at, id`, row.id, now)
@@ -169,12 +183,12 @@ function contestViews(row: GameRow, economy: Economy, now: number): ContestView[
   /** The same number that would be paid if the round ended now, and what stands next to it. */
   const prizeOf = (r: Pick<RoundRow, 'id' | 'ends_at'>, c: Contest): Pick<ContestView, 'prizeUsd' | 'passed' | 'dayUsd' | 'pays' | 'note'> => {
     const { r: { passed }, held, ...prize } = pays.get(r.id)!
-    if (!isShort(c)) return { prizeUsd: worthUsd(row, payable(prize)), note: held && describePrize(prize.quote + prize.coin > 0n ? 'pays' : 'limit', 0, held) }
+    if (!isShort(c)) return { prizeUsd: worthUsd(row, payable(row, prize)), note: held && describePrize(prize.quote + prize.coin > 0n ? 'pays' : 'limit', 0, held) }
     const took = taken(row.id, r.ends_at, before)
     const day = { quote: percentOf(left.quote + took.all.quote, SHORT.aDay), coin: percentOf(left.coin + took.all.coin, SHORT.aDay) }
     // Too little to send to everybody who could win: because the 24 hours are used up, or because there is not much in the pot yet.
     const enough = !tooLittle(row, prize, c.winners)
-    return { prizeUsd: worthUsd(row, payable(prize)), dayUsd: worthUsd(row, payable(day)), passed, pays: enough, note: describePrize(enough ? 'pays' : held ? 'limit' : 'little', passed, held) }
+    return { prizeUsd: worthUsd(row, payable(row, prize)), dayUsd: worthUsd(row, payable(row, day)), passed, pays: enough, note: describePrize(enough ? 'pays' : held ? 'limit' : 'little', passed, held) }
   }
   const boardFor = (r: RoundRow, note: string | null = null): Pick<ContestView, 'board' | 'rivals' | 'note'> => {
     const { board, lists } = boardView(row, r, BOARD_ROWS), text = [note, lists > 1 ? SEVERAL : null].filter(Boolean).join(' '), rivals = rivalsNow(row, r)
@@ -184,18 +198,18 @@ function contestViews(row: GameRow, economy: Economy, now: number): ContestView[
     if (r.kind === 'contest') {
       const c = rulesOf<Contest>(r)
       const prize = prizeOf(r, c)
-      return { ...c, line: '', twist: null, state: 'running', startsAt: r.starts_at, endsAt: r.ends_at, ...prize, ...boardFor(r, prize.note), ...holdLineOf(row, c, payable(pays.get(r.id)!)) }
+      return { ...c, line: '', twist: null, state: 'running', startsAt: r.starts_at, endsAt: r.ends_at, ...prize, ...boardFor(r, prize.note), ...holdLineOf(row, c, payable(row, pays.get(r.id)!)) }
     }
     const e = rulesOf<EventRules>(r)
     const running = r.starts_at <= now, money = eventPrize(row, r, now)
     return {
       ...e, id: r.id, every: 'event', sitOut: 0, state: running ? 'running' : 'waiting', startsAt: r.starts_at, endsAt: r.ends_at,
-      prizeUsd: worthUsd(row, payable(money)), ...(running ? boardFor(r) : { board: [] }), ...holdLineOf(row, e, payable(money)),
+      prizeUsd: worthUsd(row, payable(row, money)), ...(running ? boardFor(r) : { board: [] }), ...holdLineOf(row, e, payable(row, money)),
     }
   })
   return [...views, ...next.map((r): ContestView => {
     const c = JSON.parse(r.rules) as Contest
-    return { ...c, line: '', twist: null, state: 'waiting', startsAt: r.starts_at, endsAt: r.ends_at, ...prizeOf(r, c), board: [], ...holdLineOf(row, c, payable(pays.get(r.id)!)) }
+    return { ...c, line: '', twist: null, state: 'waiting', startsAt: r.starts_at, endsAt: r.ends_at, ...prizeOf(r, c), board: [], ...holdLineOf(row, c, payable(row, pays.get(r.id)!)) }
   })]
 }
 
@@ -268,14 +282,20 @@ function treasuryView(row: GameRow): GameDetail['treasury'] {
   }
 }
 
-/** Nothing while treasuries are locked: then no page may promise a buyback. */
+/** Nothing while treasuries are locked, or before the first version is out: then no page may promise a buyback. */
 function buybackViews(row: GameRow, economy: Economy): Pick<GameDetail, 'buybacks'> {
   const { fees, shop } = economy.treasury
   // What is left from before is still used when nothing more is set aside.
-  if (!payoutsOn() || (fees.burn === 0 && shop.burn === 0 && !buybackMoney(row))) return {}
+  if (!prizesOpen(row) || (fees.burn === 0 && shop.burn === 0 && !buybackMoney(row))) return {}
   const next = buybacksNext(row, economy), paused = payoutsPaused(), later = 'When payouts run again'
   if (!next.length) return { buybacks: [{ id: 'itself', text: buybackAlone(row.symbol), ...(paused && { next: later }) }] }
   return { buybacks: next.map((n) => ({ id: n.id, text: n.on === 'rule' ? describeRule(economy.rules.find((r) => `rule:${r.id}` === n.id)!, termsOf(row, economy)) : describeBuyback({ on: n.on, every: n.every, share: n.share }, row.symbol), part: n.done / n.every, next: paused && (n.due || n.on === 'minutes') ? later : buybackLeft(n, row.symbol) })) }
+}
+
+/** Between the last coin of the curve and the pool on the open market nobody can trade for some seconds. */
+function placeOf(row: GameRow): Place {
+  const [has, needs] = [BigInt(row.quote_raised), BigInt(row.quote_target)]
+  return row.damm_pool || row.graduated_at ? 'pool' : needs > 0n && has >= needs ? 'moving' : 'curve'
 }
 
 /** asker: whoever looks at it is not one of the others who are here. */
@@ -313,18 +333,20 @@ export function gameDetail(row: GameRow, asker?: Asker): GameDetail {
     controls: manifest?.controls ?? [],
     scoreLabel: manifest?.scoring.label ?? 'Score',
     milestones,
-    budget: { earnedUsd: money.earned / USD, spentUsd: money.spent / USD, availableUsd: money.available / USD, targetUsd: row.target_usd / USD },
+    budget: { earnedUsd: money.earned / USD, starterUsd: starterOf(row.id) / USD, spentUsd: money.spent / USD, availableUsd: money.available / USD, targetUsd: row.target_usd / USD },
     treasury: treasuryView(row),
     ...buybackViews(row, economy),
     contests: contestViews(row, economy, now),
     rulePot: rulePot(row, economy, now),
     payoutsPaused: payoutsPaused(),
-    counting: payoutsOn() ? counting(row, now) : [],
+    counting: prizesOpen(row) ? counting(row, now) : [],
     results: results(row),
     changes: all<{ ts: number; text: string }>('SELECT ts, message text FROM events WHERE game_id = ? AND type = ? ORDER BY id DESC LIMIT 100', row.id, CHANGE).map((c) => ({ ...c })),
+    fees: marketOf(row.id)?.fees ?? { totalBps: feeBpsOf(row), creatorBps: row.creator_bps || 30, protocolBps: feeBpsOf(row) - (row.creator_bps || 30), lpBps: 0 },
     pool: {
       address: row.pool,
-      dammPool: row.damm_pool,
+      ammPool: row.damm_pool,
+      place: placeOf(row),
       priceUsd: coinPriceUsd(row),
       priceQuote: row.price_quote,
       quoteRaised: Number(row.quote_raised) / 1e9,
@@ -384,9 +406,11 @@ export interface AdminGame {
   symbol: string
   launchedAt: number | null
   versionN: number | null
+  /** False for a coin that was only entered here. */ hasGame: boolean
   marketCapUsd: number
   volumeUsd: number
   earnedUsd: number
+  /** What this site put in at the start, part of earnedUsd. */ starterUsd: number
   spentUsd: number
   availableUsd: number
   treasuryEarnedUsd: number
@@ -401,9 +425,9 @@ export function adminGames(): AdminGame[] {
     return {
       id: row.id, mint: row.mint ?? '', name: row.name, symbol: row.symbol, launchedAt: row.launched_at,
       marketCapUsd: row.market_cap_usd, volumeUsd: row.volume_usd,
-      earnedUsd: money.earned / USD, spentUsd: money.spent / USD, availableUsd: money.available / USD,
+      earnedUsd: money.earned / USD, starterUsd: starterOf(row.id) / USD, spentUsd: money.spent / USD, availableUsd: money.available / USD,
       treasuryEarnedUsd: treasury(row.id).earnedUsd / USD,
-      versionN: row.version_n,
+      versionN: row.version_n, hasGame: row.template !== 'none',
       openBugs: get<{ n: number }>(`SELECT COUNT(*) n FROM bugs WHERE game_id = ? AND status IN ('open','fixing')`, row.id)?.n ?? 0,
       job: job ? { kind: job.kind, milestone: job.milestone, status: job.status, budgetUsd: job.budget_usd / USD, spentUsd: job.spent_usd / USD } : null,
     }

@@ -12,7 +12,7 @@ import { all, booksHeld, get, kvGet, run, tx, type GameRow, type RoundRow } from
 import { prizeOver, rulePot, type Rate } from './earn'
 import { roomsAt } from './env'
 import { fail, logError } from './http'
-import { cannotWin, COIN_UNIT, coinBalance, economyOf, forgetBalance, gameById, gameRef, payoutsOn, payoutsPaused, publishedManifest, utcDay } from './lookup'
+import { cannotWin, COIN_UNIT, coinBalance, economyOf, forgetBalance, gameById, gameRef, payoutsPaused, paysSince, publishedManifest, utcDay } from './lookup'
 import { endedMeanwhile, MIN_RUN, NETWORK_SLACK, REPLACED, sameSession, startRun, startSession } from './play'
 import { standingOf, streakOf, type Standing } from './players'
 import { DAY, HOUR, MINUTE, oneAtATime, SECOND } from './rate'
@@ -139,7 +139,7 @@ export function startMatch(row: GameRow, id: string): Promise<void> {
     const set = prizeSet(row), points = countsAt(m, began), against = m.way === 'versus' && m.met === 'open', contested = against && !forPoints(m.format)
     const rows = m.runs.map((r) => seatOf(row, m, r))
     const wallets = [...new Set(rows.flatMap((x) => (x?.wallet ? [x.wallet] : [])))]
-    const money = Boolean(contested && set && payoutsOn() && !resting())
+    const money = Boolean(contested && set && paysSince(row, began) && !resting())
     // While the owner has stopped payouts a prize is promised as always, and paid after "go". After a restore nobody knows yet what is in the pot, and with a wrong clock not what was taken in the last 24 hours.
     const sure = money && !booksHeld() && !clockOff()
     // All of it at once, because the countdown is five seconds.
@@ -402,7 +402,7 @@ function settle(row: GameRow, { id, r, went, ended, again, rows, known, j, rests
       if (!won && !(gets && promised > 0n)) return lostWhy(r, j, i, known[i]!.holds && !known[i]!.barred) ?? (firstHere(r, i, j) ? before?.why ?? 'nobody' : null)
       // It was promised, and it is not there any more: given back in the meantime, or the chain has paid somebody else before the disk died.
       if (promised === 0n && before?.prize && !before.why) return get('SELECT 1 FROM prize_seats WHERE match_id = ? AND won = 1 AND wallet <> ?', id, x.wallet) ? 'taken' : 'stuck'
-      if (promised === 0n) return before ? before.why : !set || !payoutsOn() ? null : s.in > 0 ? 'midway' : 'late'
+      if (promised === 0n) return before ? before.why : !set || !paysSince(row, was?.began_at ?? began) ? null : s.in > 0 ? 'midway' : 'late'
       if (!mine!.has) return 'sold'
       // Everybody waited too long for the program, or the money has been given back in the meantime.
       return prize?.status !== 'running' ? 'stuck' : (r.format ? won && j.tie : j.shares > r.side) ? 'tie' : null

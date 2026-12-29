@@ -15,7 +15,8 @@ const { finder } = await import('../src/lib/server/chain/find')
 const R = await import('../src/lib/server/recover')
 const keys = await import('../src/lib/server/chain/keys')
 const { payoutsHeld } = await import('../src/lib/server/stops')
-const { releaseBooks } = await import('../src/lib/server/db')
+const { openPrizes } = await import('../src/lib/server/prizes-open')
+const { booksHeld, holdBooks, releaseBooks } = await import('../src/lib/server/db')
 
 const logo = await saveImage(await sharp({ create: { width: 512, height: 512, channels: 3, background: '#ff3864' } }).png().toBuffer(), { width: 512, height: 512 })
 const draft = (name: string, symbol: string, prompt: string): Draft => ({
@@ -50,6 +51,8 @@ describe('with nothing but the seed and the chain', () => {
     k.pass(60_000)
     const second = await launched(draft('Neon Arena', 'NEON', 'Drift racing in the rain'), bob)
     await k.trade(first.id, ann, 'buy', 5n * SOL)
+    // Its first version is out, so half of the claim stays in the treasury.
+    openPrizes(first.id, Date.now())
     await k.claimGameFees(first.id, { force: true })
     await k.trade(first.id, bob, 'buy', 2n * SOL)
     // Somebody else launches on the same curve. The wallet it names is not one of ours.
@@ -73,7 +76,7 @@ describe('with nothing but the seed and the chain', () => {
     const done = await R.putBack(seen.ours, chain, details)
     expect(done.map((g) => [g.id, g.slug, g.version, g.creator])).toEqual([[first.id, 'neon-arena', true, true], [second.id, 'neon-arena-2', false, true]])
     expect(k.row(first.id)).toMatchObject({
-      status: 'live', name: 'Neon Arena', symbol: 'NEON', creator: ann, mint: first.mint, pool: first.pool, config: first.config, treasury: first.treasury,
+      status: 'live', name: 'Neon Arena', symbol: 'NEON', creator: ann, mint: first.mint, pool: first.pool, treasury: first.treasury,
       template: first.template, version_n: 1, logo, launched_at: first.launched_at, launch_signature: first.launch_signature, links: JSON.stringify({ x: 'https://x.com/neon' }),
     })
     expect(k.row(second.id)).toMatchObject({ creator: bob, version_n: null })
@@ -83,8 +86,12 @@ describe('with nothing but the seed and the chain', () => {
 
     expect(payoutsHeld()).toMatch(/compared with the chain/)
     await expect(k.chain().fundBuild(k.games.gameRef(k.row(first.id)), 1000n, 'x')).rejects.toMatchObject({ code: 'payouts_stopped' })
-    // Money still comes in, and the key still fits.
+    // The fees wait at pump.fun until the books know whether prizes are open. Then they come in, and the key still fits.
+    expect(await k.claimGameFees(first.id, { force: true })).toBe(false)
+    const held = booksHeld()!
+    releaseBooks()
     expect(await k.claimGameFees(first.id, { force: true })).toBe(true)
+    holdBooks(held)
     expect(await R.putBack((await R.lookOnChain(chain)).ours, chain, details)).toEqual([])
   })
 

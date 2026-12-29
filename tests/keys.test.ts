@@ -28,7 +28,7 @@ afterAll(() => rmSync(DATA, { recursive: true, force: true }))
 let said: string[] = []
 let offline = true
 let coins: string[] = []
-const finder = { coins: async () => coins.map((mint) => ({ mint, pool: '', config: '', dammPool: null, creator: addr(SEED, mint), name: 'From the chain', symbol: 'C', uri: null })), holdings: async () => ({ quote: 1_500_000_000n, coin: 2_000_000n, unclaimed: 0n, weight: 1n }) } as unknown as Finder
+const finder = { coins: async () => coins.map((mint) => ({ mint, pool: '', ammPool: null, creator: addr(SEED, mint), road: 'own', name: 'From the chain', symbol: 'C', uri: null })), holdings: async () => ({ quote: 1_500_000_000n, coin: 2_000_000n, unclaimed: 0n, weight: 1n }) } as unknown as Finder
 beforeEach(() => { said = []; offline = true; coins = []; process.env.TREASURY_SEED = `  ${SEED}  `; process.env.TREASURY_SEED_OLD = '' })
 
 /** Types these answers. real: false is a pipe or a log. */
@@ -246,7 +246,7 @@ test('no page, route, worker or other module of the site can reach a key', () =>
   const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? files(path.join(dir, f.name)) : /\.tsx?$/.test(f.name) ? [path.join(dir, f.name).replaceAll('\\', '/')] : []))
   const using = (re: RegExp) => [...files('src'), ...files('worker')].filter((f) => re.test(readFileSync(f, 'utf8')))
   expect(using(/scripts\/keys/)).toEqual([])
-  expect(using(/\b(treasurySecretKey|treasuryPair)\b/).sort()).toEqual(['src/lib/server/chain/keys.ts', 'src/lib/server/chain/meteora.ts', 'src/lib/server/chain/move-real.ts'])
+  expect(using(/\b(treasurySecretKey|treasuryPair)\b/).sort()).toEqual(['src/lib/server/chain/keys.ts', 'src/lib/server/chain/move-real.ts', 'src/lib/server/chain/pump.ts'])
   // Texts may name the setting. This is where its value is read.
   expect(using(/[.{[]\s*'?TREASURY_SEED\b/).sort()).toEqual(['src/lib/server/chain/keys.ts', 'src/lib/server/env.ts'])
   // The site cannot send a treasury to another wallet either. Only the script can.

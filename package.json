@@ -26,6 +26,7 @@
     "test": "vitest run",
     "chain:setup": "tsx scripts/chain-setup.ts",
     "chain:check": "tsx scripts/chain-check.ts",
+    "chain:prove": "tsx scripts/chain-prove.ts",
     "templates:check": "tsx scripts/check-templates.ts",
     "templates:prove": "tsx scripts/prove-templates.ts",
     "covers": "tsx scripts/make-covers.ts",
@@ -45,8 +46,6 @@
     "restore": "tsx scripts/restore.ts"
   },
   "dependencies": {
-    "@meteora-ag/cp-amm-sdk": "^1.6.0",
-    "@meteora-ag/dynamic-bonding-curve-sdk": "^2.0.1",
     "@solana/spl-token": "^0.4.15",
     "@solana/wallet-adapter-base": "^0.9.28",
     "@solana/wallet-adapter-react": "^0.15.40",

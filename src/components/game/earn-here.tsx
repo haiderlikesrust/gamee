@@ -1,9 +1,10 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import { Button, cx } from '@/components/ui'
+import { Button, cx, Meter } from '@/components/ui'
 import { useWallet } from '@/components/wallet'
 import { coins, usd } from '@/lib/client'
+import { howFar, PRIZES_LATER } from '@/lib/prizes'
 import type { GameDetail, PlayerState } from '@/lib/types'
 import { CoinLogo, StillLeft, TimeLeft } from './bits'
 import { restLine, toWin } from './contest-lines'
@@ -50,6 +51,8 @@ export function WayLine({ way, game, player }: { way: Way; game: Pick<GameDetail
 export function NothingOn({ game, payouts, titled }: { game: GameDetail; payouts: boolean | undefined; /** A title above it says already that there is nothing. */ titled?: boolean }) {
   const start = titled ? '' : 'Nothing right now. '
   if (payouts === false) return <>Payouts are switched off on this site right now, so no game pays coins. Scores still count for the board.</>
+  if (!game.hasGame) return <>There is no game for this coin yet, so there is nothing to win.</>
+  if (!game.prizes.open) return <>{PRIZES_LATER} {howFar(game.prizes)}</>
   const next = game.contests.filter((c) => c.state === 'waiting').toSorted((a, b) => a.startsAt - b.startsAt)[0]
   if (next) return <>{start}<span className="font-semibold text-ink">{next.name}</span> starts in <TimeLeft ts={next.startsAt} />{toWin(next) >= 0.01 && `, with about ${usd(cents(next.prizeUsd))} in prizes`}.</>
   if (ruleIsComing(game)) return <>{start}A rule that pays {game.symbol} is set, and it works as soon as the AI has built it.</>
@@ -101,7 +104,12 @@ export function EarnHere({ game, player, payouts, onMore, onGet, className }: {
         <h2 id="earn" className="text-xl [overflow-wrap:anywhere]">{earnTitle(game)}</h2>
         <button type="button" onClick={onMore} className="-my-2 shrink-0 rounded-md py-2 text-[14px] font-medium text-ink-2 hover:text-ink">{ways.length > SHOWN ? `All ${ways.length} ways` : 'Details'}</button>
       </div>
-      {ways.length === 0 ? <p className="num mt-2 text-[15px] text-ink-2"><NothingOn game={game} payouts={payouts} /></p> : (
+      {ways.length === 0 ? (
+        <>
+          <p className="num mt-2 text-[15px] text-ink-2"><NothingOn game={game} payouts={payouts} /></p>
+          {payouts !== false && game.hasGame && !game.prizes.open && game.prizes.state === 'waiting' && game.prizes.progress < 1 && <Meter value={game.prizes.progress} label="Money for the first version" className="mt-3" />}
+        </>
+      ) : (
         <>
           <ul className="mt-3.5 space-y-3">{ways.slice(0, SHOWN).map((w) => <li key={`${w.kind}-${w.id}`}><WayLine way={w} game={game} player={player} /></li>)}</ul>
           <Needs game={game} ways={ways} player={player} onGet={onGet} className="mt-4 border-t border-line pt-3.5" />

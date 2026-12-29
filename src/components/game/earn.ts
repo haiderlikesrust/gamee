@@ -1,6 +1,7 @@
 import { places } from '@/lib/split'
 import { coins, usd } from '@/lib/client'
 import { CENT, earningOf } from '@/lib/explore'
+import { howFar } from '@/lib/prizes'
 import { closesAt, limitWindow, payHours } from '@/lib/limits'
 import { COIN_RULES_A_DAY, describeLimit, describeTime, describeWhen, describeWho } from '@/lib/rules'
 import { capLine, capUsd, notYet, toWin } from './contest-lines'
@@ -57,7 +58,7 @@ function sharing(c: ContestView): string {
 }
 
 const coinsOf = (r: Rule) => r.then.reduce((n, t) => n + (t.do === 'coins' ? t.coins : 0), 0)
-type WayGame = Pick<GameDetail, 'contests' | 'rulePot' | 'economy' | 'moments' | 'symbol' | 'pool' | 'createdAt'> & Partial<Pick<GameDetail, 'winNow' | 'together'>>
+type WayGame = Pick<GameDetail, 'contests' | 'rulePot' | 'economy' | 'moments' | 'symbol' | 'pool' | 'createdAt'> & Partial<Pick<GameDetail, 'winNow' | 'together' | 'prizes'>>
 /** How often rules pay, as it is for the payment that runs now. The creator may have changed it for the next one. */
 export const payHoursNow = ({ rulePot, economy }: Pick<GameDetail, 'rulePot'> & Partial<Pick<GameDetail, 'economy'>>) => rulePot?.hours ?? (economy ? payHours(economy.treasury.rulePay) : 24)
 
@@ -75,6 +76,8 @@ function matchWay(game: WayGame): Way | null {
 
 /** Everything that is on: an event that pays something first, then the largest prizes, then the prize of a match, then rules. */
 export function waysOf(game: WayGame): Way[] {
+  // Until the AI has built the first version nobody can earn anything, so nothing may look as if.
+  if (game.prizes && !game.prizes.open) return []
   const { rulePot: pot } = game
   const contests = game.contests.filter((c) => c.state === 'running').map((c): Way => ({
     id: c.id, kind: c.every === 'event' ? 'event' : 'contest', name: c.name, usd: toWin(c), coins: null, minHold: c.minHold, endsAt: c.endsAt,
@@ -177,9 +180,10 @@ export const coinRulesLeft = (game: Pick<GameDetail, 'rulePot'>, player: Pick<Pl
   (!player?.wallet ? COIN_RULES_A_DAY : player.coinRules ?? COIN_RULES_A_DAY - player.coming.filter((c) => c.upTo && c.at === game.rulePot?.endsAt).length)
 
 /** The best that a card can say about a game, from the little that a card knows. */
-export type CardEarning = { is: 'win'; usd: number; endsAt: number; name: string; event: boolean } | { is: 'earn'; coins: number; endsAt: number } | { is: 'empty'; event: boolean } | { is: 'nothing' }
+export type CardEarning = { is: 'win'; usd: number; endsAt: number; name: string; event: boolean } | { is: 'earn'; coins: number; endsAt: number } | { is: 'empty'; event: boolean } | { is: 'later'; how: string } | { is: 'nothing' }
 
-export function cardEarning({ prize, rulePay }: Pick<GameCard, 'prize' | 'rulePay'>): CardEarning {
+export function cardEarning({ prize, rulePay, prizes }: Pick<GameCard, 'prize' | 'rulePay'> & Partial<Pick<GameCard, 'prizes'>>): CardEarning {
+  if (prizes && !prizes.open) return { is: 'later', how: howFar(prizes)! }
   const now = earningOf({ prize, rulePay })
   if (now) return now.coins === null ? { is: 'win', ...prize! } : { is: 'earn', coins: now.coins, endsAt: now.endsAt }
   return prize ? { is: 'empty', event: prize.event } : { is: 'nothing' }

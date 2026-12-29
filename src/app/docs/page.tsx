@@ -3,14 +3,14 @@ import Link from 'next/link'
 import { B, List, P, Section, Shot, To, Top } from '@/components/docs/parts'
 import { ButtonLink } from '@/components/ui'
 import { DOCS, DOCS_FOR, docsPath } from '@/lib/docs-pages'
-import { env } from '@/lib/server/env'
+import { percentOf } from '@/lib/prizes'
 import { tradeFees } from '@/lib/server/fees'
 import { templatesOnDisk } from '@/lib/server/ai/templates'
 
 export const metadata: Metadata = { title: 'Docs', description: 'How to launch a coin with its own game on Ploot, how players earn it, and what everything costs. With examples to copy.' }
 
-export default function DocsPage() {
-  const fees = tradeFees(), dollars = (n: number) => `$${n.toLocaleString('en-US')}`
+export default async function DocsPage() {
+  const { curve } = await tradeFees()
   return (
     <>
       <Top slug="">You launch a coin and describe a game. The AI builds the game, the coin is its money, and players can earn it by playing.</Top>
@@ -20,12 +20,13 @@ export default function DocsPage() {
       </div>
 
       <Section page="" id="idea">
-        <P>Every coin on Ploot has its own game, and every game has its own coin. People trade the coin, and each trade pays a fee of {fees.totalBps / 100}%. That fee keeps the game alive:</P>
+        <P>Every coin on Ploot has its own game, and every game has its own coin. People trade the coin on pump.fun or right here, and each trade of a new coin pays pump.fun a fee of {percentOf(curve.totalBps)}. Of that, {percentOf(curve.creatorBps)} goes to the game and keeps it alive:</P>
         <List>
-          <li><B>One part fills the treasury of the game.</B> The creator decides what it does: prizes for players, events, buybacks or more building.</li>
-          <li><B>One part pays the AI</B> that builds the game further and repairs it.</li>
-          <li><B>The rest goes to Meteora,</B> the exchange the coin trades on.</li>
+          <li><B>First it pays the AI.</B> Until the AI has built the first version of the game, all of it goes to building.</li>
+          <li><B>Then it is divided.</B> Half still pays the AI, which builds the game further and repairs it. The other half fills the treasury of the game.</li>
+          <li><B>The treasury pays the players.</B> The creator decides what it does: prizes, events, buybacks or more building.</li>
         </List>
+        <P>Ploot adds no fee of its own.</P>
         <P>So a game with a lot of trading grows and pays quickly. A game without trading stays as it is, and pays little or nothing. <To page="money">Fees and costs</To> has the numbers.</P>
       </Section>
 
@@ -34,8 +35,8 @@ export default function DocsPage() {
           <li><B>Name your coin.</B> Name, ticker and logo. Links and a first buy are optional.</li>
           <li><B>Describe the game</B> in a few sentences. Ploot picks the closest of its {templatesOnDisk().length} starting games.</li>
           <li><B>Set rules, or skip them.</B> You can change them at any time.</li>
-          <li><B>Sign once in your wallet.</B> The coin is live at a market cap of {dollars(env().START_CAP_USD)}, and the starting game is playable at once.</li>
-          <li><B>Share the play link.</B> While people trade, the AI turns the starting game into yours, step by step.</li>
+          <li><B>Sign once in your wallet.</B> The coin is live on pump.fun, and the starting game is playable at once.</li>
+          <li><B>Share the play link.</B> The AI builds the first version of your game, and then prizes start. While people trade, it goes on step by step.</li>
         </List>
         <Shot name="game" alt="The page of a game: a play window, the chart of its coin and what players can earn">The page of a game. The pictures in these docs come from a test copy of Ploot, so all coins, names and sums in them are made up.</Shot>
       </Section>

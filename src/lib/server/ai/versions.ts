@@ -228,7 +228,7 @@ export async function publishTemplate(row: GameRow): Promise<number> {
     const manifest = manifestSchema.parse({ ...base.manifest, moments: withoutWords(base.manifest.moments), title: row.name.slice(0, 48), tagline: tagline(row, alone?.line ?? base.manifest.tagline), ...(alone && { params: { ...base.manifest.params, aloneMatch: alone.param } }), theme: themeFor(`${row.name}. ${row.description} ${row.prompt}`, row.id, base.manifest.theme, base.manifest.without) })
     writeFileSync(path.join(work, 'manifest.json'), manifestText(manifest))
     const tried = baseState(template)
-    const n = await publish({ gameId: row.id, src: work, jobId: null, notes: `First version, ready to play. Built from the ${TEMPLATES[template].name} base in this game's colours.`, trustedTemplate: true, again: tried?.hash === baseHash(templateDir(template), base.manifest.look) ? tried.again : undefined })
+    const n = await publish({ gameId: row.id, src: work, jobId: null, notes: `The starting game, ready to play. Built from the ${TEMPLATES[template].name} base in this game's colours.`, trustedTemplate: true, again: tried?.hash === baseHash(templateDir(template), base.manifest.look) ? tried.again : undefined })
     addEvent(row.id, 'good', 'published', `Version ${n} is live. It is a playable starting point while the first build gets funded.`)
     return n
   } finally {

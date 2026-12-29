@@ -166,6 +166,7 @@ export interface GameRow {
   creator: string; mint: string | null; pool: string | null; config: string | null; damm_pool: string | null
   treasury: string; target_usd: number; version_n: number | null
   price_quote: number; market_cap_usd: number; volume_usd: number; quote_raised: string; quote_target: string
+  prizes_at: number | null; fee_bps: number; creator_bps: number; fee_road: 'own' | 'shared'; origin: 'launched' | 'registered'
   graduated_at: number | null; last_autofix_at: number | null; opened_day: number | null; opened_week: number | null; next_round: number | null; launch_events: string | null
   launch_signature: string | null; error: string | null; created_at: number; launched_at: number | null
   /** The owner took it off the site. */ off_at: number | null; off_why: string | null

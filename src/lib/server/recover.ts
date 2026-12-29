@@ -7,7 +7,7 @@ import { nearestOf, templatesOnDisk } from './ai/templates'
 import { versionDir } from './ai/versions'
 import type { Birth, Coin, Finder, Holdings } from './chain/find'
 import { treasuryNow } from './chain/find'
-import { gameIdOf } from './chain/keys'
+import { gameIdOf, treasuryAddresses } from './chain/keys'
 import { addEvent, booksHeld, get, holdBooks, kvSet, run, tx } from './db'
 import { dataPath, env } from './env'
 import { freeSlug } from './launch'
@@ -23,7 +23,7 @@ const NOBODY = '11111111111111111111111111111111'
 const NO_LOGO = '/brand/empty.png'
 
 export interface Found { coin: Coin; id: string; treasury: Holdings & { address: string } }
-export interface Look { ours: Found[]; /** Coins that somebody else put on one of our curves. */ strangers: number }
+export interface Look { ours: Found[]; /** Coins that do not name one of our treasuries. */ strangers: number }
 
 export async function lookOnChain(finder: Finder): Promise<Look> {
   const out: Look = { ours: [], strangers: 0 }
@@ -70,7 +70,7 @@ function templateFor(words: string, last: Manifest | undefined): TemplateId {
 
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 
-function write({ coin, id, treasury }: Found, birth: Birth | null, details: Details | null): string {
+function write({ coin, id, treasury }: Found, birth: Birth | null, opened: number | null, details: Details | null): string {
   const name = text(coin.name, 32) || coin.mint.slice(0, 6)
   const symbol = text(coin.symbol, 10) || 'COIN'
   const description = text(details?.description, 1000)
@@ -86,10 +86,10 @@ function write({ coin, id, treasury }: Found, birth: Birth | null, details: Deta
   const at = birth?.at || Date.now()
   return tx(() => {
     const slug = freeSlug(name, symbol)
-    run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, links, economy, creator, mint, pool, config, damm_pool, treasury, target_usd, version_n, launch_signature, created_at, launched_at)
-         VALUES(?,?,'live',?,?,'claude',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, links, economy, creator, mint, pool, damm_pool, treasury, target_usd, version_n, launch_signature, created_at, launched_at, fee_road, prizes_at)
+         VALUES(?,?,'live',?,?,'claude',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       id, slug, description || name, templateFor(`${name}. ${description}`, last?.manifest), name, symbol, description, logo, JSON.stringify(links), JSON.stringify(blankEconomy()),
-      birth?.wallet ?? NOBODY, coin.mint, coin.pool, coin.config, coin.dammPool, treasury.address, usdMicros(env().TARGET_BUDGET_USD), last?.n ?? null, birth?.signature ?? null, at, at)
+      birth?.wallet ?? NOBODY, coin.mint, coin.pool, coin.ammPool, treasury.address, usdMicros(env().TARGET_BUDGET_USD), last?.n ?? null, birth?.signature ?? null, at, at, coin.road, opened)
     for (const v of versions) {
       run('INSERT OR IGNORE INTO versions(game_id, n, status, notes, created_at) VALUES(?,?,?,?,?)', id, v.n, v === last ? 'live' : 'archived', 'Found in the data folder and put back.', at)
     }
@@ -111,13 +111,15 @@ export async function putBack(found: Found[], finder: Finder, details: (uri: str
   const missing: { game: Found; birth: Birth | null }[] = []
   for (const game of found) {
     // A copy was made in the second in which this launch got its coin. With its address the worker finishes the rest.
-    run(`UPDATE games SET mint = ?, pool = ?, config = ? WHERE id = ? AND mint IS NULL AND status = 'launching'`, game.coin.mint, game.coin.pool, game.coin.config, game.id)
+    run(`UPDATE games SET mint = ?, pool = ? WHERE id = ? AND mint IS NULL AND status = 'launching'`, game.coin.mint, game.coin.pool, game.id)
     // One that is still "launching" is finished by the worker, which knows more about it.
     if (!get('SELECT 1 FROM games WHERE mint = ? OR id = ?', game.coin.mint, game.id)) missing.push({ game, birth: await finder.birth(game.coin.mint) })
   }
   const out: Written[] = []
   for (const { game, birth } of missing.sort((a, b) => (a.birth?.at ?? Infinity) - (b.birth?.at ?? Infinity))) {
-    const slug = write(game, birth, game.coin.uri ? await details(game.coin.uri) : null)
+    // Half of a claim stays for prizes from the moment on in which they open, so the first of that kind tells when it was.
+    const times = await Promise.all(treasuryAddresses(game.coin.mint).map((t) => finder.opened(game.coin, t))), opened = times.filter((t) => t !== null).sort((a, b) => a - b)[0] ?? null
+    const slug = write(game, birth, opened, game.coin.uri ? await details(game.coin.uri) : null)
     out.push({ id: game.id, slug, mint: game.coin.mint, version: get('SELECT 1 FROM versions WHERE game_id = ?', game.id) !== undefined, creator: birth !== null })
   }
   return out

@@ -197,8 +197,8 @@ describe('on the page', () => {
     const boss = rule('bbbb2222', 500, { on: 'moment', key: 'boss-beaten', nth: 1 })
     const { said, notes } = inDescription(plan, [{ rule: boss, quote: 'the boss = 500 coins' }, { rule: rule('cccc3333', 20, wave), quote: 'waves 20' }])
     expect(said.map((r) => r.id)).toEqual(['aaaa1111', 'bbbb2222'])
-    expect(aboutSaid(said[0]!, notes)).toBe('Works from the first run. Less than you asked for.')
-    expect(aboutSaid(said[1]!, notes)).toBe('Works from the first run. You wrote “the boss = 500 coins”.')
+    expect(aboutSaid(said[0]!, notes)).toBe('Begins when the AI has built the first version. Less than you asked for.')
+    expect(aboutSaid(said[1]!, notes)).toBe('Begins when the AI has built the first version. You wrote “the boss = 500 coins”.')
   })
   test('a rule from another base game, or one that is broken, is not shown', () => {
     expect(inDescription(plan, [{ rule: rule('bbbb2222', 5, { on: 'moment', key: 'lap-finished', nth: 1 }), quote: 'x' }, { rule: { id: 'x' } as unknown as Rule, quote: 'x' }]).said).toHaveLength(1)

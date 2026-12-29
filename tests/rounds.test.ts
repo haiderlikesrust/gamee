@@ -110,7 +110,7 @@ describe('a daily contest', () => {
     mine({ treasury: plan({ fees: fees({ burn: 100 }), shop: { prizes: 0, events: 0, burn: 100 }, contests: [] }) })
     // New money goes where the new plan says, and the old pot stays what it is.
     await k.trade(g.id, buyers[0]!, 'buy', SOL)
-    await k.claimGameFees(g.id)
+    await k.earn(g.id, 30_000_000n)
     expect(L.pots(g.id).prizes.quote).toBe(pot)
     expect(L.pots(g.id).burn.quote).toBeGreaterThan(0n)
     k.nextDay()

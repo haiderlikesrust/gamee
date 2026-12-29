@@ -10,18 +10,18 @@ import { lookOnChain, putBack } from '../src/lib/server/recover'
 //   npm run recover                        lists them, with treasury, balance and fees that nobody has collected yet
 //   npm run recover -- --write             also puts the games that are missing into the database in DATA_DIR
 //   npm run recover -- --keeper <address>  when the keeper's key file is gone
-//   npm run recover -- --coin <address>    when the keeper's address is not known either: any coin of this site
+//   npm run recover -- --coin <address>    a coin that never had a claim, which nothing on the chain leads to. Can be there many times
 
-const { values: o } = parseArgs({ options: { write: { type: 'boolean', default: false }, keeper: { type: 'string' }, coin: { type: 'string' } } })
+const { values: o } = parseArgs({ options: { write: { type: 'boolean', default: false }, keeper: { type: 'string' }, coin: { type: 'string', multiple: true } } })
 const sol = (n: bigint) => (Number(n) / 1e9).toFixed(4)
 
 async function main() {
-  for (const [name, v] of Object.entries({ keeper: o.keeper, coin: o.coin })) if (v && !isAddress(v)) throw new Error(`--${name} needs a Solana address.`)
-  const chain = await finder({ keeper: o.keeper, coin: o.coin })
+  for (const v of [o.keeper ?? [], o.coin ?? []].flat()) if (!isAddress(v)) throw new Error('--keeper and --coin need a Solana address.')
+  const chain = await finder({ keeper: o.keeper, coins: o.coin })
   console.log(`Looking on the ${env().CHAIN_MODE} chain. This can take a few minutes with many coins.`)
   const { ours, strangers } = await lookOnChain(chain)
-  if (strangers) console.log(`${strangers} coins on our curves are not ours. Somebody else put them there, or TREASURY_SEED is not the seed they were made with.`)
-  if (!ours.length) return console.log('No coin of this site was found. If there should be some, check TREASURY_SEED, CHAIN_MODE and the keeper in .env.local.')
+  if (strangers) console.log(`${strangers} coins do not pay a treasury of ours. They are from somebody else, or TREASURY_SEED is not the seed they were made with.`)
+  if (!ours.length) return console.log('No coin of this site was found. If there should be some, check TREASURY_SEED, CHAIN_MODE and the keeper in .env.local. A coin that never had a claim is only found by its address: add --coin with it.')
 
   // A list must not create a database.
   const known = existsSync(dataPath('ploot.db')) ? new Set((await import('../src/lib/server/db')).all<{ mint: string }>('SELECT mint FROM games WHERE mint IS NOT NULL').map((g) => g.mint)) : new Set<string>()
@@ -30,7 +30,7 @@ async function main() {
 ${coin.symbol ?? '?'}  ${coin.name ?? 'no name on the chain'}${known.has(coin.mint) ? '' : '   (missing in the database)'}
   coin      ${coin.mint}
   treasury  ${t.address}
-  holds     ${sol(t.quote)} SOL and ${(Number(t.coin) / 1e6).toLocaleString('en-US')} coins, and ${sol(t.unclaimed)} SOL of fees are waiting in the pool`)
+  holds     ${sol(t.quote)} SOL and ${(Number(t.coin) / 1e6).toLocaleString('en-US')} coins, and ${sol(t.unclaimed)} SOL of creator fees are waiting`)
   }
   const missing = ours.filter((g) => !known.has(g.coin.mint)).length
   console.log(`\n${ours.length} coins, ${missing} of them missing in ${dataPath('ploot.db')}.`)

@@ -19,7 +19,7 @@ export const MAX_ATTEMPTS = 3
 export const MIN_JOB_USD = 250_000
 
 /** Most that a bug fix or a repair may cost. */
-export const FIX_BUDGET = 3 * USD
+export const FIX_BUDGET = USD
 /** Wait before trying a failed step again. */
 export const RETRY_AFTER = [0, 2 * 60_000, 10 * 60_000]
 /** Why a job ended whose version was taken down under it. That was not its fault, so it is no failed try. */

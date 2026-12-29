@@ -15,7 +15,7 @@ import { settingsSchema } from '@/lib/types'
 export interface Kept { code: string; sessionId: string }
 const keyOf = (kind: string) => `ploot:try:${kind}`
 
-export interface TryWorld extends Pick<World, 'enter' | 'worth' | 'got' | 'report' | 'keep'> {
+export interface TryWorld extends Pick<World, 'enter' | 'worth' | 'got' | 'report' | 'keep' | 'free'> {
   /** The page goes away. code: of the room he is in. */
   leave(code: string): void
   /**
@@ -36,6 +36,7 @@ export function tryWorld(kind: string, store: () => Pick<Storage, 'getItem' | 's
     } catch { return null }
   }
   return {
+    free: true,
     async enter(body) {
       const a = await ask<RoomAnswer>(at, { body: { ...body, ...(mine && { sessionId: mine }) } })
       if ('session' in a) mine = a.session.sessionId
@@ -60,13 +61,13 @@ export function tryWorld(kind: string, store: () => Pick<Storage, 'getItem' | 's
 }
 
 /** A starting game as the window of a room needs it. No shop, no tiers and no rules: practice coins are only for a run alone. */
-export function tryRoomFor(game: TryGame, friends: () => void): RoomGame {
+export function tryRoomFor(game: TryGame, friends: () => void, /** By the link of a friend. */ came = false): RoomGame {
   const kind = game.id
   return {
     id: tryRoomGame(kind), mint: tryRoomGame(kind), name: game.name, symbol: PRACTICE, logo: game.cover, cover: game.clip?.still ?? game.cover, settings: settingsSchema.parse({}), economy: blankEconomy(),
     waitingRules: [], closedRules: [], rulePot: null, payoutsPaused: false, together: { ways: game.together ?? [], waits: [], rests: null },
     free: {
-      frame: (version) => tryRoomFrame(kind, version), link: (code) => tryRoomPath(kind, code), friends,
+      frame: (version) => tryRoomFrame(kind, version), link: (code) => tryRoomPath(kind, code), friends, came,
       look: (code) => api<RoomLook>(`/api/try/${kind}/rooms/look`, { body: { code } }),
     },
   }

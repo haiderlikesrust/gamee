@@ -92,4 +92,6 @@ export function optionText(part: Part, i: number, g: Terms = SAMPLE_TERMS): stri
 }
 
 /** Words of the creator are something the AI has to build first. Everything else works at once. */
+/** When a rule begins to do something. */
+export const worksWhen = (r: Rule) => (needsAi(r) ? 'In your own words, so the AI adds it to the game.' : r.then.some((t) => t.do === 'coins') ? 'Works without the AI, as soon as the first version is built.' : 'Works the moment you save it.')
 export const needsAi = (r: Rule) => r.when.on === 'words' || r.then.some((t) => t.do === 'words')

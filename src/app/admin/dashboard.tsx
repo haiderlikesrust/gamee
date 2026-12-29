@@ -4,11 +4,9 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import type { AdminOverview } from '@/app/api/admin/overview/route'
-import { CopyAddress } from '@/components/game/bits'
-import { GoldTag, OWN_COIN } from '@/components/gold'
 import { Button, cx, Pill, Stat } from '@/components/ui'
 import { useWallet, WalletCancelled } from '@/components/wallet'
-import { ago, compact, errorText, gamePath, shortAddress, useApi, useConfig, usd } from '@/lib/client'
+import { ago, compact, errorText, gamePath, useApi, useConfig, usd } from '@/lib/client'
 import type { FairView } from '@/lib/fair-wire'
 import type { PlatformState } from '@/lib/server/platform'
 import { MILESTONES } from '@/lib/types'
@@ -18,6 +16,7 @@ import { fairAlerts, FairSection } from './fair'
 import { SafetySection, type SafetyView } from './safety'
 import type { OffGame } from '@/lib/server/off'
 import { OffSection } from './off'
+import { OwnCoinSection, type Start } from './own-coin'
 import { StopSection, type StopView } from './stops'
 import { TalkSection, type TalkView } from './talk'
 import { Cell, Table } from './table'
@@ -32,7 +31,7 @@ export interface Outside {
   /** Only while coins are play money and the AI is real. */
   demoLimit: { usedUsd: number; limitUsd: number } | null
 }
-type FromServer = Outside & { jobs: JobLine[]; plugins: PluginView; platform: PlatformState; off: OffGame[]; talk: TalkView; stops: StopView; safety: SafetyView; bases: BaseLine[] }
+type FromServer = Outside & { jobs: JobLine[]; plugins: PluginView; platform: PlatformState; starts: Start[]; off: OffGame[]; talk: TalkView; stops: StopView; safety: SafetyView; bases: BaseLine[] }
 
 /** Below this a couple of full builds would drain the account. */
 const LOW_CREDIT_USD = 20
@@ -110,8 +109,7 @@ function warnings(d: AdminOverview, { higgsfield, covers, demoLimit, plugins, pl
   const owed = plugins.attention.filter((o) => o.status === 'refund_due' && o.mode !== 'demo').length
   if (owed) out.push({ bad: true, title: `${owed} ${owed === 1 ? 'player' : 'players'} paid for a pack that never opened`, text: 'The orders are listed below, with the memo Collector Crypt needs to find the money.' })
   if (talk.reports.length) out.push({ bad: false, title: `${talk.reports.length + talk.more} ${talk.reports.length + talk.more === 1 ? 'line' : 'lines'} from the chat ${talk.reports.length + talk.more === 1 ? 'was' : 'were'} reported`, text: 'The list is below, under “Reported lines”. Throw one away when you have read it.' })
-  if (platform.is === 'broken') out.push({ bad: true, title: 'PLATFORM_MINT does not work, so no coin is pinned', text: platform.why })
-  if (platform.is === 'works' && !platform.ours) out.push({ bad: true, title: `Is ${platform.name} really your coin?`, text: `It is pinned everywhere as the coin of this site, but the wallet that launched it, ${shortAddress(platform.launchedBy)}, is not in ADMIN_WALLETS.` })
+  if (platform.is === 'broken') out.push({ bad: true, title: 'No coin is pinned, although one was chosen', text: platform.why })
   if (!d.modes.payouts) out.push({ bad: false, title: 'Payouts are switched off', text: `Contests, events, coin rules and buybacks wait until PAYOUTS_ENABLED is true.${d.totals.pendingRewards ? ` ${d.totals.pendingRewards} ${d.totals.pendingRewards === 1 ? 'payment is' : 'payments are'} waiting.` : ''}` })
   return out
 }
@@ -119,9 +117,9 @@ function warnings(d: AdminOverview, { higgsfield, covers, demoLimit, plugins, pl
 function Overview({ data: d, server, stale }: { data: AdminOverview; server: FromServer; stale: boolean }) {
   const { data: config } = useConfig()
   const starter = config?.starterBudgetUsd ?? 0
-  const margin = (earned: number, spent: number, games = 1) => earned - spent - starter * games
   const t = d.totals
   const { jobs, higgsfield, demoLimit, plugins, platform } = server
+  const margin = (x: { earnedUsd: number; starterUsd: number; spentUsd: number }) => x.earnedUsd - x.starterUsd - x.spentUsd
   const fair = useApi<FairView>('/api/admin/fair', { every: 15_000 })
   const alerts = [...fairAlerts(fair.data), ...warnings(d, server)]
   const active = jobs.filter((j) => j.status !== 'failed')
@@ -153,15 +151,15 @@ function Overview({ data: d, server, stale }: { data: AdminOverview; server: Fro
 
       <div className="mt-6 grid grid-cols-2 gap-x-6 gap-y-7 rounded-card bg-surface p-6 sm:grid-cols-3 lg:grid-cols-6 lg:p-8">
         <Stat label="OpenRouter credit" value={d.openrouter.remainingUsd === null ? (d.modes.ai === 'demo' ? 'Not used' : d.openrouter.error ? 'Unknown' : 'No limit set') : usd(d.openrouter.remainingUsd)} />
-        <Stat label="Expenses received" value={usd(Math.max(0, t.earnedUsd - starter * t.games))} hint="After card fees" />
+        <Stat label="Expenses received" value={usd(Math.max(0, t.earnedUsd - t.starterUsd))} hint="After card fees" />
         <Stat label="AI spend" value={usd(t.spentUsd)} hint={demoLimit ? `${usd(demoLimit.usedUsd)} of the ${usd(demoLimit.limitUsd)} limit` : undefined} />
-        <Stat label="Margin" value={<Money value={margin(t.earnedUsd, t.spentUsd, t.games)} />} />
+        <Stat label="Margin" value={<Money value={margin(t)} />} />
         <Stat label="Traded, all games" value={usd(t.volumeUsd)} />
         <Stat label="Players, 24 h" value={compact(t.players24h)} />
       </div>
       {config && <p className="mt-3 text-sm text-ink-3">{config.opsWallet ? <>Expenses go to <span className="num break-all">{config.opsWallet}</span>. </> : 'No OPS_WALLET is set, so demo mode uses a stand-in address. '}Margin is fees received minus AI spend. The {usd(starter)} starter each game gets is not counted as income.</p>}
 
-      <OwnCoin state={platform} />
+      <OwnCoinSection state={platform} starts={server.starts} />
 
       <FairSection state={fair} />
 
@@ -172,12 +170,12 @@ function Overview({ data: d, server, stale }: { data: AdminOverview; server: Fro
             <Cell left><Link href={gamePath(g.mint)} className="inline-flex min-h-10 items-center font-semibold underline-offset-4 hover:underline">{g.name}<span className="ml-2 font-normal text-ink-3">${g.symbol}</span></Link></Cell>
             <Cell>{usd(g.marketCapUsd)}</Cell>
             <Cell>{usd(g.volumeUsd)}</Cell>
-            <Cell>{usd(Math.max(0, g.earnedUsd - starter))}</Cell>
+            <Cell>{usd(Math.max(0, g.earnedUsd - g.starterUsd))}</Cell>
             <Cell>{usd(g.spentUsd)}</Cell>
-            <Cell><Money value={margin(g.earnedUsd, g.spentUsd)} /></Cell>
+            <Cell><Money value={margin(g)} /></Cell>
             <Cell>{usd(Math.max(0, g.availableUsd))}</Cell>
             <Cell>{g.openBugs || <span className="text-ink-3">0</span>}</Cell>
-            <Cell text>{g.versionN === null ? <span className="font-medium text-down">Not published</span> : g.job ? `${MILESTONES.find((m) => m.id === g.job?.milestone)?.name ?? (g.job.kind === 'autofix' ? 'Bug fix' : 'Change request')}, ${g.job.status}` : <span className="text-ink-3">Nothing</span>}</Cell>
+            <Cell text>{!g.hasGame ? <span className="text-ink-3">No game</span> : g.versionN === null ? <span className="font-medium text-down">Not published</span> : g.job ? `${MILESTONES.find((m) => m.id === g.job?.milestone)?.name ?? (g.job.kind === 'autofix' ? 'Bug fix' : 'Change request')}, ${g.job.status}` : <span className="text-ink-3">Nothing</span>}</Cell>
           </tr>
         ))}
       </Table>
@@ -216,33 +214,6 @@ function Overview({ data: d, server, stale }: { data: AdminOverview; server: Fro
         ))}
       </Table>
     </>
-  )
-}
-
-/** What the setting names and whether it works. Read only, so nobody who gets into this page can point everybody at another coin. */
-function OwnCoin({ state: s }: { state: PlatformState }) {
-  return (
-    <section className="mt-10" aria-labelledby="own-coin">
-      <h2 id="own-coin" className="text-2xl">{OWN_COIN}</h2>
-      <div className="mt-3 rounded-card bg-surface p-6 lg:p-8">
-        {s.is === 'works' ? (
-          <>
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-              <Link href={gamePath(s.mint)} className="inline-flex min-h-10 items-center text-lg font-semibold underline-offset-4 hover:underline">{s.name}<span className="ml-2 font-normal text-ink-3">${s.symbol}</span></Link>
-              <CopyAddress value={s.mint} label="Coin address" />
-              <GoldTag />
-            </div>
-            <p className="mt-2 text-[15px] text-ink-2">It comes first in every list and has the gold look. {s.ours ? 'It was launched by a wallet from ADMIN_WALLETS.' : `It was launched by ${shortAddress(s.launchedBy)}, which is not in ADMIN_WALLETS.`}</p>
-          </>
-        ) : s.is === 'broken' ? (
-          <>
-            <p className="num font-medium wrap-anywhere">{s.mint.slice(0, 120)}</p>
-            <p className="mt-2 text-[15px] text-down">{s.why}</p>
-          </>
-        ) : <p className="text-[15px] text-ink-2">None is set, so no coin is pinned. Launch it here like any other coin, with a wallet from ADMIN_WALLETS.</p>}
-        <p className="mt-3 text-[13px] text-ink-3">Only the server setting PLATFORM_MINT decides this, after a restart. It cannot be changed on this page.</p>
-      </div>
-    </section>
   )
 }
 

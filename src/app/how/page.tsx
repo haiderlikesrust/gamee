@@ -7,6 +7,8 @@ import { ButtonLink } from '@/components/ui'
 import { REPORT_DAYS } from '@/lib/chat-wire'
 import { ROUND_LENGTH } from '@/lib/limits'
 import { COIN_RULES_A_DAY, POT_RULE } from '@/lib/rules'
+import { newCoinShares, percentOf, today } from '@/lib/prizes'
+import { chain } from '@/lib/server/chain'
 import { env, roomsAt } from '@/lib/server/env'
 import { tradeFees } from '@/lib/server/fees'
 import { ofTrades } from '@/lib/split'
@@ -23,43 +25,45 @@ export const metadata: Metadata = {
 
 const dollars = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`
 
-export default function HowPage() {
-  const e = env()
-  const fees = tradeFees(), together = roomsAt() !== null
+export default async function HowPage() {
+  const e = env(), [fees, terms, solUsd] = await Promise.all([tradeFees(), chain().launchTerms(), chain().solUsd()])
+  const { treasury, build } = newCoinShares({ fees }), { curve } = fees, together = roomsAt() !== null
+  /** Rounded, because the price of SOL moves all the time. */
+  const cap = (sol: number) => `${Math.round(sol)} SOL, about ${today(sol * solUsd)} today`
   const packs = GAMES_SHOW_SPOTS ? siteStates()['collector-crypt'].mode : 'off'
   const every = e.AUTOFIX_INTERVAL_MINUTES === 60 ? 'every hour' : `every ${e.AUTOFIX_INTERVAL_MINUTES} minutes`
   return (
     <Page className="pt-4 sm:pt-6">
       <h1 className="max-w-4xl text-[44px] leading-none tracking-[-0.03em] sm:text-6xl lg:text-[68px]">The coin pays for the game. The game gives the coin a use.</h1>
       <ol className="mt-10 grid gap-x-10 gap-y-7 sm:grid-cols-2 lg:grid-cols-4">
-        <Step title="Launch the coin">It goes live on Meteora at a {dollars(e.START_CAP_USD)} market cap. You can buy first.</Step>
+        <Step title="Launch the coin">It goes live on pump.fun like every coin there, at a market cap of {cap(terms.startCapSol)}. You can buy first.</Step>
         <Step title="Describe the game">Ploot starts from the closest game in its library, so there is something to play at once.</Step>
-        <Step title="People trade">Every buy and sell pays a {fees.totalBps / 100}% fee. Most of it belongs to this game.</Step>
-        <Step title="Players earn, the AI builds">One part of the fee pays the AI for the next piece of the game. The creator decides how much of another part players can earn, in the coin.</Step>
+        <Step title="People trade">Every buy and sell of a new coin pays pump.fun a {percentOf(curve.totalBps)} fee. Of that, {percentOf(curve.creatorBps)} goes to this game. Ploot adds no fee.</Step>
+        <Step title="The AI builds, then players earn">First all of the game’s part pays the AI. Once the first version is built, half of it goes on building, and the creator decides how much of the other half players can earn, in the coin.</Step>
       </ol>
 
-      <Chapter id="money" title="Follow a trade" text="Meteora’s program splits the fee on-chain, before Ploot touches it. The second bar is the thin slice, enlarged.">
+      <Chapter id="money" title="Follow a trade" text="pump.fun takes the fee and pays the game its part. The second bar is the thin slice, enlarged.">
         <MoneyFlow fees={fees} />
         <div className="mt-8 grid gap-x-12 gap-y-7 px-1 md:grid-cols-3">
-          <Point title="Pots never mix">Each part goes into a pot of its own in the moment it comes in. Neither the creator nor the AI can turn prize money into something else later.</Point>
+          <Point title="Pots never mix">From the first version on, each part goes into a pot of its own in the moment it comes in. Neither the creator nor the AI can turn prize money into something else later.</Point>
           <Point title="Players are paid in the coin">The pot first buys the game’s coin on the market, then pays it to the players who earned it. {payoutsOn() ? 'Everybody can see each payment on the game’s page.' : 'Payouts are switched off on this site right now.'}</Point>
           <Point title="Buybacks">The pot buys the game’s coin on the market and takes it out of the supply for good. The creator decides how much goes there and when it is used, for example every hour or every 100 matches. If they do not say when, it happens by itself.</Point>
         </div>
       </Chapter>
 
-      <Chapter id="earn" title="Where do the coins that players earn come from?" text="Only from two places: the fees that people pay when they trade the coin, and what players spend in the shop of the game. No new coins are made for it.">
+      <Chapter id="earn" title="Where do the coins that players earn come from?" text="Only from two places: the fees that people pay when they trade the coin, and what players spend in the shop of the game. No new coins are made for it. Prizes start when the AI has built the first version of a game.">
         <div className="grid gap-x-12 gap-y-7 rounded-card bg-surface p-5 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
           <div>
             <h3 className="text-2xl">Little trading, little to earn</h3>
-            <p className="mt-2 max-w-[56ch] text-ink-2">Two games with the same rules: both put half of their share into prizes, and a contest pays a tenth of that pot each day. This is what the first day pays, before the {fees.totalBps / 100}% fee for buying the coins.</p>
+            <p className="mt-2 max-w-[56ch] text-ink-2">Two games with the same rules: both put half of their share into prizes, and a contest pays a tenth of that pot each day. The first version is built, so prizes are open. This is what the first day pays, before the {percentOf(curve.totalBps)} fee for buying the coins.</p>
             <p className="mt-3 max-w-[56ch] text-ink-2">These are examples, not a forecast. A small game pays cents or nothing: with less than {Number(DUST) / 1e9} SOL no coins are bought, and the money stays in the pot. Every game shows what is really in it at that moment.</p>
           </div>
           <dl className="num grid content-center gap-3 sm:grid-cols-2">
-            {[100, 10_000].map((traded) => (
+            {[10_000, 100_000].map((traded) => (
               <div key={traded} className="rounded-[22px] bg-sunken px-5 py-4 dark:bg-line/50">
                 <dt className="text-[15px] text-ink-2">{dollars(traded)} traded</dt>
-                <dd className="mt-1 font-display text-3xl font-semibold leading-tight">{dollars(ofTrades(50, traded, fees.treasuryBps) / 10)}</dd>
-                <dd className="mt-1 text-[15px] leading-snug text-ink-2">for all winners of the day together, out of a prize pot of {dollars(ofTrades(50, traded, fees.treasuryBps))}</dd>
+                <dd className="mt-1 font-display text-3xl font-semibold leading-tight">{dollars(ofTrades(50, traded, treasury) / 10)}</dd>
+                <dd className="mt-1 text-[15px] leading-snug text-ink-2">for all winners of the day together, out of a prize pot of {dollars(ofTrades(50, traded, treasury))}</dd>
               </div>
             ))}
           </dl>
@@ -97,11 +101,11 @@ export default function HowPage() {
       </Chapter>
 
       <Chapter id="build" title="How far does trading carry a game?" text={<>A full build has a budget of {dollars(e.TARGET_BUDGET_USD)}, earned in steps. {e.STARTER_BUDGET_USD > 0 && `Ploot puts in the first ${dollars(e.STARTER_BUDGET_USD)}. `}Move the slider.</>}>
-        <Milestones opsBps={fees.opsBps} haircutBps={e.OPS_HAIRCUT_BPS} targetUsd={e.TARGET_BUDGET_USD} starterUsd={e.STARTER_BUDGET_USD} />
+        <Milestones buildBps={build} haircutBps={e.OPS_HAIRCUT_BPS} targetUsd={e.TARGET_BUDGET_USD} starterUsd={e.STARTER_BUDGET_USD} />
         <div className="mt-8 grid gap-x-12 gap-y-7 px-1 md:grid-cols-3">
           <Point title="Who writes it">Claude or ChatGPT, whichever the creator picked. The work is paid from this coin’s own fees, never from another coin’s.</Point>
           <Point title="Regular bug checks">A bot plays the live version again, {every} when there are few games and less often when there are many. It also reads the crash reports. If something is broken and the game can pay for it, the AI repairs it. If a new version crashes more than the old one, the old one comes back.</Point>
-          <Point title={`At ${dollars(e.BOND_CAP_USD)}, the coin bonds`}>Until then the price follows from how much has been bought. After that the money moves to a regular Meteora pool and is locked there for good, and the same fee keeps paying the game.</Point>
+          <Point title={`At ${Math.round(terms.fullCapSol)} SOL, the coin bonds`}>That is a market cap of about {today(terms.fullCapSol * solUsd)} today. Until then the price follows from how much has been bought. Then pump.fun moves the coin to PumpSwap, its open market, and nobody can take out the money that was collected. There the game’s part depends on the market cap. <a href="/docs/money#curve" className="font-semibold text-ink underline decoration-line decoration-2 underline-offset-4 hover:decoration-ink">All steps</a></Point>
         </div>
       </Chapter>
 
@@ -110,7 +114,8 @@ export default function HowPage() {
         <dl className="mt-9 grid gap-x-12 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
           <Choice title="The coin can go to zero">Most new coins lose most of their value. Early buyers and the creator can sell at any time. Never spend money you need.</Choice>
           <Choice title="What you earn can shrink">A prize follows the trading until its round ends, and it is paid in the coin. The price of that coin can fall before you get it and after.</Choice>
-          <Choice title="A build can fail">The AI sometimes breaks things or runs out of budget. A failed version is not published, but the money it used is gone.</Choice>
+          <Choice title="A build can fail">The AI sometimes breaks things or runs out of budget. A failed version is not published, but the money it used is gone. If the first version fails, prizes start later: the money that comes in is kept for the next try.</Choice>
+          <Choice title="pump.fun makes its own rules">All coins here launch and trade on pump.fun. It is another company, and Ploot is not its partner. It can change its fees, and it can hand the fees of a coin to somebody else. Ploot cannot prevent that.</Choice>
           <Choice title="Scores can be cheated">Games run in the player’s browser. Ploot refuses impossible scores, but not every trick, which is why payouts have limits.</Choice>
           {together && <Choice title="A match can be cheated too">In a match the browsers tell each other what happened. When they do not agree on a winner, nobody gets the prize. People who have agreed on it beforehand can still trick it, so a prize is small and every day has a limit.</Choice>}
           {together && <Choice title="Strangers can write to you">Links, wallet addresses and anything about secret words are held back in a chat, but no filter catches everything. You can mute one person or everybody. Only reported lines are kept, for {REPORT_DAYS} days. Nobody from Ploot ever asks for your secret words.</Choice>}

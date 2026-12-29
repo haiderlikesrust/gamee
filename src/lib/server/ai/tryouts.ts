@@ -11,6 +11,7 @@ import { note } from '../diary'
 import { cardOf, dropCard, nameOfJob, withPlan } from '../direct'
 import { fail, logError } from '../http'
 import { gameById, mustOwn } from '../lookup'
+import { openPrizes } from '../prizes-open'
 import { DAY, HOUR, MINUTE } from '../rate'
 import type { Checked } from './brief-part'
 import { carryOver } from './carry'
@@ -116,6 +117,8 @@ export function wentLive(job: JobRow, n: number, f: Pick<Finished, 'notes' | 'br
   addEvent(id, 'good', 'published', `Version ${n} is live. ${f.notes}`, job.id)
   noteScoring(id, job.id, f.from, f.src)
   if (card) { closeCard(id, card, n); dropCard(id, card) }
+  // From here on trading fees are divided and coins can be won. In the same transaction, so there is no version without it.
+  if (card === 'playable') openPrizes(id, Date.now())
 }
 /** Higher score limits change who can win rewards, so say so in public. */
 export function noteScoring(gameId: string, jobId: string | null, from: number, dir: string) {

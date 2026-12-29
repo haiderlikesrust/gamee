@@ -84,7 +84,7 @@ export function TryWindow({ game }: { game: TryGame }) {
     closeRoom()
     invited.current = body.want === 'friends' ? body.code ?? null : null
     if (location.hash && !invited.current) setHash('')
-    setOthers(false); setHeld(false); setPlace('room')
+    setOthers(false); setHeld(false); setPlace('room'); setCame(body.want === 'friends' && body.code !== undefined)
     enter(body)
   }, [closeRoom, enter])
   const toAlone = useCallback(() => {
@@ -95,7 +95,9 @@ export function TryWindow({ game }: { game: TryGame }) {
     reload()
   }, [closeRoom, reload])
   const friends = useCallback(() => goIn({ want: 'friends' }), [goIn])
-  const room = useMemo(() => tryRoomFor(game, friends), [game, friends])
+  /** He came by the link of somebody else. */
+  const [came, setCame] = useState(false)
+  const room = useMemo(() => tryRoomFor(game, friends, came), [game, friends, came])
 
   const ways = game.together
   const follow = useCallback(() => {
@@ -153,6 +155,8 @@ export function TryWindow({ game }: { game: TryGame }) {
     const t = setTimeout(() => { refresh(); setAsks(asks + 1) }, 1500 * (asks + 1))
     return () => clearTimeout(t)
   }, [door, ways, asks, refresh])
+  // The choice goes away with it, so it says why. Otherwise it looks like a wrong press.
+  useEffect(() => { if (others && !canMeet) { setOthers(false); setNotice({ id: Date.now(), text: 'Nobody can be reached right now, so this game is for you alone.' }) } }, [others, canMeet])
 
   // The site header and footer are still in the page behind the game. Take them out of the tab order.
   useEffect(() => {
@@ -210,7 +214,7 @@ export function TryWindow({ game }: { game: TryGame }) {
             <BackIcon className="size-5 shrink-0 text-ink-2" /><span className="sr-only">Leave </span><span className={side ? 'sr-only' : 'truncate'}>{game.name}</span>
           </Link>
           <div className="min-w-0 flex-1" />
-          {side && canMeet && <Beside label={here ? `Play with others, ${here} here now` : 'Play with others'} short="Others" onClick={() => setOthers(true)}><PeopleIcon /></Beside>}
+          {side && canMeet && <Beside label={here ? `Play with others, ${here} here now` : 'Play with others'} short="Together" onClick={() => setOthers(true)}><PeopleIcon /></Beside>}
           {side && <WayOn game={game} side />}
           <button type="button" onClick={() => setOpen(true)} className={cx('num flex shrink-0 items-center bg-sunken font-semibold hover:bg-line dark:bg-line/60 dark:hover:bg-line', side ? 'w-15 flex-col gap-0.5 rounded-2xl px-1 py-1.5 text-xs' : 'h-10 gap-2 rounded-full pl-2.5 pr-4 text-[15px]')}>
             <PracticeCoin className="size-5 text-ink-2" />{compact(purse.balance)}<span className={cx(side ? 'sr-only' : 'font-normal text-ink-2')}> practice<span className="max-sm:sr-only"> coins</span></span>
@@ -239,14 +243,14 @@ export function TryWindow({ game }: { game: TryGame }) {
 
       {place === 'alone' && shown && !side && (
         <section aria-label={canMeet ? 'Play it alone or with others, or launch a coin with it' : 'Launch a coin with this game'} className={cx('absolute inset-x-0 bottom-0 z-10 flex h-(--foot) items-center gap-x-6 bg-bg pb-[env(safe-area-inset-bottom)] pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] text-ink max-sm:flex-col max-sm:justify-center max-sm:gap-2.5 max-sm:text-center', canMeet && 'max-lg:flex-col max-lg:justify-center max-lg:gap-2.5 max-lg:text-center')}>
-          <div role="status" className={cx('min-w-0', canMeet ? 'lg:flex-1' : 'sm:flex-1')}>{notice ? <p key={notice.id} className="animate-sheet-in leading-snug">{notice.text}</p> : <Line last={last} game={game} short={canMeet} />}</div>
+          <div role="status" className={cx('min-w-0', canMeet ? 'lg:order-2 lg:flex-1 lg:text-right' : 'sm:flex-1')}>{notice ? <p key={notice.id} className="animate-sheet-in leading-snug">{notice.text}</p> : <Line last={last} game={game} short={canMeet} />}</div>
           {canMeet ? (
-            <div className="flex shrink-0 items-center gap-x-5 gap-y-2.5 max-sm:w-full max-sm:flex-col">
-              <div className="w-full max-w-sm space-y-1 sm:w-[23rem]">
+            <div className="flex shrink-0 items-center gap-x-5 gap-y-2.5 max-sm:w-full max-sm:flex-col lg:contents">
+              <div className="w-full max-w-sm space-y-1 sm:w-[26rem] lg:order-1 lg:w-fit lg:max-w-none">
                 <Choice here={here} onAlone={onlyOne} onOthers={() => setOthers(true)} onFriends={friends} />
                 <ChoiceLine meet={game.meet} here={here} />
               </div>
-              <WayOn game={game} />
+              <span className="flex max-sm:w-full max-sm:max-w-sm lg:order-3 lg:shrink-0 [&>a]:flex-1"><WayOn game={game} /></span>
             </div>
           ) : <WayOn game={game} />}
         </section>
@@ -271,7 +275,7 @@ const NOTHING = () => {}
 /** What this is, and what a coin does in it. The second line says what earns some until a run has. short: a phone has no room for it. */
 function Line({ last, game: { rules: [rule], moments }, short }: { last: Result | null; game: TryGame; short: boolean }) {
   const earn = rule && <p className={cx('line-clamp-2 text-[15px] leading-snug text-ink-2', short && 'max-sm:hidden')}>{last && <span className="max-sm:hidden">Nothing earned this time. </span>}{earnWhen(rule, moments)}.</p>
-  if (!last) return <><p className="font-semibold leading-snug">A game to start from, without a coin yet<span className="font-normal text-ink-2 max-lg:hidden">. Launch one, and the AI turns this into your own game.</span></p>{earn}</>
+  if (!last) return <><p className="font-semibold leading-snug">A game to start from, without a coin yet<span className={cx('font-normal text-ink-2', short ? 'max-2xl:hidden' : 'max-lg:hidden')}>. Launch one, and the AI turns this into your own game.</span></p>{earn}</>
   return (
     <div className="num animate-sheet-in">
       <p className="leading-snug">{/* A race has a place and a time, and no points. */ last.score > 0 || !last.earned ? <>You scored <b className="font-display text-xl font-semibold tracking-[-0.01em]">{coins(last.score)}</b>{last.earned > 0 && <> and earned {coins(last.earned)} {PRACTICE}</>}</> : <>You earned {coins(last.earned)} {PRACTICE}</>}</p>

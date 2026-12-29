@@ -270,7 +270,7 @@ describe('who can see a secret', () => {
       const res = await GET(new Request(`http://localhost:3101/api/${at}`, { headers: who ? { cookie: sessionCookie(who).split(';')[0]! } : {} }), { params: Promise.resolve(params) })
       return { status: res.status, text: await res.text() }
     }
-    for (const who of [null, wallet(), OWNER]) for (const [at, params] of [['config'], ['games'], ['activity'], ['admin/overview'], ['games/[slug]', { slug: g.slug }], ['metadata/[mint]', { mint: k.row(g.id).mint }]] as const) {
+    for (const who of [null, wallet(), OWNER]) for (const [at, params] of [['config'], ['games'], ['activity'], ['admin/overview'], ['games/[slug]', { slug: g.slug }], ['../m/[mint]', { mint: k.row(g.id).mint }]] as const) {
       const { status, text } = await ask(at, who, params)
       expect(status, at).toBe(at.startsWith('admin') && who !== OWNER ? (who ? 403 : 401) : 200)
       clean(`${at} for ${who === OWNER ? 'the owner' : who ? 'a visitor' : 'nobody'}`, text)

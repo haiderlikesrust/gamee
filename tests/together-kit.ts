@@ -25,7 +25,9 @@ export interface PageOptions {
   /** The site knows of nobody else. */
   nobody?: () => boolean
   /** The real site answers instead of the pretend one. */
-  ours?: Pick<World, 'enter' | 'worth' | 'got' | 'report'>
+  ours?: Pick<World, 'enter' | 'worth' | 'got' | 'report' | 'free'>
+  /** A game without a coin: no site says who came in where. */
+  free?: boolean
 }
 export type Page = ReturnType<typeof createPage>
 const PLAIN: MatchWorth = { counts: 'all', prize: 0, why: null }
@@ -44,6 +46,7 @@ export function createPage(b: Bench, o: PageOptions = {}) {
   const asked = new Map<string, number>()
 
   const world: World = {
+    ...((o.free || o.ours?.free) && { free: true }),
     now: time.now, after: time.after,
     async enter(body) {
       it.entries.push(body)
@@ -98,7 +101,7 @@ export function createPage(b: Bench, o: PageOptions = {}) {
     if (m.t === 'go') {
       const { start, facts } = link.view.frame!
       begin = time.now() + m.in; late = m.in < 0; reached = 0; parcel = []; waits = []; story = []; done = false; it.match = m.match
-      it.game = (o.game ?? GAMES[kind]())({ me: start.seat, seats: m.seats, seed: m.seed, way: start.way, as: start.as, most: start.most, side: start.side, bots: facts.ways[0]!.bots, minutes: facts.settings.minutes })
+      it.game = (o.game ?? GAMES[kind]())({ me: start.seat, seats: m.seats, seed: m.seed, way: start.way, as: start.as, most: start.most, side: start.side, bots: facts.ways[0]!.bots, minutes: facts.settings.minutes, ...(m.more && { more: m.more }) })
     }
     if (m.t === 'dealt') it.game?.dealt?.(m.piles)
     if (m.t === 'need') net(writeUp({ k: 'parcel', era: it.room!.era, to: m.seat, part: 0, parts: 1, body: say.encode(JSON.stringify({ n: reached, story })) }))

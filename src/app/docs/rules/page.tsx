@@ -38,13 +38,14 @@ export default function RulesPage() {
           <li>One player gets coins from rules {COIN_RULES_A_DAY} times a day at most.</li>
           <li>Only a run of {COIN_RUN_SECONDS} seconds or longer can bring coins.</li>
           <li>They are sent once a day at midnight UTC, or as often as you say, up to every hour.</li>
+          <li>They begin when the AI has built the first version of your game. Before that no rule pays coins.</li>
           <li>A rule can only give. It can never take coins from a player.</li>
         </List>
         <P>A good amount is one that you could pay every day. Start small: raising it makes people happy, and lowering it does not.</P>
       </Section>
 
       <Section page="rules" id="contests">
-        <P>In a contest the best players of a round share a part of the prize pot. A game can have up to four at the same time, with rounds from 10 minutes to 4 weeks. You can write one as well:</P>
+        <P>In a contest the best players of a round share a part of the prize pot. A game can have up to four at the same time, with rounds from 10 minutes to 4 weeks. The first round begins when the AI has built the first version of your game. You can write one as well:</P>
         <ul className="space-y-3">{CONTESTS.map((c) => <Turns key={c} said={c} into={describeContest({ ...contestSaid(c).contest, boosts: false }, COIN).split('. ').slice(0, 2).join('. ').replace(/\.?$/, '.')} />)}</ul>
         <P>You also choose what counts (the best run or all runs added up), how the prize is divided, how many coins a winner has to hold, and whether a winner sits out the next round. {POT_RULE}</P>
       </Section>
@@ -52,7 +53,7 @@ export default function RulesPage() {
       <Section page="rules" id="events">
         <P>An event happens once, at a time you pick. It pays from its own savings, and the prize is set aside when it starts. While it runs the game can be different: always night, thick fog, or twice as fast.</P>
         <Table label="How long ahead an event is announced" head={['It pays', 'Announced and lasting at least']} rows={EVENT_STEPS.map((s) => [`Up to ${s.share}% of the savings`, s.minutes === 60 ? 'An hour' : `${s.minutes} minutes`])} />
-        <P>Up to {CUP_LIMITS.waiting} events can wait at the same time. You can plan the first one together with the launch, for example “one hour after the launch, for 30 minutes”.</P>
+        <P>Up to {CUP_LIMITS.waiting} events can wait at the same time. You can plan the first one together with the launch, for example “one hour after the launch, for 30 minutes”. That hour then counts from the moment the first version of your game is there, because prizes start with it.</P>
       </Section>
 
       <Section page="rules" id="recipes">

@@ -5,11 +5,11 @@ import Link from 'next/link'
 import { compact, gamePath, useApi, usd } from '@/lib/client'
 import type { Activity, ActivityKind, Pulse } from '@/lib/server/activity'
 import { Ago } from '../game/bits'
-import { CalendarIcon, ChartIcon, CheckIcon, FlagIcon, FlameIcon, LockIcon, PlayIcon, TrophyIcon, WrenchIcon } from '../game/icons'
+import { CalendarIcon, ChartIcon, CheckIcon, FlagIcon, FlameIcon, PlayIcon, SwapIcon, TrophyIcon, WrenchIcon } from '../game/icons'
 import { cx } from '../ui'
 
 const ICONS: Record<ActivityKind, typeof PlayIcon> = {
-  launched: FlagIcon, building: WrenchIcon, built: CheckIcon, fixed: WrenchIcon, won: TrophyIcon, event: CalendarIcon, burned: FlameIcon, bonded: LockIcon, score: ChartIcon,
+  launched: FlagIcon, building: WrenchIcon, built: CheckIcon, fixed: WrenchIcon, won: TrophyIcon, event: CalendarIcon, burned: FlameIcon, bonded: SwapIcon, score: ChartIcon,
 }
 
 /** The whole site in one or two short sentences. Only says what is not zero. */

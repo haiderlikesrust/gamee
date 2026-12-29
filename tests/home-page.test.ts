@@ -8,6 +8,7 @@ import { rows } from '../src/components/home/all-games'
 import { fitting } from '../src/components/home/moving'
 import { Stars } from '../src/components/home/stars'
 import { Wall } from '../src/components/home/wall'
+import { newCoinShares, percentOf } from '../src/lib/prizes'
 import type { Starter } from '../src/lib/server/starters'
 import { kit, wallet } from './kit'
 
@@ -23,6 +24,7 @@ const { stars, starsPreview } = await import('../src/lib/server/stars')
 const { starters } = await import('../src/lib/server/starters')
 const { gamesCounted } = await import('../src/lib/server/home')
 const { tradeFees } = await import('../src/lib/server/fees')
+const { pinCoin, unpinCoin } = await import('../src/lib/server/platform')
 const { env } = await import('../src/lib/server/env')
 const stops = await import('../src/lib/server/stops')
 
@@ -54,6 +56,19 @@ describe('the first screen', () => {
     expect(html.indexOf('Live now.')).toBeGreaterThan(0)
     expect(html.indexOf('Live now.')).toBeLessThan(html.indexOf('id="stars"'))
     expect(html).toContain(`/explore?kind=${k.row(g.id).template}`)
+  })
+  test('a coin without a game is shown as a coin, never as something to play', async () => {
+    const g = await k.game({}, { buyers: [wallet()] }), { mint, version_n, template } = k.row(g.id)
+    expect(section(await page(), 'hello')).toContain(`href="/g/${mint}"`)
+    k.run(`UPDATE games SET version_n = NULL, template = 'none', origin = 'registered' WHERE id = ?`, g.id)
+    pinCoin(k.row(g.id), wallet())
+    const html = await page()
+    expect(section(html, 'hello')).not.toContain(mint!)
+    expect(section(html, 'games')).toContain(`href="/g/${mint}"`)
+    expect(words(section(html, 'games'))).toContain('This coin has no game yet')
+    expect(html).not.toContain(`/play/${mint}`)
+    unpinCoin()
+    k.run(`UPDATE games SET version_n = ?, template = ?, origin = 'launched' WHERE id = ?`, version_n, template, g.id)
   })
 })
 
@@ -162,8 +177,11 @@ describe('the rest of the page', () => {
     expect(rows(Array.from({ length: 12 })).map((r) => r.length)).toEqual([3, 4, 5])
   })
   test('takes the fee from the settings', async () => {
-    const f = tradeFees(), fee = words(section(await page(), 'fee')), percent = (bps: number) => `${Number((bps / 100).toFixed(2))}%`
-    for (const bps of [f.totalBps, f.treasuryBps, f.opsBps, f.meteoraBps]) expect(fee).toContain(percent(bps))
+    const s = newCoinShares({ fees: await tradeFees() }), fee = words(section(await page(), 'fee'))
+    expect([s.total, s.others, s.treasury, s.build].map(percentOf)).toEqual(['1.25%', '0.95%', '0.15%', '0.15%'])
+    for (const bps of [s.total, s.others, s.treasury, s.build, s.game]) expect(fee).toContain(percentOf(bps))
+    expect(fee).toContain('Ploot adds no fee of its own')
+    expect(fee).toContain('Until the AI has built the first version')
     expect(fee).toContain('no launch fee and no subscription')
   })
   test('marks what is made up as an example, and says that a price can fall', async () => {
@@ -172,6 +190,7 @@ describe('the rest of the page', () => {
     expect(earn).toMatch(/Lamp Oil Example/)
     expect(earn).toContain('it can go down')
     expect(earn).toContain('little trading pays little')
+    expect(earn).toContain('Prizes start when the AI has built the first version of a game.')
     expect(earn).toContain('free without a wallet')
     expect(earn).toContain('without buying anything')
   })
