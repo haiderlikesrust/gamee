@@ -95,7 +95,7 @@ describe('the line about building blocks', () => {
   const part = (id: string, name: string, words: string[], o: Partial<Part> = {}): Part => ({ id, v: 1, name, what: name, from: 'own', files: [`${id}.js`], how: 'take', look: ['real'], tried: ['fps'], needs: [], gives: [], holds: [], params: {}, dials: [], moments: [], prove: null, points: { second: 0, run: 0 }, cost: 1, matches: true, touch: true, words, use: [], close: [], mistakes: '', ...o })
   const guns = part('guns', 'Guns', ['guns?'], { how: 'set', from: 'fps' }), carGun = part('car-gun', 'Shoot from the car', ['shoot(?:s|ing)? from (?:the|a) car'], { how: 'set', from: 'gunrace', tried: ['gunrace'], matches: false, touch: false })
   const all = [part('carry', 'Carry a case', ['(?:carry|steal)(?:s|ing)? (?:a|the) case']), part('charge', 'Place a charge', ['place a charge']), guns, carGun]
-  const from = { template: 'fps', look: 'real', rooms: [] } as const, read = (text: string, o: object = {}) => partsRead(text, { ...from, ...o }, all, [guns])
+  const from: Parameters<typeof partsSaid>[1] = { template: 'fps', look: 'real', rooms: [] }, read = (text: string, o: object = {}) => partsRead(text, { ...from, ...o }, all, [guns])
   test('what is ready, what does not work here, and what has to be built', () => {
     expect(read('A shooter with guns where you carry a case, place a charge and swing on a grappling hook')).toEqual({
       ready: 'Ready for this game: carry a case, place a charge.', no: [], build: 'We do not have a ready block for a grappling hook. The AI builds it for you after the first version and tests it.' })
