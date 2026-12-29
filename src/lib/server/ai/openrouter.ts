@@ -1,6 +1,7 @@
 import { nanoid } from 'nanoid'
 import { USD } from '../../types'
 import { addEvent, all, booksHeld, get, kvGet, kvSet, run, tx } from '../db'
+import { noteTime } from './times'
 import { env } from '../env'
 import { stoppedSince } from '../stops'
 
@@ -368,7 +369,7 @@ function rejectKey(): never {
 
 interface RawUsage { prompt_tokens?: number; completion_tokens?: number; cost?: number | null; prompt_tokens_details?: { cached_tokens?: number } | null }
 export interface ApiFailure { code?: number | string; message?: string; metadata?: { limit_source?: string; error_type?: string } }
-interface Partial { id: string; content: string; calls: ToolCall[]; reasoning: Record<string, unknown>[]; finish: string; usage: RawUsage | null; failure: ApiFailure | null }
+interface Partial { id: string; /** Who answered, and when the first of it came. */ provider?: string; first?: number; content: string; calls: ToolCall[]; reasoning: Record<string, unknown>[]; finish: string; usage: RawUsage | null; failure: ApiFailure | null }
 
 /** Sends one request, with retries. Resolves only with a complete reply. */
 export async function chat(input: ChatInput): Promise<ChatResult> {
@@ -403,13 +404,16 @@ export async function chat(input: ChatInput): Promise<ChatResult> {
     // Charge first, whatever happened, so a crash after this line loses nothing.
     let outcome: Outcome
     let costUsd = 0
+    const asked = Date.now()
     try {
       outcome = await attemptOnce(input, maxTokens)
+      const ms = Date.now() - asked
       if (outcome.reached) {
         const known = await settleCost(outcome.partial, tier, worstCase)
         costUsd = known.usd
         if (known.usd > 0) reportCharge(input.onCharge, known.ref, known.usd, known.source)
       }
+      noteAsk(input.model, asked, ms, outcome, costUsd)
     } finally {
       release()
     }
@@ -460,6 +464,13 @@ export async function readFailure(res: Response): Promise<{ status: number; fail
 }
 
 type Outcome = { partial: Partial; reached: boolean; ok: boolean; status?: number; failure?: ApiFailure | null; retryAfter?: number }
+
+function noteAsk(model: string, asked: number, ms: number, { partial: p, ok, failure }: Outcome, usd: number) {
+  noteTime('ask', ms, {
+    model, provider: p.provider, first: p.first && p.first - asked, in: p.usage?.prompt_tokens, cached: p.usage?.prompt_tokens_details?.cached_tokens, out: p.usage?.completion_tokens,
+    usd, ok, ...(!ok && { error: String(failure?.message ?? '').slice(0, 120) }),
+  })
+}
 
 async function attemptOnce(input: ChatInput, maxTokens: number): Promise<Outcome> {
   const partial: Partial = { id: '', content: '', calls: [], reasoning: [], finish: '', usage: null, failure: null }
@@ -536,6 +547,7 @@ interface Delta {
 
 function readChunk(p: Partial, chunk: Record<string, unknown>) {
   if (typeof chunk.id === 'string' && chunk.id) p.id = chunk.id
+  if (typeof chunk.provider === 'string') p.provider = chunk.provider
   if (chunk.usage) p.usage = chunk.usage as RawUsage
   if (chunk.error) p.failure = chunk.error as ApiFailure
   const choice = (chunk.choices as { delta?: Delta; finish_reason?: string | null; error?: ApiFailure }[] | undefined)?.[0]
@@ -544,6 +556,7 @@ function readChunk(p: Partial, chunk: Record<string, unknown>) {
   if (choice.finish_reason) p.finish = choice.finish_reason
   const d = choice.delta
   if (!d) return
+  if (d.content || d.tool_calls?.length || d.reasoning_details?.length) p.first ??= Date.now()
   if (d.content) p.content += d.content
   for (const c of d.tool_calls ?? []) {
     const i = c.index ?? 0

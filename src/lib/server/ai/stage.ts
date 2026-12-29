@@ -16,6 +16,7 @@ import { browserReason, browsersAtOnce, noteBrowser } from './browser-state'
 import type { About } from './parcel'
 import { createPlaces, PlaceGone, type Spot } from './places'
 import { lend, lookAtTesters, TesterAway, testers, type LentSays, type Tester } from './testers'
+import { noteTime } from './times'
 import { WATCH } from './watch'
 
 // Opens a build in a real browser, with the same page, policy and sandbox as
@@ -308,7 +309,8 @@ export async function onStage<T>(gameId: string, dir: string, view: Pick<Browser
   const sharp = view.deviceScaleFactor ?? 1
   // Another engine than the one of the site is only here.
   for (;;) {
-    const place = more.own ? null : await places.take({ at: more.at, own: more.engine !== undefined, signal }).catch((e: unknown) => { throw e instanceof PlaceGone ? Object.assign(new TooSlowHere(e.message), { where: more.at }) : e })
+    const began = Date.now(), place = more.own ? null : await places.take({ at: more.at, own: more.engine !== undefined, signal }).catch((e: unknown) => { throw e instanceof PlaceGone ? Object.assign(new TooSlowHere(e.message), { where: more.at }) : e })
+    if (place) noteTime('wait', Date.now() - began, { where: place.spot.name })
     try { return await visitAt(place?.spot ?? here, place?.gave, gameId, dir, m.manifest, view, sharp, signal, visit, more) } catch (e) {
       // It has not begun there, so it begins somewhere else.
       if (!(e instanceof TesterAway)) throw e
