@@ -87,7 +87,8 @@ More to read: `part({ show: "carry" })` is a goal that also works in a team, `ca
 
 ## 4. Known mistakes
 
-- `Math.random()`, `Date.now()` or `setTimeout` decide something. Then the same run comes out different, and it is refused.
+- `Math.random()` is used, or `ctx.rng` for something that is only seen. Each is one row of numbers for the whole run: one more draw, and everything after it comes out different. Looks have an own `Rng`.
+- `setTimeout` goes on while the game is paused. Use `ctx.time.after(2, fn)` or count `dt`.
 - Shapes and materials are made while people play. The picture stops for a moment. Make them in `setup` and hide them with `visible`.
 - A second player is made. There is one `ctx.player`. To make it faster or slower, change a number of it and put the old one back.
 - A key is taken already. Search the files for `input.bind(` and `hud.prompt(` first. The screen has one prompt. Coming close is often better than a key, and it works for thumbs too.
