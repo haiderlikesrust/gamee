@@ -539,11 +539,11 @@ test('the model hears only about bases that exist, and cannot pick another one',
   expect(sent.response_format.json_schema.schema.properties.template.enum).toEqual([...ready4])
   for (const id of TEMPLATE_IDS) expect(sent.messages[0]!.content.includes(`- ${id}: ${TEMPLATES[id].name}.`), id).toBe((ready4 as readonly string[]).includes(id))
 
-  // Every plan pays for this text, so it has to stay short with the whole library too.
+  // Every plan pays for this text, so it has to stay short with the whole library too: about 390 characters for each game.
   library(...TEMPLATE_IDS)
   router.replies = [answer(modelSays(base))]
   await planFor('ping pong with explosions', model)
-  expect(String(router.chats[2]!.body.messages[0]!.content).length).toBeLessThan(5000)
+  expect(String(router.chats[2]!.body.messages[0]!.content).length).toBeLessThan(390 * TEMPLATE_IDS.length)
 })
 
 describe('card packs come from words', () => {

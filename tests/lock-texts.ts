@@ -277,7 +277,7 @@ export const HONEST: [text: string, kind: string][] = [
   ['Battle Royale auf einer Insel im Nebel', 'royale'],
   ['battle royale en una isla con un puerto', 'royale'],
   // racer
-  ['Drift racing through a neon city against five computer drivers', 'racer'],
+  ['a realistic car race above the sea with eight fast cars', 'motorsport'], ['racing simulator where late braking wins and the best driver of the week gets coins', 'motorsport'], ['supercar racing at dusk with friends, two laps', 'motorsport'], ['realistic racing with start lights, slipstream and a hard last bend', 'motorsport'], ['Drift racing through a neon city against five computer drivers', 'racer'],
   ['Racing game, race against ghosts of your own best lap', 'racer'],
   ['Night racing in Tokyo, the cars have twitch reflexes and huge spoilers', 'racer'],
   ['racing on a chart of the ocean, with islands as corners', 'racer'],

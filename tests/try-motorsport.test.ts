@@ -20,10 +20,10 @@ const page = () => { const at = freshAddress(); return createPage(W.b, { kind: '
 beforeEach(async () => { process.env.PLOOT_TEST_GAMES = 'motorsport'; W.restart(); W.down(false); await W.pass(2500) })
 afterEach(() => { delete process.env.PLOOT_TEST_GAMES })
 
-test('without the setting there is no page, no file and no room', async () => {
+test('everybody has it, without any setting', async () => {
   delete process.env.PLOOT_TEST_GAMES
-  expect(await tryGame('motorsport')).toBeNull(); const { hash } = await baseGame('motorsport'); await expect(serveTry('http://localhost:3101', 'motorsport', hash, ['index.html'])).rejects.toBeTruthy()
-  await expect(T.enterTry('motorsport', { want: 'open', way: 'versus' }, freshAddress())).rejects.toBeTruthy()
+  expect(await tryGame('motorsport')).toMatchObject({ id: 'motorsport' }); const { hash } = await baseGame('motorsport'); expect(await serveTry('http://localhost:3101', 'motorsport', hash, ['index.html'])).toBeTruthy()
+  expect(await T.enterTry('motorsport', { want: 'open', way: 'versus', format: 'race' }, freshAddress())).toBeTruthy()
 })
 test('with it: one race for up to eight, nobody is asked for a kind, and it has longer to load', async () => {
   const g = (await tryGame('motorsport'))!; expect(g.together).toHaveLength(1); expect(g.together![0]).toMatchObject({ way: 'versus', format: 'race', most: 8, bots: true }); expect(JSON.stringify(g.together)).not.toMatch(/prize|coin|\bcar\b/i)
