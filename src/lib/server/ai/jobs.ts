@@ -6,6 +6,7 @@ import { addEvent, all, get, kvGet, run, tx, type GameRow, type JobRow, type Try
 import { budget, milestoneCost, type Budget } from '../ledger'
 import { settingsOf } from '../lookup'
 import { grownOf } from './grown'
+import { partFailed } from './missing-part'
 import { publicText } from './tools'
 import { jobDir } from './versions'
 
@@ -220,11 +221,14 @@ export function failJob(job: JobRow, error: string, reason: string) {
     if (ended.changes !== 1) return
     const live = get<{ n: number | null }>('SELECT version_n n FROM games WHERE id = ?', job.game_id)?.n
     const kept = live ? `Version ${live} stays live.` : ''
+    let part: string | null = null
     if (job.kind === 'autofix') {
       releaseBugs(job, jobBugs(job))
       addEvent(job.game_id, 'warn', 'fix_failed', `A bug fix did not work out. ${reason} ${kept}`.trim(), job.id)
     } else if (job.kind === 'request' && error !== MOVED && grownOf(job.game_id, job.card)) {
       addEvent(job.game_id, 'warn', 'request_failed', `The new part “${grownOf(job.game_id, job.card)!.title}” did not work out, so nobody gets it. ${reason} ${kept} Unspent budget is back in the game's fund.`, job.id)
+    } else if (job.kind === 'request' && error !== MOVED && (part = partFailed(job, error, reason, live ?? null)) !== null) {
+      addEvent(job.game_id, 'warn', 'request_failed', part, job.id, 900)
     } else if (job.kind === 'request' && job.card && error === MOVED) {
       addEvent(job.game_id, 'warn', 'build_waits', 'A change stopped, because another version is live now than the one it was built on. It starts again.', job.id)
     } else if (job.kind === 'request') {

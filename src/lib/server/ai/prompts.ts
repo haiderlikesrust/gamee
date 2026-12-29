@@ -15,6 +15,7 @@ import type { BugInfo, BuildContext } from './builder'
 import { designPart } from './design'
 import { guardPart } from './grow-guard'
 import { engineParts, pagesFor, readDoc, templateGuide } from './guides'
+import { laterPart, partTask } from './missing-part'
 import { partsPart } from './parts'
 import { listFiles, mapStack, readManifest, SOURCE_EXT } from './policy'
 import { secondOf, secondPart } from './second'
@@ -108,6 +109,10 @@ export function taskPrompt(c: BuildContext, small = false) {
   if (job.kind === 'autofix') {
     parts.push(`# Job: fix bugs\nFind and fix the causes of the problems below in the live game (version ${game.version_n}). Change as little as possible: no new features, no redesign, and do not raise the scoring limits. Stacks point at these files, but lines may have moved if a report is from an older version. Some reports may be vague or wrong. Fix what you can confirm in the code. In finish, list in fixed_bugs the ids you really fixed.`)
     for (const b of c.bugs) parts.push(`Report ${b.id}, ${b.source === 'auto' ? 'caught automatically' : 'written by a player'}, seen ${b.count} ${b.count === 1 ? 'time' : 'times'}, first in version ${b.version_n}:\n${untrusted('bug report', bugText(game.id, b))}`)
+  } else if (c.part) {
+    parts.push(partTask(c), ...briefPart(c), ...secondPart(c, small), ...partsPart(c), ...orderPart(c))
+    if (settings.never) parts.push(neverPart(settings.never))
+    return parts.join('\n\n')
   } else if (c.guard) {
     parts.push(guardPart(c.guard, untrusted('planned part', job.instructions ?? '')))
     if (settings.build?.grow?.words) parts.push(`# The direction its creator wants\n${untrusted('creator direction', settings.build.grow.words)}`)
@@ -119,11 +124,11 @@ export function taskPrompt(c: BuildContext, small = false) {
     if (c.redo !== null) parts.push(crashNotes(c, c.redo))
   }
   parts.push(`# The game\nName: ${game.name}\nCoin symbol: ${game.symbol}\nWhat the creator asked for:\n${untrusted('creator idea', withoutBuybacks(game.prompt))}`)
-  parts.push(...briefPart(c), ...secondPart(c, small), ...designPart(c), ...partsPart(c), ...orderPart(c))
+  parts.push(...briefPart(c), ...secondPart(c, small), ...designPart(c), ...partsPart(c), ...laterPart(c), ...orderPart(c))
   parts.push(`# Shop items and holder tiers (read only, the creator sets them)\n${untrusted('shop', `items: ${JSON.stringify(economy.items.map(({ id, name, description, kind, effect }) => ({ id, name, description, kind, effect })))}\ntiers: ${JSON.stringify(economy.tiers.map(({ id, name, perks }) => ({ id, name, perks })))}`)}`)
   const wish = m && settings.wishes[m.id]
   if (wish) parts.push(`# What the creator wants from this step\n${untrusted('creator wish', wish)}`)
-  if (settings.never) parts.push(`# What the creator never wants in this game\nLeave these out, also when the idea or a milestone suggests them.\n${untrusted('creator never', settings.never)}`)
+  if (settings.never) parts.push(neverPart(settings.never))
   parts.push(...rulesPart(c, economy), ...contestsPart(economy), ...dialsPart(c, settings))
   parts.push(...signsPart(c, small))
   if (job.kind !== 'autofix') parts.push(...packsPart(c, small))
@@ -132,6 +137,8 @@ export function taskPrompt(c: BuildContext, small = false) {
   parts.push(`# Current files\n${currentFiles(c.ws.root, small, job.kind === 'autofix' ? filesIn(c.bugs.map((b) => bugText(game.id, b)).join('\n')) : undefined)}`)
   return parts.join('\n\n')
 }
+
+const neverPart = (never: string) => `# What the creator never wants in this game\nLeave these out, also when the idea or a milestone suggests them.\n${untrusted('creator never', never)}`
 
 /** The rules in sentences, and what the code must do for them. */
 function rulesPart(c: BuildContext, economy: Economy): string[] {

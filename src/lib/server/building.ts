@@ -5,6 +5,7 @@ import { atWork, type AtWork } from './ai/at-work'
 import { grownOf } from './ai/grown'
 import { inLine } from './ai/in-line'
 import { TURN } from './ai/jobs'
+import { buildingLine, partInPublic, partOf } from './ai/missing-part'
 import { isPlainFile } from './ai/plain-picture'
 import { aiPaused } from './ai/openrouter'
 import { versionFile } from './ai/versions'
@@ -34,6 +35,8 @@ const picture = (gameId: string, n: number | null): BuildPicture | null => (n !=
 
 function whatOf(r: Pick<Work, 'kind' | 'milestone' | 'card'> & { id: string }): string {
   if (r.kind === 'autofix') return 'A repair of something that players or our test player ran into.'
+  const part = r.kind === 'request' ? partOf(r.id, r.card) : null
+  if (part) return `Something its creator asked for and no finished part does: ${partInPublic(part)}.`
   if (r.kind === 'request') return grownOf(r.id, r.card) ? 'A new part of its world that the AI thought of.' : 'A change that its creator asked for.'
   return r.milestone ? STEP_TEXT[r.milestone] : 'The next part of the game.'
 }
@@ -50,7 +53,13 @@ const WAITS = new Set([
 /** The builder without an AI only says fixed sentences. With a real one nothing that begins like this is shown. */
 const isDemo = (text: string) => env().AI_MODE === 'demo' && /^Demo builder: [a-z ,]{3,80}\.$/.test(text)
 
-function told(s: AtWork, before: AtWork | undefined, r: Work): Pick<BuildLine, 'tone' | 'text'> | null {
+function told(s: AtWork, before: AtWork | undefined, r: Work, gameId: string): Pick<BuildLine, 'tone' | 'text'> | null {
+  const part = r.kind === 'request' ? partOf(gameId, r.card) : null
+  if (part && s.held === undefined) {
+    // A name that a model has written is not shown to everybody.
+    if (s.step === 'write') return { tone: 'info', text: buildingLine(part.ours ? part : { ours: 'x', name: partInPublic(part) }) }
+    if (s.step === 'test') return { tone: 'info', text: `Testing ${partInPublic(part)}.` }
+  }
   switch (s.step) {
     case 'read': return { tone: 'info', text: before ? 'It goes on where it stopped.' : 'The AI reads the game as it is now.' }
     case 'test': return { tone: 'info', text: 'A new build is there, and our test player plays it.' }
@@ -65,7 +74,7 @@ function told(s: AtWork, before: AtWork | undefined, r: Work): Pick<BuildLine, '
 function linesOf(gameId: string, r: Work): BuildLine[] {
   const { first, steps } = atWork(r.job)
   const ours = steps.flatMap((s, i): BuildLine[] => {
-    const t = told(s, steps[i - 1] ?? (first ? s : undefined), r)
+    const t = told(s, steps[i - 1] ?? (first ? s : undefined), r, gameId)
     // Numbers below zero, so they never meet the number of an event.
     return t ? [{ id: -(first + i + 1), at: s.at, ...t }] : []
   })
@@ -82,7 +91,8 @@ const AT_IT = `j.status = 'running' AND COALESCE(j.lease_until, 9e15) > ?`
 function running(): LiveBuild[] {
   return all<Shown & Work>(`SELECT ${GAME}, ${WORK} FROM jobs j JOIN games g ON g.id = j.game_id WHERE ${AT_IT} AND ${PUBLIC} ORDER BY j.started_at DESC, j.rowid DESC`, Date.now()).map((r) => ({
     id: r.job, game: gameOf(r), kind: r.kind, milestone: r.milestone, what: whatOf(r), startedAt: r.started ?? r.made,
-    takes: inLine({ id: r.job, kind: r.kind, milestone: r.milestone, status: r.status }).takes,
+    // Another kind of work: what a change usually takes says nothing about it.
+    takes: r.kind === 'request' && partOf(r.id, r.card) ? null : inLine({ id: r.job, kind: r.kind, milestone: r.milestone, status: r.status }).takes,
     step: atWork(r.job).steps.at(-1)?.step ?? 'read', lines: linesOf(r.id, r), before: picture(r.id, r.version_n),
   }))
 }
