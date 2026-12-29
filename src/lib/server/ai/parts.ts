@@ -182,6 +182,11 @@ export function partsToPlan(c: BuildContext): string {
   const named = (list: Part[]) => list.map((x) => x.name).join(', ')
   return `# Parts\n${p.here.length ? `It is made of: ${named(p.here)}.\n` : ''}${p.free.length ? `Finished parts that can be added right away: ${named(p.free)}.\n` : ''}Use these exact names in "parts" where you mean them. What none of them does is missing.`
 }
+/** Finished parts that can be copied into this game as it is, for a creator. dir: its files. */
+export function partsReady(game: BuildContext['game'], dir: string): Part[] {
+  const m = readManifest(dir)
+  return 'manifest' in m ? partsHere({ game, ws: { root: dir, original: m.manifest }, job: { kind: 'request' } } as BuildContext)?.free.filter((p) => p.how === 'take') ?? [] : []
+}
 /** The part to take for something that a plan calls missing, or null. */
 export function partFor(c: BuildContext, name: string): string | null {
   const free = partsHere(c)?.free.filter((p) => p.how === 'take') ?? [], plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()

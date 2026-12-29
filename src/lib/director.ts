@@ -77,7 +77,8 @@ export const cardSchema = z.object({
   /** Own pictures that belong to it. */
   things: z.array(z.string().regex(ID)).min(1).max(DIRECT.things).optional(),
   /** Whose idea it was, when not the creator's. */
-  from: z.enum(['helper', 'players', 'check']).optional(),
+  /** part: something that no finished part does, put there by the site right after the first version, see ai/missing-part.ts. */
+  from: z.enum(['helper', 'players', 'check', 'part']).optional(),
 }).refine((c) => isOwn(c.id) === (c.text !== undefined), 'Only an own card has a text, and it needs one')
 export type Card = z.infer<typeof cardSchema>
 
@@ -280,6 +281,8 @@ export function priceOf(id: string, plan: readonly Card[], steps: readonly Step[
   if (f.repair) return price(Math.min(cost, lim.fix), Math.min(cost, lim.minJob))
   const rest = Math.max(cost - f.carried, Math.min(cost, lim.minJob))
   if (step?.starter) return price(rest, lim.minJob)
+  // People wait for a missing part, so it begins with less than it may cost at most.
+  if (card.from === 'part') return price(rest, Math.min(rest, DIRECT.least))
   // Own cards are paid from what is there. A step also waits until all steps before it were earned, so that something stays for repairs.
   const before = step ? plan.slice(0, at + 1).filter((c) => !c.skip && !isOwn(c.id)).reduce((n, c) => n + mostOf(c, steps, build), 0) : 0
   return price(rest, rest, before)
@@ -314,6 +317,8 @@ export function nextCard(o: {
   if (o.now < until) return { id, go: false, why: 'retry', until }
   if (p.missing > 0) return { id, go: false, why: 'money', missing: p.missing }
   const daily = o.build?.daily
+  // It never keeps the others waiting for a limit that it does not fit into.
+  if (card.from === 'part' && daily !== undefined) p.budget = Math.min(p.budget, daily)
   if (daily !== undefined && p.budget > daily) return { id, go: false, why: 'limit', most: p.budget }
   if (daily !== undefined && (o.spentToday ?? 0) + p.budget > daily) return { id, go: false, why: 'day', until: o.dayEnds ?? o.now + DAY }
   return { id, go: true, budget: p.budget, tries: f.tries }

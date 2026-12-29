@@ -24,11 +24,16 @@ export function worldOf(dir: string): World {
   return { manifest: m.manifest, files, code: Object.fromEntries(files.filter((f) => f.endsWith('.js')).map((f) => [f, readFileSync(path.join(dir, f), 'utf8')])) }
 }
 
-export interface Guard { part: GrownRow; key: string; before: World; /** The live version, just played. */ was: PlaytestReport; /** On which machine. */ where?: string; /** Whether people can play the live version together. */ together: boolean }
+export interface Guard { /** The idea of the AI. Left out: a missing part that its creator has asked for, see missing-part.ts. */ part?: GrownRow; key: string; before: World; /** The live version, just played. */ was: PlaytestReport; /** On which machine. */ where?: string; /** Whether people can play the live version together. */ together: boolean }
 
+/** A missing part may bring a button. So the controls count as they were when all of the old ones are still there. */
+function withKeys(before: World, now: World): World {
+  const { controls } = now.manifest, has = (c: World['manifest']['controls'][number]) => controls.some((x) => x.keys === c.keys && x.action === c.action)
+  return before.manifest.controls.every(has) ? { ...before, manifest: { ...before.manifest, controls } } : before
+}
 /** Everything that speaks against it, for the AI. Null: nothing. Without a report only the files are compared. */
 export function against(g: Guard, dir: string, r: PlaytestReport | null): string | null {
-  const now = worldOf(dir), out = harmed(g.before, now)
+  const now = worldOf(dir), out = harmed(g.part ? g.before : withKeys(g.before, now), now)
   if (r) {
     const far = unreached(g.key, now.manifest, r, g.before.manifest), heavy = heavier(g.was, r)
     if (far) out.push(far)

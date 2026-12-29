@@ -7,6 +7,7 @@ import { buildOf, createJob, factsOf, isBusy, isOpenLook, LIMITS, MAX_ATTEMPTS, 
 import { grownOf } from './ai/grown'
 import { inLine } from './ai/in-line'
 import { openRequest } from './ai/lock'
+import { partOf, saidPart, tendMissing } from './ai/missing-part'
 import { templateManifest } from './ai/plan'
 import { storedBrief } from './brief'
 import { addEvent, all, get, publishChanges, run, tx, type GameRow, type JobRow } from './db'
@@ -46,9 +47,11 @@ export function nextUp(g: GameRow, now = Date.now(), facts = factsOf(g)): Next |
 
 /** Starts the next card when it can start now. Call it inside a transaction. */
 export function startNext(g: GameRow): string | null {
+  tendMissing(g)
   if (isBusy(g.id)) return null
-  const next = nextUp(g)
-  return next?.go ? startCard(g, next.id, next.budget, next.tries) : null
+  // Its plan can have a card more by now.
+  const now = gameById(g.id) ?? g, next = nextUp(now)
+  return next?.go ? startCard(now, next.id, next.budget, next.tries) : null
 }
 
 function startCard(g: GameRow, id: string, most: number, tries = 0): string | null {
@@ -56,7 +59,11 @@ function startCard(g: GameRow, id: string, most: number, tries = 0): string | nu
   if (!card) return null
   const how = { budget: most, maker: card.by ?? build?.by ?? (g.builder as Builder), care: careOf(card, stepsOf(g), build) }
   if (isOwn(id)) {
-    const text = card.text!, job = createJob({ gameId: g.id, kind: 'request', instructions: text, card: id, ...how })
+    const text = card.text!, job = createJob({ gameId: g.id, kind: 'request', instructions: text, card: id, ...how }), part = partOf(g.id, id)
+    if (part) {
+      if (job) addEvent(g.id, 'info', 'funded', `${saidPart(part)} is funded with ${usd(most)} and is next in line.`.replace(/^./, (c) => c.toUpperCase()), job)
+      return job
+    }
     // Everybody can read this, so it is only quoted when it could also stand on the page.
     // What the AI decides is said when it decides it.
     if (job && !grownOf(g.id, card.id)) addEvent(g.id, 'info', 'request', textProblem(text) ? 'The creator asked for a change.' : `The creator asked for a change: ${text.length > 160 ? `${text.slice(0, 157)}...` : text}`, job)
@@ -215,7 +222,7 @@ export function planView(row: GameRow): Omit<PlanView, 'repairs' | 'tryout' | 't
   const facts = factsOf(row), { steps, busy, done } = standing(row, facts), job = activeJob(row.id), money = budget(row.id)
   return {
     build: buildOf(row) ?? {}, steps, busy: [...busy], done: [...done], rows: planRows(row, facts), next: nextUp(row, Date.now(), facts),
-    now: job ? { job: job.id, id: cardOf(job), name: nameOfJob(job), queued: job.status === 'queued', line: inLine(job), spent: job.spent_usd, most: job.budget_usd } : null,
+    now: job ? { job: job.id, id: cardOf(job), name: nameOfJob(job), queued: job.status === 'queued', line: { ...inLine(job), ...(partOf(row.id, job.card) && { takes: null }) }, spent: job.spent_usd, most: job.budget_usd } : null,
     money: { earned: money.earned, available: Math.max(0, money.available) }, usual: usual(row.id), builder: row.builder as Builder, live: row.version_n ?? 1,
   }
 }
