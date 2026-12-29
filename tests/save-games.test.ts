@@ -217,7 +217,7 @@ test('Blocks: a world from another land, a broken one, and one that is too large
   for (let i = 0; i < 20_000; i++) w.set(5 + dice(150), 38 + dice(24), 5 + dice(150), kinds[dice(8)]!)
   g.page.hide(true); await g.run(300)
   expect(saves(g).at(-1)).toBe(small)
-  expect(g.page.text()).toContain('Your world is full')
+  expect(g.page.text()).toContain('Build in peace is full')
   expect(g.errors).toEqual([])
   g.page.close()
 }, 120_000)

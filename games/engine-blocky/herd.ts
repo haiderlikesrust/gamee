@@ -16,7 +16,8 @@ const V = new THREE.Vector3()
 
 // ---- Minds -------------------------------------------------------------------
 
-type Group = 'day' | 'night' | 'cave' | 'finale'
+/** friend: belongs to the player. The herd neither counts nor removes it, and no sword or arrow finds it. */
+type Group = 'day' | 'night' | 'cave' | 'finale' | 'friend'
 interface Mind { group: Group; health: number; speed: number; turn: number; weight: number; damage: number; color: string; /** What it leaves: name, least, most. */ loot: readonly (readonly [string, number, number])[]; /** Voice: pitch, end pitch, seconds, roughness. */ voice: readonly [number, number, number, number]; think(h: Herd, m: Mob, b: BoxBeast, dt: number): void }
 
 const graze = (h: Herd, m: Mob, b: BoxBeast, dt: number) => {
@@ -193,19 +194,19 @@ export class Herd {
         w.think(this, me, body, dt); this.brink(me); this.climb(me)
         if (body.mood < 0.5 && me.every('voice', w.group === 'day' ? 14 : 8, 0.7) && me.age > 1) this.say(me)
       },
-      onHurt: (me, _n, hit) => { me.data.fear = 5; me.data.mind = 9; if (hit.from) (me.data.from ??= new THREE.Vector3()).set(hit.from.x, 0, hit.from.z); if (kind === 'lurker' && !me.data.awake) { me.data.awake = true; me.data.rise = 0.4 } if (!hit.silent) this.say(me, 1.35) },
+      onHurt: (me, _n, hit) => { me.data.fear = 5; me.data.mind = 9; if (!hit.cause && !hit.silent) me.data.struck = me.age; if (hit.from) (me.data.from ??= new THREE.Vector3()).set(hit.from.x, 0, hit.from.z); if (kind === 'lurker' && !me.data.awake) { me.data.awake = true; me.data.rise = 0.4 } if (!hit.silent) this.say(me, 1.35) },
       onDeath: (me, hit) => {
         const c = me.center(new THREE.Vector3())
         if (w.group === 'finale') { this.ctx.hud.boss(null); this.ctx.fx.shake(0.6); this.ctx.time.slow(0.35, 0.9) }
         this.ctx.time.after(0.8, () => this.ctx.fx.burst({ at: c.setY(me.position.y + 0.25), count: w.group === 'finale' ? 40 : 12, color: '#e9e2d6', speed: w.group === 'finale' ? 5 : 1.8, size: 0.2, grow: 1.6, shape: 'smoke', life: 0.7, drag: 3, alpha: 0.5, radius: me.radius * 0.6 }))
         if (me.data.sun) return
-        // Everybody hears of it, and whoever has beaten it has what it leaves. When the sun or lava did it, nobody has.
-        if (room.together && me.by === null && w.group !== 'finale') return
+        // Everybody hears of it, and whoever has beaten it has what it leaves. When the sun or lava did it, nobody has. A cause is the word of the game: it decides what that counts.
+        if (room.together && me.by === null && w.group !== 'finale' && !hit.cause) return
         if (!room.together || me.by === room.me.n) for (const [name, a, z] of w.loot) { const n = a + Math.floor(Math.random() * (z - a + 1)); if (n) this.o.drops?.pop(name, c, n) }
         this.o.onBeaten?.(kind, me, hit)
       },
     })
-    m.data.rest = Math.random() * 3; m.data.side = 1; m.data.seed = seed
+    m.data.rest = Math.random() * 3; m.data.side = 1; m.data.seed = seed; if (w.group === 'friend') m.data.friendly = true
     return m
   }
   /** Everybody within so many metres, or only the one it hunts when nobody else is in the world. */
@@ -219,13 +220,17 @@ export class Herd {
     }
   }
 
-  /** The nearest one in front of the player that no wall hides, or null. half is half the angle. */
-  ahead(reach = 3, half = 0.8): Mob | null {
+  /** Does this kind fight? Animals and friends do not. A body the herd does not know, like that of a player, counts as one that does. */
+  fights(kind: string) { return (MINDS[kind]?.damage ?? 1) > 0 }
+  /** How many of a group live. Animals that belong to somebody (data.own) are not among them. */
+  many(group: string) { let n = 0; for (const m of this.ctx.mobs.list) if (!m.dead && !m.data.own && MINDS[m.kind]?.group === group) n++; return n }
+  /** The nearest one in front of the player that no wall hides, or null. half is half the angle. Friends are left out, or ok says who counts. */
+  ahead(reach = 3, half = 0.8, ok: (m: Mob) => boolean = (m) => !m.data.friendly): Mob | null {
     const p = this.ctx.player, s = this.ctx.physics; let best: Mob | null = null, near = reach
     if (p && !p.dead) for (const m of this.ctx.mobs.list) {
       const x = m.position.x - p.position.x, z = m.position.z - p.position.z, l = Math.hypot(x, z) - m.radius
       if (m.dead || l > near || Math.abs(m.position.y - p.position.y) > 2.4 || (l > 0.2 && Math.abs(angleDelta(p.yaw ?? 0, Math.atan2(x, z))) > half) || !(s.sees(p.eye, m.center(A)) || s.sees(p.eye, m.eye(A)))) continue
-      best = m; near = l
+      if (ok(m)) { best = m; near = l }
     }
     return best
   }
@@ -286,12 +291,11 @@ export class Herd {
   }
   /** A jump that touches the wall loses its speed. This keeps it going up the step. */
   private climb(m: Mob) { const v = m.velocity, { wx, wz, bite } = m.data; if (m.grounded || bite) return; if (Math.abs(v.x) < 0.3 * Math.abs(wx)) v.x = wx; if (Math.abs(v.z) < 0.3 * Math.abs(wz)) v.z = wz }
-  /** Goes to the player, around walls and through caves when the world knows the way. */
-  chase(m: Mob, speed: number): boolean {
-    const p = m.target
+  /** Goes to the player, or to another person, around walls and through caves when the world knows the way. */
+  chase(m: Mob, speed: number, p: Player | null = m.target): boolean {
     if (!p) return false
     const nav = (this.ctx.room.together ? this.ctx.room.grid(p) : this.ctx.navGrid) as unknown as { dir(p: THREE.Vector3, out: THREE.Vector3): boolean } | null
-    if (nav && m.distance() > 2 && MINDS[m.kind]!.group !== 'finale' && nav.dir(m.position, WAY)) return this.go(m, m.position.x + WAY.x * 3, m.position.z + WAY.z * 3, speed)
+    if (nav && m.distance(p.position) > 2 && MINDS[m.kind]!.group !== 'finale' && nav.dir(m.position, WAY)) return this.go(m, m.position.x + WAY.x * 3, m.position.z + WAY.z * 3, speed)
     return this.go(m, p.position.x, p.position.z, speed)
   }
   private bad(name: string | null, m: Mob) { return name !== null && (name === 'lava' || name === 'cactus' || name === 'fire' || (name === 'water' && !m.data.wet)) }
@@ -365,7 +369,7 @@ export class Herd {
     if (!this.ctx.run.active || !p || !this.world || (this.clock -= dt) > 0) return
     this.clock = 1.1; quiet.on = STILL || !this.ctx.hud.settings.shake
     const far = 58, k = this.o.kinds, count = { day: 0, night: 0, cave: 0, finale: 0 }
-    for (const m of [...this.ctx.mobs.list]) { const g = MINDS[m.kind]?.group; if (!g || m.dead) continue; if (g !== 'finale' && m.distance(p.position) > far) { m.remove(); continue } count[g]++ }
+    for (const m of [...this.ctx.mobs.list]) { const g = MINDS[m.kind]?.group; if (!g || g === 'friend' || m.data.own || m.dead) continue; if (g !== 'finale' && m.distance(p.position) > far) { m.remove(); continue } count[g]++ }
     if (count.day < (this.o.day ?? 8) && !this.isNight) this.settle(k?.day ?? ['woolly', 'rootling', 'clucker', 'longear'], 'day', p.position)
     if (this.isNight && count.night < (this.o.night ?? 6)) this.settle(k?.night ?? ['trudger', 'trudger', 'springer', 'lampling'], 'night', p.position)
     if (count.cave < (this.o.cave ?? 4)) this.settle(k?.cave ?? ['lurker'], 'cave', p.position)
@@ -382,8 +386,8 @@ export class Herd {
     this.clock = 1.1 / Math.min(3, n)
     if (!room.host || !folk.length) return
     const k = this.o.kinds, p = folk[this.whose++ % n]!.position, here = { day: 0, night: 0, cave: 0, finale: 0 }, all = { day: 0, night: 0, cave: 0, finale: 0 }
-    for (const m of [...mobs.list]) { const g = MINDS[m.kind]?.group; if (!g || m.dead || m.seat) continue; if (g !== 'finale' && folk.every((q) => m.distance(q.position) > 58)) { m.remove(); continue } all[g]++; if (m.distance(p) < 44) here[g]++ }
-    const beside = folk.filter((q) => q.position.distanceTo(p) < 30).length, want = (most: number, g: Group) => here[g] < Math.round(most * (1 + 0.4 * (beside - 1))) && all[g] < Math.round(most * Math.min(2.6, 1 + 0.5 * (n - 1)))
+    for (const m of [...mobs.list]) { const g = MINDS[m.kind]?.group; if (!g || g === 'friend' || m.data.own || m.dead || m.seat) continue; if (g !== 'finale' && folk.every((q) => m.distance(q.position) > 58)) { m.remove(); continue } all[g]++; if (m.distance(p) < 44) here[g]++ }
+    const beside = folk.filter((q) => q.position.distanceTo(p) < 30).length, want = (most: number, g: keyof typeof all) => here[g] < Math.round(most * (1 + 0.4 * (beside - 1))) && all[g] < Math.round(most * Math.min(2.6, 1 + 0.5 * (n - 1)))
     if (!this.isNight && want(this.o.day ?? 8, 'day')) this.settle(k?.day ?? ['woolly', 'rootling', 'clucker', 'longear'], 'day', p)
     if (this.isNight && want(this.o.night ?? 6, 'night')) this.settle(k?.night ?? ['trudger', 'trudger', 'springer', 'lampling'], 'night', p)
     if (want(this.o.cave ?? 4, 'cave')) this.settle(k?.cave ?? ['lurker'], 'cave', p)

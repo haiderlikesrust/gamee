@@ -1,4 +1,4 @@
-import { THREE } from '@ploot/engine'
+import { relight, thingMaterial, THREE } from '@ploot/engine'
 import { boxes, release } from './boxes.js'
 
 export const bowItems = {
@@ -29,15 +29,16 @@ const shape = [[0, 0, -0.32, 0.042, 0.042, 0.66, '#bd733a'], [0, 0, 0, 0.09, 0.0
 export function quiver(ctx, world, bag, share) {
   const { room } = ctx, flying = [], ray = new THREE.Ray(), bounds = new THREE.Box3(), hit = new THREE.Vector3()
   let next = 0, showing = false
-  ctx.run.own({ dispose() { for (const a of flying) release(a.mesh) } })
+  ctx.run.own({ dispose() { for (const a of flying) { release(a.mesh); a.mesh.material.dispose() } } })
   function loose(from, yaw, pitch, own) {
     let a = flying.find((shot) => !shot.mesh.visible)
     if (!a) {
       if (flying.length >= (room.together ? 24 : 5)) return
-      a = { mesh: boxes(shape), v: new THREE.Vector3() }
+      a = { mesh: boxes(shape, thingMaterial()), v: new THREE.Vector3() }
       ctx.scene.add(a.mesh); ctx.smooth(a.mesh); flying.push(a)
     }
     a.mesh.visible = true; a.mesh.position.copy(from); a.life = 2.6
+    relight(a.mesh.material, from, 0)
     a.power = own ? bowItems.bow.damage * ctx.num('hitDamage') * ctx.coin.effect('damage') : 0
     const speed = ctx.num('arrowSpeed')
     a.v.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(speed)
@@ -61,7 +62,7 @@ export function quiver(ctx, world, bag, share) {
       bounds.max.copy(m.position).addScalar(m.radius).setY(m.position.y + m.height)
       if (ray.intersectBox(bounds, hit) && hit.distanceTo(p) < first) { foe = m; first = hit.distanceTo(p) }
     }
-    p.addScaledVector(ray.direction, first)
+    p.addScaledVector(ray.direction, first); relight(a.mesh.material, p, dt)
     a.mesh.rotation.set(-Math.asin(ray.direction.y), Math.atan2(a.v.x, a.v.z), 0, 'YXZ')
     if (foe && a.power) foe.hurt(a.power * share(foe), { from: ctx.player.position, point: p, knock: 3 })
     if (wall || foe) ctx.fx.dust(p, 3, '#eedca7')

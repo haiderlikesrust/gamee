@@ -66,6 +66,8 @@ export function neighbors(ctx, land, bag) {
   for (const [n, town] of towns.entries()) {
     for (let i = 0; i < 3; i++) {
       const body = boxBody(i === 2 ? { look: 'farmer' } : { kind: 'villager', seed: 4 + n * 3 + i })
+      // Six more shadows would cost more than they show.
+      body.object.traverse((m) => { m.castShadow = false })
       ctx.scene.add(body.object); ctx.smooth(body.object)
       folk.push({ town, body, at: body.object.position, line: town.lines[i], i })
     }
@@ -85,7 +87,7 @@ export function neighbors(ctx, land, bag) {
       if (target.line) { hud.toast(target.line); return true }
       if (shop()) { hud.openShop(() => {}); return true }
       const item = bag.held, deal = offers[item]
-      if (!deal) { hud.toast(hud.hasShop ? 'Hold wheat, gold or an opal for the shop.' : 'Hold wheat for arrows or gold for armor.'); return true }
+      if (!deal) { hud.toast(hud.hasShop ? 'Hold wheat for arrows, gold for armor, or an opal to open the shop.' : 'Hold wheat for arrows or gold for armor.'); return true }
       const [cost, reward, count, line] = deal
       if (bag.count(item) < cost) { hud.toast(line); return true }
       // Check the entire stack before charging. No partial swaps.
@@ -103,8 +105,8 @@ export function neighbors(ctx, land, bag) {
       let nearest = 3.5
       for (const f of folk) {
         const { body, town, at, i } = f, distance = town.at.distanceTo(p.position)
-        body.object.visible = distance < 55
-        if (distance >= 55) continue
+        body.object.visible = distance < 35
+        if (distance >= 35) continue
         if (i === 2 && distance < 29 && distance > 10) hud.marker('town', town.at, { label: town.name, icon: 'flag', color: '#ffe096' })
         // A patrol along the street, driven by the shared island clock.
         const t = (sky.hour * 5 + i * 6) % 12, dir = t < 6 ? 1 : -1

@@ -1,3 +1,4 @@
+import { relight, thingMaterial, THREE } from '@ploot/engine'
 import { boxes, release } from './boxes.js'
 
 export const skiff = {
@@ -19,20 +20,21 @@ function hull(ctx) {
     [0, 0.2, s * 1.06, 0.97, 0.44, 0.25, wood], [0, 0.32, s * 1.27, 0.67, 0.4, 0.24, paint],
     [0, 0.54, s * 1.27, 0.72, 0.07, 0.28, rim],
   )
-  const mesh = boxes(planks), oars = []
+  const material = thingMaterial(), mesh = boxes(planks, material), oars = []
   for (const s of [-1, 1]) {
-    const oar = boxes([[s * 0.5, 0, 0, 1.35, 0.06, 0.07, rim], [s * 1.12, 0, 0, 0.47, 0.08, 0.21, keel]])
+    const oar = boxes([[s * 0.5, 0, 0, 1.35, 0.06, 0.07, rim], [s * 1.12, 0, 0, 0.47, 0.08, 0.21, keel]], material)
     oar.position.set(s * 0.48, 0.36, 0); mesh.add(oar); oars.push(oar)
   }
+  for (const m of [mesh, ...oars]) m.receiveShadow = true
   ctx.scene.add(mesh); ctx.smooth(mesh)
-  return { mesh, oars, stroke: 0 }
+  return { mesh, oars, material, stroke: 0 }
 }
 
 // The ordinary controller still steers and collides. Add buoyancy at the
 // waterline, and tell teammates which player is seated via one pose bit.
 export function boating(ctx, land, bag) {
-  const { world } = land, { room, hud } = ctx, fleet = new Map()
-  let afloat = false
+  const { world } = land, { room, hud } = ctx, fleet = new Map(), above = new THREE.Vector3()
+  let afloat = false, rower = null, pace = 1
   function surface(p) {
     const [x, y, z] = world.cellAt(p.position)
     for (let v = y + 1; v >= y - 1; v--) {
@@ -48,11 +50,14 @@ export function boating(ctx, land, bag) {
       return
     }
     if (p.body && !p.body.isPlaying('sit')) p.body.play('sit')
+    const fresh = !boat?.mesh.visible
     if (!boat) fleet.set(n, boat = hull(ctx))
-    const { mesh, oars } = boat, t = ctx.time.now, speed = Math.min(1, Math.hypot(p.velocity.x, p.velocity.z) / 5)
+    const { mesh, oars, material } = boat, t = ctx.time.now, speed = Math.min(1, Math.hypot(p.velocity.x, p.velocity.z) / 5)
     boat.stroke += dt * speed * 5
     mesh.visible = true; mesh.position.copy(p.position)
     mesh.position.y = (surface(p) || p.position.y) - 0.23 + 0.035 * Math.sin(t * 3.2)
+    // The light over the water, not the dark one in it.
+    relight(material, above.copy(mesh.position).setY(mesh.position.y + 0.8), fresh ? 0 : dt)
     mesh.rotation.set(0.026 * Math.sin(t * 2.3) - 0.035 * speed, p.yaw, 0.032 * Math.sin(t * 3.2), 'YXZ')
     for (let i = 0; i < 2; i++) {
       const s = i ? 1 : -1
@@ -63,22 +68,33 @@ export function boating(ctx, land, bag) {
       ctx.fx.burst({ at: mesh.position, count: 4, speed: 1.5, size: 0.09, gravity: 2, radius: 0.5, life: 0.55, color: '#cff7ff' })
     }
   }
-  ctx.run.own({ dispose() { for (const b of fleet.values()) { b.oars.forEach(release); release(b.mesh) } } })
+  ctx.run.own({ dispose() { for (const b of fleet.values()) { b.oars.forEach(release); release(b.mesh); b.material.dispose() } } })
   return {
     get riding() { return afloat },
     get prompt() { return afloat ? 'Pack boat' : bag.held === 'boat' && surface(ctx.player) ? 'Launch boat' : null },
-    use() {
-      if (!afloat && bag.held !== 'boat') return false
-      if (!afloat && !surface(ctx.player)) { hud.toast('Step into water first'); return true }
+    /** key: it was Use and not Place. Only Use packs the boat, or a bite on board would sink it. */
+    use(key) {
+      if (afloat ? !key : bag.held !== 'boat' || !surface(ctx.player)) return false
       afloat = !afloat
       if (afloat) hud.toast('Move to row. Use to pack.')
+      return true
+    },
+    /** The boat is in the hand and nothing else took the key. */
+    idle() {
+      if (bag.held !== 'boat') return false
+      hud.toast(afloat ? 'Press Use to pack the boat' : 'Step into water first')
       return true
     },
     update(dt) {
       const p = ctx.player, y = afloat && surface(p)
       if (afloat && (!y || p.dead || !bag.count('boat') || ctx.input.pressed('jump'))) afloat = false
-      const speed = ctx.coin.effect('speed')
-      p.speedScale = speed * (afloat ? ctx.num('rowSpeed') / ctx.num('walkSpeed') : 1)
+      // Changed only while he rows, because a role of the match may have given him a speed of his own.
+      const sits = afloat ? p : null
+      if (sits !== rower) {
+        if (rower === p) p.speedScale = pace
+        if (sits) { pace = p.speedScale / ctx.run.boost('speed'); p.speedScale = pace * ctx.num('rowSpeed') / ctx.num('walkSpeed') }
+        rower = sits
+      }
       if (afloat) {
         const lift = Math.min(5, Math.max(-3, (y - 0.14 - p.position.y) * 12))
         p.push(0, lift + ctx.physics.gravity * dt - p.velocity.y, 0)

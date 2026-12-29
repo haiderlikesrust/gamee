@@ -21,10 +21,11 @@ for (const h of HALLS) masonry[h.kind + '_tile'] = {
 }
 
 export function carve(ctx, world, sites, ground) {
-  const halls = HALLS.map((h, i) => {
+  // A land without a flat spot has no beacon, and then no hall. n stays the number of the hall in the full list.
+  const halls = HALLS.map((h, n) => ({ ...h, n })).filter((h) => sites[h.id]).map((h) => {
     const [x, , z] = sites[h.id].cell, side = x < 80 ? 1 : -1, end = z < 80 ? 1 : -1
     const lx = x + side * 9, top = ground(lx, z)
-    return { ...h, x, z, side, end, top, enabled: ctx.num(['briarBoss', 'kilnBoss', 'chimeBoss'][i]) > 0,
+    return { ...h, x, z, side, end, top, enabled: ctx.num(['briarBoss', 'kilnBoss', 'chimeBoss'][h.n]) > 0,
       entry: world.center(lx, top + 1, z), exit: [x, z + end * 8], at: world.center(x, DEPTH, z).setY(DEPTH), boxes: [] }
   })
   galleries(world, halls, Math.max(0, Math.min(8, Math.round(ctx.num('deepCaves')))))

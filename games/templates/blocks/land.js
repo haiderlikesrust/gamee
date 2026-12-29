@@ -39,16 +39,16 @@ for (const l of [...LANDS, { id: 'home', color: '#ffe08a' }]) for (const lit of 
 
 Object.assign(PALETTE, masonry, { campfire: hearth })
 
-// Count the complete JSON, including both worlds and escaped quotes.
-function fits(keep) {
+/** Bytes of something in the save, with every escaped quote. */
+function weigh(v) {
   let bytes = 0
-  for (const ch of JSON.stringify({ start: {}, keep })) {
-    const n = ch.codePointAt(0)
-    bytes += n < 128 ? 1 : n < 2048 ? 2 : n < 65536 ? 3 : 4
-    if (bytes > 32768) return false
-  }
-  return true
+  for (const ch of JSON.stringify(v)) { const n = ch.codePointAt(0); bytes += n < 128 ? 1 : n < 2048 ? 2 : n < 65536 ? 3 : 4 }
+  return bytes
 }
+/** What a save may weigh, and the part of it that belongs to each world. Neither can take the room of the other. */
+const MOST = 32768, SHARE = { peace: 18000, island: MOST - 18000 - weigh({ start: {}, keep: { peace: '', island: '' } }) }
+/** How the player knows them. */
+export const WORLDS = { peace: 'Build in peace', island: 'My world' }
 
 export function createLand(ctx) {
   const world = blockWorld(ctx, { seed: ctx.num('worldSeed'), palette: PALETTE, keep: true })
@@ -135,18 +135,46 @@ export function createLand(ctx) {
     /** Free floor for a pack stand: ctx.spot(id, { at: land.stand, turn: land.standTurn }). */
     stand: world.center(...((c) => [c[0], Y + 1, c[1]])(from(3, -4))).setY(world.start.at.y).clone(), standTurn: yaw + Math.PI * 0.75,
     /** Puts the world of a mode in place: 'calm' is what this player has built, everything else is untouched. */
-    open(mode) { if (mode === 'calm') world.unpack(save.keep.peace); else world.load() },
+    open(mode) { const had = mode === 'calm' && save.keep.peace; land.opened = !had || world.unpack(had); if (!had) world.load() },
+    /** False when what was built in peace could not be put into this island. */
+    opened: true,
     /** Where the player begins. Somebody may have built there in peace. Then it is on top of that. */
     get begin() { const at = world.start.at.clone(); if (world.solid(sx, sy, sz) || world.solid(sx, sy + 1, sz)) at.y = world.top(at.x, at.z).y; return at },
     /** calm.js puts a function here while somebody builds in peace. It is called right before the game is saved. */
     saving: null,
-    get saved() { return save.keep.island },
-    /** Replace one whole snapshot only when both worlds still fit. */
-    keep(id = 'peace', text = world.pack()) {
-      if (!fits({ ...save.keep, [id]: text })) return false
+    saved: (id) => save.keep[id],
+    share: SHARE,
+    /**
+     * Saves a world in place of what was saved of it. Returns null, or why not, and then the old text stays: 'own' when it is larger than its
+     * share, 'other' when the other world takes its room, which only a save from before there were shares can do. grew: false lets such an old one stay as large as it is.
+     */
+    keep(id, text, grew = text.length > save.keep[id].length) {
+      if (grew && weigh(text) - 2 > SHARE[id]) return 'own'
+      if (weigh({ ...save, keep: { ...save.keep, [id]: text } }) > MOST) return weigh(text) - 2 > SHARE[id] ? 'own' : 'other'
       save.keep[id] = text
-      return true
+      return null
     },
+    /** What helps when keep() said no. */
+    advice: (id, why) => (why === 'own' ? 'Take down something you built to make room.' : `${WORLDS[id === 'peace' ? 'island' : 'peace']} takes its room. Take down something you built there.`),
+    /**
+     * A saved world that cannot be opened here is never written over without a word. Asks whether to begin a new one in its place. fresh() runs when the
+     * player wants that. Otherwise this visit is not saved and the old text stays. The other world has nothing to do with it.
+     */
+    ask(id, elsewhere, fresh) {
+      const name = WORLDS[id], other = WORLDS[id === 'peace' ? 'island' : 'peace']
+      // The run has to be going before something can stop it.
+      ctx.time.after(0, () => ctx.hud.choose({
+        title: elsewhere ? `${name} was saved on another island` : `Your save of ${name} cannot be read`,
+        sub: elsewhere ? 'It does not fit on this one. Begin a new one here?' : 'Begin a new one, or keep the old save and try again after the next update of the game.',
+        cards: [
+          { name: 'Begin a new one', text: `Replaces your saved ${name}. ${other} stays as it is.`, icon: 'plus' },
+          { name: 'Keep the old save', text: 'Look around here. Nothing from this visit is saved.', icon: 'lock' },
+        ],
+        onPick: (_, i) => { if (!i) fresh() },
+      }))
+    },
+    /** Was this text of world.pack() made on another island? */
+    elsewhere(text) { const [v, size, seed] = String(text).split(';'); return v === '1' && /^\d+x\d+x\d+$/.test(size) && /^-?\d+$/.test(seed) && (size !== world.size.join('x') || seed !== String(world.seed)) },
     /** Middle of the nearest trunk that still stands, or null. not("x,y,z") leaves some out. */
     tree(p, not = null) {
       let best = null, near = 1e9

@@ -73,19 +73,22 @@ export function wardens(ctx, land, herd) {
   return {
     get cleared() { return cleared },
     set cleared(n) { cleared = n & 7 },
+    /** Null when it is no guard, else whether this was the first time. */
     beaten(kind) {
-      const i = halls.findIndex((h) => h.kind === kind)
-      if (i < 0) return
-      cleared |= 1 << i
-      hud.toast(halls[i].name + ' is safe', { tone: 'good' })
+      const h = halls.find((q) => q.kind === kind)
+      if (!h) return null
+      if (cleared & (1 << h.n)) return false
+      cleared |= 1 << h.n
+      hud.toast(h.name + ' is safe', { tone: 'good' })
+      return true
     },
     update(dt, beast) {
       if ((poll -= dt) > 0) return
       poll = 0.1
       const p = ctx.player, now = ctx.time.now
       let bar = false
-      for (const [i, h] of halls.entries()) {
-        const dist = h.at.distanceTo(p.position), near = h.entry.distanceTo(p.position)
+      for (const h of halls) {
+        const i = h.n, dist = h.at.distanceTo(p.position), near = h.entry.distanceTo(p.position)
         if (near < 14 && !beast && dist > 10) hud.marker('vault', h.entry, { icon: 'skull', label: h.name, color: h.color })
         if (dist < 11 && !p.dead && now >= trap) {
           const [x, y, z] = world.cellAt(p.position)

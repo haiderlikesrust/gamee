@@ -32,10 +32,10 @@ const BACK = {
 }
 type Order = keyof typeof ORDERS
 
-/** '' when nothing was changed. */
-export function packWorld(o: Packable, nameOf: (id: number) => string): string {
-  const { cells, meta, fresh, freshMeta, size } = o, [w, , d] = size, at: number[] = []
-  for (let i = 0; i < cells.length; i++) if (cells[i] !== fresh[i] || meta[i] !== freshMeta[i]) at.push(i)
+/** '' when nothing was changed. at: the cells that are not as they were made, for whoever knows them. Without it all are looked at. */
+export function packWorld(o: Packable, nameOf: (id: number) => string, at?: readonly number[]): string {
+  const { cells, meta, fresh, freshMeta, size } = o, [w, , d] = size
+  if (!at) { const all: number[] = (at = []); for (let i = 0; i < cells.length; i++) if (cells[i] !== fresh[i] || meta[i] !== freshMeta[i]) all.push(i) }
   if (!at.length) return ''
   let best: { order: Order; table: string[]; text: string } | null = null
   for (const order of ['x', 'y', 'z'] as const) {

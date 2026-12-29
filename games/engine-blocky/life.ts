@@ -21,8 +21,13 @@ export interface LifeWorld {
 }
 
 let world: LifeWorld | null = null
-/** Light that is there without sun and torch, for land, bodies and loose things alike. Dark, but a wall is still a wall. open is GLSL for how much sky there is: the night outside has its own light. */
-export const floorLight = (open: string) => `mix(vec3(.34, .43, .67), vec3(.48, .51, .60), ${open})`
+/**
+ * Light that is there without sun and torch, for land, bodies and loose things alike. A cave sinks into the dark a few steps away, but
+ * whoever has no torch still makes out the walls next to him. open is GLSL for how much sky there is: the night outside has its own light.
+ */
+export const floorLight = (open: string) => `mix(vec3(.60, .68, .92) + vec3(.42, .46, .58) * (1. - smoothstep(2., 8., length(vViewPosition))), vec3(.48, .51, .60), ${open})`
+/** Light of torches, the same for land, bodies and loose things: amber around, paler right beside the flame, and weak in the sun. level (0 to 1) and open are GLSL. */
+export const torchLight = (level: string, open: string) => `(mix(uTorch, vec3(1., .77, .48), smoothstep(.68, 1., ${level})) * (${level} * ${level} * 5.35 * (1. - .72 * uDay * ${open})))`
 /** Tells bodies which world lights them. blockWorld() calls it by itself. Pass null at the end. */
 export const useWorld = (w: LifeWorld | null) => { world = w }
 export const lifeWorld = () => world
@@ -44,8 +49,8 @@ const OPEN = { sky: 1, block: 0 }
 /** Light of a point: sky 1 under the open sky, block 1 next to a torch. */
 export const lightOf = (p: { x: number; y: number; z: number }) => world?.lightAt?.(p) ?? OPEN
 
-/** Filled by blockSky(): how much daylight there is (0 night, 1 day) and the colour torches throw. */
-export const glow = { day: { value: 1 }, torch: { value: new THREE.Color(1, 0.53, 0.21) } }
+/** How much daylight there is (0 night, 1 day), filled by blockSky(), and the colour torches throw. This is the only place it is set. */
+export const glow = { day: { value: 1 }, torch: { value: new THREE.Color(1.75, 1.12, 0.58) } }
 
 // ---- SkinPen ---------------------------------------------------------------------
 
@@ -200,8 +205,8 @@ export function lifeMaterial(map: THREE.Texture): LifeMaterial {
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         float open = uLit.x * uLit.x;
         reflectedLight.directDiffuse *= smoothstep(.02, .5, uLit.x);
-        vec3 torch = uTorch * (uLit.y * uLit.y) * (1. - .72 * uDay * open) * (.82 + .18 * normalize(vNormal).y);
-        reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * mix(.03, 1., open) + BRDF_Lambert(diffuseColor.rgb) * (torch * 4.2 + ${floorLight('open')});
+        vec3 torch = ${torchLight('uLit.y', 'open')} * (.82 + .18 * normalize(vNormal).y);
+        reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * mix(.03, 1., open) + BRDF_Lambert(diffuseColor.rgb) * (torch + ${floorLight('open')});
         totalEmissiveRadiance += diffuseColor.rgb * gShine * 2.6;
         totalEmissiveRadiance = mix(totalEmissiveRadiance, uFlash.rgb * .9, uFlash.a);
         reflectedLight.directDiffuse *= 1. - uFlash.a; reflectedLight.indirectDiffuse *= 1. - uFlash.a * .8;`)

@@ -22,14 +22,16 @@ export function createCalm(ctx, land) {
   // Two hints. They go away once both were tried.
   const { input, hud } = ctx, tried = { bag: false, up: false, at: 0 }
   // Called every ten seconds, and when somebody pauses or closes the page. It takes a moment, so only after something has changed.
-  let changed = false, full = false
+  let changed = false, full = false, open = land.opened
+  if (!open) land.ask('peace', land.elsewhere(land.saved('peace')), () => { open = changed = true; keep() })
   land.world.onChange = () => { changed = true }
   const keep = land.saving = () => {
-    if (!changed || crew) return
+    if (!changed || crew || !open) return
     changed = false
-    if (land.keep()) { full = false; return }
-    if (!full) hud.toast('Your world is full. What you add from now on is gone next time. Dig something away to make room.', { seconds: 8 })
-    full = true
+    const why = land.keep('peace', land.world.pack())
+    if (why && !full) hud.toast(`Build in peace is full. What you add from now on is gone next time. ${land.advice('peace', why)}`, { seconds: 8 })
+    if (!why && full) hud.toast('Build in peace fits again', { tone: 'good' })
+    full = !!why
   }
   return {
     hero, bag, crew,
@@ -42,6 +44,7 @@ export function createCalm(ctx, land) {
       if (tried.bag && tried.up) tried.at += dt
       hud.objective(tried.at > 2.5 ? null : [{ text: `${input.touch ? 'Bag' : input.device === 'pad' ? 'X' : 'Q'} shows every block`, done: tried.bag }, { text: 'Jump in the air to rise', done: tried.up }], 'Build in peace')
       hud.stat('blocks', 'Blocks placed', hero.placed)
+      hud.stat('unsaved', 'Not saved', !open ? 'This visit' : full ? 'New blocks' : null)
     },
     facts: () => ({ 'Blocks placed': hero.placed }),
   }

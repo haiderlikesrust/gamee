@@ -82,7 +82,7 @@ The creator turns the dials in `manifest.json` without a build, and makes rules 
 - `points.js`: first time a thing is made: `made`, `iron-pick`
 - `main.js`: `light()`: `beacon`, `all-beacons`; `open()`: `chest`; coming near one of `PLACES`: `place`
 - `quest.js`: the first time under the ground: `cave`
-- `nights.js`: `night`, `morning`, `creature`, `beast`, `beast-beaten`
+- `nights.js`: `night`, `morning` (only up to the last night), `creature` (only kinds that fight, not the wolf's kills), `beast`, `beast-beaten`
 - `duel.js`: `heart`, `rival`
 
 "Build in peace" is a `casual` mode: nothing counts there, and its world is saved for the player. No points, no moments, no rule of the creator, no time limit, no item used up.
@@ -93,7 +93,7 @@ The creator turns the dials in `manifest.json` without a build, and makes rules 
 
 A solo casual title button. Like peace it has no points, ranked entry, creator rules or consumables. One `ctx.save` call holds two strings in `keep` because the engine resets `start` for all casual buttons. Only My world reads the survival string. Never read either string in a ranked run or a room.
 
-`world.pack()` stores changed blocks and their states. The survival record adds occupied slots and wear, the player, clock, beacon and warden flags, unfinished crops, loose items, nearby livestock, wolf bond and finale. Normal wandering enemies and shots do not persist. After death return at camp with the bag. Finish the last fight or survive the last night to end the run. On reopening, the island stays available for building and surviving. Both worlds together must fit in 32 KiB. When full, the last complete snapshot stays and the game warns the player. Undo changes to make space.
+`world.pack()` stores changed blocks and their states. The survival record adds occupied slots and wear, the player, clock, beacon and warden flags, unfinished crops, loose items, the flock, wolf bond and finale. Normal wandering enemies and shots do not persist. After death return at camp with the bag. Finish the last fight or survive the last night to end the run. On reopening, the island stays available for building and surviving. Both worlds together must fit in 32 KiB, and each has its share (`SHARE` in `land.js`): 18,000 characters for peace, the rest for My world. An older save that is larger keeps loading and may stay as large as it is. When the land of My world is full, the bag, health, clock and place are still saved with the last land that fitted. A save from another island or one that cannot be read is never written over by itself: `land.ask()` lets the player begin a new world in its place or keep it.
 
 ## On the water
 
@@ -103,7 +103,7 @@ Make a boat from five planks. Hold it at the surface of the lake or sea and pres
 
 Take seeds and meat from the camp chest. Tall grass drops seeds too. Use seeds on grass, dirt or farmland and use ripe wheat to gather two wheat and two seeds. Up to 96 plants grow at once. Digging early gets a seed back. Use meat on the glowing campfire or make another one with coal and three cobble.
 
-Hold meat near the gray wolf and use it to make a friend. The wolf fights nearby enemies. Feed a pair within eight blocks two wheat (woollies or longears), two apples (rootlings) or two seeds (cluckers). Young animals grow for 50 seconds. Animals need a rest between births. The team shares the wolf, fields and animals. Set `animals` to 0 to start without animals.
+Hold meat near the gray wolf and use it to make a friend. The wolf follows whoever tamed it, also below the ground, and fights nearby enemies. It helps against the beast only while somebody hits that himself, and never bites it last. When they have bitten it enough it lies down for 40 seconds, and after a death it is back in 30. A kill of the wolf leaves loot and earns nothing: no points, no tally, no `creature`. A guard it kills stays away. Without meat in the hand the wolf takes no key, and no sword or arrow finds it. Feed a pair within eight blocks two wheat (woollies or longears), two apples (rootlings) or two seeds (cluckers). Young animals grow for 50 seconds. Animals need a rest between births, and with 12 in the flock there are no more. Fed and born animals are the flock: far from everybody they are only a line in a list, and they come back when somebody is near. `animals.flock()` gives that list for a save, `animals.takeFlock(list)` takes it back in `startRun`. The team shares the wolf, fields and animals: the host decides, and whoever hears no answer has his food back. Set `animals` to 0 to start without animals.
 
 ## Villages
 
@@ -137,9 +137,11 @@ Any other key does nothing until you read it with `ctx.coin.effect(key)` (multip
 ## How it works
 
 - `world` has cells with whole numbers, the rest of the game has metres. `world.cellAt(p)` and `world.center(x, y, z)` go from one to the other.
-- `land.open(mode)` puts the world in place at the start of a run. A run for points always gets the untouched island. What somebody built in peace is saved with `ctx.save` as one text: `land.keep()` packs it whenever the game is saved, and it is there again next time, also on another day.
+- `land.open(mode)` puts the world in place at the start of a run. A run for points always gets the untouched island. What somebody built in peace is saved with `ctx.save` as one text: `land.keep('peace', world.pack())` runs whenever the game is saved, and it is there again next time, also on another day.
 - `quest.js` looks at the bag three times a second and picks one step: wood, pick, stone, better pick, what the next beacon needs, go there, light it. It finds the nearest tree or ore by itself, so a new need in `LANDS` gets its hint and its marker without more code, as long as an ore or a block of that name exists. `FROM` in `quest.js` says which ore gives which thing.
 - F (Make on a phone) makes the first thing of `wanted()` in `make.js` that can be made, with planks and sticks on the way.
+- Animals, the flock and the wolf never take the place of a creature. At most 12 of the night (`NIGHT`), 6 of the caves (`CAVE`) and 12 animals (`STOCK`, or `animals` when that is more) live at one time, also with six people.
+- A guard of a hall gives 250 points once in a run and counts under Beaten.
 - Light keeps night creatures away: they never appear where a torch shines. Torches in the bag give a little light of their own.
 - No blow goes through a wall, neither of a creature nor of the player. A closed hut is safe from everything but the beast, which breaks it.
 - Stone and ore need a pick. With anything else they take three times as long and leave nothing.
@@ -172,7 +174,7 @@ export const recipes = [...RECIPES.filter((r) => !NO_USE.test(r.make)), { make: 
 
 `at` is `workbench`, `furnace` or nothing. Give it points in `POINTS.first`.
 
-**New creature.** `defineBeast` and `defineMind` as shown in the guide, then name it in `opts` in `nights.js` and give it points in `POINTS.beaten`.
+**New creature.** `defineBeast` and `defineMind` as shown in the guide, then name it in `opts` in `nights.js` and give it points in `POINTS.beaten`. A kind with `damage: 0` counts as an animal: it earns nothing. `group: 'friend'` is for one that belongs to the player: the herd does not count it and no weapon finds it. An animal with `data.own` is not counted or removed either.
 
 ```js
 kinds: { night: ['duster', 'trudger', 'springer'] },

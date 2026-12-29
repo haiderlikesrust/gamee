@@ -8,7 +8,6 @@ const limit = (n, max) => Number.isFinite(n) ? Math.min(Math.max(n, 0), max) : 0
 const rows = (list, n) => Array.isArray(list) ? list.slice(0, n).filter(Array.isArray) : []
 const position = (p) => [round(p.x), round(p.y), round(p.z)]
 const flags = [...LANDS.map((l) => l.id), 'home']
-const livestock = ['woolly', 'rootling', 'longear', 'clucker']
 const isPoint = (x, y, z) => [x, y, z].every(Number.isFinite) && Math.abs(x) < 80 && Math.abs(z) < 80 && y > 0 && y < 80
 
 function restore(ctx, g, data) {
@@ -48,51 +47,64 @@ function restore(ctx, g, data) {
   }
   animals.tame = data.w === 1
   animals.resumed = true
-  for (const [kind, x, y, z, seed, age] of rows(data.a, 20)) {
-    if (!livestock.includes(kind) || !isPoint(x, y, z) || !ctx.num('animals')) continue
-    const animal = nights.herd.spawn(kind, [x, y, z], { seed: Math.floor(limit(seed, 101)), yaw: 0 })
-    animal.data.grown = limit(age, 50)
-  }
+  if (ctx.num('animals')) animals.takeFlock(rows(data.a, 20).filter(([, x, y, z]) => isPoint(x, y, z)))
   land.sky.start(limit(data.h, 23.9999), Math.max(1, Math.floor(limit(data.day, 65535))))
   nights.guards.cleared = limit(data.g, 7)
   nights.resume(data.end === 1, limit(data.beast, ctx.num('beastHealth')))
   return true
 }
 
+/** What a bag, a field and a flock need. The land leaves that much of its share free, so they can always be saved. */
+const REST = 3300
+/** What the display and the message say. blocks: the land did not fit any more, loose: what lies around did not. */
+const LEFT_OUT = {
+  blocks: ['New blocks', 'Your bag, health and place are saved, new blocks are not.'],
+  loose: ['Loose things', 'All is saved but the things that lie around. Pick them up.'],
+  all: ['Nothing new', 'What you do from now on is gone next time.'],
+}
+
+/** Opens the saved world and keeps it saved. Returns what tells the display what is not saved right now, or null. */
 export function homestead(ctx, g) {
-  const { land, bag, hero, nights, beacons, farm, animals, drops } = g, { world, sky } = land
-  let full = false, changed = true, packed = ''
-  if (land.saved) {
+  const { land, bag, hero, nights, beacons, farm, animals, drops } = g, { world, sky } = land, { hud } = ctx
+  // fitted: the last land that is in the save. One from before there were shares may be larger than its own.
+  const most = land.share.island - REST
+  let left = null, changed = true, packed = '', fitted = '', open = true
+  if (land.saved('island')) {
     let data
-    try { data = JSON.parse(land.saved) } catch { data = null }
-    if (!restore(ctx, g, data)) {
-      ctx.hud.toast('Cannot read this world. Saving is off. Your old save is safe.', { seconds: 10 })
-      return
+    try { data = JSON.parse(land.saved('island')) } catch { data = null }
+    if (restore(ctx, g, data)) fitted = data.land
+    else {
+      open = false
+      const whole = data?.v === 1 && typeof data.land === 'string'
+      land.ask('island', whole && (data.seed !== world.seed || land.elsewhere(data.land)), () => { open = true; land.saving?.() })
     }
   }
   world.onChange = () => { changed = true }
   land.saving = () => {
+    if (!open) return
     const p = hero.p
     if (changed) { packed = world.pack(); changed = false }
-    const text = JSON.stringify({
-      v: 1, seed: world.seed, land: packed, day: sky.day, h: round(sky.hour),
+    const loose = drops.list.map((d) => [d.name, d.count, ...position(d.mesh.position)]), record = {
+      v: 1, seed: world.seed, day: sky.day, h: round(sky.hour),
       p: p.dead ? null : [...position(p.position), round(p.yaw), round(p.pitch), round(p.health)],
       slot: bag.selected, b: bag.save().flatMap((s, i) => s ? [[i, ...s]] : []),
       f: flags.reduce((n, id, i) => beacons.lit.has(id) ? n | (1 << i) : n, 0),
       g: nights.guards.cleared, w: animals.tame ? 1 : 0, end: nights.won ? 1 : 0,
       beast: nights.beast ? Math.ceil(nights.beast.health) : nights.called ? ctx.num('beastHealth') : 0,
-      c: [...farm.crops].map(([key, cell]) => [key, cell[3]]),
-      d: drops.list.map((d) => [d.name, d.count, ...position(d.mesh.position)]),
-      a: ctx.mobs.list.filter((m) => !m.dead && livestock.includes(m.kind)).map((m) =>
-        [m.kind, ...position(m.position), m.data.seed, Math.min(50, Math.floor((m.data.grown ?? 0) + m.age))]),
-    })
-    if (land.keep('island', text)) {
-      if (full) ctx.hud.toast('Your world fits again')
-      full = false
-    } else {
-      if (!full) ctx.hud.toast('Save full. New changes will not save. Undo some builds.', { seconds: 10 })
-      full = true
+      c: [...farm.crops].map(([key, cell]) => [key, cell[3]]), a: animals.flock(),
     }
+    // Everything, and when that is too much first without what lies around, then with the land as it was when it last fitted.
+    const lands = packed === fitted ? [packed] : [packed, fitted], was = left
+    let why = null
+    left = 'all'
+    for (const [i, soil] of lands.entries()) for (const d of loose.length ? [loose, []] : [loose]) {
+      if (left !== 'all') continue
+      const no = soil.length > Math.max(fitted.length, most) ? 'own' : land.keep('island', JSON.stringify({ ...record, land: soil, d }), fitted.length <= most)
+      why ??= no
+      if (!no) { left = i ? 'blocks' : d === loose ? null : 'loose'; if (!i) fitted = packed }
+    }
+    if (left && left !== was) hud.toast(`My world is full. ${LEFT_OUT[left][1]}${left === 'loose' ? '' : ` ${land.advice('island', why)}`}`, { seconds: 10 })
+    if (!left && was) hud.toast('My world fits again', { tone: 'good' })
   }
-  return () => full
+  return () => (open ? left && LEFT_OUT[left][0] : 'This visit')
 }

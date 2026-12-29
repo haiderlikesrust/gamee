@@ -56,7 +56,7 @@ export default defineGame({
     // Others in the same world? crew is null alone, and then nothing of crew.js runs.
     const crew = ctx.room.together ? () => g.crew : null
     const bag = inventory(ctx, { key: 'KeyQ', pad: 2, recipes: crew ? crewRecipes(RECIPES) : recipes, items }), drops = blockDrops(ctx, { bag }), points = createPoints(ctx, bag, mode === 'mine'), nights = createNights(ctx, land, { drops, beacons, points, crew, mine: mode === 'mine' })
-    const hero = createHero(ctx, land, { bag, drops, herd: nights.herd, share: nights.share, points, crew, begin: crew && { at: campOf(land, ctx.room.me) }, onUse: (name) => use(ctx, name), onHit: (foe, damage) => foe.hurt(damage * nights.share(foe), { from: ctx.player.position, knock: 5 }) })
+    const hero = createHero(ctx, land, { bag, drops, herd: nights.herd, share: nights.share, points, crew, begin: crew && { at: campOf(land, ctx.room.me) }, onUse: (name, key) => use(ctx, name, key), onHit: (foe, damage) => foe.hurt(damage * nights.share(foe), { from: ctx.player.position, knock: 5 }) })
     g = { land, beacons, bag, drops, points, nights, hero, quest: createQuest(ctx, land, { bag, beacons, points, nights }), opened: new Set() }
     g.boat = boating(ctx, land, bag)
     g.animals = animals(ctx, land, bag, nights, drops)
@@ -64,7 +64,7 @@ export default defineGame({
     g.villages = neighbors(ctx, land, bag)
     if (crew) { g.crew = createCrew(ctx, land, g); beacons.crowd = () => 1 + MORE.needs * (g.crew.most - 1) }
     if (mode === 'mine') {
-      g.full = homestead(ctx, g)
+      g.unsaved = homestead(ctx, g)
       land.cropChanged = land.world.onChange
       ctx.hud.banner('My world', 'Day ' + sky.day + ' · Not ranked', 3)
     } else ctx.hud.banner(sky.night ? 'Night 1' : sky.hour < 9 && !sky.still ? 'Dawn' : 'Day 1', 'Light the four beacons', 4.5)
@@ -82,8 +82,7 @@ export default defineGame({
     // A phone has room for one box.
     const when = night ? 'Night' : 'Day', of = nights.won ? String(land.sky.day) : `${night ? nights.number : land.sky.day} of ${nights.last}`, burn = `${lit()} of ${LANDS.length}`
     if (ctx.input.touch) hud.stat('day', `${when} ${of}`, `${burn} lit`); else { hud.stat('day', when, of); hud.stat('lit', 'Beacons', burn) }
-    if (g.full?.()) hud.stat('full', 'Save full', 'Changes unsaved')
-    else if (g.full) hud.stat('full', 'Save full', null)
+    if (g.unsaved) hud.stat('unsaved', 'Not saved', g.unsaved())
     land.world.screen.fill('day', land.sky.part)
     if (nights.beast && !nights.beast.dead && nights.beast.distance() > 12) hud.marker('beast', nights.beast.center(), { icon: 'skull', color: '#ff6a5c' })
     if (ctx.time.now % 1 < dt) for (const name in PLACES) { const at = land.world.places[name], p = hero.p.position; if (at && Math.hypot(at.x - p.x, at.z - p.z) < 9 && Math.abs(at.y - p.y) < 7 && points.once(name, POINTS.place, `Found ${PLACES[name]}`)) ctx.moment('place', name) }
@@ -105,10 +104,11 @@ export default defineGame({
 const lit = () => LANDS.filter((l) => beacons.lit.has(l.id)).length
 const missing = (id) => `Needs ${beacons.open(id).map((n) => `${n.of} ${g.bag.info(n.name).name.toLowerCase()}`).join(' and ')}`
 
-/** What E and the place button do with a block. Returns true when they did something. */
-function use(ctx, name) {
+/** What E (key) and the place button do. The boat only speaks up when nothing else took it. Returns true when they did something. */
+const use = (ctx, name, key) => g.boat.use(key) || act(ctx, name) || g.boat.idle()
+function act(ctx, name) {
   const { bag, points, hero, nights } = g, { world } = land
-  if (g.boat.use() || g.villages.use() || g.animals.use() || g.farm.use(name)) return true
+  if (g.villages.use() || g.animals.use() || g.farm.use(name)) return true
   if (name === 'door') return world.use() === 'door'
   if (name === 'workbench' || name === 'furnace') { bag.open(name); return true }
   if (name === 'chest') { if (!g.crew) return openChest(ctx); const { x, y, z } = world.aimed; g.crew.chests.open(x, y, z); return true }

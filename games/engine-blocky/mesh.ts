@@ -65,9 +65,10 @@ class List { a = new Uint32Array(8192); n = 0; push(p: number, q: number) { if (
 const NONE = new Uint32Array(0), SWAY = 1 << 12, FLAME = 1 << 13, NATURAL = 1 << 15
 const lists = [new List(), new List(), new List(), new List()] as const
 interface Section { solid: Uint32Array; leaves: Uint32Array; plants: Uint32Array; fluid: Uint32Array; /** No daylight anywhere inside. */ deep: boolean }
+const same = (a: Uint32Array, b: Uint32Array) => { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true }
 const EMPTY: Section = { solid: NONE, leaves: NONE, plants: NONE, fluid: NONE, deep: false }
 
-interface Region { x: number; z: number; mid: THREE.Vector3; sections: Section[]; solid: THREE.Mesh; cut: THREE.Mesh; fluid: THREE.Mesh; open: number; all: number; leaves: number; plants: number; stale: boolean; built: boolean }
+interface Region { x: number; z: number; mid: THREE.Vector3; sections: Section[]; solid: THREE.Mesh; cut: THREE.Mesh; fluid: THREE.Mesh; open: number; all: number; leaves: number; plants: number; /** Which of its meshes have to be put together again: 1 solid, 2 cut, 4 fluid. */ stale: number; built: boolean }
 const CORNERS = new Float32Array([0, 0, 0, 0, 1, 1, 1, 1, 2, 1, 0, 3])
 
 /** One draw call: a face, repeated. */
@@ -137,7 +138,7 @@ export class WorldMesh {
     this.group.position.copy(origin); this.group.name = 'blocks'
     for (let z = 0; z < Math.ceil(d / REGION); z++) for (let x = 0; x < this.rw; x++) {
       const make = (m: THREE.Material, order: number) => { const o = new THREE.Mesh(faces(1), m); o.visible = false; o.receiveShadow = true; o.renderOrder = order; o.matrixAutoUpdate = true; this.group.add(o); return o }
-      const r: Region = { x: x * REGION, z: z * REGION, mid: new THREE.Vector3(x * REGION + 16, 0, z * REGION + 16), sections: Array.from({ length: 4 * this.sh }, () => EMPTY), solid: make(this.shades.solid, 0), cut: make(this.shades.cut, 1), fluid: make(this.shades.fluid, 2), open: 0, all: 0, leaves: 0, plants: 0, stale: false, built: false }
+      const r: Region = { x: x * REGION, z: z * REGION, mid: new THREE.Vector3(x * REGION + 16, 0, z * REGION + 16), sections: Array.from({ length: 4 * this.sh }, () => EMPTY), solid: make(this.shades.solid, 0), cut: make(this.shades.cut, 1), fluid: make(this.shades.fluid, 2), open: 0, all: 0, leaves: 0, plants: 0, stale: 0, built: false }
       r.solid.castShadow = r.cut.castShadow = true
       r.solid.customDepthMaterial = this.shades.solidDepth; r.cut.customDepthMaterial = this.shades.cutDepth
       // Grass and torches throw no shadow, deep caves are never seen by the sun.
@@ -188,17 +189,20 @@ export class WorldMesh {
       for (const k of this.dirty) {
         const y = k % 64, c = (k - y) / 64, sx = c % 256, sz = (c - sx) / 256, r = this.regions[(sz >> 1) * this.rw + (sx >> 1)]!
         if (!r.built) continue
-        r.sections[(sx & 1) + (sz & 1) * 2 + y * 4] = this.section(sx * SW, y * SH, sz * SW); r.stale = true
+        const n = (sx & 1) + (sz & 1) * 2 + y * 4, was = r.sections[n]!, now = (r.sections[n] = this.section(sx * SW, y * SH, sz * SW))
+        // Most changes touch one of the three meshes. The other two stay as they are.
+        r.stale |= (same(was.solid, now.solid) && was.deep === now.deep ? 0 : 1) | (same(was.leaves, now.leaves) && same(was.plants, now.plants) ? 0 : 2) | (same(was.fluid, now.fluid) ? 0 : 4)
       }
       this.dirty.clear()
-      for (const r of this.regions) if (r.stale) this.join(r)
+      for (const r of this.regions) if (r.stale) this.join(r, r.stale)
     }
-    const b = this.s.light.box
-    if (b[3]! < b[0]!) return
+    const b = this.s.light.boxes
+    let n = 0
+    for (let k = 0; k < b.length; k += 6) if (b[k + 3]! >= b[k]!) n += (b[k + 3]! - b[k]! + 1) * (b[k + 4]! - b[k + 1]! + 1) * (b[k + 5]! - b[k + 2]! + 1)
+    if (!n) return
     // Sending a small box is quick. When most of the world changed, everything goes at once.
-    const n = (b[3]! - b[0]! + 1) * (b[4]! - b[1]! + 1) * (b[5]! - b[2]! + 1)
     if (n > this.map.image.data!.length * 0.4) this.map.needsUpdate = true
-    else { this.box.min.set(b[0]!, b[2]!, b[1]!); this.box.max.set(b[3]! + 1, b[5]! + 1, b[4]! + 1); this.at.copy(this.box.min); three.copyTextureToTexture(this.stage, this.map, this.box, this.at) }
+    else for (let k = 0; k < b.length; k += 6) if (b[k + 3]! >= b[k]!) { this.box.min.set(b[k]!, b[k + 2]!, b[k + 1]!); this.box.max.set(b[k + 3]! + 1, b[k + 5]! + 1, b[k + 4]! + 1); this.at.copy(this.box.min); three.copyTextureToTexture(this.stage, this.map, this.box, this.at) }
     this.s.light.clean()
   }
 
@@ -214,11 +218,12 @@ export class WorldMesh {
       r.solid.castShadow = r.cut.castShadow = quality === 2 && q < 90 * 90
     }
   }
-  private join(r: Region) {
-    const s = r.sections, open = s.filter((q) => !q.deep), deep = s.filter((q) => q.deep), n = (l: Uint32Array[]) => l.reduce((k, a) => k + a.length / 2, 0)
-    r.open = n(open.map((q) => q.solid)); r.all = put(r.solid, [...open, ...deep].map((q) => q.solid), r.x, r.z)
-    r.leaves = n(s.map((q) => q.leaves)); r.plants = put(r.cut, [...s.map((q) => q.leaves), ...s.map((q) => q.plants)], r.x, r.z) - r.leaves
-    put(r.fluid, s.map((q) => q.fluid), r.x, r.z); r.stale = false
+  private join(r: Region, what = 7) {
+    const s = r.sections, n = (l: Uint32Array[]) => l.reduce((k, a) => k + a.length / 2, 0)
+    if (what & 1) { const open = s.filter((q) => !q.deep), deep = s.filter((q) => q.deep); r.open = n(open.map((q) => q.solid)); r.all = put(r.solid, [...open, ...deep].map((q) => q.solid), r.x, r.z) }
+    if (what & 2) { r.leaves = n(s.map((q) => q.leaves)); r.plants = put(r.cut, [...s.map((q) => q.leaves), ...s.map((q) => q.plants)], r.x, r.z) - r.leaves }
+    if (what & 4) put(r.fluid, s.map((q) => q.fluid), r.x, r.z)
+    r.stale = 0
   }
 
   private section(x0: number, y0: number, z0: number): Section {

@@ -14,6 +14,8 @@ export function standable(w: BlockWorld, x: number, y: number, z: number) { cons
 export type DigCost = (name: string) => number
 const waiting: number[][] = []
 let cameFrom: Int32Array | null = null, costs: Float32Array | null = null
+/** Cells the last search has written to. Only these are cleared, not the whole land. */
+const touched: number[] = []
 /**
  * Cells to walk from one place to another, up one block and down three at a time, or null
  * when there is none within `most` cells. The last cell is as near as `near`. With dig the
@@ -34,13 +36,14 @@ function search(w: BlockWorld, from: Spot, to: Spot, near: number, dig: DigCost 
   const y0 = y
   while (y > 1 && y0 - y < 5 && !w.solid(x, y - 1, z) && !w.block(x, y, z)?.liquid) y--
   if (y < 1 || y >= H - 2) return null
-  if (cameFrom?.length !== W * H * D || costs?.length !== W * H * D) { cameFrom = new Int32Array(W * H * D); costs = new Float32Array(W * H * D) }
-  cameFrom.fill(0); costs.fill(Infinity); waiting.length = 0
+  if (cameFrom?.length !== W * H * D || costs?.length !== W * H * D) { cameFrom = new Int32Array(W * H * D); costs = new Float32Array(W * H * D).fill(Infinity); touched.length = 0 }
+  for (const i of touched) { cameFrom[i] = 0; costs[i] = Infinity }
+  touched.length = waiting.length = 0
   // Cells wait in lists by steps so far plus a guess of what is left, so the best is always at hand.
   const left = (i: number, j: number, k: number) => Math.max(0, Math.abs(i - tx) + Math.abs(k - tz) + Math.max(0, ty - j) * 0.5 - near * 1.5) * bold, put = (i: number, cost: number) => { (waiting[cost] ??= []).push(i) }
   const clear = (i: number, j: number, k: number) => { const b = w.block(i, j, k); return !b ? 0 : b.solid ? (dig ? dig(b.name) : Infinity) : b.hurts ? 40 : 0 }
   // Cells are kept as index + 1, so 0 means not seen. Below 0 means done.
-  const first = at(x, y, z); cameFrom[first] = first + 1; costs[first] = 0; put(first, Math.floor(left(x, y, z)))
+  const first = at(x, y, z); cameFrom[first] = first + 1; costs[first] = 0; touched.push(first); put(first, Math.floor(left(x, y, z)))
   let level = 0, seen = 0
   while (level < waiting.length) {
     const c = waiting[level]?.pop()
@@ -66,6 +69,7 @@ function search(w: BlockWorld, from: Spot, to: Spot, near: number, dig: DigCost 
           if (h > 0) cost += clear(x, y + 2, z); else for (let q = j + 2; q <= y + 1; q++) cost += clear(u, q, v)
           const i = at(u, j, v), all = so + cost
           if (cameFrom[i]! < 0 || !(all < costs[i]!)) continue
+          if (!cameFrom[i]) touched.push(i)
           costs[i] = all; cameFrom[i] = c + 1; const next = Math.floor(all + left(u, j, v)); put(i, next); if (next < level) level = next
         }
       }

@@ -74,6 +74,12 @@ export function itemMesh(name: string, size = 1): HeldMesh {
   return m
 }
 
+/**
+ * Material for a thing of your own that has the light of its place, like armor, a boat or an arrow: relight(material, position, dt) in every
+ * update. The shape needs color, aPx (zeros) and aTile: [-1, 0, shine]. Its shader is that of everything held, so it is ready since the title.
+ */
+export const thingMaterial = (): LooseMaterial => looseMaterial(texture)
+
 /** A block or a tool for the hand of a boxBody: body.hold(blockTool('iron_pick')). */
 export function blockTool(name: string): Weapon {
   const object = new THREE.Group(), tip = new THREE.Object3D(), root = new THREE.Object3D(), m = itemMesh(name, 1), tool = /(pick|axe|shovel|sword|hoe)$/.test(name), kind = name.replace(/^.*_/, '')
@@ -122,6 +128,8 @@ export class BlockHand {
   }
   /** Takes a block or a thing into the hand. null is the bare hand. */
   hold(name: string | null) { if (name === this.next) return this; if (name) shapeFor(name); this.next = name; const w = world(); if (w) { w.tool = name; w.carried = name && w.blocks.has(name) ? w.blocks.of(name).light : 0 } return this }
+  /** Something the arm wears, like a cuff, made for thingMaterial(). It takes the material of the arm and with it its light, and lies over it at once. */
+  wear(m: THREE.Mesh) { m.material = this.material; this.arm.add(m); drawOnTop(m); return this }
   /** One stroke, for placing, hitting and eating. */
   swing(seconds = 0.3) { if (this.t > 0.55) { this.t = 0; this.long = seconds } return this }
   /** Keeps swinging while on is true. Call it every update with the state of the dig button. */

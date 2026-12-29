@@ -34,7 +34,7 @@ export function createHero(ctx, land, { bag, drops, herd, calm = false, onUse, o
     if (room.together) { hero.first = first; hero.p = p; return }
     p.onDeath = () => ctx.run.end({ title: ENDS[world.hurtBy] ?? 'Your run is over' })
     // A spare life gives room to breathe.
-    p.onRevive = () => { for (const m of ctx.mobs.list) if (!m.dead && m.kind !== 'mossback' && !m.data.friendly && m.distance(p.position) < 14) m.remove() }
+    p.onRevive = () => { for (const m of ctx.mobs.list) if (!m.dead && m.kind !== 'mossback' && herd.fights(m.kind) && m.distance(p.position) < 14) m.remove() }
     hero.first = first; hero.p = p
   }
   const swing = (seconds) => { crew?.().company.swing(); if (hand) hand.swing(seconds); else body.play('slash') }
@@ -99,7 +99,7 @@ export function createHero(ctx, land, { bag, drops, herd, calm = false, onUse, o
     get max() { return max },
     grow(n) { max += n; p.maxHealth = max; p.heal(max); fx.heal(p.position) },
     turnView() { stand(!hero.first) },
-    /** A creature in reach right in front, else null. A block that is nearer goes first when the creature stands aside. */
+    /** A creature in reach right in front, else null. Friends like the wolf are never in the way. A block that is nearer goes first when the creature stands aside. */
     foe() { if (calm) return null; const h = world.aimed; return herd.ahead(3.3, 0.36) ?? (h && h.distance < 2.6 ? null : herd.ahead(3.3, 0.7)) },
     update(dt) {
       note -= dt
@@ -113,11 +113,11 @@ export function createHero(ctx, land, { bag, drops, herd, calm = false, onUse, o
       // Told once, and again after the player has recovered.
       if (weak !== p.health < p.maxHealth * (weak ? 0.5 : 0.25)) { weak = !weak; if (weak) ctx.moment('low-health') }
       const fire = !shooting && input.down('fire'), foe = hero.foe()
-      if (fire && foe) { if (!foe.data?.friendly && ctx.time.now > next) hit(foe) } else if (!hand && fire && ctx.time.now > next) { next = ctx.time.now + 0.42; body.play('slash') }
+      if (fire && foe) { if (ctx.time.now > next) hit(foe) } else if (!hand && fire && ctx.time.now > next) { next = ctx.time.now + 0.42; body.play('slash') }
       hand?.work(fire && !foe)
       dig(dt, fire && !foe)
       if (input.pressed('build')) { place(false); build = 0.34 } else if (input.down('build')) { build -= dt; if (build <= 0) { place(1); build = 0.2 } }
-      if (input.pressed('interact')) { const h = world.aim(num('reach')); if (!onUse(h?.name ?? '')) swing(0.25) }
+      if (input.pressed('interact')) { const h = world.aim(num('reach')); if (!onUse(h?.name ?? '', true)) swing(0.25) }
     },
   }
   stand(true)

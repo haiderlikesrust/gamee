@@ -118,7 +118,8 @@ Recipes for tools, torches, furniture and food are ready. More: `recipes: [...RE
 Keeps beasts around the player. By day woolly, rootling, clucker, longear. At night trudger (slow), springer (leaps), lampling (throws fire). In caves lurker (looks like a rock). All warn before they hit, never through a wall, burn at sunrise and stay away from torches.
 
 - `sky`, `drops`, `day: 8`, `night: 6`, `cave: 4` (how many near the player, 0 for none), `kinds: { night: ['trudger'] }`, `power: 1` or a function, `onBeaten(kind, mob)`, `names`.
-- `herd.spawn(kind, at, { yaw, health, speed })`, `herd.ahead(reach = 3)`, `herd.strike(damage, reach = 3)`.
+- `herd.spawn(kind, at, { yaw, health, speed })`, `herd.ahead(reach = 3)`, `herd.strike(damage, reach = 3)`. `herd.many('night')` counts a group, `herd.fights(kind)` is false for animals.
+- `defineMind(kind, { group: 'friend' })` is for one that belongs to the player: the herd neither counts nor removes it and no blow finds it. `mob.data.own = 1` keeps an animal the same way. In `onBeaten(kind, mob, hit)`, `hit.cause` is what your own `mob.hurt(n, { cause: 'wolf' })` said.
 - The finale comes only when called: `herd.spawn('mossback', world.spawnSpots({ min: 18, max: 30 })[0])`. It breaks walls and fights in three parts, faster each time. Its health is 420, give 800 or more for a finale.
 - `defineMind('trudger', { health: 40, speed: 2, damage: 8, loot: [['iron', 0, 2]] })` changes a kind.
 
