@@ -18,7 +18,7 @@ import type { TalkView } from './use-talk'
 // can change. What this site cannot do has to be settled before the launch. Everything else can be skipped.
 
 const NAME = Object.fromEntries(MILESTONES.map((m) => [m.id, m.name])) as Record<BuildStep, string>
-export const box = 'mt-3 rounded-[22px] bg-sunken px-4 py-5 sm:px-6 dark:bg-line/50'
+export const box = 'mt-3 rounded-[22px] bg-sunken px-4 py-5 @lg:px-6 dark:bg-line/50'
 const word = (n: number) => ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven'][n] ?? `${n}`
 
 const NO_ANSWER = 'The questions did not load. Try again, or go on. If something has to be settled first, the launch tells you, and it costs nothing.'
@@ -121,7 +121,7 @@ const Payouts = ({ config, className }: { config: PublicConfig | undefined; clas
   ? <p role="status" className={cx('text-[15px]', className)}><b className="font-semibold">Payouts are switched off on this site right now.</b> What comes in for players is saved until they are on.</p>
   : <PayoutsPaused on={!!config?.paused.payouts} className={cx('bg-surface! dark:bg-line!', className)} />)
 
-export const tile = 'flex min-h-14 w-full items-center gap-3 rounded-[18px] bg-surface px-5 py-3 text-left font-semibold leading-snug transition hover:bg-line/40 dark:bg-line dark:hover:bg-line/70'
+export const tile = 'flex min-h-14 w-full items-center gap-3 rounded-[18px] bg-surface px-4 py-3 text-left font-semibold leading-snug transition hover:bg-line/40 dark:bg-line dark:hover:bg-line/70'
 
 function Ask({ talk, loose, view, config, q, at, of, others, first, held, again, moved, onGive, onBack, onSkip }: {
   talk: State; loose: ReactNode; view: TalkView; config: PublicConfig | undefined; q: Question; at: number; of: number; /** There are open questions that can be skipped. */ others: boolean; first: boolean; held: boolean; again: boolean; moved: boolean
@@ -161,7 +161,7 @@ function Ask({ talk, loose, view, config, q, at, of, others, first, held, again,
       {q.where && <p className="mt-1 max-w-[62ch] text-pretty text-[17px] leading-relaxed text-ink-2">{q.where}</p>}
       <h3 ref={head} id={id} tabIndex={-1} className="mt-1 scroll-mt-28 scroll-mb-40 text-balance text-2xl leading-tight outline-none">{q.text}</h3>
       {q.topic === 'coins' && !q.after && <Payouts config={config} className="mt-3" />}
-      <div role="group" aria-labelledby={id} className="mt-4 grid gap-2 sm:grid-cols-2">
+      <div role="group" aria-labelledby={id} className="mt-4 grid gap-2 @sm:grid-cols-2">
         {q.answers.map((a) => (
           <button key={a.id} type="button" aria-pressed={was?.pick === a.id} onClick={() => onGive({ question: q, pick: a.id })} className={cx(tile, was?.pick === a.id && 'outline-[2.5px] outline-ink outline-solid')}>{a.text}</button>
         ))}

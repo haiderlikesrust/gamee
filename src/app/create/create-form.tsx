@@ -21,11 +21,13 @@ import { TEMPLATES, type GamePlan, type TemplateId } from '@/lib/types'
 import { CoinStep } from './coin-step'
 import { blankForm, checkCoin, checkGame, checkRules, clearSaved, finish, loadSaved, hasRules, promptParts, saveDraft, STEPS, withIdea, type Form, type Step } from './form'
 import { GameStep } from './game-step'
-import { IdeaLine } from './idea'
+import { EarlierText, IdeaLine } from './idea'
 import { LaunchSheet, useLaunch } from './launch'
 import { usePlan } from './plan'
 import { RulesStep } from './rules-step'
 import { StartLine, type Choice } from './start'
+import { Stage } from './stage'
+import { StagePanel } from './stage-panel'
 import { StepNav } from './steps'
 import { Summary } from './summary'
 import { useTalk } from './use-talk'
@@ -57,15 +59,17 @@ function OpenLine({ open: [first, ...more], onGo, className }: { open: Open[]; o
 const NOBODY: Plays = { rooms: [] }
 const has = (problems: Problems) => Object.keys(problems).length > 0
 
-function openStep(step: Step, how: 'push' | 'replace' = 'push') {
-  const url = step === 'coin' ? '/create' : `/create?step=${step}`
+/** panel: what stands beside the text of the game. The address knows it, so Back on a phone closes it. */
+function openStep(step: Step, how: 'push' | 'replace' = 'push', panel = false) {
+  const url = step === 'coin' ? '/create' : `/create?step=${step}${panel ? '&panel=1' : ''}`
   if (how === 'push') window.history.pushState(null, '', url)
   else window.history.replaceState(null, '', url)
 }
 
 export function CreateForm({ incoming, starters }: { incoming: { name: string; symbol: string; /** The base game they came from. */ start?: TemplateId; /** The game in a sentence, from the home page. */ prompt?: string }; starters: Choice[] }) {
-  const asked = useSearchParams().get('step')
+  const address = useSearchParams(), asked = address.get('step')
   const step: Step = STEPS.find((s) => s === asked) ?? 'coin'
+  const panel = step === 'game' && address.has('panel')
   const { isDemo } = useWallet()
   const config = useConfig()
   const c = config.data
@@ -160,24 +164,32 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
 
   const title = useRef<HTMLHeadingElement>(null)
   const wantsProblem = useRef<boolean | 'open'>(false)
-  const shown = useRef(step)
+  const panelTitle = useRef<HTMLHeadingElement>(null)
+  const box = useRef<HTMLTextAreaElement>(null)
+  const place = panel ? 'panel' : step
+  const shown = useRef<typeof place>(place)
   useEffect(() => {
-    if (shown.current === step) return
-    shown.current = step
+    const was = shown.current
+    if (was === place) return
+    shown.current = place
     if (wantsProblem.current === 'open') showOpen()
     else if (wantsProblem.current) showProblem()
-    else {
+    else if (place === 'panel') panelTitle.current?.focus({ preventScroll: true })
+    // The stage puts somebody back on Next when the panel closes.
+    else if (was !== 'panel' || place !== 'game') {
       window.scrollTo(0, 0)
       title.current?.focus({ preventScroll: true })
     }
     wantsProblem.current = false
-  }, [step])
+  }, [place])
 
   const goToProblem = (at: Step, key?: string) => {
     if (at === 'rules' && key) setTarget({ key })
-    if (at === step) return void (at !== 'rules' && requestAnimationFrame(() => showProblem()))
+    // Of the game only the text stands on the stage itself. Everything else is in the panel.
+    const beside = at === 'game' && !!key && key !== 'prompt'
+    if (at === step && (at !== 'game' || beside === panel)) return void (at !== 'rules' && requestAnimationFrame(() => showProblem()))
     wantsProblem.current = at !== 'rules'
-    openStep(at)
+    openStep(at, 'push', beside)
   }
 
   /** What has to be settled comes up as the question it is, wherever they were. */
@@ -192,9 +204,9 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
       return goToProblem(COIN_FIELDS.includes(field) ? 'coin' : 'rules', field)
     }
     setLed((n) => n + 1)
-    if (step === 'game') return void requestAnimationFrame(showOpen)
+    if (panel) return void requestAnimationFrame(showOpen)
     wantsProblem.current = 'open'
-    openStep('game')
+    openStep('game', 'push', true)
   }
 
   /** Somebody who wants to go on without having seen the questions is shown them once. The next press goes on. */
@@ -205,7 +217,8 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
     setHeld(true)
     arrives.current = true
     talk.view.read()
-    document.getElementById('questions')?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    if (!panel) openStep('game', 'push', true)
+    else document.getElementById('questions')?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
     return true
   }
 
@@ -241,12 +254,21 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
       if (has(checkCoin(form, c))) return goToProblem('coin')
       if (next === 'rules' && has(checkGame(form, plays))) {
         setChecked((x) => ({ ...x, game: true }))
-        return goToProblem('game')
+        return goToProblem('game', Object.keys(checkGame(form, plays))[0])
       }
       if (next === 'rules' && holds()) return
     }
     openStep(next)
   }
+
+  /** Done with the text: the AI reads it, and what it makes of it stands beside it. */
+  const next = () => {
+    if (checkGame(form).prompt) { setChecked((x) => ({ ...x, game: true })); return goToProblem('game', 'prompt') }
+    void plan.finalise().catch(() => {})
+    talk.view.read()
+    if (!panel) openStep('game', 'push', true)
+  }
+  const toText = () => { if (panel) openStep('game', 'replace'); requestAnimationFrame(() => setTimeout(() => box.current?.focus(), 60)) }
 
   const { plugins: noPacks, brief: noLine, together: noWay, ...refusedFields } = refused
   const refusedCoin = Object.fromEntries(Object.entries(refusedFields).filter(([k]) => COIN_FIELDS.includes(k)))
@@ -270,7 +292,7 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
     setChecked({ coin: true, game: true, rules: true })
     setRefused({})
     if (has(checkCoin(form, c))) return goToProblem('coin')
-    if (has(checkGame(form, plays))) return goToProblem('game')
+    if (has(checkGame(form, plays))) return goToProblem('game', Object.keys(checkGame(form, plays))[0])
     const [first] = Object.keys(inRules)
     if (first) return goToProblem('rules', first)
     if (open.length) return lead()
@@ -329,28 +351,69 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
     : step === 'game' ? 'Rules are optional. You can launch now and write them later.'
     : isDemo ? 'You sign once, with a demo wallet.' : 'You sign once. Your wallet shows the exact cost.'
 
+  const news = (
+    <>
+      {unfinished && !launching && (
+        <div role="status" className={cx('mb-6 flex flex-col gap-4 rounded-card p-5', step === 'game' ? 'bg-sunken dark:bg-line/50' : 'bg-surface sm:flex-row sm:items-center sm:justify-between sm:px-7')}>
+          <p><b className="font-semibold">{isSigned ? `You signed a launch for ${unfinished.name}, but it was never confirmed here.` : `A launch for ${unfinished.name} was begun, and your wallet never said whether you signed it.`}</b> Check it before launching anything new.</p>
+          <Button tone="ink" onClick={() => void checkAgain(unfinished)}>Check that launch</Button>
+        </div>
+      )}
+
+      {c?.paused.launches && <p role="status" className={cx('mb-6 rounded-card p-5', step === 'game' ? 'bg-sunken dark:bg-line/50' : 'bg-surface sm:px-7')}><b className="font-semibold">New launches are paused on this site right now.</b> You can prepare everything. Your draft stays in this browser until launches go on.</p>}
+    </>
+  )
+  const noPrices = config.error && (
+    <div>
+      <h2 className="text-2xl">Prices did not load</h2>
+      <p className="mt-2 text-ink-2">{config.error.message} You can keep editing. Your draft is saved in this browser.</p>
+      <Button tone="ink" className="mt-5" onClick={() => void config.refresh()}>Try again</Button>
+    </div>
+  )
+  const over = loaded && (form.name || form.logo || form.prompt) && <div className="mt-2 text-center"><Button tone="ghost" size="sm" className="h-11!" onClick={startOver}>Start over</Button></div>
+  const inGame = step !== 'coin' && (form.economy.items.length > 0 || form.economy.tiers.length > 1) && <CoinInGameCard name={form.name} symbol={form.symbol} economy={form.economy} className="mt-4" />
+  const sheet = <LaunchSheet key={shows} state={launching} name={form.name.trim()} isDemo={isDemo} onClose={close} onRetry={() => void go()} onCheck={(p) => void checkAgain(p)} onForget={(p) => void forget(p)} onFix={fix} fix={refusedOpen ? (refusedOpen === 'open_line' ? 'Go to the brief' : 'Go to the question') : undefined} />
+
+  if (step === 'game') {
+    return (
+      <Stage form={form} plan={plan.plan} busy={plan.busy} sure={!!plan.plan?.ours || (!!talk.view.talk && !talk.view.stale && !talk.view.talk.ask.missing)} starters={starters} error={problems.game.prompt} title={title} box={box} panel={panel}
+        notes={form.before && <EarlierText text={form.before} onBack={() => { change({ prompt: form.before, before: undefined }); box.current?.focus() }} />}
+        onStep={goTo} onChange={change} onNext={next} onDone={() => { if (panel) { void plan.finalise().catch(() => {}); talk.view.read() } }}>
+        <style>{`:root{--dock:${panel ? '6rem' : '12rem'}}`}</style>
+        {panel && (
+          <StagePanel head={panelTitle} onClose={() => openStep('game', 'replace')} foot={(
+            <>
+              {settles ? <OpenLine open={open} onGo={lead} className="mx-auto mb-1 max-w-full" /> : <p className={cx('mb-2 text-center text-[13px]', wrong ? 'font-medium text-down' : 'text-ink-2')} role={wrong ? 'alert' : undefined}>{note}</p>}
+              <div className="flex gap-2"><Button size="lg" className="px-5! text-base!" onClick={() => goTo('rules')}>Your rules</Button>{start}</div>
+            </>
+          )}>
+            {news}
+            <GameStep onWrite={toText} form={form} own={typed} problems={problems.game} refusedPacks={noPacks} config={c} plan={plan} starters={starters} talk={{ ...talk.view, set: onTalk }} held={held} led={led} onRule={makeRule} onChange={change} onPlugins={setPlugins} onPlanEvent={planEvent} />
+            <section aria-label="Launch summary" className="mt-8 border-t border-line pt-6">
+              {c ? <Summary form={form} written={hasRules(typed)} base={base} second={second} plays={plays ?? NOBODY} buyback={plan.plan?.buyback} asked={plan.plan?.asked} config={c}>{null}</Summary> : noPrices || <div role="status" aria-label="Loading launch details" className="h-[320px] animate-pulse rounded-[20px] bg-sunken" />}
+            </section>
+            {inGame}
+            {over}
+          </StagePanel>
+        )}
+        {sheet}
+      </Stage>
+    )
+  }
+
   return (
     <Page className={'pt-4'}>
       {/* The bar at the bottom of a small screen. Messages appear above it. */}
       <style>{`@media (max-width:${wide ? 1279.98 : 1023.98}px){:root{--dock:calc(${settles ? '8.25rem' : '5.5rem'} + env(safe-area-inset-bottom))}}`}</style>
       <StepNav step={step} title={title} onGo={goTo} />
 
-      {unfinished && !launching && (
-        <div role="status" className="mb-6 flex flex-col gap-4 rounded-card bg-surface p-5 sm:flex-row sm:items-center sm:justify-between sm:px-7">
-          <p><b className="font-semibold">{isSigned ? `You signed a launch for ${unfinished.name}, but it was never confirmed here.` : `A launch for ${unfinished.name} was begun, and your wallet never said whether you signed it.`}</b> Check it before launching anything new.</p>
-          <Button tone="ink" onClick={() => void checkAgain(unfinished)}>Check that launch</Button>
-        </div>
-      )}
-
-      {c?.paused.launches && <p role="status" className="mb-6 rounded-card bg-surface p-5 sm:px-7"><b className="font-semibold">New launches are paused on this site right now.</b> You can prepare everything. Your draft stays in this browser until launches go on.</p>}
-
+      {news}
       {/* The rulebook needs the room, so the summary moves under it earlier. */}
       <div className={cx('grid grid-cols-1 items-start gap-6', wide ? 'xl:grid-cols-[minmax(0,1fr)_340px] xl:gap-10' : 'lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-8')}>
         <div className="min-w-0 space-y-5">
           {step === 'coin' && incoming.prompt && form.prompt === incoming.prompt && <IdeaLine text={form.prompt} />}
           {step === 'coin' && from && <StartLine start={from} starters={starters} onStart={onStart} />}
           {step === 'coin' && <CoinStep form={form} problems={problems.coin} config={c} onChange={change} />}
-          {step === 'game' && <GameStep form={form} own={typed} problems={problems.game} refusedPacks={noPacks} config={c} plan={plan} starters={starters} talk={{ ...talk.view, set: onTalk }} held={held} led={led} onRule={makeRule} onChange={change} onPlugins={setPlugins} onPlanEvent={planEvent} />}
           {step === 'rules' && (
             <RulesStep making={making} onHeard={talk.heard} onStarted={() => setMaking(null)} form={form} config={c} plan={plan} offers={talk.offers} problems={problems.rules} checked={!!checked.rules} suggested={suggested} open={chapter} target={target}
               onOpen={setChapter} onChange={change} onSuggested={setSuggested} onPlugins={setPlugins} onBack={() => openStep('game')} />
@@ -365,21 +428,16 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
                 <div className={cx('mt-5 hidden', wide ? 'xl:block' : 'lg:block')}>
                   {step === 'coin' ? <Button tone="ink" size="lg" className="w-full" onClick={() => goTo('game')}>Next: your game</Button> : start}
                   {settles && <OpenLine open={open} onGo={lead} className="mx-auto mt-1.5 max-w-full" />}
-                  {step === 'game' && <Button tone="ghost" size="lg" className="mt-1.5 w-full text-base!" onClick={() => goTo('rules')}>Next: your rules</Button>}
                 </div>
                 {/* Between a phone and a wide screen the bar at the bottom says it already. */}
                 {!settles && <p className={cx('mt-3 text-center text-[15px]', wide ? 'md:max-xl:sr-only' : 'md:max-lg:sr-only', wrong ? 'font-medium text-down' : 'text-ink-3')} role={wrong ? 'alert' : undefined}>{note}</p>}
               </Summary>
             ) : config.error ? (
-              <div>
-                <h2 className="text-2xl">Prices did not load</h2>
-                <p className="mt-2 text-ink-2">{config.error.message} You can keep editing. Your draft is saved in this browser.</p>
-                <Button tone="ink" className="mt-5" onClick={() => void config.refresh()}>Try again</Button>
-              </div>
+              noPrices
             ) : <div role="status" aria-label="Loading launch details" className="h-[520px] animate-pulse rounded-[20px] bg-sunken" />}
           </Card>
-          {step !== 'coin' && (form.economy.items.length > 0 || form.economy.tiers.length > 1) && <CoinInGameCard name={form.name} symbol={form.symbol} economy={form.economy} className="mt-4" />}
-          {loaded && (form.name || form.logo || form.prompt) && <div className="mt-2 text-center"><Button tone="ghost" size="sm" className="h-11!" onClick={startOver}>Start over</Button></div>}
+          {inGame}
+          {over}
         </aside>
       </div>
 
@@ -389,12 +447,11 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
             : <p aria-hidden className={cx('mr-auto text-[15px] max-md:hidden', wrong ? 'font-medium text-down' : 'text-ink-2')}>{note}</p>}
           <div className="flex w-full shrink-0 gap-2 md:w-[380px]">
             {step === 'coin' ? <Button tone="ink" size="lg" className="w-full" onClick={() => goTo('game')}>Next: your game</Button> : start}
-            {step === 'game' && <Button size="lg" onClick={() => goTo('rules')}>Rules</Button>}
           </div>
         </div>
       </div>
 
-      <LaunchSheet key={shows} state={launching} name={form.name.trim()} isDemo={isDemo} onClose={close} onRetry={() => void go()} onCheck={(p) => void checkAgain(p)} onForget={(p) => void forget(p)} onFix={fix} fix={refusedOpen ? (refusedOpen === 'open_line' ? 'Go to the brief' : 'Go to the question') : undefined} />
+      {sheet}
     </Page>
   )
 }
