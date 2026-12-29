@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import sharp from 'sharp'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -17,7 +17,7 @@ vi.mock('../src/lib/server/ai/playtest', async (original) => ({
   playtest: async () => ({ screenshot: pt.shot, report: { ok: true, reasons: [], readyMs: 500, runStarted: true, runsEnded: 1, bestScore: 10, errors: [], blocked: [], blank: false, fps: { average: 60, low: 50 }, drawCalls: 50, triangles: 900, moments: [], rules: [], stands: [], waiting: [], software: false, browser: 'test', durationMs: 1 } }),
 }))
 const D = await import('../src/lib/server/db'), L = await import('../src/lib/server/ledger'), O = await import('../src/lib/server/ai/openrouter'), V = await import('../src/lib/server/ai/versions'), J = await import('../src/lib/server/ai/jobs')
-const { runJob } = await import('../src/lib/server/ai/builder')
+const { runJob } = await import('../src/lib/server/ai/builder'), { fixedProblem } = await import('../src/lib/server/ai/parts')
 
 const router = new FakeRouter()
 beforeAll(async () => { await router.start(); O.useFakeOpenRouter(router.url); pt.shot = await sharp({ create: { width: 960, height: 540, channels: 3, background: '#224466' } }).jpeg().toBuffer() })
@@ -59,6 +59,8 @@ const LETTERS = {
 const letters = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16)
 
 describe('a coin from before there were parts', () => {
+  // The page for the job that builds a missing part is there, and no other game is told of it.
+  beforeAll(() => writeFileSync('games/docs/new-part.md', '# New part: a thing no part does'))
   for (const kind of ['playable', 'core', 'autofix', 'request'] as const) test(`reads the same letters as before: ${kind}`, async () => {
     const id = await coin(`old-${kind}`)
     vi.stubEnv('PARTS', 'on')
@@ -125,6 +127,17 @@ describe('a protected file', () => {
     expect(said(2)).toContain('Not accepted. mine.js is a copy')
     expect(said(3)).toContain('main.js does not use it any more')
     expect(row(id).version_n).toBe(1)
+  })
+  test('counts as left out when its line is only a comment, and lines that stood in two files before are no copy', async () => {
+    const id = await guarded(), from = path.join(V.versionDir(id, 1), 'src'), now = path.join(V.jobDir(id, 'x'))
+    cpSync(from, now, { recursive: true })
+    const main = readFileSync(path.join(now, 'main.js'), 'utf8')
+    writeFileSync(path.join(now, 'main.js'), `${main.replace("import { speed } from './rules.js'", "// import { speed } from './rules.js'\nconst speed = 9")}\n`)
+    expect(fixedProblem(from, now)).toContain('main.js does not use it any more')
+    writeFileSync(path.join(now, 'main.js'), main.replace('import { speed }', 'import {\n  speed,\n}'))
+    expect(fixedProblem(from, now)).toBeNull()
+    writeFileSync(path.join(from, 'twin.js'), GUN); writeFileSync(path.join(now, 'twin.js'), `${GUN}export const more = 1\n`)
+    expect(fixedProblem(from, now)).toBeNull()
   })
   test('that was changed in some other way is found before anybody gets it, in a repair as well', async () => {
     for (const kind of ['core', 'autofix'] as const) {

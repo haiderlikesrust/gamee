@@ -55,10 +55,12 @@ const NOT_NEEDED = ['guide-list', 'example', 'card-packs']
 const LOOK_OF = (doc: string): GameLook | null => (/^real(-|$)/.test(doc) ? 'real' : /^blocky(-|$)/.test(doc) ? 'blocky' : null)
 /** Models and props are made of clay, the other three guides fit every look. */
 const CLAY = ['models', 'props']
+/** The job that builds a missing part gets this one with its task. In the list of pages it would change what every game reads, also those from before there were parts. */
+const OWN_JOB = 'new-part'
 /** The guides whose calls exist in the engine of this look and go with its picture. */
 function docsFor(look: GameLook) {
   const dir = path.resolve('games/docs')
-  return (existsSync(dir) ? readdirSync(dir) : []).flatMap((f) => (f.endsWith('.md') ? [f.slice(0, -3)] : [])).filter((n) => NAME.test(n) && (LOOK_OF(n) ?? look) === look && (look === 'soft' || !CLAY.includes(n))).sort()
+  return (existsSync(dir) ? readdirSync(dir) : []).flatMap((f) => (f.endsWith('.md') ? [f.slice(0, -3)] : [])).filter((n) => NAME.test(n) && n !== OWN_JOB && (LOOK_OF(n) ?? look) === look && (look === 'soft' || !CLAY.includes(n))).sort()
 }
 const docFile = (name: string) => path.resolve('games/docs', `${name}.md`)
 const readGuide = (name: string) => readDoc(docFile(name), `The guide "${name}"`)
@@ -89,5 +91,5 @@ export function guidePage(name: unknown, look: GameLook): { text: string } | { n
   const n = typeof name === 'string' ? name.trim().replace(/^(games\/)?docs\//, '').replace(/\.md$/, '') : ''
   const part = parts.find((p) => p.name === n)
   if (part) return { text: part.text }
-  return docs.includes(n) ? { text: withParts(readGuide(n), null) } : { names: [...parts.map((p) => p.name), ...docs] }
+  return docs.includes(n) || (n === OWN_JOB && existsSync(docFile(n))) ? { text: withParts(readGuide(n), null) } : { names: [...parts.map((p) => p.name), ...docs] }
 }

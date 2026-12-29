@@ -139,19 +139,19 @@ export async function runJob(jobId: string, stop: AbortSignal = new AbortControl
     let left: string[] = []
     if (!resumed) {
       copySource(path.join(versionDir(game.id, from), 'src'), work)
+      // The second try at a missing part goes on with the files of the first, and whatever was sent back before that is in them.
+      const first = missing?.files, on = first && first !== job.id ? kvGet<number>(baseKey(first)) : undefined, tried = on !== undefined && existsSync(jobDir(game.id, first!)) ? first : undefined
       // Paid for by a job that had to stop when its version was taken down.
       const before = from === base && job.kind === 'milestone' ? carried(game.id, job.milestone!) : null
       if (before) {
         left = carryOver(jobDir(game.id, before.job), path.join(versionDir(game.id, before.base), 'src'), work)
         resumed = true
-      } else if (back && from === base && existsSync(tryDir(game.id, back.id))) {
+      } else if (back && !tried && from === base && existsSync(tryDir(game.id, back.id))) {
         left = carryOver(path.join(tryDir(game.id, back.id), 'src'), path.join(versionDir(game.id, back.base_n), 'src'), work)
         resumed = true
       }
-      // The second try at a missing part goes on with the files of the first.
-      const tried = missing?.files === job.id ? undefined : missing?.files, on = tried ? kvGet<number>(baseKey(tried)) : undefined
-      if (tried && on !== undefined && existsSync(jobDir(game.id, tried))) left = carryOver(jobDir(game.id, tried), path.join(versionDir(game.id, on), 'src'), work)
-      if (tried) forget(game.id, tried)
+      if (tried) left = carryOver(jobDir(game.id, tried), path.join(versionDir(game.id, on!), 'src'), work)
+      if (first && first !== job.id) forget(game.id, first)
       kvSet(baseKey(job.id), base)
       if (before) forget(game.id, before.job)
     }
@@ -652,9 +652,11 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
         budgetUsd: () => (left() - 10) / USD, onCharge: charge(milestoneNote(job)),
       })
     } catch (e) {
+      // Also when this program is stopped, or a server that starts again and again would give it minutes without end.
+      clock?.add(Date.now() - asked)
       if (e instanceof BudgetError) return lastChance('It used its whole budget')
       // The model never came to an end. That is a failed try, and not a job that somebody has stopped.
-      if (clock && e instanceof StoppedError && !c.signal.aborted) { clock.add(Date.now() - asked); return lastChance(NO_TIME) }
+      if (clock && e instanceof StoppedError && !c.signal.aborted) return lastChance(NO_TIME)
       throw e
     }
     clock?.add(Date.now() - asked)
@@ -698,7 +700,8 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
         } else if (name === 'generate_texture') {
           if (textures >= MAX_TEXTURES) throw new ToolError(`The limit is ${MAX_TEXTURES} textures per job.`)
           texturePath(ws, args.name)
-          result = await makeTexture(c, args, left, charge('texture'))
+          const began = Date.now()
+          try { result = await makeTexture(c, args, left, charge('texture')) } finally { clock?.add(Date.now() - began) }
           textures++
         } else if (name === 'finish') {
           const hash = hashSource(ws.root)

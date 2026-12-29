@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, test } from 'vitest'
 import type { Part } from '../src/lib/parts'
-import { guidePage } from '../src/lib/server/ai/guides'
+import type { TemplateId } from '../src/lib/types'
+import { guidePage, pagesFor, templateGuide } from '../src/lib/server/ai/guides'
 import { bundle, readManifest, scanSource } from '../src/lib/server/ai/policy'
 import { alone, build } from './room-kit'
 
@@ -71,9 +72,12 @@ describe('the guide for a new part', () => {
   const guide = text('games/docs/new-part.md'), blocks = [...guide.matchAll(/```(js|json)\n([\s\S]*?)```/g)].map((m) => m[2]!), made: string[] = []
   afterAll(() => { for (const d of made) rmSync(d, { recursive: true, force: true }) })
 
-  test('is short, and every game can read it', () => {
+  test('is short, can be read in every look, and stands in no list', () => {
     expect(guide.length).toBeLessThanOrEqual(6000)
     for (const look of ['real', 'soft', 'blocky'] as const) expect(guidePage('new-part', look)).toHaveProperty('text')
+    // The job for a missing part gets it with its task. In the list it would change what every other game reads.
+    for (const t of readdirSync('games/templates')) for (const small of [true, false]) expect(pagesFor(templateGuide(t as TemplateId), small).more, t).not.toContain('new-part')
+    expect((guidePage('nothing', 'real') as { names: string[] }).names).not.toContain('new-part')
     // Parts it sends the reader to.
     for (const [, id] of guide.matchAll(/part\(\{ show: "([\w-]+)" \}\)/g)) expect(ids).toContain(id)
   })
