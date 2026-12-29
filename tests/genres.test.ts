@@ -5,7 +5,7 @@ import { MANIFEST, sandbox } from './builder-helpers'
 
 const project = path.resolve(import.meta.dirname, '..')
 // The whole library, also the games that a server only shows when it is told to.
-const root = sandbox({ AI_MODE: 'demo', PLOOT_TEST_GAMES: 'motorsport' })
+const root = sandbox({ AI_MODE: 'demo', PLOOT_TEST_GAMES: 'gunrace' })
 const { GENRES } = await import('../src/lib/server/ai/genres')
 const { nearestOf, templateProblem, templatesOnDisk } = await import('../src/lib/server/ai/templates')
 const { effectProblems, planFor, templateFromWords } = await import('../src/lib/server/ai/plan')
@@ -21,7 +21,7 @@ const rows = readFileSync(path.join(project, 'docs/TEMPLATES.md'), 'utf8').match
   .map(([, id, name, line, catches]) => ({ id: id!, name: name!, line: line!, catches: catches!.split(', ') }))
 
 test('the library is the list in docs/TEMPLATES.md, and every template has a cover', () => {
-  expect(rows).toHaveLength(26)
+  expect(rows).toHaveLength(27)
   expect(rows.map(({ id, name, line }) => ({ id, name, blurb: `${line}.` }))).toEqual(TEMPLATE_IDS.map((id) => ({ id, name: TEMPLATES[id].name, blurb: TEMPLATES[id].blurb })))
   for (const id of TEMPLATE_IDS) expect(existsSync(path.join(project, 'public', TEMPLATES[id].cover)), id).toBe(true)
 })
@@ -48,6 +48,7 @@ const OWNERS: [accept: string, prompt: string][] = [
   ['racer', 'need for speed, tokyo at night, sideways round every corner'],
   ['racer', 'chase the ghost of my own best time around a snowy mountain circuit on a superbike, leaderboard for fastest holder'],
   ['motorsport', 'super realistic racing game on a road by the sea, real physics, everybody starts at the red lights'],
+  ['gunrace', 'a realistic race with guns on the cars'],
   ['runner', 'sonic but hes a green candle'],
   ['runner', 'only up. climb floating junk, slip once and ur back at the bottom'],
   ['runner', 'platfromer like celeste'],
@@ -158,7 +159,7 @@ test('every genre has words, neighbours, a shop that works and three ranks', asy
     expect(economy.items.map((i) => i.description), id).toEqual(g.shop.map((i) => i[1]))
 
     // Every car of the race drives the same, so there is nothing to sell yet. See sellsNothing() in src/lib/base-limits.ts.
-    if (id === 'motorsport') { expect(economy.items).toEqual([]); continue }
+    if (id === 'motorsport' || id === 'gunrace') { expect(economy.items).toEqual([]); continue }
     const by = (kind: string) => economy.items.filter((i) => i.kind === kind)
     expect([by('consumable').length, by('unlock').length, by('cosmetic').length], id).toEqual([2, 2, 1])
     for (const i of by('consumable')) expect(i.price, i.name).toBeLessThanOrEqual(50_000)
@@ -227,7 +228,7 @@ test('the nearest template is itself, then a neighbour, and there is always one'
   const now = Object.fromEntries(TEMPLATE_IDS.slice(4).map((t) => [t, nearestOf(t, ['fps', 'slasher', 'racer', 'runner'])]))
   expect(now).toEqual({
     survivors: 'fps', royale: 'fps', skies: 'racer', tanks: 'fps', fighter: 'slasher', dungeon: 'slasher', horror: 'fps', dash: 'runner', towers: 'fps', blocks: 'runner',
-    farm: 'runner', tycoon: 'runner', tactics: 'runner', football: 'runner', carball: 'racer', motorsport: 'racer', golf: 'runner', puzzle: 'runner', party: 'runner', rhythm: 'runner', city: 'racer', cards: 'runner',
+    farm: 'runner', tycoon: 'runner', tactics: 'runner', football: 'runner', carball: 'racer', motorsport: 'racer', gunrace: 'racer', golf: 'runner', puzzle: 'runner', party: 'runner', rhythm: 'runner', city: 'racer', cards: 'runner',
   })
 })
 

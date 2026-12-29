@@ -512,6 +512,19 @@ export const GENRES: Record<TemplateId, Genre> = {
     shop: [],
     ranks: ['Test driver', 'Race driver', 'Team principal'],
   },
+  gunrace: {
+    near: ['motorsport', 'racer', 'carball'],
+    has: ['motorsport', 'racer'],
+    does: [
+      ['realistic (?:car )?rac(?:e|es|ing) (?:games? )?with (?:machine )?guns', '(?:armed|weaponi[sz]ed) (?:(?:super|sports?) ?)?cars? rac(?:e|es|ing)'],
+    ],
+    abroad: [],
+    about: [[1, 'guns? on the (?:bonnet|hood)']],
+    famous: [],
+    // Like the race it is made from. See sellsNothing() in base-limits.ts.
+    shop: [],
+    ranks: ['Test gunner', 'Road hunter', 'Coast champion'],
+  },
   carball: {
     near: ['racer', 'football', 'runner'],
     has: ['racer', 'football'],

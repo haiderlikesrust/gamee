@@ -6,7 +6,7 @@ import { FakeRouter, MANIFEST, sandbox } from './builder-helpers'
 
 const shooter = manifestSchema.parse(JSON.parse(readFileSync('games/templates/fps/manifest.json', 'utf8')))
 // The whole library, also the games that a server only shows when it is told to.
-const root = sandbox({ PLOOT_TEST_GAMES: 'motorsport' })
+const root = sandbox({ PLOOT_TEST_GAMES: 'gunrace' })
 // The shooter runs on the realistic engine. Nothing is played here, so an empty file is enough.
 for (const d of ['public/engine/v1', 'engine-test/v1']) { mkdirSync(path.join(root, d), { recursive: true }); writeFileSync(path.join(root, d, 'engine-real.js'), '') }
 const D = await import('../src/lib/server/db')
@@ -65,6 +65,7 @@ const PROMPTS: Record<TemplateId | 'none', string[]> = {
     'formula 1 with clown cars', 'hovercraft time trial over the sea', 'kart racing with weapons and boosts', 'speedway with lawn chairs', 'fast cars, neon highways, nitro', 'mario kart but with shopping mascots',
     'street racing at midnight with nitro', 'hover bikes race through a canyon', 'be the fastest lap on a mountain pass, handbrake drifts', 'chocobo style bird racing', 'motogp for toasters',
   ],
+  gunrace: ['a realistic race with guns', 'armed supercar racing on a coast road'],
   motorsport: [
     'a realistic racing game with supercars', 'super realistic car racing at sunset', 'racing simulator where the tyres matter', 'realistic racing on a road above the sea', 'supercar racing against 7 others',
     'cliff road racing, brake late and use the slipstream', 'a racing game that looks realistic', 'realistisches Rennspiel an der Steilküste', 'motorsport with real physics',

@@ -41,6 +41,14 @@ const IDEAS: Record<TemplateId, readonly string[]> = {
     'A racing simulator on a coast road where late braking wins',
     'Realistic race at sunset, start lights, slipstream and one last bend',
   ],
+  gunrace: [
+    'A realistic race with machine guns on the bonnets, high above the sea',
+    'Armed car racing at dusk, two laps, and nobody drives in peace',
+    'Realistic racing with guns, where the leader is everybody\'s target',
+    'Armed supercars race through a tunnel with their last bullets',
+    'A realistic race with guns, armour and one narrow bridge',
+    'Armed sports car race at sunset, shoot the way free and brake late',
+  ],
   runner: [
     'A frog jumps across floating teacups to reach the moon',
     'Climb a giant beanstalk, and never fall',

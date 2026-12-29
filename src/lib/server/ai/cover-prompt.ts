@@ -117,6 +117,18 @@ const KINDS: Record<TemplateId, Kind> = {
     ],
     mind: 'The cars are designs of their own, with no numbers, plates, badges or stickers.',
   },
+  gunrace: {
+    name: 'realistic race with guns on the cars', from: ['low', 'front', 'side', 'above'],
+    plays: 'a race of supercars on a narrow road between cliffs and the sea, each with a gun on its bonnet, bumper to bumper at full speed',
+    moments: [
+      'two cars side by side into a bend above the sea, tyres smoking under the brakes',
+      'the leader comes out of a tunnel into low evening sun, the others right behind',
+      'the whole field leaps off the grid when the red lights go out',
+      'a car at the edge of the road, dust from the gravel behind its wheels, waves far below',
+      'bright tracer fire along the last straight, sparks fly from the car in front',
+    ],
+    mind: 'The cars are designs of their own, with no numbers, plates, badges or stickers.',
+  },
   runner: {
     name: 'jumping game', from: ['low', 'side', 'above', 'wide', 'front'],
     plays: 'a jumping game high above the ground, from one floating or narrow piece of land to the next, picking things up on the way',
