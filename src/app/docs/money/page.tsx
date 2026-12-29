@@ -6,7 +6,7 @@ import { feeShares, keptBack, newCoinShares, percentOf as pct, roughly, today } 
 import { chain, REAL_LAUNCH_COST } from '@/lib/server/chain'
 import { env } from '@/lib/server/env'
 import { tradeFees } from '@/lib/server/fees'
-import { MILESTONES } from '@/lib/types'
+import { MILESTONES, stepCost } from '@/lib/types'
 
 export const metadata: Metadata = { title: 'Fees and costs', description: docsPage('money').line }
 const usd = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`
@@ -19,7 +19,7 @@ export default async function MoneyPage() {
   const builds = (traded: number, bps = f.build) => (traded * bps * kept) / 10_000
   // The steps of the open market are many and close together. The first two, some in between and the last one say it all.
   const steps = fees.steps.filter((_, i, all) => i < 2 || i % 4 === 1 || i === all.length - 1)
-  let share = 0
+  let sum = 0
   return (
     <>
       <Top slug="money">Nobody pays a monthly price. pump.fun takes a small fee on every trade and gives a part of it to the game. That part pays the AI and the players.</Top>
@@ -47,8 +47,9 @@ export default async function MoneyPage() {
       <Section page="money" id="build">
         <P>A full build has a budget of {usd(e.TARGET_BUDGET_USD)}. It is divided into steps, and a step begins when its money is there.{e.STARTER_BUDGET_USD > 0 && ` Ploot puts in the first ${usd(e.STARTER_BUDGET_USD)}. On a day with very many launches a new game gets it a little later, once its coin has earned its first fees.`}</P>
         <Table label="The build steps and what they cost" head={['Step', 'What you get', 'Costs', 'Traded until then']} rows={MILESTONES.map((m) => {
-          share += m.share
-          const cost = (e.TARGET_BUDGET_USD * m.share) / 100, need = Math.max(0, (e.TARGET_BUDGET_USD * share) / 100 - e.STARTER_BUDGET_USD)
+          const cost = stepCost(e.TARGET_BUDGET_USD, e.STARTER_BUDGET_USD, m.id)
+          sum += cost
+          const need = Math.max(0, sum - e.STARTER_BUDGET_USD)
           return [m.name, STEP_TEXT[m.id], usd(cost), need > 0 ? `about ${roughly(need / builds(1))}` : 'nothing yet']
         })} />
         <P>The last column is worked out with the fee of a new coin. On the open market it can be more or less, see <To page="money" section="curve">From launch to the open market</To>.</P>

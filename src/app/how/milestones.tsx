@@ -7,14 +7,15 @@ import { Slider } from '@/components/rules/fields'
 import { cx } from '@/components/ui'
 import { usd } from '@/lib/client'
 import { keptBack, percentOf, roughly } from '@/lib/prizes'
-import { MILESTONES } from '@/lib/types'
+import { MILESTONES, stepCost, type MilestoneId } from '@/lib/types'
 
 /** The build as something to push along: the more is traded, the more of the game exists. */
 export function Milestones({ buildBps, haircutBps, targetUsd, starterUsd }: { buildBps: number; haircutBps: number; targetUsd: number; starterUsd: number }) {
   const perDollar = (buildBps / 10_000) * (1 - haircutBps / 10_000)
+  const costOf = (id: MilestoneId) => stepCost(targetUsd, starterUsd, id)
   const rows = MILESTONES.map((m, i) => {
-    const earned = (targetUsd * MILESTONES.slice(0, i + 1).reduce((n, x) => n + x.share, 0)) / 100
-    return { ...m, cost: (targetUsd * m.share) / 100, volume: Math.max(0, earned - starterUsd) / perDollar }
+    const earned = MILESTONES.slice(0, i + 1).reduce((n, x) => n + costOf(x.id), 0)
+    return { ...m, cost: costOf(m.id), volume: Math.max(0, earned - starterUsd) / perDollar }
   })
   const most = rows.at(-1)!.volume
   const top = Math.ceil(most / 500) * 500
