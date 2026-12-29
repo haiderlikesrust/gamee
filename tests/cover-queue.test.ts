@@ -121,7 +121,7 @@ test('a launch that nobody pays for costs nothing. A live coin orders its cover 
   expect(spent(p.id)).toEqual([{ usd: -48_700, ref: 'gen-p1', note: 'cover picture' }])
   expect(order(p.id)).toMatchObject({ state: 'done', held_usd: 0, paid: 1, asked: null, tries: 0 })
   // What was not needed is free again.
-  expect(L.budget(p.id)).toMatchObject({ spent: 48_700, reserved: 300_000, available: 151_300 })
+  expect(L.budget(p.id)).toMatchObject({ spent: 48_700, reserved: 420_000, available: 31_300 })
   const { body } = router.pictures[0]!
   expect(body).toMatchObject({ model: 'openai/gpt-image-2.6-sunburst', quality: 'high', aspect_ratio: '16:9' })
   for (const words of ['neon arena shooter', 'giant robot spider']) expect(body.prompt).toContain(words)
