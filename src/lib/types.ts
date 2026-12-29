@@ -715,6 +715,8 @@ export interface GamePlan extends PlanTogether {
   closer?: TemplateId
   /** The prompt mixes two of our games. template is its main one. */
   mix?: Mix
+  /** Building blocks that the prompt asks for, in sentences for the creator: what is ready, what does not work in this game, and what the AI has to build because there is no block for it. See ask/parts.ts. */
+  parts?: { ready?: string; no: string[]; build?: string }
   /** Suggested tiers, shop and treasury plan. The creator can edit them. */
   economy: Economy
   /** What can be turned in the game it starts from, and what happens in it. */

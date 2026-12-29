@@ -16,6 +16,7 @@ import { BUILDERS, TEMPLATES, type Builder, type GamePlan, type Plugins, type Pu
 import { MIN_PROMPT, promptParts, type Form } from './form'
 import { BorrowedNote } from './parts'
 import { MixLine } from './mix-line'
+import { PartsLine } from './parts-line'
 import { ChosenBase, type Choice } from './start'
 import { KindQuestion } from './kind'
 import { Talk } from './talk'
@@ -65,6 +66,7 @@ export function GameStep({ onWrite, form, own, problems, refusedPacks, config, p
             <>
               {start ? <ChosenBase start={start} starters={starters} plan={plan} missing={missing} onStart={(id) => onChange({ start: id })} /> : <Base typed={typed} plan={plan} sure={!!plan.plan?.ours || (!!talk.talk && !talk.stale)} />}
               <MixLine mix={plan.plan?.mix} busy={plan.busy} onLead={(lead) => onChange(start ? { start: lead, mix: undefined } : { mix: { lead } })} onChoice={(mix) => onChange({ mix })} />
+              <PartsLine parts={plan.plan?.parts} busy={plan.busy} />
               {problems.brief && <p role="alert" className="mt-3 max-w-[62ch] text-pretty text-[15px] font-medium text-down">{problems.brief}</p>}
               <Talk key={led} onRule={onRule} view={talk} config={config} typed={typed} held={held} money={{ buyback: written, asked: plan.plan?.asked, economy: form.economy, symbol: form.symbol || 'coins', onEconomy: (economy) => onChange({ economy }) }} />
             </>

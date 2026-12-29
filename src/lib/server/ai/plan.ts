@@ -15,6 +15,7 @@ import { dialsOf } from '../lookup'
 import { oneAtATime } from '../rate'
 import { cannotIn, isMoney } from './ask/can'
 import { contestsAsked } from './ask/coins'
+import { partsSaid } from './ask/parts'
 import { strictFranchisesIn } from './flavor'
 import { ELSEWHERE, GENRES, MISREAD, negatedIn, ORDINARY, REAL_WORDS } from './genres'
 import { deniedIn, isOneGame, mixFor, mixInWords, type ReadMix } from './mix-read'
@@ -111,8 +112,9 @@ export async function planFor(prompt: string, { mayUseModel, start, mix: choice 
   // "The winner gets the fee pot, 30% for buybacks": the winner is paid from what is left, see runsByItself().
   const meets = rooms && saidTogether(rest, rooms, m.match), together = meets && buyback ? { ...meets, parts: meets.parts.filter((p) => p.take !== 'fees' || p.to !== 'prizes') } : meets
   const book = besideWins(readPrompt(rest, m.moments, m.without), wins), asked = contestsAsked(rest), notes = book.said.filter((s) => s.notes.length).map((s) => [s.rule.id, s.notes.join(' ')])
+  const parts = partsSaid(said, { template: kept.template, look: m.look, mix, rooms: rooms ?? [] })
   return {
-    ...kept, ...(mix && { mix }), dials: dialsOf(m), moments: m.moments, without: m.without, rooms: rooms ?? [], ...(rooms && m.match && { match: m.match }), together, packs: wantsPacks(said), said: [...wins, ...book.said].map((s) => s.rule), timed: timedInPrompt(rest), ...(asked.length && { asked }), ...(buyback && { buyback }),
+    ...kept, ...(mix && { mix }), ...(parts && { parts }), dials: dialsOf(m), moments: m.moments, without: m.without, rooms: rooms ?? [], ...(rooms && m.match && { match: m.match }), together, packs: wantsPacks(said), said: [...wins, ...book.said].map((s) => s.rule), timed: timedInPrompt(rest), ...(asked.length && { asked }), ...(buyback && { buyback }),
     ...(notes.length && { notes: Object.fromEntries(notes) }), ...(book.open.length && { open: book.open.map((o) => o.moment) }),
   }
 }
