@@ -683,7 +683,7 @@ export function createRoom({ code, met, first, now: born, random, id, expect = (
       ...(m.receipt ? { phase: 'over', ms: ms(now - m.over!.at) } : now < m.start ? { phase: 'countdown', ms: ms(m.start - now) } : { phase: 'match', ms: ms(now - m.start) }),
     }
   }
-  const about = (m: Match) => ({ id: m.id, game, version: m.facts.version, way: m.way, as: m.as, side: m.side, met, ...(m.f && { format: m.f }) })
+  const about = (m: Match) => ({ id: m.id, game, version: m.facts.version, way: m.way, as: m.as, side: m.side, met, ...(m.f && { format: m.f }), ...(m.facts.least !== undefined && { least: m.facts.least }) })
   /** Who came with whom, as a number that means nothing outside of this match. */
   const partyNo = (m: Match, party: string | null) => (party === null ? null : [...new Set(m.rows.flatMap((r) => r.party ?? []))].indexOf(party) % ROOM_MOST)
 

@@ -2,6 +2,7 @@ import { clamp, THREE } from '@ploot/engine'
 import { presses } from './controls.js'
 
 // What stands on the picture during a race: place and lap, times, the others, the map, speed, gear and revs, the lamps, names over cars.
+// Points stand below the place, and what a stretch of road has just paid stands beside them for a moment.
 // Words change a few times a second, needles and names once a picture.
 
 const CSS = `
@@ -30,10 +31,14 @@ const CSS = `
 /* Little height: the name of the game needs the place where the coins stand. */
 @media (max-height:440px){.cg.touch:has(>.cg-title) .cg-top .cg-pill{display:none}}
 .cg-hud.under .rl-tag,.cg-hud.under .rl-note,.cg-hud.under .rl-lamps{visibility:hidden}
-.cg-hud .cg-pts,.cg-hud .cg-practice{display:none!important}
-/* Nothing of the shop changes a car yet, so it is not offered. Take this line out when tune() reads what was bought. */
+.cg-hud .cg-pts{display:none!important}
+.rl-pts{display:flex;align-items:baseline;gap:.5em;font-weight:700}.rl-pts b{font-size:1.5em;font-weight:800;letter-spacing:-.02em}.rl-pts small{font-size:.92em;font-weight:600;opacity:.85}.rl-pts em{font-style:normal;font-size:1.05em;font-weight:750;color:#ffcf4a;background:rgba(18,20,24,.62);border-radius:6px;padding:1px 7px;opacity:0;white-space:nowrap}
+/* This game sells nothing yet, so there is no shop to open. */
 .cg-screen [data-a="shop"]{display:none!important}
 .rl-table{display:grid;gap:3px;width:100%;font-variant-numeric:tabular-nums;font-size:16px;font-weight:600;text-align:left}.rl-table div{display:grid;grid-template-columns:28px 5px minmax(0,1fr) auto;gap:11px;align-items:center;padding:7px 14px 7px 10px;border-radius:9px;background:var(--sunk)}.rl-table div.me{background:var(--a);color:var(--ai)}.rl-table u{height:18px;border-radius:2px;background:var(--c)}.rl-table em{font-style:normal;text-align:right}.rl-table span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rl-table s{text-decoration:none}
+/* Points and eight places have to fit without scrolling. */
+.cg .cg-score.rl-sum{font-size:clamp(40px,7.5vmin,64px)}
+@media (max-height:760px){.rl-table div{padding:4px 12px 4px 9px;font-size:14.5px}.cg .cg-score.rl-sum{font-size:38px}}
 .rl-best{margin:0;font-size:15.5px}
 `
 export const clock = (t) => { const c = Math.max(0, Math.round(t * 100)); return `${Math.floor(c / 6000)}:${String(Math.floor(c / 100) % 60).padStart(2, '0')}.${String(c % 100).padStart(2, '0')}` }
@@ -44,29 +49,32 @@ const P = new THREE.Vector3(), SEGMENTS = 22, TAGS = 3
 export function createHud(ctx, scene) {
   const { hud } = ctx, home = hud.root.querySelector('.cg-hud'), style = document.createElement('style'); style.textContent = CSS; document.head.append(style)
   const root = document.createElement('div'); root.className = 'rl'; root.hidden = true
-  root.innerHTML = `<div class="rl-tl"><div class="rl-place"><div><small>Place</small><span><b data-e="place"></b><i data-e="of"></i></span></div><div><small>Lap</small><span><b data-e="lap"></b><i data-e="laps"></i></span></div></div><div class="rl-list" data-e="list"></div><div class="rl-near" data-e="near"></div></div>
+  root.innerHTML = `<div class="rl-tl"><div class="rl-place"><div><small>Place</small><span><b data-e="place"></b><i data-e="of"></i></span></div><div><small>Lap</small><span><b data-e="lap"></b><i data-e="laps"></i></span></div></div><div class="rl-pts" data-e="pts" hidden><small>${esc(ctx.manifest.scoring.label)}</small><b data-e="sum"></b><em data-e="got"></em></div><div class="rl-list" data-e="list"></div><div class="rl-near" data-e="near"></div></div>
 <div class="rl-tc"><div class="rl-time" data-e="time"></div><p data-e="last"></p></div><div class="rl-lamps" data-e="lamps" hidden>${'<i></i>'.repeat(5)}</div><canvas class="rl-map" data-e="map"></canvas>
 <div class="rl-br"><div class="rl-revs" data-e="revs">${Array.from({ length: SEGMENTS }, (_, i) => `<i class="${i > SEGMENTS - 4 ? 'top' : i > SEGMENTS - 9 ? 'hot' : ''}"></i>`).join('')}</div><div class="rl-speed"><div><small>Gear</small><span class="rl-gear" data-e="gear"></span></div><b data-e="speed"></b><small>km/h</small></div></div>
 <div class="rl-note" data-e="note" hidden></div><div class="rl-go" data-e="go"></div><div class="rl-dark" data-e="dark"><b>Back on the road</b></div><div class="rl-late" data-e="late" hidden></div>`
   const tags = Array.from({ length: TAGS }, () => { const e = document.createElement('div'); e.className = 'rl-tag'; root.append(e); return { e, who: null, a: 0 } }); home.append(root)
   const el = {}; for (const e of root.querySelectorAll('[data-e]')) el[e.dataset.e] = e
   const said = {}, put = (k, v) => { if (said[k] !== v) { said[k] = v; el[k].textContent = v } }, segs = [...el.revs.children], lampsIn = [...el.lamps.children]
-  let race = null, paint = null, slow = 0, edge = 0, foot = 0, mapT = 0, lit = -1, lamps = -1, gone = 0, big = 0, long = 1, hint = '', black = -1
+  let race = null, paint = null, paid = 0, news = 0, slow = 0, edge = 0, foot = 0, mapT = 0, lit = -1, lamps = -1, gone = 0, big = 0, long = 1, hint = '', black = -1
   const map = chart(el.map, scene.course)
 
   const api = {
     root,
     /** paint(entry): its colour. */
-    begin(r, colour) { race = r; paint = colour; slow = mapT = 0; lamps = -1; gone = 0; root.hidden = false; for (const k in said) delete said[k]; el.lamps.hidden = true; el.lamps.style.opacity = '1'; el.note.hidden = true; big = 0; el.go.style.opacity = '0'; hint = ''; for (const t of tags) { t.who = null; t.a = 0; t.e.style.opacity = '0' } },
+    begin(r, colour) { race = r; paint = colour; paid = news = 0; el.pts.hidden = true; el.got.style.opacity = '0'; slow = mapT = 0; lamps = -1; gone = 0; root.hidden = false; for (const k in said) delete said[k]; el.lamps.hidden = true; el.lamps.style.opacity = '1'; el.note.hidden = true; big = 0; el.go.style.opacity = '0'; hint = ''; for (const t of tags) { t.who = null; t.a = 0; t.e.style.opacity = '0' } },
     end() { root.hidden = true },
     /** One word in the middle, that everybody sees. */
     shout(text, seconds) { el.go.textContent = text; big = long = seconds },
+    /** Points that were paid just now, and for what in a word or two. Nothing is shown in a race that pays none. */
+    points(got, why = '') { if (!(got > 0)) return; paid += got; news = 2.6; el.pts.hidden = false; put('sum', Math.round(paid).toLocaleString('en-US')); put('got', `+${Math.round(got).toLocaleString('en-US')}${why ? ` ${why}` : ''}`) },
     /** What to press, or nothing. */
     hint(text) { hint = text },
     /** Once a picture, after the camera stands. */
     frame(dt, camera, cars) {
       if (!race) return; const me = race.own ?? race.order()[0]; if (!me) return; const c = me.craft
       if (big > 0) { big = Math.max(0, big - dt); const u = 1 - big / long; el.go.style.opacity = clamp(Math.min(u * 14, (big / long) * 3.2)).toFixed(2); el.go.style.transform = `translate(-50%,-50%) scale(${(1.16 - 0.16 * clamp(u * 7)).toFixed(3)})` }
+      if (news > 0) { news = Math.max(0, news - dt); el.got.style.opacity = clamp(Math.min((2.6 - news) * 8, news * 3)).toFixed(2) }
       const b = Math.round(race.dark * 100); if (b !== black) { black = b; el.dark.style.opacity = String(b / 100) }
       clocks(me); const v = Math.round(Math.abs(c.speed) * 3.6); if ((slow -= dt) <= 0) { slow = 0.1; words(me) }
       put('speed', String(v)); put('gear', c.gear < 0 ? 'R' : c.enabled ? String(c.gear) : 'N')
@@ -128,8 +136,9 @@ export function resultPage(ctx, rowsOf) {
   new MutationObserver(() => {
     if (screen.getAttribute('aria-label') !== 'Run finished' && !screen.querySelector('.cg-score')) return
     const card = screen.querySelector('.cg-card'), data = rowsOf(); if (!card || card.dataset.race || !card.querySelector('.cg-score') || !data) return
-    card.dataset.race = '1'; const top = card.querySelector('.cg-score'), more = top.nextElementSibling; more?.remove(); card.querySelector('.cg-facts')?.remove()
-    const t = document.createElement('div'); t.className = 'rl-table'; t.innerHTML = data.rows.map((r) => `<div class="${r.me ? 'me' : ''}" style="--c:${r.color}"><s>${r.place}</s><u></u><span>${esc(r.name)}</span><em>${r.time === null ? 'Not home' : r.place === 1 ? clock(r.time) : gap(r.behind)}</em></div>`).join(''); top.replaceWith(t)
+    card.dataset.race = '1'; const top = card.querySelector('.cg-score'), more = top.nextElementSibling; card.querySelector('.cg-facts')?.remove()
+    const t = document.createElement('div'); t.className = 'rl-table'; t.innerHTML = data.rows.map((r) => `<div class="${r.me ? 'me' : ''}" style="--c:${r.color}"><s>${r.place}</s><u></u><span>${esc(r.name)}</span><em>${r.time === null ? 'Not home' : r.place === 1 ? clock(r.time) : gap(r.behind)}</em></div>`).join(''); // What was earned stands first, in the words of every other game, and the places below it.
+    if (ctx.run.score > 0) { top.classList.add('rl-sum'); (more ?? top).after(t) } else { more?.remove(); top.replaceWith(t) }
     if (data.best) { const p = document.createElement('p'); p.className = 'rl-best'; p.textContent = `Your best lap ${clock(data.best)}`; t.after(p) }
     const go = card.querySelector('.go'); if (go) { const text = [...go.childNodes].reverse().find((n) => n.nodeType === 3 && n.textContent.trim()); if (text) text.textContent = 'Race again'; else go.textContent = 'Race again' }
   }).observe(screen, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-label'] })

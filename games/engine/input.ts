@@ -39,6 +39,8 @@ export class Input {
   /** Turn since the last frame, radians. x is right, y is up. Controllers read it for you. */
   readonly look = new THREE.Vector2()
   readonly touch: boolean
+  /** Whether the keyboard belongs to the game right now. Ask this and not the page: the answer goes on the tape, so it is the same when the run is played again. Ask a few times a second, not in every picture. */
+  get focused() { return tape.focused() }
   /** Radians per pixel of mouse travel. */
   sensitivity = 0.0023
   invertY = false

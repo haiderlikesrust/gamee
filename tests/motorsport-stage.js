@@ -7,11 +7,12 @@ import { Craft, makeCraft } from '../games/templates/motorsport/craft.js'
 import '../games/templates/motorsport/car.js'
 import { character, drive, plan } from '../games/templates/motorsport/drivers.js'
 import { slipstream, touch } from '../games/templates/motorsport/contact.js'
+import { createPoints, sectorsOf, TABLE } from '../games/templates/motorsport/points.js'
 import { createRace, gridOrder, LATE, LEVELS } from '../games/templates/motorsport/race.js'
 import { tune } from '../games/templates/motorsport/tune.js'
 
 makeSure()
-export { character, Craft, drive, gridOrder, LATE, LEVELS, plan, Rng, slipstream, THREE, touch, tune, unpackHeights }
+export { createPoints, sectorsOf, TABLE, character, Craft, drive, gridOrder, LATE, LEVELS, plan, Rng, slipstream, THREE, touch, tune, unpackHeights }
 export const D = 1 / 60
 let land = null
 export const useLand = (raw) => { land = { size: 3072, cells: 1024, heights: unpackHeights(raw, 1024), unit: 0.02, kinds: null, far: null } }
@@ -21,7 +22,7 @@ export const road = (seed = 0) => roadCourse(land, seed)
 export function world(seed = 1, { together = false, mine = () => true, send } = {}) {
   const names = {}, time = { now: 0 }
   const room = { together, quiet: false, arrived: null, mine, heard: names, on: (n, f) => { (names[n] ??= []).push(f) }, send: send ?? ((n, data, o) => { for (const f of names[n] ?? []) f(data, o.as) }) }
-  return { scene: { add() {} }, smooth() {}, fx: { setLowHealth() {} }, physics: { add: () => ({ move() {}, remove() {} }) }, run: { boost: () => 1 }, player: null, rng: new Rng(seed), time, room }
+  return { scene: { add() {} }, smooth() {}, fx: { setLowHealth() {} }, physics: { add: () => ({ move() {}, remove() {} }) }, run: { boost: () => 1, add: (n) => n }, player: null, rng: new Rng(seed), time, room }
 }
 export const car = (course, dials, ctx = world()) => { const c = makeCraft(ctx, 'car', { course, tune: tune('car', dials) }); c.enabled = true; return c }
 
@@ -31,7 +32,7 @@ export function field(course, { n = 8, me = false, level = 'normal', laps = 2, s
   const race = createRace(ctx, { course, laps, level }), heard = []
   for (const s of gridOrder(ctx, seats)) race.add(car(course, dials, ctx), s)
   if (skill !== undefined) for (const e of race.cars) e.who.skill = skill
-  for (const k of ['light', 'green', 'start', 'gate', 'lap', 'place', 'wrong', 'back', 'knock', 'home', 'late', 'over']) race.on(k, (...a) => heard.push([k, ctx.time.now, ...a]))
+  for (const k of ['light', 'green', 'start', 'gate', 'lap', 'place', 'wrong', 'back', 'knock', 'home', 'late', 'over', 'sector']) race.on(k, (...a) => heard.push([k, ctx.time.now, ...a]))
   return { ctx, race, heard, step(press) { ctx.time.now += D; for (const e of race.cars) e.craft.tick(D); press?.(race.own, race); race.step(D) }, run(seconds, press, look) { for (let k = 0; k < seconds / D && !race.over; k++) { this.step(press); look?.(k) } return race } }
 }
 

@@ -13,7 +13,7 @@ import { chain } from './chain'
 import { gameIdOf, isAddress, treasuryAddresses } from './chain/keys'
 import { syncGame } from './chain/sync'
 import type { OutsideCoin } from './chain/types'
-import { checkEconomy, checkRulesFit, checkSettings } from './creator'
+import { checkBaseFit, checkEconomy, checkRulesFit, checkSettings } from './creator'
 import { addEvent, get, run, tx, type GameRow } from './db'
 import { env, isAdmin } from './env'
 import { linkOf, plain, readDetails, type Links, type Web } from './foreign-picture'
@@ -227,6 +227,7 @@ export async function readyForGame(text: string, input: unknown, wallet: string)
   const brief = await checkLock(draft, plan, wallet)
   checkRulesFit(draft.economy, plan.without, draft.symbol)
   const settings = checkSettings(draft.settings, plan.dials, plan.without, undefined, plan)
+  checkBaseFit(plan.template, { economy: draft.economy, settings })
   const economy = runsByItself(draft.economy, false, plan.buyback, plan.asked)
   return { mint: row.mint!, go: () => alone(async () => {
     const { id } = without(text)

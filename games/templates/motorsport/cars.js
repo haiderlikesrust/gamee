@@ -1,5 +1,6 @@
 import { HeroCar, loadHero, PLOOT, THREE } from '@ploot/engine'
 import { CAR } from './tune.js'
+import { coinOf, ownLivery, signTail } from './paint.js'
 
 // What the cars look like. Eight of them are made once and wear a new number for every race.
 // They stand beside the driving, not inside it: once a picture each goes to where its craft is drawn.
@@ -19,6 +20,10 @@ export async function createCars(ctx, scene) {
   const make = (own, livery) => { const h = new HeroCar(ctx, data, { livery, own, mirror: scene.mirror }); h.object.visible = false; h.caster.visible = false; ctx.scene.add(h.object); return { hero: h, own, level: -1, spots: data.sockets, box: { object: h.object, half: h.half, middle: h.middle, own }, craft: null, drawn: null, title: livery.title, paint: livery.paint ?? css(livery.base) } }
   const own = make(true, PLOOT), rivals = new Map(), rival = (n) => { let c = rivals.get(n); if (!c) { c = make(false, LIVERIES[n % LIVERIES.length]); rivals.set(n, c); pool.push(c) } return c }
   own.paint = '#ffcf4a'; pool.push(own)
+  const coin = coinOf(ctx); let worn = 0, gold = false
+  signTail(own.hero, coin)
+  /** The logo can come when the car stands there already, and somebody can buy enough coins for the gold one between two races. */
+  const wear = () => { const g = ctx.coin.unlocked('gold'), v = coin.here ? coin.version : 0; if (v === worn && g === gold) return; worn = v; gold = g; own.hero.paint(ownLivery(coin, g)) }
   // The player looks at this tail all the time, and the evening sun is in front of it.
   own.hero.rig.tail.value = 1.5
   const cars = {
@@ -27,6 +32,7 @@ export async function createCars(ctx, scene) {
     ready(seats) { for (const n of seats) rival(n) },
     /** craft, me, n: number and color: colour of the seat. */
     dress(list) {
+      wear()
       cars.on = list.map(({ craft, me, n, color }) => { const c = me ? own : rival(n); if (!me && color && !c.title) c.paint = color; c.craft = craft; c.level = -1; c.drawn = null; return c })
       for (const c of pool) { const on = cars.on.includes(c); c.hero.object.visible = on; c.hero.mend(); if (!on) c.craft = null }
       ctx.renderer.post.boxes = cars.on.map((c) => c.box)
@@ -34,6 +40,7 @@ export async function createCars(ctx, scene) {
     },
     /** Once a picture, after the steps: everything goes where the engine draws the craft. */
     frame(dt, eye) {
+      if (coin.here && coin.version !== worn) wear()
       const q = Math.min(2, Math.max(0, ctx.renderer.quality)), boxes = ctx.renderer.post.boxes; let n = 0; boxes.length = 0
       for (let i = 0; i < cars.on.length; i++) {
         const c = cars.on[i], h = c.hero, from = c.craft.model.object; h.object.quaternion.copy(from.quaternion); h.object.position.copy(from.position).add(P.copy(O).applyQuaternion(from.quaternion))

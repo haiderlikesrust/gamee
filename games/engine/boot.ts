@@ -265,7 +265,7 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
   const ctx: Ctx = {
     // Filled in by BoardKit below.
     ...(null as never as BoardCtx),
-    scene, camera, renderer, input, audio, fx, hud, coin, rng: new Rng(1), time, params: manifest.params, theme: manifest.theme, manifest, bot, world, sky, physics, run, player: null, vehicles: [], navGrid: null,
+    scene, camera, unseen: !!again, renderer, input, audio, fx, hud, coin, rng: new Rng(1), time, params: manifest.params, theme: manifest.theme, manifest, bot, world, sky, physics, run, player: null, vehicles: [], navGrid: null,
     mobs: null as never, pickups: null as never, room: null as never, topDown: null as never, flyer: null as never, armor: null as never, duel: null as never, drive: null as never, add: null as never, crowd: null as never, spot: null as never, signs: null as never,
     firstPerson: (o) => use(new FirstPerson(ctx, o)), thirdPerson: (o) => use(new ThirdPerson(ctx, o)), runner: (o) => use(new Runner(ctx, o)),
     vehicle(o) { const v = new Vehicle(ctx, o); if (v.driven) use(v); ctx.vehicles.push(v); return v },

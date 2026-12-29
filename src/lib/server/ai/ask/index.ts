@@ -101,7 +101,7 @@ export function deskFor(typed: string, start: Start, moments: Moment[], made: Ma
   const about = kindFor(kind, prompt)
   const base = start.template
   // A wish for another look leaves the question about the mood open.
-  const read = readDescription(withoutLook(prompt, made.look), kind, moments, made.without)
+  const read = readDescription(withoutLook(prompt, made.look, made.template), kind, moments, made.without)
   const wins = winsInPrompt(prompt, { moments, without: made.without }, made.rooms ?? []), book = besideWins(readPrompt(prompt, moments, made.without), wins)
   const offered = [...[...wins, ...book.said].filter((s) => paysCoins(s.rule)), ...book.open].map((s) => s.quote)
   read.cannot = read.cannot.filter((f) => !isPaidOut(f.id, f.quote, offered, prompt))
@@ -279,7 +279,7 @@ function offersWith(offers: Offer[], coins: string[]): Pick<Ask, 'offers' | 'off
 
 export function askFromWords(typed: string, start: Start, moments: Moment[], made: Made = PLAIN): Ask {
   const d = deskFor(typed, start, moments, made)
-  const prompt = withoutLook(withoutBuybacks(typed, moments), made.look)
+  const prompt = withoutLook(withoutBuybacks(typed, moments), made.look, made.template)
   const questions = together(d, byHand(d))
   const room = roomFor(questions)
   // A wish that is asked about is no line before it is answered.
@@ -307,7 +307,7 @@ export function askFromWords(typed: string, start: Start, moments: Moment[], mad
 
 // ---- With a model, once per description ------------------------------------------------
 
-const madeOf = (base: TemplateId): Made => { const { look, without, rooms, match } = madeHere(templateManifest(base)); return { look, without, rooms, ...(match && { match }) } }
+const madeOf = (base: TemplateId): Made => { const { template, look, without, rooms, match } = madeHere(templateManifest(base)); return { template, look, without, rooms, ...(match && { match }) } }
 const normal = (prompt: string) => prompt.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}%]+/gu, ' ').trim()
 /** Another base, another list of what can be done, or a new way of asking gives a description new questions. */
 const hashOf = (prompt: string, start: Start, made = madeOf(start.template)) => createHash('sha256').update(`ask:v14:${start.template}:${start.chosen ? 'chosen' : start.close}:${made.look}:${made.without}:${[...CAN_IDS.filter((id) => canHere(id, made)), ...(made.rooms ?? []).map((r) => `${r.way}-${r.as ?? ''}`), ...(made.match ? [JSON.stringify(made.match)] : [])]}:${normal(prompt)}`).digest('hex')

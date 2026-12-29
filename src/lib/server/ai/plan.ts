@@ -111,7 +111,7 @@ function chosenPlan(said: string, start: TemplateId): Kept & Pick<GamePlan, 'cho
   const closer = clear ? nearestOf(want, ready) : undefined
   const shop = shopFromWords(normal(said), start)
   return {
-    template: start, fit: clear && want !== start ? 'loose' : 'good', economy: suggested(shop.items, shop.tiers, templateManifest(start).moments),
+    template: start, fit: clear && want !== start ? 'loose' : 'good', economy: suggested(shop.items, shop.tiers, templateManifest(start).moments, templateManifest(start)),
     chosen: true, ...(closer && closer !== start && { closer }),
   }
 }
@@ -126,7 +126,7 @@ async function keptPlan(said: string, mayUseModel: boolean): Promise<Kept> {
   if (!template) fail(503, 'no_games', 'None of our games runs right now, so nothing can start from one. Nothing was charged. Try again later.')
   // The shop fits the game that was asked for, also when it starts from a neighbour.
   const shop = shopFromWords(text, want)
-  const words: Kept = { template, fit: clear && template === want ? 'good' : 'loose', economy: suggested(shop.items, shop.tiers, templateManifest(template).moments) }
+  const words: Kept = { template, fit: clear && template === want ? 'good' : 'loose', economy: suggested(shop.items, shop.tiers, templateManifest(template).moments, templateManifest(template)) }
   if (clear) return store(text, ready, words, 'words')
   if (!mayUseModel || env().AI_MODE !== 'openrouter') return words
   // Two clicks on the same prompt wait for one answer instead of paying for two.
@@ -419,6 +419,6 @@ const planWithModel = async (prompt: string, ready: Ready) => askSmall<Kept>({
   check(answer) {
     const r = answerSchema(ready).safeParse(answer)
     if (!r.success) return { problems: r.error.issues.slice(0, 12).map((i) => `- ${i.path.join('.')}${i.path.length ? ': ' : ''}${i.message}`).join('\n') }
-    return { ok: { template: r.data.template, fit: r.data.fit, economy: suggested(r.data.items, r.data.tiers, templateManifest(r.data.template).moments) } }
+    return { ok: { template: r.data.template, fit: r.data.fit, economy: suggested(r.data.items, r.data.tiers, templateManifest(r.data.template).moments, templateManifest(r.data.template)) } }
   },
 })

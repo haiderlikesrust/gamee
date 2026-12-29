@@ -2,7 +2,7 @@ import { withoutConsoles } from '../../../consoles'
 import { lasting, mostShare, ROUND_LENGTH } from '../../../limits'
 import type { ManifestMatch } from '../../../match'
 import type { ManifestRoom } from '../../../rooms'
-import type { GameLook, Moment, Without } from '../../../types'
+import type { GameLook, Moment, TemplateId, Without } from '../../../types'
 import { roomsAt } from '../../env'
 import { strictFranchisesIn } from '../flavor'
 import { withoutTicker } from './ticker'
@@ -10,15 +10,18 @@ import { negatedIn } from '../genres'
 import { buybackInPrompt } from '../read/buyback'
 import { canPay } from '../read/times'
 import { flat } from '../read/words'
+import { RACE_CANNOT, type RaceCannot } from './cannot-race'
 import { ABROAD, FINE, MORE } from './more-words'
 
 // The one list of what this site cannot do for a game. The questions before the launch, the brief and the builder all
 // read it, so nothing is promised in one place and refused in another. When something becomes possible, set `can` to
 // true here: its sentence is gone, the question that waited for it is asked, and a wish that was put aside can be added.
 
-export type CanId = 'together' | 'format' | 'pot' | 'paying' | 'entry' | 'luck' | 'first' | 'self' | 'holders' | 'price' | 'othermoney' | 'invites' | 'look' | 'brands' | 'people' | 'chat' | 'write' | 'saves' | 'making' | 'internet' | 'platform' | 'device' | 'adult'
+export type CanId = 'together' | 'format' | 'pot' | 'paying' | 'entry' | 'luck' | 'first' | 'self' | 'holders' | 'price' | 'othermoney' | 'invites' | 'look' | 'brands' | 'people' | 'chat' | 'write' | 'saves' | 'making' | 'internet' | 'platform' | 'device' | 'adult' | RaceCannot
 
-interface Entry {
+export interface Entry {
+  /** Only games that start from this one cannot do it. */
+  only?: TemplateId
   can: boolean
   /** For a model that writes questions: what must never be promised. */
   what: string
@@ -224,18 +227,20 @@ export const CAN: Record<CanId, Entry> = {
     build: 'No sexual content and no hate.',
     words: ['nsfw', 'porn\\w*', 'nud(?:e|es|ity)', 'naked(?! mole)', 'sex(?:y|ual)?', 'erotic\\w*', 'hentai', 'strip ?(?:clubs?|poker)', 'racist', 'nazis? (?:heroes?|glory)'],
   },
+  // ---- Only one of our games cannot do these
+  ...RACE_CANNOT,
 }
 export const CAN_IDS = Object.keys(CAN) as CanId[]
 /** The one answer to "can this game do it?". Nearly everything depends on the site. Whether people can play together depends on the game as well, and then its manifest says so. The lock of a launch asks here and has no list of its own. */
-export const canHere = (id: CanId, made?: Pick<Made, 'rooms'>) => CAN[id].can || (withOthers(id) && !!made?.rooms?.length)
+export const canHere = (id: CanId, made?: Pick<Made, 'rooms' | 'template'>) => CAN[id].can || (withOthers(id) && !!made?.rooms?.length) || (!!CAN[id].only && CAN[id].only !== made?.template)
 /** Possible in every game that people can play with each other. The page does all of it: who meets whom, and the chat. */
 export const withOthers = (id: string) => id === 'together' || id === 'write'
-export const missing = (made?: Pick<Made, 'rooms'>) => CAN_IDS.filter((id) => !canHere(id, made))
+export const missing = (made?: Pick<Made, 'rooms' | 'template'>) => CAN_IDS.filter((id) => !canHere(id, made))
 
 // ---- What the finished game is like ---------------------------------------------------
 
 /** What its manifest says about the game it starts from: how it is drawn, what it does not have, and how people can play it together. Always read it with madeHere(). */
-export interface Made { look: GameLook; without: readonly Without[]; /** What the game reports, for sentences that say what pays. */ moments?: Moment[]; rooms?: readonly ManifestRoom[]; /** What it can do when somebody shapes a match. */ match?: ManifestMatch }
+export interface Made { /** Which of our games it is, or started from. */ template?: string; look: GameLook; without: readonly Without[]; /** What the game reports, for sentences that say what pays. */ moments?: Moment[]; rooms?: readonly ManifestRoom[]; /** What it can do when somebody shapes a match. */ match?: ManifestMatch }
 /** The same game as this site can offer it. Without a program for matches nobody plays together here, whatever the game could do. */
 export const madeHere = <T extends { rooms?: readonly ManifestRoom[]; match?: ManifestMatch }>(made: T): T => (roomsAt() ? made : { ...made, rooms: [], match: undefined })
 export const PLAIN: Made = { look: 'soft', without: [] }
@@ -322,23 +327,23 @@ export const isMoney = (id: string): id is MoneyId => (MONEY as readonly string[
 
 /** What was found in the last texts. One description is read a dozen times, whole and in parts, and a list of 500 commas would keep the server busy. */
 const LAST = new Map<string, Found[]>()
-/** Everything a text asks for that this site cannot do, in the order it stands there. "No multiplayer" asks for nothing. line: it is one line of the brief. look: how the base is drawn, to find a wish for another look. */
-export function cannotIn(text: string, line = false, look?: GameLook): Found[] {
-  const key = `${line ? 1 : 0}${look ?? ''}${CAN_IDS.map((id) => (CAN[id].can ? 1 : 0)).join('')} ${text}`
+/** Everything a text asks for that this site cannot do, in the order it stands there. "No multiplayer" asks for nothing. line: it is one line of the brief. look: how the base is drawn, to find a wish for another look. here: the base itself, to find what only that one cannot do. */
+export function cannotIn(text: string, line = false, look?: GameLook, here?: string): Found[] {
+  const key = `${line ? 1 : 0}${look ?? ''}|${CAN_IDS.some((id) => CAN[id].only === here) ? here : ''}|${CAN_IDS.map((id) => (CAN[id].can ? 1 : 0)).join('')} ${text}`
   let found = LAST.get(key)
   if (!found) {
     if (LAST.size >= 2000) LAST.clear()
     // "Use 30% of the fees for buybacks" is something the site does. Whatever is found within such words is no wish.
     const { said, blank } = buybackInPrompt(text), within = (f: Found) => said !== null && blank.slice(f.at, f.end) !== text.slice(f.at, f.end)
-    LAST.set(key, found = findIn(text, line, look).filter((f) => !within(f)))
+    LAST.set(key, found = findIn(text, line, look, here).filter((f) => !within(f)))
   }
   return [...found]
 }
-function findIn(original: string, line: boolean, look?: GameLook): Found[] {
+function findIn(original: string, line: boolean, look?: GameLook, here?: string): Found[] {
   const { seen: text, back } = visible(original)
   // "No" and "without" end with their line, unless they are the last word in it.
   const lines = evenly(text).replace(NO_AT_THE_END, (m) => ' '.repeat(m.length)), joined = text.replace(ONWARD, (m) => ' '.repeat(m.length)), low = evenly(joined)
-  const found = CAN_IDS.flatMap((id) => (CAN[id].can || !FIND[id] || (CAN[id].inLines && !line) ? [] : [...low.matchAll(FIND[id])].map((m) => ({ id, at: m.index, end: m.index + m[0].length }))))
+  const found = CAN_IDS.flatMap((id) => (CAN[id].can || !FIND[id] || (CAN[id].inLines && !line) || (CAN[id].only && CAN[id].only !== here) ? [] : [...low.matchAll(FIND[id])].map((m) => ({ id, at: m.index, end: m.index + m[0].length }))))
   for (const id of CAN_IDS) if (!CAN[id].can && ABROAD[id]) for (const m of text.matchAll(ABROAD[id])) found.push({ id, at: m.index, end: m.index + m[0].length })
   const fine = new Map([...new Set(found.map((f) => f.id))].map((id) => [id, FIND_FINE.has(id) ? [...low.matchAll(FIND_FINE.get(id)!)].map((m) => [m.index, m.index + m[0].length] as const) : []] as const))
   const isFine = (f: { id: CanId; at: number; end: number }) => !!fine.get(f.id)?.some(([at, end]) => at <= f.at && f.end <= end)
@@ -365,17 +370,17 @@ const LEFT_OVER: [RegExp, string][] = [
   [/(^|[.,;:!?\n]\s*)(?:and |but )?(?:(?:it|this|that|the game|everything|all) )?(?:should|must|has to|needs to|have to|would|will|is|to)\s*(?=[.,;:!?\n]|$)/gi, '$1'],
   [/(^|[.,;:!?\n]\s*)(?:and|und)\s+/gi, '$1'], [/ +([.,;:!?])/g, '$1'], [/(^|[.,;:!?]\s*)(?:[.,;:!?]\s*)+/g, '$1'],
 ]
-/** A description without its wish for another look, so that no line of the brief promises that. "A realistic shooter" is a shooter. */
-export function withoutLook(text: string, look: GameLook): string {
-  const hits = cannotIn(text, false, look).filter((f) => f.id === 'look')
+/** A description without its wish for another look, and without what only this base cannot do, so that no line of the brief promises that. "A realistic shooter" is a shooter. */
+export function withoutLook(text: string, look: GameLook, here?: string): string {
+  const hits = cannotIn(text, false, look, here).filter((f) => f.id === 'look' || CAN[f.id].only)
   if (!hits.length) return text
   const left = hits.reduceRight((s, f) => `${s.slice(0, f.at).trimEnd()} ${s.slice(f.end).trimStart()}`, text)
   return LEFT_OVER.reduce((s, [re, by]) => s.replace(re, by), left.trim()).replace(/[,;:]+$/, '').trim()
 }
 
 /** The sentence for the first thing in a text that cannot be done, or null. Used for single lines a creator writes. A borrowed name counts as well: the builder is held to every line, and may never use one. rooms: how people can play this game together. */
-export function cannotSay(text: string, look?: GameLook, rooms?: Made['rooms']): { id: CanId; says: string; quote: string } | null {
-  const [first] = cannotIn(text, true, look).filter((f) => !canHere(f.id, { rooms }))
+export function cannotSay(text: string, look?: GameLook, rooms?: Made['rooms'], /** The game it starts from. */ template?: string): { id: CanId; says: string; quote: string } | null {
+  const [first] = cannotIn(text, true, look, template).filter((f) => !canHere(f.id, { rooms, template }))
   return first ? { id: first.id, says: CAN[first.id].says, quote: first.quote } : null
 }
 /** What is told about a wish that was put aside, by its id. Null when the list does not know it. */

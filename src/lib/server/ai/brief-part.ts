@@ -73,7 +73,7 @@ export function briefPart(c: Context): string[] {
   const made = readManifest(path.join(versionDir(c.game.id, c.from), 'src'))
   // Only when the creator has switched it on. Without that a wish for other people must not become a pretence of them.
   const meet = roomsAt() !== null && 'manifest' in made && made.manifest.rooms.length > 0 && (settingsOf(c.game).together?.way ?? 'alone') !== 'alone'
-  const told = [...new Set([...cannotIn(c.game.prompt, false, 'manifest' in made ? made.manifest.look : undefined).map((f) => f.id as string), ...(brief?.not ?? []).map((n) => n.id)])].filter((id) => id !== 'brands' && !(meet && withOthers(id))).flatMap((id) => entryOf(id) ?? []).filter((e) => !e.can)
+  const told = [...new Set([...cannotIn(c.game.prompt, false, 'manifest' in made ? made.manifest.look : undefined, c.game.template).map((f) => f.id as string), ...(brief?.not ?? []).map((n) => n.id)])].filter((id) => id !== 'brands' && !(meet && withOthers(id))).flatMap((id) => entryOf(id) ?? []).filter((e) => !e.can)
   if (told.length) out.push(`# Asked for, but not possible on this site\nLeave it out, and never let the game look as if it were there.\n${told.map((e) => `- ${e.what}. ${e.build ?? ''}`.trim()).join('\n')}`)
   const settled = (brief?.not ?? []).flatMap((n) => settledFor(n) ?? [])
   if (settled.length) out.push(`# What the creator settled about it before the launch\n${settled.map((s) => `- ${s}`).join('\n')}`)

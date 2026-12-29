@@ -157,6 +157,8 @@ test('every genre has words, neighbours, a shop that works and three ranks', asy
     expect(economy.tiers.slice(1).map((t) => t.name), id).toEqual(g.ranks)
     expect(economy.items.map((i) => i.description), id).toEqual(g.shop.map((i) => i[1]))
 
+    // Every car of the race drives the same, so there is nothing to sell yet. See sellsNothing() in src/lib/base-limits.ts.
+    if (id === 'motorsport') { expect(economy.items).toEqual([]); continue }
     const by = (kind: string) => economy.items.filter((i) => i.kind === kind)
     expect([by('consumable').length, by('unlock').length, by('cosmetic').length], id).toEqual([2, 2, 1])
     for (const i of by('consumable')) expect(i.price, i.name).toBeLessThanOrEqual(50_000)

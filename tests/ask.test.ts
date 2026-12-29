@@ -178,7 +178,9 @@ describe('what cannot be done', () => {
   ])('nothing wrong with: %s', (s) => expect(ids(s)).toEqual([]))
 
   test('one list, and one switch in it', () => {
-    expect(missing()).toEqual(CAN_IDS)
+    // What only one of our games cannot do is missing there and nowhere else.
+    expect(missing()).toEqual(CAN_IDS.filter((id) => !CAN[id].only))
+    expect(missing({ template: 'motorsport' })).toEqual(CAN_IDS)
     for (const id of CAN_IDS) { expect(CAN[id].says).toMatch(/^[A-Z].*\.$/); expect(CAN[id].says.length).toBeLessThan(230) }
   })
 })

@@ -3,6 +3,7 @@
 import { Field } from '@/components/ui'
 import { coins, compact, usd, useApi } from '@/lib/client'
 import { describeGroup, describePerks } from '@/lib/rules'
+import { fitPerks } from '@/lib/base-limits'
 import { perksSchema, type GameCard, type Group, type Perks, type Tier, type Who } from '@/lib/types'
 import { useDesk, worth } from './context'
 import { AddButton, Entry, Example, Examples, Part } from './entry'
@@ -25,6 +26,8 @@ const GROUP_IDEAS: Omit<Group, 'id'>[] = [
 
 export function Players() {
   const { book: { economy: e }, change, showNew, game, terms } = useDesk()
+  /** Without what this game does not have. */
+  const fits = <T extends { perks: Perks }>(x: T): T => ({ ...x, perks: fitPerks(x.perks, game.template, game.without) })
   const ladder = e.tiers.toReversed()
   const addTier = (t: Omit<Tier, 'id'>) => { const id = newId(); change({ tiers: [...e.tiers, { ...t, id }].toSorted((a, b) => a.minHold - b.minHold) }); showNew(id) }
   const addGroup = (g: Omit<Group, 'id'>) => { const id = newId(); change({ groups: [...e.groups, { ...g, id }] }); showNew(id) }
@@ -33,7 +36,7 @@ export function Players() {
     <>
       <Part title={`A ladder for ${game.symbol} holders`} text="Who holds enough coins stands on a higher step and gets what is there, for as long as the coins stay in the wallet.">
         {e.tiers.length === 1 && (
-          <div className="mb-2"><Examples>{TIER_IDEAS.map((t, i) => <Example key={t.name} name={t.name} mark={<Level part={i ? 0.5 : 1} />} text={`Hold ${coins(t.minHold)} ${game.symbol}. ${upper(describePerks(t.perks, terms))}.`} onTake={() => addTier(t)} />)}</Examples></div>
+          <div className="mb-2"><Examples>{TIER_IDEAS.map(fits).map((t, i) => <Example key={t.name} name={t.name} mark={<Level part={i ? 0.5 : 1} />} text={`Hold ${coins(t.minHold)} ${game.symbol}. ${upper(describePerks(t.perks, terms))}.`} onTake={() => addTier(t)} />)}</Examples></div>
         )}
         <ul aria-label="Tiers, the highest first" className="space-y-2">
           {ladder.map((t, i) => <TierRow key={t.id} tier={t} level={(ladder.length - 1 - i) / Math.max(ladder.length - 1, 1)} />)}
@@ -44,7 +47,7 @@ export function Players() {
       <Part title="Groups" text="For other kinds of players: those who come back, the first ones, winners, or people you pick by hand. They get what you put there.">
         {e.groups.length
           ? <ul className="space-y-2">{e.groups.map((g) => <GroupRow key={g.id} group={g} />)}</ul>
-          : <Examples>{GROUP_IDEAS.map((g) => <Example key={g.name} name={g.name} text={`${describeGroup(g, terms)}. They get ${describePerks(g.perks, terms)}.`} onTake={() => addGroup(g)} />)}</Examples>}
+          : <Examples>{GROUP_IDEAS.map(fits).map((g) => <Example key={g.name} name={g.name} text={`${describeGroup(g, terms)}. They get ${describePerks(g.perks, terms)}.`} onTake={() => addGroup(g)} />)}</Examples>}
         <AddButton full={e.groups.length >= GROUPS ? `${GROUPS} groups is the most a game can have.` : null} onClick={() => addGroup({ name: '', who: { kind: 'days', days: 5 }, perks: perks({}) })}>{e.groups.length ? 'Add a group' : 'Start with an empty one'}</AddButton>
       </Part>
     </>

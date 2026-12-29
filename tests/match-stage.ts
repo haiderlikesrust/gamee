@@ -12,7 +12,7 @@ export type Matches = typeof import('../src/lib/server/matches')
 
 export interface Who { w: string | null; from?: string; link?: boolean; session?: string }
 export type Sat = Partial<Omit<Receipt['seats'][number], 'run' | 'seat'>>
-export interface Begin { as?: 'last' | 'race' | 'fight'; way?: 'team' | 'versus'; met?: 'open' | 'link'; side?: number; /** Only the pretend program: a format of a creator, the side of each one and with whom he came. */ format?: MatchFormat; sides?: number[]; parties?: (number | null)[]; /** Nobody tells the site that it begins. */ quiet?: boolean; runs?: string[]; /** Right before the site is asked. */ then?: () => unknown }
+export interface Begin { /** Seconds nobody can be faster than, as the ticket says it. */ least?: number; as?: 'last' | 'race' | 'fight'; way?: 'team' | 'versus'; met?: 'open' | 'link'; side?: number; /** Only the pretend program: a format of a creator, the side of each one and with whom he came. */ format?: MatchFormat; sides?: number[]; parties?: (number | null)[]; /** Nobody tells the site that it begins. */ quiet?: boolean; runs?: string[]; /** Right before the site is asked. */ then?: () => unknown }
 export interface End { length?: number; seats?: Sat[]; why?: Receipt['why']; /** What the program has written down about each round. */ rounds?: Receipt['rounds']; /** false: every page is closed, so nobody tells the site. */ ask?: boolean; during?: () => unknown; /** The receipt is as long as it really took, also when much has happened since it began. dones are then counted from where it was a moment ago. */ whole?: boolean }
 export interface Match {
   id: string
@@ -54,7 +54,7 @@ export function pretendStage(k: Kit, M: Matches): Stage & { program: Map<string,
     async begin(game, who, o = {}) {
       const runs: Match['runs'] = [], old = o.format && oldWay(o.format), side = old?.side ?? o.side ?? 1, sides = o.format && (o.sides ?? who.map((_, i) => i)), parties = o.format && (o.parties ?? who.map(() => null))
       for (const p of who) { const { session, runId } = await M.enterMatch(k.row(game), p.w, p.from ?? freshAddress(), p.link ?? o.met === 'link', p.session); runs.push({ sessionId: session.sessionId, runId }) }
-      const m = { id: `match${String(++n).padStart(20, '0')}`, game, version: k.row(game).version_n!, way: old?.way ?? o.way ?? 'versus', as: old ? old.as : o.way === 'team' ? null : o.as ?? 'last', side, met: o.met ?? 'open', ...(o.format && { format: o.format }) } as const
+      const m = { id: `match${String(++n).padStart(20, '0')}`, game, version: k.row(game).version_n!, way: old?.way ?? o.way ?? 'versus', as: old ? old.as : o.way === 'team' ? null : o.as ?? 'last', side, met: o.met ?? 'open', ...(o.least !== undefined && { least: o.least }), ...(o.format && { format: o.format }) } as const
       k.pass(2 * SECOND)
       const g: Going = { m: { ...m, phase: 'countdown', ms: 0, runs: o.runs ?? runs.map((r) => r.runId), receipt: null, ...(sides && { sides, parties }) }, from: Date.now() + 5 * SECOND }
       program.set(m.id, g)

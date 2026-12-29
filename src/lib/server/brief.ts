@@ -30,7 +30,7 @@ const madeOf = (g: Pick<GameRow, 'id' | 'template' | 'version_n'>) => madeHere(l
 const taken = (id: string) => id.startsWith('never') || id in {}
 
 /** Every line in its place: single lines, no impossible promise among what must be in, and a new id for new words. look: how the game is drawn. rooms: how people can play it together. */
-export function settleBrief(input: Brief, before?: Brief, look?: GameLook, rooms?: Made['rooms']): Brief {
+export function settleBrief(input: Brief, before?: Brief, look?: GameLook, rooms?: Made['rooms'], /** The game it starts from. */ template?: string): Brief {
   const old = new Map(before?.must.map((m) => [m.id, m]))
   const used = new Set<string>()
   const [not, coins] = [[...input.not], [...input.coins]]
@@ -38,10 +38,10 @@ export function settleBrief(input: Brief, before?: Brief, look?: GameLook, rooms
   const must = input.must.flatMap((m): Must[] => {
     const text = plain(m.text)
     if (text.length < 2) return []
-    const no = cannotSay(text, look, rooms)
+    const no = cannotSay(text, look, rooms, template)
     // Who earns coins is for the rulebook, and the studio reminds of it.
     if (no?.id === 'paying') { coins.push(text); return [] }
-    if (no && !cannotIn(text, true, look).every((f) => meant(f.id, f.quote))) { not.push({ wish: text, id: no.id }); return [] }
+    if (no && !cannotIn(text, true, look, template).every((f) => meant(f.id, f.quote))) { not.push({ wish: text, id: no.id }); return [] }
     const same = old.get(m.id)
     // Changed words are something new to build, and so is a line that takes the id of another one.
     const id = !taken(m.id) && !used.has(m.id) && (before ? same?.text === text : true) ? m.id : newId()
@@ -50,7 +50,7 @@ export function settleBrief(input: Brief, before?: Brief, look?: GameLook, rooms
   })
   // The text about the game stays as it was written. What it asks for and cannot be had is named, for the studio and for the builder.
   const game = plain(input.game)
-  for (const f of cannotIn(game, false, look)) if (!canHere(f.id, { rooms }) && !meant(f.id, f.quote)) not.push({ wish: f.quote, id: f.id })
+  for (const f of cannotIn(game, false, look, template)) if (!canHere(f.id, { rooms, template }) && !meant(f.id, f.quote)) not.push({ wish: f.quote, id: f.id })
   const unique = (lines: string[]) => lines.map(plain).filter((l, i, all) => l.length > 1 && all.findIndex((x) => x.toLowerCase() === l.toLowerCase()) === i)
   const wishes = not.map((n) => { const instead = n.how === 'out' || n.how === 'meant' ? '' : plain(n.instead ?? ''); return { wish: plain(n.wish), id: n.id, ...(n.how && { how: n.how }), ...(n.how && instead.length > 1 && { instead }) } }).filter((n, i, all) => (entryOf(n.id) || n.id === 'kind') && n.wish.length > 1 && all.findIndex((x) => x.id === n.id && (x.wish === n.wish || x.wish.toLowerCase().includes(n.wish.toLowerCase()))) === i)
   return { game, must: settleSteps(must), never: unique(input.never), not: wishes.slice(0, BRIEF_LIMITS.not), coins: unique(coins).slice(0, BRIEF_LIMITS.coins) }
@@ -60,7 +60,7 @@ export function saveBrief(gameId: string, input: Brief | undefined, before?: Bri
   if (!input || (isEmpty(input) && !before)) return null
   const row = get<Pick<GameRow, 'id' | 'template' | 'version_n'>>('SELECT id, template, version_n FROM games WHERE id = ?', gameId)
   const made = row && madeOf(row)
-  const brief = settleBrief(input, before, made?.look, made?.rooms)
+  const brief = settleBrief(input, before, made?.look, made?.rooms, made?.template)
   run('INSERT INTO briefs(game_id, brief, updated_at) VALUES(?,?,?) ON CONFLICT(game_id) DO UPDATE SET brief = excluded.brief, updated_at = excluded.updated_at', gameId, JSON.stringify(brief), Date.now())
   return brief
 }
@@ -111,7 +111,7 @@ export function moveBuilt(gameId: string, from: number, to: number) {
 
 export interface PutAside extends Note { possible: boolean; /** What the creator said should become of it. */ settled?: string }
 /** Wishes that cannot be done, each with its sentence. One that became possible since then says so, unless it was never meant that way. */
-const putAside = (not: Brief['not'], made: Pick<Made, 'rooms'>): PutAside[] => not.flatMap(({ wish, id, how, instead }) => {
+const putAside = (not: Brief['not'], made: Pick<Made, 'rooms' | 'template'>): PutAside[] => not.flatMap(({ wish, id, how, instead }) => {
   const entry = entryOf(id)
   const settled = settledLine({ how, instead })
   if (id === 'kind') return [{ wish, id, possible: false, says: 'This kind of game was not possible when you launched.', ...(settled && { settled }) }]
@@ -172,7 +172,7 @@ export function briefView(row: GameRow): BriefView {
 function fromPrompt(row: GameRow): Brief {
   const made = madeOf(row)
   const ask = askFromWords(row.prompt, { template: row.template as TemplateId, close: true }, made.moments, made)
-  return settleBrief({ game: ask.game, must: ask.must.map((m, i) => ({ id: `m${i + 1}`, ...m })), never: ask.never, not: [...ask.questions.flatMap((q) => (q.cannot && q.quote ? [{ wish: q.quote, id: q.cannot }] : [])), ...ask.notes.filter((n) => n.id !== 'rule')], coins: [...ask.coins, ...ask.loose.map((l) => l.words)].slice(0, BRIEF_LIMITS.coins) }, undefined, made.look, made.rooms)
+  return settleBrief({ game: ask.game, must: ask.must.map((m, i) => ({ id: `m${i + 1}`, ...m })), never: ask.never, not: [...ask.questions.flatMap((q) => (q.cannot && q.quote ? [{ wish: q.quote, id: q.cannot }] : [])), ...ask.notes.filter((n) => n.id !== 'rule')], coins: [...ask.coins, ...ask.loose.map((l) => l.words)].slice(0, BRIEF_LIMITS.coins) }, undefined, made.look, made.rooms, row.template)
 }
 
 export function updateBrief(row: GameRow, wallet: string, input: unknown): BriefView {

@@ -6,7 +6,7 @@
   "tagline": "Eight fast cars, one coast road, two laps. First over the line wins.",
   "rooms": [{ "way": "versus", "as": "race", "most": 8, "line": "Up to {n} racers on one coast.", "bots": true }],
   "match": { "most": 8, "side": 4, "goals": [{ "is": "finish" }], "beaten": [], "has": ["bots"], "variants": [{ "id": "car", "name": "Car" }], "load": 45, "least": { "seconds": 108, "per": "laps" } },
-  "without": ["time", "weather"],
+  "without": ["time", "weather", "life", "heal", "damage", "speed"],
   "controls": [
     { "keys": "W S or ↑ ↓", "action": "Gas and brake, hold the brake to reverse" },
     { "keys": "A D or ← →", "action": "Steer" },
@@ -16,7 +16,7 @@
     { "keys": "R", "action": "Back on the road" },
     { "keys": "Gamepad", "action": "Triggers drive, A is the handbrake" }
   ],
-  "scoring": { "label": "Points", "maxPerSecond": 100, "maxPerRun": 20000 },
+  "scoring": { "label": "Points", "maxPerSecond": 120, "maxPerRun": 66000, "together": 80 },
   "theme": { "primary": "#ffcf4a", "secondary": "#17191f", "accent": "#ffcf4a", "sky": "#8b97a6", "ground": "#5a574c", "fog": "#17191f", "time": "dusk", "weather": "clear" },
   "params": { "laps": 2, "rivals": 7, "level": 1 },
   "dials": [
@@ -31,7 +31,7 @@
     { "key": "lap-finished", "label": "a lap is finished", "also": ["drive a lap", "a lap"] },
     { "key": "best-lap", "label": "a lap is faster than the ones before" },
     { "key": "race-finished", "label": "a race is finished", "also": ["finish a race", "cross the finish line"] },
-    { "key": "podium", "label": "a race ends in the first three", "also": ["a podium", "top three"] },
-    { "key": "race-won", "label": "a race is won", "also": ["win", "win a race", "first place"] }
+    { "key": "podium", "label": "a race ends in the first three", "also": ["a podium", "top three"], "place": 3 },
+    { "key": "race-won", "label": "a race is won", "also": ["win", "win a race", "first place"], "place": 1 }
   ]
 }

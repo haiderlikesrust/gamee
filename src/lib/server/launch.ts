@@ -15,7 +15,7 @@ import { chain } from './chain'
 import { gameIdOf, newCoin, treasuryAddress } from './chain/keys'
 import { closeIntent, extendIntent, getIntent, type Intent } from './chain/intents'
 import { syncGame } from './chain/sync'
-import { checkEconomy, checkLaunchEvents, checkRulesFit, checkSettings } from './creator'
+import { checkBaseFit, checkEconomy, checkLaunchEvents, checkRulesFit, checkSettings } from './creator'
 import { addEvent, all, get, kvGet, kvSet, run, tx, type GameRow } from './db'
 import { env, isAdmin } from './env'
 import { fail, logError, parse, siteOrigin } from './http'
@@ -188,6 +188,7 @@ async function prepare(input: unknown, wallet: string, firstBuy: bigint): Promis
   const brief = await checkLock(draft, plan, wallet)
   checkRulesFit(draft.economy, plan.without, draft.symbol)
   const settings = checkSettings(draft.settings, plan.dials, plan.without, undefined, plan)
+  checkBaseFit(plan.template, { economy: draft.economy, settings })
   const events = checkLaunchEvents(draft.events ?? [], plan.dials, plan.without)
   // What nobody has decided about the money runs by itself. The page has shown the same.
   const economy = runsByItself(draft.economy, events.length > 0, plan.buyback, plan.asked)

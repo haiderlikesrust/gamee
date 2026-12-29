@@ -4,7 +4,9 @@ import { useCallback, useRef, useState } from 'react'
 import { Page } from '@/components/shell'
 import { Button, cx, Sheet } from '@/components/ui'
 import { PlayTogether, upTo } from '@/components/together/page-bits'
+import { ComputerOnly } from '@/components/computer-only'
 import { useWallet } from '@/components/wallet'
+import { needsComputer } from '@/lib/base-limits'
 import { api, compact, playPath, useConfig, usd } from '@/lib/client'
 import type { GameDetail, Item, PlaySession } from '@/lib/types'
 import { CoinChart } from '../chart/coin-chart'
@@ -126,7 +128,7 @@ export function GamePage({ initial, payouts: known }: { initial: GameDetail; /**
           {hasGame && <StageSwitch view={view} onShow={show} onNear={() => fetchAhead(game.mint, game.createdAt)} className="mb-2.5 sm:w-fit" />}
           <Stage game={game} chart={(view === 'chart' || !hasGame) && <CoinChart mint={game.mint} symbol={game.symbol} launchedAt={game.createdAt} onBuy={openTrade} brief className="size-full" />}>
             {/* Behind the chart a game is paused and moved out of the frame, where the browser stops drawing it. It keeps its size and its run. */}
-            {roomy && met && hasGame ? <div inert={view === 'chart'} className={cx('absolute inset-0', view === 'chart' && '-translate-x-full')}><GameHost ref={host} game={game} account={account} onOpen={onOpen} onChanged={changed} onRunning={setRunning} onSaved={setSaved} paused={view === 'chart' || reporting || startingOver || buying !== null || trading !== null} className="absolute inset-0 size-full" /></div> : null}
+            {roomy && met && hasGame ? <div inert={view === 'chart'} className={cx('absolute inset-0', view === 'chart' && '-translate-x-full')}><ComputerOnly on={needsComputer(game.template)} name={game.name} cover={game.cover}><GameHost ref={host} game={game} account={account} onOpen={onOpen} onChanged={changed} onRunning={setRunning} onSaved={setSaved} paused={view === 'chart' || reporting || startingOver || buying !== null || trading !== null} className="absolute inset-0 size-full" /></ComputerOnly></div> : null}
           </Stage>
           <div className="mt-2 flex min-h-11 items-center gap-3">
             <p className="num min-w-0 text-[15px] text-ink-2 sm:px-1">

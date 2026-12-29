@@ -507,10 +507,8 @@ export const GENRES: Record<TemplateId, Genre> = {
     abroad: ['carreras? realistas?', 'realistisches? (?:autorennen|rennspiel)', 'corridas? realistas?', 'course de voitures realiste'],
     about: [[1, 'realistic tyres?', 'grip of the tyres'], [1, 'start lights']],
     famous: [],
-    shop: [
-      ['Spare tyres', TRY, 'lives', 1, 25_000], ['Grandstand', SCORE, 'score', 1.2, 40_000],
-      ['{a} engine map', 'A top speed that is 5% higher.', 'speed', 1.05, 450_000], ['Lighter wheels', 'Another 5% speed from less weight.', 'speed', 1.05, 300_000], ['{a} livery', 'New colours for your car.', 'skin', 1, 750_000],
-    ],
+    // Every car drives the same, and looks to buy come later. See sellsNothing() in base-limits.ts.
+    shop: [],
     ranks: ['Test driver', 'Race driver', 'Team principal'],
   },
   carball: {

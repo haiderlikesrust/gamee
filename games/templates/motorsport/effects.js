@@ -1,4 +1,4 @@
-import { clamp, effects, smooth, sparks, THREE } from '@ploot/engine'
+import { clamp, effects, Rng, smooth, sparks, THREE } from '@ploot/engine'
 import { CAR } from './tune.js'
 
 // What the tyres, the pipes and the rails do to the air and the road: smoke, dust, black marks, flames and sparks.
@@ -6,7 +6,8 @@ import { CAR } from './tune.js'
 
 const V3 = () => new THREE.Vector3(), W = V3(), D = V3(), E = V3(), AT = V3(), UP = V3()
 const step = (a, b, x) => smooth(clamp((x - a) / (b - a)))
-const r = Math.random
+// Chance of its own, because Math.random() belongs to the run: our server plays it again without any smoke.
+const own = new Rng(1), r = () => own.next()
 /** 0 to 1: how hard a car pushes off from standing. The back tyres work at the edge of their grip then, with or without help: they smoke a little, draw thin lines and chirp. */
 export const kick = (craft) => (craft.enabled && craft.gear === 1 && craft.speed > 0.05 ? step(0.35, 0.9, craft.throttle) * (1 - step(1.6, 7, craft.speed)) * (craft.launch > 0 ? 1 : 0.8) : 0)
 

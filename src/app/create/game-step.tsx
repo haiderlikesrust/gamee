@@ -11,6 +11,7 @@ import { BuybackOffer, BuybackSet, openBuyback, withBuyback } from '@/components
 import { TogetherQuestion } from '@/components/together/question'
 import { alsoRead } from '@/components/together/words'
 import { Button, cx, Field, Spinner } from '@/components/ui'
+import { COMPUTER_LINE, needsComputer } from '@/lib/base-limits'
 import { undecided } from '@/lib/rules'
 import { BUILDERS, TEMPLATES, type Builder, type GamePlan, type Plugins, type PublicConfig } from '@/lib/types'
 import { MAX_PROMPT, MIN_PROMPT, promptParts, type Form } from './form'
@@ -148,6 +149,7 @@ function Base({ typed, sure, plan: { plan, busy, error, finalise } }: { typed: b
               <p className="text-[15px] text-ink-2">{sure ? 'It starts from our' : 'Closest so far'}</p>
               <p className="font-display text-xl font-semibold leading-tight tracking-[-0.015em] sm:text-2xl">{base.name}</p>
               <p className="mt-1 text-[15px] leading-snug text-ink-2">{sure ? 'The AI turns it into your game.' : 'You hear whether it fits when you are done writing.'}</p>
+              {plan && needsComputer(plan.template) && <p className="mt-2 text-pretty text-[15px] leading-snug">{COMPUTER_LINE}</p>}
             </div>
           )}
     </div>

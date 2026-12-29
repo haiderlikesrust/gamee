@@ -14,9 +14,9 @@ export const levelFor = (usual) => (settings.level >= 0 ? settings.level : clamp
 
 export function createControls(ctx, { usual = 1, rivals = 7 } = {}) {
   const { input, hud } = ctx, soft = (x) => Math.sign(x) * Math.min(1, Math.abs(x)) ** 1.7
-  const kept = ctx.save({ keep: { level: -1, races: 0, bonnet: false, help: true } }).keep; for (const k of Object.keys(kept)) settings[k] = kept[k]; settings.level = clamp(Math.round(settings.level), -1, 2)
+  const kept = ctx.save({ keep: { chosen: -1, races: 0, bonnet: false, help: true } }).keep; for (const k of Object.keys(kept)) settings[k === 'chosen' ? 'level' : k] = kept[k]; settings.level = clamp(Math.round(settings.level), -1, 2)
   /** Remembered until next time. */
-  const keep = () => { for (const k of Object.keys(kept)) kept[k] = settings[k] }
+  const keep = () => { for (const k of Object.keys(kept)) kept[k] = settings[k === 'chosen' ? 'level' : k] }
   input.bind('gas', { keys: ['ArrowUp', 'KeyW'], pad: [7] }).bind('steerLeft', { keys: ['ArrowLeft', 'KeyA'] }).bind('steerRight', { keys: ['ArrowRight', 'KeyD'] })
     .bind('brake', { keys: ['ArrowDown', 'KeyS'], pad: [6], touch: 'Brake', big: true }).bind('hand', { keys: ['Space'], pad: [0, 5], touch: 'Slide' })
     .bind('view', { keys: ['KeyC'], pad: [3], touch: 'View' }).bind('behind', { keys: ['KeyV'], pad: [1, 4] }).bind('back', { keys: ['KeyR'], pad: [8, 2], touch: 'Back' })

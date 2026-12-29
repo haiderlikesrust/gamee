@@ -1,9 +1,11 @@
-import { carSounds, clamp, smooth, THREE } from '@ploot/engine'
+import { carSounds, clamp, Rng, smooth, THREE } from '@ploot/engine'
 import { kick } from './effects.js'
 
 // What one hears: the own engine under power and rolling, its shifts and crackle, tyres, road, wind, rails, and the others going by.
 // Every place is the drawn one. A car that comes is higher, one that goes is lower: that is worked out here, as part of the pitch.
 
+/** Of its own: Math.random() belongs to the run. */
+const luck = new Rng(2)
 const IDLE = 1000, RED = 8500, AIR = 343, NEAR = 3, REACH = 230
 /** Loops by the revs they were made at. */
 const ON = [[1000, 'idle'], [1700, 'on1700'], [2600, 'on2600'], [3700, 'on3700'], [5000, 'on5000'], [6500, 'on6500'], [8100, 'on8100']]
@@ -32,7 +34,7 @@ export function createSound(ctx, scene, cars) {
     begin() { owned = cars.on.find((c) => c.own) ?? null; first = true; revs = IDLE; load = scrape = hush = 0; wait = 1; start() },
     stop() { if (voices) { for (const v of Object.values(voices)) v.stop(); for (const o of others) { for (const v of o.list) v.stop(); o.roll.stop() } } voices = null; others = [] },
     shift(up, rpm) { if (ok) audio.play(up ? 'car:up' : 'car:down', { volume: ((up ? 0.5 : 0.4) + 0.6 * rpm * rpm) * SHIFT, vary: 0.05 }) },
-    pop(c, power) { if (!ok) return; const now = ctx.time.real; if (now - popped < 0.12) return; popped = now; audio.play(`car:pop${1 + ((Math.random() * 3) | 0)}`, { volume: (0.35 + 0.65 * power) * CRACK, vary: 0.12, ...(c.own ? {} : { at: A.copy(c.hero.object.position) }) }) },
+    pop(c, power) { if (!ok) return; const now = ctx.time.real; if (now - popped < 0.12) return; popped = now; audio.play(`car:pop${1 + ((luck.next() * 3) | 0)}`, { volume: (0.35 + 0.65 * power) * CRACK, vary: 0.12, ...(c.own ? {} : { at: A.copy(c.hero.object.position) }) }) },
     knock(at, strength, own) { if (!ok) return; if (own) scrape = Math.max(scrape, Math.min(1, 0.35 + strength * 0.2)); if (strength > 1.2) audio.play('car:knock', { at: A.copy(at), volume: clamp(strength / 9, 0.14, 1.1) * 0.75, pitch: 1.12 - 0.22 * clamp(strength / 12), vary: 0.1 }) },
     /** The engines go down under each beep, so that five of them and then the green one are heard. */
     lamp(green) { hush = green ? 0.75 : 1; audio.tone({ note: green ? 84 : 72, seconds: green ? 0.75 : 0.24, volume: green ? GREEN : LAMP, type: 'triangle' }); if (green) audio.tone({ note: 91, seconds: 0.55, volume: GREEN * 0.4, type: 'sine' }) },

@@ -18,6 +18,6 @@ export const POST = route({
 }, ({ body }) => {
   const base = templatesOnDisk().includes(body.template) ? madeHere(templateManifest(body.template)) : null
   if (body.topic === 'coins') return coinsSaid(body.own, base?.moments ?? [], base?.without)
-  const no = cannotSay(body.own, body.look ?? base?.look, base?.rooms)
+  const no = cannotSay(body.own, body.look ?? base?.look, base?.rooms, body.template)
   return { says: no?.says ?? null, cannot: no?.id ?? null, quote: no?.quote ?? null, rules: [], offers: [], stops: wishesOf(body.own, true, base ?? undefined).map(({ id, quotes }) => ({ id, wish: wishText(quotes) })) }
 })

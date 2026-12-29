@@ -15,6 +15,8 @@ import { createSound } from './sound.js'
 import { createArch } from './lights.js'
 import { clock, createHud, ORDINAL, resultPage } from './hud.js'
 import { hangPosters } from './posters.js'
+import { createPoints } from './points.js'
+import { unseen } from './unseen.js'
 
 // One race of cars around the coast. This file puts the parts together: the rules are in race.js, the driving in car.js.
 // Everything one sees and hears follows the cars as they are drawn, once a picture: see picture().
@@ -23,7 +25,10 @@ import { hangPosters } from './posters.js'
 const CALM = 1.4
 /** Seconds without the window in front after which a race alone stands still, and seconds of counting down before it goes on. */
 const AWAY = 0.5, COUNT = 2.4
-let scene, cars, camera, controls, effects, sound, arch, hud, race = null, shown = null, auto = null, pause = { had: false, away: 0, last: 0, count: 0, said: 0 }, view = { from: [0, 3, 8], look: [0, 1, 0], drift: 0.2, fov: 42, phone: { from: [0, 3, 8], look: [0, 1, 0], drift: 0.12, fov: 58 } }
+/** Seconds between two questions whether the window is in front. Each one stands on the tape of the run. */
+const ASK = 0.1
+const rested = (last) => ({ had: false, away: 0, last, count: 0, said: 0, asked: 0, here: true })
+let scene, cars, camera, controls, effects, sound, arch, hud, race = null, points = null, shown = null, auto = null, pause = rested(0), view = { from: [0, 3, 8], look: [0, 1, 0], drift: 0.2, fov: 42, phone: { from: [0, 3, 8], look: [0, 1, 0], drift: 0.12, fov: 58 } }
 /** Cars that stand on the grid behind the title. */
 let parked = []
 
@@ -39,24 +44,28 @@ export default defineGame({
 
   async setup(ctx) {
     await ctx.loading('Getting the coast', 0.05)
-    scene = await createScene(ctx, (text, share) => ctx.loading(text, share)); arch = createArch(ctx, scene); hangPosters(ctx, scene)
-    await ctx.loading('Rolling out the cars', 0.52)
-    cars = await createCars(ctx, scene); cars.ready(ctx.room.together ? [0, 1, 2, 3, 4, 5, 6, 7].filter((n) => n !== ctx.room.seat) : Array.from({ length: clamp(Math.round(ctx.num('rivals')), 0, 7) }, (_, i) => i + 1))
-    camera = createCamera(ctx, scene.course); controls = createControls(ctx, { usual: usual(ctx), rivals: ctx.num('rivals') }); effects = createEffects(ctx, scene, cars); sound = createSound(ctx, scene, cars); hud = createHud(ctx, scene)
+    // Our server plays a race again without anybody who looks: only the race itself is there then. The points come out the same.
+    if (ctx.unseen) ({ scene, cars, camera, effects, sound, arch } = await unseen())
+    else { scene = await createScene(ctx, (text, share) => ctx.loading(text, share)); arch = createArch(ctx, scene); hangPosters(ctx, scene); await ctx.loading('Rolling out the cars', 0.52); cars = await createCars(ctx, scene) }
+    cars.ready(ctx.room.together ? [0, 1, 2, 3, 4, 5, 6, 7].filter((n) => n !== ctx.room.seat) : Array.from({ length: clamp(Math.round(ctx.num('rivals')), 0, 7) }, (_, i) => i + 1))
+    if (!ctx.unseen) { camera = createCamera(ctx, scene.course); effects = createEffects(ctx, scene, cars); sound = createSound(ctx, scene, cars) }
+    controls = createControls(ctx, { usual: usual(ctx), rivals: ctx.num('rivals') }); hud = createHud(ctx, scene)
     effects.onPop = (c, power) => sound.pop(c, power)
     settings.changed = () => { camera.view = settings.bonnet ? 1 : 0; race?.own?.craft.help?.(settings.help) }
     resultPage(ctx, () => shown); park(ctx)
-    await painted(ctx)
+    if (!ctx.unseen) await painted(ctx)
   },
 
   startRun(ctx) {
-    const { room } = ctx; unpark(); shown = null; auto = null
+    const { room } = ctx, level = room.together ? usual(ctx) : levelFor(usual(ctx)); unpark(); shown = null; auto = null
     const seats = gridOrder(ctx, room.fill(room.together ? 8 : 1 + clamp(Math.round(ctx.num('rivals')), 0, 7)))
-    race = createRace(ctx, { course: scene.course, laps: clamp(Math.round(ctx.num('laps')), 1, 9), level: LEVELS[room.together ? usual(ctx) : levelFor(usual(ctx))], before: CALM })
+    race = createRace(ctx, { course: scene.course, laps: clamp(Math.round(ctx.num('laps')), 1, 9), level: LEVELS[level], before: CALM })
     for (const seat of seats) { const car = makeCraft(ctx, 'car', { course: scene.course, tune: tune('car', { assist: 1 }), player: seat.me }); room.bind(car, seat, Craft.TRAVELS); car.unnamed = true; ctx.vehicles.push(car); if (seat.me) ctx.player = car; race.add(car, seat) }
     createNet(ctx, race)
+    // The level that is really driven, so the easier first race pays like an easy one.
+    points = race.own ? createPoints(ctx, race, { level, others: race.cars.length - 1 }) : null
     const on = race.cars, own = race.own, me = own?.craft ?? on[0].craft
-    cars.dress(on.map((e) => ({ craft: e.craft, me: e === own, n: e.seat.n, color: e.seat.color }))); on.forEach((e, i) => { e.look = cars.on[i]; e.title = e.look.title ?? '' }); pause = { had: false, away: 0, last: ctx.time.real, count: 0, said: 0 }; const others = cars.on.filter((c) => !c.own).map((c) => ({ object: c.hero.object, half: c.hero.half, middle: c.hero.middle, color: parseInt(c.paint.slice(1), 16) })); if (others.length) scene.mirror.boxes(others)
+    cars.dress(on.map((e) => ({ craft: e.craft, me: e === own, n: e.seat.n, color: e.seat.color }))); on.forEach((e, i) => { e.look = cars.on[i]; e.title = e.look.title ?? '' }); pause = rested(ctx.time.real); const others = cars.on.filter((c) => !c.own && c.hero).map((c) => ({ object: c.hero.object, half: c.hero.half, middle: c.hero.middle, color: parseInt(c.paint.slice(1), 16) })); if (others.length) scene.mirror.boxes(others)
     for (const e of on) e.craft.onShift = (up) => { effects.shift(e.craft, up); if (e === own) sound.shift(up, e.craft.rpm) }
     if (own) own.craft.help?.(settings.help)
     camera.view = settings.bonnet ? 1 : 0; camera.follow(me); effects.begin(); sound.begin(); hud.begin(race, (e) => e.look?.paint ?? '#fff'); arch.set(0)
@@ -90,7 +99,8 @@ export default defineGame({
 })
 
 function listen(ctx, own) {
-  const { room, run } = ctx, mine = (e) => e === own
+  const { room, run } = ctx, mine = (e) => e === own, paid = (got, why) => { if (got > 0) hud.points?.(got, why) }
+  race.on('sector', (e, n, seconds, clean) => { if (mine(e)) paid(points.sector(n, seconds, clean), 'sector') })
   race.on('light', (n) => { sound.lamp(false); arch.set(n) }).on('green', () => { sound.lamp(true); arch.set(0); hud.shout('GO', 0.95) })
     .on('start', (e, sharp) => { if (sharp && mine(e)) { ctx.hud.toast('Perfect start', { tone: 'good', seconds: 1.8 }); ctx.moment('sharp-start') } })
     .on('lap', (e, n, t, best) => { if (!mine(e)) return; ctx.moment('lap-finished', n); if (best && n > 1) ctx.moment('best-lap'); if (n === race.laps - 1) ctx.hud.banner('Last lap', '', 1.8) })
@@ -99,7 +109,8 @@ function listen(ctx, own) {
     .on('back', (e) => { effects.cut(e.craft); if (mine(e)) camera.cut() })
     .on('home', (e, time, place) => {
       if (!mine(e)) return
-      const say = () => { const p = e.place; ctx.hud.banner(`${ORDINAL[p - 1]} place`, '', 2.6); ctx.moment('race-finished', p); if (p <= 3 && race.cars.length > 3) ctx.moment('podium', p); if (p === 1 && race.cars.length > 1) ctx.moment('race-won') }
+      paid(points.finish(), 'finish')
+      const say = () => { const p = e.place; paid(points.place(p), 'place'); ctx.hud.banner(`${ORDINAL[p - 1]} place`, '', 2.6); ctx.moment('race-finished', p); if (p <= 3 && race.cars.length > 3) ctx.moment('podium', p); if (p === 1 && race.cars.length > 1) ctx.moment('race-won') }
       // Somebody else may have been first a tenth of a second ago, and his word is still on its way: the place comes when it is sure.
       camera.honour = 0; void place; if (room.together) { ctx.hud.banner('Finished', '', 1.2); ctx.time.after(0.5, say) } else { say(); settings.races++; controls.keep() }
       if (room.together) ctx.time.after(0.6, () => run.end({ time })); else ctx.time.after(3.6, () => end(ctx, race.cars.length < 2 ? 'Race finished' : e.place === 1 ? 'You won the race' : `You finished ${ORDINAL[e.place - 1]}`))
@@ -116,7 +127,8 @@ function help(ctx) {
 function waiting(ctx, dt) {
   const p = pause, now = ctx.time.real; if (ctx.room.together || !race || race.own?.time) { p.last = now; return }
   if (now - p.last > dt + 0.05 && race.t > -LIGHTS) { p.count = COUNT; p.said = 0; p.away = 0 } p.last = now
-  if (document.hasFocus()) { p.had = true; p.away = 0 } else if (p.had && (p.away += dt) > AWAY) { p.away = 0; p.had = false; ctx.hud.pauseTap(); return }
+  if (now >= p.asked) { p.asked = now + ASK; p.here = ctx.input.focused }
+  if (p.here) { p.had = true; p.away = 0 } else if (p.had && (p.away += dt) > AWAY) { p.away = 0; p.had = false; ctx.hud.pauseTap(); return }
   if (p.count <= 0) return
   const n = Math.ceil((p.count / COUNT) * 3); if (n !== p.said) { p.said = n; hud.shout(String(n), COUNT / 3); sound.lamp(false) } p.count -= dt; ctx.time.hitStop(Math.min(0.25, Math.max(0, p.count)))
 }
@@ -124,7 +136,7 @@ function end(ctx, title) { if (shown) return; shown = { best: race.own?.best || 
 
 /** Once a picture, when the engine has put every car where it is drawn. */
 function picture(ctx, dt) {
-  waiting(ctx, dt)
+  waiting(ctx, dt); if (ctx.unseen) return
   const own = race.own ?? race.order()[0], o = own.craft.model.object, s = own.craft.spot.s, go = race.state === 'lights' || race.state === 'grid' ? 0 : 1
   const pace = dt * ctx.time.scale; camera.frame(dt); cars.frame(pace, ctx.camera.position); effects.frame(pace, ctx.camera.position); sound.frame(dt, ctx.camera, camera.view); scene.frame(s); void go
   const f = cars.nose(cars.on[race.cars.indexOf(own)]); scene.reflect(o.position, s, Math.atan2(f.x, f.z)); hud.frame(dt, ctx.camera, cars)
@@ -140,4 +152,4 @@ function park(ctx) {
   view.from = at(6.4, -3.6, 0.62); view.look = at(0.2, 0, 0.2); view.phone.from = at(8.2, -3.4, 1.0); view.phone.look = at(0, 0, 0.2); ctx.renderer.post.motionBlur = 0
 }
 function unpark() { for (const c of parked) c.dispose(); parked = [] }
-function still(ctx, dt) { const c = parked[0]; if (!c) return; cars.frame(dt, ctx.camera.position); scene.frame(c.spot.s); scene.reflect(c.model.object.position, c.spot.s, scene.course.heading(c.spot.s)) }
+function still(ctx, dt) { const c = parked[0]; if (!c || ctx.unseen) return; cars.frame(dt, ctx.camera.position); scene.frame(c.spot.s); scene.reflect(c.model.object.position, c.spot.s, scene.course.heading(c.spot.s)) }

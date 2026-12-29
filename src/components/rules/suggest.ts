@@ -1,3 +1,4 @@
+import { endsItself } from '@/lib/base-limits'
 import { describeContest, describeGroup, describeItem, describePerks, describeRule, describeSplit, describeTier, type Terms } from '@/lib/rules'
 import { lookIn } from '@/lib/bridge'
 import { MILESTONES, type Economy, type GamePlan, type MilestoneId, type Settings, type Without } from '@/lib/types'
@@ -20,7 +21,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const lead = (name: string, text: string) => `${name}: ${text}`
 
 /** Null when there is nothing left to suggest, because it is all there already. */
-export function suggestion(chapter: Chapter, book: Book, plan: Pick<GamePlan, 'economy' | 'moments' | 'said'> & { without?: readonly Without[] }, prompt: string, symbol: string): Suggestion | null {
+export function suggestion(chapter: Chapter, book: Book, plan: Pick<GamePlan, 'economy' | 'moments' | 'said'> & { without?: readonly Without[]; template?: string | null }, prompt: string, symbol: string): Suggestion | null {
   const { economy: e } = book
   const s = plan.economy
   const terms = (economy: Economy): Terms => ({ symbol, economy, moments: plan.moments })
@@ -59,7 +60,7 @@ export function suggestion(chapter: Chapter, book: Book, plan: Pick<GamePlan, 'e
       const items = s.items.filter((i) => !e.items.some((x) => x.name === i.name)).slice(0, Math.min(3, 12 - e.items.length)).map((i) => ({ ...i, id: newId() }))
       return done({ items: [...e.items, ...items] }, (g) => items.map((i) => lead(i.name, describeItem(i, g))), items.map((i) => i.id))
     }
-    case 'feel': return settingsSuggestion(book, feelFor(prompt, plan.without), FEEL_WORDS)
+    case 'feel': return settingsSuggestion(book, feelFor(prompt, plan.without, plan.template), FEEL_WORDS)
     case 'notes': return settingsSuggestion(book, { wishes: { ...wishesFor(prompt), ...book.settings.wishes }, never: book.settings.never || NEVER }, (next) => [
       ...MILESTONES.flatMap((m) => (next.wishes?.[m.id] && next.wishes[m.id] !== book.settings.wishes[m.id] ? [lead(m.name, next.wishes[m.id]!)] : [])),
       ...(next.never && !book.settings.never ? [`Never: ${lower(next.never)}`] : []),
@@ -102,10 +103,10 @@ const TIME: [Settings['look']['time'], RegExp][] = [['night', /\b(?:night|midnig
 const AIR: [Settings['look']['weather'], RegExp][] = [['fog', /\b(?:fog\w*|mist\w*|haze|swamp\w*|ghosts?)\b/i], ['rain', /\b(?:rain\w*|storm\w*|thunder\w*)\b/i], ['snow', /\b(?:snow\w*|ice|icy|frozen|frost\w*|winter\w*|norse)\b/i], ['embers', /\b(?:lava|fire|volcan\w*|ember\w*|hell|ash|forge)\b/i], ['clear', /\b(?:clear|desert|beach|space)\b/i]]
 
 /** Light and weather when the prompt names them, and a length that makes scores easy to compare. */
-function feelFor(prompt: string, without: readonly Without[] = []): Partial<Settings> {
+function feelFor(prompt: string, without: readonly Without[] = [], template?: string | null): Partial<Settings> {
   const find = <T>(list: [T, RegExp][]) => list.find(([, re]) => re.test(prompt))?.[0]
   const { time, weather } = lookIn({ time: find(TIME), weather: find(AIR) }, without)
-  return { ...((time || weather) && { look: { ...(time && { time }), ...(weather && { weather }) } }), minutes: 5 }
+  return { ...((time || weather) && { look: { ...(time && { time }), ...(weather && { weather }) } }), ...(!endsItself(template) && { minutes: 5 }) }
 }
 const CLOCK = { dawn: 'dawn', day: 'daytime', dusk: 'dusk', night: 'night' } as const
 const SKY = { clear: 'a clear sky', fog: 'fog', rain: 'rain', snow: 'snow', embers: 'flying embers' } as const

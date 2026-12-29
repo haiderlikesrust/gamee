@@ -605,6 +605,8 @@ export const receiptSchema = /* @__PURE__ */ (() => {
   const ms = z.number().int().min(0).max(MOST_MS)
   return z.object({
     ...matchShape(), length: z.number().int().min(1).max(MOST_MS), why: z.enum(OVER_WHY),
+    /** Seconds nobody can be faster than, as our site has written it into the ticket. An older program does not send it. */
+    least: z.number().min(1).max(36_000).optional(),
     /** Everybody who ever sat in this match, also those who left. A seat can be there twice when a second person took it. */
     seats: z.array(z.object({
       /** The ticket's id. */

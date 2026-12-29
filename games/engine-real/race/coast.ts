@@ -44,6 +44,9 @@ const load = () => (files ??= Promise.all([unpack('land.bin'), unpack('kinds.bin
   return { data: { size: 3072, cells: 1024, heights: unpackHeights(a, N), unit: 0.02, kinds, far: unpackHeights(c, FAR) } as CoastData, soil, rim }
 }).catch((e: unknown) => { files = null; throw e }))
 
+/** Only the numbers of the land, without building anything: enough for roadCourse(). For a run that our side plays again. */
+export const coastData = async (): Promise<CoastData> => (await load()).data
+
 /** The land with what other parts of the race want to know about it. */
 export class CoastLand implements Coast {
   readonly object = new THREE.Group(); readonly terrain: Terrain; readonly sun: THREE.DataTexture

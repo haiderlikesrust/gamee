@@ -5,13 +5,14 @@ import { CAN, canHere, cannotIn, isMoney, type CanId, type Made, type MoneyId } 
 import { MOST_SHARE, saidTogether } from '../plan-together'
 import { contest, PRIZES } from './coins'
 import { paidIn } from '../read/prompt'
+import { RACE_LOCKS } from './cannot-race'
 import type { SaidPart } from '../../../rooms'
 import { overlaps, saysNoMore, within } from './wishes'
 
 // Which wishes keep a coin from being launched until their creator has settled them. can.ts says what cannot be done,
 // this says what that means for a launch. An entry there without one here does not compile, so nobody forgets it.
 
-interface Lock {
+export interface Lock {
   /** game: without it, it is another game than the one that was asked for. money: a promise about money that nobody could keep. null: the AI puts something of its own there, and nobody has to say anything. */
   stops: 'game' | 'money' | null
   why: string
@@ -79,6 +80,8 @@ export const LOCKS: { [K in CanId]: Lock & { stops: K extends MoneyId ? 'money' 
   holders: { stops: 'money', why: 'It promises pay for holding, which never comes.', ways: [['Holders get help in the game', '']] },
   othermoney: { stops: 'money', why: 'It promises SOL, NFTs or real money, and nobody sends any.', ways: [['They win the coin of this game', '']] },
   invites: { stops: 'money', why: 'It promises pay for bringing people, which never comes.' },
+  // ---- Only one of our games cannot do these
+  ...RACE_LOCKS,
   // ---- Nobody has to say anything
   paying: { stops: null, why: 'It is possible, only not in the game itself. It becomes a rule or a contest in the next step.' },
   look: { stops: null, why: 'It is the same game to play, drawn in the way of the base. The sentence says so, and every launch would stop at the word "realistic" otherwise.' },
@@ -107,7 +110,7 @@ function paidByMatch(text: string, made?: Made): (at: number) => boolean {
 export function wishesOf(text: string, line = false, made?: Made): Wish[] {
   // The AI has to build a line, and it builds no prize.
   const paid = line ? () => false : paidByMatch(text, made)
-  const found = cannotIn(text, line).filter((f) => isStop(f.id, made) && !(f.id === 'pot' && paid(f.at)))
+  const found = cannotIn(text, line, undefined, made?.template).filter((f) => isStop(f.id, made) && !(f.id === 'pot' && paid(f.at)))
   const shaped = made?.match && made.rooms?.length ? (saidTogether(text, made.rooms, made.match)?.not ?? []).filter((n) => n.why === 'format') : []
   return [
     ...[...new Set(found.map((f) => f.id))].map((id) => ({ id, says: CAN[id].says, quotes: once(found.filter((f) => f.id === id).map((f) => f.quote)).slice(0, 20) })),

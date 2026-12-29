@@ -58,7 +58,7 @@ export const KINDS: Record<KindId, Kind> = {
     place: ['Where are the tracks?', ['A city at night', 'The tracks are in a city at night.'], ['A road along the coast', 'The tracks run along a coast.'], ['Mountains with snow', 'The tracks are in the mountains, with snow.']],
   },
   motorsport: {
-    noun: 'A realistic racing game', best: 'The fastest drivers', rivals: 'drivers',
+    noun: 'A car racing game', best: 'The fastest drivers', rivals: 'drivers',
     play: ['What is a race about?', ['Late braking and clean lines', 'A race is about late braking and clean lines.'], ['Close fights in every bend', 'A race is about close fights in every bend.'], ['One perfect lap', 'A race is about one perfect lap.']],
     end: ['How long is a race?', ['Two laps', 'A race has two laps, and the place at the finish counts.'], ['One quick lap', 'A race has one lap, and the place at the finish counts.'], ['Four long laps', 'A race has four laps, and the place at the finish counts.']],
     must: ['How good are the other drivers?', ['Easy to beat', 'The other drivers are easy to beat.'], ['About as good as most people', 'The other drivers are about as good as most people.'], ['Very hard to beat', 'The other drivers are very hard to beat.']],

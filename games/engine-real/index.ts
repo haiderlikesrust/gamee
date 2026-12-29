@@ -57,7 +57,7 @@ export { sounds, sound, soundLoop, gunSound, blastSound, footstep, SOUNDS, type 
 export { air, burning, smokeColumn, embers, driftDust, rain, ash, type AirOptions, type FireOptions } from './ambience'
 
 // The coast race: one land, its road, and the cars that are made for looking at from close by.
-export { loadCoast, tunnelMouths, CoastLand } from './race/coast'
+export { loadCoast, coastData, tunnelMouths, CoastLand } from './race/coast'
 export { roadCourse, RoadCourse } from './race/course'
 export { BRIDGES, TUNNEL } from './race/strip'
 export { corridor, type Corridor } from './race/corridor'
@@ -65,6 +65,6 @@ export { mirror, LiveMirror } from './race/mirror'
 export { cliffs, type Cliffs } from './race/cliffs'
 export { roadside, type Roadside } from './race/roadside'
 export { loadHero, HeroCar } from './race/hero'
-export { livery, putOn, DESIGNS, PLOOT } from './race/livery'
+export { coloursOf, livery, putOn, DESIGNS, PLOOT } from './race/livery'
 export type { Livery, HeroState, HeroData } from './race/types'
 export { carSounds, type CarSound } from './race/carsound'

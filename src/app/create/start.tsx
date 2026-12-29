@@ -3,6 +3,7 @@
 import Image from 'next/image'
 import { useState } from 'react'
 import { Button, cx, Sheet } from '@/components/ui'
+import { COMPUTER_LINE, needsComputer } from '@/lib/base-limits'
 import type { Starter } from '@/lib/server/starters'
 import type { Missing } from '@/lib/lock'
 import type { TemplateId } from '@/lib/types'
@@ -86,6 +87,7 @@ export function ChosenBase({ plan: { plan, error, finalise }, missing, ...p }: P
         </div>
         <Change {...p} light />
       </div>
+      {needsComputer(p.start.id) && <p className="mt-3 px-1 text-pretty text-[15px] leading-snug">{COMPUTER_LINE}</p>}
       <div aria-live="polite">
         {closer ? (
           <div className="mt-3 flex animate-unfold flex-wrap items-center gap-x-4 gap-y-3 rounded-[16px] bg-surface p-4">

@@ -1,6 +1,7 @@
 import { clamp } from '@ploot/engine'
 import { slipstream, touch } from './contact.js'
 import { character, drive, plan } from './drivers.js'
+import { SECTOR } from './points.js'
 
 // The rules of a race: grid, lights, gates in their order, laps, places, the wrong way, the finish and who was how good.
 // No picture and no sound in here: whoever shows something listens with on(). The same numbers on every screen.
@@ -9,6 +10,8 @@ import { character, drive, plan } from './drivers.js'
 export const LIGHTS = 3, LAMP = 0.5, LAMPS = 5, SHARP = [0.15, 0.3]
 /** Seconds that the others get after the first, or this share of his time when that is more. */
 export const LATE = 45, SHARE = 0.25
+/** Metres a second into a rail above which a sector is not clean any more. */
+export const DIRTY = 1.5
 /** How the computers drive: slowest and fastest of the field, as a share of what the car can do. */
 export const LEVELS = { easy: [0.74, 0.86], normal: [0.79, 0.92], hard: [0.9, 0.99] }
 /** Alone nobody should drive alone: the computers beside the player in the order wait a little or hurry a little. wait, hurry: share of the skill for those one or two places ahead of him or behind him, far: for the rest, reach: metres at which all of it counts, most: nobody gets better than this, change: how much of it in a second. */
@@ -57,10 +60,10 @@ export function createRace(ctx, { course, laps = 2, level = 'normal', before = 0
       map ??= plan(course, 'car', craft.tune)
       // Drawn for everybody, also for people: whoever leaves is driven on by a computer, on any screen.
       const [a, b] = LEVELS[level] ?? Object.values(LEVELS)[level] ?? LEVELS.normal, way = ctx.rng.int(0, 4), who = character(ctx.rng, way, a + (b - a) * ctx.rng.next(), L, laps + 1)
-      const e = { craft, seat, n: cars.length, me: !!seat.me, grid: place, place: place + 1, way: g.s - L, was: g.s - L, time: 0, laps: [], best: 0, last: 0, since: 0, wrong: false, against: 0, pressed: null, gas: false, started: false, felt: -9, hard: 0, who, gap: 0, behind: 0, marks: [], /** A computer has another name than its seat. */ title: '', far: 0, known: 0, doubt: false,
+      const e = { craft, seat, n: cars.length, me: !!seat.me, grid: place, place: place + 1, way: g.s - L, was: g.s - L, time: 0, laps: [], best: 0, last: 0, since: 0, wrong: false, against: 0, pressed: null, gas: false, started: false, felt: -9, hard: 0, who, gap: 0, behind: 0, marks: [], /** When the sector began, how many are behind him, and whether something went wrong in this one. */ part: { from: 0, n: 0, dirty: false }, /** A computer has another name than its seat. */ title: '', far: 0, known: 0, doubt: false,
         get name() { return (seat.bot && e.title) || seat.name }, get bot() { return !!seat.bot }, get done() { return !!e.time }, get lap() { return Math.min(laps, craft.lap + 1) } }
       cars.push(e); order.push(e); crafts.push(craft); if (e.me) { own = e; craft.guide = map }
-      craft.way = e.way; craft.onKnock = (s, nx, nz, at) => { const now = ctx.time.now; if (now < e.felt + 0.18 && s < e.hard * 1.5) return; e.felt = now; e.hard = s; tell('knock', e, s, nx, nz, at) }; craft.onBack = () => tell('back', e); if (e.me) craft.leave = () => { if (!going) { going = BACK.out; tell('leave', e) } }
+      craft.way = e.way; craft.onKnock = (s, nx, nz, at) => { const now = ctx.time.now; if (s > DIRTY && craft.scrape === 0.25) e.part.dirty = true; if (now < e.felt + 0.18 && s < e.hard * 1.5) return; e.felt = now; e.hard = s; tell('knock', e, s, nx, nz, at) }; craft.onBack = () => { e.part.dirty = true; tell('back', e) }; if (e.me) craft.leave = () => { if (!going) { going = BACK.out; tell('leave', e) } }
       return e
     },
     of(craft) { return cars.find((e) => e.craft === craft) ?? null },
@@ -135,7 +138,7 @@ export function createRace(ctx, { course, laps = 2, level = 'normal', before = 0
     if (go && mine && !e.time && d >= GAP && e.was < GAP && d < GAP + 60) {
       const at = now - green - (dt * (d - GAP)) / Math.max(0.01, d - e.was), k = c.gate
       if (++c.gate === G) { c.gate = 0; c.lap++ }
-      d -= GAP; tell('gate', e, k, at); if (!c.gate) lapped(e, c.lap, at)
+      d -= GAP; tell('gate', e, k, at); if (e.me && c.gate % SECTOR === 0) { const p = e.part, t = at - p.from, clean = !p.dirty; p.from = at; p.dirty = false; tell('sector', e, p.n++, t, clean) } if (!c.gate) lapped(e, c.lap, at)
     } else if (!mine && c.lap > e.laps.length && !e.time) lapped(e, c.lap, now - green)
     // A car of somebody else is seen a moment late (net.js): for the places it is as far as it really is.
     const before = e.way; e.was = d; e.way = c.way = total(c) * GAP + d + (c.late ?? 0) * Math.max(0, c.speed); mark(e, before, now, dt)
@@ -144,6 +147,7 @@ export function createRace(ctx, { course, laps = 2, level = 'normal', before = 0
     const gone = now - (e.asked ?? now), unseen = (c.hush ?? 0) + (gone > 0.4 ? gone : 0); e.asked = now; c.hush = 0
     if (mine || room.quiet || !go) e.known = e.far = 0; else if ((e.known += dt) > 3) { e.far = Math.max(Math.min(0, e.far + TOO.far * dt) - TOO.far * unseen, e.far + e.way - before - TOO.far * (dt + unseen)); if (e.far > TOO.jump) e.doubt = true }
     if (!e.me) return
+    if (go && !e.part.dirty && c.wheels?.every((q) => q.ground > 1)) e.part.dirty = true
     const v = c.velocity, o = c.spot, along = v.x * Math.sin(o.yaw) + v.z * Math.cos(o.yaw); e.against = along < -4 && go ? e.against + dt : 0
     const w = !e.time && (e.against > 1.1 || (e.wrong && along < 1)); if (w !== e.wrong) { e.wrong = w; tell('wrong', w) }
   }

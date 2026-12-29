@@ -1,7 +1,9 @@
 import type { Metadata, Viewport } from 'next'
 import { notFound } from 'next/navigation'
 import { cache } from 'react'
+import { ComputerOnly } from '@/components/computer-only'
 import { TryWindow } from '@/components/try/try-window'
+import { needsComputer } from '@/lib/base-limits'
 import { starterOf } from '@/lib/server/starters'
 import { tryGame } from '@/lib/server/try'
 import { BRAND } from '@/lib/types'
@@ -38,7 +40,7 @@ export default async function Page({ params }: Props) {
     <>
       {/* Goes away with this page. */}
       <style>{css}</style>
-      <TryWindow game={game} />
+      <ComputerOnly full on={needsComputer(game.id)} name={game.name} cover={game.cover}><TryWindow game={game} /></ComputerOnly>
     </>
   )
 }

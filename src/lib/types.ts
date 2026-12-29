@@ -46,7 +46,7 @@ export const TEMPLATES = {
   tactics: { name: 'Squad tactics', blurb: 'Four units, one grid, think before you move.', cover: '/brand/covers/tactics.png' },
   football: { name: 'Night match', blurb: 'Five against five under floodlights, most goals win.', cover: '/brand/covers/football.png' },
   carball: { name: 'Floodlight cup', blurb: 'Rocket cars, one big ball and two goals.', cover: '/brand/covers/carball.png' },
-  motorsport: { name: 'Cliff coast racing', blurb: 'Eight supercars, one road along the cliffs, two laps.', cover: '/brand/covers/motorsport.png' },
+  motorsport: { name: 'Coast Lap', blurb: 'Eight fast cars, one road along the coast, two laps.', cover: '/brand/covers/motorsport.png' },
   golf: { name: 'Tiny golf', blurb: 'Nine odd holes, as few strokes as you can.', cover: '/brand/covers/golf.png' },
   puzzle: { name: 'Gem trays', blurb: 'Match, chain and beat the goal.', cover: '/brand/covers/puzzle.png' },
   party: { name: 'Wobble run', blurb: 'Thirty racers, one obstacle course, few qualify.', cover: '/brand/covers/party.png' },
@@ -630,7 +630,7 @@ export const manifestSchema = z.object({
   tagline: z.string().trim().max(120),
   controls: z.array(z.object({ keys: z.string().max(24), action: z.string().max(40) })).max(12),
   /** Score plausibility limits. The server rejects anything above them. */
-  scoring: z.object({ label: z.string().max(20), maxPerSecond: z.number().positive().max(100_000), maxPerRun: z.number().positive().max(1e9) }),
+  scoring: z.object({ label: z.string().max(20), maxPerSecond: z.number().positive().max(100_000), maxPerRun: z.number().positive().max(1e9), /** The same for a second of a match, where nothing multiplies. There the score is only what the player's own screen says. Left out: maxPerSecond. */ together: z.number().positive().max(100_000).optional() }),
   theme: z.object({
     primary: hex, secondary: hex, accent: hex, sky: hex, ground: hex, fog: hex,
     time: z.enum(TIMES),

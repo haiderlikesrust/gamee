@@ -20,7 +20,7 @@ const GOALS: Partial<Record<TemplateId, string[]>> = {
   fps: ['boss-beaten', 'house-cleared', 'mission-cleared'],
   slasher: ['golem-beaten', 'beast-beaten', 'court-cleared'],
   racer: ['race-won', 'podium', 'clean-lap'],
-  motorsport: ['race-won', 'podium', 'best-lap'],
+  motorsport: ['race-won', 'podium', 'race-finished'],
   runner: ['camp-five', 'camp-reached', 'gem-found'],
   towers: ['boss-beaten', 'clean-wave', 'won'],
   cards: ['duel-won', 'full-health-win', 'last-rival'],
