@@ -71,7 +71,7 @@ It prints `door: middle 0.4 mm, 95 % 2.9 mm, worst 4.8 at 0.90,0.76,-0.28 | ...`
 ## Look at it (4 to 10 s)
 
 ```bash
-node C:/Users/Gamer/AppData/Local/Temp/claude/s/339255959561/scratchpad/turn.mjs 'node scripts/hero/look.mjs path/part.ts [neighbour.ts all.bin] --out C:/.../race-work/<your part>/look'
+node scripts/hero/look.mjs path/part.ts [neighbour.ts all.bin] --out C:/.../race-work/<your part>/look
   --zoom door            that part fills the picture: clay, studio, stripes from four sides
   --at 0.9,0.6,-1.9,0.5  the same for a place x,y,z and a size in metres
   --views side,rear,chase  some of: side front rear top zebra clay studio concept chase (default: all but clay)

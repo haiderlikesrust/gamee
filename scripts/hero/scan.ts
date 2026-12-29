@@ -6,7 +6,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { along, lengthOf, subdivide, tree, type Cage, type Mesh, type P2, type V } from './kit'
-const PLACES = ['../../../race-work/cars/template3d/green.glb', 'C:/Users/Gamer/Desktop/gamelaunchpad/data/keep/racing/template3d/green.glb']
+const PLACES = ['../../../race-work/cars/template3d/green.glb', ...(process.env.HERO_GLB ? [process.env.HERO_GLB] : [])]
 export type Near = { at: V; normal: V; far: number; triangle: number }
 /** Wanted sizes. Each direction has its own scale, because the template came out a little too wide for its length. */
 export const SIZE = { wheelbase: 2.75, roof: 1.12, half: 1.025 }
