@@ -20,7 +20,7 @@ export function MixLine({ mix, busy, onLead, onChoice }: { mix: Mix | undefined;
       <div aria-live="polite" aria-busy={busy} className={cx('min-w-0 transition-opacity', busy && 'opacity-60')}>
         <p className="text-balance font-display text-lg font-semibold leading-tight tracking-[-0.01em] sm:text-xl">{with2 ? mixLine(mix) : `Only ${one.part}`}</p>
         <p className="mt-1 max-w-[52ch] text-pretty text-[15px] leading-snug text-ink-2">
-          {with2 ? <>{mix.turned ? `You put ${one.part} first.` : 'That is how we read your description.'} You start with {one.part}, and the AI adds the other part step by step.{warning && ` ${warning}`}{looksDiffer(main, second) && ` It keeps the look of our ${TEMPLATES[main].name}.`}</>
+          {with2 ? <>{mix.turned ? `You put ${one.part} first.` : 'That is how we read your description.'} The AI adds the second part step by step.{warning && ` ${warning}`}{looksDiffer(main, second) && ` It keeps the look of our ${TEMPLATES[main].name}.`}</>
             : <>The AI leaves {two.part} out, also where your description speaks of it.</>}
         </p>
       </div>

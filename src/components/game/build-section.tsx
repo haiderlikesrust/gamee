@@ -13,7 +13,7 @@ import { doing, pause, Steps } from './build-steps'
 /** Who makes what, in one line. */
 function madeBy(g: GameDetail, config?: PublicConfig): string {
   const coder = g.builder === 'claude' ? 'Claude' : 'ChatGPT'
-  const line = `Code by ${coder}${g.higgsfield ? ', art by Higgsfield' : ''}. ${g.hasGame ? `Started from the ${TEMPLATES[g.template].name.toLowerCase()} base${g.second && g.secondIn ? `, with parts of the ${TEMPLATES[g.second].name.toLowerCase()}` : ''}.${g.second && !g.secondIn ? ` The part out of the ${TEMPLATES[g.second].name.toLowerCase()} is not in it yet.` : ''}` : ''}`
+  const line = `Code by ${coder}${g.higgsfield ? ', art by Higgsfield' : ''}. ${g.hasGame ? `Started from the ${TEMPLATES[g.template].name.toLowerCase()} base${g.second && g.secondIn ? `, with parts of the ${TEMPLATES[g.second].name.toLowerCase()}` : ''}.${g.second && !g.secondIn ? ` Parts of the ${TEMPLATES[g.second].name.toLowerCase()} are not in it yet.` : ''}` : ''}`
   return config?.aiMode === 'demo' ? `${line} In this demo a script stands in for the AI.` : line
 }
 
