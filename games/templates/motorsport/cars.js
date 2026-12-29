@@ -12,7 +12,7 @@ export const LIVERIES = [
 ]
 const css = (n) => `#${n.toString(16).padStart(6, '0')}`
 /** Metres to the camera up to which a rival keeps its first, second and third shape, by quality of the picture. */
-const NEAR = [[0, 0, 22], [0, 6, 52], [0, 14, 80]]
+const NEAR = [[0, 0, 13], [0, 0, 18], [0, 14, 80]]
 const O = new THREE.Vector3(...CAR.origin).negate(), P = new THREE.Vector3(), F = new THREE.Vector3()
 
 export async function createCars(ctx, scene) {

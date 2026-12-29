@@ -28,7 +28,8 @@ export interface TerrainOptions {
   /** Your own land: metres above zero at x, z. Replaces the hills. */ height?: (x: number, z: number) => number
   look?: LandLook
   roads?: readonly RoadOptions[]
-  /** Level places for a village, a base or a start line. Height: default the land there. */ flats?: readonly { at: XZ; radius: number; height?: number }[]
+  /** Level places for a village, a base or a start line. Height: default the land there. */ flats?: readonly { at: XZ; radius: number; height?: number; /** Metres over which the level ground runs out into the land. Default: 0.9 of the radius and 8 more. */ soft?: number }[]
+  /** Level ground right under a house, cut after the roads: a rectangle that runs out into the land over `edge` metres, default 3. Height: default the land in its middle. */ pads?: readonly { at: XZ; size: XZ; turn?: number; edge?: number; height?: number }[]
   /** Streams cut into the land. They run downhill from the first point; roads that cross get an embankment. water() fills them. */ rivers?: readonly { points: readonly XZ[]; width?: number; depth?: number }[]
   /** Height of the water surface. The shore turns to sand or mud, and nothing grows below it. Add water() yourself. */ water?: number
   /** Invisible walls around the world. Default true. */ bounds?: boolean
@@ -87,6 +88,8 @@ const LOOK: Record<LandLook, LookDef> = {
 }
 
 const CELLS = 32, LEVELS = 4
+/** Most ploughed fields of one land. */
+const FIELDS = 4
 const V = new THREE.Vector3(), BOX = new THREE.Box3(), FR = new THREE.Frustum(), M4 = new THREE.Matrix4()
 
 /** Calls fn once per picture, after moving things were smoothed and before anything is drawn. */
@@ -107,6 +110,7 @@ export class Terrain {
   private readonly grid: Float32Array
   /** Metres to the edge of the nearest road, up to 12. */
   private readonly way: Float32Array
+  /** 1 where a road lies, 2 where only a yard does: old thin tar with holes, so the land under it is drawn hardly lower. */ private readonly thin: Uint8Array
   /** Metres to the nearest river bank, negative in the water, up to 12. */ private readonly bank: Float32Array
   readonly heights: THREE.DataTexture; readonly lie: THREE.DataTexture
   private readonly gloom: Uint8Array; private readonly dusk: THREE.DataTexture
@@ -115,7 +119,7 @@ export class Terrain {
   private levels: { mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>; at: THREE.InstancedBufferAttribute; reach: number }[] = []
   private readonly trash: { dispose(): void }[] = []
   private streams: (() => void)[] = []
-  private readonly u = { uEye: { value: new THREE.Vector3() } }
+  private readonly u = { uEye: { value: new THREE.Vector3() }, uSea: { value: 0 }, uFieldAt: { value: Array.from({ length: FIELDS }, () => new THREE.Vector4()) }, uFieldHalf: { value: Array.from({ length: FIELDS }, () => new THREE.Vector4()) } }
   /** Metres where the levels of the land end, and whether they were asked to grow with the cells. */
   private readonly steps = new THREE.Vector4(70, 165, 380, 1e9); private readonly grown: number = 0; private readonly holes: readonly LandHole[]; private readonly own: boolean
 
@@ -123,7 +127,7 @@ export class Terrain {
     const size = (this.size = o.size ?? 1200), seed = (this.seed = o.seed ?? 1), hills = o.hills ?? 26, look = (this.look = o.look ?? 'temperate')
     if (!LOOK[look]) throw new Error(`Unknown look "${look}". Looks: ${Object.keys(LOOK).join(', ')}`)
     this.water = o.water ?? -Infinity; this.holes = (o.holes ?? []).slice(0, 4); this.own = !!o.table
-    const n = (this.n = size <= 700 ? 512 : 1024), cell = (this.cell = size / n), half = (this.half = size / 2), N = n + 1, h = (this.grid = new Float32Array(N * N)), way = (this.way = new Float32Array(N * N).fill(12))
+    const n = (this.n = size <= 700 ? 512 : 1024), cell = (this.cell = size / n), half = (this.half = size / 2), N = n + 1, h = (this.grid = new Float32Array(N * N)), way = (this.way = new Float32Array(N * N).fill(12)); this.thin = new Uint8Array(N * N)
     const own = o.height ?? ((x: number, z: number) => {
       const a = fbm(x / 420 + 7, z / 420, 3, seed) * 0.5 + 0.5, b = fbm(x / 130, z / 130 + 3, 4, seed + 5), c = 1 - Math.abs(noise(x / 260, z / 260, seed + 9))
       return hills * (a * a * 1.5 + b * 0.22 + c * c * a * 0.35) + fbm(x / 23, z / 23, 3, seed + 2) * Math.min(1, hills / 12) * 0.55
@@ -134,18 +138,26 @@ export class Terrain {
       for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++, k++) h[k] = t[Math.min(j, W - 1) * W + Math.min(i, W - 1)]! * unit
     } else for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++, k++) h[k] = own(i * cell - half, j * cell - half)
     if (o.scaleLevels) { this.grown = Math.max(1, cell / 1.17); for (const k of ['x', 'y', 'z'] as const) this.steps[k] *= this.grown }
-    for (const f of o.flats ?? []) { const y = f.height ?? this.sample(f.at[0], f.at[1]); this.around(f.at[0], f.at[1], f.radius * 1.9 + 8, (k, x, z) => { const d = Math.hypot(x - f.at[0], z - f.at[1]); h[k] = lerp(y, h[k]!, smooth((d - f.radius) / (f.radius * 0.9 + 8))) }) }
+    for (const f of o.flats ?? []) { const y = f.height ?? this.sample(f.at[0], f.at[1]); const soft = f.soft ?? f.radius * 0.9 + 8; this.around(f.at[0], f.at[1], f.radius + soft, (k, x, z) => { const d = Math.hypot(x - f.at[0], z - f.at[1]); h[k] = lerp(y, h[k]!, smooth((d - f.radius) / soft)) }) }
     this.bank = new Float32Array(N * N).fill(12)
     this.rivers = (o.rivers ?? []).map((r) => { const p = new LandRoad({ points: r.points, width: r.width ?? 8 }); this.dig(p, r.depth ?? 1.5); return p })
     this.roads = (o.roads ?? []).map((r) => new LandRoad(r))
     this.roads.forEach((r, i) => this.carve(r, i))
+    // All heights first, so that no pad moves a neighbour's. Asphalt is drawn at its own height, so the land under it stays as it was cut.
+    const pads = (o.pads ?? []).map((p) => ({ ...p, y: p.height ?? this.sample(p.at[0], p.at[1]) })), paved = this.roads.filter((r) => r.kind === 'asphalt')
+    for (const { at: [px, pz], size: [w, d], turn = 0, edge = 3, y } of pads) {
+      const s = Math.sin(turn), c = Math.cos(turn)
+      this.around(px, pz, Math.hypot(w, d) / 2 + edge, (k, x, z) => { const a = Math.max(0, Math.abs((x - px) * c - (z - pz) * s) - w / 2), b = Math.max(0, Math.abs((x - px) * s + (z - pz) * c) - d / 2), out = Math.hypot(a, b); if (out < edge && !paved.some((r) => r.nearest(x, z).distance < r.width / 2 + 1)) h[k] = lerp(y, h[k]!, smooth(out / edge)) })
+    }
     this.field = ctx.physics.addField((x, z) => this.height(x, z), size)
     landTouch(this.field, (x, z) => this.touch(x, z))
     const lie = new Uint8Array(n * n * 4)
     for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k += 4) {
       const c = j * N + i, w = way[c]!, sx = (h[c]! - h[c + 1]! + (h[Math.max(0, i - 1) + j * N]! - h[c]!)) / (2 * cell), sz = (h[c]! - h[c + N]! + (h[i + Math.max(0, j - 1) * N]! - h[c]!)) / (2 * cell), l = 1 / Math.hypot(sx, 1, sz)
       lie[k] = Math.round((sx * l * 0.5 + 0.5) * 255); lie[k + 1] = Math.round((sz * l * 0.5 + 0.5) * 255)
-      lie[k + 2] = Math.round(255 * Math.max(1 - smooth((w - 0.2) / 1.8), 1 - smooth((this.bank[c]! + 0.2) / 1.5))); lie[k + 3] = Math.round(255 * smooth((0.1 - w) / 0.7))
+      // The grass comes up to a road in tongues, not in a row.
+      const X = i * cell - half, Z = j * cell - half, verge = w > 0 && w < 6 ? w + noise(X / 3.1, Z / 3.1, 23) * 0.7 + noise(X / 9.7, Z / 9.7, 24) * 1.1 : w
+      lie[k + 2] = Math.round(255 * Math.max(1 - smooth((verge - 0.2) / 1.8), 1 - smooth((this.bank[c]! + 0.2) / 1.5))); lie[k + 3] = Math.round((this.thin[c] === 2 ? 70 : 255) * smooth((0.1 - w) / 0.7))
     }
     this.heights = new THREE.DataTexture(h, N, N, THREE.RedFormat, THREE.FloatType); this.heights.needsUpdate = true
     this.lie = new THREE.DataTexture(lie, n, n); this.lie.minFilter = THREE.LinearMipmapLinearFilter; this.lie.magFilter = THREE.LinearFilter; this.lie.generateMipmaps = true; this.lie.anisotropy = 4; this.lie.needsUpdate = true
@@ -194,11 +206,15 @@ export class Terrain {
   get lieOfLand() { return { tHeight: { value: this.heights as THREE.Texture }, tLie: { value: this.lie as THREE.Texture }, tGloom: { value: this.dusk as THREE.Texture }, uGrid: { value: new THREE.Vector4(-this.half, -this.half, this.cell, this.n) }, uShore: { value: Number.isFinite(this.water) ? this.water : -9999 }, uFlatRough: { value: this.look === 'desert' ? 1 : 0 } } }
   /** Colours of lush and dry flat ground. */
   get tint() { return LOOK[this.look].tint.map((c) => toColor(c)) }
-  /** Lays bare soil wherever the function returns true, so no grass grows there. */
-  clear(where: (x: number, z: number) => boolean) {
+  /** Lays bare soil wherever the function returns true, so no grass grows there. A number from 0 to 1 is a share: grass grows thinly there, and the soil ends softly. */
+  clear(where: (x: number, z: number) => boolean | number) {
     const d = this.lie.image.data as Uint8Array, n = this.n
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (where(i * this.cell - this.half, j * this.cell - this.half)) d[(j * n + i) * 4 + 2] = 255
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = (j * n + i) * 4 + 2; d[k] = Math.max(d[k]!, Math.round(255 * clamp(Number(where(i * this.cell - this.half, j * this.cell - this.half))))) }
     this.lie.needsUpdate = true
+  }
+  /** Furrows on fields that clear() laid bare: size is [across the rows, along the rows]. Only a picture, the ground under the feet stays as it is. At most 4. */
+  plough(list: readonly { at: XZ; size: XZ; turn?: number; /** Metres from furrow to furrow. Default 0.8. */ gap?: number }[]) {
+    list.slice(0, FIELDS).forEach((f, i) => { this.u.uFieldAt.value[i]!.set(f.at[0], f.at[1], Math.sin(f.turn ?? 0), Math.cos(f.turn ?? 0)); this.u.uFieldHalf.value[i]!.set(f.size[0] / 2, f.size[1] / 2, f.gap ?? 0.8, 0) })
   }
 
   /** Darkens the ground under trees, houses and anything else that keeps the sky away. */
@@ -243,7 +259,7 @@ export class Terrain {
       const w = (1 - smooth((edge - 0.9) / soft)) * smooth(Math.max(0, was) / 3 + (index ? 0 : 1))
       // A shallow ditch beside the shoulder.
       grid[k] = lerp(grid[k]!, ry - (r.kind === 'asphalt' ? 0.22 * Math.exp(-(((edge - 2.1) / 0.8) ** 2)) : 0), w)
-      way[k] = Math.min(was, edge)
+      way[k] = Math.min(was, edge); if (edge < 0.1 && this.thin[k] !== 1) this.thin[k] = r.kind === 'asphalt' && !r.lines ? 2 : 1
     }
   }
 
@@ -271,7 +287,8 @@ export class Terrain {
   }
 
   private frame() {
-    const cam = this.ctx.camera, e = this.u.uEye.value.setFromMatrixPosition(cam.matrixWorld), r = (CELLS * this.cell) / 2, near = this.ctx.renderer.quality === 0 ? 0.6 : 1
+    const cam = this.ctx.camera, e = this.u.uEye.value.setFromMatrixPosition(cam.matrixWorld), r = (CELLS * this.cell) / 2, q = this.ctx.renderer.quality, near = q === 0 ? 0.6 : q === 1 && this.grown ? 0.8 : 1 /* A wide land is most of what the middle step draws. */
+    this.u.uSea.value = this.sea ? 1 : 0
     FR.setFromProjectionMatrix(M4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
     // The slide into the coarser shape has to end where the coarser level begins, on weak machines too.
     if (this.grown) for (const k of [0, 1, 2]) this.steps.setComponent(k, this.levels[k]!.reach * near)
@@ -306,16 +323,18 @@ export class Terrain {
   }
 
   private pave(r: LandRoad) {
-    const track = r.kind === 'track', mat = roadMaterial(r), hw = r.width / 2 + (track ? 0.7 : 0.25), across = track ? [-hw, -hw * 0.5, 0, hw * 0.5, hw] : [-hw, -hw * 0.5, 0, hw * 0.5, hw], C = across.length, chunk = 30
+    const track = r.kind === 'track', mat = roadMaterial(r), hw = r.width / 2 + (track ? 0.7 : 0.25), /** A yard needs more corners, or the line where it meets a road runs dead straight past it. */ parts = !track && r.width > 9.5 ? Math.ceil(hw * 1.4) : 4, across = Array.from({ length: parts + 1 }, (_, i) => ((i / parts) * 2 - 1) * hw), C = across.length, chunk = 30
     this.trash.push(mat)
-    const at = this.roads.indexOf(r), lift = at * 0.004
+    const at = this.roads.indexOf(r), /** Roads run across a yard, so it lies a little lower than they do. */ lift = track || r.lines ? at * 0.004 : -0.012, crown = track || r.lines ? 0.035 : 0
     // Metres to the edge of the other roads: lines end there, and the younger road stops at the older one.
-    const meet = (x: number, z: number, older: boolean) => { let m = 9; for (let i = 0; i < this.roads.length; i++) { const o = this.roads[i]!; if (o === r || o.kind === 'track' || (older && i > at)) continue; m = Math.min(m, o.nearest(x, z).distance - o.width / 2) } return m }
+    // A road ends straight, not round: past its end nothing of it lies on the ground.
+    const past = (o: LandRoad, x: number, z: number) => { const q = o.nearest(x, z), d = q.distance - o.width / 2; if (o.closed || (q.u > 0 && q.u < 1)) return d; const e = q.u > 0 ? o.n - 1 : 0, h = o.heading(q.u), dx = x - o.x[e]!, dz = z - o.z[e]!, on = (dx * Math.sin(h) + dz * Math.cos(h)) * (e ? 1 : -1); return on > 0 ? Math.max(on, Math.abs(dx * Math.cos(h) - dz * Math.sin(h)) - o.width / 2) : d }
+    const meet = (x: number, z: number, older: boolean) => { let m = 9; for (let i = 0; i < this.roads.length; i++) { const o = this.roads[i]!; if (o === r || o.kind === 'track' || (older && i > at)) continue; m = Math.min(m, past(o, x, z)) } return m }
     for (let a = 0; a < r.n - 1; a += chunk) {
       const b = Math.min(r.n - 1, a + chunk), pos: number[] = [], nor: number[] = [], uv: number[] = [], idx: number[] = []
       for (let i = a; i <= b; i++) {
         const u = i / (r.n - 1), h = r.heading(u), cx = Math.cos(h), cz = -Math.sin(h), busy = meet(r.x[i]!, r.z[i]!, false) < hw + 3
-        across.forEach((s, c) => { const x = r.x[i]! + cx * s, z = r.z[i]! + cz * s; pos.push(x, (track ? this.height(x, z) + 0.03 : r.y[i]! + 0.035 * (1 - (s / hw) ** 2)) + lift, z); const q = this.normal(x, z, V); nor.push(q.x, q.y, q.z); uv.push(s, i * r.step, busy ? meet(x, z, false) : 9, busy ? meet(x, z, true) : 9); if (i < b && c < C - 1) { const k = (i - a) * C + c; idx.push(k, k + C, k + 1, k + 1, k + C, k + C + 1) } })
+        across.forEach((s, c) => { const x = r.x[i]! + cx * s, z = r.z[i]! + cz * s; pos.push(x, (track ? this.height(x, z) + 0.03 : r.y[i]! + crown * (1 - (s / hw) ** 2)) + lift, z); const q = this.normal(x, z, V); nor.push(q.x, q.y, q.z); uv.push(s, i * r.step, busy ? meet(x, z, false) : 9, busy ? meet(x, z, true) : 9); if (i < b && c < C - 1) { const k = (i - a) * C + c; idx.push(k, k + C, k + 1, k + 1, k + C, k + C + 1) } })
       }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('aRoad', new THREE.Float32BufferAttribute(uv, 4)); g.setIndex(idx)
       const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.renderOrder = 6; m.userData.noBounce = true; this.object.add(m); this.trash.push(g)
@@ -430,7 +449,7 @@ vec3 toned(sampler2D tc, vec3 c, vec3 want, float keep){ vec3 mean = textureLod(
 const LAND_PARS = /* glsl */ `
 #include <common>
 varying highp vec3 vLand; uniform vec3 uEye;
-uniform sampler2D tC0, tC1, tC2, tC3, tM0, tM1, tM2, tM3, tLie, tMacro, tGloom; uniform float uS0, uS1, uS2, uS3, uKeepC, uShore, uSnowy, uFlatRough; uniform vec4 uGrid, uReal; uniform vec3 uTint[5];
+uniform sampler2D tC0, tC1, tC2, tC3, tM0, tM1, tM2, tM3, tLie, tMacro, tGloom; uniform float uS0, uS1, uS2, uS3, uKeepC, uShore, uSnowy, uFlatRough; uniform vec4 uGrid, uReal, uFieldAt[${FIELDS}], uFieldHalf[${FIELDS}]; uniform vec3 uTint[5]; uniform float uSea;
 #ifdef HOLES
 uniform vec4 uHoleAt[HOLES]; uniform vec3 uHoleHalf[HOLES];
 #endif
@@ -444,9 +463,23 @@ const LAND_COLOR = /* glsl */ `
   vec2 q = vLand.xz, dx = dFdx(q), dy = dFdy(q); vec4 lie = texture2D(tLie, (q - uGrid.xy) / (uGrid.z * uGrid.w)); float dist = distance(vLand, uEye);
   vec3 N = vec3(lie.x * 2. - 1.004, 0., lie.y * 2. - 1.004); N.y = sqrt(max(.05, 1. - dot(N.xz, N.xz)));
   vec4 m1 = texture2D(tMacro, mat2(.829, .559, -.559, .829) * q / 67.), m2 = mix(texture2D(tMacro, mat2(.921, -.39, .39, .921) * q / 11.3 + .3), vec4(.5), smoothstep(60., 260., dist) * .8), m3 = texture2D(tMacro, mat2(.454, .891, -.891, .454) * q / 291. + .6);
+  // One channel of the noise runs in streaks, for rain on walls. On the ground nothing does.
+  m1.b = mix(m1.a, m1.g, .5); m2.b = mix(m2.a, m2.g, .5); m3.b = mix(m3.a, m3.g, .5);
   float steep = 1. - N.y, n = m1.g * .6 + m2.g * .4 - .5, wet = uReal.x;
   float wRock = smoothstep(.15, .27, steep + n * .16), wPath = lie.z * smoothstep(-.1, .35, lie.z + n * .9 - .15);
   float wBare = max(max(wPath, smoothstep(.055, .15, steep + n * .15) * .85), smoothstep(.66, .84, m1.a * .45 + m2.r * .3 + m3.a * .25) * .8 * (1. - uFlatRough));
+  // Under trees lie needles and dead leaves. Fallow soil in a field has furrows.
+  float gloom = texture2D(tGloom, (q - uGrid.xy) / (uGrid.z * uGrid.w)).r, floor_ = smoothstep(.14, .46, gloom + n * .55) * (1. - uFlatRough), till = 0., row = 0., crest = .5, straw = 0.; vec2 over = vec2(0.);
+  wBare = max(wBare, floor_ * .8);
+  for (int i = 0; i < ${FIELDS}; i++) {
+    vec4 f = uFieldAt[i], b = uFieldHalf[i]; if (b.x <= 0.) break; vec2 d = q - f.xy; float x = d.x * f.w - d.y * f.z, k = min(b.x - abs(x), b.y - abs(d.x * f.z + d.y * f.w)) + n * 1.6; if (k <= 0.) continue;
+    vec4 clod = texture2D(tMacro, q * .47); x = (x + (m2.r - .5) * .1 + (clod.g - .5) * .11 + (texture2D(tMacro, q * 1.7).g - .5) * .07) / b.z; float px = max((abs(dx.x * f.w - dx.y * f.z) + abs(dy.x * f.w - dy.y * f.z)) / b.z, 1e-4), fine = 1. - smoothstep(.22, .6, px); till = smoothstep(0., .9, k) * smoothstep(.3, .75, lie.z + n * .35);
+    float wave = fract(x), lump = texture2D(tMacro, mat2(.8, .6, -.6, .8) * q * 1.13).g; crest = mix(.42, smoothstep(.0, .36, wave) * (1. - smoothstep(.52, .98, wave)) * mix(.5, 1.25, smoothstep(.35, .65, lump)), fine); 
+    // From far away furrows are thinner than the dots of the screen, and a rest of them would look woven. What stays is the tone of the field: each has its own.
+    float far_ = smoothstep(.13, .3, px); fine *= 1. - far_; till = mix(till, max(till, smoothstep(0., .9, k) * .86), far_); crest = mix(crest, .4 + .16 * sin(f.x * 1.7 + f.y) + (m1.r - .5) * .3, far_); row = ((1. - smoothstep(.0, .3, wave)) - smoothstep(.5, .7, wave) * (1. - smoothstep(.8, 1., wave)) * .8 + (lump - .5) * .7) * -fine; over = vec2(f.w, -f.z);
+    // The light edge of the ridge, where the earth has dried, and stalks of last year that lie along the rows.
+    crest += smoothstep(.1, .0, abs(wave - .42 - (lump - .5) * .12)) * .25 * fine; straw = smoothstep(.74, .84, texture2D(tMacro, vec2(x * b.z * 2.6, dot(d, f.zw) * .33)).g) * smoothstep(.45, .6, m2.g) * fine * till;
+  }
   if (uFlatRough > .5) wBare = max(wBare * .8, smoothstep(.45, .7, m2.r * .5 + m1.r * .5) * .7);
   float wLow = smoothstep(uShore + 1.7, uShore + .35, vLand.y + n * 1.6), wFlat = 1.;
   wBare *= 1. - wRock; wLow *= 1. - wRock; wFlat *= (1. - wRock) * (1. - wBare) * (1. - wLow); wBare *= 1. - wLow;
@@ -456,8 +489,11 @@ const LAND_COLOR = /* glsl */ `
   #define LAY(W, TC, TM, S, SIZE, WANT, KEEP) if (W > .01) { vec2 z = q / SIZE; Ply p = ply(TC, TM, S, z, dx / SIZE, dy / SIZE, dist, pick); float k = W * (.12 + p.h * p.h) ; k = pow(k, 1.6); a.c += toned(TC, p.c, WANT, KEEP) * k; a.s += p.s * k; a.r += p.r * k; a.ao += p.ao * k; sum += k; }
   float lush = clamp(m3.r * .75 + m1.r * .5 - .18 - steep * 1.2, 0., 1.);
   LAY(wFlat, tC0, tM0, uS0, 2.7, mix(uTint[1], uTint[0], lush) * (.82 + m2.b * .36), uKeepC)
-  LAY(wBare, tC1, tM1, uS1, 2.9, uTint[2] * (.8 + m2.b * .4), .7)
-  LAY(wLow, tC3, tM3, uS3, 3.6, uTint[4] * mix(.42, 1., smoothstep(uShore + .02, uShore + .55, vLand.y + n * .3)), .5)
+  vec3 soil = uTint[2] * (.8 + m2.b * .4); soil = mix(soil, mix(vec3(.115, .074, .043), vec3(.15, .108, .066), m2.g) * (.65 + m2.a * .6), floor_ * (1. - till)); soil = mix(soil, mix(vec3(.108, .068, .042), vec3(.118, .083, .055), crest) * mix(.66, 1.42, crest) * (.7 + m2.b * .3 + m1.r * .3), till); soil = mix(soil, vec3(.3, .235, .13), straw * .4);
+  LAY(wBare, tC1, tM1, uS1 * (1. + till * .7), mix(2.9, 1.9, till), soil, .7)
+  // The sea grinds its shore to sand: finer, lighter, wet where the waves have been.
+  float dry = vLand.y - uShore + n * .3, wetSand = uSea * smoothstep(.62, .3, dry + (m2.a - .5) * .25);
+  LAY(wLow, tC3, tM3, uS3 * mix(1., .42, uSea), mix(3.6, 1.9, uSea), mix(uTint[4] * mix(.42, 1., smoothstep(.02, .55, dry)), vec3(.43, .345, .235) * (.86 + m2.b * .28) * mix(1., .4, wetSand), uSea), mix(.5, .35, uSea))
   if (wRock > .01) {
     // Cliffs are read from the side, or the picture would run down them.
     vec3 w = abs(N); w.y *= .6; w = pow(w, vec3(4.)); w /= w.x + w.y + w.z; float yx = dFdx(vLand.y), yy = dFdy(vLand.y); const float z = 5.2; Ply p; p.c = vec3(0.); p.r = p.h = p.ao = 0.; vec3 t = vec3(0.);
@@ -467,12 +503,29 @@ const LAND_COLOR = /* glsl */ `
     float k = pow(wRock * (.2 + p.h * p.h), 1.6); a.c += toned(tC2, p.c, uTint[3] * (.78 + m1.b * .4), .75) * k; a.r += p.r * k; a.ao += p.ao * k; side += t * k; sum += k;
   }
   a.c /= sum; a.s /= sum; a.r /= sum; a.ao /= sum; side /= sum;
-  gN = normalize(N - vec3(a.s.x, 0., a.s.y) * .85 - side * .8);
+  gN = normalize(N - vec3(a.s.x, 0., a.s.y) * .85 - side * .8 + vec3(over.x, 0., over.y) * row * till * wBare * .85);
   vec3 c = a.c * mix(.62, 1.04, a.ao) * (.86 + m1.b * .28); gR = mix(.78, 1., a.r);
+  if (uSea * wLow > .01) {
+    // Ripples of the wind on dry sand, a line of weed where the last high water stood.
+    float near = 1. - smoothstep(5., 17., dist), ph = dot(q, vec2(.62, .78)) * 34. + m2.r * 22. + m2.b * 9.; gN = normalize(gN + vec3(.62, 0., .78) * cos(ph) * .2 * near * wLow * (1. - wetSand) * smoothstep(.35, .65, m1.g));
+    float weed = smoothstep(.17, .04, abs(dry - .78 - (m2.g - .5) * .5)) * smoothstep(.5, .72, texture2D(tMacro, q * .83).a * .55 + texture2D(tMacro, q.yx / 5.3).r * .45); c = mix(c, vec3(.05, .04, .022) * (.6 + a.h), weed * wLow * .85);
+    gR = mix(gR, .24, wetSand * wLow); gN = normalize(mix(gN, N, wetSand * wLow * .75));
+  }
+  if (floor_ * wBare * (1. - till) > .02 && dist < 34.) {
+    // Dead leaves and needles, light ones on top of dark ones.
+    float k1 = texture2D(tMacro, q * 2.3).g, k2 = texture2D(tMacro, mat2(.6, .8, -.8, .6) * q * 3.1 + .4).g, k3 = texture2D(tMacro, mat2(.28, .96, -.96, .28) * q * 4.7).r, duff = floor_ * wBare * (1. - till) * (1. - smoothstep(18., 34., dist));
+    c = mix(c, c * .45, smoothstep(.56, .66, k2) * duff * .8); c = mix(c, vec3(.19, .115, .058) * (.6 + m2.b * .7), smoothstep(.58, .64, k1) * duff * .7); c = mix(c, vec3(.27, .2, .12), smoothstep(.64, .69, k3) * duff * .5);
+  }
+  // Where the tufts end, the land has their colour, their light and dark patches, and a grain that is as coarse on the screen wherever one looks.
+  float meadow = wFlat * smoothstep(26., 70., dist) * (1. - uFlatRough);
+  if (meadow > .01) {
+    float step_ = log2(dist / 22.), e = exp2(floor(step_)), g = mix(textureLod(tMacro, q / (4.6 * e), 1.).g, textureLod(tMacro, q / (9.2 * e), 1.).g, fract(step_));
+    vec3 field = mix(vec3(.225, .19, .1), vec3(.14, .158, .066), lush) * (.44 + g * 1.02) * (.6 + m1.r * .36 + m3.b * .3); c = mix(c, field, meadow * .85);
+  }
   float pool = wet * smoothstep(.62, .7, m2.a * .5 + m1.a * .5) * smoothstep(.02, .006, steep);
   c *= 1. - wet * .42; gR = mix(gR, .55, wet * .6); c = mix(c, c * .45, pool); gR = mix(gR, .05, pool); gN = normalize(mix(gN, N, pool));
   float white = max(uSnowy, uReal.z); if (white > .01) { float s = smoothstep(.08, .4, (white - .5) * 1.1 + (N.y - .8) * 1.2 + (m1.b - .5) * 1.7 + (n - .5) * .5 - wPath * .3 - a.s.x * .08); c = mix(c, vec3(.53, .57, .62) * (.8 + m2.g * .2 + m1.b * .2), s); gR = mix(gR, .82, s); gN = normalize(mix(gN, normalize(N + (gN - N) * .35), s)); }
-  diffuseColor.rgb = c * (1. - texture2D(tGloom, (q - uGrid.xy) / (uGrid.z * uGrid.w)).r * .72);
+  diffuseColor.rgb = c * (1. - gloom * .72);
 }`
 /** Without a graphics card, see engine/plain.ts. */
 const PLAIN_LAND = /*@__PURE__*/ hint(`
@@ -483,18 +536,18 @@ const PLAIN_LAND = /*@__PURE__*/ hint(`
 
 /** Asphalt with lines, repairs, cracks and tyre marks, or two ruts through the grass. */
 function roadMaterial(r: LandRoad) {
-  const track = r.kind === 'track', m = new THREE.MeshStandardMaterial({ roughness: 0.9, transparent: track, depthWrite: !track }), sets = track ? [tileSet('dirt'), tileSet('mud')] : [tileSet('asphalt'), tileSet('asphalt-cracked')]
+  const track = r.kind === 'track', yard = !track && !r.lines, m = new THREE.MeshStandardMaterial({ roughness: 0.9, transparent: track, depthWrite: !track }), sets = track ? [tileSet('dirt'), tileSet('mud')] : [tileSet('asphalt'), tileSet('asphalt-cracked')]
   if (!track) m.alphaToCoverage = true
   m.onBeforeCompile = (s, gl) => {
     useRenderer(gl)
     Object.assign(s.uniforms, sharedUniforms({ value: new THREE.Vector4() }), { uWide: { value: new THREE.Vector4(r.width / 2, r.lines ? 1 : 0, r.length, r.width > 9.5 ? 1 : 0) }, tC0: sets[0]!.color, tM0: sets[0]!.map, uS0: sets[0]!.slope, tC1: sets[1]!.color, tM1: sets[1]!.map, uS1: sets[1]!.slope })
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aRoad; varying vec4 vRoad; varying highp vec3 vLand; varying vec3 vNw;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = aRoad; vLand = position; vNw = normal;')
       // A little nearer to the eye than the land under it, more so far away, without moving on screen.
-      .replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 q = projectionMatrix * vec4(mvPosition.xyz * .9965, 1.); gl_Position.z = q.z / q.w * gl_Position.w; }')
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${track ? '#define TRACK\n' : ''}varying vec4 vRoad; varying highp vec3 vLand; varying vec3 vNw; uniform sampler2D tC0, tC1, tM0, tM1, tMacro; uniform float uS0, uS1; uniform vec4 uWide, uReal; vec3 gN; float gR;\n${TILE_READ}`)
+      .replace('#include <project_vertex>', `#include <project_vertex>\n{ vec4 q = projectionMatrix * vec4(mvPosition.xyz * ${yard ? '.9985' : '.9965'}, 1.); gl_Position.z = q.z / q.w * gl_Position.w; }`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${track ? '#define TRACK\n' : yard ? '#define YARD\n' : ''}varying vec4 vRoad; varying highp vec3 vLand; varying vec3 vNw; uniform sampler2D tC0, tC1, tM0, tM1, tMacro; uniform float uS0, uS1; uniform vec4 uWide, uReal; vec3 gN; float gR;\n${TILE_READ}`)
       .replace('#include <color_fragment>', ROAD_COLOR + PLAIN_ROAD).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gR;').replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(gN, 0.)).xyz);')
   }
-  m.customProgramCacheKey = () => `realroad${track}`
+  m.customProgramCacheKey = () => `realroad${track}${yard}`
   return m
 }
 /** Without a graphics card, see engine/plain.ts. */
@@ -510,15 +563,24 @@ const PLAIN_ROAD = /*@__PURE__*/ hint(`
 const ROAD_COLOR = /* glsl */ `
 {
   vec2 q = vLand.xz, dx = dFdx(q), dy = dFdy(q); float dist = length(vViewPosition), x = vRoad.x, y = vRoad.y, wet = uReal.x, px = max(fwidth(x), fwidth(y)), hw = uWide.x;
+#ifndef YARD
   if (vRoad.w < -.35) discard;
-  vec4 m1 = texture2D(tMacro, q / 23.), m2 = texture2D(tMacro, q.yx / 5.1), m3 = texture2D(tMacro, vec2(x / 9., y / 90.));
+#endif
+  vec4 m1 = texture2D(tMacro, q / 23.), m2 = texture2D(tMacro, q.yx / 5.1), m3 = texture2D(tMacro, vec2(x / 9., y / 90.)); m1.b = mix(m1.a, m1.g, .5); m2.b = mix(m2.a, m2.g, .5);
   vec3 c; vec2 s; float h;
 #ifdef TRACK
   Ply a = ply(tC0, tM0, uS0, q / 2.6, dx / 2.6, dy / 2.6, dist, m1.r * 6.), b = ply(tC1, tM1, uS1, q / 2.8, dx / 2.8, dy / 2.8, dist, m1.g * 6.);
-  float rut = exp(-pow((abs(x) - .78) / .3, 2.)), edge = hw - abs(x) + (m2.g - .5) * 1.5, mid = exp(-pow(x / .34, 2.)) * smoothstep(.42, .6, m2.r * .6 + m1.r * .4);
+  float rut = exp(-pow((abs(x) - .78) / .3, 2.)), edge = hw - abs(x) + (m2.g - .5) * 1.5, mid = exp(-pow(x / .34, 2.)) * smoothstep(.42, .6, m2.r * .6 + m1.r * .4), soft = .75;
+  if (uWide.w > .5) {
+    // Bare ground where people work: wheels have crossed it in many ways, dust lies on it, and it has no edge to speak of.
+    vec2 bow = textureLod(tMacro, q / 97. + .37, 5.).ra - .5; float l1 = mod(x + bow.x * 26., 7.3) - 3.65, l2 = mod(dot(q, vec2(.57, .82)) + bow.y * 30., 11.) - 5.5; mid = 0.; soft = 2.4;
+    rut = max(exp(-pow((abs(l1) - .8) / .2, 2.)) * smoothstep(.34, .56, m1.a * .85 + m2.g * .15), exp(-pow((abs(l2) - .8) / .2, 2.)) * smoothstep(.48, .66, m1.g * .3 + m2.a * .4 + m1.r * .3)) * .6;
+    edge = min(hw - abs(x), min(y, uWide.z - y) * 1.3) + (m2.g - .5) * 1.8 + (m1.g - .5) * 4.5 - .4;
+  }
   c = mix(toned(tC0, a.c, vec3(.155, .115, .078), .75), toned(tC1, b.c, vec3(.075, .054, .038), .7), rut * smoothstep(.25, .6, m1.g + .15)); s = mix(a.s, b.s, rut); h = mix(a.h, b.h, rut); gR = mix(.95, .6, rut * wet);
   c *= mix(.7, 1.05, a.ao) * (1. - rut * .22);
-  diffuseColor.a = smoothstep(.05, .75, edge + (h - .5) * .7) * (1. - mid * .92);
+  if (uWide.w > .5) { c = mix(c, vec3(.34, .29, .215) * (.55 + h * .8), smoothstep(.4, .74, m1.r * .45 + m2.r * .55) * .72 * (1. - rut * .6)); c *= 1. - .42 * smoothstep(.52, .8, m1.a * .6 + m2.a * .4); }
+  diffuseColor.a = smoothstep(.05, soft, edge + (h - .5) * .7) * (1. - mid * .92);
   if (diffuseColor.a < .01) discard;
 #else
   Ply a = ply(tC0, tM0, uS0, q / 2.6, dx / 2.6, dy / 2.6, dist, m1.r * 6.);
@@ -528,7 +590,7 @@ const ROAD_COLOR = /* glsl */ `
   c = mix(vec3(dot(c, vec3(.33))), c, .6) * mix(.6, 1.05, ao) * 1.02;
   // Rectangles of newer tar where the road was opened.
   vec2 cell = vec2(floor(x / (hw * .5)), floor(y / 7.)); float hh = fract(sin(dot(cell, vec2(41.3, 289.1))) * 4375.5); vec2 f = fract(vec2(x / (hw * .5), y / 7.));
-  if (hh > .93) { float e = min(min(f.x, 1. - f.x) * hw * .5 - .12, min(f.y, 1. - f.y) * 7. - .9 - hh); float p = smoothstep(-.01, .02, e); c = mix(c, c * .55, p); c *= 1. - .5 * smoothstep(.05, .0, abs(e)); }
+  if (hh > .93) { float e = min(min(f.x, 1. - f.x) * hw * .5 - .3, min(f.y, 1. - f.y) * 7. - 1.1 - hh) + (m2.g - .5) * .55 + (h - .5) * .12; float p = smoothstep(-.02, .1, e) * (.5 + .5 * smoothstep(.3, .6, m2.r)); c = mix(c, c * .74, p); c *= 1. - .22 * smoothstep(.07, .0, abs(e)) * smoothstep(.35, .6, m2.b); }
   // Tyres polish two bands per lane and leave oil between them.
   float lanes = uWide.w > .5 ? hw * .5 : hw, lx = mod(x + hw * 2., lanes) - lanes * .5, wheel = exp(-pow((abs(lx) - .78) / .3, 2.)), oil = exp(-pow(lx / .3, 2.));
   c *= 1. + wheel * .1 - oil * .16 * m3.g; gR = mix(.93, .83, wheel);
@@ -538,9 +600,12 @@ const ROAD_COLOR = /* glsl */ `
     float line = smoothstep(.5, .9, vRoad.z) * clamp(.5 - min(edgeL, mid) / px, 0., 1.) * mix(1., .28, gone) * min(1., .13 / px + .25);
     c = mix(c, vec3(.44, .43, .4) * (.75 + h * .4), line * .85); gR = mix(gR, .7, line); s *= 1. - line * .5;
   }
-  // Grit gathers at the edge and the edge itself has crumbled.
-  float in_ = max(hw - abs(x), .9 - vRoad.z), grit = smoothstep(.9, .0, in_ + (m2.g - .5) * .8); c = mix(c, vec3(.17, .145, .112) * (.7 + h * .7), grit * .75);
-  float e = in_ + .12 + (m2.r - .5) * .42 + (m1.a - .5) * .2; diffuseColor.a = clamp(e / min(px, .3) + .5, 0., 1.); if (diffuseColor.a < .02) discard;
+  // Grit gathers at the edge and the edge itself has crumbled. On a yard earth is carried in much farther, and it has seen oil.
+  float yard = 1. - uWide.y, in_ = max(min(hw - abs(x), min(y, uWide.z - y) + 3. * uWide.y), .9 - vRoad.z), drift = in_ + (m2.g - .5) * mix(1.1, 2.6, yard) + (m1.g - .5) * mix(1.2, 5., yard), grit = smoothstep(mix(.9, 2.4, yard), .0, drift);
+  // Toward its edge the tar of a yard is gone and the earth under it lies open, seen through holes with worn rims.
+  float open_ = 0.; if (yard > .5) { c *= .82 + .36 * m1.b; c *= 1. - .34 * smoothstep(.62, .84, m2.a * .55 + m1.a * .45); open_ = smoothstep(.9, -.3, in_ - .75 + (m1.g - .5) * 4.2 + (m2.a - .5) * 2. + (m2.r - .5) * 1.4 + (h - .5) * .5); grit = max(max(grit, open_), .55 * smoothstep(.6, .78, m1.r * .6 + m2.g * .4)); }
+  vec3 earth = mix(vec3(.19, .15, .108), vec3(.128, .097, .069), yard) * (.55 + a.c.g * 1.6 + m2.b * .35); c = mix(c, earth, max(grit * mix(.6, 1., smoothstep(.75, .25, h + grit * .4 - .2)), smoothstep(.55, .9, open_))); gR = mix(gR, .97, grit); s *= 1. - grit * .35;
+  float e = in_ + .12 + (m2.r - .5) * .55 + (m1.a - .5) * .4; if (yard > .5) e = min(e, (.66 - open_) * .7); diffuseColor.a = clamp(e / min(px, .3) + .5, 0., 1.); if (diffuseColor.a < .02) discard;
   float pool = wet * smoothstep(.5, .62, m1.a * .45 + m2.a * .3 + (1. - h) * .3 + wheel * .06); c *= 1. - wet * .45; gR = mix(gR, .42, wet); gR = mix(gR, .04, pool); s *= 1. - pool;
 #endif
   gN = normalize(vNw - vec3(s.x, 0., s.y) * .8);

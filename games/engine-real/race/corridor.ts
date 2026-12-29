@@ -191,12 +191,14 @@ export function corridor(ctx: Ctx, course: Course, k: Coast, m: Mirror): Corrido
   }
   relight()
 
+  /** Place of the painted kerbs in a level: after the road and the verges the sixth of edges(). */
+  const KERBS = 1 + verges.length + 5
   let now = -1
   const update = (s: number) => {
     const p = pieceOf(c, s), q = clamp((ctx.renderer as unknown as { quality?: number }).quality ?? 2, 0, 2); look.update(); if (p * 3 + q === now) return; now = p * 3 + q
-    // The weakest machines do without the finest shape: ten things less to draw.
-    const near = [0, 4, 5][q]!, mid = [5, 9, 12][q]!
-    for (const w of levels[0]!) w.show(p - 1, near); for (const w of levels[1]!) w.show(p - 1 + near, mid - near); for (const w of levels[2]!) w.show(p - 1 + mid, PIECES - mid)
+    // Weaker machines do without the finest shape: ten things less to draw. The middle ones keep it for the kerbs, or their stripes would run together.
+    const mid = [4, 5, 12][q]!, near = (i: number) => (q === 2 ? 5 : q === 1 && i === KERBS ? 3 : 0)
+    levels[0]!.forEach((w, i) => w.show(p - 1, near(i))); levels[1]!.forEach((w, i) => w.show(p - 1 + near(i), mid - near(i))); for (const w of levels[2]!) w.show(p - 1 + mid, PIECES - mid)
   }
   update(0)
   return { object, contact: contactShade(), update, lamps: S.lamps, relight, dispose() { object.removeFromParent(); object.traverse((o) => { const x = o as THREE.Mesh; x.geometry?.dispose() }); for (const o of mirrored) { o.removeFromParent(); (o as THREE.Mesh).geometry.dispose() } look.dispose() } }

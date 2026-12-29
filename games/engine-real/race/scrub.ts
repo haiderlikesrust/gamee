@@ -170,9 +170,11 @@ if (bark) {
 
 // ---- Many -------------------------------------------------------------------
 
-const CELL = 40, FARCELL = 200, A1 = new THREE.Color(1.02, 1, 0.94)
+const CELL = 40, FARCELL = 320, A1 = new THREE.Color(1.02, 1, 0.94)
 /** Metres at which a plant of size 1 changes its shape, by quality. Pines keep theirs longer. */
-const NEAR = [7, 11, 17] as const, MID = [26, 38, 56] as const, LAST = 900
+const NEAR = [6, 8, 17] as const, MID = [21, 28, 56] as const, LAST = [520, 640, 900] as const
+/** Metres past which a piece of far land shows none of its plants any more. */
+export const plantsEnd = (x: THREE.Object3D, quality: number) => LAST[clamp(Math.round(quality), 0, 2)]! * (x.userData.far as number)
 export class Scrub {
   readonly object = new THREE.Group(); readonly count: number; private readonly m: Float32Array; private readonly tint: Float32Array; private readonly row: Uint8Array; private readonly far: Float32Array; private readonly isPine: Uint8Array
   private readonly cells: { x: number; y: number; z: number; r: number; list: number[] }[] = []; private readonly sets: { pine: boolean; level: number; mesh: THREE.InstancedMesh; pick: THREE.InstancedBufferAttribute; n: number; max: number }[] = []; private readonly fades = [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()]; private readonly trash: { dispose(): void }[] = []; private readonly last = v3(1e9, 0, 0); private readonly look = v3(0, 0, 0); private level = -1
@@ -192,11 +194,11 @@ export class Scrub {
       const s = pack(pine1 ? Array.from({ length: PINES }, (_, i) => pine(i, level)) : SCRUB.map((_, i) => scrub(i, level))); this.trash.push(s.tex, s.geo); const max = pine1 ? (level ? 90 : 24) : level ? 900 : 160, { x, pick } = mesh(s, this.fades[level]!, max, true); x.frustumCulled = false; x.name = `${pine1 ? 'pines' : 'scrub'} ${level}`; for (const a of [x.instanceMatrix, x.instanceColor!, pick]) a.setUsage(THREE.DynamicDrawUsage); this.sets.push({ pine: pine1, level, mesh: x, pick, n: 0, max })
     }
     // Far away every plant stands where it is once and for all, and near ones shrink to nothing on the graphics card.
-    for (const pine1 of [false, true]) { const s = pack(pine1 ? Array.from({ length: PINES }, (_, i) => pine(i, 2)) : SCRUB.map((_, i) => scrub(i, 2))), look = material(s.tex, this.fades[2]!); this.trash.push(s.tex, s.geo); for (const all of wide.values()) { const list = all.filter((i) => !!this.isPine[i] === pine1); if (!list.length) continue; const { x, pick } = mesh(s, this.fades[2]!, list.length, false, look); list.forEach((i, k) => this.put(x, pick, k, i)); x.boundingSphere = ball(list); x.boundingSphere.radius += 8; x.name = 'far plants' } }
+    for (const pine1 of [false, true]) { const s = pack(pine1 ? Array.from({ length: PINES }, (_, i) => pine(i, 2)) : SCRUB.map((_, i) => scrub(i, 2))), look = material(s.tex, this.fades[2]!); this.trash.push(s.tex, s.geo); for (const all of wide.values()) { const list = all.filter((i) => !!this.isPine[i] === pine1); if (!list.length) continue; const { x, pick } = mesh(s, this.fades[2]!, list.length, false, look); list.forEach((i, k) => this.put(x, pick, k, i)); x.boundingSphere = ball(list); x.boundingSphere.radius += 8; x.name = 'far plants'; /* Past this many metres, times the reach of the quality, the last of them is gone. */ x.userData.far = Math.max(...list.map((i) => this.far[i]!)) } }
     this.object.name = 'scrub'; this.object.add(new Hook(() => this.frame())); ctx.scene.add(this.object); this.reach()
   }
   private put(x: THREE.InstancedMesh, pick: THREE.InstancedBufferAttribute, k: number, i: number) { const a = x.instanceMatrix.array as Float32Array, c = x.instanceColor!.array as Float32Array, p = pick.array as Float32Array; for (let j = 0, o = i * 16, q = k * 16; j < 16; j++) a[q + j] = this.m[o + j]!; c[k * 3] = this.tint[i * 3]!; c[k * 3 + 1] = this.tint[i * 3 + 1]!; c[k * 3 + 2] = this.tint[i * 3 + 2]!; p[k * 2] = this.row[i]!; p[k * 2 + 1] = this.far[i]! }
-  private reach() { const q = (this.ctx.renderer as unknown as { quality: number }).quality; if (q === this.level) return; this.level = q; const a = NEAR[q as 2]!, b = MID[q as 2]!; this.fades[0]!.set(-2, -1, a * 0.88, a); this.fades[1]!.set(a * 0.88, a, b * 0.9, b); this.fades[2]!.set(b * 0.9, b, LAST * 0.9, LAST); this.last.set(1e9, 0, 0) }
+  private reach() { const q = (this.ctx.renderer as unknown as { quality: number }).quality; if (q === this.level) return; this.level = q; const a = NEAR[q as 2]!, b = MID[q as 2]!; this.fades[0]!.set(-2, -1, a * 0.88, a); this.fades[1]!.set(a * 0.88, a, b * 0.9, b); const c = LAST[q as 2]!; this.fades[2]!.set(b * 0.9, b, c * 0.9, c); this.last.set(1e9, 0, 0) }
   private frame() {
     this.reach(); const e = eye.value.setFromMatrixPosition(this.ctx.camera.matrixWorld), f = A.set(0, 0, -1).transformDirection(this.ctx.camera.matrixWorld); if (e.distanceToSquared(this.last) < 2 && f.dot(this.look) > 0.985) return
     this.last.copy(e); this.look.copy(f); const near = NEAR[this.level as 2]!, mid = MID[this.level as 2]!, m = this.m, fx = f.x, fz = f.z; for (const s of this.sets) s.n = 0

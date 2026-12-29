@@ -40,7 +40,7 @@ const NAMES = ['hips', 'spine', 'chest', 'neck', 'head', ...ARMS, 'legL', 'shinL
 /** Rods that stand for the body when a bullet looks for it: bone, metres along it, bone, metres along it, radius. */
 const FLESH: readonly (readonly [string, number, string, number, number])[] = [['head', 0.03, 'head', 0.13, 0.105], ['hips', 0, 'chest', 0.12, 0.165], ...['L', 'R'].flatMap((s) => [[`arm${s}`, 0, `fore${s}`, 0, 0.06], [`fore${s}`, 0, `hand${s}`, 0, 0.05], [`leg${s}`, 0, `shin${s}`, 0, 0.09], [`shin${s}`, 0, `foot${s}`, 0, 0.065]] as [string, number, string, number, number][])]
 const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), Q = new THREE.Quaternion(), P = new THREE.Quaternion(), GRIP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2 - 0.42), box = new THREE.Box3()
-const NB = BONES.length, SOLID = { layers: ['world', 'prop'] as ('world' | 'prop')[] }
+const NB = BONES.length, FINGER = BONES.map((n) => /^(finger|tip)/.test(n)), SOLID = { layers: ['world', 'prop'] as ('world' | 'prop')[] }
 let spent = 0
 /** On phones and tablets bodies count as further away, so they switch to coarser detail sooner. */
 const SMALL = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 1.6 : 1
@@ -53,12 +53,18 @@ export class RealBody extends Character {
   lean = 0
   /** How the gun is carried: 0 low and relaxed, 1 at the shoulder with the barrel down, 2 aimed. Shooting lifts it by itself. */
   raise = 1
+  /** Slides on one leg. */
+  slide = false
+  /** In the air, 0 to 1: hangs under a canopy, or falls flat. Canopies in parachute.ts says it. */
+  hang = 0; dive = 0
+  /** Another player: he is off the ground. `grounded` does not say it, it comes from the mark one aims at, which always stands. */
+  aloft = false
   /** Everything that is scaled with the size of the body. */
   readonly rig = new THREE.Group()
   private readonly all: Record<string, THREE.Bone>
   private readonly ghost: Character['bones']
   private readonly size: number; private readonly ghostHip: number
-  private readonly intent: Intent = { x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, grounded: true, rise: 0, crouch: 0, aimPitch: 0, lookYaw: 0, lookPitch: 0, lean: 0, raise: 1, gun: null, ground: null, armsFree: false, fist: false }
+  private readonly intent: Intent = { x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, grounded: true, rise: 0, crouch: 0, aimPitch: 0, lookYaw: 0, lookPitch: 0, lean: 0, raise: 1, gun: null, ground: null, armsFree: false, fist: false, slide: false, hang: 0, dive: 0 }
   private wx = 0; private wz = 0; private ox = 0; private oz = 0
   private gunFit: GunFit | null = null
   /** The gun wears its detailed model. */
@@ -70,7 +76,7 @@ export class RealBody extends Character {
   /** Lets a falling body meet walls, cars and cover. A game with the realistic look sets it for every body it adds. */
   world: Physics | null = null
   private readonly blow: Blow & { on: boolean } = { on: false, at: new THREE.Vector3(), dir: new THREE.Vector3(), power: 1 }
-  private far = 5; private level = -1; private owed = 0; private tick = Math.floor(luck() * 6); private unseen = 0
+  private far = 5; private level = -1; private owed = 0; private since = 0; private gap = 1; private tick = Math.floor(luck() * 6); private unseen = 0
   private readonly was = new Float32Array(NB * 4 + 10); private readonly now = new Float32Array(NB * 4 + 10); private readonly from = new THREE.Vector3(); private readonly to = new THREE.Vector3(); private blended = false
 
   constructor(readonly kit: Kit) {
@@ -135,11 +141,15 @@ export class RealBody extends Character {
   override get striking() { const o = this.own; return (o?.name === 'melee' && o.t / o.seconds > 0.34 && o.t / o.seconds < 0.56) || super.striking }
 
   override hold(w: Weapon | null) {
-    super.hold(null); this.gunFit = null; this.closer = false
+    const before = this.weapon; super.hold(null); this.gunFit = null; this.closer = false
     if (!w || (w.stance !== 'gun' && w.stance !== 'pistol')) return super.hold(w)
     this.weapon = w
     const o = w.object; o.position.set(0, 0, 0); o.rotation.set(0, 0, 0); o.scale.setScalar(1); o.updateMatrixWorld(true); box.setFromObject(o)
     this.gunFit = { object: o, fore: w.fore, mag: new THREE.Vector3(0, -0.06, w.kind === 'pistol' ? 0 : 0.1), butt: Math.max(0.1, -box.min.z), tip: Math.max(0.15, box.max.z), sight: Math.max(0.05, box.max.y - 0.016), small: w.stance === 'pistol' }
+    // Until the next pose it is where the last one was, never at his feet. The pose before this one had another gun in it, or none.
+    this.motion.puts(o); this.place(this.was); this.place(this.now)
+    // Whoever takes another one than he had reaches down for it.
+    if (before && before.kind !== w.kind && this.person && this.grounded && !this.motion.act) this.motion.start('fetch', ACTS.fetch)
     this.rig.add(o); o.traverse((m) => { if ((m as THREE.Mesh).isMesh) m.castShadow = true }); closeUp(w, false)
     return this
   }
@@ -169,13 +179,27 @@ export class RealBody extends Character {
 
   private readonly under = (x: number, z: number) => this.ground!(x * this.size, z * this.size) / this.size
   /** The same, in the space of the body itself. */
-  private readonly floor = (x: number, z: number) => { const p = this.object.position, y = this.object.rotation.y, s = Math.sin(y), c = Math.cos(y), k = this.size; return (this.ground!(p.x + (x * c + z * s) * k, p.z + (z * c - x * s) * k) - p.y) / k }
+  private readonly floor = (x: number, z: number) => { const p = this.object.position, y = this.object.rotation.y, s = Math.sin(y), c = Math.cos(y), k = this.size; return (this.ground!(p.x + (x * c + z * s) * k, p.z + (z * c - x * s) * k) - p.y - this.lift) / k }
   private read(dt: number) {
     const i = this.intent, o = this.object, k = 1 / this.size
-    i.x = o.position.x * k; i.y = o.position.y * k; i.z = o.position.z * k; i.yaw = o.rotation.y; i.vx = this.wx * k; i.vz = this.wz * k
-    i.grounded = this.grounded; i.rise = this.rise * k; i.crouch = this.crouch; i.aimPitch = this.aimPitch; i.lookYaw = this.lookYaw; i.lookPitch = this.lookPitch; i.lean = this.lean
+    i.x = o.position.x * k; i.y = (o.position.y + this.lift) * k; i.z = o.position.z * k; i.yaw = o.rotation.y; i.vx = this.wx * k; i.vz = this.wz * k
+    i.grounded = this.grounded && !this.aloft; i.rise = this.rise * k; i.crouch = this.crouch; i.aimPitch = this.aimPitch; i.lookYaw = this.lookYaw; i.lookPitch = this.lookPitch; i.lean = this.lean; i.slide = this.slide; i.hang = this.hang; i.dive = this.dive
     this.hot = Math.max(0, this.hot - dt); i.raise = this.hot > 0 ? 2 : this.raise; i.gun = this.gunFit; i.ground = this.ground ? this.under : null
     return i
+  }
+
+  /** Metres the picture is over the place the game has him at, now and one step before. On a kerb or a pallet that place jumps by a hand or two, a man takes a moment. */
+  private lift = 0; private lifted = 0; private stood = false; private climb = 0
+  private settle(dt: number) {
+    const { from, to } = this, dy = to.y - from.y, way = Math.hypot(to.x - from.x, to.z - from.z), on = this.grounded && !this.aloft && this.object.visible
+    this.lifted = this.lift
+    // A slope is no step: there the height changes as he goes, and on a steep one it does so in every step and not once.
+    const jump = Math.abs(dy) > 0.02 + way * 0.75 ? Math.sign(dy) : 0, steep = jump !== 0 && jump === this.climb, holds = on && this.stood && !this.fall && !steep && way < 0.5 && Math.abs(dy) < 0.75
+    if (holds && jump) this.lift -= dy
+    this.stood = on; this.climb = jump
+    if (this.lift) { const v = Math.min(Math.abs(this.lift) * (this.lift < 0 ? 15 : 11), 3.8) * dt; this.lift = Math.abs(this.lift) - v < 0.002 ? 0 : this.lift - Math.sign(this.lift) * v }
+    // With both feet on something nobody rises or sinks faster than this, whatever adds up.
+    if (holds) this.lift = clamp(this.lifted - dy + clamp(dy + this.lift - this.lifted, -4.6 * dt, 4.6 * dt), -0.75, 0.75)
   }
 
   /** Another player: aimed at from far away too, so his feet stay where he put them at every distance. */
@@ -198,7 +222,8 @@ export class RealBody extends Character {
     }
     // On a wide land most people are far away or behind the player. Ten or fifteen poses a second are enough there.
     const step = this.unseen > 0.4 ? (this.unseen > 2 ? 6 : 3) : this.person ? (this.far > 90 ? 4 : this.far > 45 ? 2 : 1) : this.far > 34 ? 3 : this.far > 20 ? 2 : 1
-    this.unseen += dt; this.owed += dt; this.tick++
+    this.unseen += dt; this.owed += dt; this.tick++; this.since++
+    this.from.copy(this.to); this.to.copy(this.object.position); this.settle(dt)
     if (dt > 0 && this.tick % step) return
     dt = Math.min(0.1, this.owed); this.owed = 0
     const near = this.level === 0 ? 5.5 : 4.5, mid = this.level <= 1 ? 13 : 11.5, off = this.level <= 2 ? 34 : 31
@@ -212,7 +237,7 @@ export class RealBody extends Character {
       if (this.over > 0 || held) this.borrow(dt, held)
       soften(this.all)
     }
-    this.ox = this.wx; this.oz = this.wz; if (!this.fall) this.lay.copy(this.object.position)
+    this.ox = this.wx; this.oz = this.wz; if (!this.fall) { this.lay.copy(this.object.position); this.lay.y += this.lift }
     this.keep()
   }
   /** Runs the engine's own clips on a second skeleton and lays them over the pose. */
@@ -248,9 +273,9 @@ export class RealBody extends Character {
     if (f.wait) { const x = (this.ox + this.wx) * 0.5 * k, z = (this.oz + this.wz) * 0.5 * k; f.begin(x * c - z * s, this.grounded ? 0 : this.rise * k, x * s + z * c, this.gunFit?.object ?? null, this.felt(), this.gunFit ? [this.gunFit.butt, this.gunFit.tip] : undefined); this.sent = 0; this.touchAt = 0 }
     if (this.world && !f.still && f.age >= this.touchAt) { this.touchAt = f.age + 0.3; this.touch(f) }
     // The engine slides the body along when it is knocked over. Here that push goes into the chest, and the rest stays where it lies.
-    const dx = (p.x - this.lay.x) * k, dy = (p.y - this.lay.y) * k, dz = (p.z - this.lay.z) * k, lx = dx * c - dz * s, lz = dx * s + dz * c, l = Math.hypot(dx, dz)
+    const dx = (p.x - this.lay.x) * k, dy = (p.y + this.lift - this.lay.y) * k, dz = (p.z - this.lay.z) * k, lx = dx * c - dz * s, lz = dx * s + dz * c, l = Math.hypot(dx, dz)
     if (l < 1 && Math.abs(dy) < 1) { f.shift(-lx, -dy, -lz); if (this.sent < 0.12 && l > 0) { const v = Math.min(3.4, l / dt) * (dt / 0.12) / l; f.shove(lx * v, 0, lz * v) } }
-    this.sent += dt; this.lay.copy(p)
+    this.sent += dt; this.lay.copy(p); this.lay.y += this.lift
     f.step(dt, this.ground ? this.floor : null)
     this.motion.loose(dt, f.holding); soften(this.all)
   }
@@ -275,23 +300,33 @@ export class RealBody extends Character {
   private keep() {
     const { was, now, all } = this
     if (this.blended) this.blended = false
-    was.set(now); this.from.copy(this.to); this.to.copy(this.object.position)
+    was.set(now); this.gap = Math.max(1, this.since); this.since = 0
     let o = 0
     for (let i = 0; i < NB; i++) { const q = all[BONES[i]!]!.quaternion; now[o++] = q.x; now[o++] = q.y; now[o++] = q.z; now[o++] = q.w }
     const h = all.hips!.position; now[o++] = h.x; now[o++] = h.y; now[o++] = h.z
-    const g = this.gunFit?.object; if (g) { now[o++] = g.position.x; now[o++] = g.position.y; now[o++] = g.position.z; now[o++] = g.quaternion.x; now[o++] = g.quaternion.y; now[o++] = g.quaternion.z; now[o++] = g.quaternion.w }
+    this.place(now)
   }
+  /** The gun, behind the bones and the hips. */
+  private place(to: Float32Array) { const g = this.gunFit?.object; let o = NB * 4 + 3; if (g) { to[o++] = g.position.x; to[o++] = g.position.y; to[o++] = g.position.z; to[o++] = g.quaternion.x; to[o++] = g.quaternion.y; to[o++] = g.quaternion.z; to[o++] = g.quaternion.w } }
   private mix(q: THREE.Quaternion, o: number, t: number) { const { was, now } = this; P.set(was[o]!, was[o + 1]!, was[o + 2]!, was[o + 3]!); q.set(now[o]!, now[o + 1]!, now[o + 2]!, now[o + 3]!); const s = P.dot(q) < 0 ? -1 : 1; q.set(lerp(P.x * s, q.x, t), lerp(P.y * s, q.y, t), lerp(P.z * s, q.z, t), lerp(P.w * s, q.w, t)).normalize() }
+  /**
+   * The pose for the moment that is drawn. The way since the last step tells how far that moment is, and where a pose is made
+   * only every few steps it goes over evenly from one to the next, always the same bit behind. That is what keeps a planted
+   * foot in its place at every distance: a pose that stands still under a body that glides trembles.
+   */
   private between() {
-    if (this.far > 18) return
     const d = this.from.distanceToSquared(this.to)
     let t = 1
     if (d > 1e-7 && d < 4) { A.subVectors(this.to, this.from); t = clamp(B.subVectors(this.object.position, this.from).dot(A) / d) }
+    this.rig.position.y = lerp(this.lifted, this.lift, t)
+    t = d < 4 && this.unseen < 0.4 ? Math.min(1, (this.since + t) / this.gap) : 1
     if (t > 0.995 && !this.blended) return
     this.blended = t <= 0.995
     const { was, now, all } = this
     let o = 0
-    for (let i = 0; i < NB; i++, o += 4) this.mix(all[BONES[i]!]!.quaternion, o, t)
+    // Nobody sees fingers from far away.
+    const all_ = this.far < 18
+    for (let i = 0; i < NB; i++, o += 4) if (all_ || !FINGER[i]) this.mix(all[BONES[i]!]!.quaternion, o, t)
     all.hips!.position.set(lerp(was[o]!, now[o]!, t), lerp(was[o + 1]!, now[o + 1]!, t), lerp(was[o + 2]!, now[o + 2]!, t)); o += 3
     const g = this.gunFit?.object; if (g && !this.fall) { g.position.set(lerp(was[o]!, now[o]!, t), lerp(was[o + 1]!, now[o + 1]!, t), lerp(was[o + 2]!, now[o + 2]!, t)); this.mix(g.quaternion, o + 3, t) }
   }

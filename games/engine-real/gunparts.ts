@@ -31,9 +31,9 @@ const SHEET: Record<Layer, { tile: number; relief: number; shine: number }> = {
 const M = (layer: Layer, color: string, rough: number, metal: number, wear: number) => ({ layer, color, rough, metal, wear })
 /** What things are made of. Colour is the coat itself, wear is how fast it rubs off on edges. */
 export const STUFF = {
-  anodized: M('coat', '#484846', 0.42, 0.62, 0.42), painted: M('coat', '#5d5343', 0.6, 0.1, 0.5), parkerized: M('coat', '#4b4c4b', 0.58, 0.75, 0.4), blued: M('coat', '#26292f', 0.24, 0.9, 0.45),
-  nitride: M('steel', '#343436', 0.27, 0.95, 0.3), steel: M('steel', '#8d8c89', 0.36, 1, 0.2), raw: M('steel', '#aaa9a5', 0.3, 1, 0), brass: M('steel', '#b08d4a', 0.3, 1, 0.1), copper: M('steel', '#a5653f', 0.34, 1, 0.1),
-  polymer: M('polymer', '#2c2b29', 0.68, 0, 0.3), rubber: M('polymer', '#1b1b1c', 0.85, 0, 0.1), wood: M('wood', '#6b4428', 0.5, 0, 0.35), cloth: M('cloth', '#5a5d48', 0.92, 0, 0), webbing: M('webbing', '#6d5f48', 0.95, 0, 0),
+  anodized: M('coat', '#484846', 0.42, 0.62, 0.42), painted: M('coat', '#5d5343', 0.6, 0.1, 0.5), parkerized: M('coat', '#4b4c4b', 0.58, 0.75, 0.4), blued: M('steel', '#4b4946', 0.36, 0.92, 0.5),
+  nitride: M('steel', '#4a4845', 0.35, 0.95, 0.62), steel: M('steel', '#8d8c89', 0.36, 1, 0.2), raw: M('steel', '#aaa9a5', 0.3, 1, 0), brass: M('steel', '#b08d4a', 0.3, 1, 0.1), copper: M('steel', '#a5653f', 0.34, 1, 0.1),
+  polymer: M('polymer', '#2c2b29', 0.68, 0, 0.3), rubber: M('polymer', '#1b1b1c', 0.85, 0, 0.1), wood: M('wood', '#5b3b24', 0.48, 0, 0.45), cloth: M('cloth', '#5a5d48', 0.92, 0, 0), webbing: M('webbing', '#6d5f48', 0.95, 0, 0),
   suede: M('suede', '#3a3b3c', 0.85, 0, 0), knit: M('knit', '#2c2d2f', 0.92, 0, 0), camo: M('camo', '#77705a', 0.93, 0, 0), dark: M('polymer', '#0a0a0b', 0.95, 0, 0), paint: M('coat', '#d8d5c8', 0.7, 0, 0.3), plastic: M('coat', '#33352f', 0.42, 0, 0.2),
 }
 export type Stuff = keyof typeof STUFF
@@ -215,15 +215,20 @@ gRough = vMat.y; gMetal = vMat.z;
   #ifdef GUN_REST
   // Gloves and sleeves are mapped in the pose they were cut in, so the cloth does not swim.
   vec3 an = abs(normalize(vRestN)); an = pow(an, vec3(6.)); an /= an.x + an.y + an.z;
-  vec3 rp = vRest * k;
+  // Leather has fine pores and, under them, the soft folds of a hide.
+  vec3 rp = vRest * (layer == 1. ? k * 2.3 : k);
   vec4 c = pick(rp.zy, layer) * an.x + pick(rp.xz, layer) * an.y + pick(rp.xy, layer) * an.z;
   gRelief = (texture(tRelief, vec3(an.x > an.y && an.x > an.z ? rp.zy : an.y > an.z ? rp.xz : rp.xy, layer)).rg * 2. - 1.) * max(an.x, max(an.y, an.z));
+  if (layer == 1.) {
+    vec3 hp = vRest * 17.; vec4 hide = pick(hp.zy, 3.) * an.x + pick(hp.xz, 3.) * an.y + pick(hp.xy, 3.) * an.z;
+    c.rgb *= mix(vec3(1.), sqrt(hide.rgb * 2.), .75); gRelief = gRelief * .7 + (texture(tRelief, vec3(an.x > an.y && an.x > an.z ? hp.zy : an.y > an.z ? hp.xz : hp.xy, 3.)).rg * 2. - 1.) * 1.3;
+  }
   float dist = 1.;
   #else
   vec2 uv = vT * k;
   vec4 c = pick(uv, layer);
   gRelief = texture(tRelief, vec3(uv, layer)).rg * 2. - 1.;
-  float dist = min(vEdge.x, min(vEdge.y, vEdge.z)) * 1000.;
+  float dist = max(0., min(vEdge.x, min(vEdge.y, vEdge.z))) * 1000.;
   #endif
   vec3 t = openUp(c.rgb);
   #ifndef GUN_REST
@@ -241,11 +246,22 @@ gRough = vMat.y; gMetal = vMat.z;
   if (layer == 0.) gRelief *= smoothstep(.16, .6, vMat.y); if (layer == 5.) gRelief *= .5;
   #endif
   float up = 0.;
+  #ifdef GUN_REST
+  // Seams: two pieces pressed into a groove, with a row of thread beside it. vT is how far the seams are, in metres.
+  {
+    vec2 s = vT * 1000., w = max(fwidth(s), .16), q = (s - vec2(1.25, -1.2)) / (w + .16); s /= w + .14;
+    vec2 dash = smoothstep(.12, .3, abs(fract(vec2(vRest.z, vRest.x) * 430.) - .5)) * exp(-q * q), roll = exp(-(abs(vT * 1000.) - .85) * (abs(vT * 1000.) - .85) * 4.);
+    float soft = smoothstep(1.4, .5, max(w.x, w.y)), groove = max(exp(-s.x * s.x), exp(-s.y * s.y)), thread = max(dash.x, dash.y) * soft * .6;
+    if (layer != 5. && layer != 0.) { diffuseColor.rgb *= (1. - .68 * groove) * (1. + .22 * max(roll.x, roll.y)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.19, .165, .12), thread); }
+  }
+  #endif
   #ifndef GUN_REST
   // The coat goes first on the edges, in patches, then along the longest scratches.
   float wear = vMat.w * uWear;
   float bite = smoothstep(.5, .92, patches * .72 + fine * .5) * wear;
-  float worn = smoothstep(.34, .85, exp(-dist / (.05 + .42 * bite)) * (bite * 1.8 + wear * .06) + (fine - .55) * .9 * bite);
+  // Broken up by grit, or a broad edge looks like it was painted white in blots.
+  float grit = pick(vT * 97. + .6, 9.).a, line = exp(-dist / .075) * wear, worn = smoothstep(.34, .85, exp(-dist / (.05 + .3 * bite)) * (bite * 1.7 + wear * .06) + (fine - .55) * .9 * bite + (grit - .5) * 1.4 * bite) * smoothstep(.38, .66, grit + bite * .2);
+  worn = max(worn, line * smoothstep(.25, .6, fine * .6 + grit * .5) * .75);
   float scratch = smoothstep(1.8, 3.4, lum) * wear * .34;
   if (layer == 0. || layer == 5.) {
     vec3 bare = layer == 0. && vMat.z < .7 ? vec3(.24, .24, .245) : vec3(.22, .215, .21);
@@ -319,7 +335,7 @@ const lights = () => THREE.ShaderChunk.lights_fragment_begin
 const HERO = /* glsl */ `
 {
   vec3 hV = normalize(vViewPosition), hN = normal, hR = reflect(-hV, hN), hLit = irradiance * RECIPROCAL_PI * uSky.x;
-  hLit = mix(vec3(dot(hLit, vec3(.3, .55, .15))), hLit, .75);
+  hLit = mix(vec3(dot(hLit, vec3(.3, .55, .15))), hLit, mix(.7, .25, gMetal));
   float hSoft = saturate(dot(hN, vec3(-.46, .66, .6)) * .62 + .38), hOpen = mix(.45, 1., gAo), hGloss = 1. - material.roughness;
   // A window of light in the reflections gives flat metal its shape.
   float hBox = smoothstep(.1, .1 + .25 + material.roughness * .9, dot(hR, vec3(-.5, .82, .28))), hEdge = pow(1. - saturate(dot(hN, hV)), 4.) * smoothstep(-.2, .7, hN.y);
@@ -349,7 +365,7 @@ export function gunMaterial(u: GunUniforms, o: { view?: boolean; marks?: boolean
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = gMetal;')
       .replace('#include <normal_fragment_maps>', FRAG_NORMAL)
       .replace('#include <lights_fragment_begin>', lights())
-      .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= gAo * uSky.x; reflectedLight.indirectSpecular *= gRef * uSky.y; reflectedLight.directSpecular *= mix(.4, 1., gAo); reflectedLight.directDiffuse *= mix(.7, 1., gAo);' + (o.view ? HERO : ''))
+      .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= gAo * uSky.x; reflectedLight.indirectSpecular = mix(vec3(dot(reflectedLight.indirectSpecular, vec3(.3, .55, .15))), reflectedLight.indirectSpecular, mix(1., .3, gMetal)) * gRef * uSky.y; reflectedLight.directSpecular *= mix(.4, 1., gAo); reflectedLight.directDiffuse *= mix(.7, 1., gAo);' + (o.view ? HERO : ''))
   }
   m.customProgramCacheKey = () => `gun${Object.keys(d).join()}`
   return m

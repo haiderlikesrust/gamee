@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { angleDelta, clamp, damp, dampAngle, lerp } from '../engine/math'
+import { angleDelta, clamp, damp, lerp } from '../engine/math'
 import { friendly, Remote } from '../engine/mate'
 import { Mob } from '../engine/mobs'
 import { Player } from '../engine/players'
@@ -40,6 +40,8 @@ export const noises = (ctx: Ctx): readonly Noise[] => heard.get(ctx) ?? []
 export function noise(ctx: Ctx, at: THREE.Vector3, by: unknown) { let l = heard.get(ctx); if (!l) heard.set(ctx, (l = [])); const old = l.find((n) => n.by === by); if (old) { old.at.copy(at); old.t = ctx.time.now } else l.push({ at: at.clone(), t: ctx.time.now, by }) }
 
 const D = new THREE.Vector3(), E = new THREE.Vector3(), AIM = new THREE.Vector3(), SIDE = new THREE.Vector3()
+/** Metres a second at most for somebody whose body looks this far away from where he goes. */
+const may = (off: number) => (off > 2.1 ? 2.7 : off > 0.8 ? 3.1 : off > 0.35 ? lerp(5.8, 3.1, (off - 0.35) / 0.45) : 9)
 /** Metres a gun is good at. */
 const LIKES: Partial<Record<GunKind, number>> = { shotgun: 7, pistol: 13, smg: 12, rifle: 20, lmg: 22, marksman: 34, sniper: 42, knife: 1.1 }
 export type Prey = Player | Mob
@@ -52,6 +54,10 @@ export class Rival {
   protected ammo = 0; protected busy = 0; protected wait = 0; private burst = 0; private gun = ''
   protected goal = new THREE.Vector3(); protected has = false; protected why: 'walk' | 'noise' | 'loot' | 'ring' | 'cover' | 'hunt' | 'mate' = 'walk'; protected hold = 0
   private side = 1; private turn = 0; private kneel = 0; protected still = 0; private x = 0; private z = 0; protected asked = 0; private crouch = 0; private care = 0
+  /** What he does stays for a while, as with a person: seconds the gun is up or down, seconds he kneels or stands, and since when. */
+  private up = false; private upT = 9; private down = false; private downT = 9
+  /** How far he goes to the side in a fight, -1 to 1, and how far on or back. Turning round goes through standing still. */ private pace = 1; private press = 0; private closes = false
+  /** Speed of turning, and whether he looks where he runs instead of at his enemy. */ private spin = 0; private runs = false; private fast = 0; private tight = false
   constructor(protected readonly ctx: Ctx, protected readonly me: Remote) { this.o = settings.get(ctx) ?? {}; this.path = ctx.navGrid ? way(ctx) : null }
 
   protected get kind() { return (this.ctx.room.nameOf(this.me) ?? 'rifle') as GunKind }
@@ -75,11 +81,15 @@ export class Rival {
       // The fight: from the right distance, side to side, down on one knee from time to time, and never into the open with an empty gun.
       const at = foe.position, d = Math.hypot(at.x - p.x, at.z - p.z), want = LIKES[this.kind] ?? 16, weak = me.health < me.maxHealth * 0.35 || this.busy > 0.5
       raise = 2
-      if (weak && this.care <= 0) { this.care = 5; this.has = this.cover(foe); this.why = 'cover' }
-      if (this.why === 'cover' && this.has) { const left = this.to(this.goal, dt); speed = left > 0.6 ? (this.busy > 0 ? 4.6 : 4) : 0; if (left <= 0.6) { low = 1; if (this.hold < -2.4) this.has = false } else this.hold = 0; if (speed > 3) raise = 1 } else {
-        if (this.turn <= 0) { this.turn = 0.9 + Math.random() * 1.4; this.side = -this.side; if (Math.random() < 0.34 && d > 9) this.kneel = 1 + Math.random() * 1.4 }
+      if (weak && this.care <= 0) { this.care = 18; this.has = this.cover(foe); this.why = 'cover' }
+      if (this.why === 'cover' && this.has) { const left = this.to(this.goal, dt); speed = left > 0.6 ? (this.busy > 0 ? 4.6 : 4) : 0; if (left <= 0.6) { low = 1; if (this.hold < -2.4) this.has = false } else this.hold = 0; if (speed > 3) raise = 1; if (speed > 2.8 && left < 3 && this.busy <= 0) { speed = 2.8; raise = 2 } } else {
+        if (this.turn <= 0) { this.turn = 1.8 + Math.random() * 2.2; this.side = -this.side; if (Math.random() < 0.22 && d > 9) this.kneel = 2.8 + Math.random() * 2 }
+        this.closes = d > want * (this.closes ? 1.25 : 1.5); this.pace = damp(this.pace, this.side, 4, dt)
+        // Nose to nose nobody fights with a gun: he goes back until there are three metres between them.
+        this.tight = this.kind !== 'knife' && d < (this.tight ? 3 : 2.5); if (this.tight) this.kneel = 0
+        this.press = damp(this.press, this.tight ? -1.5 : d < want * (this.kind === 'knife' ? 0.85 : 0.45) ? -0.7 : d > want ? 0.5 : 0, this.tight ? 8 : 4, dt)
         if (this.kneel > 0) low = 1
-        else if (d > want * 1.5) { this.to(at, dt); speed = this.kind === 'knife' ? 5.8 : 3.4 } else { const x = (at.x - p.x) / (d || 1), z = (at.z - p.z) / (d || 1), k = d < want * 0.45 ? -0.7 : d > want ? 0.5 : 0; D.set(x * k - z * this.side, 0, z * k + x * this.side).normalize(); speed = 2.5 }
+        else if (this.closes) { this.to(at, dt); speed = this.kind === 'knife' ? 5.8 : 3.4 } else { const x = (at.x - p.x) / (d || 1), z = (at.z - p.z) / (d || 1), k = this.press; D.set(x * k - z * this.pace, 0, z * k + x * this.pace); speed = (this.tight ? 2.5 : 1.85) * Math.min(1, D.length()); D.normalize(); if (speed > 0.4 && this.raised(p.x + D.x * 0.7, p.z + D.z * 0.7)) { this.side = -this.side; this.pace = 0; this.turn = 1.4; speed = 0 } }
       }
     } else {
       this.choose(dt, friend)
@@ -90,13 +100,23 @@ export class Rival {
       raise = speed > 5 ? 0 : 1
       if (this.busy <= 0 && this.ammo < g.magazine * 0.5 && this.lost > 1) this.reload()
     }
-    this.walk(speed, dt)
-    this.crouch = damp(this.crouch, low, 8, dt); me.body.crouch = this.crouch < 0.02 ? 0 : this.crouch
-    me.pose.raise = this.busy > 0 ? 1 : raise
+    // On a knee for at least a moment, and not down again at once. Behind cover, for a friend and for a bandage he may go down at any time.
+    this.downT += dt; const must = this.rests || (low > 0 && this.kneel <= 0), wish = must || low > 0 || (this.down && this.seen && this.kneel > 0)
+    if (wish !== this.down && this.downT > (this.down ? 1.4 : this.rests ? 1.2 : 4)) { this.down = wish; this.downT = 0 }
+    if (this.down) speed = Math.min(speed, 1.1)
+    this.fast = speed; this.walk(speed, dt)
+    this.crouch = damp(this.crouch, this.down ? 1 : 0, 8, dt); me.body.crouch = this.crouch < 0.02 ? 0 : this.crouch
+    // The gun comes up at once and goes down late, the body takes it out of the way for a new magazine by itself. Whoever has just lost sight of somebody keeps aiming there. Only what one sees of him, he fires by what he knows.
+    this.upT += dt; const aims = !this.rests && (raise > 1 || (this.up && raise > 0 && !!foe && this.lost < 3.5 && speed < 3.8))
+    if (aims !== this.up && (aims || this.upT > 0.6)) { this.up = aims; this.upT = 0 }
+    me.pose.raise = this.up ? 2 : this.busy > 0 ? 1 : Math.min(raise, 1)
     this.aim(dt)
     if (this.busy <= 0 && this.ammo <= 0) this.reload()
     if (foe && this.seen) this.trigger(foe)
   }
+
+  /** Something low stands there. Whoever steps aside in a fight does not hop onto a pallet and off again. */
+  private raised(x: number, z: number) { const { physics } = this.ctx, y = this.me.position.y, h = physics.groundAt(x, z, y + 0.6, 0.2); return h > y + 0.2 && h > physics.fieldAt(x, z) + 0.2 }
 
   // ---- What it knows --------------------------------------------------------------------------
 
@@ -127,14 +147,16 @@ export class Rival {
       this.eyes(q, AIM)
       const clear = (ctx.physics.sees(me.eye, AIM) || ctx.physics.sees(me.eye, E.copy(q.position).setY(q.position.y + q.height * 0.6))) && veil(ctx).between(me.eye, AIM) < 0.6
       if (!clear) continue
-      const s = d - (q === this.foe ? 9 : 0) - (this.loud(q, 1) ? 8 : 0)
+      const s = d - (q === this.foe ? 9 : 0) - (this.loud(q, 1) ? 8 : 0) - this.close(d)
       if (s < score) { score = s; best = q; sees = true }
     }
-    if (best && best !== this.foe) { this.foe = best; this.fix = 0; this.burst = 0; this.wait = Math.max(this.wait, lerp(0.75, 0.24, this.skill) * (0.8 + Math.random() * 0.5)) }
+    if (best && best !== this.foe) { this.foe = best; this.fix = 0; this.burst = 0; this.wait = Math.max(this.wait, lerp(0.68, 0.2, this.skill) * (0.8 + Math.random() * 0.5)) }
     this.seen = sees
     if (best) this.last.copy(best.position)
     else if (this.foe && this.lost > 9) this.foe = null
   }
+  /** How much sooner it turns to somebody who stands this near, in metres. */
+  protected close(_d: number) { return 0 }
   protected get skill() { return clamp(this.o.skill ?? 0.4) }
   protected loud(q: unknown, seconds: number) { const { now } = this.ctx.time; return !!heard.get(this.ctx)?.some((n) => n.by === q && now >= n.t && now - n.t < seconds) }
   protected friend(): SeatX | null {
@@ -176,6 +198,8 @@ export class Rival {
     this.hold = 0
     return ok
   }
+  /** Something it does on a knee, like a bandage. */
+  protected get rests() { return false }
   /** It runs, also with somebody at its heels. */
   protected get hurries() { return false }
   /** Whether it takes on whom it sees, or goes its way. */
@@ -191,17 +215,27 @@ export class Rival {
   }
   protected walk(speed: number, dt: number) {
     const { me, ctx } = this, p = me.position, v = me.velocity, s = speed * me.speedScale
-    // Two of them never stand in each other.
-    for (const q of ctx.room.folk) { if (q === me || q.dead) continue; const x = p.x - q.position.x, z = p.z - q.position.z, d = Math.hypot(x, z); if (d < 0.9 && d > 0.01) { D.x += (x / d) * (0.9 - d) * 2; D.z += (z / d) * (0.9 - d) * 2 } }
+    // Two of them never stand in each other, also when they stand still.
+    let ox = 0, oz = 0
+    for (const q of ctx.room.folk) { if (q === me || q.dead) continue; const x = p.x - q.position.x, z = p.z - q.position.z, d = Math.hypot(x, z); if (d < 0.95 && d > 0.01 && Math.abs(p.y - q.position.y) < 1.5) { D.x += (x / d) * (0.95 - d) * 2; D.z += (z / d) * (0.95 - d) * 2; ox += (x / d) * (0.95 - d); oz += (z / d) * (0.95 - d) } }
     // A person needs a moment to get going and to stop.
-    v.x = damp(v.x, D.x * s, 7, dt); v.z = damp(v.z, D.z * s, 7, dt); v.y -= ctx.physics.gravity * dt
+    // Nobody runs backwards or sideways: he turns round or goes slowly, and gets slower while he turns away, not only afterwards.
+    let x = D.x * s, z = D.z * s; const l = Math.hypot(x, z), off = l > 0.1 ? Math.abs(angleDelta(me.yaw, Math.atan2(x, z))) : 0, most = may(off)
+    if (l > most) { x *= most / l; z *= most / l }
+    const now = Math.hypot(v.x, v.z), turned = now > 2.7 ? Math.abs(angleDelta(me.yaw, Math.atan2(v.x, v.z))) : 0, brake = now > may(turned) ? 14 : 7
+    v.x = damp(v.x, x, brake, dt) + ox * dt * 90; v.z = damp(v.z, z, brake, dt) + oz * dt * 90; v.y -= ctx.physics.gravity * dt
+    // Being pushed apart makes nobody faster than a step backwards.
+    if (ox || oz) { const w = Math.hypot(v.x, v.z), top = Math.max(2.7, Math.min(now, 9)); if (w > top) { v.x *= top / w; v.z *= top / w } }
+    const top = this.climbs(v)
     me.grounded = ctx.physics.moveCharacter(p, v, dt, { radius: me.radius, height: me.height, step: 0.5, grounded: me.grounded }).grounded
-    if (speed > 1 && Math.hypot(p.x - this.x, p.z - this.z) < speed * dt * 0.25) this.still += dt; else this.still = Math.max(0, this.still - dt * 2)
+    if (speed > 1 && Math.hypot(p.x - this.x, p.z - this.z) < Math.min(speed, top) * dt * 0.25) this.still += dt; else this.still = Math.max(0, this.still - dt * 2)
     this.x = p.x; this.z = p.z
     if (this.still > 0.8) { this.still = 0; this.blocked(); this.side = -this.side; this.turn = 1; if (this.why !== 'hunt' || Math.random() < 0.5) this.has = false; this.asked = 0; v.x += -D.z * this.side * 2.5; v.z += D.x * this.side * 2.5 }
     if (p.y < -60) me.teleport(ctx.room.farPlace(me.seat))
   }
 
+  /** For land with slopes: slows v down to what legs manage there, and says how fast that is, over the flat. */
+  protected climbs(_v: THREE.Vector3) { return Infinity }
   /** It wants to go on and does not get anywhere. */
   protected blocked() {}
 
@@ -213,9 +247,13 @@ export class Rival {
     if (foe && (this.seen || this.lost < 1.6) && this.minds(foe)) {
       if (this.seen) { this.eyes(foe, AIM); AIM.y -= foe.height * 0.2 } else AIM.copy(this.last).setY(this.last.y + 1.3)
       AIM.sub(me.eye); yaw = Math.atan2(AIM.x, AIM.z); pitch = Math.atan2(AIM.y, Math.hypot(AIM.x, AIM.z)); quick = lerp(5, 11, this.skill)
-    } else if (Math.hypot(v.x, v.z) > 0.5) yaw = Math.atan2(v.x, v.z)
+      // Faster than one can go sideways he looks where he runs.
+      const l = Math.hypot(D.x, D.z), off = this.fast > 3.2 && l > 0.01 ? Math.abs(angleDelta(yaw, Math.atan2(D.x, D.z))) : 0
+      this.runs = off > (this.runs ? 0.6 : 0.95); if (this.runs) { yaw = Math.atan2(D.x, D.z); pitch = 0; quick = 6 }
+    } else if ((this.runs = false), Math.hypot(v.x, v.z) > 0.5) yaw = Math.atan2(v.x, v.z)
     else if (this.lost > 2) yaw = me.yaw + Math.sin(this.ctx.time.now * 0.7 + me.seat.n) * 0.4 * dt * 6
-    me.yaw = dampAngle(me.yaw, yaw, quick, dt); me.pitch = damp(me.pitch, pitch, quick + 2, dt)
+    // A turn begins softly and has a top speed, as with a hand on a mouse.
+    this.spin = damp(this.spin, clamp(angleDelta(me.yaw, yaw) * quick, -7, 7), 26, dt); me.yaw += this.spin * dt; me.pitch = damp(me.pitch, pitch, quick + 2, dt)
   }
   protected reload() {
     if (this.busy > 0) return

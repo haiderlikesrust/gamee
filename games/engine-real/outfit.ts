@@ -36,6 +36,19 @@ const W4 = new Float32Array(4)
 
 export type PhotoMaterial = ClayMaterial & { tint: { value: THREE.Vector3[] }; grime: { value: THREE.Vector4 } }
 
+/**
+ * What the pictures of an army need before they look like cloth in the open air. The photographs were taken in a studio:
+ * the grey one is as blue as a school uniform, the dark one so black that nothing of it can be seen, and folds are
+ * twice as deep as on a man in the field. hue is what cold colours turn to, [cold, light, folds]. brow is the height
+ * under the helmet from which on the picture shows skin and a net where the helmet has its lining, metres.
+ */
+export const GRADE: Record<string, { hue: Vec3; cold: number; light: number; folds: number; brow: number; eyes: number }> = {
+  urban: { hue: [0.95, 1, 0.74], cold: 2.6, light: 1.28, folds: 0.5, brow: 1.748, eyes: 1.7285 },
+  night: { hue: [0.99, 1, 0.98], cold: 3, light: 1.3, folds: 0.5, brow: 0, eyes: 0 },
+  winter: { hue: [0.97, 1, 1.01], cold: 0.8, light: 0.7, folds: 0.55, brow: 0, eyes: 0 },
+  desert: { hue: [1, 1, 0.9], cold: 1, light: 1, folds: 0.55, brow: 0, eyes: 0 },
+}
+
 /** One material for a whole person: three pictures, relief from the pictures themselves, contact shade, dirt. */
 export function photoMaterial(body: string, head: string, face?: string): PhotoMaterial {
   const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }) as PhotoMaterial
@@ -43,10 +56,11 @@ export function photoMaterial(body: string, head: string, face?: string): PhotoM
   const u = { uBody: tex(body), uHead: tex(head), uHand: tex('hands'), ...(face && { uFace: tex(face) }) }
   if (face) m.defines = { ...m.defines, REAL_FACE: '' }
   m.flash = { value: new THREE.Vector4(0, 0, 0, 0) }; m.tint = { value: [0, 1, 2, 3].map(() => new THREE.Vector3(1, 1, 1)) }; m.grime = { value: new THREE.Vector4(0.2, 0.16, 0.11, 0) }
+  const g = GRADE[body], look = { uHue: { value: new THREE.Vector4(...(g?.hue ?? [1, 1, 1]), g?.cold ?? 0) }, uGrade: { value: new THREE.Vector4(g?.light ?? 1, g?.folds ?? 1, g?.brow || 9, g?.eyes ?? 0) }, uField: { value: g ? 1 : 0 } }
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, u, { uFlash: m.flash, uTint: m.tint, uGrime: m.grime })
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aUv; attribute vec4 aMix; attribute vec4 aCode; varying vec4 vPic; varying vec4 vMix; varying vec4 vCode; varying vec3 vRest;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPic = aUv; vMix = aMix; vCode = aCode; vRest = position;')
+    Object.assign(s.uniforms, u, { uFlash: m.flash, uTint: m.tint, uGrime: m.grime }, look)
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aUv; attribute vec4 aMix; attribute vec4 aCode; varying vec4 vPic; varying vec4 vMix; varying vec4 vCode; varying vec3 vRest; varying float vTop;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPic = aUv; vMix = aMix; vCode = aCode; vRest = position; vTop = normal.y;')
     s.fragmentShader = s.fragmentShader.replace('#include <common>', HEAD).replace('#include <color_fragment>', COLOR + PLAIN)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vMix.z + (.28 - gLum) * .22 * step(.5, vMix.z), .04, 1.);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMix.w;')
       .replace('#include <normal_fragment_maps>', NORMAL).replace('#include <aomap_fragment>', SHADE).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += uFlash.rgb * uFlash.a; diffuseColor.rgb *= 1. - uFlash.a * .7;')
@@ -60,7 +74,8 @@ diffuseColor.rgb = (vCode.x < .5 ? vec3(.2, .185, .15) : vec3(.33, .2, .14)) * u
 diffuseColor.rgb = mix(diffuseColor.rgb, uFlash.rgb, uFlash.a * .7);`)
 const HEAD = /* glsl */ `
 #include <common>
-varying vec4 vPic; varying vec4 vMix; varying vec4 vCode; varying vec3 vRest;
+varying vec4 vPic; varying vec4 vMix; varying vec4 vCode; varying vec3 vRest; varying float vTop;
+uniform vec4 uHue; uniform vec4 uGrade; uniform float uField;
 uniform sampler2D uBody; uniform sampler2D uHead; uniform sampler2D uHand; uniform vec3 uTint[4]; uniform vec4 uFlash; uniform vec4 uGrime;
 float gLum = .3;
 #ifdef REAL_FACE
@@ -76,12 +91,30 @@ float hash3(vec3 p) { p = fract(p * vec3(.1031, .11369, .13787)); p += dot(p, p.
 float soft3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(mix(hash3(i), hash3(i + vec3(1, 0, 0)), f.x), mix(hash3(i + vec3(0, 1, 0)), hash3(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(hash3(i + vec3(0, 0, 1)), hash3(i + vec3(1, 0, 1)), f.x), mix(hash3(i + vec3(0, 1, 1)), hash3(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
 `
 const COLOR = /* glsl */ `
-vec2 pA = dFdx(vPic.xy), pB = dFdy(vPic.xy), qA = dFdx(vPic.zw), qB = dFdy(vPic.zw);
+vec2 pA = dFdx(vPic.xy), pB = dFdy(vPic.xy), qA = dFdx(vPic.zw), qB = dFdy(vPic.zw), pic = vPic.xy;
+float gTop = uField * step(vCode.x, 1.5) * smoothstep(.45, .8, abs(vTop));
 {
+  // Wide open eyes stare. The lid comes down by three millimetres.
+  bool head = vCode.x > .5 && vCode.x < 1.5;
+  if (uGrade.w > 0. && head) { float e = (vRest.y - uGrade.w) / .0085; pic.y += .0031 * 3.1 * exp(-e * e); }
   float w = vMix.x;
-  vec3 a = w < .97 ? take(vPic.xy, pA, pB) : vec3(0.), b = w > .03 ? take(vPic.zw, qA, qB) : a;
+  vec3 a = w < .97 ? take(pic, pA, pB) : vec3(0.), b = w > .03 ? take(vPic.zw, qA, qB) : a;
   if (w >= .97) a = b;
   vec3 c = mix(a, b, smoothstep(.2, .8, w + (lum(b) - lum(a)) * .35));
+  if (gTop > 0.) {
+    // A picture from the front has nothing to show on a shoulder: its last row would run back as a streak. There the
+    // cloth just below the edge lies on top, folded back and forth, over its own mean colour.
+    float k = head ? 3.1 : .513, fold = abs(fract(vRest.z / .07) * 2. - 1.) * .035 + .006; vec2 g = vec2(0., (length(dFdx(vRest)) + 1e-5) * k), h = vec2(.4 * (length(dFdy(vRest)) + 1e-5) * k, 0.), p = pic - vec2(0., fold * k);
+    c = mix(c, mix(take(p, h, g), take(pic - vec2(0., .02 * k), vec2(.02 * k, 0.), vec2(0., .02 * k)), .45), gTop);
+  }
+  if (uField > 0. && vCode.x < 1.5) {
+    float l = dot(c, vec3(.3, .55, .15)), warm = smoothstep(.55, 1., (c.r - c.b) / (l + .004));
+    if (head && warm > 0.) {
+      c = mix(c, vec3(.022, .021, .017), warm * smoothstep(uGrade.z - .002, uGrade.z + .003, vRest.y));
+      c *= mix(1., mix(.55, 1., smoothstep(uGrade.z + .002, uGrade.z - .045, vRest.y)), warm);
+    }
+    c = mix(c, l * uHue.rgb, saturate((c.b - c.r) / (l + .004) * uHue.a) * (1. - warm)) * mix(uGrade.x, 1., warm);
+  }
   gLum = lum(c);
   c *= uTint[int(vCode.y + .5)];
   if (uGrime.w > 0.) {
@@ -96,9 +129,9 @@ const NORMAL = /* glsl */ `
 #include <normal_fragment_maps>
 float gFar = length(vViewPosition);
 if (gFar < 16. && vCode.z > 0.) {
-  bool side = vMix.x > .5; vec2 p = side ? vPic.zw : vPic.xy, a = side ? qA : pA, b = side ? qB : pB;
+  bool side = vMix.x > .5; vec2 p = side ? vPic.zw : pic, a = side ? qA : pA, b = side ? qB : pB;
   float h = relief(p, a, b);
-  vec2 d = vec2(relief(p + a, a, b) - h, relief(p + b, a, b) - h) * vCode.z * .00011 * smoothstep(16., 9., gFar);
+  vec2 d = vec2(relief(p + a, a, b) - h, relief(p + b, a, b) - h) * vCode.z * .00011 * uGrade.y * (1. - gTop) * smoothstep(16., 9., gFar);
   vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx);
   float det = dot(sx, r1);
   normal = normalize(abs(det) * normal - sign(det) * (d.x * r1 + d.y * r2));
@@ -366,7 +399,7 @@ const ARMIES: Record<Side, () => Army> = {
       arms: [[362, 34, 349, 41, 345, 54, 330, 57, 312, 56, 290, 59, 275, 60, 257, 62, 239, 61, 220, 63], [365, 36, 347, 42, 335, 51, 320, 58, 298, 59, 276, 58, 256, 61, 235, 64, 214, 64, 200, 66]], armZ: [-0.004, 0.085],
       torso: [[0, 0.8, 0.045, 0.15, 0.11, 0.105], [0, 0.88, 0.036, 0.212, 0.142, 0.138], [0, 0.95, 0.03, 0.2, 0.15, 0.14], [0, 1.03, 0.044, 0.178, 0.132, 0.124], [0, 1.12, 0.03, 0.172, 0.12, 0.12], [0, 1.22, 0.02, 0.178, 0.12, 0.12], [0, 1.32, 0.01, 0.187, 0.12, 0.124], [0, 1.4, 0, 0.182, 0.106, 0.114], [0, 1.46, -0.006, 0.15, 0.085, 0.094], [0, 1.51, 0, 0.098, 0.07, 0.074], [0, 1.56, 0.012, 0.07, 0.061, 0.063], [0, 1.64, 0.03, 0.062, 0.056, 0.06]],
     },
-    px: [[319, 1002], [799.5, 1002], [1281, 1002], 525], glove: [0.62, 0.68, 0.78],
+    px: [[319, 1002], [799.5, 1002], [1281, 1002], 525], glove: [0.63, 0.65, 0.53],
     vest: [[243, 182], [258, 168], [278, 170], [285, 205], [300, 215], [350, 215], [362, 205], [372, 166], [392, 164], [405, 180], [398, 240], [398, 290], [396, 402], [256, 402], [254, 290], [257, 240]], plate: 0.032, band: [318, 402, 0.022], belt: [418, 448, 0.012], buckle: [312, 344],
     boxes: [
       ['f', 257, 302, 298, 400, 0.13, 0.246, 0.012], ['f', 302, 302, 343, 400, 0.13, 0.25, 0.012], ['f', 350, 304, 390, 400, 0.13, 0.246, 0.012], ['f', 277, 226, 372, 288, 0.12, 0.196, 0.016],

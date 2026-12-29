@@ -1,4 +1,4 @@
-import { cliffs, corridor, loadCoast, mirror, roadCourse, roadside, THREE, tunnelMouths, water } from '@ploot/engine'
+import { cliffs, corridor, loadCoast, mirror, plantsEnd, roadCourse, roadside, THREE, tunnelMouths, water } from '@ploot/engine'
 
 // The coast in the evening: land, road, rock, plants and sea. What the first corner needs is built first.
 
@@ -33,7 +33,7 @@ export async function createScene(ctx, say) {
 
   // Bushes far away are one mesh for each piece of land. Weak machines leave out those that are only dots.
   const dots = []; ctx.scene.traverse((o) => { if (o.name === 'far plants') dots.push(o) })
-  const thin = () => { const most = DOTS[Math.max(0, Math.min(2, Math.round(renderer.quality)))]; for (const d of dots) d.visible = !d.boundingSphere || d.boundingSphere.center.distanceTo(camera.position) - d.boundingSphere.radius < most }
+  const thin = () => { const most = DOTS[Math.max(0, Math.min(2, Math.round(renderer.quality)))]; for (const d of dots) d.visible = !d.boundingSphere || d.boundingSphere.center.distanceTo(camera.position) - d.boundingSphere.radius < Math.min(most, plantsEnd(d, renderer.quality)) }
 
   const low = land.sun.image, N = low.width
   const scene = {
