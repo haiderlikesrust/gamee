@@ -326,6 +326,9 @@ export function alsoWanted(line: Drawn, all: Drawn[]): string | null {
   return all.some((l) => l.side !== 'never' && roots(l.text).includes(root!)) ? words[0]!.toLowerCase() : null
 }
 
+/** Notes that tell something and put no wish aside: about a rule for coins, how the game is seen, and what is more than two games. */
+const ONLY_SAID = ['rule', 'view', 'more']
+
 export interface Told extends Note, Pick<Brief['not'][number], 'how' | 'instead'> {}
 /** Wishes that cannot be done, with the sentence about each and what the creator made of it. */
 export function notesOf(t: Talk): Told[] {
@@ -379,7 +382,7 @@ export function briefOf(t: Talk): Brief {
     game: cut(lines.find((l) => l.side === 'game')?.text ?? '', BRIEF_LIMITS.game),
     must: settleSteps(lines.filter((l) => l.side === 'must')).slice(0, BRIEF_LIMITS.must).map((l, i) => ({ id: `m${i + 1}`, text: cut(l.text, BRIEF_LIMITS.line), step: l.step })),
     never: lines.filter((l) => l.side === 'never').slice(0, BRIEF_LIMITS.never).map((l) => cut(l.text, BRIEF_LIMITS.line)),
-    not: [...notesOf(t).filter((n) => n.id !== 'rule' && n.wish.trim().length > 1).map((n) => ({ wish: cut(n.wish, BRIEF_LIMITS.line), id: n.id, ...(n.how && { how: n.how }), ...(n.instead && { instead: n.instead }) })), ...meant].slice(0, BRIEF_LIMITS.not),
+    not: [...notesOf(t).filter((n) => !ONLY_SAID.includes(n.id) && n.wish.trim().length > 1).map((n) => ({ wish: cut(n.wish, BRIEF_LIMITS.line), id: n.id, ...(n.how && { how: n.how }), ...(n.instead && { instead: n.instead }) })), ...meant].slice(0, BRIEF_LIMITS.not),
     coins: coinLinesOf(t).map((s) => cut(s, BRIEF_LIMITS.line)),
   }
 }

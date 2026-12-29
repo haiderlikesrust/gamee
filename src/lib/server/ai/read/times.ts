@@ -178,6 +178,8 @@ export function shortRhythm(text: string): Rhythm | null {
 export const FIXED = 'A contest pays a part of the prize pot, and not a fixed number of coins.'
 /** A contest that somebody described, or null. "Every 30 minutes the best 3 players share 5% of the pot." Nothing is saved: a page shows it, and the creator decides. */
 export function readContest(text: string, id = 'said'): { contest: Contest; notes: string[] } | null {
+  // Who holds the most is no contest: nobody plays for it. can.ts says that nobody is paid for it.
+  if (/(?<![a-z])(?:(?:top|biggest|largest|best) (?:\d+ )?(?:holders|wallets|hodlers)|holders (?:\w+ )?(?:get|earn|receive|share)|log(?:s|ging)?[ -]?ins?)(?![a-z])/i.test(text)) return null
   const c = Clause.of(text), often = rhythmOf(c), one = (c.has(FIRST_OF_ALL) || /#\s?1(?!\d)/.test(c.low)) && (c.has(PRIZE) || /=/.test(c.low))
   if (!often || !(one || c.has(`${CUP}|${WINNERS.join('|')}|${ONE}|(?:best|top) ${PEOPLE}`)) || lengthOf(often) < UNITS.minute) return null
   const notes: string[] = []

@@ -14,15 +14,16 @@ import { buybackInPrompt } from '../read/buyback'
 import { paysCoins, readPrompt } from '../read/prompt'
 import { isDatedEvent, shortRhythm } from '../read/times'
 import { besideWins, winsInPrompt } from '../read-together'
-import { kindInWords, mixSaid, templateFromWords, templateManifest } from '../plan'
+import { hitsSaid, kindInWords, mixSaid, templateFromWords, templateManifest } from '../plan'
 import { saidTogether } from '../plan-together'
 import { templatesOnDisk } from '../templates'
 import { build, HARD, kindFor, KINDS, LENGTH, moodFor, NEVER, NEVER_CALM, type Kind as About } from './bank'
-import { CAN, CAN_IDS, canHere, cannotIn, isMoney, madeHere, PLAIN, withoutLook, type Found, type Made } from './can'
+import { CAN, CAN_IDS, canHere, cannotIn, isMoney, madeHere, PLAIN, saysOf, viewIn, withoutLook, type Found, type Made } from './can'
 import { coinQuestions, contestsIn, heldToLimits, payFor, PRIZES } from './coins'
 import { isPaidOut } from './locks'
 import { questionsFromModel } from './model'
-import { coinLines, coinWishes, earningsLeft, isForFun, levelWishes, linesIn, overlaps, prizesLeft, readDescription, sayAgain, saysNoMore, within, type Kind, type Lines, type Reading } from './wishes'
+import { coinWishNotes, leftOver, SEEN_FROM } from './others'
+import { coinLines, coinWishes, earningsLeft, isForFun, levelWishes, linesIn, overlaps, prizesLeft, readDescription, sayAgain, saysNoMore, wishesIn, within, type Kind, type Lines, type Reading } from './wishes'
 
 // The questions before a launch. What the site cannot do and everything about money comes from us. A model that has
 // read the description writes the rest, and without one the questions for this kind of game do. See docs/QUESTIONS.md.
@@ -36,7 +37,8 @@ export function kindOf(prompt: string, start: Start): Kind {
   // Of two that are mixed the one that leads is the kind of game. Which one that is has been said already.
   if (start.chosen || start.second || start.leftOut) return start.template
   const { template, clear } = templateFromWords(prompt)
-  return clear ? template : start.close ? start.template : kindInWords(prompt) ?? 'other'
+  // "A top down shooter" starts from our shooter, and the questions are about the game they get.
+  return clear ? (start.close && !templatesOnDisk().includes(template) && hitsSaid(prompt).hits.some((h) => h.name && h.side === start.template) ? start.template : template) : start.close ? start.template : kindInWords(prompt) ?? 'other'
 }
 
 export interface Desk {
@@ -84,18 +86,22 @@ function onThePage(prompt: string, { rooms = [], match }: Made): { shaped: Shape
 }
 
 /** Two wishes that cannot both be true. A model finds more of them than these two. */
-function clashes({ both, easyAndHard }: Reading): Question[] {
+function clashes({ both, easyAndHard, others }: Reading): Question[] {
   const [, ...levels] = HARD
   return [
-    ...(both ? [{ id: 'clash', topic: 'clash' as const, step: 'core' as const, text: `You want no ${both.what}, and you also write about ${both.what}. Which one counts?`, answers: [
+    ...(both ? [{ id: 'clash', topic: 'clash' as const, step: 'core' as const, text: both.needs ? `You want no ${both.what}, and ${both.needs} lives from them. Which one counts?` : `You want no ${both.what}, and you also write about ${both.what}. Which one counts?`, answers: [
       { id: 'a1', text: `No ${both.what} at all`, line: asSentence(both.what), offers: [], never: true as const },
-      { id: 'a2', text: `With ${both.what}`, line: short(asSentence(both.wishes.join('. ')), BRIEF_LIMITS.line), offers: [] },
+      { id: 'a2', text: `With ${both.what}`, line: short(asSentence(both.needs ? `There are ${both.what} in the game` : both.wishes.join('. ')), BRIEF_LIMITS.line), offers: [] },
     ] }] : []),
+    ...(!both && others ? [{ id: 'clash', topic: 'clash' as const, step: 'core' as const, text: `${others.text} Which one counts?`, answers: others.answers.map(([text, line], i) => ({ id: `a${i + 1}`, text, line, offers: [] })) }] : []),
     ...(easyAndHard ? [build('hard', 'hard', ['You wrote easy, and also hard. Which one counts?', ...levels], 'playable')] : []),
   ]
 }
 
 const withoutBuybacks = (typed: string, moments: Moment[]) => buybackInPrompt(typed, { symbol: 'coins', economy: blankEconomy(), moments, without: [] }).rest
+
+/** What only gets a note is said with all its words. A question needs one. */
+const EACH_SAID = new Set<Found['id']>(['brands', 'look', 'files', 'admin'])
 
 export function deskFor(typed: string, start: Start, moments: Moment[], made: Made = PLAIN): Desk {
   // What it says about buybacks is set beside the game, so nobody asks about it and no AI builds it.
@@ -118,7 +124,7 @@ export function deskFor(typed: string, start: Start, moments: Moment[], made: Ma
   if ((kind === 'fps' || kind === 'slasher' || kind === 'blocks') && (page.last || shaped.some((p) => p.format.sides.as !== 'together'))) read.said.add('play')
   // Who earns coins is said as well: whoever wins a match.
   if (page.prize) read.said.add('coins')
-  const each = read.cannot.filter((f) => !page.ids.has(f.id)).filter((f, i, all) => all.findIndex((x) => x.id === f.id && (f.id !== 'brands' || x.quote.toLowerCase() === f.quote.toLowerCase())) === i)
+  const each = read.cannot.filter((f) => !page.ids.has(f.id)).filter((f, i, all) => all.findIndex((x) => x.id === f.id && (!EACH_SAID.has(f.id) || x.quote.toLowerCase() === f.quote.toLowerCase())) === i)
   const together = each.find((f) => f.id === 'together')
   const prize = read.said.has('coins') ? undefined : PRIZES.flatMap((id) => each.find((f) => f.id === id) ?? [])[0]
   const coins = read.said.has('coins') ? [] : coinQuestions(about, { template: base, own: kind === base }, moments, prize, prize ? shortRhythm(sentenceWith(prompt, prize.quote)) : null)
@@ -130,11 +136,14 @@ export function deskFor(typed: string, start: Start, moments: Moment[], made: Ma
   const ours = [...(others ? [others] : []), ...clashes(read), ...alone, ...coins]
   // Somebody said who earns coins, and neither the plan nor we could make an offer for step 3 from it.
   const left = isForFun(prompt) || (!offered.length && contestsIn(prompt).length) ? [] : [...book.unclear.filter((s) => !contestsIn(s).length && !cannotIn(s).some((f) => isMoney(f.id))), ...earningsLeft(prompt, [...offered, ...book.unclear])]
-  const contests = contestNotes(prompt, offered)
+  const contests = [...contestNotes(prompt, offered), ...coinWishNotes(prompt, contestsIn(prompt).length > 0)]
   // All of it is said back with a button that makes a rule of it. What has no room there is a note.
   const all = [...left.filter((w) => !contests.some((n) => overlaps(n.wish, w))).map((w) => saidBack(w, moments)), ...book.loose].filter((l) => !FUN.test(l.words))
   const loose = all.slice(0, ASK_LIMITS.loose), rule = [...ruleNote(all.slice(ASK_LIMITS.loose).map((l) => l.words)), ...contests].slice(0, 8)
-  return { prompt, kind, about, base, ...(start.second && { second: start.second }), ...(start.leftOut && { leftOut: start.leftOut }), moments, made, read, ours, notes: [...notesFor(each.filter((f) => f !== together && f !== prize)).slice(0, BRIEF_LIMITS.not - rule.length), ...rule], offered, shaped, loose }
+  // Neither of them stops anything, and the builder reads the words themselves.
+  const view = !start.close ? null : viewIn(prompt, [SEEN_FROM[base], start.second && SEEN_FROM[start.second]])
+  const beside: Note[] = [...(start.close && !start.chosen ? leftOver(prompt, base, start.second, start.leftOut) : []), ...(view ? [{ wish: view.quote, says: view.says, id: 'view' }] : [])]
+  return { prompt, kind, about, base, ...(start.second && { second: start.second }), ...(start.leftOut && { leftOut: start.leftOut }), moments, made, read, ours, notes: [...beside, ...notesFor(each.filter((f) => f !== together && f !== prize), made.look).slice(0, BRIEF_LIMITS.not - rule.length - beside.length), ...rule], offered, shaped, loose }
 }
 
 /** A payment we could not make a rule of, with its number when there is only one. */
@@ -183,9 +192,9 @@ export const ruleNote = (wishes: string[]): Note[] => (wishes.length ? [{ wish: 
 const sentenceWith = (prompt: string, quote: string) => prompt.split(/(?<=[.!?;])\s+|\n+/).find((s) => s.includes(quote)) ?? quote
 
 /** One sentence is said once, about every wish it belongs to. */
-function notesFor(found: Found[]): Note[] {
+function notesFor(found: Found[], look: Made['look']): Note[] {
   const ids = [...new Set(found.map((f) => f.id))]
-  return ids.map((id) => ({ wish: found.filter((f) => f.id === id).map((f) => f.quote).join(', ').slice(0, BRIEF_LIMITS.line), says: CAN[id].says, id })).slice(0, BRIEF_LIMITS.not)
+  return ids.map((id) => ({ wish: found.filter((f) => f.id === id).map((f) => f.quote).join(', ').slice(0, BRIEF_LIMITS.line), says: saysOf(id, look), id })).slice(0, BRIEF_LIMITS.not)
 }
 
 /** What makes a game. Once all of it is said, nothing is asked. */
@@ -315,7 +324,7 @@ export function askFromWords(typed: string, start: Start, moments: Moment[], mad
   // What has no room as a line stays in the text about the game.
   const coins = coinWishes(prompt, moments)
   const fits = (w: string) => { const own = linesIn(w); return [...own.must, ...own.never].every((l) => kept.includes(l) || clashing(l)) }
-  const elsewhere = [...coins, ...all.from.filter(fits), ...(d.read.both?.wishes ?? []), ...(d.read.easyAndHard ? levelWishes(prompt) : [])]
+  const told = coinWishNotes(prompt).map((n) => n.wish), elsewhere = [...coins, ...wishesIn(prompt).filter((w) => told.some((t) => w.includes(t)) && w.split(/\s+/).length < 14), ...all.from.filter(fits), ...(d.read.both?.wishes ?? []), ...(d.read.easyAndHard ? levelWishes(prompt) : [])]
   const again = (without?: string[]) => withoutHalves(d, sayAgain(prompt, without))
   const said = inShort(d, again())
   const game = inShort(d, again(elsewhere) || again())
@@ -335,7 +344,7 @@ export function askFromWords(typed: string, start: Start, moments: Moment[], mad
 const madeOf = (base: TemplateId): Made => { const { look, without, rooms, match } = madeHere(templateManifest(base)); return { look, without, rooms, ...(match && { match }) } }
 const normal = (prompt: string) => prompt.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}%]+/gu, ' ').trim()
 /** Another base, another list of what can be done, or a new way of asking gives a description new questions. */
-const hashOf = (prompt: string, start: Start, made = madeOf(start.template)) => createHash('sha256').update(`ask:v14:${start.template}:${start.chosen ? 'chosen' : start.close}${start.second ? `:with-${start.second}` : ''}${start.leftOut ? `:without-${start.leftOut}` : ''}:${made.look}:${made.without}:${[...CAN_IDS.filter((id) => canHere(id, made)), ...(made.rooms ?? []).map((r) => `${r.way}-${r.as ?? ''}`), ...(made.match ? [JSON.stringify(made.match)] : [])]}:${normal(prompt)}`).digest('hex')
+const hashOf = (prompt: string, start: Start, made = madeOf(start.template)) => createHash('sha256').update(`ask:v15:${start.template}:${start.chosen ? 'chosen' : start.close}${start.second ? `:with-${start.second}` : ''}${start.leftOut ? `:without-${start.leftOut}` : ''}:${made.look}:${made.without}:${[...CAN_IDS.filter((id) => canHere(id, made)), ...(made.rooms ?? []).map((r) => `${r.way}-${r.as ?? ''}`), ...(made.match ? [JSON.stringify(made.match)] : [])]}:${normal(prompt)}`).digest('hex')
 /** Our own questions in place of an answer that was paid for and could not be used. The model gets another chance a day later. */
 const GIVEN_UP_MS = 24 * 3_600_000
 function known(hash: string): Ask | null {
