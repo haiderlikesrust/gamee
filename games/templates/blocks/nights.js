@@ -61,7 +61,9 @@ export function createNights(ctx, land, { drops, beacons, points, crew = null })
   sky.onDay = () => {
     const n = nightOf()
     if (n < 1 || won) return
-    const got = points.add(POINTS.night * n); points.tally.nights = n; ctx.moment('morning', n)
+    // Only the nights up to the beast pay. With it alive and all beacons lit the days go on, and waiting is not worth anything.
+    const got = n <= last ? points.add(POINTS.night * n) : 0
+    if (n <= last) { points.tally.nights = n; ctx.moment('morning', n) }
     // With all beacons lit it can be beaten, so that fight goes on by day.
     if (beast || awake) { if (n >= last && !beacons.all) ctx.run.end({ title: 'You lasted all the nights' }); return }
     hud.banner(sky.still ? `Day ${sky.day}` : 'Morning', `Night ${n} is over, ${got} points`, 3); if (!sky.night) audio.music('calm', 0.4)
