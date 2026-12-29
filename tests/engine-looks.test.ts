@@ -20,7 +20,8 @@ describe('source', () => {
     for (const l of layers) for (const f of sources(path.join(games, l))) {
       const text = readFileSync(f, 'utf8')
       expect(text, f).not.toContain('engine-next')
-      for (const [, to] of text.matchAll(/from '(\.\.\/[^']+)'/g)) expect(to, f).toMatch(/^\.\.\/engine\//)
+      // Files may lie in folders of the layer. What leaves the layer goes to the core and nowhere else.
+      for (const [, to] of text.matchAll(/from '(\.\.\/[^']+)'/g)) { const at = path.relative(path.join(games, l), path.resolve(path.dirname(f), to!)).replaceAll('\\', '/'); if (at.startsWith('..')) expect(at, f).toMatch(/^\.\.\/engine\//) }
     }
   })
   test('adopting a layer changes the staging name and nothing else', () => {

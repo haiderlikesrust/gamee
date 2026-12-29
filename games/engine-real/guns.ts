@@ -7,6 +7,8 @@ import { Forge, gunMaterial, gunUniforms, type Corner } from './gunparts'
 // the detailed first-person gun and the light one that soldiers carry.
 // Guns point along +Z, the right hand holds them at [0, -0.03, -0.05].
 
+/** Hull of a shotgun shell. */
+export const SHELL = '#272d20'
 export const GUN_KINDS = ['pistol', 'smg', 'rifle', 'marksman', 'shotgun', 'sniper', 'lmg', 'launcher', 'knife', 'grenade'] as const
 export type GunKind = (typeof GUN_KINDS)[number]
 
@@ -339,7 +341,7 @@ const shotgun: GunDesign = {
   sight: { y: 0.1, z: -0.02, kind: 'iron' },
   draw(f, part) {
     const b = 0.064, m = 0.0355
-    f.use('blued').prism([[-0.066, 0.0775, 0.006], [-0.084, 0.066, 0.01], [-0.087, 0.036, 0.01], [-0.066, 0.0135, 0.012], [-0.046, 0.0095, 0.004], [0.134, 0.0095, 0.003], [0.134, 0.0775, 0.003]], 0.034, { bevel: 0.0036 })
+    f.use('blued').prism([[-0.066, 0.0775, 0.006], [-0.084, 0.066, 0.01], [-0.087, 0.036, 0.01], [-0.066, 0.0135, 0.012], [-0.046, 0.0095, 0.004], [0.134, 0.0095, 0.003], [0.134, 0.0775, 0.003]], 0.034, { bevel: 0.0022 })
     f.detail(() => {
       f.both(() => { f.prism([[-0.055, 0.068, 0.004], [-0.07, 0.058, 0.006], [-0.07, 0.038, 0.006], [-0.05, 0.019, 0.006], [0.126, 0.019, 0.003], [0.126, 0.068, 0.003]], 0.0012, { at: [0.0172, 0, 0], bevel: 0.0006 }); f.use('nitride'); f.pin([0.0179, 0.024, -0.036], 0.0036); f.pin([0.0179, 0.026, 0.074], 0.0036); f.use('blued') })
       f.use('dark').box([0.0012, 0.0215, 0.07], { at: [-0.0176, 0.0585, 0.056], bevel: 0.0004 }); f.box([0.0205, 0.0012, 0.074], { at: [0, 0.0092, 0.069], bevel: 0.0004 }); f.use('steel', { color: '#6f6e70' }).box([0.018, 0.0016, 0.052], { at: [0, 0.0098, 0.06], rot: [-0.03, 0, 0], bevel: 0.0005 })
@@ -367,9 +369,9 @@ const shotgun: GunDesign = {
     // Ghost ring behind, blade in front.
     f.use('nitride').box([0.02, 0.0075, 0.05], { at: [0, 0.0798, -0.006], bevel: 0.0012 }); f.turn([[-0.0024, 0.0098], [-0.0024, 0.0113, 0.0004], [0.0024, 0.0113, 0.0004], [0.0024, 0.0098], [-0.0024, 0.0098]], { at: [0, 0.1, -0.02], seg: 48 }); f.prism([[-0.0075, 0.082], [0.0075, 0.082], [0.0042, 0.0897, 0.002], [-0.0042, 0.0897, 0.002]], 0.009, { axis: 'z', at: [0, 0, -0.019], bevel: 0.0007 })
     f.box([0.0125, 0.007, 0.026], { at: [0, b + 0.0135, 0.562], bevel: 0.001 }); f.prism([[0.552, b + 0.0155], [0.572, b + 0.0155], [0.572, 0.1, 0.0005], [0.566, 0.1, 0.0005]], 0.0026, { bevel: 0.0004 }); f.detail(() => { f.use('paint', { color: '#c8451f', rough: 0.4 }).tube(0, 0.014, 0.0011, { at: [0, 0.098, 0.5535], seg: 12 }) })
-    // Five spare shells on the receiver.
+    // Five spare shells on the receiver, brass up: so the hand finds them in the dark.
     f.use('polymer').box([0.0035, 0.034, 0.124], { at: [0.0195, 0.0365, 0.046], bevel: 0.001, corner: 0.004 })
-    for (let i = 0; i < 5; i++) { const z = -0.002 + i * 0.0238; f.group({ at: [0.0315, 0.026, z], rot: [-Math.PI / 2, 0, 0] }, () => { f.use('plastic', { color: '#4a1512', rough: 0.55 }).turn([[-0.02, 0.0101], [0.033, 0.0101], [0.0355, 0.0088, 0.001], [0.0345, 0.004], [0.0335, 0]], { seg: 24 }); f.use('brass').turn([[-0.0345, 0], [-0.0345, 0.0112], [-0.0325, 0.0112], [-0.0318, 0.0103], [-0.0195, 0.0103], [-0.019, 0.0101]], { seg: 24 }); f.detail(() => { f.use('polymer').turn([[-0.011, 0.0101], [-0.011, 0.0117, 0.0004], [0.009, 0.0117, 0.0004], [0.009, 0.0101]], { seg: 24 }); f.use('copper').tube(-0.0349, -0.034, 0.0032, { seg: 14 }) }) }) }
+    for (let i = 0; i < 5; i++) { const z = -0.002 + i * 0.0238; f.group({ at: [0.0315, 0.0275 + (i % 2) * 0.0012, z], rot: [Math.PI / 2, 0, 0] }, () => { f.use('plastic', { color: SHELL, rough: 0.55 }).turn([[-0.02, 0.0101], [0.033, 0.0101], [0.0355, 0.0088, 0.001], [0.0345, 0.004], [0.0335, 0]], { seg: 24 }); f.use('brass').turn([[-0.0345, 0], [-0.0345, 0.0112], [-0.0325, 0.0112], [-0.0318, 0.0103], [-0.0195, 0.0103], [-0.019, 0.0101]], { seg: 24 }); f.detail(() => { f.use('polymer').turn([[-0.011, 0.0101], [-0.011, 0.0117, 0.0004], [0.009, 0.0117, 0.0004], [0.009, 0.0101]], { seg: 24 }); f.use('steel', { color: '#7b6a45' }).tube(-0.0349, -0.034, 0.0032, { seg: 14 }) }) }) }
     f.detail(() => { f.use('nitride').screw([0.0213, 0.0485, -0.0125], [1, 0, 0], 0.0028); f.screw([0.0213, 0.0245, 0.104], [1, 0, 0], 0.0028) })
   },
 }
@@ -539,7 +541,7 @@ export function gunParts(kind: GunKind): PartMesh[] {
 }
 
 const light = new Map<GunKind, THREE.BufferGeometry>()
-let worldMaterial: THREE.Material | null = null, worldMarks: THREE.Material | null = null
+let unseen: THREE.Material | null = null, worldMaterial: THREE.Material | null = null, worldMarks: THREE.Material | null = null
 const close = new Map<GunKind, { gun: THREE.BufferGeometry; marks: THREE.BufferGeometry | null }>()
 /** The detailed gun as one shape, for soldiers a few steps away. */
 function whole(kind: GunKind) {
@@ -558,6 +560,15 @@ function whole(kind: GunKind) {
   }
   return w
 }
+/** Throws the shadow of the light model and is not seen itself. The detailed one would be drawn again for every shadow map, and nobody can tell them apart on the ground. */
+function shadowOf(light: THREE.BufferGeometry) {
+  const g = new THREE.BufferGeometry(), range = g.drawRange, m = new THREE.Mesh(g, (unseen ??= new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })))
+  g.setAttribute('position', light.getAttribute('position')); g.setIndex(light.index); g.computeBoundingSphere(); range.count = -1
+  m.name = 'shade'; m.castShadow = true; m.userData.sharedGeometry = m.userData.sharedMaterial = true
+  // three.js leaves out a negative range.
+  m.onBeforeShadow = () => { range.count = Infinity }; m.onAfterShadow = () => { range.count = -1 }
+  return m
+}
 /** Swaps the light model of a weapon for the one from the player's hands and back. Phones keep the light one. The first call per gun makes everything, so nothing is built while people fight. */
 export function closeUp(w: Weapon, on: boolean) {
   const kind = w.kind as GunKind, far = light.get(kind), body = w.object.children.find((c) => (c as THREE.Mesh).isMesh) as THREE.Mesh | undefined
@@ -566,6 +577,9 @@ export function closeUp(w: Weapon, on: boolean) {
   body.geometry = on ? near.gun : far
   if (near.marks && !marks) { marks = new THREE.Mesh(near.marks, (worldMarks ??= gunMaterial(gunUniforms(), { marks: true }))); marks.name = 'marks'; marks.receiveShadow = true; marks.userData.sharedGeometry = marks.userData.sharedMaterial = true; w.object.add(marks) }
   if (marks) marks.visible = on
+  let shade = w.object.getObjectByName('shade'); if (on && !shade) w.object.add((shade = shadowOf(far)))
+  if (shade) shade.visible = on
+  body.castShadow = !on
 }
 /** Light model of a weapon for soldiers and pickups: body.hold(gun('rifle')). Copies share one shape and one material. fine is the model from the player's hands, for one gun close to the camera. */
 export function gun(kind: GunKind, o: { fine?: boolean } = {}): Weapon {

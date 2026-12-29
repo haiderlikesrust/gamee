@@ -12,7 +12,7 @@ import type { Ctx } from '../engine/types'
 export interface WideOptions {
   /** Side of the square in metres, around the middle of the world. */ size: number
   /** Nobody walks where this returns true: deep water, a mine field. */ avoid?: (x: number, z: number) => boolean
-  /** Rise over run that nobody walks up any more. Default 1.05. */ steep?: number
+  /** Rise over run, straight up the slope, that nobody walks up any more. Default 1.05. */ steep?: number
   /** Somewhere on the main land. What cannot be reached from there is no goal. */ from: readonly [number, number]
 }
 /** Side of a fine cell, cells of one coarse cell, side of the piece a fine search looks at, and how many cells it may open. */
@@ -75,7 +75,7 @@ export class Wide {
     const { n, half, ground } = this, { physics } = this.ctx, steep = o.steep ?? 1.05, w = n / 2 + 1, h = new Float32Array(w * w)
     for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) h[j * w + i] = physics.fieldAt(i - half, j - half)
     for (let j = 0; j < w - 1; j++) for (let i = 0; i < w - 1; i++) {
-      const a = h[j * w + i]!, s = Math.max(Math.abs(h[j * w + i + 1]! - a), Math.abs(h[(j + 1) * w + i]! - a)), v = s > steep || !Number.isFinite(a) || o.avoid?.(i - half + 0.5, j - half + 0.5) ? 0 : s > steep * 0.62 ? 2 : 1
+      const a = h[j * w + i]!, s = Math.hypot(h[j * w + i + 1]! - a, h[(j + 1) * w + i]! - a), v = s > steep || !Number.isFinite(a) || o.avoid?.(i - half + 0.5, j - half + 0.5) ? 0 : s > steep * 0.62 ? 2 : 1
       const c = j * 2 * n + i * 2; ground[c] = ground[c + 1] = ground[c + n] = ground[c + n + 1] = v
     }
   }

@@ -180,7 +180,12 @@ for (int i = 0; i < HULLS; i++) { vec3 l = (uHull[i] * vec4(vW, 1.)).xyz; if (ab
 #endif
   a = texture2D(tRipple, w / 6.1 - vec2(t * .11, 0.)); b = texture2D(tRipple, mat2(.8, .6, -.6, .8) * w / 2.3 - vec2(t * .16, .02 * t)); c = texture2D(tRipple, mat2(.92, -.39, .39, .92) * w / 23. - vec2(t * .035, 0.));
 #endif
-  float far = smoothstep(20., 320., dist); vec2 s = ((a.xy - .5) * .85 + (b.xy - .5) * .6 * (1. - far) + (c.xy - .5) * .9) * (.16 + .5 * uWaves) * mix(1., .35, far);
+  float far = smoothstep(20., 320., dist); vec2 s = ((a.xy - .5) * .85 + (b.xy - .5) * .6 * (1. - far) + (c.xy - .5) * .9) * (.16 + .5 * uWaves) * mix(1., .35, far); float gust = .5;
+#if !defined(RIVER) && !defined(PUDDLE) && !defined(OPEN)
+  // From afar one sees no single waves but patches of wind. The same waves again and again would lie on the sea as a grid.
+  float wide = smoothstep(45., 200., dist), near = 1. - smoothstep(130., 420., dist); vec4 g = texture2D(tRipple, mat2(.87, .49, -.49, .87) * w / 683. - vec2(t * .0015, 0.)), p = texture2D(tRipple, mat2(.31, .95, -.95, .31) * w / 211. + g.xy * .5 - vec2(t * .004, 0.)), r = texture2D(tRipple, mat2(-.72, .69, -.69, -.72) * w / 79. + p.xy * .5 + vec2(0., t * .012));
+  gust = smoothstep(.25, .75, g.a * .6 + p.a * .4); s = mix(s, ((r.xy - .5) * .34 * near + (p.xy - .5) * .24 * (1. - smoothstep(300., 900., dist)) + (g.xy - .5) * .1 + (c.xy - .5) * .16 * near) * (.16 + .5 * uWaves), wide) * mix(1., .45 + 1.1 * gust, max(wide, .35));
+#endif
 #if !defined(RIVER)
   s = s * al;
 #endif
@@ -236,11 +241,24 @@ for (int i = 0; i < HULLS; i++) { vec3 l = (uHull[i] * vec4(vW, 1.)).xyz; if (ab
 #endif
   float hush = smoothstep(-.02, .5, wDepth); wN = normalize(up - vec3(s.x, 0., s.y) * mix(.35, 1., hush));
   // Foam: lines that run up the beach, a lace behind them, white caps farther out.
-  float lace = texture2D(tRipple, q / 3.4 + s * .5 - wd * t * .03).b, fine = texture2D(tRipple, q.yx / 1.3 + wd * t * .05).b, run = fract(wDepth * .62 + t * .12 + a.a * .35), band = smoothstep(.0, .12, run) * smoothstep(.75, .12, run);
+  float lace = texture2D(tRipple, q / 3.4 + s * .5 - wd * t * .03).b, fine = texture2D(tRipple, q.yx / 1.3 + wd * t * .05).b,
+#ifdef OPEN
+    run = fract(wDepth * .62 + t * .12 + a.a * .35),
+#else
+    breath = texture2D(tRipple, q / 53. + t * .003).a, run = fract(wDepth * .62 + t * .12 + a.a * .35 + breath * 2.4),
+#endif
+    band = smoothstep(.0, .12, run) * smoothstep(.75, .12, run);
   // From far away the lace is one grey, and the surf would lie around an island like a white ribbon. There it comes in broken stretches, thin and soft.
   float air = smoothstep(50., 190., dist), torn = smoothstep(.36, .72, texture2D(tRipple, q / 61. + .2).a * .6 + texture2D(tRipple, q.yx / 17. - wd * t * .01).a * .4);
+#ifdef OPEN
   float surf = uSurf * smoothstep(2.3, .15, wDepth) * band + uSurf * smoothstep(.32, .0, wDepth) * .8 * mix(1., .25 + .75 * torn, smoothstep(9., 34., dist));
   wFoam = smoothstep(1.28 - surf * .72, 1.62 - surf * .72, lace * .85 + fine * .4 + (a.a - .5) * .5) * .85 * (1. - air) + uSurf * air * torn * (.55 * smoothstep(.34, .04, wDepth) + .3 * band * smoothstep(1.9, .3, wDepth)); 
+#else
+  // Every stretch of a breaker is as strong as the wind there wants it, and the last water on the sand is a thin torn hem.
+  float some = mix(1., smoothstep(.34, .7, breath * .55 + texture2D(tRipple, q.yx / 19. + t * .006).a * .45), .85);
+  float surf = uSurf * smoothstep(2.3, .15, wDepth) * band * some + uSurf * smoothstep(.2, .0, wDepth) * .75 * mix(.25, 1., some) * mix(1., .25 + .75 * torn, smoothstep(9., 34., dist));
+  wFoam = smoothstep(1.28 - surf * .72, 1.62 - surf * .72, lace * .85 + fine * .4 + (a.a - .5) * .5) * .85 * (1. - air) + uSurf * air * torn * (.55 * smoothstep(.34, .04, wDepth) + .3 * band * smoothstep(1.9, .3, wDepth));
+#endif
   #ifdef OPEN
   { float reach = uSurf * smoothstep(3.4, 2.2, wDepth) * smoothstep(.02, .25, wDepth), p = wDepth * .95 + t * .16 + (texture2D(tRipple, q / 47.).a - .5) * 1.5, id = floor(p), run2 = p - id, part = texture2D(tRipple, q / 71. + id * .173).a * .6 + texture2D(tRipple, q / 19. - id * .31).a * .4, web = mix(lace * .75 + fine * .4, .55 + (texture2D(tRipple, q / 9.).a - .5) * .7, air);
     float lip = smoothstep(0., .07, run2) * smoothstep(.95, .1, run2), stretch = smoothstep(.44, .62, part); wFoam = max(wFoam, reach * stretch * smoothstep(1.02 - lip * .8, 1.24 - lip * .62, web + lip * .22) * .85); }
@@ -282,7 +300,7 @@ for (int i = 0; i < HULLS; i++) { vec3 l = (uHull[i] * vec4(vW, 1.)).xyz; if (ab
 #else
   diffuseColor.rgb = mix(body, vec3(.5, .53, .53), wFoam);
 #endif
-  wRough = mix(mix(.045, .2, far), .75, wFoam);
+  wRough = mix(mix(.045, .2, far) + (gust - .5) * .12 * far, .75, wFoam);
 #ifdef OPEN
   wRough = mix(clamp(pow(.0003 + 2. * wSpread * wSpread, .25), .07, .62), .75, wFoam);
 #endif

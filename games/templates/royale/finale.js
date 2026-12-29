@@ -23,7 +23,7 @@ export function createFinale(ctx) {
       t = 0; cut = false; plane = flight; turn = p.yaw; base = Math.max(0, ctx.physics.groundAt(p.position.x, p.position.z, p.position.y + 0.6))
       body = soldier({ side: 'urban', role: 'rifleman', seed: 11 + ctx.room.me.n * 7 }).hold(gun('rifle')); body.object.position.set(p.position.x, base, p.position.z); body.object.rotation.y = p.yaw; body.raise = 0; body.object.visible = false; ctx.scene.add(body.object)
       // Dull like smoke. In the bright colour of the game it looks like a fire.
-      const dull = new THREE.Color('#cfc9bf'), smokes = [[-7, 5, manifest.theme.accent], [8, 3, manifest.theme.primary], [-2, -10, manifest.theme.accent]].map(([x, z, color]) => smokeColumn(ctx, { at: [p.position.x + x, Math.max(0, ctx.physics.fieldAt(p.position.x + x, p.position.z + z)), p.position.z + z], height: 26, width: 5, color: new THREE.Color(color).lerp(dull, 0.5), density: 0.7 }))
+      const dull = new THREE.Color('#b4b8b8'), smokes = [[-7, 5, manifest.theme.accent], [8, 3, manifest.theme.primary], [-2, -10, manifest.theme.accent]].map(([x, z, color]) => smokeColumn(ctx, { at: [p.position.x + x, Math.max(0, ctx.physics.fieldAt(p.position.x + x, p.position.z + z)), p.position.z + z], height: 26, width: 5, color: new THREE.Color(color).lerp(dull, 0.88), density: 0.7 }))
       const own = body; ctx.run.own({ dispose: () => { own.object.removeFromParent(); own.dispose(); for (const s of smokes) s.stop(); body = null; t = -1; delete p.frame } })
       const eyes = p.frame.bind(p)
       p.frame = (dt, alpha) => {

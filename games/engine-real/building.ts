@@ -3,7 +3,7 @@ import type { Ctx } from '../engine/types'
 import type { Spot } from '../engine/surfaces2'
 import type { Prop } from '../engine/world'
 import { decal, type DecalKind } from './decal'
-import { coverUv, fitOut, planRooms, SLAB, thing, zonesOf, type Interior, type Zone } from './rooms'
+import { blocksStairs, coverUv, fitOut, planRooms, SLAB, thing, zonesOf, type Interior, type Zone } from './rooms'
 import { brick, crumbs, dust, heap, Mason, measured, ragged, rebar, skirt, yard, type P2, type Placing, type Skin } from './rubble'
 
 // Houses of a real town: thick walls with cut openings, dirt where water runs,
@@ -30,6 +30,8 @@ export interface BuildingOptions extends Placing {
   /** Shops on the ground floor. Default depends on the style and the seed. */
   shops?: boolean
   balconies?: boolean
+  /** false: nothing solid lies over the rooms under a pitched roof, because somebody else makes its slopes solid. Default true. */
+  lid?: boolean
   /** Sides that touch the next house: no windows there. Seen from the street. */
   closed?: { left?: boolean; right?: boolean; back?: boolean }
 }
@@ -227,7 +229,8 @@ function windowUnit(m: Mason, o: Opening, s: WallSpec, look: { sill: ColorLike; 
   if (o.burnt) { stain(m, o.x, o.y + o.h - 0.05, o.w * 1.7, r.range(1.1, 1.6), r, { up: true, tint: '#0b0a09', alpha: 1 }); stain(m, o.x, o.y + o.h - 0.05, o.w * 1.25, 1, r, { up: true, tint: '#060505', alpha: 1 }) }
   if (o.shutter && !o.burnt) for (const k of [-1, 1] as const) {
     if (r.chance(0.18)) continue
-    const swing = r.chance(0.2) ? r.range(0.5, 1.6) : r.range(2.75, 3.05), lost = r.chance(0.12)
+    // One in five stands open into the way, but only over the heads: down here people walk along the wall, and nobody goes through a board.
+    const wide = r.chance(0.2), a = wide ? r.range(0.5, 1.6) : r.range(2.75, 3.05), swing = wide && o.y < 2.1 ? 2.75 + (a - 0.5) * 0.27 : a, lost = r.chance(0.12)
     m.group({ at: [o.x + k * (o.w / 2 - 0.01), o.y, 0.03], rot: [0, k < 0 ? -swing : Math.PI + swing, lost ? k * 0.13 : r.range(-0.012, 0.012)] }, () => shutter(m, o.w / 2, o.h, k < 0, look.shutterTint))
   }
 }
@@ -264,7 +267,8 @@ function display(m: Mason, o: Opening, top: number, open: boolean, kept: boolean
   if (light) for (let i = 0; i < n; i++) { const x = x0 + ((i + 0.5) / n) * o.w; m.box('metal-painted', [0.14, 0.05, 0.14], { at: [x, top - 0.03, z - 0.42], tint: '#55524b', bevel: 0 }); m.group({ at: [x, top - 0.057, z - 0.42], rot: [Math.PI / 2, 0, 0] }, () => thing(m, 1, 3, 0.11, 0.11, [0, -0.055, 0], { part: [0.2, 0.4, 0.3, 0.5], tone: 3, lamp: true })) }
 }
 
-function doorUnit(m: Mason, o: Opening, s: WallSpec, open: boolean, r: Rng, paint: ColorLike) {
+/** hang: the side an open door hangs on, -1 or 1, or 0 where it was taken off. */
+function doorUnit(m: Mason, o: Opening, s: WallSpec, open: boolean, r: Rng, paint: ColorLike, hang = -1) {
   const deep = open ? s.thick : 0.2, x0 = o.x - o.w / 2, x1 = o.x + o.w / 2, y1 = o.y + o.h
   reveal(m, o, deep, s.skin, s.tint)
   if (o.kind === 'roller' || o.kind === 'shop') {
@@ -272,16 +276,32 @@ function doorUnit(m: Mason, o: Opening, s: WallSpec, open: boolean, r: Rng, pain
     m.box('metal-painted', [o.w + 0.1, box, 0.3], { at: [o.x, y1 - box / 2 + 0.06, -0.08], tint: '#7d776d', bevel: 0.015 })
     const down = open ? r.range(0, 0.18) : r.pick([1, 1, 0.94, 0.8]), h = (o.h - box) * down, n = Math.max(1, Math.round(o.w / 1.2))
     if (o.kind === 'roller') if (h > 0.05) for (let i = 0; i < n; i++) { const a = x0 + (i / n) * o.w, b = x0 + ((i + 1) / n) * o.w, y = y1 - box - h, tilt = down < 1 ? r.range(-0.02, 0.02) : 0; const shown = 2; m.quad('doors', [a, y + tilt, -0.14], [b, y + tilt, -0.14], [b, y1 - box + 0.02, -0.14], [a, y1 - box + 0.02, -0.14], { uv: cellUv(shown, i % 2 === 1, [0.07, 0.02, 0.93, 0.02 + 0.9 * down]), tint: paint, tone: 0.85 }) }
+    // The part that still hangs down in an open gate is seen from inside too, and stops a shot.
+    if (open) { m.hit({ size: [o.w, box, 0.28], at: [o.x, y1 - box + 0.06, -0.08], tag: 'metal' }); if (o.kind === 'roller' && h > 0.05) { m.quad('doors', [x1, y1 - box - h, -0.16], [x0, y1 - box - h, -0.16], [x0, y1 - box + 0.02, -0.16], [x1, y1 - box + 0.02, -0.16], { uv: cellUv(2, false, [0.07, 0.02, 0.93, 0.02 + 0.9 * down]), tint: paint, tone: 0.6 }); m.hit({ size: [o.w, h, 0.06], at: [o.x, y1 - box - h + 0.06, -0.15], tag: 'metal' }) } }
     if (!open && o.kind === 'roller') m.quad('concrete', [x0, 0, -deep], [x1, 0, -deep], [x1, y1, -deep], [x0, y1, -deep], { tone: 0.08 })
     if (o.kind === 'shop') display(m, o, y1 - box, open, m.kept, r)
-  } else if (o.kind === 'gate') { const n = 2; for (let i = 0; i < n; i++) { const a = x0 + (i / n) * o.w, b = a + o.w / n; if (open) m.group({ at: [i ? x1 : x0, 0, 0.05], rot: [0, i ? 0.5 + r.range(0, 0.5) : Math.PI - 0.5, 0] }, () => { m.box('metal-painted', [o.w / n, o.h, 0.05], { at: [o.w / n / 2, o.h / 2 + 0.03, 0], tint: '#7d6a5a' }); for (const z of [0.028, -0.028]) m.quad('doors', z > 0 ? [0, 0.03, z] : [o.w / n, 0.03, z], z > 0 ? [o.w / n, 0.03, z] : [0, 0.03, z], z > 0 ? [o.w / n, o.h, z] : [0, o.h, z], z > 0 ? [0, o.h, z] : [o.w / n, o.h, z], { uv: cellUv(6), tone: 0.9 }) }); else m.quad('doors', [a, 0, -0.12], [b, 0, -0.12], [b, y1, -0.12], [a, y1, -0.12], { uv: cellUv(6, i === 1), tone: 0.9 }) } } else if (o.kind === 'door') {
+  } else if (o.kind === 'gate') {
+    // Open wings hang behind the wall and lie nearly flat against it.
+    const n = 2, W = o.w / n, h = o.h - 0.06
+    for (let i = 0; i < n; i++) {
+      const a = x0 + i * W, b = a + W
+      if (open) m.group({ at: [i ? x1 : x0, 0, -s.thick - 0.05], rot: [0, i ? 0.16 + r.range(0, 0.5) * 0.4 : Math.PI - 0.22, 0] }, () => {
+        m.box('metal-painted', [W, h, 0.05], { at: [W / 2, h / 2 + 0.03, 0], tint: '#7d6a5a' })
+        for (const z of [0.028, -0.028]) m.quad('doors', z > 0 ? [0, 0.03, z] : [W, 0.03, z], z > 0 ? [W, 0.03, z] : [0, 0.03, z], z > 0 ? [W, h + 0.03, z] : [0, h + 0.03, z], z > 0 ? [0, h + 0.03, z] : [W, h + 0.03, z], { uv: cellUv(o.cell), tint: m.kept ? '#a9a59b' : undefined, tone: 0.9 })
+        m.hit({ size: [W, h, 0.08], at: [W / 2, 0.03, 0], tag: 'metal' })
+      }); else m.quad('doors', [a, 0, -0.12], [b, 0, -0.12], [b, y1, -0.12], [a, y1, -0.12], { uv: cellUv(o.cell, i === 1), tint: m.kept ? '#a9a59b' : undefined, tone: 0.9 })
+    }
+  } else if (o.kind === 'door') {
     if (!open) m.quad('doors', [x0, o.y, -deep], [x1, o.y, -deep], [x1, y1, -deep], [x0, y1, -deep], { uv: cellUv(o.cell, r.chance(0.5)), tone: 0.9 })
     else {
       for (const k of [-1, 1]) m.box('wood-painted', [0.06, o.h, 0.12], { at: [o.x + k * (o.w / 2 - 0.03), o.y + o.h / 2, -s.thick * 0.6], tint: '#7b6a58' })
       m.box('wood-painted', [o.w, 0.06, 0.12], { at: [o.x, y1 - 0.03, -s.thick * 0.6], tint: '#7b6a58' })
-      if (r.chance(0.7)) m.group({ at: [x0 + 0.05, 0.02, -s.thick], rot: [0, 1.2 + r.range(0, 0.35), r.range(-0.03, 0.01)] }, () => { m.box('wood-painted', [0.95, o.h - 0.1, 0.045], { at: [0.48, o.h / 2, 0], tint: '#6d5b4b' }); m.quad('doors', [0, 0, 0.024], [0.95, 0, 0.024], [0.95, o.h - 0.08, 0.024], [0, o.h - 0.08, 0.024], { uv: cellUv(o.cell), tone: 0.6 }); m.quad('doors', [0.95, 0, -0.024], [0, 0, -0.024], [0, o.h - 0.08, -0.024], [0.95, o.h - 0.08, -0.024], { uv: cellUv(o.cell), tone: 0.6 }) })
+      // Open all the way: at least 1.2 m stay free beside it.
+      const there = r.chance(0.7), wide = there ? 1.45 + r.range(0, 0.35) : 0, tilt = there ? r.range(-0.03, 0.01) : 0
+      if (there && hang) m.group({ at: [o.x + hang * (o.w / 2 - 0.05), 0.02, -s.thick], rot: [0, hang < 0 ? wide : Math.PI - wide, tilt] }, () => { m.hit({ size: [0.95, o.h - 0.1, 0.07], at: [0.48, 0.05, 0], tag: 'wood' }); m.box('wood-painted', [0.95, o.h - 0.1, 0.045], { at: [0.48, o.h / 2, 0], tint: '#6d5b4b' }); m.quad('doors', [0.005, 0.05, 0.024], [0.955, 0.05, 0.024], [0.955, o.h - 0.05, 0.024], [0.005, o.h - 0.05, 0.024], { uv: cellUv(o.cell), tone: 0.6 }); m.quad('doors', [0.955, 0.05, -0.024], [0.005, 0.05, -0.024], [0.005, o.h - 0.05, -0.024], [0.955, o.h - 0.05, -0.024], { uv: cellUv(o.cell), tone: 0.6 }) })
     }
     m.box('concrete', [o.w + 0.5, 0.1, 0.45], { at: [o.x, 0.05, 0.2], tint: '#8c867b', bevel: 0.015 })
+    if (open) m.hit({ size: [o.w + 0.5, 0.1, 0.45], at: [o.x, 0, 0.2], tag: 'concrete' })
   }
 }
 
@@ -325,6 +345,7 @@ export function waterTank(m: Mason, at: Vec3, r: Rng) {
   m.group({ at, rot: [0, r.range(0, 3), 0] }, () => {
     for (const x of [-0.5, 0.5]) for (const z of [-0.5, 0.5]) m.box('metal-rusted', [0.06, 0.8, 0.06], { at: [x, 0.4, z], bevel: 0 })
     m.box('metal-rusted', [1.25, 0.06, 1.25], { at: [0, 0.82, 0], bevel: 0 })
+    m.hit({ kind: 'cylinder', radius: 0.63, height: 1.52, at: [0, 0.79, 0], tag: 'metal' })
     m.lathe('galvanised', [[0, 0], [0.62, 0], [0.62, 0.42], [0.635, 0.44], [0.62, 0.46], [0.62, 0.88], [0.635, 0.9], [0.62, 0.92], [0.62, 1.3], [0.2, 1.46], [0.2, 1.5], [0, 1.5]], { at: [0, 0.85, 0], tint: '#a8a49a', seg: 20 })
     m.fine(() => m.tube('metal-rusted', [[0.4, 0.95, 0.5], [0.55, 0.6, 0.62], [0.55, 0, 0.62]], 0.025, { seg: 6 }))
   })
@@ -333,9 +354,9 @@ export function waterTank(m: Mason, at: Vec3, r: Rng) {
 function roofClutter(m: Mason, w: number, d: number, y: number, style: BuildingStyle, r: Rng, clear: (x: number, z: number) => boolean) {
   const spot = (pad: number): Vec3 | null => { for (let i = 0; i < 8; i++) { const x = r.range(-w / 2 + pad, w / 2 - pad), z = r.range(-d / 2 + pad, d / 2 - pad); if (clear(x, z)) return [x, y, z] } return null }
   const p = spot(2)
-  if (p && w > 8) { const s: Vec3 = [2.4, 2.35, 2.8]; m.box('concrete', s, { at: [p[0], y + s[1] / 2, p[2]], tint: '#9c9588' }); m.box('concrete', [s[0] + 0.3, 0.14, s[2] + 0.3], { at: [p[0], y + s[1] + 0.05, p[2]], tint: '#88837a' }); m.quad('doors', [p[0] - 0.45, y, p[2] + s[2] / 2 + 0.01], [p[0] + 0.45, y, p[2] + s[2] / 2 + 0.01], [p[0] + 0.45, y + 2, p[2] + s[2] / 2 + 0.01], [p[0] - 0.45, y + 2, p[2] + s[2] / 2 + 0.01], { uv: cellUv(0) }) }
+  if (p && w > 8) { const s: Vec3 = [2.4, 2.35, 2.8]; m.hit({ size: [s[0], s[1] + 0.12, s[2]], at: p, tag: 'concrete' }); m.box('concrete', s, { at: [p[0], y + s[1] / 2, p[2]], tint: '#9c9588' }); m.box('concrete', [s[0] + 0.3, 0.14, s[2] + 0.3], { at: [p[0], y + s[1] + 0.05, p[2]], tint: '#88837a' }); m.quad('doors', [p[0] - 0.45, y, p[2] + s[2] / 2 + 0.01], [p[0] + 0.45, y, p[2] + s[2] / 2 + 0.01], [p[0] + 0.45, y + 2, p[2] + s[2] / 2 + 0.01], [p[0] - 0.45, y + 2, p[2] + s[2] / 2 + 0.01], { uv: cellUv(0) }) }
   for (let i = 0; i < (style === 'oldtown' ? 2 : 1); i++) { const q = r.chance(0.75) && spot(1.2); if (q) waterTank(m, q, r) }
-  for (let i = 0; i < 3; i++) { const q = spot(0.8); if (q) m.group({ at: [q[0], y + 0.34, q[2]], rot: [0, r.int(0, 3) * 1.57, 0] }, () => airCon(m, [0, 0, 0], r, false)) }
+  for (let i = 0; i < 3; i++) { const q = spot(0.8); if (q) m.group({ at: [q[0], y + 0.34, q[2]], rot: [0, r.int(0, 3) * 1.57, 0] }, () => { airCon(m, [0, 0, 0], r, false); m.hit({ size: [0.82, 0.62, 0.32], at: [0, -0.34, 0.21], tag: 'metal' }) }) }
   for (let i = 0; i < 2; i++) { const q = spot(0.6); if (q) dish(m, q, r.range(-0.6, 0.6)) }
   m.fine(() => {
     for (let i = 0; i < 3; i++) { const q = spot(0.7), h = r.range(1.8, 3.4); if (!q) continue; m.tube('metal-painted', [q, [q[0] + r.range(-0.06, 0.06), y + h, q[2]]], 0.014, { tint: IRON, seg: 4 }); for (let k = 0; k < 5; k++) m.box('metal-painted', [r.range(0.5, 1.1), 0.012, 0.012], { at: [q[0], y + h - 0.1 - k * 0.16, q[2]], rot: [0, 0.4, 0], tint: IRON, bevel: 0 }) }
@@ -357,6 +378,8 @@ function pitchedRoof(m: Mason, w: number, d: number, y: number, rise: number, s:
         for (let q = 0; q < n; q++) { const u0 = x0! + ((x1! - x0!) * q) / n, u1 = x0! + ((x1! - x0!) * (q + 1)) / n; m.quad(s.skin, [u0, ya + sag, za], [u1, ya + sag, za], [u1, yb, zb], [u0, yb, zb], { tint: s.tint, tone: r.range(0.82, 1.02) }); m.quad(s.skin, [u0, ya - 0.05, za], [u1, ya - 0.05, za], [u1, ya + sag, za], [u0, ya + sag, za], { tint: s.tint, tone: 0.55 }) }
       }
     }
+    // The rows are small pieces and end far away. One plate below them stays, so nobody looks into the house from the air.
+    for (const [x0, x1] of hole && hole.side === k ? [[-W / 2, hole.x - hole.rx - 0.3], [hole.x + hole.rx + 0.3, W / 2]] : [[-W / 2, W / 2]]) if (x1! - x0! > 0.5) m.quad(s.skin, [x0!, low + 0.015, run], [x1!, low + 0.015, run], [x1!, y + rise + 0.015, 0], [x0!, y + rise + 0.015, 0], { tint: s.tint, tone: 0.88 })
     const under = -0.02
     m.quad('planks', [W / 2, low + under, run], [-W / 2, low + under, run], [-W / 2, y + rise + under, 0], [W / 2, y + rise + under, 0], { tint: '#6e6254', tone: hole && hole.side === k ? 0.25 : 0.5 })
     for (const e of [-1, 1]) m.quad('planks', e > 0 ? [W / 2, low - 0.1, run] : [-W / 2, low - 0.1, run], e > 0 ? [W / 2, low + 0.07, run] : [-W / 2, low + 0.07, run], e > 0 ? [W / 2, y + rise + 0.07, 0] : [-W / 2, y + rise + 0.07, 0], e > 0 ? [W / 2, y + rise - 0.1, 0] : [-W / 2, y + rise - 0.1, 0], { tint: '#7a6e60', tone: 0.8 })
@@ -381,7 +404,7 @@ const BARE: Partial<Record<number, { skin: Skin; walls: string[] }>> = {
 
 export function building(ctx: Ctx, o: BuildingOptions = {}): House {
   const style = o.style ?? 'oldtown', damage = o.damage ?? 0.35, kept = damage < 0.2, seed = o.seed ?? 1, S = kept ? { ...STYLES[style], ...(style === 'block' && seed % 5 > 1 ? { skin: 'plaster' as const, walls: PAINTED } : {}), ...(style === 'oldtown' && seed % 6 > 1 ? BARE[seed % 6] : undefined), cells: HOMES } : { ...STYLES[style], ...(style === 'oldtown' ? BARE[seed % 6] : undefined) }, r = new Rng(seed * 6151 + 29), m = new Mason(seed), [w, d] = o.size ?? S.size, floors = o.floors ?? r.int(S.floors[0], S.floors[1]), enter = Math.min(o.enter ?? 0, floors, 2)
-  const at = o.at ?? [0, 0, 0], turn = o.turn ?? 0, tint = o.tint ?? r.pick(S.walls), roofKind = o.roof ?? S.roof, tall = style === 'warehouse' ? 5.2 / floors : style === 'garage' ? 3.6 : STOREY, H = floors * tall, parapet = roofKind === 'flat' ? (style === 'checkpoint' ? 0.15 : r.range(0.55, 1)) : 0, top = H + parapet
+  const at = o.at ?? [0, 0, 0], turn = o.turn ?? 0, own = r.pick(S.walls), tint = o.tint ?? own, roofKind = o.roof ?? S.roof, tall = style === 'warehouse' ? 5.2 / floors : style === 'garage' ? 3.6 : STOREY, H = floors * tall, parapet = roofKind === 'flat' ? (style === 'checkpoint' ? 0.15 : r.range(0.55, 1)) : 0, top = H + parapet
   m.kept = kept
   if (style === 'office') return tower(ctx, o, m, r, { w, d, floors, tint, at, turn, damage, seed })
   const hall = style === 'warehouse', open: [number, number][] = [], corner = o.collapse && floors > 1 ? { side: o.collapse === 'right' ? 1 as const : -1 as const, w: w * r.range(0.38, 0.48), d: d * r.range(0.45, 0.6), y: tall * (floors > 3 ? 2 : 1) } : null
@@ -397,7 +420,7 @@ export function building(ctx: Ctx, o: BuildingOptions = {}): House {
     return [k * (1 - brown * 0.62), k * (1 - brown * 0.72), k * (1 - brown * 0.86)]
   }
   const sides = [{ len: w, off: d / 2, shut: false }, { len: d, off: w / 2, shut: o.closed?.right }, { len: w, off: d / 2, shut: o.closed?.back }, { len: d, off: w / 2, shut: o.closed?.left }] as const
-  const shops = o.shops ?? r.chance(S.shops), doors: Opening[] = [], interior: Interior = { w, d, thick: S.thick, storey: tall, floors: enter, seed, openings: [], corner: corner ? { x0: corner.side > 0 ? w / 2 - corner.w : -w / 2, x1: corner.side > 0 ? w / 2 : -w / 2 + corner.w, z0: d / 2 - corner.d, z1: d / 2, y: corner.y } : null, top: H, hall, plain: style === 'garage' || style === 'checkpoint' || hall, damage, open, lit: measured(ctx), shop: shops && !hall && style !== 'garage' }
+  const shops = o.shops ?? r.chance(S.shops), doors: Opening[] = [], interior: Interior = { w, d, thick: S.thick, storey: tall, floors: enter, seed, openings: [], corner: corner ? { x0: corner.side > 0 ? w / 2 - corner.w : -w / 2, x1: corner.side > 0 ? w / 2 : -w / 2 + corner.w, z0: d / 2 - corner.d, z1: d / 2, y: corner.y } : null, top: H, hall, ridge: roofKind === 'pitched' && !hall ? d * 0.3 : 0, plain: style === 'garage' || style === 'checkpoint' || hall, damage, open, lit: measured(ctx), shop: shops && !hall && style !== 'garage' }
   const plans: { openings: Opening[]; blasts: Blast[]; fall?: Fall }[] = []
   sides.forEach((side, i) => {
     const list: Opening[] = [], n = Math.max(1, Math.round((side.len - 0.9) / S.bay)), pitch = (side.len - 0.5) / n, bx = (k: number) => (k - (n - 1) / 2) * pitch, front = i === 0
@@ -406,7 +429,9 @@ export function building(ctx: Ctx, o: BuildingOptions = {}): House {
     for (let f = 0; f < floors; f++) for (let k = 0; k < n; k++) {
       const x = bx(k)
       if (f === 0 && k === doorAt) {
-        const wide = hall && front ? { w: Math.min(4.2, pitch * 1.15), h: 3.8, kind: 'gate' as const, cell: 6 } : style === 'garage' && front ? { w: Math.min(3, pitch - 0.4), h: 2.7, kind: 'roller' as const, cell: 2 } : { w: enter ? 1.5 : 1.05, h: enter ? 2.25 : 2.15, kind: 'door' as const, cell: r.pick(style === 'block' ? [0, 3, 3] : [0, 1, 4, 7]) }
+        const wide = hall && front ? { w: Math.min(4.2, pitch * 1.15), h: 3.8, kind: 'gate' as const, cell: kept ? 2 : 6 } : style === 'garage' && front ? { w: Math.min(3, pitch - 0.4), h: 2.7, kind: 'roller' as const, cell: 2 } : { w: enter ? 1.5 : 1.05, h: enter ? 2.25 : 2.15, kind: 'door' as const, cell: r.pick(style === 'block' ? [0, 3, 3] : [0, 1, 4, 7]) }
+        // The last picture of the kept doors is a shop window.
+        if (kept && wide.cell === 7) wide.cell = 1
         list.push({ x, y: 0, floor: 0, ...wide }); continue
       }
       if (side.shut) continue
@@ -418,7 +443,9 @@ export function building(ctx: Ctx, o: BuildingOptions = {}): House {
       const burnt = !kept && r.chance(damage * 0.28), [ww, wh, sill] = S.win
       // In rooms the sill of a wide window is too high to climb, or path finders would send people through it.
       const lift = f < enter && !hall && ww > 1.15 ? Math.max(0, 1.17 - sill) : 0
-      list.push({ x: x + r.range(-0.03, 0.03), y: hall ? sill : f * tall + sill + lift, w: Math.min(ww, pitch - 0.5), h: wh - lift, kind: 'window', floor: f, cell: burnt ? 7 : !kept && r.chance(damage * 0.6) ? 1 : r.pick(S.cells), burnt, shutter: r.chance(S.shutters) })
+      const window: Opening = { x: x + r.range(-0.03, 0.03), y: hall ? sill : f * tall + sill + lift, w: Math.min(ww, pitch - 0.5), h: wh - lift, kind: 'window', floor: f, cell: burnt ? 7 : !kept && r.chance(damage * 0.6) ? 1 : r.pick(S.cells), burnt, shutter: r.chance(S.shutters) }
+      // The solid wall of a hall is one row of boxes: a window over the back door would close the door.
+      if (!(hall && k === doorAt)) list.push(window)
     }
     let fall: Fall | undefined
     if (corner && (i === 0 || (i === 1 && corner.side > 0) || (i === 3 && corner.side < 0))) fall = i === 0 ? { side: corner.side, x: corner.side > 0 ? side.len / 2 - corner.w : -side.len / 2 + corner.w, y: corner.y } : i === 1 ? { side: -1, x: -side.len / 2 + corner.d, y: corner.y } : { side: 1, x: side.len / 2 - corner.d, y: corner.y }
@@ -444,6 +471,8 @@ export function building(ctx: Ctx, o: BuildingOptions = {}): House {
   const steps = plans.map((p) => (enter ? [...p.openings.filter((q) => q.floor < enter || hall), ...p.blasts.filter((b) => !b.skin && b.y < enter * tall).map((b): Opening => ({ x: b.x, y: b.y > 1.4 ? b.y - b.ry * 0.8 : 0, w: b.rx * 1.75, h: b.y > 1.4 ? b.ry * 1.6 : b.y + b.ry * 0.85, kind: 'void', floor: Math.floor(b.y / tall), cell: 0 }))] : []))
   interior.openings.push(...steps.flatMap((l, side) => l.map((q) => ({ side, x: q.x, y: q.y, w: q.w, h: q.h, way: q.y < 0.05 && q.h > 1.9 }))))
   const plan = planRooms(interior, new Rng(seed * 3571 + 11))
+  // Bricks stick out into a broken wall: only where none are does one get through.
+  for (const l of steps) for (const q of l) if (q.kind === 'void') q.w -= 0.3
   sides.forEach((side, i) => m.group({ rot: [0, i * Math.PI / 2, 0] }, () => m.group({ at: [0, 0, side.off] }, () => {
     const p = plans[i]!, spec: WallSpec = { len: side.len, height: top, thick: S.thick, skin: hall ? 'corrugated' : S.skin, core: S.core, tint, openings: p.openings, blasts: p.blasts, fall: p.fall, open, zones: zonesOf(interior, plan, i), inside: { skin: hall ? 'corrugated' : damage > 0.3 ? 'plaster-damaged' : 'plaster', tint: inTint }, lit: interior.lit }
     const e = m.matrix.elements
@@ -453,10 +482,10 @@ export function building(ctx: Ctx, o: BuildingOptions = {}): House {
     const own = m.cast, plain = !p.fall && !p.blasts.some((b) => !b.skin) && (side.shut || (!enter && (i !== 0 || ctx.renderer.quality < 2))); if (plain) m.cast = false
     wall(m, spec, r); m.cast = own; if (plain) m.hull([side.len, top, S.thick * 0.8], [0, 0, -S.thick / 2])
     m.minor = true
-    for (const q of p.openings) { if (q.kind === 'window') windowUnit(m, q, spec, { sill: sills, surround: S.cornice && i === 0, shutterTint, metal: style === 'block' || hall || style === 'garage' }, isOpen(q.y), r); else { doorUnit(m, q, spec, isOpen(0.1) && enter > 0, r, rollerTint); if (i === 0) doors.push(q) } }
+    for (const q of p.openings) { if (q.kind === 'window') windowUnit(m, q, spec, { sill: sills, surround: S.cornice && i === 0, shutterTint, metal: style === 'block' || hall || style === 'garage' }, isOpen(q.y), r); else { doorUnit(m, q, spec, isOpen(0.1) && enter > 0, r, rollerTint, [-1, 1].find((k) => !blocksStairs(interior, plan, i, q.x + k * (q.w / 2 - 0.05))) ?? 0); if (i === 0) doors.push(q) } }
     trims(m, side.len, i, side.shut === true, p.openings, p.blasts, p.fall); m.minor = false
     if (enter) {
-      const solid = !hall && enter < floors ? H + (roofKind === 'flat' || corner ? 0.2 : 0.5) : 0
+      const solid = !hall && enter < floors ? H + (roofKind === 'flat' || corner ? 0.2 : o.lid === false ? 0 : 0.5) : 0
       strips(m, side.len, S.thick, hall ? H : enter * tall, tall, steps[i]!, hall, tint, (a, b) => (p.fall && (p.fall.side > 0 ? b > p.fall.x : a < p.fall.x) ? 0 : solid))
     }
   })))
@@ -493,11 +522,13 @@ export function building(ctx: Ctx, o: BuildingOptions = {}): House {
     const P: P2[] = cut ? (corner!.side > 0 ? [[x0, z0], [x1, z0], [x1, cut.z0], [cut.x0, cut.z0], [cut.x0, z1], [x0, z1]] : [[x0, z0], [x1, z0], [x1, z1], [cut.x1, z1], [cut.x1, cut.z0], [x0, cut.z0]]) : [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]
     const keep = (a: P2, b: P2) => !cut || !((Math.abs(a[1] - cut.z0) < 0.01 && Math.abs(b[1] - cut.z0) < 0.01) || (Math.abs(a[0] - b[0]) < 0.01 && Math.abs(Math.abs(a[0]) - Math.abs(corner!.side > 0 ? cut.x0 : cut.x1)) < 0.01))
     const torn2 = cut ? ragged(P, 0.35, 0.18, r, keep) : P
-    m.group({ at: [0, H, 0], rot: [Math.PI / 2, 0, 0] }, () => m.plate('plaster', torn2.slice(), { depth: 0.22, tint: '#a39e93', edge: 'concrete', back: skinName, backTint: roofTint, tone: 0.8, backTone: 1.12 }))
+    // Over rooms the ceiling hangs where the solid roof begins.
+    const deep = enter >= floors && !cut ? SLAB : 0
+    m.group({ at: [0, H - deep, 0], rot: [Math.PI / 2, 0, 0] }, () => m.plate('plaster', torn2.slice(), { depth: 0.22 + deep, tint: '#a39e93', edge: 'concrete', back: skinName, backTint: roofTint, tone: 0.8, backTone: 1.12 }))
     if (style !== 'checkpoint') m.small(() => roofClutter(m, w - 1.4, d - 1.4, H + 0.225, style, r, (x, z) => !cut || x < cut.x0 - 1.4 || x > cut.x1 + 1.4 || z < cut.z0 - 1.6)); else m.box('concrete', [w + 0.7, 0.16, d + 0.7], { at: [0, H + 0.1, 0], tint: '#8a857b', bevel: 0.02 })
     if (cut) m.fine(() => { for (let k = 0; k < 5; k++) rebar(m, [corner!.side > 0 ? cut.x0 : cut.x1, H + 0.1, cut.z0 + ((k + 0.5) / 5) * (d / 2 - cut.z0)], [corner!.side, -0.25, 0], r, 2, 0.4, [0, 0, 1]) })
   } else pitchedRoof(m, w, d, H, hall ? d * 0.17 : d * 0.3, { skin: hall ? 'corrugated' : 'roof-tile', tint: hall ? '#8b8a85' : r.pick(['#9a7360', '#8d6a59', '#957a68']), wall: hall ? 'corrugated' : S.skin, wallTint: tint, damage }, r)
-  if (roofKind === 'pitched' && !hall) { const x = r.range(-w / 3, w / 3); m.box('brick', [0.7, 1.9, 0.6], { at: [x, H + d * 0.3 + 0.1, -0.6], tint: '#8a6656' }); m.box('concrete', [0.84, 0.1, 0.74], { at: [x, H + d * 0.3 + 1.08, -0.6], tint: '#837c71' }) }
+  if (roofKind === 'pitched' && !hall) { const x = r.range(-w / 3, w / 3); m.hit({ size: [0.7, 1.95, 0.6], at: [x, H + d * 0.3 - 0.85, -0.6], tag: 'concrete' }); m.box('brick', [0.7, 1.9, 0.6], { at: [x, H + d * 0.3 + 0.1, -0.6], tint: '#8a6656' }); m.box('concrete', [0.84, 0.1, 0.74], { at: [x, H + d * 0.3 + 1.08, -0.6], tint: '#837c71' }) }
 
   m.minor = true; const inner = fitOut(m, interior, plan, r); m.minor = false
   if (corner) {
@@ -505,15 +536,15 @@ export function building(ctx: Ctx, o: BuildingOptions = {}): House {
     m.group({ at: [hx, 0, hz + 1.2] }, () => heap(m, { rx: corner.w * 0.72, rz: corner.d * 0.62, height: 1.5, seed, bricks: S.core === 'brick' ? 0.6 : 0.15 }))
   }
   // Solid parts: what cannot be entered is one box per storey range, with the fallen corner left out.
-  const base = hall && enter ? H : enter ? enter * tall - SLAB : 0
+  const air = roofKind === 'pitched' && o.lid === false, base = (hall || (air && enter >= floors)) && enter ? H : enter ? enter * tall - SLAB : 0
   if (base < top - 0.1) {
-    if (corner) { const low = corner.y - base, hh = H - base + 0.2, x = corner.side * (w / 2 - corner.w / 2); if (low > 0.1) m.hit({ size: [corner.w, low, corner.d], at: [x, base, d / 2 - corner.d / 2], tag: 'concrete', tint }); m.hit({ size: [w - corner.w, hh, d], at: [-corner.side * (corner.w / 2), base, 0], tag: 'concrete', tint }); m.hit({ size: [corner.w, hh, d - corner.d], at: [x, base, -corner.d / 2], tag: 'concrete', tint }) } else m.hit({ size: [w, H + (roofKind === 'flat' ? 0.22 : 0.5) - base, d], at: [0, base, 0], tag: 'concrete', tint })
+    if (corner) { const low = corner.y - base, hh = H - base + 0.2, x = corner.side * (w / 2 - corner.w / 2); if (low > 0.1) m.hit({ size: [corner.w, low, corner.d], at: [x, base, d / 2 - corner.d / 2], tag: 'concrete', tint }); m.hit({ size: [w - corner.w, hh, d], at: [-corner.side * (corner.w / 2), base, 0], tag: 'concrete', tint }); m.hit({ size: [corner.w, hh, d - corner.d], at: [x, base, -corner.d / 2], tag: 'concrete', tint }) } else m.hit({ size: [w, H + (roofKind === 'flat' ? 0.22 : air ? 0 : 0.5) - base, d], at: [0, base, 0], tag: 'concrete', tint })
     if (parapet > 0.3 && !corner) for (const [x, z, a, b] of [[0, d / 2 - 0.15, w, 0.3], [0, -d / 2 + 0.15, w, 0.3], [w / 2 - 0.15, 0, 0.3, d], [-w / 2 + 0.15, 0, 0.3, d]] as const) m.hit({ size: [a, parapet, b], at: [x, H + 0.1, z], tag: 'concrete' })
   }
   // A thin roof over rooms is thickened for the bounce light, which would leak through it.
   if (enter && enter >= floors && !corner && !hall) m.bulk.push({ size: [w, 1.25, d], at: [0, H + 0.2, 0], tint: '#6d6860' })
   // Foundation, for ground that lies lower or slopes away.
-  for (const [x, z, a, b] of [[0, d / 2 - 0.15, w, 0.3], [0, -d / 2 + 0.15, w, 0.3], [w / 2 - 0.15, 0, 0.3, d], [-w / 2 + 0.15, 0, 0.3, d]] as const) m.box('concrete', [a, 0.45, b], { at: [x, -0.225, z], tint: '#6d675c', bevel: 0 })
+  for (const [x, z, a, b] of [[0, d / 2 - 0.15, w, 0.3], [0, -d / 2 + 0.15, w, 0.3], [w / 2 - 0.15, 0, 0.3, d], [-w / 2 + 0.15, 0, 0.3, d]] as const) m.box('concrete', [a, 0.45, b], { at: [x, -0.231, z], tint: '#6d675c', bevel: 0 })
   if (style === 'garage') dust(m, 0, d / 2 + 1.8, 2.4, 1.4, { alpha: 0.5, tint: '#4b4640', seed })
   if (o.collide !== false && !o.dynamic) scars(ctx, plans.map((p, i) => ({ ...p, len: sides[i]!.len, off: sides[i]!.off, shut: sides[i]!.shut === true })), { at, turn, top: H, damage, skin: S.skin }, new Rng(seed * 71 + 9))
   const prop = yard(ctx).place('building', m, { ...o, at, turn }), c = Math.cos(turn), s = Math.sin(turn), out = (name: string, x: number, y: number, z: number, t: number): Spot => ({ name, at: [at[0] + x * c + z * s, at[1] + y, at[2] - x * s + z * c], turn: turn + t })

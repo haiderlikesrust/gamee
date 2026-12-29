@@ -460,14 +460,14 @@ function broken(s: number, fine: number) {
 // ---- Yard -------------------------------------------------------------------
 
 /** Pieces from BIG metres on are joined over wide areas, small ones and shadows over narrow ones. Small parts drawn with fine() count as SHY of their size. */
-const WIDE = 64, CELL = 32, BIG = 1.2, SHY = 0.6, NEAR = [20, 34, 60], NEAR_SHADOW = [6, 14, 30], TALL: ReadonlySet<string> = new Set(['building', 'tower', 'crane', 'monument', 'container', 'tent', 'scaffold', 'stall'])
+const WIDE = 64, CELL = 32, BROAD = 128, BIG = 1.2, SHY = 0.6, NEAR = [20, 34, 60], NEAR_SHADOW = [6, 14, 30], TALL: ReadonlySet<string> = new Set(['building', 'tower', 'crane', 'monument', 'container', 'tent', 'scaffold', 'stall'])
 const NONE = new THREE.Matrix4(), MV = new THREE.Matrix4(), caster = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide })
 /**
  * One plain mesh throws the shadow of everything in its area. It draws nothing in the picture itself.
  * Its things are sorted along the area, so each shadow map only draws the stretch it can see. only picks the shadows of
  * large or of small things, near is how far the small ones reach.
  */
-export function shadowMesh(from: Mason, only?: 'tall' | 'low', near?: () => number) {
+export function shadowMesh(from: Mason, only?: 'tall' | 'low', near?: () => number, /** Only for the finer maps, or only for the widest one. Default: for all. */ map?: 'fine' | 'wide') {
   const b = new Buf(false, false); if (only !== 'low') join(from.shadow, b, NONE); const tall = b.k; if (only !== 'tall') join(from.low, b, NONE)
   const casts = from.casts.length ? from.casts.filter((c) => !only || (only === 'low') === (c[2] === 1)) : [[0, tall, 0], [0, b.k - tall, 1]].filter((c) => c[1]!), all = new THREE.Box3()
   const parts = casts.map(([first, count, low]) => { const box = new THREE.Box3(), at = first! + (low ? tall : 0); for (let i = at; i < at + count!; i++) box.expandByPoint(V.fromArray(b.pos, b.idx[i]! * 3)); all.union(box); return { at, count: count!, low: low === 1, box, mid: box.getCenter(new THREE.Vector3()), half: box.getSize(new THREE.Vector3()).multiplyScalar(0.5) } })
@@ -481,8 +481,8 @@ export function shadowMesh(from: Mason, only?: 'tall' | 'low', near?: () => numb
   m.onBeforeShadow = (_r, _o, camera, sun) => {
     V.setFromMatrixPosition(camera.matrixWorld); MV.multiplyMatrices(sun.projectionMatrix, sun.matrixWorldInverse).multiply(m.matrixWorld)
     // Small things are smaller than a dot of the widest map, which starts where their shadows end.
-    const e = MV.elements, reach = near?.() ?? Infinity; let lo = Infinity, hi = -1
-    if (only !== 'low' || (sun as THREE.OrthographicCamera).right < 60) for (const p of parts) {
+    const e = MV.elements, reach = near?.() ?? Infinity, wide = (sun as THREE.OrthographicCamera).right >= 60; let lo = Infinity, hi = -1
+    if ((only !== 'low' || !wide) && (!map || (map === 'wide') === wide)) for (const p of parts) {
       if (p.low && reach < Infinity && p.box.distanceToPoint(V) > reach) continue
       const c = p.mid, h = p.half
       if (Math.abs(e[0]! * c.x + e[4]! * c.y + e[8]! * c.z + e[12]!) > 1 + Math.abs(e[0]!) * h.x + Math.abs(e[4]!) * h.y + Math.abs(e[8]!) * h.z || Math.abs(e[1]! * c.x + e[5]! * c.y + e[9]! * c.z + e[13]!) > 1 + Math.abs(e[1]!) * h.x + Math.abs(e[5]!) * h.y + Math.abs(e[9]!) * h.z) continue
@@ -525,8 +525,11 @@ const trim: THREE.Object3D['onBeforeRender'] = function (this: THREE.Object3D, _
   const { size, end } = g.userData as { size: Float32Array; end: Uint32Array }
   if (!(camera as THREE.PerspectiveCamera).isPerspectiveCamera) { g.drawRange.count = Infinity; return }
   EYE.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(BACK.copy(this.matrixWorld).invert())
-  const need = (PIXELS[level]! * g.boundingBox!.distanceToPoint(EYE)) / (camera.projectionMatrix.elements[5]! * 540); let lo = 0, hi = size.length
+  // From far away more is left out: there small pieces only flicker, and every area would ask for a call for a handful of them. Through a sight everything is nearer.
+  const zoom = camera.projectionMatrix.elements[5]!, far = g.boundingBox!.distanceToPoint(EYE), need = (PIXELS[level]! * far * (1 + clamp((far * Math.min(1, 1.33 / zoom) - 15) / 40) * 1.6)) / (zoom * 540); let lo = 0, hi = size.length
   while (lo < hi) { const mid = (lo + hi) >> 1; if (size[mid]! >= need) lo = mid + 1; else hi = mid }
+  // A handful of pieces that are all nearly too small is not worth a call.
+  if (lo && far > 20 && end[lo - 1]! < 900 && size[0]! < need * 3) lo = 0
   g.drawRange.count = lo ? end[lo - 1]! : -1
 }
 const EYE = new THREE.Vector3(), BACK = new THREE.Matrix4()
@@ -589,11 +592,19 @@ export class Yard {
     if (measured(this.ctx) && this.solids.length) add(blocks(this.solids)); this.solids = []
     // Materials used here and there would cost a draw call in every area, so their few shapes share one mesh.
     const rest = new Mason(); NM.identity()
-    for (const c of [...this.wide.values(), ...this.cells.values()]) for (const [key, b] of c.bufs) if ((key.startsWith('base') && b.k < 4500) || (key.startsWith('near') && b.k < 3000)) { rest.pour('base' + key.slice(4), b, NONE); c.bufs.delete(key) }
+    for (const c of [...this.wide.values(), ...this.cells.values()]) for (const [key, b] of c.bufs) if ((key.startsWith('base') && b.k < 10500) || (key.startsWith('near') && b.k < 3000)) { rest.pour('base' + key.slice(4), b, NONE); c.bufs.delete(key) }
+    // Those with a little more go together over wide areas. Far away only a handful of their pieces is big enough to be drawn, and each area would ask for a call of its own.
+    const some = new Map<string, Mason>()
+    for (const [at, c] of this.cells) for (const [key, b] of c.bufs) if (key.startsWith('near') && b.k < 12000) { const [i, j] = at.split(',').map((v) => (Number(v) + 0.5) * CELL) as [number, number]; this.cell(some, WIDE, i, j).pour(key, b, NONE); c.bufs.delete(key) }
+    for (const c of some.values()) for (const x of meshes(c, 'near', false)) { x.matrixAutoUpdate = false; add(x) }
     for (const c of [rest, ...this.wide.values()]) for (const x of meshes(c, 'base', false)) { x.matrixAutoUpdate = false; add(x) }
     this.wide.clear()
+    // The widest shadow map sees nearly all areas at once. A call for each made every picture that draws it a slow one, so for that map they are joined.
+    const broad = new Map<string, Mason>()
+    for (const [key, c] of this.cells) if (c.shadow.k) { const [x, z] = key.split(',').map((v) => (Number(v) + 0.5) * CELL) as [number, number], to = this.cell(broad, BROAD, x, z), from = to.shadow.k; for (const [first, count, low] of c.casts) if (!low) to.casts.push([from + first, count, 0]); join(c.shadow, to.shadow, NONE) }
+    for (const c of broad.values()) { const s = shadowMesh(c, 'tall', undefined, 'wide'); s.matrixAutoUpdate = false; add(s) }
     for (const [key, c] of this.cells) {
-      if (c.shadow.k) { const s = shadowMesh(c, 'tall'); s.matrixAutoUpdate = false; add(s) }
+      if (c.shadow.k) { const s = shadowMesh(c, 'tall', undefined, 'fine'); s.matrixAutoUpdate = false; add(s) }
       if (c.low.k) { const s = shadowMesh(c, 'low', () => NEAR_SHADOW[level]!); s.matrixAutoUpdate = false; add(s) }
       for (const x of meshes(c, 'near', false)) { x.matrixAutoUpdate = false; add(x) }
       const near = meshes(c, 'detail', false)
@@ -620,6 +631,7 @@ export const measured = (ctx: Ctx) => 'mood' in ctx.sky
 export function yard(ctx: Ctx) { let y = yards.get(ctx.world); if (!y) { yards.set(ctx.world, (y = new Yard(ctx, ctx.world))); dense = [0.35, 0.6, 1][ctx.renderer.quality] ?? 1 } return y }
 /** Share of the small rubble that weak machines get. */
 let dense = 1
+export const density = () => dense
 
 // ---- Rubble -----------------------------------------------------------------
 
@@ -676,6 +688,49 @@ export function crumbs(m: Mason, count: number, spot: (r: Rng) => Vec3, o: { bri
 
 const UPWARD = new THREE.Vector3(0, 1, 0), SPIN = new THREE.Quaternion()
 export interface HeapShape { /** Half width along X and half depth along Z. */ rx: number; rz: number; height: number; seed?: number; /** Share of bricks between the lumps. */ bricks?: number; tint?: ColorLike; /** Leans against a wall behind it, at its -Z side. */ against?: boolean; /** Large broken slabs on top. */ slabs?: number; collide?: boolean }
+/** Side of a cell, height of a step, how wide a foot is, and side of a cell in which the drawn stones are looked at. */
+const PART = 0.2, RISE = 0.14, FOOT = 0.27, FINE = 0.1
+/** How far a stone may stick out of the heap. What a body cannot stand on has to stay low, or his feet are in it. */
+const OUT = 0.2, LIFT = 0.02
+/**
+ * Low steps in the shape of the drawn heap, so that feet neither sink into it nor walk on air. Every step is drawn in by the width
+ * of a foot, then a foot comes to stand as high as the stones it is seen on. stones: the corners of the upper face of the big ones.
+ */
+function steps(m: Mason, rx: number, rz: number, top: (x: number, z: number) => number, stones: readonly (readonly Vec3[])[]) {
+  const nx = Math.ceil((rx * 2) / PART), nz = Math.ceil((rz * 2) / PART), X = (i: number) => (i + 0.5) * PART - (nx * PART) / 2, Z = (j: number) => (j + 0.5) * PART - (nz * PART) / 2, h = new Float32Array(nx * nz); let high = 0
+  // What is seen from above: the slope, and on it the big stones.
+  const R = Math.ceil(FOOT / FINE) + 1, fx = nx * 2 + R * 2, fz = nz * 2 + R * 2, U = (i: number) => (i + 0.5 - fx / 2) * FINE, W = (j: number) => (j + 0.5 - fz / 2) * FINE, seen = new Float32Array(fx * fz)
+  for (let j = 0; j < fz; j++) for (let i = 0; i < fx; i++) seen[j * fx + i] = top(U(i), W(j))
+  for (const l of stones) {
+    const p = l[0]!, q = l[1]!, o = l[l.length - 1]!, ax = q[0] - p[0], ay = q[1] - p[1], az = q[2] - p[2], bx = o[0] - p[0], by = o[1] - p[1], bz = o[2] - p[2], kx = ay * bz - az * by, ky = az * bx - ax * bz, kz = ax * by - ay * bx; if (Math.abs(ky) < 1e-4) continue
+    const xs = l.map((c) => c[0]), zs = l.map((c) => c[2]), at = (v: number, n: number) => clamp(Math.floor(v / FINE + n / 2), 0, n - 1)
+    for (let j = at(Math.min(...zs), fz); j <= at(Math.max(...zs), fz); j++) for (let i = at(Math.min(...xs), fx); i <= at(Math.max(...xs), fx); i++) {
+      const x = U(i), z = W(j); let left = 0, right = 0
+      l.forEach((c, n) => { const d = l[(n + 1) % l.length]!, side = (d[0] - c[0]) * (z - c[2]) - (d[2] - c[2]) * (x - c[0]); if (side > 0) left++; else right++ })
+      if (!left || !right) seen[j * fx + i] = Math.max(seen[j * fx + i]!, p[1] - (kx * (x - p[0]) + kz * (z - p[2])) / ky)
+    }
+  }
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    // A cell is as high as the lowest that is seen within a foot's width around it, from its middle and a little more, because its rim carries too.
+    let y = Infinity; const ci = i * 2 + R + 0.5, cj = j * 2 + R + 0.5, r = (FOOT + PART * 0.3) / FINE
+    for (let b = Math.ceil(cj - r); b <= cj + r; b++) for (let a = Math.ceil(ci - r); a <= ci + r; a++) if ((a - ci) ** 2 + (b - cj) ** 2 <= r * r) y = Math.min(y, seen[b * fx + a]!)
+    h[j * nx + i] = y + LIFT
+  }
+  for (const y of h) high = Math.max(high, y)
+  for (let k = 0; (k + 0.5) * RISE < high; k++) {
+    const left = new Uint8Array(nx * nz), run = new Int32Array(nx); for (let c = 0; c < h.length; c++) left[c] = h[c]! > (k + 0.5) * RISE ? 1 : 0
+    // The largest rectangle that is still open, again and again. What is left at the end is too small for a foot to notice.
+    for (let n = 0; n < 12; n++) {
+      let most = 2, a = 0, b = 0, c = 0, d = 0; run.fill(0)
+      for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) run[i] = left[j * nx + i] ? run[i]! + 1 : 0, wide(i, j)
+      function wide(i: number, j: number) { let low = run[i]!; for (let q = i; q >= 0 && low > 0; q--) { low = Math.min(low, run[q]!); const s = low * (i - q + 1); if (s > most) { most = s; a = q; b = i; c = j - low + 1; d = j } } }
+      if (most < 3 && !(k > 0 && n === 0 && left.some(Boolean))) break
+      if (most < 3) { const q = left.indexOf(1); a = b = q % nx; c = d = (q / nx) | 0 }
+      for (let j = c; j <= d; j++) left.fill(0, j * nx + a, j * nx + b + 1)
+      m.hit({ size: [(b - a + 1) * PART, (k + 1) * RISE, (d - c + 1) * PART], at: [(X(a) + X(b)) / 2, 0, (Z(c) + Z(d)) / 2], tag: 'concrete' })
+    }
+  }
+}
 /** Heap of rubble that runs out into the ground. Characters can climb it. */
 export function heap(m: Mason, o: HeapShape) {
   const { rx, rz, height: H } = o, seed = o.seed ?? 1, r = m.rng, tint = o.tint ?? '#a0978b', bricks = o.bricks ?? 0.45, lobe = r.sign() * r.range(0.12, 0.3), bend = o.against ? 0.2 : r.range(-0.3, 0.3)
@@ -698,19 +753,28 @@ export function heap(m: Mason, o: HeapShape) {
     steep(p); N.normalize(); N.y += 0.15; N.normalize(); Q.setFromUnitVectors(UPWARD, N); E.set(r.range(-loose, loose), r.range(0, TAU), r.range(-loose, loose), 'YXZ'); Q.multiply(SPIN.setFromEuler(E)); E.setFromQuaternion(Q, 'YXZ')
     return [p, [E.x, E.y, E.z]]
   }
-  const piece = (s: number, far: number, sink: number) => {
-    const [p, rot] = lie(far, 0.45), wide = s * r.range(1, 1.7), red = r.chance(bricks * 0.3)
-    m.lump(red ? 'brick' : r.chance(0.72) ? 'concrete' : 'plaster-damaged', [wide, s * r.range(0.32, 0.72), s], r.int(1, 9999), { at: [p[0], p[1] + s * sink, p[2]], rot, tint: red ? r.pick(RED) : r.pick(DUST), tone: r.range(0.72, 1) })
+  /** How high it may lie, so that none of these corners comes further out of the slope than that. */
+  const over = (face: readonly Vec3[], out: number) => { let y = Infinity; for (const c of face) y = Math.min(y, Math.max(0, top(c[0], c[2])) + out - c[1]); return y }
+  const stones: Vec3[][] = [], piece = (s: number, far: number, sink: number, big = false) => {
+    const [p, rot] = lie(far, 0.45), wide = s * r.range(1, 1.7), red = r.chance(bricks * 0.3), skin = red ? 'brick' : r.chance(0.72) ? 'concrete' : 'plaster-damaged', tall = s * r.range(0.32, 0.72)
+    matrix([p[0], 0, p[2]], rot, 1, M4); const face = [0, 1, 2, 3, 4, 5].map((k) => { V.set(Math.sin(k * 1.0472) * wide * 0.42, tall * 0.36, Math.cos(k * 1.0472) * s * 0.42).applyMatrix4(M4); return [V.x, V.y, V.z] as Vec3 }), y = Math.min(p[1] + s * sink, over(face, big ? OUT : OUT * 0.6))
+    if (big) stones.push(face.map((c) => [c[0], c[1] + y, c[2]]))
+    m.lump(skin, [wide, tall, s], r.int(1, 9999), { at: [p[0], y, p[2]], rot, tint: red ? r.pick(RED) : r.pick(DUST), tone: r.range(0.72, 1) })
   }
-  for (let i = 0; i < Math.round(clamp(area * 3.6, 7, 26)); i++) piece(r.range(0.3, 0.6) * clamp(H, 0.5, 1.15), 1.02, 0.2)
+  for (let i = 0; i < Math.round(clamp(area * 3.6, 7, 26)); i++) piece(r.range(0.3, 0.6) * clamp(H, 0.5, 1.15), 1.02, 0.2, true)
   for (let i = 0; i < Math.round(clamp(area * 30, 40, 210) * (0.4 + dense * 0.6)); i++) piece(r.range(0.13, 0.34), 1.1, 0.22)
   m.fine(() => { for (let i = 0; i < Math.round(clamp(area * 20 * (0.4 + bricks), 16, 150) * dense); i++) { const [p, rot] = lie(1.12, 0.5); brick(m, [p[0], p[1] + r.range(0.01, 0.07), p[2]], rot, r) } })
+  // The slabs are large enough to stand on, so they have their own dice: they lie the same on every quality.
+  const own = new Rng(seed * 53 + 11)
   for (let i = 0; i < (o.slabs ?? Math.round(area * 0.22)); i++) {
-    const p = spot(r, 0.65), w = r.range(0.7, 1.6), d = r.range(0.5, 1.1), q = () => r.range(0.72, 1), pts = ragged([[(-w / 2) * q(), (-d / 2) * q()], [(w / 2) * q(), (-d / 2) * q()], [(w / 2) * q(), (d / 2) * q()], [(-w / 2) * q(), (d / 2) * q()]], 0.2, 0.035, r)
-    m.group({ at: [p[0], p[1] + 0.12, p[2]], rot: [-1.57 + r.range(-0.75, 0.75), r.range(0, TAU), r.range(-0.4, 0.4)] }, () => { m.plate('concrete', pts, { depth: r.range(0.14, 0.24), tint: r.pick(DUST) }); m.fine(() => rebar(m, [w / 2 - 0.05, 0, -0.08], [1, 0, 0], r, 3, d * 0.7, [0, 1, 0])) })
+    const p = spot(own, 0.65), w = own.range(0.7, 1.6), d = own.range(0.5, 1.1), q = () => own.range(0.72, 1), face: P2[] = [[(-w / 2) * q(), (-d / 2) * q()], [(w / 2) * q(), (-d / 2) * q()], [(w / 2) * q(), (d / 2) * q()], [(-w / 2) * q(), (d / 2) * q()]], pts = ragged(face, 0.2, 0.035, own), rot: Vec3 = [-1.57 + own.range(-0.6, 0.6), own.range(0, TAU), own.range(-0.3, 0.3)], depth = own.range(0.14, 0.24)
+    // One edge comes out of the heap, but no higher than a step.
+    matrix([p[0], 0, p[2]], rot, 1, M4); const on = face.map(([x, y]) => { V.set(x, y, 0).applyMatrix4(M4); return [V.x, V.y, V.z] as Vec3 }), y = Math.min(p[1] + 0.12, over(on, OUT * 1.4))
+    stones.push(on.map((c) => [c[0], c[1] + y, c[2]]))
+    m.group({ at: [p[0], y, p[2]], rot }, () => { m.plate('concrete', pts, { depth, tint: own.pick(DUST) }); m.fine(() => rebar(m, [w / 2 - 0.05, 0, -0.08], [1, 0, 0], own, 3, d * 0.7, [0, 1, 0])) })
   }
   crumbs(m, Math.round(clamp(area * 30, 24, 230)), (q) => spot(q, 1.4), { bricks: bricks * 0.6, size: [0.04, 0.16], wood: 0.03 })
-  if (o.collide !== false) for (const [k, y] of [[0.78, 0.3], [0.56, 0.58], [0.36, 0.82]] as const) if (H * y > 0.12) m.hit({ size: [rx * 2 * k * 0.86, H * y, rz * 2 * k * 0.86], at: [0, 0, o.against ? -rz * (1 - k) : 0], tag: 'concrete' })
+  if (o.collide !== false) steps(m, rx, rz, top, stones)
   return m
 }
 

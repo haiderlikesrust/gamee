@@ -20,13 +20,14 @@ prepareCars(ctx)
 
 ## terrain(ctx, options): Terrain
 
-Options: `size` 1200, `seed`, `hills` 26 (metres, 0 is flat), `height(x, z)` (your own land), `look: 'temperate' | 'dry' | 'desert' | 'winter'`, `roads: [{ points: [[x, z], ...], width 7, kind: 'asphalt' | 'track', closed, lines }]`, `rivers: [{ points, width 8, depth 1.5 }]`, `flats: [{ at, radius, height }]`, `water` (level), `bounds` true, `horizon` true, `view` 1100.
+Options: `size` 1200, `seed`, `hills` 26 (metres, 0 is flat), `height(x, z)` (your own land), `look: 'temperate' | 'dry' | 'desert' | 'winter'`, `roads: [{ points: [[x, z], ...], width 7, kind: 'asphalt' | 'track', closed, lines }]`, `rivers: [{ points, width 8, depth 1.5 }]`, `flats: [{ at, radius, height }]`, `water` (level), `bounds` true, `horizon` true, `view` 1100. Asphalt with `lines: false` is a yard: old tar with worn soil in it and no hard rim. A track wider than 9.5 m is a work yard with dust and wheel marks.
 
 It has colliders. Roads cut through slopes and may cross.
 
 - `land.height(x, z)`, `land.slope(x, z)`, `land.normal(x, z)`, `land.toRoad(x, z)` (metres).
 - `land.free(x, z, { slope, road, shore })`: true where something may stand.
-- `land.clear((x, z) => boolean)`: bare soil, no grass. Use it under houses.
+- `land.clear((x, z) => boolean | share)`: bare soil, no grass. Use it under houses. A share from 0 to 1 thins the grass out, so an edge can be soft.
+- `land.plough([{ at: [x, z], size: [across, along], turn, gap: 0.8 }])`: furrows on up to 4 fields. Only a picture, the ground stays as it is.
 - `land.roads[0]`: `point(u, side)` gives `[x, y, z]`, `heading(u)` the turn, `nearest(x, z)` gives `{ u, distance, side }`, `length`. `u` runs from 0 to 1, positive `side` is left.
 
 ### Streaming
@@ -42,7 +43,7 @@ g.land.stream({ tile: 80, radius: 160, load(t) {
 
 ## Plants and stones
 
-- `forest(ctx, { terrain, kinds: { oak: 3, pine: 1 }, count 4500, at, radius, clumps 0.75, avoid(x, z), road 4, size, solid true, snow })`. Kinds follow the look of the land. Kinds: `oak, pine, timber (a pine without low branches: woods where people fight or drive), birch, palm, cypress, dead, bush, hedge`.
+- `forest(ctx, { terrain, kinds: { oak: 3, pine: 1 }, count 4500, at, radius, clumps 0.75, avoid(x, z), road 4, size, solid true, snow, litter: true | { avoid(x, z) } })`. `litter` lays twigs, low logs, stumps and driftwood, all without colliders. Kinds follow the look of the land. Kinds: `oak, pine, timber (a pine without low branches: woods where people fight or drive), birch, palm, cypress, dead, bush, hedge`.
 - `plant(ctx, [{ kind: 'oak', x: 4, z: 9, turn, size, tint }])`: exact places. For a hedge put one every 2 m.
 - `tree('birch', { seed, size })`: one Group, for a handful only. No collider.
 - `foliage(ctx, { terrain, density 1, height 1, mix: { green, dry, seeds, weeds, daisies, buttercups, ferns, reeds }, avoid, reach })`: grass around the camera, bent by wind, feet and wheels. Call it once. Without terrain give `at` and `radius`, after the floor.

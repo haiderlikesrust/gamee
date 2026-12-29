@@ -41,6 +41,16 @@ const M = new THREE.Matrix4(), RIGHT = new THREE.Vector3(), UP = new THREE.Vecto
 const GLSL_COLUMN = 'float rlColumn(int i){ return i == 0 ? 1. : i == 1 ? 0. : 2.; }'
 interface Parts { _frameExtents: THREE.Vector2; _viewportCount: number; _viewports: THREE.Vector4[]; _updateMatrix(c: THREE.Camera, m: THREE.Matrix4, f: THREE.Frustum, v: THREE.Vector4): void }
 
+/** What the widest map sees. Wheels, posts and guns are a few dots there and each would cost a call of its own, so they are left out. People stay. */
+const BALL = new THREE.Sphere()
+class Wide extends THREE.Frustum {
+  override intersectsObject(o: THREE.Object3D) {
+    const { geometry: g, isSkinnedMesh, isInstancedMesh } = o as THREE.SkinnedMesh & { isInstancedMesh?: boolean }
+    if (g && !isSkinnedMesh && !isInstancedMesh) { if (!g.boundingSphere) g.computeBoundingSphere(); if (BALL.copy(g.boundingSphere!).applyMatrix4(o.matrixWorld).radius < 1.6) return false }
+    return super.intersectsObject(o)
+  }
+}
+
 /** Shadow settings of the real sun. three.js draws the maps, this places them. */
 export class CascadeShadow extends THREE.LightShadow<THREE.OrthographicCamera> {
   readonly isSunLightShadow = true
@@ -95,7 +105,7 @@ export class CascadeShadow extends THREE.LightShadow<THREE.OrthographicCamera> {
     const p = this as unknown as Parts
     p._frameExtents.set(CASCADES, 1); p._viewportCount = CASCADES; p._viewports.length = 0
     for (let i = 0; i < CASCADES; i++) {
-      this.cams.push(new THREE.OrthographicCamera()); this.matrices.push(new THREE.Matrix4()); this.frusta.push(new THREE.Frustum()); this._cascadeData.push(new THREE.Vector4())
+      this.cams.push(new THREE.OrthographicCamera()); this.matrices.push(new THREE.Matrix4()); this.frusta.push(i === CASCADES - 1 ? new Wide() : new THREE.Frustum()); this._cascadeData.push(new THREE.Vector4())
       p._viewports.push(new THREE.Vector4(COLUMN[i]!, 0, 1, 1)); this.centres.push(new THREE.Vector3(1e9, 0, 0))
     }
     this.mapSize.set(1536, 1536)
@@ -114,9 +124,11 @@ export class CascadeShadow extends THREE.LightShadow<THREE.OrthographicCamera> {
     this.planned = light.castShadow && light.visible; this.faces = (this.slow ? SLOW : TURNS)[(this.turn = (this.turn + 1) % 4)]!
     DIR.setFromMatrixPosition(light.matrixWorld).normalize(); F.set(0, 0, -1).transformDirection(view.matrixWorld)
     if (grown || this.stale || !this.map || this.size !== this.mapSize.x || DIR.distanceToSquared(this.sun) > 1e-8) { this.faces = ALL; return }
-    let near = 0; const late: number[] = []
-    for (let i = 0; i < CASCADES; i++) { const { far, mid, r } = this.fit(i, near); if (!this.faces.includes(i) && C.setFromMatrixPosition(view.matrixWorld).addScaledVector(F, mid).distanceTo(this.centres[i]!) > r * 0.1) late.push(i); near = far * 0.9 }
-    if (late.length) this.faces = late.length + this.faces.length >= CASCADES ? ALL : [0, late[0]!]
+    // Only one of the wide ones is drawn in a picture, or that picture takes much longer than the others. The one the view has left furthest goes first.
+    let near = 0, worst = 0.1, next = 0
+    for (let i = 0; i < CASCADES; i++) { const { far, mid, r } = this.fit(i, near), off = C.setFromMatrixPosition(view.matrixWorld).addScaledVector(F, mid).distanceTo(this.centres[i]!) / r; if (i && off > worst) { worst = off; next = i } near = far * 0.9 }
+    // Somewhere else altogether, or turned round at once: nothing of the old maps is of use.
+    if (worst > 0.55) this.faces = ALL; else if (next && !this.faces.includes(next)) this.faces = [0, next]
   }
 
   override updateMatrices(light: THREE.Light, view?: THREE.Camera) {
