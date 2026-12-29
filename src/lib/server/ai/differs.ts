@@ -18,8 +18,8 @@ import { copySource, moveDir, removeDir, versionDir } from './versions'
 
 // Is the new game really another one than its starting game? First everything that costs nothing: the code, the numbers and
 // what our test player has done. Then, when the money allows it, a small model looks at both pictures. A game that is too
-// similar gets one more round, once in its life. The version from before that round is kept, so a game that works always
-// goes live, however similar it is.
+// similar gets one more round, once in its life, in the step after its first version: nobody waits longer for that one. The
+// version from before that round is kept, so a game that works always goes live, however similar it is.
 
 /** Out of 100. Half of it for something one notices, all of it for a design of its own. */
 export const POINTS = { mechanics: 25, world: 20, things: 15, art: 15, movement: 10, screen: 5, sound: 5, progress: 5 } as const
@@ -180,7 +180,7 @@ export function noteDiffers(c: BuildContext, r: PlaytestReport, other = false): 
  */
 export async function oneMoreRound(c: BuildContext, r: BuildResult, o: Means): Promise<string | null> {
   try {
-    const plan = isMine(c) && (c.job.milestone === 'playable' || c.job.milestone === 'core') ? planOfGame(c.game.id) : null
+    const plan = isMine(c) && c.job.milestone === 'core' ? planOfGame(c.game.id) : null
     // Without the money for a round the answer would change nothing, so nobody is asked.
     if (!plan || plan.round || o.left() / USD < ROUND) return null
     const f = factsOf(c, r.tested.report), d = heldOf(c.game, plan.design), holds = moveHolds(c.game, plan), seen = o.left() / USD >= ROUND + ASK / 2 ? await look(c, d, holds, f, o) : null, { points, levels } = pointsOf(f, seen?.eyes)

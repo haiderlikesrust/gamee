@@ -444,6 +444,47 @@ test('the version that is live is not tested once more: its report and its pictu
   expect(pt.runs).toBe(2)
 })
 
+const quicker = (progress = 'Made movement quicker'): [string, Record<string, unknown>] => ['edit_file', { path: 'rules.js', old: 'speed = 3', new: 'speed = 4', progress }]
+const liveNow = (g: string) => D.get<{ n: number }>('SELECT version_n n FROM games WHERE id = ?', g)!.n
+test('a first version goes live with the first test it passes, and nothing more is asked', async () => {
+  const g = await newGame()
+  pt.results = [false, true]
+  router.replies = [router.tools([['playtest', {}]]), router.tools([quicker(), ['playtest', {}]])]
+  const id = job(g, 500_000, { milestone: 'playable' })
+  // The starting game itself never goes out as the first version, however well it plays.
+  pt.results = [true, false, true]
+  router.replies.push(router.tools([['write_file', { path: 'a.js', content: 'export const a = 1\n' }], ['playtest', {}]]))
+  await runJob(id)
+  expect(JSON.stringify(router.chats[0]!.body.messages[1])).toContain('Players get this version with its first passed test')
+  expect(router.chats).toHaveLength(3)
+  expect(J.jobById(id)!.status).toBe('passed')
+  expect(D.get('SELECT notes FROM versions WHERE game_id = ? AND n = 2', g)).toEqual({ notes: 'Made movement quicker.' })
+  // A later step goes on until the AI says that it is done.
+  router.chats = []
+  router.replies = [router.tools([['write_file', { path: 'b.js', content: 'export const b = 1\n' }], ['playtest', {}]]), router.tools([['finish', { notes: 'More to do.' }]])]
+  await runJob(job(g, 9_000_000))
+  expect(JSON.stringify(router.chats[0]!.body.messages[1])).not.toContain('first passed test')
+  expect(router.chats).toHaveLength(2)
+})
+
+test.each<[string, object, string, number]>([
+  ['a test that our computer measures, said once', { build: { checks: [{ id: 't-score', text: 'It gives many points.', measure: { what: 'score', than: 'least', value: 5000 } }] } }, 'This is what the creator wants, and it is not so yet', 2],
+  ['something that must never be in', { never: 'Clowns.' }, 'must never be in the game: never-0', 1],
+  ['a sign that the creator asked for', { signs: { wish: 'On the harbour wall.' } }, 'where the coin shall hang', 1],
+  ['a test in the words of the creator, asked for once', { build: { checks: [{ id: 't-own', text: 'It snows.' }] } }, 'Call finish now, with notes and the checklist', 2],
+])('at once is not without the walls: %s', async (_, settings, said, version) => {
+  const g = await newGame()
+  D.run('UPDATE games SET settings = ? WHERE id = ?', JSON.stringify(settings), g)
+  const stop = new AbortController()
+  router.replies = [
+    router.tools([['write_file', { path: 'rules.js', content: 'export const speed = 4\n' }], quicker(), ['write_file', { path: 'clowns.js', content: 'export const clowns = 3\n' }], ['playtest', {}]]),
+    () => { expect(liveNow(g)).toBe(1); return router.tools([['write_file', { path: 'more.js', content: 'export const more = 1\n' }], ['playtest', {}]]) }, () => { stop.abort(); return router.tools([]) },
+  ]
+  await runJob(job(g, 500_000, { milestone: 'playable' }), stop.signal)
+  expect(router.chats[1]!.body.messages.filter((m) => m.role === 'tool').map((m) => String(m.content)).join()).toContain(said)
+  expect(liveNow(g)).toBe(version)
+})
+
 test('old results are dropped only when that is cheaper than carrying them', () => {
   const price = { minPrompt: 0, prompt: 5e-6, cached: 2e-7, completion: 2e-5 }
   const talk = (big: number) => [

@@ -9,6 +9,7 @@ import { note } from '../diary'
 import { cardOf } from '../direct'
 import { recordSpend } from '../ledger'
 import { settingsOf } from '../lookup'
+import { goesAtOnce, nothingTold, notYet } from './at-once'
 import { atWorkKey, noteStep } from './at-work'
 import { checkBrief, freshCheck, strayIn, type Checked } from './brief-part'
 import { carryOver } from './carry'
@@ -511,8 +512,7 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
   let idle = 0
   let reminded = false
   let roomsTold = false
-  let testsTold = false
-  let secondTold = false
+  const told = nothingTold(), hurry = goesAtOnce(c), beganHash = hashSource(ws.root)
   const tools = [...TOOLS, ...secondTools(c)], second = secondRoom(c, small)
   let looked = false
   const briefState = freshCheck()
@@ -611,36 +611,30 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
             const lost = lastPass!.hash === hash ? lostTests(c.orders, lastPass!.report) : null
             if (lost) throw new ToolError(`Not accepted. The creator wants this to stay true, and it was before your changes: ${lost}`)
             const open = openTests(c.orders, lastPass!.report), ask = askTests(c.orders, args.checklist)
-            if ((open || ask.length) && !testsTold) {
-              testsTold = true
+            if ((open || ask.length) && !told.tests) {
+              told.tests = true
               throw new ToolError(`Not accepted yet.${open ? ` This is what the creator wants, and it is not so yet: ${open}` : ''}${ask.length ? ` The checklist has to say of these tests of the creator that they hold, and which file makes it so: ${ask.join(', ')}.` : ''} If it cannot be done with what is left of the budget, call finish again${ask.length ? ' with ok false and one plain sentence why' : ''}.`)
             }
           }
           const bare = signsGone(c, ws.root)
           if (bare) throw new ToolError(`Not accepted. ${bare}`)
           const waiting = lastPass!.report.waiting
-          if (waiting.length && job.kind !== 'autofix' && !reminded) {
+          if (waiting.length && job.kind !== 'autofix' && !reminded && !hurry) {
             reminded = true
             throw new ToolError(`Not accepted yet. These rules of the creator still do nothing: ${waiting.join(', ')}. The task says what each one needs. Build them. If one is truly impossible in this game, call finish again.`)
           }
           // The second game of a mix. Its own word is no proof: the test player has to have seen it.
           if (secondMissing(c, lastPass!.report)) await c.testSecond(lastPass!)
           const half = secondMissing(c, lastPass!.report)
-          if (half && (half.wall || !secondTold)) {
-            secondTold = true
+          if (half && (half.wall || !told.second)) {
+            told.second = true
             throw new ToolError(`Not accepted${half.wall ? '' : ' yet'}. ${half.why}${half.wall ? '' : ' If it cannot be done with what is left of the budget, call finish again with ok false and one plain sentence why. Then it comes with a later step.'}`)
           }
           // What is known by now is said before the long tests of playing together.
           const early = c.guard ? against(c.guard, ws.root, lastPass!.report) : null
           if (early) throw new ToolError(`Not accepted.\n${early}`)
-          if (!ws.editOnly && job.kind !== 'autofix' && !roomsTold) {
-            await c.testRooms(lastPass!)
-            const broken = lastPass!.report.rooms?.filter((r) => !r.ok && !r.unsure) ?? []
-            if (broken.length) {
-              roomsTold = true
-              throw new ToolError(`Not accepted yet. ${describeRooms(broken)}\nRepair it. If it cannot be done with what is left of the budget, call finish again: then people play this version alone until a later build has repaired it.`)
-            }
-          }
+          const apart = await roomsBroken(lastPass!)
+          if (apart) throw new ToolError(`Not accepted yet. ${apart}`)
           // Nobody asked for this part, so it only reaches players when nothing at all speaks against it.
           if (c.guard) {
             const no = against(c.guard, ws.root, lastPass!.report) ?? (await c.soak())
@@ -677,6 +671,12 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
       }
       results.push(result)
     }
+    const names = calls.map((call) => call.function.name)
+    if (hurry && names.includes('playtest') && !names.includes('finish')) {
+      const why = await atOnce()
+      if (typeof why !== 'string') return why
+      if (why) results[names.lastIndexOf('playtest')] += `\nNot with the players yet: ${why}`
+    }
     // Reading the second game of a mix is work as well, and it ends by itself: there is only so much to read.
     if (hashSource(ws.root) !== before || played.size !== tests) idle = 0
     else if (unread - second.left < 1000) idle++
@@ -687,9 +687,27 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
   }
   return lastChance('It used all its turns')
 
+  /** Said once. The first version has no money for it, and publish() tests it in any case. */
+  async function roomsBroken(t: Tested): Promise<string | null> {
+    if (ws.editOnly || job.kind === 'autofix' || roomsTold) return null
+    await c.testRooms(t)
+    const broken = t.report.rooms?.filter((r) => !r.ok && !r.unsure) ?? []
+    if (!broken.length) return null
+    roomsTold = true
+    return `${describeRooms(broken)}\nRepair it. If it cannot be done with what is left of the budget, call finish again: then people play this version alone until a later build has repaired it.`
+  }
+
   function locksNote(): string {
     const over = job.kind === 'autofix' || !c.orders.locks.length ? null : overLocks(c.orders, snapshot(ws.root))
     return over ? `\n${over}` : ''
+  }
+
+  /** After a test in a job that goes live with the first one it passes. A text: why it does not. Empty: there is nothing to say. */
+  async function atOnce(): Promise<BuildResult | string> {
+    const hash = hashSource(ws.root), t = lastPass
+    if (t?.hash !== hash || hash === startHash || hash === beganHash) return ''
+    if (secondMissing(c, t.report)) await c.testSecond(t)
+    return notYet(c, t.report, briefState, told) ?? (await roomsBroken(t)) ?? { tested: t, notes: fallbackNotes(job, highlights), fixedBugs: [] }
   }
 
   /** The job is over. Work that passes its playtest was paid for, so players get it. */

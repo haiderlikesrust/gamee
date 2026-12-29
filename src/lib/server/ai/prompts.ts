@@ -9,6 +9,7 @@ import { all, get } from '../db'
 import { economyOf, settingsOf } from '../lookup'
 import { CAN, missing, type CanId } from './ask/can'
 import { pluginsOf, spotsWith } from '../plugins/settings'
+import { atOncePart, goesAtOnce } from './at-once'
 import { briefPart } from './brief-part'
 import { orderPart } from './order-part'
 import type { BugInfo, BuildContext } from './builder'
@@ -117,6 +118,7 @@ export function taskPrompt(c: BuildContext, small = false, now: PlaysNow | null 
   } else {
     parts.push(`# Job: milestone "${m?.name}"\nGoal: ${m?.goal}`)
     if (c.ws.editOnly) parts.push(`# This is the first build\nIts budget is small: reading and writing share it, and you can read ${READ_ROOM.toLocaleString('en-US')} characters beyond the files shown below, pages from read_guide included, so read only lines you will change. Make your first changes in your first or second turn. The files are a finished template that already plays well, and ${secondOf(game) ? 'besides the second game named below ' : ''}no other template has to be considered. Keep its structure and turn it into this game with edit_file: the texts, the theme, the params, and the few pieces of code that make the idea recognisable in the first minute. Existing code files cannot be replaced as a whole. Later milestones build the rest.`)
+    if (goesAtOnce(c)) parts.push(atOncePart)
     if (c.redo !== null) parts.push(crashNotes(c, c.redo))
   }
   parts.push(`# The game\nName: ${game.name}\nCoin symbol: ${game.symbol}\nWhat the creator asked for:\n${untrusted('creator idea', withoutBuybacks(game.prompt))}`)

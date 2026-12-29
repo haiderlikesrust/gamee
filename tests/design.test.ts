@@ -164,7 +164,7 @@ describe('the plan', () => {
 })
 
 describe('the creator changes something later', () => {
-  const planned = async (o: Parameters<typeof newGame>[0] = {}) => {
+  const built = async (o: Parameters<typeof newGame>[0] = {}) => {
     const g = await newGame(o)
     router.replies = [says(PLAN), router.tools([...move(RICH), LAMPS, finish(o.brief ? DONE : {})])]
     await runJob(job(g))
@@ -172,7 +172,7 @@ describe('the creator changes something later', () => {
     router.chats = []
     return g
   }
-  const core = async (g: string, checklist: object = {}) => {
+  const later = async (g: string, checklist: object = {}) => {
     router.replies = [router.tools([['write_file', { path: 'more.js', content: 'export const more = 1\n' }], finish(checklist)]), ...Array.from({ length: 6 }, () => router.tools([finish(checklist)]))]
     const j = job(g, 9_000_000, { milestone: 'core' })
     await runJob(j)
@@ -183,11 +183,11 @@ describe('the creator changes something later', () => {
     ['a line less', { ...BRIEF, must: [] }, true],
     ['a line more', { ...BRIEF, must: [...BRIEF.must, { id: 'm2', text: 'A yellow duck swims in the tub.', step: 'world' }] }, false],
   ])('%s in the brief', async (_, next, gone) => {
-    const g = await planned({ brief: BRIEF })
+    const g = await built({ brief: BRIEF })
     B.updateBrief(game(g), 'creator', next)
     expect(P.planOfGame(g) === null).toBe(gone)
     expect(B.briefView(game(g)).plan === undefined).toBe(gone)
-    expect(passed(await core(g, DONE))).toBe('passed')
+    expect(passed(await later(g, DONE))).toBe('passed')
     expect(textAt(0).includes('# The plan for this game')).toBe(!gone)
     expect(router.chats.some((_, i) => isPlan(i) || (gone && isLook(i)))).toBe(false)
   })
@@ -212,17 +212,17 @@ describe('the creator changes something later', () => {
     expect(textAt(1)).not.toContain('Tap swing')
   })
   test('rewritten while the pictures are compared: no extra round for the old plan, and it stays dropped', async () => {
-    const g = await newGame({ brief: BRIEF })
-    router.replies = [says(PLAN), router.tools([small, LAMPS, finish(DONE)]), () => { P.dropPlan(g); return says(EYES) }]
-    const j = job(g)
+    const g = await planned({ brief: BRIEF })
+    router.replies = [router.tools([small, LAMPS, finish(DONE)]), () => { P.dropPlan(g); return says(EYES) }]
+    const j = core(g)
     await runJob(j)
     expect(passed(j)).toBe('passed')
-    expect(router.chats).toHaveLength(3)
+    expect(router.chats).toHaveLength(2)
     expect(P.planOfGame(g)).toBeNull()
     expect(P.keptPlan(g)!.round).toBeUndefined()
   })
   test('a special move that was taken out on request does not come back', async () => {
-    const g = await planned()
+    const g = await built()
     const src = path.join(V.versionDir(g, game(g).version_n!), 'src'), next = path.join(root, 'without')
     V.copySource(src, next)
     const m = JSON.parse(readFileSync(path.join(next, 'manifest.json'), 'utf8')) as { moments: unknown[] }
@@ -230,7 +230,7 @@ describe('the creator changes something later', () => {
     writeFileSync(path.join(next, 'swing.js'), 'export const swing = 1\n')
     await V.publish({ gameId: g, src: next, jobId: null, notes: 'The tap swing is gone.' })
     expect(JSON.stringify(P.planShown(game(g)))).not.toContain('Tap swing')
-    expect(passed(await core(g))).toBe('passed')
+    expect(passed(await later(g))).toBe('passed')
     expect(textAt(0)).toContain('# The plan for this game')
     expect(textAt(0)).not.toMatch(/Tap swing|Build the special move/)
     expect(JSON.stringify(router.chats.map((c) => c.body.messages))).not.toContain('Build the special move')
@@ -268,7 +268,7 @@ describe('a build is never stopped by it', () => {
   test('files of a job that was stopped are there already: no plan after the first code', async () => {
     const g = await newGame(), stop = new AbortController()
     env().DESIGN_FIRST = 'off'
-    router.replies = [router.tools([small, ['playtest', {}]], { cost: 0 }), () => { stop.abort(); return router.tools([]) }]
+    router.replies = [router.tools([small], { cost: 0 }), () => { stop.abort(); return router.tools([]) }]
     const j = job(g)
     await runJob(j, stop.signal)
     expect(passed(j)).toBe('queued')
@@ -342,48 +342,68 @@ describe('a build is never stopped by it', () => {
   })
 })
 
+/** A game that has its plan and its first version. Nobody has compared it yet. */
+async function planned(o: Parameters<typeof newGame>[0] = {}) {
+  const g = await newGame(o)
+  P.savePlan(g, { at: 1, design: PLAN as never })
+  D.run(`INSERT INTO jobs(id, game_id, kind, milestone, status, budget_usd, spent_usd, created_at, finished_at) VALUES(?,?,'milestone','playable','passed',1,0,1,1)`, `p-${g}`, g)
+  return g
+}
+const core = (g: string) => job(g, 500_000, { milestone: 'core' })
+
 describe('the one extra round', () => {
-  test('a game that is too similar gets one order, and what comes out goes live', async () => {
+  test('nobody waits for it before the first version: that one goes live, and the comparison comes with the next step', async () => {
     const g = await newGame()
-    router.replies = [says(PLAN), router.tools([small, finish()]), says(EYES), router.tools([...move(), finish()])]
+    router.replies = [says(PLAN), router.tools([small, finish()])]
     const j = job(g)
     await runJob(j)
     expect(passed(j)).toBe('passed')
-    expect(isLook(2)).toBe(true)
+    expect(router.chats).toHaveLength(2)
+    // What our own numbers say is noted down, for the builder of the next step.
+    expect(P.planOfGame(g)!.check).toMatchObject({ job: j, move: 'none' })
+    expect(P.planOfGame(g)!.round).toBeUndefined()
+  })
+  test('a game that is too similar gets one order, and what comes out goes live', async () => {
+    const g = await planned()
+    router.replies = [router.tools([small, finish()]), says(EYES), router.tools([...move(), finish()])]
+    const j = core(g)
+    await runJob(j)
+    expect(passed(j)).toBe('passed')
+    expect(isLook(1)).toBe(true)
     // Our own test comes before the opinion of a model.
-    expect(lastTool(3)).toMatch(/Not accepted yet\. This version works and is kept[\s\S]*of 100 points[\s\S]*town is the same town[\s\S]*Build the special move "Tap swing"/)
+    expect(lastTool(2)).toMatch(/Not accepted yet\. This version works and is kept[\s\S]*of 100 points[\s\S]*town is the same town[\s\S]*Build the special move "Tap swing"/)
     // Still far from 70 after that, and nobody is asked again.
-    expect(router.chats).toHaveLength(4)
+    expect(router.chats).toHaveLength(3)
     expect(P.planOfGame(g)!.check!.points).toBeLessThan(F.ENOUGH)
     expect(live(g, 'swing.js')).toContain('special-move')
     expect(leftOver(g)).toEqual([])
     // Not in a later step either.
     router.chats = []
     router.replies = [router.tools([['write_file', { path: 'more.js', content: 'export const more = 1\n' }], finish()]), ...Array.from({ length: 5 }, () => router.tools([finish()]))]
-    await runJob(job(g, 9_000_000, { milestone: 'core' }))
+    await runJob(job(g, 9_000_000, { milestone: 'world' }))
     expect(router.chats.some((_, i) => isLook(i))).toBe(false)
   })
   test('the order of the model counts when the special move works', async () => {
-    const g = await newGame()
-    router.replies = [says(PLAN), router.tools([...move(), finish()]), says(EYES), router.tools([small, finish()])]
-    await runJob(job(g))
-    expect(lastTool(3)).toContain('make the tub a lake')
+    const g = await planned()
+    router.replies = [router.tools([...move(), finish()]), says(EYES), router.tools([small, finish()])]
+    await runJob(core(g))
+    expect(lastTool(2)).toContain('make the tub a lake')
   })
   test('without a usable answer our own numbers order it', async () => {
-    const g = await newGame()
-    router.replies = [says(PLAN), router.tools([...move('export const why = "out of reach"\n'), finish()]), says('I like it'), router.tools([small, finish()])]
-    const j = job(g)
+    const g = await planned()
+    router.replies = [router.tools([...move('export const why = "out of reach"\n'), finish()]), says('I like it'), router.tools([small, finish()])]
+    const j = core(g)
     await runJob(j)
-    expect(lastTool(3)).toMatch(/our test player has not done it\. Put the first chance/)
+    expect(lastTool(2)).toMatch(/our test player has not done it\. Put the first chance/)
     expect(passed(j)).toBe('passed')
   })
   test('without the money for a round the similar game goes live at once', async () => {
-    const g = await newGame()
-    router.replies = [says(PLAN), router.tools([small, finish()], { cost: 0.43 })]
-    const j = job(g)
+    const g = await planned()
+    router.replies = [router.tools([small, finish()], { cost: 0.43 })]
+    const j = core(g)
     await runJob(j)
     expect(passed(j)).toBe('passed')
-    expect(router.chats).toHaveLength(2)
+    expect(router.chats).toHaveLength(1)
     expect(P.planOfGame(g)!.check).toMatchObject({ move: 'none' })
     expect(live(g, 'rules.js')).toContain('speed = 4')
   })
@@ -392,9 +412,9 @@ describe('the one extra round', () => {
     ['it breaks the game and stops', () => [router.tools([['write_file', { path: 'bad.js', content: 'export const bad = 1\n' }], ['edit_file', { path: 'main.js', old: "import { speed }", new: "import './nowhere.js'\nimport { speed }" }]]), ...Array.from({ length: 8 }, () => says('Done.'))]],
     ['the money runs out in the middle', () => [router.tools([['edit_file', { path: 'main.js', old: "import { speed }", new: "import './nowhere.js'\nimport { speed }" }]], { cost: 0.48 })]],
   ])('%s: the version from before goes live', async (_, replies) => {
-    const g = await newGame()
-    router.replies = [says(PLAN), router.tools([small, finish()]), says(EYES), ...replies()]
-    const j = job(g)
+    const g = await planned()
+    router.replies = [router.tools([small, finish()]), says(EYES), ...replies()]
+    const j = core(g)
     await runJob(j)
     expect(passed(j)).toBe('passed')
     expect(live(g, 'rules.js')).toContain('speed = 4')
@@ -402,19 +422,19 @@ describe('the one extra round', () => {
     expect(leftOver(g)).toEqual([])
   })
   test('when the test programs go away in it, the version from before goes live', async () => {
-    const g = await newGame()
+    const g = await planned()
     pt.fail = (code) => (code.includes('special-move') ? new PlaytestUnavailable('No browser') : null)
-    router.replies = [says(PLAN), router.tools([small, finish()]), says(EYES), router.tools([...move(), finish()])]
-    const j = job(g)
+    router.replies = [router.tools([small, finish()]), says(EYES), router.tools([...move(), finish()])]
+    const j = core(g)
     await runJob(j)
     expect(passed(j)).toBe('passed')
     expect(live(g, 'rules.js')).toContain('speed = 4')
     expect(live(g, 'main.js')).not.toContain('own')
   })
   test('a server that stops in the middle of it: afterwards the version from before goes live, and nothing more is spent', async () => {
-    const g = await newGame(), stop = new AbortController()
-    router.replies = [says(PLAN), router.tools([small, finish()]), says(EYES), () => { stop.abort(); return router.tools([['edit_file', { path: 'main.js', old: "import { speed }", new: "import './nowhere.js'\nimport { speed }" }]]) }]
-    const j = job(g)
+    const g = await planned(), stop = new AbortController()
+    router.replies = [router.tools([small, finish()]), says(EYES), () => { stop.abort(); return router.tools([['edit_file', { path: 'main.js', old: "import { speed }", new: "import './nowhere.js'\nimport { speed }" }]]) }]
+    const j = core(g)
     await runJob(j, stop.signal)
     expect(passed(j)).toBe('queued')
     const asked = router.chats.length
@@ -430,8 +450,8 @@ describe('the one extra round', () => {
 describe('the version that waits', () => {
   /** Stops in the middle of the extra round. */
   const stopped = async () => {
-    const g = await newGame(), stop = new AbortController(), j = job(g)
-    router.replies = [says(PLAN), router.tools([small, finish()]), says(EYES), () => { stop.abort(); return router.tools([]) }]
+    const g = await planned(), stop = new AbortController(), j = core(g)
+    router.replies = [router.tools([small, finish()]), says(EYES), () => { stop.abort(); return router.tools([]) }]
     await runJob(j, stop.signal)
     expect(passed(j)).toBe('queued')
     return { g, j }
@@ -460,8 +480,8 @@ describe('the version that waits', () => {
     expect(router.chats.filter((_, i) => isLook(i))).toHaveLength(1)
   })
   test('another version goes live in the middle of the round: the next try begins with the version that worked', async () => {
-    const g = await newGame(), j = job(g)
-    router.replies = [says(PLAN), router.tools([small, finish()]), says(EYES), () => {
+    const g = await planned(), j = core(g)
+    router.replies = [router.tools([small, finish()]), says(EYES), () => {
       D.run(`INSERT INTO versions(game_id, n, status, notes, created_at) VALUES(?,2,'live','x',1)`, g); D.run('UPDATE games SET version_n = 2 WHERE id = ?', g)
       return router.tools([['edit_file', { path: 'main.js', old: 'import { speed }', new: "import './nowhere.js'\nimport { speed }" }]])
     }]
@@ -472,15 +492,13 @@ describe('the version that waits', () => {
     expect(kept('main.js')).not.toContain('nowhere')
   })
   test('half a copy is never put back', async () => {
-    const g = await newGame(), dir = path.join(root, 'half-test')
+    const g = await planned(), dir = path.join(root, 'half-test')
     const c = { ws: { root: dir }, resumed: true, job: { id: 'x' }, game: { id: g } } as never
     V.copySource(path.join(V.versionDir(g, 1), 'src'), `${F.goodDir(dir)}-half`)
     expect(F.keptFrom(c)).toBeNull()
   })
   test('in a large step the extra round spends its share and not the money of the step', async () => {
-    const g = await newGame()
-    P.savePlan(g, { at: 1, design: PLAN as never })
-    D.run(`INSERT INTO jobs(id, game_id, kind, milestone, status, budget_usd, spent_usd, created_at, finished_at) VALUES(?,?,'milestone','playable','passed',1,0,1,1)`, `p-${g}`, g)
+    const g = await planned()
     router.replies = [router.tools([small, finish()]), says(EYES), ...Array.from({ length: 40 }, (_, i) => router.tools([['write_file', { path: 'big.js', content: `export const big = ${i}\n` }]], { cost: 0.3 }))]
     const j = job(g, 9_000_000, { milestone: 'core' })
     await runJob(j)
