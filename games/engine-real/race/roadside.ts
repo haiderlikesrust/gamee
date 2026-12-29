@@ -173,7 +173,7 @@ export function roadside(ctx: Ctx, course: RoadCourse, land: CoastLand, mirror: 
   const light = () => { for (const { g, tone } of copies) { let k = 0; finish(ctx, g, { albedo: () => [tone[k++]!, tone[k++]!, tone[k++]!], open: 0.8 }); g.getAttribute('color').needsUpdate = true } }; light(); for (const { g } of copies) mirror.add(g, undefined, 60)
   const stats = { plants: plants.length, pines: plants.filter((p) => p.kind === 'windpine').length, tufts: tufts.length, hung: hung[0]! + hung[1]!, items: items.length }
   return { object, items, stats, relight: light, update() {
-    const eye = ctx.camera.position, level = Math.round((ctx.renderer as unknown as { quality: number }).quality); grass.update(eye)
-    for (const s of squares) { const b = s.mesh.geometry.boundingSphere!; s.mesh.visible = b.center.distanceTo(eye) - b.radius < s.far * (level > 1 ? 1 : level > 0 ? 0.75 : 0.4); s.mesh.castShadow = s.cast && level > 0 }
+    const eye = ctx.camera.position, level = Math.round((ctx.renderer as unknown as { quality: number }).quality); grass.update(eye); if (carpet) carpet.object.visible = level > 0
+    for (const s of squares) { const b = s.mesh.geometry.boundingSphere!; s.mesh.visible = b.center.distanceTo(eye) - b.radius < s.far * (level > 1 ? 1 : level > 0 ? 0.6 : 0.4); s.mesh.castShadow = s.cast && level > 0 }
   }, dispose() { object.removeFromParent(); woods.dispose(); carpet?.dispose(); grass.dispose(); for (const t of trash) t.dispose(); for (const { g } of copies) g.dispose() } }
 }

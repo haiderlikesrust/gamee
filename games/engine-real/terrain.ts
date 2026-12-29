@@ -287,7 +287,7 @@ export class Terrain {
   }
 
   private frame() {
-    const cam = this.ctx.camera, e = this.u.uEye.value.setFromMatrixPosition(cam.matrixWorld), r = (CELLS * this.cell) / 2, near = this.ctx.renderer.quality === 0 ? 0.6 : 1
+    const cam = this.ctx.camera, e = this.u.uEye.value.setFromMatrixPosition(cam.matrixWorld), r = (CELLS * this.cell) / 2, q = this.ctx.renderer.quality, near = q === 0 ? 0.6 : q === 1 && this.grown ? 0.8 : 1 /* A wide land is most of what the middle step draws. */
     this.u.uSea.value = this.sea ? 1 : 0
     FR.setFromProjectionMatrix(M4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
     // The slide into the coarser shape has to end where the coarser level begins, on weak machines too.

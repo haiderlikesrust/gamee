@@ -292,7 +292,7 @@ export function cliffs(ctx: Ctx, course: RoadCourse, land: CoastLand, mirror: Li
   { const n = coastline.length; for (let i = 4; i < n - 4; i += 1) { if (hash(i, 1, 95) > 0.3) continue; const [x, z] = coastline[i]!, a = H(x + 5, z) - H(x - 5, z), b = H(x, z + 5) - H(x, z - 5), q = 1 / Math.max(0.1, Math.hypot(a, b)); if (Math.hypot(a, b) < 2.2) continue; const d = 5 + 20 * hash(i, 2, 95) ** 1.5, X = x - a * q * d, Z = z - b * q * d, r = 1.4 + 3.6 * hash(i, 3, 95) ** 2, y = H(X, Z); if (y < -9 || y > 0.4) continue; teeth.push({ x: X, y: Math.max(y, -2.2) + r * 0.25, z: Z, size: r * 1.7 }) } }
 
   // Weaker machines see the finest shape only at arm's length.
-  const keenOf = () => [0.1, 0.4, 1][clamp(Math.round(ctx.renderer.quality), 0, 2)]!, half = (k: number) => [0.42, 0.7, 1][k < 0.2 ? 0 : k < 0.7 ? 1 : 2]!; let keen = keenOf(), made = keen
+  const keenOf = () => [0.1, 0.4, 1][clamp(Math.round(ctx.renderer.quality), 0, 2)]!, half = (k: number) => [0.34, 0.55, 1][k < 0.2 ? 0 : k < 0.7 ? 1 : 2]!; let keen = keenOf(), made = keen
   // Shapes in three grades. The finest grows when the camera comes near, a few milliseconds in every picture, and is given back far away.
   interface Part { kind: 'wall' | 'crust' | 'isle'; at: THREE.Vector3; radius: number; mesh: (THREE.Mesh | null)[]; /** Metres up to which the finest and the middle shape are shown. */ close: number; fine: number; grow: (() => Generator<undefined, THREE.BufferGeometry | null>) | null }
   const parts: Part[] = [], silent: THREE.BufferGeometry[] = [], lone = skin(ctx, true), add = (g: THREE.BufferGeometry, m0: THREE.Material = mat) => { const m = new THREE.Mesh(g, m0); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; if (g.userData.place) { m.matrix.copy(g.userData.place as THREE.Matrix4); m.matrixWorldNeedsUpdate = true } m.visible = false; object.add(m); return m }, tris = (g: THREE.BufferGeometry) => g.getIndex()!.count / 3
@@ -316,6 +316,10 @@ export function cliffs(ctx: Ctx, course: RoadCourse, land: CoastLand, mirror: Li
   // Far away sixteen squares are one mesh.
   let walled = 0; const blocks: { at: THREE.Vector3; radius: number; mesh: THREE.Mesh; list: Part[]; on: boolean }[] = [], blockOf = new Map<string, Part[]>(); for (const p of parts) { const k = p.kind === 'wall' ? `wall ${walled++ >> 2}` : `${Math.floor(p.at.x / (TILE * 4))},${Math.floor(p.at.z / (TILE * 4))}`, l = blockOf.get(k) ?? []; l.push(p); blockOf.set(k, l) }
   for (const list of blockOf.values()) { if (list.length < 2) continue; const g = mergeGeometries(list.map((p) => (p.mesh[2] ?? p.mesh[1])!.geometry)); g.computeBoundingSphere(); blocks.push({ at: g.boundingSphere!.center.clone(), radius: g.boundingSphere!.radius, mesh: add(g, list[0]!.kind === 'wall' ? mat : lone), list, on: false }) }
+  for (const b of blocks) b.mesh.name = 'far cliffs'; for (const p of parts) for (const m of p.mesh) if (m) m.name = p.kind
+  // Weaker machines draw what is still farther in bigger pieces: the same shapes, a fraction of the calls. Made when it is needed for the first time.
+  let regions: { at: THREE.Vector3; radius: number; mesh: THREE.Mesh; list: typeof blocks }[] | null = null
+  const region = () => { const by = new Map<string, typeof blocks>(); for (const b of blocks) { const k = `${b.list[0]!.kind} ${Math.floor(b.at.x / 560)},${Math.floor(b.at.z / 560)}`, l = by.get(k) ?? []; l.push(b); by.set(k, l) } return [...by.values()].filter((l) => l.length > 1).map((list) => { const g = mergeGeometries(list.map((b) => b.mesh.geometry)); g.computeBoundingSphere(); const mesh = add(g, list[0]!.mesh.material as THREE.Material); mesh.name = 'farthest cliffs'; mesh.castShadow = false; return { at: g.boundingSphere!.center.clone(), radius: g.boundingSphere!.radius, mesh, list } }) }
   const whole = new Map<Part, { on: boolean }>(); for (const b of blocks) for (const p of b.list) whole.set(p, b)
   // The land goes down where rock stands on it, or it would look out through the joints.
   land.sink((x, z) => { const c = cell(x, z), deep = walls.has(c) ? 1.5 : 2.6 * clamp(slope(x, z)[2], 1, 2.2); for (let b = -3; b < 4; b++) for (let a = -3; a < 4; a++) if (a * a + b * b < 11 && !hidden.has(c + b * 4000 + a)) return 0; return Math.min(deep, Math.max(0, H(x, z) - 0.9)) /* Never down to the sea: it would shine under the rock. */ }, sx0 - 200, sz0, sx1 + 60, sz1)
@@ -333,7 +337,7 @@ export function cliffs(ctx: Ctx, course: RoadCourse, land: CoastLand, mirror: Li
   { let n = 0; for (const l of ledges) { const y = top(l.x, l.z); if (y === null || !(Math.abs(y - l.y) < 0.8)) continue; l.y = y; ledges[n++] = l } stats.hung = ledges.length - n; ledges.length = n }
   // Stacks and the arch.
   const isles = [...STACKS.map(([x, z, r, h], i) => ({ x, z, of: stack(x, z, r * 0.98, h, 900 + i * 7) })), { x: ARCH.x, z: ARCH.z, of: arch({ ...ARCH }, 990) }], shore: [number, number][] = []
-  isles.forEach((q, i) => { const g = crag(q.of, q.x, q.z, 0.8, 900 + i), l = crag(q.of, q.x, q.z, 2.1, 900 + i), p = g.getAttribute('position'), a = add(g), b = add(l); a.material = b.material = lone; stats.middle! += g.getIndex()!.count / 3; stats.far! += l.getIndex()!.count / 3; for (let k = 0; k < p.count; k += 2) if (Math.abs(p.getY(k) - 0.2) < 0.6) shore.push([p.getX(k), p.getZ(k)]); parts.push({ kind: 'isle', at: g.boundingSphere!.center.clone(), radius: g.boundingSphere!.radius, mesh: [null, a, b], close: 0, fine: 560, grow: null }) })
+  isles.forEach((q, i) => { const g = crag(q.of, q.x, q.z, 0.8, 900 + i), l = crag(q.of, q.x, q.z, 2.1, 900 + i), p = g.getAttribute('position'), a = add(g), b = add(l); a.material = b.material = lone; stats.middle! += g.getIndex()!.count / 3; stats.far! += l.getIndex()!.count / 3; for (let k = 0; k < p.count; k += 2) if (Math.abs(p.getY(k) - 0.2) < 0.6) shore.push([p.getX(k), p.getZ(k)]); parts.push({ kind: 'isle', at: g.boundingSphere!.center.clone(), radius: g.boundingSphere!.radius, mesh: [null, a, b], close: 0, fine: 560 * half(keen), grow: null }) })
 
   // Phones keep a third of the corners of the blocks. Nobody sees it there, and their memory is small.
   const few = ctx.renderer.touch, grade = (size: number) => few ? (size > 3 ? 2 : size > 1 ? 0 : 1) : size > 3 ? 3 : size > 1.7 ? 2 : size > 0.6 ? 0 : 1, coarse = (size: number) => size > 2.6 ? (few ? 0 : 2) : size > 1.7 && !few ? 0 : 1
@@ -354,8 +358,8 @@ export function cliffs(ctx: Ctx, course: RoadCourse, land: CoastLand, mirror: Li
   const heaps: { at: THREE.Vector3; big: THREE.Mesh | null; low: THREE.Mesh | null; small: THREE.Mesh | null; wide: Wide }[] = []
   // From 260 m on only the big stones are left, one mesh for sixteen squares.
   interface Wide { heap: Heap; mesh: THREE.Mesh | null; near: number } const wides = new Map<string, Wide>()
-  for (const [key, l] of cells) { const a = new Heap(), b = new Heap(), c = new Heap(), kw = key.split(',').map((q) => Math.floor(+q / 4)).join(), wide = wides.get(kw) ?? { heap: new Heap(), mesh: null, near: 0 }; wides.set(kw, wide); for (const { s, k } of l) { const f = kinds[k % 6]!; (s.size > 0.7 ? a : b).add(f[grade(s.size)]!, s, k, 0.95); if (s.size > 1.5) wide.heap.add(f[s.size > 2.6 ? 0 : 1]!, s, k, 0.95); if (s.size > 0.9) c.add(f[coarse(s.size)]!, s, k, 0.95) } const make = (h: Heap, cast: boolean) => { if (!h.count) return null; const m = add(h.build()); stats.stones! += h.triangles; m.castShadow = cast; return m }, A = make(a, true), B = make(b, false), L = make(c, false); heaps.push({ at: ((A ?? B)!.geometry.userData.mid as THREE.Vector3).clone(), big: A, low: L, small: B, wide }) }
-  for (const q of wides.values()) if (q.heap.count) { q.mesh = add(q.heap.build()); q.mesh.castShadow = false; stats.stones! += q.heap.triangles }
+  for (const [key, l] of cells) { const a = new Heap(), b = new Heap(), c = new Heap(), kw = key.split(',').map((q) => Math.floor(+q / 4)).join(), wide = wides.get(kw) ?? { heap: new Heap(), mesh: null, near: 0 }; wides.set(kw, wide); for (const { s, k } of l) { const f = kinds[k % 6]!; (s.size > 0.7 ? a : b).add(f[grade(s.size)]!, s, k, 0.95); if (s.size > 1.5) wide.heap.add(f[s.size > 2.6 ? 0 : 1]!, s, k, 0.95); if (s.size > 0.9) c.add(f[coarse(s.size)]!, s, k, 0.95) } const make = (h: Heap, cast: boolean) => { if (!h.count) return null; const m = add(h.build()); m.name = 'stones'; stats.stones! += h.triangles; m.castShadow = cast; return m }, A = make(a, true), B = make(b, false), L = make(c, false); heaps.push({ at: ((A ?? B)!.geometry.userData.mid as THREE.Vector3).clone(), big: A, low: L, small: B, wide }) }
+  for (const q of wides.values()) if (q.heap.count) { q.mesh = add(q.heap.build()); q.mesh.name = 'far stones'; q.mesh.castShadow = false; stats.stones! += q.heap.triangles }
 
   // What the mirror of the car sees of it.
   const copies: { g: THREE.BufferGeometry }[] = []
@@ -386,16 +390,18 @@ export function cliffs(ctx: Ctx, course: RoadCourse, land: CoastLand, mirror: Li
     update() {
       tick++; const jump = cam.distanceToSquared(was) > 900, moved = cam.distanceToSquared(was)
       step(2.5); if (o.close !== false && tick % 6 === 0 && work.length < 2) { let best: Part | null = null, near = 110; for (const p of parts) if (!p.mesh[0] && p.grow && !work.some((j) => j.p === p)) { const d = p.at.distanceTo(cam) - p.radius - p.close; if (d < near) { near = d; best = p } } if (best) begin(best) }
-      const now = keenOf(); if (moved < 9 && !fresh && now === keen) return; was.copy(cam); fresh = false; keen = now; const share = half(keen) / half(made), wide = 260 * half(keen)
+      const now = keenOf(); if (moved < 9 && !fresh && now === keen) return; was.copy(cam); fresh = false; keen = now; const share = half(keen) / half(made), wide = 260 * half(keen), dots = keen > 0.7 ? 1100 : keen > 0.2 ? 500 : 340
       // The weakest machines have the shade of the land, but not of each stone.
       if (shade !== keen > 0.2) { shade = keen > 0.2; for (const p of parts) for (const m of p.mesh) if (m) m.castShadow = shade; for (const b of blocks) b.mesh.castShadow = shade; for (const h of heaps) if (h.big) h.big.castShadow = shade }
       for (const b of blocks) { b.on = b.at.distanceTo(cam) - b.radius > (keen > 0.2 ? 95 * half(keen) : 12); b.mesh.visible = b.on; if (b.on) for (const p of b.list) { for (const m of p.mesh) if (m) m.visible = false; if (p.mesh[0] && p.at.distanceTo(cam) > 700) drop0(p) } }
+      if (keen < 0.7 && !regions) regions = region()
+      for (const r of regions ?? []) { const on = keen < 0.7 && r.at.distanceTo(cam) - r.radius > 110 && r.list.every((b) => b.on); r.mesh.visible = on; if (on) for (const b of r.list) b.mesh.visible = false }
       for (const p of parts) {
         if (whole.get(p)?.on) continue
         const d = Math.max(0, p.at.distanceTo(cam) - p.radius), close = d < p.close && !!p.grow; if (close && jump && !p.mesh[0] && o.close !== false) fine(p); if (p.mesh[0] && d > 700) drop0(p)
-        const show = close && p.mesh[0] ? 0 : d < p.fine * share || !p.mesh[2] ? 1 : 2; p.mesh.forEach((m, i) => { if (m) m.visible = i === show })
+        const show = close && p.mesh[0] ? 0 : d < p.fine * share || !p.mesh[2] ? 1 : 2; p.mesh.forEach((m, i) => { if (m) { m.visible = i === show; if (p.kind === 'crust') m.castShadow = shade && (keen > 0.7 || d < 25) } })
       }
-      for (const q of wides.values()) q.near = 1e9; for (const h of heaps) h.wide.near = Math.min(h.wide.near, h.at.distanceTo(cam)); for (const q of wides.values()) if (q.mesh) q.mesh.visible = q.near >= wide && q.near < 1100
+      for (const q of wides.values()) q.near = 1e9; for (const h of heaps) h.wide.near = Math.min(h.wide.near, h.at.distanceTo(cam)); for (const q of wides.values()) if (q.mesh) q.mesh.visible = q.near >= wide && q.near < dots
       for (const h of heaps) { const d = h.at.distanceTo(cam); if (h.big) h.big.visible = d < 85 * keen; if (h.low) h.low.visible = d >= 85 * keen && h.wide.near < wide && d < 420; if (h.small) h.small.visible = d < 60 * (0.4 + keen * 0.6) }
     },
     dispose() { object.removeFromParent(); object.traverse((m) => (m as THREE.Mesh).geometry?.dispose()); for (const g of silent) g.dispose(); mat.dispose(); lone.dispose(); map.dispose() },
