@@ -5,7 +5,7 @@ import { cx } from '@/components/ui'
 import { coins, parseUnits, sol, usd } from '@/lib/client'
 import { buybackRules, buybackWhen, runsByItself } from '@/lib/rules'
 import { partText } from '@/lib/step-text'
-import { COIN_SUPPLY, MILESTONES, QUOTE_DECIMALS, type BuybackSaid, type Contest, type PublicConfig } from '@/lib/types'
+import { COIN_SUPPLY, MILESTONES, QUOTE_DECIMALS, stepCost, type BuybackSaid, type Contest, type PublicConfig } from '@/lib/types'
 import { newCoinShares, percentOf } from '@/lib/prizes'
 import { earnPlan, earnSummary } from '@/components/rules/earn-ways'
 import { usablePlugins } from '@/components/rules/plugins'
@@ -14,13 +14,13 @@ import type { Plays } from '@/lib/match'
 import type { Form } from './form'
 import { CoinFace } from './logo'
 
-/** What the starter money pays for, in plain words. Milestone costs are shares of the target budget. */
+/** What the starter money pays for, in plain words. What a step costs: stepCost(). */
 function starterText(c: PublicConfig): string {
   if (c.starterBudgetUsd <= 0) return 'The first AI build begins once trades have paid for it.'
   let sum = 0
   const covered: string[] = []
   for (const m of MILESTONES) {
-    sum += (c.targetBudgetUsd * m.share) / 100
+    sum += stepCost(c.targetBudgetUsd, c.starterBudgetUsd, m.id)
     if (c.starterBudgetUsd < sum) break
     covered.push(partText(m.id))
   }

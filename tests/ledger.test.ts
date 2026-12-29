@@ -26,7 +26,7 @@ old.close()
 const { all, kvSet, run, tx, get } = await import('../src/lib/server/db')
 const { env } = await import('../src/lib/server/env')
 const L = await import('../src/lib/server/ledger')
-const { MILESTONES } = await import('../src/lib/types')
+const { MILESTONES, stepCost } = await import('../src/lib/types')
 /** A claim that has landed. income: what it divides, collected: what came in with it. */
 const claim = (signature: string, side: 'build' | 'split', income: bigint, collected = income) => {
   const ops = side === 'build' ? income : income / 2n
@@ -170,6 +170,16 @@ describe('starter money', () => {
 test('tx rolls everything back on failure', () => {
   expect(() => tx(() => { L.post({ gameId: 'b', account: 'ops', kind: 'starter', usd: 5, ref: 'x' }); throw new Error('no') })).toThrow('no')
   expect(get('SELECT 1 FROM ledger WHERE ref = ?', 'x')).toBeUndefined()
+})
+
+test('the first step may use all of the starter money, and the steps still add up', () => {
+  for (const [target, starter] of [[30, 0.5], [100, 0.5], [30, 0], [5, 0.5], [30, 50]] as const) {
+    const cost = (id: (typeof MILESTONES)[number]['id']) => stepCost(target, starter, id)
+    expect(MILESTONES.reduce((s, m) => s + cost(m.id), 0)).toBeCloseTo(target, 9)
+    expect(cost('playable')).toBeGreaterThanOrEqual(Math.min(starter, target * 0.11 - 1e-9))
+    for (const m of MILESTONES) expect(cost(m.id)).toBeGreaterThanOrEqual(0)
+  }
+  expect(stepCost(30, 0.5, 'playable')).toBe(0.5)
 })
 
 test('milestone shares cover exactly the whole target', () => {
