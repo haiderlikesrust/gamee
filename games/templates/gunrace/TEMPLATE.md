@@ -41,7 +41,7 @@ Engine: vehicle
 | `laps` | 2 | laps in a race, a bit more than two minutes each | 1 to 5 |
 | `rivals` | 7 | other cars. With 0 there is nobody to shoot at | 3 to 7 |
 | `level` | 1 | how good the computers drive: 0 easy, 1 normal, 2 hard. Only what is picked at first | 0 to 2 |
-| `gunPower` | 1 | how hard the guns hit, also those of the rivals. At 1 twenty hits from near beat a rival, at 2 ten | 0.5 to 2 |
+| `gunPower` | 1 | how hard the guns hit, also those of the rivals. At 1 about twenty-six hits from near beat a rival, at 2 thirteen | 0.5 to 2 |
 | `rounds` | 110 | ammunition. It is filled up four times a lap | 40 to 240 |
 | `shootBack` | 1 | rivals never shoot, shoot softly, or harder: 0, 1, 2. They only fire at a player in front of them | 0 to 2 |
 

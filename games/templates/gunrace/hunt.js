@@ -5,7 +5,7 @@ import { FILL, createGuns } from './cargun.js'
 // No picture and no sound in here. Whoever shows something listens with on(). The same drive and the same shots always give the same points.
 
 export const HUNT = {
-  /** What a car stands: twenty rounds from near. */ armour: 680,
+  /** What a car stands: about twenty-six rounds from near. */ armour: 880,
   /** Seconds a car is out, and how hard it is thrown round (radians a second). */ out: 2.5, spin: 2.6,
   /** Seconds without a hit after which armour mends itself, and the share of it a second. */ calm: 5, mend: 0.12,
   /** Seconds after green in which nobody shoots, so that the grid gets away. */ free: 8,

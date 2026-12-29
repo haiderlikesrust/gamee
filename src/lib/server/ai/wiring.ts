@@ -96,7 +96,8 @@ function roomsUnwired(m: Manifest, code: string): string[] {
   // Written as ctx.room, or taken out of ctx by name. A room of a dungeon that is called room is something else.
   const taken = new Set([...code.matchAll(FROM_CTX)].flatMap((x) => x[1]!.split(',').map((n) => n.split(':')[0]!.trim())))
   const has = (name: string) => taken.has(name) || new RegExp(`\\bctx\\.${name}\\b`).test(code)
-  if (!m.rooms.length) return has('room') && /\broom\.(?:shared|send|bind|fill|deal|body)\(/.test(code) ? ['The code shares things through ctx.room, but rooms in manifest.json is empty. List there how people play together, or take that code out.'] : []
+  // The armed race is for one player, and keeps the files of the realistic race letter for letter, the one for matches too. Nobody may change that one, see fixed files in parts.ts.
+  if (!m.rooms.length) return m.template !== 'gunrace' && has('room') && /\broom\.(?:shared|send|bind|fill|deal|body)\(/.test(code) ? ['The code shares things through ctx.room, but rooms in manifest.json is empty. List there how people play together, or take that code out.'] : []
   // In a parameter like ({ room }) it cannot be told whose it is, so that counts as well.
   if (!has('room') && !/\{[^{}]*\broom\b[^{}]*\}/.test(code)) return ['rooms in manifest.json says that people play together, but the code never uses ctx.room. Build it, or make rooms an empty list.']
   // Whoever plays in step needs nothing carried: every screen counts its walkers and crowds for itself.

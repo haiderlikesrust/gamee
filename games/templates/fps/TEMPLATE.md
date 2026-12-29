@@ -98,7 +98,7 @@ ctx.onRule('RULE-ID', () => { if (guns) { guns.addAmmo(1); ctx.hud.toast('Full m
 | `gold` (tier unlock) | `guns.js` | gold gun |
 | `lives`, `score` | the engine | spare lives, score multiplier for one run |
 
-The coin is spent at the field store, the crate beside the tent at the start: `STORE` in `supplies.js`. E opens the shop and the fight waits, and what is bought works at once: `coin.on('change', ...)` in `guns.js` and `player.js`.
+The coin is spent at the field store, the crate beside the tent at the start: `STORE` in `place.js`. E opens the shop and the fight waits, and what is bought works at once: `coin.on('change', ...)` in `guns.js` and `player.js`.
 
 A gun in other colours is one more entry in `LOOKS`: `{ coat: '#2f6f8f', coatAmount: 0.7, sleeveColor: '#3c4a50' }`. Any colour works, the engine turns bright ones into worn paint.
 
