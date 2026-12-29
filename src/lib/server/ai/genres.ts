@@ -502,8 +502,8 @@ export const GENRES: Record<TemplateId, Genre> = {
     near: ['racer', 'carball', 'city'],
     has: ['racer'],
     does: [
-      ['(?:super |very |highly |ultra |really )?realistic (?:\\w+ )?rac(?:e|es|ing)(?: games?| sims?)?', 'realistic (?:car |driving )+(?:games?|sims?)', 'rac(?:e|es|ing) games? (?:\\w+ ){0,3}(?:realistic|photo ?realistic)', 'rac(?:e|ing) sim(?:ulator|ulation)?s?', 'motor ?sports?', '(?:super|hyper) ?cars? rac(?:e|es|ing)', 'rac(?:e|es|ing) (?:super|hyper) ?cars?', 'gt3? rac(?:e|es|ing)', 'touring car rac(?:e|es|ing)'],
-      ['(?:cliff|coast|coastal|ocean|seaside) roads? rac(?:e|es|ing)', 'rac(?:e|es|ing) (?:\\w+ ){0,3}(?:cliff|coast|coastal) roads?', 'real racing lines?', 'braking points?'],
+      ['(?:super |very |highly |ultra |really )?realistic (?:(?!(?:go|karts?|boats?|bikes?|motor\\w*|horses?|planes?|trucks?|drones?|toys?) )\\w+ )?rac(?:e|es|ing|ers?)(?: games?| sims?)?', 'realistic (?:car |driving )+(?:games?|sims?)', 'rac(?:e|es|ing) games? (?:\\w+ ){0,3}(?:realistic|photo ?realistic)', 'rac(?:e|es|ing) (?:games? )?(?:with |in |of )?real(?:istic)? cars', 'rac(?:e|ing) sim(?:ulator|ulation)?s?', 'motor ?sports?', '(?:super|hyper) ?cars? rac(?:e|es|ing)', 'rac(?:e|es|ing) (?:super|hyper) ?cars?', 'gt3? rac(?:e|es|ing)', 'touring car rac(?:e|es|ing)'],
+      ['(?:cliff|coast|coastal|ocean|seaside) roads? rac(?:e|es|ing)', 'rac(?:e|es|ing) (?:(?!(?:go|karts?|boats?|bikes?|motor\\w*|horses?|planes?|trucks?|drones?|toys?) )\\w+ ){0,3}(?:cliff|coast|coastal) roads?', 'real racing lines?', 'braking points?'],
     ],
     abroad: ['carreras? realistas?', 'realistisches? (?:autorennen|rennspiel)', 'corridas? realistas?', 'course de voitures realiste'],
     about: [[1, 'realistic tyres?', 'grip of the tyres'], [1, 'start lights']],

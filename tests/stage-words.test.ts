@@ -7,7 +7,7 @@ import type { TemplateId } from '../src/lib/types'
 
 // Which words of a description change the stage of the create page, and what is said about those that cannot.
 
-const GAMES: TemplateId[] = ['fps', 'slasher', 'racer', 'runner', 'royale', 'dash', 'towers', 'blocks', 'football', 'carball', 'puzzle', 'cards']
+const GAMES: TemplateId[] = ['fps', 'slasher', 'racer', 'motorsport', 'runner', 'royale', 'dash', 'towers', 'blocks', 'football', 'carball', 'puzzle', 'cards']
 const lit = (text: string, template: TemplateId = 'racer') => marks(text, template).map((m) => `${m.kind}:${text.slice(m.from, m.to)}`)
 const sky = (text: string, template: TemplateId = 'racer') => { const { look } = lookOf(text, template); return `${look.time} ${look.weather}` }
 /** Only what light and sky do. */

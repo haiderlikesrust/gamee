@@ -35,7 +35,7 @@ export interface Star {
 /** kind: the folder in games/templates. For the two that are not there yet it is the name their plans give it. */
 const STARS = [
   { id: 'shooter', kind: 'fps', done: true, name: 'Modern shooter', line: 'Take a town at war, street by street.', alt: 'A soldier with a rifle in the streets of a ruined town.' },
-  { id: 'car', kind: 'motorsport', done: false, name: 'Coast Lap', line: 'Eight fast cars and one long coast road, alone or together.', alt: 'A yellow and black race car on a coast road in the evening sun.' },
+  { id: 'car', kind: 'motorsport', done: true, name: 'Coast Lap', line: 'Eight fast cars and one long coast road, alone or together.', alt: 'A yellow and black race car on a coast road in the evening sun.' },
   { id: 'hunting', kind: 'hunt', done: false, name: 'Hunting', line: 'A deep forest, and a stag that has not heard you yet.', alt: 'A stag in a misty forest.' },
 ] as const
 

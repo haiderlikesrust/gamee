@@ -1,8 +1,10 @@
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { kit } from './kit'
 
 // A game that is still being made lies in the library like all others, and nobody sees it unless a server is told to show it.
 
+// No game is hidden today. So one is hidden here, to hold the way it works for the next one.
+vi.mock('../src/lib/types', async (real) => ({ ...(await real<typeof import('../src/lib/types')>()), TEST_GAMES: ['motorsport'] }))
 await kit('test-games')
 const { isHidden, templatesOnDisk } = await import('../src/lib/server/ai/templates')
 const { kindInWords, templateFromWords } = await import('../src/lib/server/ai/plan')

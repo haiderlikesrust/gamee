@@ -15,6 +15,12 @@ const clip = (template: StageShot['template'], time: StageShot['time'] = 'day', 
   template, time, weather, film: `/brand/clips/${template}.mp4`, small: `/brand/clips/${template}-small.mp4`, tall: `/brand/clips/${template}-small.mp4`, picture: `/brand/clips/${template}.webp`, sign: null,
 })
 
+/** The three games that lead the home page have large footage there already, also out of our engine. */
+const star = (template: StageShot['template'], id: string, time: StageShot['time']): StageShot => {
+  const f = `/brand/stars/star-${id}`
+  return { template, time, weather: 'clear', film: `${f}.mp4`, small: `${f}-small.mp4`, tall: `${f}-tall-small.mp4`, picture: `${f}.webp`, tallPicture: `${f}-tall.webp`, sign: null, tallSign: null }
+}
+
 /** The lines between the two marks are written by: npx tsx scripts/stage-films.ts list */
 export const STAGE_SHOTS: readonly StageShot[] = [
   // films
@@ -41,5 +47,5 @@ export const STAGE_SHOTS: readonly StageShot[] = [
   { template: 'slasher', time: 'day', weather: 'snow', ...files('slasher-snow'), sign: [[0.28171, 0.28283], [0.44764, 0.2899], [0.44789, 0.43179], [0.2828, 0.43108]], tallSign: [[0.1061, 0.36146], [0.4807, 0.36553], [0.48077, 0.46828], [0.10769, 0.46835]] },
   { template: 'slasher', time: 'night', weather: 'snow', ...files('slasher-night-snow'), sign: [[0.28171, 0.28283], [0.44764, 0.2899], [0.44789, 0.43179], [0.2828, 0.43108]], tallSign: [[0.1061, 0.36146], [0.4807, 0.36553], [0.48077, 0.46828], [0.10769, 0.46835]] },
   // end of films
-  clip('royale'), clip('towers'), clip('dash', 'night', 'rain'), clip('carball', 'night'), clip('cards'), clip('puzzle'),
+  star('motorsport', 'car', 'dusk'), clip('royale'), clip('towers'), clip('dash', 'night', 'rain'), clip('carball', 'night'), clip('cards'), clip('puzzle'),
 ]

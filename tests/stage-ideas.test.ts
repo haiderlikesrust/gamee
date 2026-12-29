@@ -34,7 +34,7 @@ function wrong(text: string, id: TemplateId): string[] {
 const LINES = ALL.flatMap(([, g]) => [...g.heroes, ...g.places.map((l) => l.split('|')[1]!), ...g.twists])
 
 describe('the lists', () => {
-  test('twelve of each for all twelve games, and no line twice', () => {
+  test('twelve of each for every game, and no line twice', () => {
     expect(ALL.map(([id]) => id).toSorted()).toEqual(templatesOnDisk().toSorted())
     for (const [id, g] of ALL) expect([id, g.heroes.length, g.places.length, g.twists.length]).toEqual([id, 12, 12, 12])
     // A held part tells which game it belongs to.

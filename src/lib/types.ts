@@ -58,7 +58,7 @@ export const TEMPLATES = {
 export type TemplateId = keyof typeof TEMPLATES
 export const TEMPLATE_IDS = Object.keys(TEMPLATES) as [TemplateId, ...TemplateId[]]
 /** Not finished: only a server whose PLOOT_TEST_GAMES names one shows it anywhere. Take it out of this list to release it. See isHidden() in templates.ts. */
-export const TEST_GAMES: readonly TemplateId[] = ['motorsport']
+export const TEST_GAMES: readonly TemplateId[] = []
 
 export const BUILDERS = ['claude', 'chatgpt'] as const
 export type Builder = (typeof BUILDERS)[number]

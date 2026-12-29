@@ -17,6 +17,13 @@ interface Game {
 }
 
 export const GAMES: Partial<Record<TemplateId, Game>> = {
+  // It has one coast road, one evening and one car, see ask/cannot-race.ts. So its places are what stands beside that road.
+  motorsport: {
+    say: (h, p) => `A realistic car race ${p}. You are ${h}.`,
+    heroes: ['a florist who brakes too late', 'a taxi driver on a day off', 'a grandpa with brand new gloves', 'a librarian who loves loud engines', 'a surfer who misses the tide', 'a judge who hates speed limits', 'a chess player who plans every bend', 'a vet with a very calm parrot', 'a piano teacher with perfect timing', 'a lift operator who wants to go sideways', 'a twin who has to beat the other twin', 'a nurse with very steady hands'],
+    places: ['past|a lighthouse that winks at you', 'past|a whale that came to watch', 'past|a picnic nobody wants to leave', 'over|a bridge full of sleepy seagulls', 'through|a tunnel that hums along', 'above|a bay full of white sails', 'past|a snack bar with the best view', 'past|a wedding on the cliff', 'above|the calmest sea in years', 'past|a hill of cheering grandmas', 'past|a giant rubber duck in the bay', 'along|the cliffs just before dinner'],
+    twists: ['Every rival has a silly name and a serious face', 'Your car wears the colours of a wasp', 'The lighthouse keeper waves when you lead', 'The quietest rival is the most dangerous one', 'Nobody remembers who came second', 'Your grandmother holds the lap record', 'One rival always brakes far too late', 'The last bend decides everything', 'Fans cheer from the roofs of their camper vans', 'The loser washes all eight cars', 'Seagulls cheer for whoever is last', 'Every rival thinks they taught you to drive'],
+  },
   racer: {
     say: (h, p) => `You are ${h}. Race karts ${p}.`,
     heroes: ['a cat with a noodle cart', 'a grandma in a turbo armchair', 'a penguin on a rocket sled', 'a postman with nine lost parcels', 'a baker in a bathtub on wheels', 'a farmer on an angry lawn mower', 'a goose that stole the keys', 'a snail with a jet engine', 'a chauffeur who is late for a wedding', 'a dentist in a giant shoe', 'a sleepy bear in a shopping cart', 'two squirrels sharing one helmet'],
@@ -145,6 +152,13 @@ const FOG = turn('fog', 'Bring fog', 'There is thick fog.', SNOW.said), RAIN = t
 
 /** The best first. The sky comes behind them, where the game has one. */
 const TURNS: Partial<Record<TemplateId, Turn[]>> = {
+  motorsport: [
+    turn('champion', 'Add a champion', 'The champion starts right beside you.', BOSS), turn('clock', 'Against the clock', 'There are no rivals, only the clock.', /clock|no rivals|alone/i),
+    turn('short', 'Just one lap', 'A race has one lap.', /\blaps?\b/i), turn('hard', 'Better rivals', 'The other drivers are very hard to beat.', /(?:hard|easy) to beat/i),
+    turn('gold', 'Paint it gold', 'Your car is gold.', /\bgold/i), turn('wasp', 'Black and yellow', 'Your car is black and yellow.', /\b(?:black|yellow|wasp)\b/i),
+    turn('fans', 'Add cheering fans', 'Fans stand behind the walls and cheer.', /\bfans?\b|crowd|cheer/i), turn('whale', 'Add a whale', 'A whale jumps out of the sea.', /\bwhales?\b/i),
+    turn('balloons', 'Add balloons', 'Hot air balloons float over the sea.', /balloons?/i), turn('names', 'Name the rivals', 'Every rival has a name and a number.', /\bnames?\b/i),
+  ],
   racer: [
     turn('chase', 'Somebody follows you', 'Somebody follows you and gets faster.', /follow|chas|behind you/i), turn('narrow', 'Shrink the road', 'The road gets narrower every lap.', /narrow/i),
     turn('cargo', 'Carry something', 'You carry a tall cake that must not fall.', /spill|carr(?:y|ies)|cargo|deliver|parcel|cake/i), turn('jumps', 'Add big jumps', 'There are big jumps over deep gaps.', /\bjump|ramp|backflip/i),
@@ -228,7 +242,7 @@ const TURNS: Partial<Record<TemplateId, Turn[]>> = {
     turn('secret', 'Hide a card', 'Every rival hides one secret card.', /secret|hides?\b/i), turn('traps', 'Add trap cards', 'Some creatures lie in wait and jump out.', /\btraps?\b|in wait/i),
   ],
 }
-const SKY: Partial<Record<TemplateId, Turn[]>> = { cards: [], puzzle: [] }
+const SKY: Partial<Record<TemplateId, Turn[]>> = { cards: [], puzzle: [], motorsport: [] }
 /** Everything a game can offer, for the test and for finding a sentence again. */
 export const turnsOf = (template: TemplateId): Turn[] => {
   const own = TURNS[template] ?? [], sky = SKY[template] ?? [NIGHT, SNOW, FOG, RAIN]
