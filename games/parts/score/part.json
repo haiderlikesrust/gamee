@@ -1,0 +1,29 @@
+{
+  "id": "score",
+  "v": 1,
+  "name": "Points for good shooting",
+  "what": "Rows, head shots, precision and speed pay more.",
+  "from": "fps",
+  "files": ["score.js"],
+  "how": "set",
+  "look": ["real"],
+  "tried": ["fps"],
+  "needs": ["operation", "guns"],
+  "gives": ["points"],
+  "holds": ["points"],
+  "params": { "killPoints": 100, "headPoints": 50, "comboSeconds": 6, "comboMost": 6, "advance": 0.06, "stagePoints": 500, "precisionPoints": 800, "speedPoints": 12 },
+  "dials": [],
+  "moments": [],
+  "prove": null,
+  "points": { "second": 0, "run": 0 },
+  "cost": 1,
+  "matches": true,
+  "touch": true,
+  "words": [],
+  "use": [
+    { "file": "main.js", "add": "score = createScore(ctx, operation)", "where": "in startRun, after the operation" },
+    { "file": "main.js", "add": "score.update(dt, guns)", "where": "the last thing in update" }
+  ],
+  "close": ["missions"],
+  "mistakes": "Whoever raises points raises scoring in the manifest too. Nothing may pay again and again without an end."
+}

@@ -1,0 +1,44 @@
+{
+  "id": "enemies",
+  "v": 1,
+  "name": "Men who shoot back",
+  "what": "Seven kinds of soldiers who take cover, go around and throw.",
+  "from": "fps",
+  "files": ["enemies.js"],
+  "how": "set",
+  "look": ["real"],
+  "tried": ["fps"],
+  "needs": ["map", "cover", "places", "body"],
+  "gives": ["enemies"],
+  "holds": [],
+  "params": { "enemyHealth": 1, "enemyDamage": 1, "enemySkill": 0.38, "enemyCount": 1, "enemyPace": 1, "grenadeChance": 0.3, "heavyArmour": 480, "heavyHealth": 440, "roundHarder": 0.2 },
+  "dials": [
+    { "key": "enemyCount", "label": "Number of enemies", "hint": "1 is about fifty in the first mission, 2 is twice as many.", "min": 0.5, "max": 2, "step": 0.1 },
+    { "key": "enemyHealth", "label": "How tough enemies are", "hint": "1 is normal, 2 is twice as much.", "min": 0.5, "max": 3, "step": 0.1 },
+    { "key": "enemyDamage", "label": "How hard enemies hit", "hint": "1 is normal, 2 is twice as much.", "min": 0.2, "max": 2.5, "step": 0.1 },
+    { "key": "enemySkill", "label": "How well enemies aim", "hint": "0.1 misses a lot, 0.8 hardly ever.", "min": 0.1, "max": 0.8, "step": 0.02 },
+    { "key": "enemyPace", "label": "How hard enemies push", "hint": "How often they go around, throw and attack. 1 is normal.", "min": 0.3, "max": 2, "step": 0.1 }
+  ],
+  "moments": [
+    { "key": "enemy-beaten", "label": "an enemy falls" },
+    { "key": "headshot", "label": "an enemy is beaten with a head shot" },
+    { "key": "grenade-hit", "label": "an enemy is beaten with a grenade" },
+    { "key": "melee-kill", "label": "an enemy is beaten at close range" },
+    { "key": "chain-four", "label": "four enemies are beaten without a break" },
+    { "key": "armour-broken", "label": "the plates of the armoured gunner break" },
+    { "key": "boss-comes", "label": "the armoured gunner arrives" },
+    { "key": "boss-beaten", "label": "the armoured gunner falls" }
+  ],
+  "prove": "enemy-beaten",
+  "points": { "second": 0, "run": 0 },
+  "cost": 3,
+  "matches": true,
+  "touch": true,
+  "words": [],
+  "use": [
+    { "file": "main.js", "add": "prepareEnemies(ctx, [...new Set(MISSIONS.map((m) => m.side))])", "where": "in setup, before the map" },
+    { "file": "main.js", "add": "enemies = createEnemies(ctx, place, { fall: (mob, hit) => fall(ctx, mob, hit)", "where": "in startRun, after player and guns" }
+  ],
+  "close": ["missions"],
+  "mistakes": "At most about ten at once. Another map works when place brings cover, posts, named, from and zones. Their moments are rung in main.js."
+}

@@ -1,0 +1,39 @@
+{
+  "id": "missions",
+  "v": 1,
+  "name": "Missions from data",
+  "what": "What a run is about: take, clear, hold, reach, own kinds of goals.",
+  "from": "fps",
+  "files": ["missions.js"],
+  "how": "set",
+  "look": ["real"],
+  "tried": ["fps"],
+  "needs": ["map", "enemies"],
+  "gives": ["operation"],
+  "holds": [],
+  "params": { "rounds": 2, "holdSeconds": 60 },
+  "dials": [
+    { "key": "holdSeconds", "label": "Length of a counter attack", "hint": "Seconds a position has to be held.", "min": 20, "max": 120, "step": 5 },
+    { "key": "rounds", "label": "Missions in a run", "hint": "Every other one starts at the far end of the town. Each one is harder.", "min": 1, "max": 4, "step": 1 }
+  ],
+  "moments": [
+    { "key": "position-taken", "label": "a position is captured" },
+    { "key": "house-cleared", "label": "the building is cleared" },
+    { "key": "counter-attack", "label": "the counter attack starts" },
+    { "key": "counter-beaten", "label": "the counter attack is beaten" },
+    { "key": "mission-cleared", "label": "a mission is won" },
+    { "key": "won", "label": "the last mission of a run is won" }
+  ],
+  "prove": "position-taken",
+  "points": { "second": 0, "run": 0 },
+  "cost": 1,
+  "matches": true,
+  "touch": true,
+  "words": [],
+  "use": [
+    { "file": "main.js", "add": "operation = play(ctx, { missions: MISSIONS, kinds: KINDS, zones: ZONES, place, enemies", "where": "in startRun, after the enemies" },
+    { "file": "main.js", "add": "operation.update(dt)", "where": "the first thing in update" }
+  ],
+  "close": ["carry", "charge"],
+  "mistakes": "A new goal is one entry in KINDS and a stage that names it. A stage pays by itself, never add points for reaching it."
+}

@@ -1,0 +1,39 @@
+{
+  "id": "race-rules",
+  "v": 1,
+  "name": "Rules of a race",
+  "what": "Lights, gates, laps, places, and what they pay.",
+  "from": "motorsport",
+  "files": ["race.js", "points.js", "net.js", "unseen.js"],
+  "how": "set",
+  "look": ["real"],
+  "tried": ["motorsport", "gunrace"],
+  "needs": ["course", "car"],
+  "gives": ["race", "points"],
+  "holds": ["points"],
+  "params": { "laps": 2 },
+  "dials": [
+    { "key": "laps", "label": "Laps", "hint": "One lap is 6.4 kilometres, a bit more than two minutes.", "min": 1, "max": 5, "step": 1 }
+  ],
+  "moments": [
+    { "key": "sharp-start", "label": "a player hits the green light" },
+    { "key": "overtake", "label": "a player moves up a place" },
+    { "key": "lead", "label": "a player takes the lead" },
+    { "key": "lap-finished", "label": "a lap is finished" },
+    { "key": "best-lap", "label": "a player beats their own best lap" },
+    { "key": "race-finished", "label": "a race is finished" },
+    { "key": "podium", "label": "a race ends in the first three" },
+    { "key": "race-won", "label": "a race is won" }
+  ],
+  "prove": "lap-finished",
+  "points": { "second": 0, "run": 0 },
+  "cost": 2,
+  "matches": true,
+  "touch": false,
+  "words": [],
+  "use": [
+    { "file": "main.js", "add": "race.step(dt)", "where": "the first thing in update" }
+  ],
+  "close": ["car-gun"],
+  "mistakes": "Only TABLE in points.js may change, within the limits its guide names. race.js, net.js and unseen.js are fixed. Listen with race.on(), never write into a race."
+}

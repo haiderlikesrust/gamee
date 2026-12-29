@@ -1,0 +1,28 @@
+{
+  "id": "race-sound",
+  "v": 1,
+  "name": "Sound and smoke of a car",
+  "what": "Engine, tyres, wind, smoke, dust, sparks.",
+  "from": "motorsport",
+  "files": ["sound.js", "effects.js"],
+  "how": "set",
+  "look": ["real"],
+  "tried": ["motorsport", "gunrace"],
+  "needs": ["course", "car"],
+  "gives": [],
+  "holds": [],
+  "params": {},
+  "dials": [],
+  "moments": [],
+  "prove": null,
+  "points": { "second": 0, "run": 0 },
+  "cost": 1,
+  "matches": true,
+  "touch": false,
+  "words": [],
+  "use": [
+    { "file": "main.js", "add": "sound = createSound(ctx, scene, cars)", "where": "in setup, only when somebody looks (not ctx.unseen)" }
+  ],
+  "close": ["race-view"],
+  "mistakes": "Only the picture and the ear: nothing here may change a race. Chance comes from its own Rng."
+}

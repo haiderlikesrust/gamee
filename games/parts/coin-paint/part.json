@@ -1,0 +1,28 @@
+{
+  "id": "coin-paint",
+  "v": 1,
+  "name": "The coin on the car",
+  "what": "The colours, logo and name of the coin on the own car, and the gold car.",
+  "from": "motorsport",
+  "files": ["paint.js"],
+  "how": "set",
+  "look": ["real"],
+  "tried": ["motorsport", "gunrace"],
+  "needs": ["car"],
+  "gives": [],
+  "holds": [],
+  "params": {},
+  "dials": [],
+  "moments": [],
+  "prove": null,
+  "points": { "second": 0, "run": 0 },
+  "cost": 1,
+  "matches": true,
+  "touch": false,
+  "words": [],
+  "use": [
+    { "file": "cars.js", "add": "import { coinOf, ownLivery, signTail } from './paint.js'", "where": "at the top" }
+  ],
+  "close": ["coast"],
+  "mistakes": "Own colours are returned by ownLivery. Keep the emblem and the gold car. Never a real make, badge or team."
+}
