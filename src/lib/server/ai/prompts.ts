@@ -113,7 +113,7 @@ export function taskPrompt(c: BuildContext, small = false, now: PlaysNow | null 
     parts.push(`# Job: fix bugs\nFind and fix the causes of the problems below in the live game (version ${game.version_n}). Change as little as possible: no new features, no redesign, and do not raise the scoring limits. Stacks point at these files, but lines may have moved if a report is from an older version. Some reports may be vague or wrong. Fix what you can confirm in the code. In finish, list in fixed_bugs the ids you really fixed.`)
     for (const b of c.bugs) parts.push(`Report ${b.id}, ${b.source === 'auto' ? 'caught automatically' : 'written by a player'}, seen ${b.count} ${b.count === 1 ? 'time' : 'times'}, first in version ${b.version_n}:\n${untrusted('bug report', bugText(game.id, b))}`)
   } else if (c.part) {
-    parts.push(partTask(c), ...briefPart(c), ...secondPart(c, small), ...partsPart(c), ...orderPart(c))
+    parts.push(partTask(c), ...(now ? [playsNowPart(now)] : []), ...briefPart(c), ...secondPart(c, small), ...partsPart(c), ...orderPart(c))
     if (settings.never) parts.push(neverPart(settings.never))
     return parts.join('\n\n')
   } else if (c.guard) {

@@ -25,6 +25,7 @@ import { withoutBuybacks } from './read/buyback'
 import { secondOf } from './second'
 import { askInBuild, object } from './small-model'
 import { publicText } from './tools'
+import { moveApart } from './missing-part'
 import { hashSource, versionDir } from './versions'
 
 // The plan for a new game, written by a small model before the first line of code: what a player sees first, what the
@@ -255,6 +256,8 @@ export function designPart(c: BuildContext): string[] {
   if (whole && d.parts.length) lines.push(`Parts: ${d.parts.map((p) => `${p.name} (${p.is === 'here' ? 'the starting game has it' : p.is === 'change' ? 'to be changed' : missing(c, p.name)}${p.note ? `, ${p.note.replace(/[.!]+$/, '')}` : ''})`).join('; ')}`)
   const out = [`# The plan for this game\nIt was written before the first code, so that this game does not play like its starting game. The creator, the brief, the locks and the rules count more wherever they say something else.${first ? '' : ' So does what the creator has changed in the game since then.'} Leave out what the engine cannot do. The name of the game stays.\n${untrusted('plan', lines.join('\n'))}`]
   if (!holds) return out
+  // What failed or waits stands in laterPart(), and it says there that nobody builds it here.
+  if (!inIt && moveApart(c.game.id)) return withSame()
   if (whole && !inIt) {
     out.push(`# Build the special move first\nOnly what the creator asks for in this job counts more, when the budget does not reach for both. ${first ? 'Build it small and whole, in a new file, before colours and texts.' : 'It is not in the game yet, so it comes before ideas of your own.'}
 - Add { "key": "${MOVE_KEY}", "label": "..." } to moments, with the label from the plan, and call ctx.moment('${MOVE_KEY}') where a player has done it.
@@ -263,14 +266,18 @@ export function designPart(c: BuildContext): string[] {
 - Teach bot(ctx) to do it within 15 seconds by playing. A call of the moment from bot(ctx) itself proves nothing.
 - Points for it stay within the scoring limits.`)
   } else if (inIt) out.push(`# The special move is in the game\nKeep it, and the moment "${MOVE_KEY}" where it happens, unless the creator asks for something else.${core ? ' Make it matter more in this step: more places that ask for it, and something that is hard to beat without it.' : ''}`)
-  if (core && check?.same.length) out.push(`# Still like the starting game\nA comparison of the last version found this. Change it where this step can.\n${untrusted('comparison', check.same.map((s) => `- ${s}`).join('\n'))}`)
-  return out
+  return withSame()
+
+  function withSame(): string[] {
+    if (core && check?.same.length) out.push(`# Still like the starting game\nA comparison of the last version found this. Change it where this step can.\n${untrusted('comparison', check.same.map((s) => `- ${s}`).join('\n'))}`)
+    return out
+  }
 }
 
 /** For every playtest, so that the builder hears of it while it can still do something. */
 export function moveSeen(c: BuildContext, r: PlaytestReport): string {
   const plan = c.job.kind === 'autofix' ? null : planOfGame(c.game.id)
-  if (!plan || !moveHolds(c.game, plan) || (c.job.milestone !== 'playable' && c.job.milestone !== 'core')) return ''
+  if (!plan || !moveHolds(c.game, plan) || (c.job.milestone !== 'playable' && c.job.milestone !== 'core') || moveApart(c.game.id)) return ''
   return r.moments.includes(MOVE_KEY) ? '\nThe special move of the plan: our test player has done it.' : '\nThe special move of the plan: our test player has not done it yet.'
 }
 /** The picture of a test is taken after the special move. Null for a game without a plan. A mix has a picture of its own. */

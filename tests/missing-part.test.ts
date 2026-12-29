@@ -124,6 +124,19 @@ describe('one card from the words of the creator', () => {
     rmSync(path.join(src, 'parts.json'))
     expect(M.laterPart(c)).toEqual([])
   })
+  test('the special move belongs to the first version, and becomes a part only when that one did not bring it. It is never ordered twice', async () => {
+    const id = await coin(undefined, { first: false, parts: [], move: 'Grappling hook' }), src = path.join(V.versionDir(id, 1), 'src')
+    const c = (milestone: string) => ({ game: row(id), job: { kind: 'milestone', milestone }, from: 1, bugs: [], redo: null, resumed: false, orders: { locks: [], tests: [], before: {} }, ws: { root: src, original: { ...MANIFEST, moments: [], dials: [], rooms: [], without: [], look: 'soft' } } } as unknown as Parameters<typeof M.laterPart>[0])
+    expect([M.laterPart(c('playable')), K.designPart(c('playable')).join('\n').includes('# Build the special move first')]).toEqual([[], true])
+    // It went live without it.
+    D.run(`INSERT INTO jobs(id, game_id, kind, milestone, status, budget_usd, spent_usd, attempt, created_at, started_at, finished_at) VALUES(?,?,'milestone','playable','passed',1,1,1,1,1,2)`, `${id}-first`, id)
+    const job = next(id)!
+    expect(job).toMatchObject({ kind: 'request', instructions: 'Build a missing part: grappling hook' })
+    // Its moment is the one of the plan, so everybody who asks for the special move finds it.
+    expect(M.partOf(id, job.card)!.key).toBe(K.MOVE_KEY)
+    expect(M.laterPart(c('core')).join()).toContain('- grappling hook')
+    expect(K.designPart(c('core')).join('\n')).not.toContain('# Build the special move first')
+  })
   test('half a dollar is enough to begin, and without it the page says how much is missing', async () => {
     const id = await coin(undefined, { usd: 0.2 })
     expect(next(id)).toBeUndefined()

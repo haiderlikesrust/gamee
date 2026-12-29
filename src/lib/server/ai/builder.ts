@@ -37,7 +37,7 @@ import { speedOf } from './speeds'
 import { checkManifest, fileTool, publicText, texturePath, ToolError, TOOLS, type Workspace } from './tools'
 import { onClock, timed } from './times'
 import { costOf, gateOf, keep, noteSame, wentLive } from './tryouts'
-import { build, copySource, hashSource, jobDir, publish, removeDir, snapshot, tryDir, versionDir, versionFile, type Tested } from './versions'
+import { AGAIN, build, copySource, hashSource, jobDir, publish, removeDir, snapshot, tryDir, versionDir, versionFile, type Tested } from './versions'
 
 export const MAX_TURNS = 60
 const MAX_TEXTURES = 6
@@ -263,7 +263,7 @@ async function runClaimed(job: JobRow, stop: AbortSignal): Promise<void> {
         if (no) return no
         // One build for all of them. Nobody writes into its folder until the last one is done.
         const [rooms, ...long] = await Promise.allSettled([
-          t.report.rooms === undefined ? testTogether(game.id, out, signal) : t.report.rooms,
+          t.report.rooms === undefined ? timed('rooms', () => testTogether(game.id, out, signal)) : t.report.rooms,
           ...Array.from({ length: SOAK.times }, () => playing((begun) => playtest(game.id, out, { signal, begun, seconds: SOAK.seconds }))),
         ] as const)
         for (const r of [rooms!, ...long]) if (r.status === 'rejected') throw r.reason
@@ -306,7 +306,7 @@ async function runClaimed(job: JobRow, stop: AbortSignal): Promise<void> {
       context.guard = { part, key: foundKey(part.card), before: worldOf(path.join(versionDir(game.id, from), 'src')), was: was.report, where: was.where, together: rooms === 'works' }
     } else if (missing) {
       const row = get<{ rooms: string | null; playtest: string | null }>('SELECT rooms, playtest FROM versions WHERE game_id = ? AND n = ?', game.id, from), report = JSON.parse(row?.playtest ?? 'null') as PlaytestReport | null
-      const guard: Guard = context.guard = { key: missing.key, before: worldOf(source), was: report ?? NOTHING_YET, together: row?.rooms === 'works' }
+      const guard: Guard = context.guard = { key: missing.key, before: worldOf(source), was: report ?? NOTHING_YET, together: row?.rooms === 'works' && !(kvGet<string[]>(AGAIN) ?? []).includes(`${game.id}/${from}`) }
       context.part = true
       // It passed its own test minutes ago, so nobody waits for this one before the AI begins. test() does.
       live = playing((begun) => playtest(game.id, versionDir(game.id, from), { signal, begun, twice: true })).then((r) => { if (r && (r.report.ok || !report)) Object.assign(guard, { was: r.report, where: r.where }) }, () => {})
@@ -477,7 +477,7 @@ function settleFailure(job: JobRow, e: unknown, signal: AbortSignal): boolean {
     console.error(`[builder] ${job.id} is waiting: ${message}`)
     const first = job.milestone === 'playable', slow = e instanceof TooSlowHere
     // Its minutes run while it waits, so it asks again soon.
-    if (partOf(job.game_id, job.card)) postpone(job.id, 60_000)
+    if (partOf(job.game_id, job.card)) { noteUntested(job.id); postpone(job.id, 60_000) }
     else if (slow || first) {
       const { times } = noteUntested(job.id)
       if (slow && times === 1) addEvent(job.game_id, 'info', 'progress', `The server is too busy to test the new build right now. It tries again in ${first ? 'half a minute' : 'a few minutes'}. Nothing is lost.`, job.id)

@@ -14,7 +14,7 @@ import { cannotIn } from './ask/can'
 import { NO_BLOCK } from './ask/parts'
 import { neverIn } from './brief-part'
 import type { BuildContext } from './builder'
-import { heldOf, MOVE_KEY, neversOf, planOfGame } from './design'
+import { heldOf, MOVE_KEY, moveHolds, neversOf, planOfGame } from './design'
 import type { Guard } from './grow-guard'
 import { failJob, isBuilt, MOVED, planOf, spentOn } from './jobs'
 import { labels, partsIn, partsOn, partsReady } from './parts'
@@ -45,7 +45,7 @@ export const PART = {
 /** So many of them say how long one usually takes. */
 const ENOUGH = 3, TIMES = 'parts.times'
 
-interface Wanted { /** "a grappling hook" */ name: string; /** Its id in our own list. Without one its name was written by a model. */ ours?: string; /** What the plan says about it. */ say?: string }
+interface Wanted { /** "a grappling hook" */ name: string; /** Its id in our own list. Without one its name was written by a model. */ ours?: string; /** What the plan says about it. */ say?: string; /** It is the special move of the plan, which the first version did not bring. */ move?: true }
 interface Entry extends Wanted {
   /** The moment that shows that it works. */
   key: string
@@ -99,27 +99,34 @@ const saysAll = (text: string, words: string[]) => words.length > 0 && words.eve
 /** More would keep the large steps away for too long. */
 const MOST = 4
 
-/** What the creator asks for in his own words and no part does. An idea that only the plan had is not in it. */
-function wanted(g: GameRow): Wanted[] {
+/**
+ * What the creator asks for in his own words and no part does. An idea that only the plan had is not in it.
+ * first: for the first version, which builds the special move of the plan itself. Only when it did not bring it, that becomes a part as well.
+ */
+function wanted(g: GameRow, first = false): Wanted[] {
   const brief = storedBrief(g.id), never = neversOf(g), ours = NO_BLOCK as readonly Part[], library = labels()
   const said = [withoutBuybacks(g.prompt), brief?.game, ...(brief?.must ?? []).map((m) => m.text), ...Object.values(settingsOf(g).wishes)].filter(Boolean).join('\n')
   // What this site cannot do is no part. The creator was told so before the launch.
   const text = cannotIn(said, false, undefined, g.template).reduceRight((s, f) => `${s.slice(0, f.at)} ${s.slice(f.end)}`, said)
   const plan = planOfGame(g.id), d = plan && heldOf(g, plan.design), lacks = (d?.parts ?? []).filter((p) => p.is === 'missing')
-  const m = liveManifest(g), inMoments = (m?.moments ?? []).map((x) => x.label).join('. '), move = d && m?.moments.some((x) => x.key === MOVE_KEY) ? `${d.move.name}. ${d.move.what}` : ''
+  const m = liveManifest(g), inMoments = (m?.moments ?? []).map((x) => x.label).join('. '), holds = d !== null && moveHolds(g, plan!), inIt = m?.moments.some((x) => x.key === MOVE_KEY) ?? false
+  const does = d ? `${d.move.name}. ${d.move.what}` : '', move = d && (inIt || (first && holds)) ? does : '', open = holds && !inIt ? does : ''
   const out: Wanted[] = wantedIn(text, ours).filter((w) => !neverIn(never, w.name) && !wantedIn(`${inMoments}. ${move}`, [w]).length)
-    .map((w) => { const p = lacks.find((x) => wantedIn(x.name, [w]).length), say = p?.note || p?.name; return { name: w.name, ours: w.id, ...(say && { say }) } })
+    .map((w) => { const p = lacks.find((x) => wantedIn(x.name, [w]).length), say = p?.note || p?.name; return { name: w.name, ours: w.id, ...(say && { say }), ...(wantedIn(open, [w]).length && { move: true as const }) } })
   if (lacks.length && existsSync(srcOf(g))) {
     const now = [m?.tagline ?? '', inMoments, move, ...listFiles(srcOf(g)).filter((f) => f.path.endsWith('.js')).map((f) => `${f.path} ${readFileSync(path.join(srcOf(g), f.path), 'utf8')}`)].join('\n')
     for (const p of lacks) {
       const words = stems(p.name), plain = p.name.toLowerCase()
       // Somewhere to be and how it looks belongs to the step about the world, and what the first version has built is not missing any more.
       if (wantedIn(p.name, ours).length || wantedIn(p.name, library).length || library.some((l) => l.name.toLowerCase() === plain) || !saysAll(text, words) || saysAll(now, words) || saysAll(`${d!.world} ${d!.art}`, words) || textProblem(p.name)) continue
-      out.push({ name: p.name, ...(p.note && { say: p.note }) })
+      out.push({ name: p.name, ...(p.note && { say: p.note }), ...(saysAll(open, words) && { move: true as const }) })
     }
   }
-  return out.slice(0, MOST)
+  // One moment stands for the move, so one part does as well.
+  return out.slice(0, MOST).map((w, i, all) => (w.move && all.findIndex((x) => x.move) !== i ? { ...w, move: undefined } : w))
 }
+/** The special move has a job of its own, or had one. Then the other steps do not order it as well. */
+export const moveApart = (gameId: string): boolean => { const s = read(gameId); return s ? [...s.all, ...s.wait].some((w) => w.move) : false }
 
 const slug = (s: string) => s.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 30).replace(/^-+|-+$/g, '') || 'new'
 const cardText = (w: Wanted) => `Build a missing part: ${bare(w)}`
@@ -206,7 +213,7 @@ export const LATE = 'It used all its time.'
 function nextPart(g: GameRow, s: State): void {
   const w = s.wait.shift()!, text = cardText(w), had = new Set(planOf(g).map((c) => c.id))
   const free = freeOf(g.id, s), goes = free >= PART.least, keys = new Set([...s.all.map((e) => e.key), ...(liveManifest(g)?.moments ?? []).map((m) => m.key)])
-  let key = `part-${w.ours ?? slug(w.name)}`
+  let key = w.move && !keys.has(MOVE_KEY) ? MOVE_KEY : `part-${w.ours ?? slug(w.name)}`
   // Names in letters we cannot use here all look the same, and a moment that is there already would prove nothing.
   for (let n = 2; keys.has(key); n++) key = `part-${w.ours ?? slug(w.name)}-${n}`
   const e: Entry = { ...w, key, text, cards: [], left: 1, ...(!goes && { end: 'waits' as const }) }
@@ -299,7 +306,7 @@ export function laterPart(c: BuildContext): string[] {
   if (c.job.kind !== 'milestone' || !partsIn(c.ws.root)) return []
   const s = read(c.game.id), rows = (list: Wanted[]) => list.map((w) => `- ${bare(w)}`).join('\n')
   // With the switch off nothing becomes a card any more, so then this step has to build it, as in every game without parts.
-  const next = s ? [...(partsOn() ? s.wait : []), ...s.all.filter((e) => !e.end || e.end === 'waits')] : partsOn() ? wanted(c.game).filter((w) => w.ours) : [], lost = s?.all.filter((e) => e.end === 'failed') ?? []
+  const next = s ? [...(partsOn() ? s.wait : []), ...s.all.filter((e) => !e.end || e.end === 'waits')] : partsOn() ? wanted(c.game, true).filter((w) => w.ours) : [], lost = s?.all.filter((e) => e.end === 'failed') ?? []
   return [
     ...(next.length ? [`# Built and tested in a step of its own\nDo not build these now, also when something above asks for them, and do not write in the game that they are there. In the checklist such a line gets ok false and "It has a step of its own".\n${untrusted('parts that follow', rows(next))}`] : []),
     ...(lost.length ? [`# Tried twice, and it did not hold\nLeave it out, unless this job asks for it:\n${untrusted('parts that failed', rows(lost))}`] : []),

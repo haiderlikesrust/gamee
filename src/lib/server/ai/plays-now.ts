@@ -14,6 +14,8 @@ export interface PlaysNow { /** The files it is about. */ hash: string; text: st
 /** Null: nothing is known, or it is no help. A repair looks for what the test has not seen, and work that goes on is not that version any more. */
 export function playsNow(c: BuildContext): PlaysNow | null {
   if (c.job.kind === 'autofix' || c.redo !== null || c.resumed) return null
+  // The second try at a missing part goes on with the files of the first, and those are not what the picture shows.
+  if (c.part && hashSource(c.ws.root) !== hashSource(path.join(versionDir(c.game.id, c.from), 'src'))) return null
   const kept = get<{ playtest: string | null }>(`SELECT playtest FROM versions WHERE game_id = ? AND n = ?`, c.game.id, c.from)?.playtest
   try {
     const r = kept ? (JSON.parse(kept) as PlaytestReport) : null
