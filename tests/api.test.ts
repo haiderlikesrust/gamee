@@ -92,8 +92,13 @@ async function launchGame(d: Draft = draft) {
   dayLater()
   const p = await launch.prepareLaunch(d, creator.wallet, 0n)
   await launch.settleIntent(p.signable.intent, sig(p.signable.intent), creator.wallet)
+  firstJobs = all('SELECT kind, milestone, status, budget_usd FROM jobs WHERE game_id = ?', p.gameId)
+  // The worker is not running here, so the first build would stand in the way for ever.
+  run('DELETE FROM jobs WHERE game_id = ?', p.gameId)
   return games.gameById(p.gameId)!
 }
+/** What the last launch has put in line by itself. */
+let firstJobs: unknown[] = []
 
 async function buy(row: { slug: string; id: string }, wallet: string, lamports: bigint) {
   const { signable } = await chain().prepareSwap(games.gameRef(games.gameById(row.id)!), wallet, 'buy', lamports, 500)
@@ -151,7 +156,10 @@ describe('launch', () => {
     expect(game.launched_at).toBeGreaterThan(0)
     expect(existsSync(path.join(DATA, 'games', game.id, 'v1', 'main.js'))).toBe(true)
     expect(L.budget(game.id).earned).toBe(500_000)
+    // The first build is in line at once and not with the next look of the worker.
+    expect(firstJobs).toEqual([{ kind: 'milestone', milestone: 'playable', status: 'queued', budget_usd: 500_000 }])
     await launch.confirmLaunch(game.id, 'anything')
+    expect(all('SELECT id FROM jobs WHERE game_id = ?', game.id)).toEqual([])
     expect(L.budget(game.id).earned).toBe(500_000)
     expect(all(`SELECT 1 FROM events WHERE game_id = ? AND type = 'launch'`, game.id)).toHaveLength(1)
     expect(JSON.parse(game.links)).toEqual({ x: 'https://x.com/neon' })

@@ -324,8 +324,9 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
 const forget = (gameId: string, jobId: string) => { removeDir(jobDir(gameId, jobId)); removeDir(goodDir(jobDir(gameId, jobId))); removeDir(`${goodDir(jobDir(gameId, jobId))}-half`); run('DELETE FROM kv WHERE key IN (?,?,?)', baseKey(jobId), untestedKey(jobId), atWorkKey(jobId)) }
 const untestedKey = (jobId: string) => `${UNTESTED}${jobId}`
 
-/** 5, 10, 20 and 40 minutes, then every hour. The only browser of a small server is there for other games too. */
-const pauseAfter = (times: number) => Math.min(60, 5 * 2 ** (times - 1)) * 60_000
+/** 5, 10, 20 and 40 minutes, then every hour. The only browser of a small server is there for other games too. For a first version somebody is watching, so four tries come quickly before that. */
+const QUICK_TRIES = 4
+const pauseAfter = (times: number, first: boolean): number => (first ? (times <= QUICK_TRIES ? 25_000 : pauseAfter(times - QUICK_TRIES, false)) : Math.min(60, 5 * 2 ** (times - 1)) * 60_000)
 function noteUntested(jobId: string): Untested {
   const known = kvGet<Untested | number>(untestedKey(jobId))
   // An older worker left only the time.
@@ -389,10 +390,11 @@ function settleFailure(job: JobRow, e: unknown, signal: AbortSignal): boolean {
   if (e instanceof PlaytestUnavailable) {
     // A problem with this machine. Charging the game a failed try for it would be wrong.
     console.error(`[builder] ${job.id} is waiting: ${message}`)
-    if (e instanceof TooSlowHere) {
+    const first = job.milestone === 'playable', slow = e instanceof TooSlowHere
+    if (slow || first) {
       const { times } = noteUntested(job.id)
-      if (times === 1) addEvent(job.game_id, 'info', 'progress', 'The server is too busy to test the new build right now. It tries again in a few minutes. Nothing is lost.', job.id)
-      postpone(job.id, pauseAfter(times))
+      if (slow && times === 1) addEvent(job.game_id, 'info', 'progress', `The server is too busy to test the new build right now. It tries again in ${first ? 'half a minute' : 'a few minutes'}. Nothing is lost.`, job.id)
+      postpone(job.id, pauseAfter(times, first))
     } else postpone(job.id, 5 * 60_000)
     return true
   }

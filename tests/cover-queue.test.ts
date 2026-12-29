@@ -85,7 +85,13 @@ async function prepared(d: Partial<Draft> = {}) {
   const creator = somebody(), p = await launch.prepareLaunch({ ...draft, ...d }, creator, 0n)
   return { id: p.gameId, pay: () => launch.settleIntent(p.signable.intent, `demo:${p.signable.intent}`, creator) }
 }
-async function coin(d: Partial<Draft> = {}) { const p = await prepared(d); await p.pay(); return p.id }
+async function coin(d: Partial<Draft> = {}) {
+  const p = await prepared(d)
+  await p.pay()
+  // These are about the picture, and the first build holds all the rest of the money.
+  D.run('DELETE FROM jobs WHERE game_id = ?', p.id)
+  return p.id
+}
 const row = (id: string) => games.gameById(id)!
 const order = (id: string) => D.get<import('../src/lib/server/ai/cover-orders').Order>('SELECT * FROM covers WHERE game_id = ?', id)
 const spent = (id: string) => D.all<{ usd: number; ref: string; note: string }>(`SELECT usd, ref, note FROM ledger WHERE game_id = ? AND kind = 'ai_spend' ORDER BY id`, id)
@@ -104,9 +110,8 @@ test('a launch that nobody pays for costs nothing. A live coin orders its cover 
 
   await p.pay()
   expect(order(p.id)).toMatchObject({ state: 'waiting', held_usd: 80_000, paid: 0 })
-  expect(L.budget(p.id)).toMatchObject({ earned: 500_000, spent: 0, reserved: 80_000, available: 420_000 })
-  // The first build starts seconds later and takes what is there, but not that.
-  S.scheduleBuilds()
+  // The first build is in line at once and takes what is there, but not that.
+  expect(L.budget(p.id)).toMatchObject({ earned: 500_000, spent: 0, reserved: 500_000, available: 0 })
   expect(D.get('SELECT milestone, budget_usd FROM jobs WHERE game_id = ?', p.id)).toEqual({ milestone: 'playable', budget_usd: 420_000 })
 
   // The painter waits for the title view, because that is what he goes by.

@@ -17,7 +17,8 @@ import { gameIdOf, newCoin, treasuryAddress } from './chain/keys'
 import { closeIntent, extendIntent, getIntent, type Intent } from './chain/intents'
 import { syncGame } from './chain/sync'
 import { checkBaseFit, checkEconomy, checkLaunchEvents, checkRulesFit, checkSettings } from './creator'
-import { addEvent, all, get, kvGet, kvSet, run, tx, type GameRow } from './db'
+import { addEvent, all, booksHeld, get, kvGet, kvSet, run, tx, type GameRow } from './db'
+import { startNext } from './direct'
 import { env, isAdmin } from './env'
 import { fail, logError, parse, siteOrigin } from './http'
 import { creditStarter, usdMicros } from './ledger'
@@ -278,7 +279,14 @@ async function goLive(gameId: string, signature: string | null): Promise<void> {
     if (first && broken) addEvent(gameId, 'bad', 'launch', 'The starter version did not publish. Ploot will keep trying.')
     return first
   })
+  if (launched && version) startFirst(gameId)
   if (launched) await refresh(gameId)
+}
+
+/** The creator is watching, so the first build is in line at once. The worker does the same every few seconds, so nothing is lost when it does not work here. */
+function startFirst(gameId: string) {
+  if (booksHeld() || kvGet(`recovered:${gameId}`)) return
+  try { tx(() => startNext(gameById(gameId)!)) } catch (e) { logError(`first build of ${gameId}`, e) }
 }
 
 /** The worker syncs on its own schedule. This only makes the new price show up right away. */

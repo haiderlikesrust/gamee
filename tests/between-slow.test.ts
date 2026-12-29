@@ -273,6 +273,28 @@ test('a build that waits for a better day waits longer every time, and after an 
   quiet.mockRestore(); router.stop()
 }, 240_000)
 
+test('somebody waits for a first version, so it tries again within half a minute before it waits longer', async () => {
+  await router.start()
+  O.useFakeOpenRouter(router.url)
+  const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const id = await newGame(), waits: number[] = []
+  router.chats = []
+  router.replies = [router.tools([['edit_file', { path: 'rules.js', old: 'speed = 3', new: 'speed = 4' }], ['finish', { notes: 'Faster movement.' }]])]
+  Object.assign(pc, { stopsAt: 3000, loop: 0, gpu: 0.1 })
+  const job = J.createJob({ gameId: id, kind: 'milestone', milestone: 'playable', budget: 500_000 })!
+  for (let i = 0; i < 6; i++) {
+    await through(runJob(job, new AbortController().signal))
+    waits.push(Math.round((J.jobById(job)!.lease_until! - Date.now()) / 1000))
+  }
+  expect(waits).toEqual([25, 25, 25, 25, 300, 600])
+  // The model is not asked again for that.
+  expect(router.chats).toHaveLength(1)
+  expect(D.all(`SELECT 1 FROM events WHERE game_id = ? AND message LIKE '%It tries again in half a minute. Nothing is lost.'`, id)).toHaveLength(1)
+  Object.assign(pc, FRESH)
+  J.failJob(J.jobById(job)!, 'over', 'over')
+  quiet.mockRestore(); router.stop()
+}, 240_000)
+
 test('a build is only too slow when the version before it runs much better on the same machine', async () => {
   await router.start()
   O.useFakeOpenRouter(router.url)
