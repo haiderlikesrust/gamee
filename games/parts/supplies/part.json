@@ -1,0 +1,32 @@
+{
+  "id": "supplies",
+  "v": 1,
+  "name": "Ammunition and the store",
+  "what": "Chests of rounds, guns of the fallen, the field store of the coin.",
+  "from": "fps",
+  "files": ["supplies.js"],
+  "how": "set",
+  "look": ["real"],
+  "tried": ["fps"],
+  "needs": ["places", "guns"],
+  "gives": ["store"],
+  "holds": ["interact", "prompt"],
+  "params": {},
+  "dials": [],
+  "moments": [
+    { "key": "gun-found", "label": "a weapon is picked up" },
+    { "key": "store-opened", "label": "the shop is opened" }
+  ],
+  "prove": "gun-found",
+  "points": { "second": 0, "run": 0 },
+  "cost": 1,
+  "matches": true,
+  "touch": true,
+  "words": [],
+  "use": [
+    { "file": "main.js", "add": "supplies = createSupplies(ctx, guns, place)", "where": "in startRun, after the guns" },
+    { "file": "main.js", "add": "supplies.update(dt)", "where": "in update, before the guns" }
+  ],
+  "close": ["guns"],
+  "mistakes": "It has the only prompt on the screen and the key E. Something else to press E for goes into near() in this file. Where chests and store stand: AMMO and STORE in place.js."
+}

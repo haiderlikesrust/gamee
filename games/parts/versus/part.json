@@ -1,0 +1,31 @@
+{
+  "id": "versus",
+  "v": 1,
+  "name": "Matches between people",
+  "what": "Last one standing or most points, with computers on empty places.",
+  "from": "fps",
+  "files": ["versus.js"],
+  "how": "set",
+  "look": ["real"],
+  "tried": ["fps"],
+  "needs": ["map", "cover", "guns"],
+  "gives": ["match"],
+  "holds": [],
+  "params": { "aloneMatch": 0, "matchSeats": 8, "teamSeats": 4, "matchMinutes": 4, "ringSize": 1, "rivalSkill": 0.35, "oneHit": 0, "onlyGun": "", "matchMood": "overcast" },
+  "dials": [
+    { "key": "aloneMatch", "label": "What somebody alone plays", "hint": "0 missions. Against computers: 1 last one standing, 2 most points.", "min": 0, "max": 2, "step": 1 },
+    { "key": "rivalSkill", "label": "How well computers fight", "hint": "Those in a match. 0.1 is easy, 0.8 is very hard.", "min": 0.1, "max": 0.8, "step": 0.05 }
+  ],
+  "moments": [],
+  "prove": null,
+  "points": { "second": 0, "run": 0 },
+  "cost": 2,
+  "matches": true,
+  "touch": true,
+  "words": [],
+  "use": [
+    { "file": "main.js", "add": "versus = createVersus(ctx, place); return", "where": "the first thing in startRun, when people play against each other" }
+  ],
+  "close": ["enemies"],
+  "mistakes": "Most wishes are params. Who has won is decided by the engine, never in here. A new map needs its own STARTS, LOOT and GROUND."
+}

@@ -1,0 +1,35 @@
+{
+  "id": "car-gun",
+  "v": 1,
+  "name": "Guns on the car",
+  "what": "Fires along the nose, armour, rivals go out, come back and shoot back.",
+  "from": "gunrace",
+  "files": ["cargun.js", "hunt.js", "sight.js"],
+  "how": "set",
+  "look": ["real"],
+  "tried": ["gunrace"],
+  "needs": ["course", "car", "race"],
+  "gives": ["car guns", "armour"],
+  "holds": ["fire"],
+  "params": { "gunPower": 1, "rounds": 110, "shootBack": 1 },
+  "dials": [
+    { "key": "gunPower", "label": "How hard the guns hit", "hint": "At 1 it takes twenty hits from near to beat a rival, at 2 ten.", "min": 0.5, "max": 2, "step": 0.25 },
+    { "key": "rounds", "label": "Ammunition", "hint": "Rounds in the guns. They are filled up four times a lap.", "min": 40, "max": 240, "step": 10 },
+    { "key": "shootBack", "label": "Rivals shoot back", "hint": "0 never, 1 softly, 2 harder. Only when you are in front of their guns.", "min": 0, "max": 2, "step": 1 }
+  ],
+  "moments": [
+    { "key": "enemy-beaten", "label": "a rival is beaten" },
+    { "key": "chain-four", "label": "four rivals are beaten in a row" }
+  ],
+  "prove": "enemy-beaten",
+  "points": { "second": 40, "run": 26000 },
+  "cost": 2,
+  "matches": false,
+  "touch": false,
+  "words": ["(?:shoot|shooting|fire|firing|guns?|shots?) (?:from|on|out of) (?:the |a |your |their |my )?(?:cars?|bonnets?|hoods?|vehicles?)", "(?:cars?|vehicles?|racers?) with (?:\\w+ )?(?:guns?|machine ?guns?|weapons?)", "(?:armed|weaponi[sz]ed) (?:cars?|vehicles?|race|racing)", "car combat", "combat racing"],
+  "use": [
+    { "file": "main.js", "add": "race.step(dt); hunt.update(dt, fire)", "where": "in update, the race first and the guns right after it" }
+  ],
+  "close": ["guns", "race-car"],
+  "mistakes": "Only sight.js may change. cargun.js and hunt.js are fixed, because every race is driven again on our server. No matches with other people yet."
+}

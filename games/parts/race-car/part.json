@@ -1,0 +1,31 @@
+{
+  "id": "race-car",
+  "v": 1,
+  "name": "The race car",
+  "what": "How a fast car drives, touches and is raced.",
+  "from": "motorsport",
+  "files": ["craft.js", "car.js", "tune.js", "contact.js", "drivers.js"],
+  "how": "set",
+  "look": ["real"],
+  "tried": ["motorsport", "gunrace"],
+  "needs": ["course"],
+  "gives": ["car", "rivals"],
+  "holds": ["body"],
+  "params": { "rivals": 7, "level": 1 },
+  "dials": [
+    { "key": "rivals", "label": "Other cars", "hint": "Alone. With 0 it is a race against the clock.", "min": 0, "max": 7, "step": 1 },
+    { "key": "level", "label": "How good the others drive", "hint": "0 easy, 1 normal, 2 hard. A first race is a step easier, players can choose.", "min": 0, "max": 2, "step": 1 }
+  ],
+  "moments": [],
+  "prove": null,
+  "points": { "second": 0, "run": 0 },
+  "cost": 2,
+  "matches": true,
+  "touch": false,
+  "words": [],
+  "use": [
+    { "file": "main.js", "add": "import './car.js'", "where": "at the top, it says how a car drives" }
+  ],
+  "close": ["car-gun"],
+  "mistakes": "Only drivers.js may change: how rivals drive. The others are fixed, because every race is driven again on our server. A faster or sliding car is not possible, say so."
+}

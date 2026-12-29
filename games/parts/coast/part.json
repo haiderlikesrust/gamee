@@ -1,0 +1,28 @@
+{
+  "id": "coast",
+  "v": 1,
+  "name": "The coast road",
+  "what": "One road by the sea in the evening, its cars and signs.",
+  "from": "motorsport",
+  "files": ["scene.js", "cars.js", "lights.js", "posters.js"],
+  "how": "set",
+  "look": ["real"],
+  "tried": ["motorsport", "gunrace"],
+  "needs": [],
+  "gives": ["map", "course"],
+  "holds": ["map", "light"],
+  "params": {},
+  "dials": [],
+  "moments": [],
+  "prove": null,
+  "points": { "second": 0, "run": 0 },
+  "cost": 3,
+  "matches": true,
+  "touch": false,
+  "words": [],
+  "use": [
+    { "file": "main.js", "add": "await createScene(ctx", "where": "in setup, the first of all parts" }
+  ],
+  "close": ["coin-paint"],
+  "mistakes": "Colours, numbers and signs may change. Another road, night, rain and other vehicles are not possible, say so."
+}

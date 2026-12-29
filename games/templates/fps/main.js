@@ -2,8 +2,8 @@ import { defineGame, operation as play, prepareCompany, rivals, trooper } from '
 import { createEnemies, ENEMIES, prepareEnemies } from './enemies.js'
 import { createGuns, GUNS, prepare } from './guns.js'
 import manifest from './manifest.json'
-import { KINDS, MISSIONS } from './missions.js'
-import { buildPlace, setMood, ZONES } from './place.js'
+import { FROM, KINDS, MISSIONS } from './missions.js'
+import { AMMO, buildPlace, setMood, STORE, ZONES } from './place.js'
 import { createPlayer } from './player.js'
 import { createScore } from './score.js'
 import { createSupplies } from './supplies.js'
@@ -30,7 +30,8 @@ export default defineGame({
     // First, because their pictures come in while the town is built.
     if (!against(ctx)) prepareEnemies(ctx, [...new Set(MISSIONS.map((m) => m.side))])
     if (against(ctx) || ctx.room.together) prepareCompany(ctx)
-    place = buildPlace(ctx)
+    // Everything about this map goes along with it, so enemies.js and supplies.js work on any other one that brings the same.
+    place = Object.assign(buildPlace(ctx), { from: FROM, zones: ZONES, ammo: AMMO, store: STORE })
     setMood(ctx, MISSIONS[0].mood)
     await ctx.loading('Getting the men and the guns ready', 0.45)
     cast = ctx.room.together ? null : titleCast(ctx)
@@ -53,7 +54,7 @@ export default defineGame({
     guns = createGuns(ctx, () => {})
     enemies = createEnemies(ctx, place, { fall: (mob, hit) => fall(ctx, mob, hit), come: (mob) => operation.joins(mob), armour: () => { ctx.moment('armour-broken'); ctx.hud.toast('His plates are gone', { tone: 'good' }) } })
     operation = play(ctx, { missions: MISSIONS, kinds: KINDS, zones: ZONES, place, enemies, rounds: ctx.num('rounds'), count: ctx.num('enemyCount'), hold: ctx.num('holdSeconds'), atOnce: ctx.renderer.quality ? 9 : 6, on: events(ctx) })
-    score = createScore(ctx, operation); supplies = createSupplies(ctx, guns)
+    score = createScore(ctx, operation); supplies = createSupplies(ctx, guns, place)
     bot = ctx.bot.active ? trooper(ctx, { guns, cover: place.cover, goal: () => (room.together && friend(ctx)) || operation.goal(), holds: () => operation.stage?.kind === 'hold' }) : null
     player.body.onDeath = () => ctx.run.end({ title: operation.where() })
     operation.begin(0)

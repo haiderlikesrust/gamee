@@ -13,6 +13,8 @@ import { atWorkKey, noteStep } from './at-work'
 import { checkBrief, freshCheck, strayIn, type Checked } from './brief-part'
 import { carryOver } from './carry'
 import { demoBuild } from './demo-builder'
+import { moveSeen, moveToSee, planFirst } from './design'
+import { goodDir, keptFrom, noteDiffers, oneMoreRound, putGoodBack, roundMost } from './differs'
 import { against, foundKey, guardPart, SOAK, worldOf, type Guard } from './grow-guard'
 import { grownOf } from './grown'
 import { baseKey, buildOf, carried, claimJob, failJob, jobBugs, jobById, milestoneName, MOVED, openRepair, postpone, releaseBugs, seenByBot, sentBack, takenDown, UNTESTED, type Untested } from './jobs'
@@ -30,7 +32,7 @@ import { PlaytestUnavailable, requirePlaytest, sleep, TooSlowHere } from './stag
 import { speedOf } from './speeds'
 import { checkManifest, fileTool, publicText, texturePath, ToolError, TOOLS, type Workspace } from './tools'
 import { costOf, gateOf, keep, noteSame, wentLive } from './tryouts'
-import { build, copySource, hashSource, jobDir, publish, removeDir, snapshot, tryDir, versionDir, type Tested } from './versions'
+import { build, copySource, hashSource, jobDir, publish, removeDir, snapshot, tryDir, versionDir, versionFile, type Tested } from './versions'
 
 export const MAX_TURNS = 60
 const MAX_TEXTURES = 6
@@ -181,7 +183,7 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
         const hash = hashSource(work)
         if (known?.hash === hash) { const { outcome } = known; known = undefined; return outcome }
         noteStep(job.id, 'test')
-        const result = await playing((begun) => playtest(game.id, out, { signal, begun, twice: true, seek: context.guard?.key }))
+        const result = await playing((begun) => playtest(game.id, out, { signal, begun, twice: true, seek: context.guard?.key ?? moveToSee(game) }))
         if (!result) { noteStep(job.id, 'write', false); return { ok: false, text: TOO_HEAVY } }
         const { report } = result, { guard } = context
         // How heavy a game is can only be compared on one machine.
@@ -311,7 +313,7 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
   }
 }
 
-const forget = (gameId: string, jobId: string) => { removeDir(jobDir(gameId, jobId)); run('DELETE FROM kv WHERE key IN (?,?,?)', baseKey(jobId), untestedKey(jobId), atWorkKey(jobId)) }
+const forget = (gameId: string, jobId: string) => { removeDir(jobDir(gameId, jobId)); removeDir(goodDir(jobDir(gameId, jobId))); removeDir(`${goodDir(jobDir(gameId, jobId))}-half`); run('DELETE FROM kv WHERE key IN (?,?,?)', baseKey(jobId), untestedKey(jobId), atWorkKey(jobId)) }
 const untestedKey = (jobId: string) => `${UNTESTED}${jobId}`
 
 /** 5, 10, 20 and 40 minutes, then every hour. The only browser of a small server is there for other games too. */
@@ -452,12 +454,47 @@ const forModel = async (shot: Buffer): Promise<ContentPart> => {
   return { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${small.toString('base64')}` } }
 }
 
+/** good: a build that may go live, put aside while the AI makes it less like its starting game. */
+interface Round { good?: BuildResult; /** What is left of the job and not for that round. */ keep?: number }
+
 async function modelBuild(c: BuildContext): Promise<BuildResult> {
+  const round: Round = {}, kept = keptFrom(c)
+  if (kept) {
+    // It was stopped in the middle of its extra round. What works goes live now, and nothing more is spent.
+    putGoodBack(c)
+    // It has passed before, so one bad test is more likely chance.
+    for (let n = 0; n < 2; n++) {
+      const { ok, tested } = await c.test()
+      if (ok && tested) { noteDiffers(c, tested.report); return { ...kept, tested, fixedBugs: [] } }
+    }
+    // The work goes on from it. A second stop must not put it over what is new by then.
+    removeDir(goodDir(c.ws.root))
+  }
+  let done: BuildResult
+  try { done = await modelLoop(c, round) } catch (e) {
+    // The extra round is a gift. Whatever goes wrong in it, players get what was finished before it.
+    if (!round.good || c.signal.aborted || e instanceof StoppedError) throw e
+    // The next try begins with these files, on top of what is live by then.
+    if (e instanceof Moved) { putGoodBack(c); throw e }
+    console.warn(`[differs] ${c.game.slug}: ${(e as Error).message.split('\n')[0]}, so the version before the extra round goes live`)
+    putGoodBack(c)
+    done = round.good
+  }
+  // From here on the better one is the one to go on with, also when its test has to wait.
+  const other = !!round.good && done.tested.hash !== round.good.tested.hash
+  if (other) removeDir(goodDir(c.ws.root))
+  noteDiffers(c, done.tested.report, other)
+  return done
+}
+
+async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
   const { job, game, ws } = c
   const model = modelFor(c)
   const small = isSmall(job) || isRepair(c)
-  const left = () => { const j = jobById(job.id)!; return j.budget_usd - j.spent_usd }
+  const left = () => { const j = jobById(job.id)!; return j.budget_usd - j.spent_usd - (round.keep ?? 0) }
   const system = systemPrompt(game.template as TemplateId, small, ws.original.look, roomsAt() !== null && (settingsOf(game).together?.way ?? 'alone') !== 'alone')
+  const charge = (what: string) => (id: string, usd: number, source: ChargeSource) => recordSpend(game.id, job.id, id, usd, chargeNote(what, source))
+  await planFirst(c, left, charge('plan of the game'))
   const messages: Message[] = [
     // Two marks: what every build of this template starts with, and the task, which outlives a trim.
     // OpenRouter translates them for OpenAI models.
@@ -465,7 +502,6 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
     { role: 'user', content: [{ type: 'text', text: taskPrompt(c, small), cache_control: { type: 'ephemeral' } }] },
   ]
   const startHash = hashSource(path.join(versionDir(game.id, c.from), 'src'))
-  const charge = (what: string) => (id: string, usd: number, source: ChargeSource) => recordSpend(game.id, job.id, id, usd, chargeNote(what, source))
 
   let known: { tokens: number; messages: number } | undefined
   let lastPass: Tested | undefined
@@ -545,7 +581,7 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
         if (name === 'playtest') {
           const t = await test()
           const no = c.guard ? against(c.guard, ws.root, t.tested?.report ?? null) : null
-          result = t.text + locksNote() + (t.tested ? testLines(c.orders, t.tested.report) + secondSeen(c, t.tested.report) : '') + (no ? `\nNot good enough for a new part yet:\n${no}` : '')
+          result = t.text + locksNote() + (t.tested ? testLines(c.orders, t.tested.report) + secondSeen(c, t.tested.report) + moveSeen(c, t.tested.report) : '') + (no ? `\nNot good enough for a new part yet:\n${no}` : '')
           if (t.tested?.screenshot) pictures.push(await forModel(t.tested.screenshot))
         } else if (name === 'read_second') {
           result = readSecond(c, second, args)
@@ -620,7 +656,11 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
           const brief = checkBrief(c, args.checklist, briefState).filter((x) => x.id !== SECOND_ID)
           const said = saidOf(c.orders, args.checklist).map((s) => ({ ...s, how: s.ok ? '' : publicText(s.how, 160) ?? 'It does not hold.' }))
           if (said.length) lastPass!.report.proofs = said
-          return { notes: publicText(args.notes, 600) ?? fallbackNotes(job, highlights), tested: lastPass!, fixedBugs: fixed, brief }
+          const done: BuildResult = { notes: publicText(args.notes, 600) ?? fallbackNotes(job, highlights), tested: lastPass!, fixedBugs: fixed, brief }
+          const was = versionFile(game.id, 1, 'screenshot.jpg')
+          const more = round.good ? null : await oneMoreRound(c, done, { left: () => left() - 10, onCharge: charge('comparison with the starting game'), was: async () => (was ? forModel(readFileSync(was)) : null), now: async () => (done.tested.screenshot ? forModel(done.tested.screenshot) : null) })
+          if (more) { round.good = done; round.keep = Math.max(0, left() - roundMost(job.budget_usd)); throw new ToolError(more) }
+          return done
         } else {
           result = await fileTool(ws, name, args)
           const line = feed.progress(args.progress)
@@ -650,6 +690,7 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
   /** The job is over. Work that passes its playtest was paid for, so players get it. */
   async function lastChance(why: string): Promise<BuildResult> {
     const hash = hashSource(ws.root)
+    if (round.good) return afterRound(round.good, hash)
     if (hash === startHash) throw new BuildFailed(`${why} with no changes`, `${why} before anything was ready.`)
     // The bot met these in the version this job started from. When it plays the same way and they are gone, they are fixed, also if the
     // money ran out one step before the job could say so. Nobody can say that of the others.
@@ -664,6 +705,15 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
     const stray = strayIn(c, briefState)
     if (stray) throw new BuildFailed(`${why}, and this must never be in the game: ${stray}`, `${why}, and there was something in it that the creator never wants.`)
     return { tested, notes: fallbackNotes(job, highlights), fixedBugs: gone }
+  }
+
+  /** The extra round ended before the AI said that it was done. Its work counts when nothing at all speaks against it, and otherwise the version before it. */
+  async function afterRound(good: BuildResult, hash: string): Promise<BuildResult> {
+    if (hash === good.tested.hash) return good
+    const tested = lastPass?.hash === hash ? lastPass : (await test()).tested, r = tested?.report
+    if (r?.ok && r.moments.length >= good.tested.report.moments.length && r.waiting.length <= good.tested.report.waiting.length && !overLocks(c.orders, snapshot(ws.root)) && !lostTests(c.orders, r) && !signsGone(c, ws.root) && !secondMissing(c, r) && !strayIn(c, briefState)) return { ...good, tested: tested! }
+    putGoodBack(c)
+    return good
   }
 }
 

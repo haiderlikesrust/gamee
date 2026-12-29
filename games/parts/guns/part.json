@@ -1,0 +1,33 @@
+{
+  "id": "guns",
+  "v": 1,
+  "name": "Guns in your hands",
+  "what": "Rifle, shotgun, marksman rifle, grenades, a strike, looks from the shop.",
+  "from": "fps",
+  "files": ["guns.js"],
+  "how": "set",
+  "look": ["real"],
+  "tried": ["fps"],
+  "needs": ["body"],
+  "gives": ["guns"],
+  "holds": ["fire", "aim", "reload", "ability", "special", "crouch", "next", "prev"],
+  "params": { "gunPower": 1, "headshot": 2.4, "ammoShare": 1, "grenades": 3 },
+  "dials": [
+    { "key": "gunPower", "label": "How hard the guns hit", "hint": "1 is normal, 2 is twice as much.", "min": 0.5, "max": 3, "step": 0.1 },
+    { "key": "grenades", "label": "Grenades", "hint": "How many a player carries.", "min": 0, "max": 8, "step": 1 }
+  ],
+  "moments": [],
+  "prove": null,
+  "points": { "second": 0, "run": 0 },
+  "cost": 2,
+  "matches": true,
+  "touch": true,
+  "words": [],
+  "use": [
+    { "file": "main.js", "add": "prepare(ctx)", "where": "in setup" },
+    { "file": "main.js", "add": "guns = createGuns(ctx, () => {})", "where": "in startRun, after the player" },
+    { "file": "main.js", "add": "guns.update(dt)", "where": "in update, after the supplies" }
+  ],
+  "close": ["car-gun", "supplies"],
+  "mistakes": "A new gun is one line in GUNS and its name in START, three at most. The guns need somebody on foot, on a car they do not work."
+}

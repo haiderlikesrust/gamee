@@ -1,0 +1,36 @@
+{
+  "id": "player",
+  "v": 1,
+  "name": "The soldier you play",
+  "what": "First person, health that comes back out of sight, spare lives.",
+  "from": "fps",
+  "files": ["player.js"],
+  "how": "set",
+  "look": ["real"],
+  "tried": ["fps"],
+  "needs": ["map", "cover"],
+  "gives": ["body"],
+  "holds": ["body", "camera"],
+  "params": { "playerHealth": 100, "playerSpeed": 1, "healDelay": 1.8, "healRate": 24, "spareLives": 2 },
+  "dials": [
+    { "key": "playerHealth", "label": "Health", "hint": "How much a player can take.", "min": 40, "max": 300, "step": 10 },
+    { "key": "spareLives", "label": "Spare lives", "hint": "How often a player gets back up. One more for every mission won.", "min": 0, "max": 5, "step": 1 },
+    { "key": "playerSpeed", "label": "Running speed", "hint": "1 is normal, 1.5 is half as fast again.", "min": 0.8, "max": 1.5, "step": 0.05 }
+  ],
+  "moments": [
+    { "key": "nearly-down", "label": "health runs low" },
+    { "key": "life-lost", "label": "a spare life is used" }
+  ],
+  "prove": null,
+  "points": { "second": 0, "run": 0 },
+  "cost": 1,
+  "matches": true,
+  "touch": true,
+  "words": [],
+  "use": [
+    { "file": "main.js", "add": "player = createPlayer(ctx, place, startOf(ctx, MISSIONS[0]), () => (operation.stage?.kind === 'hold' ? operation.stage.box : null))", "where": "in startRun, the first of all parts" },
+    { "file": "main.js", "add": "player.update(dt)", "where": "in update, after the operation" }
+  ],
+  "close": ["guns"],
+  "mistakes": "A game has one player: never make a second one. For a slower or faster player change walk and sprint and put them back, speedScale belongs to the coin."
+}

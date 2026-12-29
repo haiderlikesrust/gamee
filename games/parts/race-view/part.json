@@ -1,0 +1,28 @@
+{
+  "id": "race-view",
+  "v": 1,
+  "name": "Camera, screen and keys",
+  "what": "Camera behind the car, what the screen says, keys.",
+  "from": "motorsport",
+  "files": ["camera.js", "hud.js", "controls.js"],
+  "how": "set",
+  "look": ["real"],
+  "tried": ["motorsport", "gunrace"],
+  "needs": ["course", "car", "race"],
+  "gives": ["controls"],
+  "holds": ["camera", "hand", "back"],
+  "params": {},
+  "dials": [],
+  "moments": [],
+  "prove": null,
+  "points": { "second": 0, "run": 0 },
+  "cost": 2,
+  "matches": true,
+  "touch": false,
+  "words": [],
+  "use": [
+    { "file": "main.js", "add": "camera = createCamera(ctx, scene.course)", "where": "in setup, only when somebody looks (not ctx.unseen)" }
+  ],
+  "close": ["race-sound"],
+  "mistakes": "The picture follows car.model.object once a picture, never car.position. Nothing of it takes chance from ctx.rng."
+}

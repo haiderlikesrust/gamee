@@ -1,6 +1,6 @@
 import { kvGet, kvSet, tx } from '../db'
 import { env } from '../env'
-import { chat, type Message } from './openrouter'
+import { chat, StoppedError, type ChatInput, type Message } from './openrouter'
 
 // Short questions to a small model that somebody is waiting for. No coin has earned
 // this money yet, so the platform pays, with one ceiling per day for all of them.
@@ -64,6 +64,47 @@ export async function askSmall<T>(q: Question<T>): Promise<T | null> {
     console.warn(`[${q.name}] ${(e as Error).message}, going by the words`)
   } finally {
     asking--
+  }
+  return null
+}
+
+/** A small question inside a build. The game pays for it out of the budget of its job, so none of the ceilings above count. */
+export interface BuildQuestion<T> extends Pick<Question<T>, 'name' | 'responseFormat' | 'maxTokens'> {
+  messages: Message[]
+  minTokens: number
+  /** Dollars for all tries together, and how many there may be. */
+  most: number; tries: number
+  /** The build waits for it, so after so many seconds it goes on without an answer. */
+  seconds: number
+  /** Dollars that the job can give right now. */
+  left(): number
+  onCharge: ChatInput['onCharge']
+  /** last: there is no other try, so take what can be used of it. */
+  check(answer: unknown, last: boolean): { ok: T } | { problems: string }
+  signal: AbortSignal
+}
+
+/** Null whenever there is no usable answer, for whatever reason. A build never fails because of it. Only somebody who stops the job is heard. */
+export async function askInBuild<T>(q: BuildQuestion<T>): Promise<T | null> {
+  const messages = [...q.messages], signal = AbortSignal.any([q.signal, AbortSignal.timeout(q.seconds * 1000)])
+  let spent = 0
+  try {
+    for (let n = 1; n <= q.tries; n++) {
+      const reply = await chat({
+        model: env().MODEL_PLANNER, messages, maxTokens: q.maxTokens, minTokens: q.minTokens, effort: 'low', responseFormat: q.responseFormat, signal,
+        budgetUsd: () => Math.min(q.most - spent, q.left()), onCharge: (id, usd, source) => { spent += usd; q.onCharge(id, usd, source) },
+      })
+      const answer = reply.message.content ?? ''
+      let raw: unknown
+      try { raw = JSON.parse(answer.replace(/^\s*```(?:json)?|```\s*$/g, '')) } catch { raw = undefined }
+      const checked = typeof raw !== 'object' || raw === null ? { problems: 'It is not a valid JSON object.' } : q.check(raw, n === q.tries)
+      if ('ok' in checked) return checked.ok
+      messages.push({ role: 'assistant', content: answer || '(empty)' }, { role: 'user', content: `That does not work yet:\n${checked.problems}\nSend the whole corrected answer.` })
+    }
+    console.warn(`[${q.name}] the model gave no usable answer, going on without it`)
+  } catch (e) {
+    if (q.signal.aborted) throw new StoppedError('Stopped')
+    console.warn(`[${q.name}] ${(e as Error).message}, going on without it`)
   }
   return null
 }

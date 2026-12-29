@@ -1,0 +1,28 @@
+{
+  "id": "town",
+  "v": 1,
+  "name": "The town",
+  "what": "Streets, a yard, a house to enter, fires and lamps, as data.",
+  "from": "fps",
+  "files": ["place.js", "title.js", "posters.js"],
+  "how": "set",
+  "look": ["real"],
+  "tried": ["fps"],
+  "needs": [],
+  "gives": ["map", "cover", "places"],
+  "holds": ["map", "light"],
+  "params": {},
+  "dials": [],
+  "moments": [],
+  "prove": null,
+  "points": { "second": 0, "run": 0 },
+  "cost": 3,
+  "matches": true,
+  "touch": true,
+  "words": [],
+  "use": [
+    { "file": "main.js", "add": "place = Object.assign(buildPlace(ctx), { from: FROM, zones: ZONES, ammo: AMMO, store: STORE })", "where": "in setup, before everything that stands on the map" }
+  ],
+  "close": ["missions"],
+  "mistakes": "Another map has to bring the same: cover, posts, named, lamps, nav, and from, zones, ammo, store. Every at of a mission must be open ground."
+}

@@ -1,0 +1,21 @@
+{
+  "id": "charge", "v": 1, "name": "Place a charge",
+  "what": "Place a charge under fire and get away before it goes off. The blast hits everybody near it.",
+  "from": "own", "files": ["charge.js"], "how": "take",
+  "look": ["real"], "tried": ["fps"],
+  "needs": ["operation"], "gives": ["stage kind charge"], "holds": [],
+  "params": { "chargeFuse": 8 },
+  "dials": [{ "key": "chargeFuse", "label": "Seconds until it goes off", "hint": "How long a player has to get away.", "min": 4, "max": 20, "step": 1 }],
+  "moments": [{ "key": "charge-blown", "label": "a player's charge goes off", "also": ["blow something up", "the bomb goes off", "place a charge", "plant the bomb", "plant a bomb"] }],
+  "prove": "charge-blown",
+  "points": { "second": 0, "run": 0 },
+  "cost": 1, "matches": true, "touch": true,
+  "words": ["(?:plant|place|set|lay|arm)(?:s|ing)? (?:a|an|the|some)? ?(?:[\\w-]+ )?(?:charges?|explosives?|bombs?|dynamite|c4|tnt)", "(?:blow|blows|blowing) up (?:a|an|the) (?:[\\w-]+ )?(?:bridge|depot|bunker|door|gate|wall|tower|radio|road ?block|store|dump|base)"],
+  "use": [
+    { "file": "missions.js", "add": "import { charge } from './charge.js'", "where": "below the first import" },
+    { "file": "missions.js", "add": "export const KINDS = { charge }", "where": "in place of the empty KINDS. With other kinds in it already, add charge to them" },
+    { "file": "missions.js", "add": "{ kind: 'charge', name: 'road block', ease: 0.6, say: 'Place the charge at the road block', done: 'It went off', at: [0, -11.6], away: [1, 14], zone: 'street', par: 70, men: [{ who: ['rifleman', 'runner'], at: [[-3, 19.8], [4.2, 16.4]], calm: 10 }, { who: ['rifleman', 'runner'], at: [[3.2, 5.2], [-3.4, 7.2]], left: 1 }] }", "where": "as one more stage in the stages of a mission" }
+  ],
+  "close": ["carry", "missions"],
+  "mistakes": "at and away must be open ground a man can walk to, at least 12 metres apart. Nothing falls down by itself: say in done what happened. Do not add points of its own, a stage pays already. It needs no key: he stays beside the mark for three seconds."
+}

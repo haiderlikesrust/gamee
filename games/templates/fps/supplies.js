@@ -1,12 +1,11 @@
-import { AMMO } from './place.js'
-
 // What lies around: chests of ammunition, guns of those who fell, and the field
 // store at the tent, where the coin is spent.
 
-const STORE = { at: [-3.9, 41.2], reach: 2.6 }, REST = 25
+const REST = 25
 
-export function createSupplies(ctx, guns) {
-  const { hud, input, coin, player: p } = ctx, boxes = AMMO.map(([x, z]) => ({ x, z, wait: 0 })), dropped = []
+/** place.ammo: chests as [x, z]. place.store: { at: [x, z], reach }. */
+export function createSupplies(ctx, guns, place) {
+  const { hud, input, coin, player: p } = ctx, { store: shop } = place, boxes = place.ammo.map(([x, z]) => ({ x, z, wait: 0 })), dropped = []
   let shown = '', chosen = null, dry = false
 
   /** The fight waits while the shop is open. What is bought works at once. */
@@ -25,7 +24,7 @@ export function createSupplies(ctx, guns) {
     for (const d of dropped) {
       if (carried(d)) continue
       const q = Math.hypot(d.mob.position.x - p.position.x, d.mob.position.z - p.position.z); if (q < far && Math.abs(d.mob.position.y - p.position.y) < 1.5) { far = q; best = { text: `Take the ${d.name.toLowerCase()}`, act: () => take(d) && ctx.moment('gun-found', d.gun) } } }
-    if (!best && hud.hasShop && Math.hypot(STORE.at[0] - p.position.x, STORE.at[1] - p.position.z) < STORE.reach) best = { text: `Field store: spend ${coin.symbol}`, act: store }
+    if (!best && hud.hasShop && Math.hypot(shop.at[0] - p.position.x, shop.at[1] - p.position.z) < shop.reach) best = { text: `Field store: spend ${coin.symbol}`, act: store }
     return best
   }
   return {
