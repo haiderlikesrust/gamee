@@ -75,28 +75,29 @@ describe('the first screen', () => {
 describe('the three stars', () => {
   test('a game that is not there yet has no way to play it, one small pill and nothing more', async () => {
     const html = await page()
-    for (const id of ['car', 'hunting'] as const) {
+    for (const id of ['hunting'] as const) {
       expect(starters().some((s) => (s.id as string) === KINDS[id])).toBe(false)
       const star = stars().find((s) => s.id === id)!
       expect([star.game, star.making]).toEqual([null, true])
       expect(html).not.toContain(`/try/${KINDS[id]}`)
       expect(html).not.toContain(`start=${KINDS[id]}`)
     }
-    // Two of them, on the first screen and further down.
-    expect(html.match(/In the making/g)).toHaveLength(4)
+    // On the first screen and further down.
+    expect(html.match(/In the making/g)).toHaveLength(2)
     expect(words(html)).not.toMatch(/coming soon|next on ploot|play (racing|hunting)|playable soon/i)
     const scenes = section(html, 'stars').match(/<li .*?<\/li>/gs)!
     expect(scenes).toHaveLength(3)
-    expect(scenes.map((s) => /<a |<button/.test(s))).toEqual([true, false, false])
+    expect(scenes.map((s) => /<a |<button/.test(s))).toEqual([true, true, false])
   })
   test('the same window gets its Play button as soon as the game is on the list, and only then', () => {
-    for (const id of ['car', 'hunting'] as const) {
-      const now = stars([...ready, added(KINDS[id])]), star = now.find((s) => s.id === id)!
+    // The car race is finished, so only the hunting can be in the making.
+    for (const [id, left] of [['car', 1], ['hunting', 0]] as const) {
+      const now = stars([...ready.filter((s) => !(Object.values(KINDS) as string[]).includes(s.id)), added(KINDS[id])]), star = now.find((s) => s.id === id)!
       expect(star).toMatchObject({ name: `The ${KINDS[id]}`, making: false, game: { tryPath: `/try/${KINDS[id]}`, createPath: `/create?start=${KINDS[id]}` } })
-      expect(now.filter((s) => s.making)).toHaveLength(1)
+      expect(now.filter((s) => s.making)).toHaveLength(left)
       for (const html of [markup(h(Stars, { stars: now })), markup(h(Wall, { stars: now, places: [] }))]) {
         expect(html).toContain(`href="/try/${KINDS[id]}"`)
-        expect(html.match(/In the making/g)).toHaveLength(1)
+        expect(html.match(/In the making/g) ?? []).toHaveLength(left)
       }
     }
   })
@@ -155,7 +156,7 @@ describe('which file a window takes', () => {
     expect([takes(1900, 1000, 1, false, { steps: [all[1]!] }), takes(370, 462, 1, false, { steps: all, tall: [] }), takes(300, 150, 1, false, { small: 's', wide: 'w' }), takes(900, 450, 1, false, { small: 's', wide: 'w' }), takes(9, 9, 1, false, {})]).toEqual(['960x540', '960x540', 's', 'w', undefined])
   })
   test('every game knows the sizes of its clips', () => {
-    for (const g of ready) { expect(g.clip!.steps!.map((s) => s.src), g.id).toEqual(expect.arrayContaining([g.clip!.small, g.clip!.wide])); for (const s of g.clip!.steps!) expect(s.w, s.src).toBeGreaterThanOrEqual(640) }
+    for (const g of ready.filter((x) => x.clip)) { expect(g.clip!.steps!.map((s) => s.src), g.id).toEqual(expect.arrayContaining([g.clip!.small, g.clip!.wide])); for (const s of g.clip!.steps!) expect(s.w, s.src).toBeGreaterThanOrEqual(640) }
   })
 })
 

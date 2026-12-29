@@ -142,7 +142,7 @@ describe('the words', () => {
     for (const kind of templatesOnDisk()) {
       const g = (await tryGame(kind))!, m = JSON.parse(readFileSync(`games/templates/${kind}/manifest.json`, 'utf8')) as Manifest
       // For one player only, so there is no choice and no line under it.
-      if (!m.rooms.length) { expect([g.together, g.meet], kind).toEqual([null, null]); continue }
+      if (!m.rooms?.length) { expect([g.together, g.meet], kind).toEqual([null, null]); continue }
       const first = g.together![0]!
       if (g.together!.length > 1) { expect(g.meet, kind).toBe(`Up to ${Math.max(...g.together!.map((w) => w.most))} people. ${g.together!.length} ways to play.`); continue }
       const own = m.rooms.find((r) => r.way === first.way && (r.way === 'team' || (r.as ?? 'race') === first.as))!

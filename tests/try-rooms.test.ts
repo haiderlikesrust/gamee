@@ -26,7 +26,7 @@ const coin = { rooms: (await import('../src/app/api/games/[slug]/rooms/route')).
 const repo = process.cwd(), root = mkdtempSync(path.join(tmpdir(), 'ploot-tryrooms-'))
 cpSync(path.join(repo, 'games'), path.join(root, 'games'), { recursive: true }); mkdirSync(path.join(root, 'public/engine/v1'), { recursive: true }); for (const f of Object.values(ENGINE_FILES)) writeFileSync(path.join(root, 'public/engine/v1', f), '')
 process.chdir(root); afterAll(() => { process.chdir(repo); rmSync(root, { recursive: true, force: true }) })
-const O = 'http://localhost:3101', kinds = templatesOnDisk(), folder = path.join(k.DATA, 'chat'), files = () => (existsSync(folder) ? readdirSync(folder).sort() : [])
+const O = 'http://localhost:3101', kinds = templatesOnDisk().filter((id) => id !== 'gunrace'), folder = path.join(k.DATA, 'chat'), files = () => (existsSync(folder) ? readdirSync(folder).sort() : [])
 
 /** The first visitor of a day makes the site write a key for it. Not here: so it has to be missing before and after. */
 const newDay = () => k.run(`DELETE FROM kv WHERE key = 'visitor.key'`)
@@ -50,8 +50,10 @@ const inside = (...ps: ReturnType<typeof page>[]) => W.pass(5000, () => ps.every
 beforeEach(async () => { W.restart(); W.down(false); await W.pass(2500); await H.lookAround(0) })
 
 describe('the ways of every base game', () => {
-  const COUNT: Record<string, number> = { blocks: 5, carball: 5, cards: 1, dash: 3, football: 5, fps: 5, puzzle: 1, racer: 1, royale: 3, runner: 3, slasher: 5, towers: 1 }
-  test('all twelve can be played together, and all of theirs work in the game that is there now', async () => {
+  const COUNT: Record<string, number> = { blocks: 5, carball: 5, cards: 1, dash: 3, football: 5, fps: 5, motorsport: 1, puzzle: 1, racer: 1, royale: 3, runner: 3, slasher: 5, towers: 1 }
+  test('all but the armed race can be played together, and all of theirs work in the game that is there now', async () => {
+    // It is for one player only, and its page offers nothing else.
+    expect((await tryGame('gunrace'))!.together).toBeNull()
     expect(kinds.toSorted()).toEqual(Object.keys(COUNT))
     for (const kind of kinds) {
       const m = JSON.parse(readFileSync(`games/templates/${kind}/manifest.json`, 'utf8')) as Manifest, w = tryWays(kind, m)!
