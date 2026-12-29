@@ -1,0 +1,21 @@
+{
+  "id": "carry", "v": 1, "name": "Carry a case",
+  "what": "Fetch a heavy case under fire and bring it to a place. A hard hit makes you drop it.",
+  "from": "own", "files": ["carry.js"], "how": "take",
+  "look": ["real"], "tried": ["fps"],
+  "needs": ["operation"], "gives": ["stage kind carry"], "holds": [],
+  "params": { "carrySlow": 0.75 },
+  "dials": [{ "key": "carrySlow", "label": "Speed with the case", "hint": "1 is as fast as without it.", "min": 0.5, "max": 1, "step": 0.05 }],
+  "moments": [{ "key": "case-delivered", "label": "a player delivers the case", "also": ["deliver the case", "bring the case home", "bring the case back", "hand in the case"] }],
+  "prove": "case-delivered",
+  "points": { "second": 0, "run": 0 },
+  "cost": 1, "matches": true, "touch": true,
+  "words": ["(?:carry|deliver|bring|steal|fetch|recover|smuggle)(?:s|ing)? (?:a|an|the) (?:[\\w-]+ )?(?:case|crate|package|parcel|suitcase|briefcase|bag|intel)"],
+  "use": [
+    { "file": "missions.js", "add": "import { carry } from './carry.js'", "where": "below the first import" },
+    { "file": "missions.js", "add": "export const KINDS = { carry }", "where": "in place of the empty KINDS. With other kinds in it already, add carry to them" },
+    { "file": "missions.js", "add": "{ kind: 'carry', name: 'case', ease: 0.6, say: 'Bring the case back to the tent', done: 'The case is safe', from: [-28, -20], at: [0, 40], zone: 'yard', par: 70, men: [{ who: ['runner', 'runner'], from: 'alley' }, { who: ['rifleman', 'runner'], from: 'eastGate', left: 1 }] }", "where": "as one more stage in the stages of a mission" }
+  ],
+  "close": ["charge", "missions"],
+  "mistakes": "from and at must be open ground a man can walk to. Do not add points of its own, a stage pays already. Another word for the case goes into thing: 'gold'. It needs no key: whoever comes close picks it up."
+}
