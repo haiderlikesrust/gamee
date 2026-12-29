@@ -22,7 +22,7 @@ vi.mock('../src/lib/server/ai/playtest', async (original) => ({
   ...(await original<typeof import('../src/lib/server/ai/playtest')>()),
   playtest: async () => ({
     screenshot: pt.shot,
-    report: { ok: !pt.busy || (pt.busy = false), reasons: [], readyMs: 900, runStarted: true, runsEnded: 1, bestScore: 900, errors: [], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 120, triangles: 90_000, stands: [], moments: [], rules: [], waiting: [], browser: 'test', durationMs: 1 },
+    report: { ok: !pt.busy || (pt.busy = false), reasons: [], readyMs: 900, runStarted: true, runsEnded: 1, bestScore: 900, errors: [], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 120, triangles: 90_000, stands: [], moments: [], rules: [], waiting: [], browser: 'test', durationMs: 1, again: { same: true, runs: 1, other: 0 } },
   }),
 }))
 const { env } = await import('../src/lib/server/env')

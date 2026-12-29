@@ -16,7 +16,7 @@ vi.mock('../src/lib/server/ai/playtest', async (original) => ({
   ...(await original<typeof import('../src/lib/server/ai/playtest')>()),
   playtest: async (_: string, dir: string, o: { seconds?: number } = {}) => {
     pt.seen.push({ dir, seconds: o.seconds })
-    const report = { ok: true, reasons: [], readyMs: 500, runStarted: true, runsEnded: 1, bestScore: 10, errors: [], blocked: [], blank: false, fps: { average: 60, low: 50 }, drawCalls: 50, triangles: 90_000, moments: [], rules: [], stands: [], waiting: [], software: false, browser: 'test', durationMs: 1, ...pt.usual, ...pt.next.shift() }
+    const report = { ok: true, reasons: [], readyMs: 500, runStarted: true, runsEnded: 1, bestScore: 10, errors: [], blocked: [], blank: false, fps: { average: 60, low: 50 }, drawCalls: 50, triangles: 90_000, moments: [], rules: [], stands: [], waiting: [], software: false, browser: 'test', durationMs: 1, again: { same: true, runs: 1, other: 0 }, ...pt.usual, ...pt.next.shift() }
     return { screenshot: pt.shot, report }
   },
 }))

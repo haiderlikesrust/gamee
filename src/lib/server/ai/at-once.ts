@@ -2,7 +2,7 @@ import { checklistFor, strayIn, type CheckState } from './brief-part'
 import type { BuildContext } from './builder'
 import { MOVE_KEY, moveHolds, planOfGame } from './design'
 import { askTests, lostTests, openTests, overLocks } from './order-part'
-import type { PlaytestReport } from './playtest'
+import { isFull, type PlaytestReport } from './playtest'
 import { readManifest } from './policy'
 import { describeSame } from './same'
 import { SECOND_ID, secondMissing } from './second'
@@ -25,7 +25,7 @@ export const nothingTold = (): Told => ({ move: false, tests: false, second: fal
 
 /** Why a build that has passed its test does not go to the players yet, for the AI. Null: nothing speaks against it. */
 export function notYet(c: BuildContext, r: PlaytestReport, state: CheckState, told: Told): string | null {
-  const over = overLocks(c.orders, snapshot(c.ws.root)), lost = lostTests(c.orders, r), signs = signsGone(c, c.ws.root), stray = strayIn(c, state), half = secondMissing(c, r)
+  const over = overLocks(c.orders, snapshot(c.ws.root)), lost = lostTests(c.orders, r), signs = signsGone(c, c.ws.root), stray = strayIn(c, state), half = isFull(r) ? secondMissing(c, r) : null
   if (over) return over
   if (stray) return `This must never be in the game: ${stray}. Take it out.`
   if (lost) return `The creator wants this to stay true, and it was before your changes: ${lost}`

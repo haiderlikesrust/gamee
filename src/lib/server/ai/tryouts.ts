@@ -16,7 +16,7 @@ import { DAY, HOUR, MINUTE } from '../rate'
 import type { Checked } from './brief-part'
 import { carryOver } from './carry'
 import { buildOf, JOIN, jobById, planOf, spentSentBack, stepsOf } from './jobs'
-import { playtest, type PlaytestReport } from './playtest'
+import { isFull, playtest, type PlaytestReport } from './playtest'
 import { readManifest } from './policy'
 import { roomsTested, testTogether } from './roomtest'
 import { NOT_SAME, notSameDetail } from './same'
@@ -80,7 +80,7 @@ async function stage(gameId: string, dir: string, src: string, tested: Tested | 
     const built = await build(src, next, gameId)
     if ('problems' in built) throw new NotAsItIs(built.problems)
     copySource(src, path.join(next, 'src'))
-    const t = tested ?? { hash: hashSource(src), ...await playtest(gameId, next, { twice: true }) }
+    const t = tested && isFull(tested.report) ? tested : { hash: hashSource(src), ...await playtest(gameId, next, { twice: true }) }
     if (!t.report.ok) throw new NotAsItIs(t.report.reasons.join(' '))
     if (t.report.rooms === undefined) t.report.rooms = await testTogether(gameId, next)
     if (t.screenshot) writeFileSync(path.join(next, 'screenshot.jpg'), t.screenshot)
@@ -231,7 +231,8 @@ async function tend(t: TryoutRow, now = Date.now()): Promise<string | void> {
   }
   const src = srcOf(t), job = jobById(t.job_id)!, o = JSON.parse(t.outcome) as Outcome, shot = path.join(tryDir(g.id, t.id), 'screenshot.jpg')
   const n = await publish({
-    gameId: g.id, src, jobId: job.id, notes: t.notes, tested: { hash: hashSource(src), report: reportOf(t), screenshot: existsSync(shot) ? readFileSync(shot) : null }, maker: (job.maker ?? g.builder) as Builder, base: t.base_n, cost: () => costOf(job),
+    // One without the whole test is played again by publish().
+    gameId: g.id, src, jobId: job.id, notes: t.notes, tested: isFull(reportOf(t)) ? { hash: hashSource(src), report: reportOf(t), screenshot: existsSync(shot) ? readFileSync(shot) : null } : undefined, maker: (job.maker ?? g.builder) as Builder, base: t.base_n, cost: () => costOf(job),
     onLive(n) {
       // Two workers can be here for a moment, or its creator has just sent it back. Then nothing goes live.
       if (run(`UPDATE tryouts SET status = 'live', version_n = ? WHERE id = ? AND status = 'open'`, n, t.id).changes !== 1) throw new Error('It is live already')

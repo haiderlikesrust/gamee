@@ -72,7 +72,10 @@ export interface PlaytestReport {
   /** What the game kept with ctx.save in this test. The next version is tried with it, because players come back with theirs. */
   save?: string
 }
-export interface PlaytestResult { report: PlaytestReport; screenshot: Buffer | null; /** Where it was played, see Stage.where. Not in the report, because that one is for everybody. */ where?: string }
+export interface PlaytestResult { report: PlaytestReport; screenshot: Buffer | null; /** Where it was played, see Stage.where. Not in the report, because that one is for everybody. */ where?: string; /** When each moment that may prove the second game of a mix was first seen. */ seen?: Seen }
+type Seen = { key: string; ms: number }[]
+/** Whether everything was looked at that has to be known before players get it: the same run twice too, and for a mix what happens when nobody plays. */
+export const isFull = (r: PlaytestReport) => r.again !== undefined
 export interface PlaytestOptions {
   economy?: Economy
   symbol?: string
@@ -83,6 +86,10 @@ export interface PlaytestOptions {
   seconds?: number
   /** A build that passed is also played twice, about 30 seconds more. For everything that goes live, not for the regular check. */
   twice?: boolean
+  /** In the middle of a build: only the play itself. Such a build cannot go live, see isFull(). */
+  quick?: boolean
+  /** What the quick test of exactly these files has said. Then only the rest is done. */
+  after?: PlaytestResult
   /** The key of a moment. The picture is taken shortly after it, so that whoever built the place it stands for sees that place. */
   seek?: string
   /** For a mix, moments of the second game. When each was first seen goes into the proof, and without seek the picture is taken after the first. */
@@ -157,29 +164,31 @@ export async function playtest(gameId: string, dir: string, opts: PlaytestOption
   const signs = await signsFor(gameId)
   const row = get<GameRow>('SELECT * FROM games WHERE id = ?', gameId), second = row ? secondOf(row) : null
   if (second) opts = { ...opts, prove: second.prove }
+  const setUp = (manifest: Manifest) => (game = { ...settingsFor(gameId, manifest, readFileSync(path.join(dir, 'main.js'), 'utf8'), opts), signs })
   const all = () => onStage(gameId, dir, { viewport: VIEW }, opts.signal, (stage) => {
-    game = { ...settingsFor(gameId, stage.manifest, readFileSync(path.join(dir, 'main.js'), 'utf8'), opts), signs }
-    return playOn(stage, gameId, game, opts)
+    return playOn(stage, gameId, setUp(stage.manifest), opts)
   }, { at: opts.at })
-  let { crashed, lost, seen, ...result } = await all()
+  const before = opts.after, known = before && readManifest(dir)
+  if (known && 'manifest' in known) setUp(known.manifest)
+  let { crashed, lost, seen, ...result } = before ? { ...before, report: { ...before.report }, crashed: false, lost: false, seen: before.seen ?? [] } : await all()
   // A page also crashes when other programs leave it no memory. Twice in a row is the game.
   if (crashed || lost) ({ crashed, lost, seen, ...result } = await all())
   if (lost && result.report.software) throw Object.assign(new TooSlowHere('The part of the browser that draws ended twice on this machine. It may be short of memory.'), { where: result.where })
   if (lost) Object.assign(result.report, { ok: false, reasons: [...result.report.reasons, 'The graphics card gave up twice. Look for an endless loop in a shader, or for pictures and models that take too much memory.'] })
   // The browser above is closed by now. Two of them at once would wait for each other.
   if (second) {
-    const m = readManifest(dir), proven = (idle?: { key: string; ms: number }[]) => ('manifest' in m ? provenIn(row!.template as TemplateId, second, dir, m.manifest, seen, idle) : [])
+    const m = readManifest(dir), proven = (idle?: Seen) => ('manifest' in m ? provenIn(row!.template as TemplateId, second, dir, m.manifest, seen, idle) : [])
     result.report.second = proven()
     // What also happens to somebody who presses nothing comes from a clock and from no player.
     const until = Math.max(0, ...seen.filter((x) => result.report.second!.includes(x.key)).map((x) => latest(x.ms)))
-    if (until && result.report.ok && game) result.report.second = proven(await rungAlone(gameId, dir, game, second.prove, until, opts))
+    if (until && result.report.ok && game && !opts.quick) result.report.second = proven(await rungAlone(gameId, dir, game, second.prove, until, opts))
   }
-  if (opts.twice && result.report.ok && game) result.report.again = await comesOutSame(gameId, dir, game, opts.signal)
-  return result
+  if (opts.twice && !opts.quick && result.report.ok && game) result.report.again = await comesOutSame(gameId, dir, game, opts.signal)
+  return { ...result, seen }
 }
 
 /** Moments that ring in this build while nobody plays: the file for players, one press to start a run, and nothing after that. When it cannot be found out, there is nothing to say against the game. */
-async function rungAlone(gameId: string, dir: string, game: Played, prove: string[], ms: number, { signal, at }: PlaytestOptions): Promise<{ key: string; ms: number }[]> {
+async function rungAlone(gameId: string, dir: string, game: Played, prove: string[], ms: number, { signal, at }: PlaytestOptions): Promise<Seen> {
   try {
     return await onStage(gameId, dir, { viewport: VIEW }, signal, async (stage) => { const { t } = await visit(stage, game, 'alone', ms / 1000, signal, undefined, prove); return [...t.seen].map(([key, ms]) => ({ key, ms })) }, { at })
   } catch (e) {
@@ -188,7 +197,7 @@ async function rungAlone(gameId: string, dir: string, game: Played, prove: strin
   }
 }
 
-async function playOn(stage: Stage, gameId: string, game: Played, opts: PlaytestOptions): Promise<PlaytestResult & { crashed: boolean; lost: boolean; seen: { key: string; ms: number }[] }> {
+async function playOn(stage: Stage, gameId: string, game: Played, opts: PlaytestOptions): Promise<PlaytestResult & { crashed: boolean; lost: boolean; seen: Seen }> {
   opts.begun?.()
   const started = Date.now(), { signal } = opts
   const first = await visit(stage, game, 'bot', opts.seconds ?? PLAY_SECONDS, signal, opts.seek, opts.prove), { t, report } = first

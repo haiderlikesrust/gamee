@@ -13,7 +13,7 @@ const pt = vi.hoisted(() => ({ rooms: [] as (string[] | Error)[], tested: 0, pla
 vi.mock('../src/lib/server/ai/stage', async (original) => ({ ...(await original<typeof import('../src/lib/server/ai/stage')>()), requirePlaytest: async () => {} }))
 vi.mock('../src/lib/server/ai/playtest', async (original) => ({
   ...(await original<typeof import('../src/lib/server/ai/playtest')>()),
-  playtest: async () => { pt.played++; return { screenshot: null, report: { ok: true, reasons: [], readyMs: 500, runStarted: true, runsEnded: 0, bestScore: 0, errors: [], blocked: [], blank: false, fps: null, drawCalls: 1, triangles: 1, stands: [], moments: [], rules: [], waiting: [], browser: 'x', durationMs: 1 } } },
+  playtest: async () => { pt.played++; return { screenshot: null, report: { ok: true, reasons: [], readyMs: 500, runStarted: true, runsEnded: 0, bestScore: 0, errors: [], blocked: [], blank: false, fps: null, drawCalls: 1, triangles: 1, stands: [], moments: [], rules: [], waiting: [], browser: 'x', durationMs: 1, again: { same: true, runs: 1, other: 0 } } } },
 }))
 vi.mock('../src/lib/server/ai/roomtest', async (original) => ({
   ...(await original<typeof import('../src/lib/server/ai/roomtest')>()),

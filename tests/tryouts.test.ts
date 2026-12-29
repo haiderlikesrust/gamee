@@ -15,7 +15,7 @@ vi.mock('../src/lib/server/ai/playtest', async (original) => ({
   ...(await original<typeof import('../src/lib/server/ai/playtest')>()),
   playtest: async () => {
     pt.runs++
-    return { screenshot: pt.shot, report: { ok: true, reasons: [], readyMs: 5000, runStarted: true, runsEnded: 2, bestScore: 40, errors: [], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 20, triangles: 900, stands: [], moments: [], rules: [], waiting: [], rooms: null, browser: 'test', durationMs: 1, ...pt.next.shift() } as unknown as PlaytestReport }
+    return { screenshot: pt.shot, report: { ok: true, reasons: [], readyMs: 5000, runStarted: true, runsEnded: 2, bestScore: 40, errors: [], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 20, triangles: 900, stands: [], moments: [], rules: [], waiting: [], rooms: null, browser: 'test', durationMs: 1, again: { same: true, runs: 1, other: 0 }, ...pt.next.shift() } as unknown as PlaytestReport }
   },
 }))
 const D = await import('../src/lib/server/db')

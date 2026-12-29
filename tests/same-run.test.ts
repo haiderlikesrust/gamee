@@ -47,15 +47,19 @@ const reportOf = (g: string, n: number) => D.get<{ playtest: string | null }>('S
 let files = 0
 const change = () => router.tools([['write_file', { path: `a${++files}.js`, content: `export const a = ${files}\n` }]])
 const milestone = (g: string) => J.createJob({ gameId: g, kind: 'milestone', milestone: 'core', budget: 9_000_000 })!
+/** It hears of it once, and says then that this is all it can do. */
+const twiceDone = () => [router.tools([['finish', { notes: 'A small change for players.' }]]), router.tools([['finish', { notes: 'A small change for players.' }]])]
 const said = () => JSON.stringify(router.chats.at(-1)!.body.messages)
 
 test('it goes live, the AI is told what to look for, and it is a bug that a fix is ordered for', async () => {
   const g = await newGame()
   pt.again = OFF
-  router.replies = [router.tools([['write_file', { path: 'a.js', content: 'export const a = 1\n' }], ['playtest', {}]]), router.tools([['finish', { notes: 'A small change for players.' }]])]
+  router.replies = [router.tools([['write_file', { path: 'a.js', content: 'export const a = 1\n' }], ['playtest', {}]]), ...twiceDone()]
   await runJob(milestone(g))
   expect(said()).toContain('THE SAME RUN TWICE: no. The score was 120, and 90 the second time.')
-  expect(pt.asked).toEqual([true])
+  // The test in the middle did not look at it.
+  expect(pt.asked).toEqual([false, true])
+  expect(JSON.stringify(router.chats[1]!.body.messages)).not.toContain('THE SAME RUN TWICE')
   expect(D.get('SELECT version_n FROM games WHERE id = ?', g)).toEqual({ version_n: 2 })
   expect([byHandIn(reportOf(g, 2)), byHandIn(reportOf(g, 1))]).toEqual([true, false])
   expect(bug(g)).toMatchObject({ status: 'open', attempts: 0, version_n: 2, detail: expect.stringContaining(OFF.why!) })
@@ -65,7 +69,7 @@ test('it goes live, the AI is told what to look for, and it is a bug that a fix 
 test('saying it is fixed does not close it, and after three tries nobody pays for more', async () => {
   const g = await newGame()
   pt.again = OFF
-  router.replies = [change(), router.tools([['finish', { notes: 'A small change for players.' }]])]
+  router.replies = [change(), ...twiceDone()]
   await runJob(milestone(g))
   const { id } = bug(g)!
   for (const tries of [1, 2, 3]) {
@@ -79,7 +83,7 @@ test('saying it is fixed does not close it, and after three tries nobody pays fo
   }
   expect(scheduleFix(D.get('SELECT * FROM games WHERE id = ?', g)!)).toBeNull()
   // The next version still has it. That is no new bug, and it orders nothing.
-  router.replies = [change(), router.tools([['finish', { notes: 'A small change for players.' }]])]
+  router.replies = [change(), ...twiceDone()]
   await runJob(milestone(g))
   expect(bug(g)!.status).toBe('ignored')
   expect(byHandIn(reportOf(g, D.get<{ n: number }>('SELECT version_n n FROM games WHERE id = ?', g)!.n))).toBe(true)
@@ -87,7 +91,7 @@ test('saying it is fixed does not close it, and after three tries nobody pays fo
 test('a version that comes out the same closes it, whoever built it', async () => {
   const g = await newGame()
   pt.again = OFF
-  router.replies = [change(), router.tools([['finish', { notes: 'A small change for players.' }]])]
+  router.replies = [change(), ...twiceDone()]
   await runJob(milestone(g))
   pt.again = SAME
   router.replies = [change(), router.tools([['finish', { notes: 'Another change for players.' }]])]

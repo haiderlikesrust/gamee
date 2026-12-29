@@ -18,7 +18,7 @@ vi.mock('../src/lib/server/ai/playtest', async (original) => ({
     const code = readFileSync(path.join(dir, 'main.js'), 'utf8'), no = pt.fail?.(code) ?? null
     pt.seeks.push(o.seek)
     if (no instanceof Error) throw no
-    return { screenshot: pt.shot, report: { ok: !no, reasons: no ? [no] : [], readyMs: 500, runStarted: true, runsEnded: 0, bestScore: 0, errors: [], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 20, triangles: 900, stands: [], moments: code.includes('special-move') && !code.includes('out of reach') ? ['special-move'] : [], rules: [], waiting: [], browser: 'test', durationMs: 1 } }
+    return { screenshot: pt.shot, report: { ok: !no, reasons: no ? [no] : [], readyMs: 500, runStarted: true, runsEnded: 0, bestScore: 0, errors: [], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 20, triangles: 900, stands: [], moments: code.includes('special-move') && !code.includes('out of reach') ? ['special-move'] : [], rules: [], waiting: [], browser: 'test', durationMs: 1, again: { same: true, runs: 1, other: 0 } } }
   },
 }))
 const { env } = await import('../src/lib/server/env')

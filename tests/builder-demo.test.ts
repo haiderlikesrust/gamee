@@ -8,7 +8,7 @@ const pt = vi.hoisted(() => ({ results: [] as boolean[] }))
 vi.mock('../src/lib/server/ai/stage', async (original) => ({ ...(await original<typeof import('../src/lib/server/ai/stage')>()), requirePlaytest: async () => {} }))
 vi.mock('../src/lib/server/ai/playtest', async (original) => ({
   ...(await original<typeof import('../src/lib/server/ai/playtest')>()),
-  playtest: async () => { const ok = pt.results.shift() ?? true; return { screenshot: null, report: { ok, reasons: ok ? [] : ['No run ever started.'], errors: [], blocked: [], stands: [], moments: [], rules: [], waiting: [], fps: null } } },
+  playtest: async () => { const ok = pt.results.shift() ?? true; return { screenshot: null, report: { ok, reasons: ok ? [] : ['No run ever started.'], errors: [], blocked: [], stands: [], moments: [], rules: [], waiting: [], fps: null, again: { same: true, runs: 1, other: 0 } } } },
 }))
 const D = await import('../src/lib/server/db')
 const L = await import('../src/lib/server/ledger')

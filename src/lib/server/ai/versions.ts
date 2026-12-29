@@ -12,7 +12,7 @@ import { logError } from '../http'
 import { economyOf, settingsOf } from '../lookup'
 import { baseHash, baseState } from './base-state'
 import { strictFranchisesIn, themeFor } from './flavor'
-import { playtest, type PlaytestReport } from './playtest'
+import { isFull, playtest, type PlaytestReport } from './playtest'
 import { kindSaid } from './plan'
 import { ASSET_EXT, bundle, formatViolations, listFiles, manifestText, readManifest, scanSource, writeBundle } from './policy'
 import { withoutWords } from './read/moments'
@@ -122,7 +122,7 @@ export interface PublishInput {
   jobId: string | null
   /** Patch notes for players, in plain language. */
   notes: string
-  /** A passing playtest of exactly these files. Without it publish() runs one. */
+  /** A passing playtest of exactly these files, and a full one: with only a quick one publish() throws. Without any it runs one. */
   tested?: Tested
   /** Only for the launch version, a template that ships already tested, with other colours and params it was tested with, playing together included (tests/roomtest.test.ts). */
   trustedTemplate?: boolean
@@ -154,6 +154,8 @@ export async function publish(p: PublishInput): Promise<number> {
       if (!r.report.ok) throw new Error(`The playtest failed: ${r.report.reasons.join(' ')}`)
       tested = { hash, ...r }
     }
+    // Coins are paid for runs that come out the same twice. Whoever calls this with a quick test has made a mistake.
+    if (tested && !isFull(tested.report)) throw new Error('This version was only tested quickly. Nobody has looked whether a run comes out the same twice, so it does not go live.')
     // Whether it can be played together decides only that. Alone it goes live in any case. It takes minutes, so where nobody plays
     // together it is tested after that, by testRoomsNext(). And when other new coins wait for their first version it comes after
     // those too: until then people go on playing together as in the version before, unless this one has other ways to do it.

@@ -26,7 +26,7 @@ vi.mock('../src/lib/server/ai/playtest', async (original) => ({
   playtest: async (_g: string, _d: string, o: PlaytestOptions = {}) => {
     pt.played.push({ seconds: o.seconds })
     const keys = pt.sees.length > 1 ? pt.sees.shift()! : pt.sees[0]!
-    return { screenshot: pt.shot, report: { ok: true, reasons: [], readyMs: 500, runStarted: true, runsEnded: 0, bestScore: 0, errors: [], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 20, triangles: 900, stands: [], moments: keys, rules: [], waiting: [], browser: 'test', durationMs: 1, second: keys } }
+    return { screenshot: pt.shot, report: { ok: true, reasons: [], readyMs: 500, runStarted: true, runsEnded: 0, bestScore: 0, errors: [], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 20, triangles: 900, stands: [], moments: keys, rules: [], waiting: [], browser: 'test', durationMs: 1, again: { same: true, runs: 1, other: 0 }, second: keys } }
   },
 }))
 const D = await import('../src/lib/server/db')
