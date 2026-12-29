@@ -38,6 +38,7 @@ const config: NextConfig = {
       // A clip keeps its name when a game changes, so a visitor may see the old one for a day more.
       { source: '/brand/clips/:file', headers: [{ key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' }] },
       { source: '/brand/stars/:file', headers: [{ key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' }] },
+      { source: '/brand/stage/:file', headers: [{ key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' }] },
       {
         source: '/((?!api/play|engine|game-assets).*)',
         headers: [

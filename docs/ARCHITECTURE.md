@@ -345,6 +345,15 @@ The home page never looks empty, and never shows anything that is not there. `sr
 - The number of games in the heading comes from the list. The fee comes from `tradeFees()` and `lib/prizes.ts`, never from the text, and the page says that prizes start with the first version. A coin without a game has no Play button and never stands on the first screen.
 - An idea goes on as `/create?prompt=<sentence>`. It becomes the description, and a longer text that was there before is kept and offered (`withIdea` in `src/app/create/form.ts`).
 
+## The step "Your game"
+
+- `src/app/create/stage.tsx` fills the window with footage of the game the coin starts from. One bar holds the text, and `stage-panel.tsx` holds everything else. The panel is in the address (`/create?step=game&panel=1`), so Back closes it.
+- Nothing on the stage asks a model. `src/lib/stage-words.ts` reads which light a text asks for, which words light up and what no footage shows. Its worlds are a copy of the ones in `flavor.ts`, and `tests/stage-words.test.ts` holds the two together. `src/lib/stage-ideas.ts` has the ideas of Surprise me and the twists.
+- `src/lib/stage-shots.ts` lists the footage and says what can be seen in it. `shotFor()` only ever gives footage of the same game. A word lights up only when its wish is in the picture, the rest stands under "Not in the preview".
+- `npx tsx scripts/stage-films.ts make racer-night` records a film again, `list` writes the corners of its billboard. The camera stands still, so the coin lies on that billboard as one flat layer. After a new film look at the board, wide and upright.
+- The picture comes first, the film when the page is done, never with data saving or reduced motion (`moving.tsx`). A picture that does not come is said, and then no word lights up.
+- "Try it" (`try-draft.tsx`) opens our starting game over the page with the coin of the draft. It takes the game from `GET /api/try/[kind]`, saves nothing and earns nothing.
+
 ## HTTP API
 
 `[slug]` is the address of the coin. The old short name works too. JSON in and out. Errors are `{error, code}` with a plain sentence the UI shows as is. Mutations need a signed-in session cookie unless marked public. All inputs validated with zod, all routes rate limited. Every answer has the time of the server in `x-now`, in milliseconds.
@@ -417,6 +426,7 @@ The home page never looks empty, and never shows anything that is not there. `sr
 | GET `/api/play/try/[kind]/[hash]/[...path]` public | | files of a base game, for `/try/[kind]`. With `?room=1` an old hash is a 404 instead of a way to the new one |
 | POST `/api/try/[kind]/rooms` public | like the one of a coin game | `{url, ticket, session}`, never `nobody`. 409 `room_off`, 503 `room_down`, 400 `room_code` |
 | POST `/api/try/[kind]/rooms/look` public | `{code}` | `RoomLook`, only for codes of friends in this base game |
+| GET `/api/try/[kind]` public | | `{game: TryGame}`: one of our starting games as `/try/<kind>` opens it, for a page that plays it over itself. 404 when there is none. |
 | GET `/api/try/[kind]/rooms/lobbies` public | | `TryHere`: whether it can be played together now, how many are in public lobbies, and each way. The same for everybody |
 | POST `/api/try/[kind]/rooms/report` public | `{id, sessionId}` | `{ok}`. `sessionId` is not looked at |
 | GET `/api/pwa/[slug]` public | | web app manifest so a game installs as a PC app |

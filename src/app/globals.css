@@ -136,6 +136,13 @@
 @keyframes working { 50% { opacity: 0.25; } }
 @utility animate-working { animation: working 1.8s ease-in-out infinite; }
 
+/* A word of a description that the stage of the create page shows, see stage-text.tsx. It takes no room, or the letters above it would not fit. */
+@utility stage-mark {
+  background: color-mix(in oklab, var(--coin) 58%, var(--surface));
+  box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--coin) 58%, var(--surface));
+  [data-theme='dark'] & { background: color-mix(in oklab, var(--coin) 42%, var(--surface)); box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--coin) 42%, var(--surface)); }
+}
+
 /* A row that is swiped sideways. It reaches the edges of the screen on a phone and shows no scrollbar. */
 @utility swipe {
   display: flex;

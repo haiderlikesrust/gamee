@@ -32,11 +32,11 @@ const choose = (v: boolean) => { chosen = v; for (const l of listeners) l() }
 export const useMoving = () => useSyncExternalStore(listen, moves, () => false)
 
 /** Holds everything on the page, or lets it go on. Without scripts nothing moves, and then it is not there. */
-export function MotionButton({ className }: { className?: string }) {
+export function MotionButton({ className, short }: { className?: string; /** Only the sign on a phone. */ short?: boolean }) {
   const moving = useMoving(), here = useSyncExternalStore(() => () => {}, () => true, () => false)
   return (
-    <button type="button" onClick={() => choose(!moving)} className={cx('inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-sunken pl-3 pr-4 text-[15px] font-semibold text-ink transition hover:bg-line dark:bg-line/60 dark:hover:bg-line', !here && 'invisible', className)}>
-      {moving ? <PauseIcon className="size-4.5" /> : <PlayIcon className="size-4.5" />}{moving ? 'Hold still' : 'Let it move'}
+    <button type="button" onClick={() => choose(!moving)} className={cx('inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-sunken pl-3 pr-4 text-[15px] font-semibold text-ink transition hover:bg-line dark:bg-line/60 dark:hover:bg-line', !here && 'invisible', short && 'max-sm:w-11 max-sm:justify-center max-sm:px-0!', className)}>
+      {moving ? <PauseIcon className="size-4.5" /> : <PlayIcon className="size-4.5" />}<span className={cx(short && 'max-sm:sr-only')}>{moving ? 'Hold still' : 'Let it move'}</span>
     </button>
   )
 }
