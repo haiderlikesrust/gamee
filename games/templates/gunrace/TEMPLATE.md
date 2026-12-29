@@ -5,7 +5,7 @@ Fast cars with two machine guns beside the bonnet race two laps on a 6.4 kilomet
 Good for: races with guns, car combat, a chase on the road. Works without changes, so keep it running after every edit. For one player against up to seven computers. The player picks Easy, Normal or Hard on the title; the very first race is one step easier than the choice of the creator. Played on a computer, with a keyboard or a gamepad.
 
 Guides: real, real-effects
-Engine: vehicle
+Engine: vehicle, players
 
 ## Files
 
