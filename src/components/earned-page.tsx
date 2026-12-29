@@ -24,6 +24,7 @@ export function EarnedPage({ payouts, paused }: { payouts: boolean; /** They are
         <div>
           <h1 className="text-4xl sm:text-5xl">What you have earned</h1>
           <p className="mt-3 max-w-xl text-lg text-ink-2">Coins that games have paid you for playing. They went straight to your wallet, and what you did with them since is not counted here.</p>
+          {session && <p className="mt-3 text-[15px]"><Link href="/me" className="font-semibold underline decoration-line decoration-2 underline-offset-4 hover:decoration-ink">Show your games and wins on a page of your own</Link></p>}
         </div>
         {earned && earned.games.length > 0 && <p className="num sm:text-right"><span className="block font-display text-4xl font-semibold leading-tight">{usd(earned.paidUsd)}</span><span className="text-[15px] text-ink-2">paid so far, at the prices of today</span></p>}
       </div>

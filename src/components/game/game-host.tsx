@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react'
 import { Cover } from '@/components/cover'
+import { ClipButton } from '@/components/clip/clip-button'
+import { useClip } from '@/components/clip/use-clip'
+import { useMyName } from '@/components/profile/use-my-name'
 import { Button, cx, Spinner } from '@/components/ui'
 import { useWallet } from '@/components/wallet'
 import { api, ApiFailure, errorText } from '@/lib/client'
@@ -146,6 +149,9 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
   }, [])
 
   const signs = useSigns(signsOf(game), game.logo, post)
+
+  // A short video of the best moment of a run, see src/lib/clip.ts.
+  const clip = useClip(frame, { title: game.name, logo: game.logo, player: useMyName() }), { runStart: clipStart, runEnd: clipEnd } = clip
 
   const say = useCallback((text: string, tone: Notice['tone'] = 'plain') => setNotice({ id: Date.now(), text, tone }), [])
 
@@ -410,12 +416,14 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
           break
         case 'runStart':
           setRunning(true)
+          clipStart()
           setNotice(null)
           keeper.runStart()
           startRun(visit.runStart(), m.carried)
           break
         case 'runEnd':
           setRunning(false)
+          clipEnd()
           visit.runEnd(m.seal)
           void endRun(m)
           if (keeper.runEnd(m.broken)) without()
@@ -482,7 +490,7 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
     }
     window.addEventListener('message', listen)
     return () => window.removeEventListener('message', listen)
-  }, [post, visit, keeper, without, startRun, endRun, use, rule, reportCrash, fps, askPack, signs])
+  }, [post, visit, keeper, without, startRun, endRun, use, rule, reportCrash, fps, askPack, signs, clipStart, clipEnd])
 
   const closePurchase = (bought: boolean, reason?: string) => {
     if (!buying) return
@@ -558,6 +566,8 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
           </div>
         </div>
       )}
+
+      {!covered && !running && <ClipButton clip={clip} className="bottom-[calc(var(--bottom,0px)+1rem)]" />}
 
       {children}
 

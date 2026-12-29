@@ -9,6 +9,7 @@ import { note } from '../diary'
 import { cardOf } from '../direct'
 import { recordSpend } from '../ledger'
 import { settingsOf } from '../lookup'
+import { atWorkKey, noteStep } from './at-work'
 import { checkBrief, freshCheck, strayIn, type Checked } from './brief-part'
 import { carryOver } from './carry'
 import { demoBuild } from './demo-builder'
@@ -98,6 +99,7 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
   if (!job || job.status !== 'running') return
   const work = jobDir(job.game_id, job.id)
   const out = `${work}-out`
+  noteStep(job.id, 'read')
   let keepWork = false
   try {
     const game = get<GameRow>('SELECT * FROM games WHERE id = ?', job.game_id)
@@ -175,8 +177,9 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
         if ('problems' in built) return { ok: false, text: `FAILED before playing. Fix this first:\n${built.problems}` }
         const hash = hashSource(work)
         if (known?.hash === hash) { const { outcome } = known; known = undefined; return outcome }
+        noteStep(job.id, 'test')
         const result = await playing((begun) => playtest(game.id, out, { signal, begun, twice: true, seek: context.guard?.key }))
-        if (!result) return { ok: false, text: TOO_HEAVY }
+        if (!result) { noteStep(job.id, 'write', false); return { ok: false, text: TOO_HEAVY } }
         const { report } = result, { guard } = context
         // How heavy a game is can only be compared on one machine.
         if (guard && report.ok && result.where !== guard.where) {
@@ -195,6 +198,7 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
           const why = (await slower(false)) && (await slower(true))
           if (why) Object.assign(report, { ok: false, reasons: [...report.reasons, why] })
         }
+        noteStep(job.id, 'write', result.report.ok)
         return { ok: result.report.ok, text: mapStack(describeReport(result.report), out), tested: { hash, ...result } }
       },
       async soak() {
@@ -233,6 +237,7 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
       const rooms = get<{ rooms: string | null }>('SELECT rooms FROM versions WHERE game_id = ? AND n = ?', game.id, from)?.rooms
       context.guard = { part, key: foundKey(part.card), before: worldOf(path.join(versionDir(game.id, from), 'src')), was: was.report, where: was.where, together: rooms === 'works' }
     }
+    noteStep(job.id, 'write')
     const result = env().AI_MODE === 'demo' ? await demoBuild(context) : await modelBuild(context)
 
     // The manifest is checked again here, whatever wrote it.
@@ -244,6 +249,7 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
     if (job.kind !== 'autofix' && over) throw new BuildFailed(over, 'It changed something that the creator has locked.')
     if (job.kind !== 'autofix' && lost) throw new BuildFailed(lost, 'A test of the creator that held before does not hold any more.')
     if (context.guard) {
+      noteStep(job.id, 'test')
       // Whatever wrote it, and also when its money ran out before it could say that it was done.
       if (context.guard.together) await context.testRooms(result.tested)
       const why = against(context.guard, work, result.tested.report) ?? (await context.soak())
@@ -251,6 +257,7 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
       requireSameVersion(game)
       requireMine(job)
     }
+    noteStep(job.id, 'live')
     const again = result.tested.report.again
     // Whoever says it is repaired is wrong when the test still sees it. So it counts as a try, and after three it is given up.
     const fixed = new Set(result.fixedBugs.filter((id) => !(again?.same === false && isSameBug(bugs, id))))
@@ -286,7 +293,7 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
   }
 }
 
-const forget = (gameId: string, jobId: string) => { removeDir(jobDir(gameId, jobId)); run('DELETE FROM kv WHERE key IN (?,?)', baseKey(jobId), untestedKey(jobId)) }
+const forget = (gameId: string, jobId: string) => { removeDir(jobDir(gameId, jobId)); run('DELETE FROM kv WHERE key IN (?,?,?)', baseKey(jobId), untestedKey(jobId), atWorkKey(jobId)) }
 const untestedKey = (jobId: string) => `${UNTESTED}${jobId}`
 
 /** 5, 10, 20 and 40 minutes, then every hour. The only browser of a small server is there for other games too. */

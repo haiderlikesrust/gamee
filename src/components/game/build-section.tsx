@@ -1,6 +1,7 @@
 'use client'
 
 import Image from 'next/image'
+import Link from 'next/link'
 import { useState } from 'react'
 import { Cover } from '@/components/cover'
 import { Button, cx, Spinner } from '@/components/ui'
@@ -32,6 +33,7 @@ export function BuildSection({ game, events, feedError, config, onReport, getSes
           <section className="rounded-card bg-surface p-5 sm:p-7">
             <h2 className="text-2xl">Right now</h2>
             <Working game={game} events={events} className="mt-2.5" />
+            {game.activeJob?.status === 'running' && <Link href={`/building#${game.mint}`} className="mt-2 inline-flex min-h-10 items-center text-[15px] font-semibold text-ink underline decoration-line decoration-2 underline-offset-4 hover:decoration-ink">Watch it step by step</Link>}
             {!!game.ideas && <p className="num mt-2 text-[15px] text-ink-2">{game.ideas === 1 ? 'One idea of the creator waits' : `${game.ideas} ideas of the creator wait`} on the plan.</p>}
             <dl className="num mt-5 flex flex-wrap gap-x-8 gap-y-3 border-t border-line pt-4 text-[15px]">
               <div><dt className="text-ink-3">Earned for the AI</dt><dd className="font-display text-xl font-semibold">{usd(game.budget.earnedUsd - game.budget.starterUsd)}</dd></div>

@@ -9,6 +9,7 @@ import type { FairAnswer, SealAnswer, StartFair } from '../fair-wire'
 import { ENGINE_FILES, type GameLook, type Manifest, type PlayerState, type PlaySettings, type PlaySession, type RoundNews, type RuleHit } from '../types'
 import { engineHash } from './ai/base-state'
 import { CONNECTIONS, gameCsp } from './ai/shell'
+import { CLIP_SCRIPT } from './clip-frame'
 import { renew, renewedAt, versionDir, versionFile } from './ai/versions'
 import { all, get, kvGet, kvSet, run, tx, type GameRow, type RoundRow } from './db'
 import { dataPath } from './env'
@@ -105,6 +106,8 @@ canvas { display: block; }
 </style>
 <script type="importmap" nonce="${nonce}">${imports}</script>
 <script nonce="${nonce}">${pageRules}
+</script>
+<script nonce="${nonce}">${CLIP_SCRIPT}
 </script>
 </head>
 <body>
