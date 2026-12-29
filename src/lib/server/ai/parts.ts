@@ -119,16 +119,73 @@ export function fixedFile(from: string, file: string): string | null {
   return known.fixed.some((f) => f.toLowerCase() === is) ? `${file} is a protected file: it is tested as it is, and what players earn rests on it. ${TOLD}` : null
 }
 
+/** The same for the tools of the builder in every game: this name is ours. A game from before that has a file of its own under it keeps it. */
+export const heldFile = (from: string, file: string): string | null =>
+  fixedFile(from, file) ?? (file.toLowerCase() === PARTS_FILE && !existsSync(path.join(from, PARTS_FILE)) ? `${PARTS_FILE} is a name that this site keeps for itself. Give your file another one.` : null)
+
+/** Files that main.js brings into the game, over any number of steps. */
+function usedIn(dir: string, read: (dir: string, f: string) => string | null): Set<string> {
+  const seen = new Set<string>(), open = ['main.js']
+  for (let f = open.pop(); f !== undefined; f = open.pop()) {
+    const text = seen.has(f) ? null : read(dir, f)
+    if (text === null) continue
+    seen.add(f)
+    for (const m of text.matchAll(/(?:\bfrom|\bimport)\s*["'](\.{1,2}\/[^"']+)["']/g)) open.push(path.posix.join(path.posix.dirname(f), m[1]!))
+  }
+  return seen
+}
+/** Lines long enough to say where they come from. */
+const longLines = (text: string) => new Set(text.split('\n').map((l) => l.trim()).filter((l) => l.length > 24 && !/^(?:import\b|\/\/|\*)/.test(l)))
+/** Of the lines of a protected file, the part that may stand in another file as well. */
+const COPY = 0.5
+/** A protected file that the game goes around: it does not use it any more, or most of it stands in another file too. */
+function wentAround(fixed: readonly string[], from: string, now: string): string | null {
+  const text = (dir: string, f: string) => { const at = path.join(dir, f); return lstatSync(at, { throwIfNoEntry: false })?.isFile() ? readFileSync(at, 'utf8') : null }
+  const before = usedIn(from, text), after = usedIn(now, text), left = fixed.filter((f) => before.has(f) && !after.has(f))
+  if (left.length) return `${left.join(', ')} ${left.length > 1 ? 'are protected files, and main.js does not use them' : 'is a protected file, and main.js does not use it'} any more. Connect it as it was. ${TOLD}`
+  const own = fixed.map((f) => ({ f, lines: longLines(text(from, f) ?? '') })).filter((x) => x.lines.size >= 4)
+  for (const { path: f } of listFiles(now)) {
+    if (!f.endsWith('.js') || fixed.includes(f)) continue
+    const code = text(now, f)
+    if (code === null || code === text(from, f)) continue
+    const has = longLines(code), copied = own.find((x) => [...x.lines].filter((l) => has.has(l)).length > x.lines.size * COPY)
+    if (copied) return `${f} is a copy of ${copied.f}, and that is a protected file. Delete the copy and call the file as it is. ${TOLD}`
+  }
+  return null
+}
+
 /** What is different between two game folders although it is protected, as a sentence for the AI, or null. Nothing is protected in a game from before. */
 export function fixedProblem(from: string, now: string): string | null {
   const was = partsIn(from)
-  if (!was) return null
+  if (!was) return partsIn(now) ? `${PARTS_FILE} is a name that this site keeps for itself. Delete it.` : null
   const is = partsIn(now)
   // The tool only ever adds a part to it.
   if (!is || [...is.fixed].sort().join() !== [...was.fixed].sort().join() || was.parts.some((p) => !is.parts.some((x) => x.id === p.id))) return `${PARTS_FILE} is not as it was. Only the tool part may change it.`
   const read = (dir: string, f: string) => { const at = path.join(dir, f); return lstatSync(at, { throwIfNoEntry: false })?.isFile() ? readFileSync(at) : null }
   const bad = was.fixed.filter((f) => { const a = read(from, f), b = read(now, f); return a ? !b?.equals(a) : b !== null })
-  return bad.length ? `${bad.join(', ')} ${bad.length > 1 ? 'are protected files and have' : 'is a protected file and has'} to be as before. ${TOLD}` : null
+  return bad.length ? `${bad.join(', ')} ${bad.length > 1 ? 'are protected files and have' : 'is a protected file and has'} to be as before. ${TOLD}` : wentAround(was.fixed, from, now)
+}
+
+// ---- What the plan is told ----------------------------------------------------------------------------
+
+/** Parts that this game has, and those it can take. Null: it gets no parts. */
+function partsHere(c: BuildContext): { here: Part[]; free: Part[] } | null {
+  const file = c.job.kind === 'autofix' || !partsOn() ? null : partsIn(c.ws.root)
+  if (!file) return null
+  const all = shown(c), here = hereIn(c.ws.root, file, all), m = manifestIn(c) ?? c.ws.original
+  return { here, free: all.filter((p) => p.how !== 'set' && !here.includes(p) && judged(c, p, m, here) === null) }
+}
+/** For the plan of a new game: the names of the parts, so that it says the same as the library. Empty for a game from before. */
+export function partsToPlan(c: BuildContext): string {
+  const p = partsHere(c)
+  if (!p || (!p.here.length && !p.free.length)) return ''
+  const named = (list: Part[]) => list.map((x) => x.name).join(', ')
+  return `# Parts\n${p.here.length ? `It is made of: ${named(p.here)}.\n` : ''}${p.free.length ? `Finished parts that can be added right away: ${named(p.free)}.\n` : ''}Use these exact names in "parts" where you mean them. What none of them does is missing.`
+}
+/** The part to take for something that a plan calls missing, or null. */
+export function partFor(c: BuildContext, name: string): string | null {
+  const free = partsHere(c)?.free.filter((p) => p.how === 'take') ?? [], plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+  return (free.find((p) => plain(p.name) === plain(name) || p.id === plain(name)) ?? wantedIn(name, free)[0])?.id ?? null
 }
 
 // ---- What the builder is told -------------------------------------------------------------------------

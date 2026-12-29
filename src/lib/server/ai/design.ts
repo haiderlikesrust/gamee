@@ -16,6 +16,7 @@ import { isBuilt } from './jobs'
 import { openRequest } from './lock'
 import type { ChargeSource } from './openrouter'
 import { lockName } from './order-part'
+import { partFor, partsToPlan } from './parts'
 import { templateManifest } from './plan'
 import type { PlaytestReport } from './playtest'
 import { readManifest } from './policy'
@@ -191,6 +192,7 @@ function about(c: BuildContext): string {
     settings.together && settings.together.way !== 'alone' ? '# Playing together\nPeople can play this game together. The special move has to be fair and the same for everybody in a match.' : '',
     second ? `# A mix\nThe game also gets parts of ${second.name}. The special move may join the two.` : '',
     `# The starting game\n${TEMPLATES[id].name}. ${TEMPLATES[id].blurb}\nControls: ${JSON.stringify(m.controls)}\nWhat happens in it: ${m.moments.map((x) => x.label).join(', ')}\nNumbers to turn: ${Object.keys(m.params).join(', ')}${m.without.length ? `\nIt does not have: ${m.without.join(', ')}` : ''}\n${templateGuide(id, m.look).text.slice(0, GUIDE)}`,
+    partsToPlan(c),
   ].filter(Boolean).join('\n\n')
 }
 
@@ -211,7 +213,7 @@ export async function planFirst(c: BuildContext, left: () => number, onCharge: (
     if (spare() < MOST) return
     const design = await askInBuild<Design>({
       name: 'plan', messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: about(c) }], responseFormat: FORMAT,
-      maxTokens: 3500, minTokens: 1100, most: MOST, tries: 2, seconds: 60, left: spare, onCharge, signal: c.signal, check: (raw, last) => readDesign(game, raw, last),
+      maxTokens: 3500, minTokens: 1100, most: MOST, tries: 2, seconds: 20, left: spare, onCharge, signal: c.signal, check: (raw, last) => readDesign(game, raw, last),
     })
     // Its creator can rewrite the brief in the meantime. Then this plan is about another game.
     if (!design || JSON.stringify(storedBrief(game.id)) !== asked) return
@@ -240,6 +242,9 @@ const moveGone = (g: Game, plan: Plan) => { const now = plan.was && reached(g, p
 export const moveHolds = (g: Game, plan: Plan) => !neverIn(neversOf(g), Object.values(plan.design.move).join(' ')) && !moveGone(g, plan)
 const SHORT: readonly Line[] = ['world', 'camera', 'handling', 'art', 'screen', 'sound']
 
+/** A finished part does it, or it has to be built. */
+const missing = (c: BuildContext, name: string) => { const id = partFor(c, name); return id ? `ready, take it with part({ take: "${id}" })` : 'missing' }
+
 export function designPart(c: BuildContext): string[] {
   const plan = c.job.kind === 'autofix' ? null : planOfGame(c.game.id)
   if (!plan) return []
@@ -247,7 +252,7 @@ export function designPart(c: BuildContext): string[] {
   const now = readManifest(c.ws.root), inIt = 'manifest' in now && now.manifest.moments.some((m) => m.key === MOVE_KEY), holds = moveHolds(c.game, plan)
   const lines = linesOf(d, whole ? NAMES : SHORT).map((l) => `${l.say}: ${l.text}`)
   if (holds) lines.push(`The special move, "${d.move.name}": ${d.move.what}${whole ? ` How it is taught: ${d.move.taught} After a miss: ${d.move.miss} Label of its moment: ${d.move.when}` : ''}`)
-  if (whole && d.parts.length) lines.push(`Parts: ${d.parts.map((p) => `${p.name} (${p.is === 'here' ? 'the starting game has it' : p.is === 'change' ? 'to be changed' : 'missing'}${p.note ? `, ${p.note.replace(/[.!]+$/, '')}` : ''})`).join('; ')}`)
+  if (whole && d.parts.length) lines.push(`Parts: ${d.parts.map((p) => `${p.name} (${p.is === 'here' ? 'the starting game has it' : p.is === 'change' ? 'to be changed' : missing(c, p.name)}${p.note ? `, ${p.note.replace(/[.!]+$/, '')}` : ''})`).join('; ')}`)
   const out = [`# The plan for this game\nIt was written before the first code, so that this game does not play like its starting game. The creator, the brief, the locks and the rules count more wherever they say something else.${first ? '' : ' So does what the creator has changed in the game since then.'} Leave out what the engine cannot do. The name of the game stays.\n${untrusted('plan', lines.join('\n'))}`]
   if (!holds) return out
   if (whole && !inIt) {

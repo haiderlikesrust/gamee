@@ -15,6 +15,7 @@ import type { BugInfo, BuildContext } from './builder'
 import { designPart } from './design'
 import { guardPart } from './grow-guard'
 import { engineParts, pagesFor, readDoc, templateGuide } from './guides'
+import { partsPart } from './parts'
 import { listFiles, mapStack, readManifest, SOURCE_EXT } from './policy'
 import { secondOf, secondPart } from './second'
 import { signsPart } from './signs-part'
@@ -118,7 +119,7 @@ export function taskPrompt(c: BuildContext, small = false) {
     if (c.redo !== null) parts.push(crashNotes(c, c.redo))
   }
   parts.push(`# The game\nName: ${game.name}\nCoin symbol: ${game.symbol}\nWhat the creator asked for:\n${untrusted('creator idea', withoutBuybacks(game.prompt))}`)
-  parts.push(...briefPart(c), ...secondPart(c, small), ...designPart(c), ...orderPart(c))
+  parts.push(...briefPart(c), ...secondPart(c, small), ...designPart(c), ...partsPart(c), ...orderPart(c))
   parts.push(`# Shop items and holder tiers (read only, the creator sets them)\n${untrusted('shop', `items: ${JSON.stringify(economy.items.map(({ id, name, description, kind, effect }) => ({ id, name, description, kind, effect })))}\ntiers: ${JSON.stringify(economy.tiers.map(({ id, name, perks }) => ({ id, name, perks })))}`)}`)
   const wish = m && settings.wishes[m.id]
   if (wish) parts.push(`# What the creator wants from this step\n${untrusted('creator wish', wish)}`)

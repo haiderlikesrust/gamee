@@ -22,6 +22,7 @@ import { AiPausedError, BudgetError, chat, priceOf, requireCredit, StoppedError,
 import { chargeNote, makeTexture } from './pictures'
 import { describeReport, describeRooms, playtest, slowHere, type PlaytestReport } from './playtest'
 import { askTests, lostTests, openTests, ordersOf, overLocks, putBack, saidOf, testLines, type Orders } from './order-part'
+import { fixedProblem, heldFile, partTool, partTools } from './parts'
 import { mapStack, readManifest } from './policy'
 import { MAX_IDLE, READ_ROOM, systemPrompt, taskPrompt } from './prompts'
 import { testTogether } from './roomtest'
@@ -165,11 +166,15 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
       try { await playtest(game.id, versionDir(game.id, from), { signal: AbortSignal.any([signal, late.signal]), at, seconds: 10, begun }); return true } catch (e) { if (signal.aborted) throw e; return false } finally { clearTimeout(t) }
     }
     const playing = patience(signal, (text) => addEvent(game.id, 'info', 'progress', text, job.id), judged)
+    /** What nobody may change comes first, in a repair too. Then what the creator has locked, and a repair may go over that. */
+    const source = path.join(versionDir(game.id, from), 'src')
+    const guard: Workspace['guard'] = (now) => (now.file ? heldFile(source, now.file) : null)
+      ?? (job.kind !== 'autofix' && orders.locks.length ? overLocks(orders, { ...(now.manifest && { manifest: now.manifest }), ...(now.file && { files: { ...orders.before.files, [now.file]: '' } }) }) : null)
     /** Hash of the files that were played for longer and held. */
     let soaked: string | undefined
     const context: BuildContext = {
       job, game, bugs, from, redo, orders, resumed, left, signal,
-      ws: { root: work, original: start.manifest, lockScoring: job.kind === 'autofix', ...(job.kind !== 'autofix' && orders.locks.length && { guard: (now) => overLocks(orders, { ...(now.manifest && { manifest: now.manifest }), ...(now.file && { files: { ...orders.before.files, [now.file]: '' } }) }) }), editOnly: job.milestone === 'playable', ...(job.milestone === 'playable' && { readRoom: READ_ROOM }) },
+      ws: { root: work, original: start.manifest, lockScoring: job.kind === 'autofix', guard, editOnly: job.milestone === 'playable', ...(job.milestone === 'playable' && { readRoom: READ_ROOM }) },
       say: (level, message) => addEvent(game.id, level, 'progress', message, job.id),
       wait: (ms) => new Promise((resolve, reject) => {
         if (signal.aborted) return reject(new StoppedError('Stopped'))
@@ -256,6 +261,9 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
     checkManifest(context.ws, readFileSync(path.join(work, 'manifest.json'), 'utf8'))
     requireSameVersion(game)
     requireMine(job)
+    // Whatever wrote it, and in a repair too.
+    const held = fixedProblem(source, work)
+    if (held) throw new BuildFailed(held, 'It changed a file that is protected.')
     // Whatever wrote it. Only a repair may go over a lock or a test, and then its creator and the players read it.
     const over = overLocks(orders, snapshot(work)), lost = lostTests(orders, result.tested.report)
     if (job.kind !== 'autofix' && over) throw new BuildFailed(over, 'It changed something that the creator has locked.')
@@ -501,7 +509,7 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
     { role: 'system', content: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] },
     { role: 'user', content: [{ type: 'text', text: taskPrompt(c, small), cache_control: { type: 'ephemeral' } }] },
   ]
-  const startHash = hashSource(path.join(versionDir(game.id, c.from), 'src'))
+  const source = path.join(versionDir(game.id, c.from), 'src'), startHash = hashSource(source)
 
   let known: { tokens: number; messages: number } | undefined
   let lastPass: Tested | undefined
@@ -511,7 +519,7 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
   let roomsTold = false
   let testsTold = false
   let secondTold = false
-  const tools = [...TOOLS, ...secondTools(c)], second = secondRoom(c, small)
+  const mixed = secondTools(c), library = partTools(c), tools = [...TOOLS, ...mixed, ...library], second = secondRoom(c, small)
   let looked = false
   const briefState = freshCheck()
   let lastReply = Date.now()
@@ -545,7 +553,7 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
       reply = await chat({
         model, messages, tools, maxTokens: small ? SMALL_OUTPUT : MAX_OUTPUT, minTokens: 1200, known, signal: c.signal,
         effort: small ? 'low' : 'medium',
-        cache: { session: job.id, shared: `builder-${game.template}${tools.length > TOOLS.length ? `+${game.second}` : ''}` },
+        cache: { session: job.id, shared: `builder-${game.template}${mixed.length ? `+${game.second}` : ''}${library.length ? '+parts' : ''}` },
         // A hair under the real remainder, because the ledger rounds every charge up.
         budgetUsd: () => (left() - 10) / USD, onCharge: charge(milestoneNote(job)),
       })
@@ -585,6 +593,8 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
           if (t.tested?.screenshot) pictures.push(await forModel(t.tested.screenshot))
         } else if (name === 'read_second') {
           result = readSecond(c, second, args)
+        } else if (name === 'part' && library.length) {
+          result = await partTool(c, args)
         } else if (name === 'generate_texture') {
           if (textures >= MAX_TEXTURES) throw new ToolError(`The limit is ${MAX_TEXTURES} textures per job.`)
           texturePath(ws, args.name)
@@ -598,6 +608,8 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
             if (t.tested?.screenshot && !t.ok) pictures.push(await forModel(t.tested.screenshot))
             if (!t.ok) throw new ToolError(`Not accepted. The game must pass a playtest first.\n${t.text}`)
           }
+          const held = fixedProblem(source, ws.root)
+          if (held) throw new ToolError(`Not accepted. ${held}`)
           if (job.kind !== 'autofix') {
             const over = overLocks(c.orders, snapshot(ws.root))
             if (over) throw new ToolError(`Not accepted. ${over}`)
@@ -683,7 +695,7 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
   return lastChance('It used all its turns')
 
   function locksNote(): string {
-    const over = job.kind === 'autofix' || !c.orders.locks.length ? null : overLocks(c.orders, snapshot(ws.root))
+    const over = fixedProblem(source, ws.root) ?? (job.kind === 'autofix' || !c.orders.locks.length ? null : overLocks(c.orders, snapshot(ws.root)))
     return over ? `\n${over}` : ''
   }
 
@@ -711,7 +723,7 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
   async function afterRound(good: BuildResult, hash: string): Promise<BuildResult> {
     if (hash === good.tested.hash) return good
     const tested = lastPass?.hash === hash ? lastPass : (await test()).tested, r = tested?.report
-    if (r?.ok && r.moments.length >= good.tested.report.moments.length && r.waiting.length <= good.tested.report.waiting.length && !overLocks(c.orders, snapshot(ws.root)) && !lostTests(c.orders, r) && !signsGone(c, ws.root) && !secondMissing(c, r) && !strayIn(c, briefState)) return { ...good, tested: tested! }
+    if (r?.ok && r.moments.length >= good.tested.report.moments.length && r.waiting.length <= good.tested.report.waiting.length && !fixedProblem(source, ws.root) && !overLocks(c.orders, snapshot(ws.root)) && !lostTests(c.orders, r) && !signsGone(c, ws.root) && !secondMissing(c, r) && !strayIn(c, briefState)) return { ...good, tested: tested! }
     putGoodBack(c)
     return good
   }

@@ -76,6 +76,8 @@ const schema = z.object({
   PLANS_USD_PER_DAY: num(5, 0, 1000),
   /** on: before the first code of a new game the AI writes a plan for it, and the build is compared with its starting game, see design.ts and differs.ts. off: neither, also for games that have a plan. */
   DESIGN_FIRST: oneOf(['on', 'off'], 'on'),
+  /** on: new coins get finished parts to take, protected files, and what no part does is built as a step of its own, see ai/parts.ts, where it is read, and ai/missing-part.ts. off: none of it for new coins. What is protected in a game stays so. */
+  PARTS: oneOf(['on', 'off'], 'off'),
   MODEL_CLAUDE: z.preprocess(blankAsUndefined, z.string().default('anthropic/claude-opus-5.6')),
   MODEL_CHATGPT: z.preprocess(blankAsUndefined, z.string().default('openai/gpt-6.2-sol')),
   MODEL_PLANNER: z.preprocess(blankAsUndefined, z.string().default('anthropic/claude-haiku-5.5')),
