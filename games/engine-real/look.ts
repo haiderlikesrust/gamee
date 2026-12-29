@@ -34,6 +34,7 @@ import { luck } from './luck'
 export interface RealLook extends RealLightOptions {
   /** Metres per second. Moves smoke, dust and leaves. */ wind?: Vec3
   /** Echo of shots: street, room, open. Left out, the walls around the camera decide. */ place?: Place
+  /** false: a game without fights. The sounds of guns, steps and shouts are not worked out ahead. */ guns?: boolean
   /** Shows damage numbers over enemies. Off: people do not bleed digits. */ numbers?: boolean
   /** Degrees the player sees from the left to the right edge of a wide screen. 85 is natural, 100 shows more and makes people smaller. */ view?: number
 }
@@ -190,12 +191,12 @@ const isGun = (k: string): k is GunKind => (GUN_KINDS as readonly string[]).incl
  * Turns the realistic look on. defineGame calls it before setup, so games do not need it.
  */
 export function realLook(ctx: Ctx, o: RealLook = {}): RealLight {
-  const { wind, place, numbers: _numbers, view = 85, ...light } = o
+  const { wind, place, guns = true, numbers: _numbers, view = 85, ...light } = o
   if (on.has(ctx)) return realLight(ctx, light)
   on.add(ctx); real = true
   ctx.light = realLight(ctx, light)
   surfaceQuality(ctx.renderer.quality as 0 | 1 | 2)
-  effects(ctx, { wind }); sounds(ctx, { place: place ?? null })
+  effects(ctx, { wind, guns }); if (guns) sounds(ctx, { place: place ?? null })
   dressEffects(ctx, o); dressWorld(ctx); hudStyle(); warmHud(ctx.hud.root)
   // Other people carry the guns of this look and are shown its way.
   ctx.room.weapons = () => [...GUN_KINDS]; ctx.room.give = (k) => gun(k as GunKind); ctx.room.look = company(ctx)

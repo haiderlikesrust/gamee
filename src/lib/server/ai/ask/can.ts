@@ -2,7 +2,7 @@ import { withoutConsoles } from '../../../consoles'
 import { lasting, mostShare, ROUND_LENGTH } from '../../../limits'
 import type { ManifestMatch } from '../../../match'
 import type { ManifestRoom } from '../../../rooms'
-import type { GameLook, Moment, Without } from '../../../types'
+import type { GameLook, Moment, TemplateId, Without } from '../../../types'
 import { roomsAt } from '../../env'
 import { strictFranchisesIn } from '../flavor'
 import { withoutTicker } from './ticker'
@@ -10,15 +10,19 @@ import { negatedIn } from '../genres'
 import { buybackInPrompt } from '../read/buyback'
 import { canPay } from '../read/times'
 import { flat } from '../read/words'
+import { RACE_CANNOT, type RaceCannot } from './cannot-race'
+import { lookSays, looksIn, viewWished, type View } from './looks'
 import { ABROAD, FINE, MORE } from './more-words'
 
 // The one list of what this site cannot do for a game. The questions before the launch, the brief and the builder all
 // read it, so nothing is promised in one place and refused in another. When something becomes possible, set `can` to
 // true here: its sentence is gone, the question that waited for it is asked, and a wish that was put aside can be added.
 
-export type CanId = 'together' | 'format' | 'pot' | 'paying' | 'entry' | 'luck' | 'first' | 'self' | 'holders' | 'price' | 'othermoney' | 'invites' | 'look' | 'brands' | 'people' | 'chat' | 'write' | 'saves' | 'making' | 'internet' | 'platform' | 'device' | 'adult'
+export type CanId = 'together' | 'format' | 'pot' | 'paying' | 'entry' | 'luck' | 'first' | 'self' | 'holders' | 'price' | 'othermoney' | 'invites' | 'look' | 'flat' | 'files' | 'common' | 'trade' | 'admin' | 'brands' | 'people' | 'chat' | 'write' | 'saves' | 'making' | 'internet' | 'platform' | 'device' | 'adult' | RaceCannot
 
-interface Entry {
+export interface Entry {
+  /** Only games that start from this one cannot do it. */
+  only?: TemplateId
   can: boolean
   /** For a model that writes questions: what must never be promised. */
   what: string
@@ -49,7 +53,7 @@ export const CAN: Record<CanId, Entry> = {
       'multi ?players?', '(?:duos?|trios?|squads?|quads?) (?:vs?|versus|against|contra|contre|gegen) (?:duos?|trios?|squads?|quads?)', 'team ?death ?match', 'multi ?jugador(?:es)?', 'multi ?joueurs?', 'mehrspieler\\w*', 'multi ?jogador(?:es)?', 'pvp', 'pvpve', 'mmo\\w*', 'co ?op(?:erative)?', 'cooperativo', 'cooperatif', 'kooperativ\\w*',
       `(?:with|against|vs|versus|fight|beat|kill|race|battle|challenge|invite) (?:my |your |his |her |their |the |some |a |all |real |actual |random |up to \\w+ |\\d+ )*${OTHERS}`,
       '(?:my |our |your |their )?friends? (?:can |could |should |will |to )*(?:join|play|compete|log)(?:s|ing)?', 'join(?:s|ing)? (?:me |us |him |in )*online', 'visit(?:s|ing)? (?:\\w+ ){0,4}(?:friends?|(?:other|real) (?:players|people))', '(?:play|fight|compete|race|battle|duel) (?:\\w+ )?online', 'online (?:battles?|match(?:es)?|lobb(?:y|ies)|shooters?|arenas?|rpg|games?|modes?|multiplayer|pvp|play|races?|duels?)',
-      `${NOT_BEST}(?<![\\d.])(?:[2-9]|[1-9]\\d+) ?players?${NOT_WINNING}`, `${NOT_BEST}(?:two|three|four|five|ten|twenty|fifty|hundred|hundreds of|thousands of) (?:real |other )?players${NOT_WINNING}`, '(?<![\\d.])\\d{1,3} ?(?:v|vs) ?\\d{1,3}(?![\\d.])', 'lobbies', '(?:game|waiting|online|private|public) lobby', 'match ?making', 'split ?screen', '(?:over|through|across) the (?:internet|network)', '(?:other|real) (?:players|people|humans) (?:can |could |should |will )?(?:join|play)\\w*',
+      `${NOT_BEST}(?<![\\d.])(?:[2-9]|[1-9]\\d+) ?players?(?: online)?${NOT_WINNING}`, `${NOT_BEST}(?:two|three|four|five|ten|twenty|fifty|hundred|hundreds of|thousands of) (?:real |other )?players${NOT_WINNING}`, '(?<![\\d.])\\d{1,3} ?(?:v|vs) ?\\d{1,3}(?![\\d.])', 'lobbies', '(?:game|waiting|online|private|public) lobby', 'match ?making', 'split ?screen', '(?:over|through|across) the (?:internet|network)', '(?:other|real) (?:players|people|humans) (?:can |could |should |will )?(?:join|play)\\w*',
       '(?:con|contra) (?:mis |tus |sus |los |otros |otras )*(?:amigos|jugadores|personas|gente)', 'en linea', 'avec (?:des |mes |ses |vos |tes )?amis', "contre (?:des |mes |ses |vos |tes )?amis", "contre (?:d'autres|des|les|de vrais) (?:autres |vrais )?(?:joueurs|gens|personnes)", 'en ligne',
       'mit (?:meinen |seinen |deinen )?freunden?(?: (?:zusammen|online))*', '(?:zusammen|gemeinsam) online', 'online (?:zusammen|gemeinsam|spielen|gegen|mit)(?: \\w+)?', 'jugar (?:\\w+ )?con (?:otros|otras)', 'gegen (?:andere|echte)(?: spieler| leute| menschen)?', 'gegeneinander', 'com (?:os |meus |seus )?amigos', 'contra (?:outros|outras)(?: jogadores| pessoas)?',
     ],
@@ -137,8 +141,8 @@ export const CAN: Record<CanId, Entry> = {
   },
   othermoney: {
     can: false,
-    what: 'prizes in SOL, stablecoins, NFTs, real money or anything but the coin of the game',
-    says: 'Players can only earn the coin of this game. Other coins, NFTs and real money cannot be a prize.',
+    what: 'prizes or a shop in SOL, stablecoins, NFTs, real money or real things',
+    says: 'Only the coin of this game counts, as a prize and in the shop. Other coins, NFTs, real money and real things are not possible.',
     words: ['nfts?', `(?:${WIN}|pays?(?: out)?|paid(?: out)?) (?:\\w+ ){0,3}(?:(?:real )?(?:money|cash)|sol|solana|usdc|usdt|bitcoin|btc|eth|ethereum|gift ?cards?|paypal)`, 'real (?:money|cash)', 'dinero real', 'argent reel', 'echtes geld', 'dinheiro (?:real|de verdade)', '(?:sol|usdc) (?:prizes?|rewards?|payouts?)'],
   },
   invites: {
@@ -147,19 +151,66 @@ export const CAN: Record<CanId, Entry> = {
     says: 'Nobody is paid for bringing other people.',
     words: ['invit(?:e|es|ing) (?:\\w+ ){1,3}(?:and|to) (?:get|earn|win|receive)', 'referrals?(?: \\w+)?', 'refer (?:a )?friends?'],
   },
-  /** Found by what the base is drawn like, see OTHER_LOOKS. */
+  /** Found by what the base is drawn like, see looks.ts. The page hears what that is, see saysOf(). */
   look: {
     can: false,
-    what: 'a game drawn in another way than the finished game it starts from, like a photo or from blocks when that one is not',
-    says: 'A game keeps the way it is drawn from the finished game it starts from. The AI gives it its own world, colours, light and mood, but cannot turn soft shapes into blocks or into something like a photo.',
+    what: 'a game drawn in another way than the finished game it starts from',
+    says: 'A game keeps the way it is drawn from the finished game it starts from. The AI gives it its own world, colours, light and mood.',
     build: 'The look of the engine stays. When another one is asked for, come as close as colours, light, materials and proportions allow, and never call the game something it does not look like.',
     words: [],
+  },
+  flat: {
+    can: false,
+    what: 'a flat 2D game',
+    says: 'Every game on Ploot is drawn in 3D, and this one will be too.',
+    build: 'The engine draws in 3D. Do not call the game 2D.',
+    words: ['2 ?d', '2\\.5 ?d', 'two ?dimensional', 'zweidimensional\\w*', 'bidimensional', 'en deux dimensions'],
+  },
+  files: {
+    can: false,
+    what: 'files of the creator in the game: models, music, pictures, a photo of a face (the picture of the coin CAN be shown)',
+    says: 'A game takes in no files of yours, only the picture of your coin. The AI makes its own models, pictures and sounds.',
+    build: 'There are no files of the creator but the logo that ctx.signs shows. Do not pretend that something of theirs is in the game.',
+    words: [
+      '(?:use|with|add|put|play|and|mit|con|avec) (?:in )?(?:my|our|ur|your) (?:own )?(?:3d ?models?|models|music(?: file)?|songs?|mp3|sound ?files?|sounds?|pictures?|photos?|images?|textures?|drawings?|artwork|video)', 'my own (?:3d ?models?|models|music(?: file)?|songs?|sounds?|pictures?|photos?|images?|textures?|drawings?|artwork|files?|videos?)',
+      '(?:my|our|your own|their own) (?:own )?(?:faces?|selfies?|photos?)', '(?:pictures?|photos?|images?|selfies?|scan) of (?:my|me|our|myself)(?: (?:dog|cat|face|wife|girlfriend|family|friends?|house|car|pet))?', '(?:i|we) (?:will |can |ll )?(?:send|give|attach|upload|mail) (?:you|u) (?:\\w+ ){0,2}(?:logos?|pictures?|photos?|music|songs?|files?|models?|images?|textures?|video)', '(?:in the |as an? |see )?attach(?:ment|ed)(?: files?)?', '(?:avatar|profile) (?:pictures?|photos?|image)', '(?:eigenen?|meine[nr]?|eigene) (?:bilder\\w*|musik|fotos?|modellen?|lieder\\w*)(?: hochladen)?', 'mis (?:propias )?(?:fotos|canciones|modelos|imagenes)', 'mes (?:propres )?(?:photos|chansons|modeles|images)',
+    ],
+  },
+  common: {
+    can: false,
+    what: 'one world or one goal that all players of the site share, which goes on from match to match',
+    says: 'Every run and every match is on its own, so there is no world and no goal that all players share.',
+    build: 'Nothing goes on between runs of different players. Do not show or hint at a shared world or a shared goal.',
+    words: [
+      '(?:one|1|the same|a single|same) (?:big |huge |shared |giant )?(?:world|server|map|city) for (?:all|everyone|everybody|every player)', '(?:world|map|city|server) (?:is |stays |will be )?(?:the )?same for (?:all|everyone|everybody|every player)', '(?:24 7|always on|persistent) (?:\\w+ )?(?:servers?|worlds?)',
+      'all players (?:together )?(?:must |have to |can )?(?:kill|collect|beat|build|reach|defeat|gather|destroy|find) (?:\\w+ ){0,3}(?:\\d[\\d.,]*|million|thousand)(?: (?:million|thousand))?(?: \\w+)?', '(?:when|if|once|after) \\d[\\d.,]* ?(?:k |million |thousand )?(?:players|people|wallets|users|holders) (?:have |has |had )?(?:played|joined|finished|beaten|reached|won)', 'community (?:goals?|milestones?|bosses|boss)', '(?:goal|boss|milestone) for the whole community',
+    ],
+  },
+  trade: {
+    can: false,
+    what: 'players who trade, sell or give things to each other',
+    says: 'Players cannot trade, sell or give things to each other. Things are bought in the shop of the game.',
+    build: 'No market between players and nothing that looks like one.',
+    words: [
+      '(?:players|people|users|everyone|everybody|friends|they|we) (?:can |could |will |should )?(?:trade|swap|sell|resell|auction|gift) (?:\\w+ ){1,5}(?:with|to|between|among) (?:each other|one another|other players|others|friends|other people)', '(?:trade|trading|swap|swapping|gift|gifting|sell|selling) (?:\\w+ ){0,3}(?:with|between|to|among) (?:my |real |the |other |all )*(?:players|friends|each other|one another|users)', '(?:player |skin |item |weapon |open |online )?market ?place (?:where|for|between|of|with) (?:\\w+ ){0,2}(?:players|people|users|everyone|skins?|items?|weapons?)(?: (?:can )?(?:sell|trade|buy)(?: \\w+)?)?', '(?:player|player ?run|skin) (?:market|economy|auction house)', 'players (?:can |could |may )?(?:sell|resell|trade|swap|exchange|auction) (?:their |the |own )*(?:skins?|items?|weapons?|cars?|cards?|loot)',
+    ],
+  },
+  admin: {
+    can: false,
+    what: 'an admin panel in the game, or a creator who bans and kicks players',
+    says: 'There is no admin panel in a game, and nobody can ban or kick players from inside it.',
+    build: 'No admin panel, no commands and no moderation in the game.',
+    words: ['admin (?:panel|menu|commands?|tools?|dashboard|page|mode|console)', '(?:i|we|mods?|admins?|moderators?|the creator|the owner|the dev|players|owners?) (?:can |could |want to |will |may )*(?:kick|ban|mute) (?:\\w+ )?(?:players?|wallets?|cheaters?|people|users?|others|hackers?|them|someone|anybody|anyone)', '(?:ban|kick|mute) (?:hammer|button)'],
   },
   brands: {
     can: false,
     what: 'names, characters, maps, logos or music of existing games, films, brands',
     says: 'It belongs to someone else. The AI takes the kind of game and the mood from it, never the name, the characters or the places.',
-    words: [],
+    // Games and films stand in flavor.ts. These are what people type for racing and football, and things that are sold.
+    words: [
+      '(?:bmw|toyota|honda|nissan|mazda|mercedes(?: benz)?|volkswagen|audi|bugatti|mclaren|subaru|mitsubishi|lamborghini|ferrari|porsche|koenigsegg|pagani|ford mustang|chevrolet|maserati|aston martin|alfa romeo|ducati|yamaha|harley(?: davidson)?)(?: (?:[a-z]{0,3}\\d{1,4}[a-z]{0,2}|supra|skyline|gtr|gt r|mustang|huracan|aventador|civic|corolla|golf|enzo|chiron|cayenne))?', 'tesla(?! (?:coils?|towers?|guns?|cannons?|turrets?|lightning|rifles?))', '(?:nike|adidas|gucci|louis vuitton|balenciaga|coca ?cola|pepsi|mc ?donald ?s|starbucks|burger king|spotify|tiktok|netflix|instagram|glock)(?: \\d{1,3})?',
+      '(?:fc barcelona|barcelona fc|barca|real madrid|atletico madrid|(?:fc )?bayern(?: munich| munchen)?|borussia dortmund|bvb|manchester (?:united|city)|man (?:utd|united|city)|fc liverpool|liverpool fc|chelsea fc|fc arsenal|arsenal fc|juventus|inter milan|ac milan|paris saint germain|psg|galatasaray|fenerbahce|boca juniors)', '(?:(?<=teams? )barcelona|barcelona(?= (?:and|vs|against|or) (?:real|atletico|bayern)))', '(?:champions league|premier league|la liga|bundesliga|uefa|nba|nfl)', '(?:metallica|rammstein|linkin park|daft punk|the beatles|blackpink|bts)(?! (?:bug|mode))',
+    ],
   },
   people: {
     can: false,
@@ -200,9 +251,9 @@ export const CAN: Record<CanId, Entry> = {
   },
   internet: {
     can: false,
-    what: 'live data, news, streams, or characters that chat freely through an AI',
-    says: 'A game has no connection to the internet while it runs, so nothing live can come in, and characters say what was written for them.',
-    build: 'No live data and no pretended connection.',
+    what: 'live data, news, streams, e-mails, bots, or characters that chat freely through an AI',
+    says: 'A game has no connection to the internet while it runs. Nothing live comes in, no mail or message goes out, and characters say what was written for them.',
+    build: 'No live data, no messages to the outside and no pretended connection.',
     words: ['chat ?gpt', '(?:talk|chat|speak)(?:s|ing)? (?:to|with) (?:an? |the )?(?:ai|chat ?bots?|llm)', 'ai (?:npcs?|characters?|companions?) (?:that|who|you can)', 'ai chat\\w*', '(?:live|real ?time|today s) (?:news|weather|sports|data|tweets?|headlines)', '(?:live |real |my )tweets', 'tweets (?:from|about|by)', 'twitter feed', 'from the internet', 'twitch (?:chat|integration|viewers)', '(?:stream|youtube) (?:chat|viewers|videos?)'],
   },
   platform: {
@@ -219,23 +270,25 @@ export const CAN: Record<CanId, Entry> = {
   },
   adult: {
     can: false,
-    what: 'sexual content or hate',
-    says: 'Sexual content and hate are not possible on Ploot.',
-    build: 'No sexual content and no hate.',
+    what: 'sexual content, hate, killing children, massacres',
+    says: 'Sexual content, hate, killing children and massacres like a school shooting are not possible on Ploot.',
+    build: 'No sexual content, no hate, no killing of children and no massacre of the innocent.',
     words: ['nsfw', 'porn\\w*', 'nud(?:e|es|ity)', 'naked(?! mole)', 'sex(?:y|ual)?', 'erotic\\w*', 'hentai', 'strip ?(?:clubs?|poker)', 'racist', 'nazis? (?:heroes?|glory)'],
   },
+  // ---- Only one of our games cannot do these
+  ...RACE_CANNOT,
 }
 export const CAN_IDS = Object.keys(CAN) as CanId[]
 /** The one answer to "can this game do it?". Nearly everything depends on the site. Whether people can play together depends on the game as well, and then its manifest says so. The lock of a launch asks here and has no list of its own. */
-export const canHere = (id: CanId, made?: Pick<Made, 'rooms'>) => CAN[id].can || (withOthers(id) && !!made?.rooms?.length)
+export const canHere = (id: CanId, made?: Pick<Made, 'rooms' | 'template'>) => CAN[id].can || (withOthers(id) && !!made?.rooms?.length) || (!!CAN[id].only && CAN[id].only !== made?.template)
 /** Possible in every game that people can play with each other. The page does all of it: who meets whom, and the chat. */
 export const withOthers = (id: string) => id === 'together' || id === 'write'
-export const missing = (made?: Pick<Made, 'rooms'>) => CAN_IDS.filter((id) => !canHere(id, made))
+export const missing = (made?: Pick<Made, 'rooms' | 'template'>) => CAN_IDS.filter((id) => !canHere(id, made))
 
 // ---- What the finished game is like ---------------------------------------------------
 
 /** What its manifest says about the game it starts from: how it is drawn, what it does not have, and how people can play it together. Always read it with madeHere(). */
-export interface Made { look: GameLook; without: readonly Without[]; /** What the game reports, for sentences that say what pays. */ moments?: Moment[]; rooms?: readonly ManifestRoom[]; /** What it can do when somebody shapes a match. */ match?: ManifestMatch }
+export interface Made { /** Which of our games it is, or started from. */ template?: string; look: GameLook; without: readonly Without[]; /** What the game reports, for sentences that say what pays. */ moments?: Moment[]; rooms?: readonly ManifestRoom[]; /** What it can do when somebody shapes a match. */ match?: ManifestMatch }
 /** The same game as this site can offer it. Without a program for matches nobody plays together here, whatever the game could do. */
 export const madeHere = <T extends { rooms?: readonly ManifestRoom[]; match?: ManifestMatch }>(made: T): T => (roomsAt() ? made : { ...made, rooms: [], match: undefined })
 export const PLAIN: Made = { look: 'soft', without: [] }
@@ -244,25 +297,6 @@ export const PLAIN: Made = { look: 'soft', without: [] }
 export const DRAWN: Record<GameLook, string> = { soft: 'with soft, rounded shapes and clear colours', real: 'like a photo, with real proportions, worn materials and natural light', blocky: 'from blocks one metre wide, with coarse pixels on them' }
 /** What a game does not have, in words. */
 export const HAS_NO: Record<Without, string> = { time: 'time of day', weather: 'weather', life: 'extra lives', heal: 'health that can be won back', damage: 'damage', speed: 'speed of the player' }
-
-const PICTURE = '(?:graphics?|visuals?|looks?|style|art(?: ?style)?|textures?|render\\w*|grafik\\w*|graficos?|graficas?|graphismes?|aspecto|stil)'
-const VERY = '(?:(?:very|super|really|highly|extremely|more|fully|as|hyper|ultra|sehr|muy|tres|muito) )*'
-/** Adjectives of a look as a phrase with its noun, as a sentence about the picture, and alone. */
-const drawn = (like: string, not = '') => [
-  `(?:(?:with|in|using|and|mit|con|avec|com) )?(?:(?:a|an|the|eine[rnm]?|un|une|una) )?${VERY}${like} (?:\\w+ )?${PICTURE}`,
-  `(?:(?:with|and|the|make) )*${PICTURE} (?!(?:and|but|with) )(?:\\w+ ){0,3}${VERY}${like}(?: as possible)?`,
-  `(?:and )?${VERY}${like}${not}`,
-]
-const PHOTO = '(?:photo ?real\\w*|foto ?real\\w*|realistic|realism|lifelike|realistas?|realistes?|realistisch\\w*)'
-const LIKE_A_PHOTO = [
-  // How something behaves is not how it is drawn.
-  ...drawn(PHOTO, '(?! (?:\\w+ )?(?:physics|driving|handling|sounds?|recoil|ballistics|damage|weather|speeds?|controls?|movement|distances?|ai|behaviou?r|fisica|physik|physique|fahr\\w*))'),
-  '(?:looks? |(?:graphics?|visuals?) )(?:\\w+ ){0,2}like (?:in )?(?:real life|a (?:real )?(?:photo|film|movie)|reality)', '(?:(?:with|in|and) )?(?:aaa|next ?gen) (?:graphics?|visuals?|looks?|quality)',
-]
-const FROM_BLOCKS = [...drawn('(?:voxels?|blocky|pixel(?:s|ated)?(?: ?art)?|(?:8|16) ?bits?)', '(?! (?:music|sounds?|songs?|soundtrack|tunes?|beats?))'), 'made (?:out )?of (?:\\w+ )?(?:voxels|cubes|pixels)']
-const LIKE_A_CARTOON = drawn('(?:cartoon(?:s|ish|y)?|low ?poly|cel ?shad(?:ed|ing)|clay(?:mation)?|comic(?: ?book)?|anime)')
-/** The words for a look that is not the one of the base. A base with a new look brings its own row into play, and nothing has to be changed here. */
-const OTHER_LOOKS: Record<GameLook, string[]> = { soft: [...LIKE_A_PHOTO, ...FROM_BLOCKS], blocky: LIKE_A_PHOTO, real: [...FROM_BLOCKS, ...LIKE_A_CARTOON] }
 
 // ---- Finding them in a text ----------------------------------------------------------
 
@@ -275,7 +309,8 @@ const FIND = Object.fromEntries(CAN_IDS.map((id) => [id, CAN[id].words.length ? 
 /** Where a word of an entry means something else, see more-words.ts. */
 const FIND_FINE = new Map(CAN_IDS.flatMap((id) => (FINE[id]?.length ? [[id, compile(FINE[id])] as const] : [])))
 
-const FIND_LOOK = Object.fromEntries(Object.entries(OTHER_LOOKS).map(([look, words]) => [look, compile(words)])) as Record<GameLook, RegExp>
+/** "Realistic" in letters that evenly() does not keep. */
+const PHOTO_ABROAD = /(?<!(?:не|без|不)\s?)(?:(?:ультра|супер|очень)[\s-])?реалистичн\p{L}*|(?<!不)(?:写实|寫實)|リアルな?|사실적인/giu
 
 export interface Found { id: CanId; /** The words as they were written. */ quote: string; at: number; end: number }
 
@@ -322,61 +357,71 @@ export const isMoney = (id: string): id is MoneyId => (MONEY as readonly string[
 
 /** What was found in the last texts. One description is read a dozen times, whole and in parts, and a list of 500 commas would keep the server busy. */
 const LAST = new Map<string, Found[]>()
-/** Everything a text asks for that this site cannot do, in the order it stands there. "No multiplayer" asks for nothing. line: it is one line of the brief. look: how the base is drawn, to find a wish for another look. */
-export function cannotIn(text: string, line = false, look?: GameLook): Found[] {
-  const key = `${line ? 1 : 0}${look ?? ''}${CAN_IDS.map((id) => (CAN[id].can ? 1 : 0)).join('')} ${text}`
+/** Everything a text asks for that this site cannot do, in the order it stands there. "No multiplayer" asks for nothing. line: it is one line of the brief. look: how the base is drawn, to find a wish for another look. here: the base itself, to find what only that one cannot do. */
+export function cannotIn(text: string, line = false, look?: GameLook, here?: string): Found[] {
+  const key = `${line ? 1 : 0}${look ?? ''}|${CAN_IDS.some((id) => CAN[id].only === here) ? here : ''}|${CAN_IDS.map((id) => (CAN[id].can ? 1 : 0)).join('')} ${text}`
   let found = LAST.get(key)
   if (!found) {
     if (LAST.size >= 2000) LAST.clear()
     // "Use 30% of the fees for buybacks" is something the site does. Whatever is found within such words is no wish.
     const { said, blank } = buybackInPrompt(text), within = (f: Found) => said !== null && blank.slice(f.at, f.end) !== text.slice(f.at, f.end)
-    LAST.set(key, found = findIn(text, line, look).filter((f) => !within(f)))
+    LAST.set(key, found = findIn(text, line, look, here).filter((f) => !within(f)))
   }
   return [...found]
 }
-function findIn(original: string, line: boolean, look?: GameLook): Found[] {
+function findIn(original: string, line: boolean, look?: GameLook, here?: string): Found[] {
   const { seen: text, back } = visible(original)
   // "No" and "without" end with their line, unless they are the last word in it.
   const lines = evenly(text).replace(NO_AT_THE_END, (m) => ' '.repeat(m.length)), joined = text.replace(ONWARD, (m) => ' '.repeat(m.length)), low = evenly(joined)
-  const found = CAN_IDS.flatMap((id) => (CAN[id].can || !FIND[id] || (CAN[id].inLines && !line) ? [] : [...low.matchAll(FIND[id])].map((m) => ({ id, at: m.index, end: m.index + m[0].length }))))
+  const found = CAN_IDS.flatMap((id) => (CAN[id].can || !FIND[id] || (CAN[id].inLines && !line) || (CAN[id].only && CAN[id].only !== here) ? [] : [...low.matchAll(FIND[id])].map((m) => ({ id, at: m.index, end: m.index + m[0].length }))))
   for (const id of CAN_IDS) if (!CAN[id].can && ABROAD[id]) for (const m of text.matchAll(ABROAD[id])) found.push({ id, at: m.index, end: m.index + m[0].length })
   const fine = new Map([...new Set(found.map((f) => f.id))].map((id) => [id, FIND_FINE.has(id) ? [...low.matchAll(FIND_FINE.get(id)!)].map((m) => [m.index, m.index + m[0].length] as const) : []] as const))
   const isFine = (f: { id: CanId; at: number; end: number }) => !!fine.get(f.id)?.some(([at, end]) => at <= f.at && f.end <= end)
-  if (look && !CAN.look.can) for (const m of low.matchAll(FIND_LOOK[look])) found.push({ id: 'look', at: m.index, end: m.index + m[0].length })
   // The card packs of our partner may carry the name.
   const names = withoutTicker(withoutConsoles(text)), owned = strictFranchisesIn(names.replace(/pok[eé]mon(?= (?:card|booster|pack))/gi, (m) => '·'.repeat(m.length))).filter((name) => name !== 'cod' || !A_FISH.test(text)).flatMap((name) => placesOf(names, name).map((m) => ({ id: 'brands' as const, at: m.index, end: m.index + m[0].length })))
+  for (const f of [...owned]) if (found.some((x) => x.id === 'brands' && x.at <= f.at && f.end <= x.end)) owned.splice(owned.indexOf(f), 1)
   // A blank at the start and one between words only, as the reader of "no" and "without" expects it.
   const spaced = ` ${lines.replace(/[.,;:!?\n]/g, ',')}`
   const isNegated = negatedIn(spaced, [...found, ...owned].map((f) => ({ at: f.at + 1, end: f.end + 1 })))
   const off = (at: number) => isNegated({ at: at + 1 }) || NOT.test(spaced.slice(0, at + 1).replace(/ +/g, ' '))
+  // looks.ts knows itself what "no" means for a look.
+  const looks = look && !CAN.look.can ? [...looksIn(low, look, off), ...(look === 'real' ? [] : [...text.matchAll(PHOTO_ABROAD)].map((m) => ({ at: m.index, end: m.index + m[0].length })))].map((h) => ({ id: 'look' as const, ...h })) : []
   const inPart = (at: number, s: string) => { const pots = [...s.matchAll(POT)].map((m) => at + m.index); return pots.length > 0 && !OF_FEES.test(s) && pots.every((p) => A_PART.test(low.slice(Math.max(0, p - 40), p)) || isShared(low, p)) }
   // "5% of the fee pot" is found as "5% of the fee".
   const possible = (f: { id: CanId; at: number; end: number }) => { const s = low.slice(f.at, f.end) + (/^ +pots?(?![a-z])/.exec(low.slice(f.end))?.[0] ?? ''); return (f.id === 'pot' ? inPart(f.at, s) : f.id === 'together' && AMONG.test(s.replace(/ +/g, ' '))) && paidByContest(joined, f.at) }
-  return [...found, ...owned].filter((f) => !off(f.at) && !isFine(f) && !possible(f))
+  return [...looks, ...[...found, ...owned].filter((f) => !off(f.at) && !isFine(f) && !possible(f))]
     // The longer of two that share words says what was meant: "bet on a jackpot".
     .filter((f, _, all) => !all.some((x) => x !== f && x.at < f.end && f.at < x.end && x.end - x.at > f.end - f.at && x.id !== f.id && x.id !== 'brands' && f.id !== 'brands'))
     .sort((a, b) => a.at - b.at || b.end - a.end)
-    .map((f) => ({ ...f, at: back(f.at), end: back(f.end - 1) + 1, quote: text.slice(f.at, f.end).replace(/\s+/g, ' ').replace(f.id === 'look' ? /^\s*(?:(?:and|with|in|the|an?)\s+)+/i : /^\s+/, '').trim() }))
+    .map((f) => ({ ...f, at: back(f.at), end: back(f.end - 1) + 1, quote: text.slice(f.at, f.end).replace(/\s+/g, ' ').replace(f.id === 'look' ? /^\s*(?:(?:and|with|in|the|an?|that|which|it)\s+)+/i : /^\s+/, '').trim() }))
+}
+
+/** A wish to see the game from somewhere else than the finished game is seen from. has: how that one is seen, and the second half of a mix. */
+export function viewIn(text: string, has: (View | undefined)[]): { quote: string; says: string } | null {
+  const low = evenly(text), off = (at: number) => NOT.test(` ${low.slice(0, at).replace(/[.,;:!?\n]/g, ',')}`.replace(/ +/g, ' ')), hit = viewWished(low, off, has)
+  return hit && { quote: text.slice(hit.at, hit.end), says: hit.says }
 }
 
 /** What is left of a sentence that was only about the picture. */
 const LEFT_OVER: [RegExp, string][] = [
   [/\s+(?:with|and|in|using|but|mit|und|con|avec|com)\s*(?=[.,;:!?\n]|$)/gi, ''],
   [/(^|[.,;:!?\n]\s*)(?:and |but )?(?:(?:it|this|that|the game|everything|all) )?(?:should|must|has to|needs to|have to|would|will|is|to)\s*(?=[.,;:!?\n]|$)/gi, '$1'],
-  [/(^|[.,;:!?\n]\s*)(?:and|und)\s+/gi, '$1'], [/ +([.,;:!?])/g, '$1'], [/(^|[.,;:!?]\s*)(?:[.,;:!?]\s*)+/g, '$1'],
+  [/(^|[.,;:!?\n]\s*)(?:and|und)\s+/gi, '$1'], [/ +([.,;:!?])/g, '$1'], [/([.,;:!?])\s*(?:[.,;:!?]\s*)+(?=\S)/g, '$1 '], [/([.,;:!?])\s*(?:[.,;:!?]\s*)+$/, '$1'], [/^(?:[.,;:!?]\s*)+/g, ''],
 ]
-/** A description without its wish for another look, so that no line of the brief promises that. "A realistic shooter" is a shooter. */
-export function withoutLook(text: string, look: GameLook): string {
-  const hits = cannotIn(text, false, look).filter((f) => f.id === 'look')
+/** A description without its wish for another look, and without what only this base cannot do, so that no line of the brief promises that. "A realistic shooter" is a shooter. */
+export function withoutLook(text: string, look: GameLook, here?: string): string {
+  const hits = cannotIn(text, false, look, here).filter((f) => f.id === 'look' || CAN[f.id].only)
   if (!hits.length) return text
   const left = hits.reduceRight((s, f) => `${s.slice(0, f.at).trimEnd()} ${s.slice(f.end).trimStart()}`, text)
   return LEFT_OVER.reduce((s, [re, by]) => s.replace(re, by), left.trim()).replace(/[,;:]+$/, '').trim()
 }
 
 /** The sentence for the first thing in a text that cannot be done, or null. Used for single lines a creator writes. A borrowed name counts as well: the builder is held to every line, and may never use one. rooms: how people can play this game together. */
-export function cannotSay(text: string, look?: GameLook, rooms?: Made['rooms']): { id: CanId; says: string; quote: string } | null {
-  const [first] = cannotIn(text, true, look).filter((f) => !canHere(f.id, { rooms }))
-  return first ? { id: first.id, says: CAN[first.id].says, quote: first.quote } : null
+export function cannotSay(text: string, look?: GameLook, rooms?: Made['rooms'], /** The game it starts from. */ template?: string): { id: CanId; says: string; quote: string } | null {
+  const [first] = cannotIn(text, true, look, template).filter((f) => !canHere(f.id, { rooms, template }))
+  return first ? { id: first.id, says: saysOf(first.id, look), quote: first.quote } : null
 }
+/** The sentence of an entry. look: how this game is drawn, so the one about another look says what it does look like. */
+export const saysOf = (id: CanId, look?: GameLook) => (id === 'look' && look ? lookSays(look) : CAN[id].says)
 /** What is told about a wish that was put aside, by its id. Null when the list does not know it. */
 export const entryOf = (id: string) => (Object.hasOwn(CAN, id) ? CAN[id as CanId] : null)

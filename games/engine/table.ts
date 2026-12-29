@@ -49,7 +49,8 @@ export function tableOf(what: What, all: readonly Was[], sided: boolean, sideNam
 
 /** The one line over it. c: null when nobody knows the places. */
 export function titleOf(what: What, all: readonly Was[], c: CameIn | null, above: number): string {
-  if (!c) return 'The match is over'
+  // Nobody has a place where nobody has arrived.
+  if (!c) return what === 'finish' && all.some((w) => !w.bot) && !all.some((w) => !w.bot && w.got) ? `${all.some((w) => w.bot && w.got) ? 'None of you' : 'Nobody'} came in, so nobody won` : 'The match is over'
   // Only computers were against him. They have no place, but whoever had less than one of them has not won.
   if (c.of < 2) { const place = Math.max(c.place, above + 1); return place > 1 ? `Place ${place}` : c.sided ? 'Your side won' : 'You won' }
   if (allEven(c)) {

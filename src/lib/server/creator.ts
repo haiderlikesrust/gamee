@@ -1,4 +1,5 @@
 import { customAlphabet, nanoid } from 'nanoid'
+import { endsItself, NO_SHOP_LINE, sellsNothing } from '../base-limits'
 import { lookIn } from '../bridge'
 import { DIRECT } from '../director'
 import { slotProblem, type Slot } from '../limits'
@@ -93,6 +94,14 @@ export function checkRulesFit(next: Economy, without: readonly Without[] | undef
   }
 }
 
+/** Nothing is sold in a game that sells nothing, and nothing ends one that ends by itself. What was there before may stay. */
+export function checkBaseFit(template: string, next: { economy?: Economy; settings?: Settings }, before?: { economy?: Economy; settings?: Settings }): void {
+  const had = new Set(before?.economy?.items.map((i) => i.id)), item = next.economy?.items.find((i) => !had.has(i.id))
+  if (item && sellsNothing(template)) fail(400, 'no_shop', `${NO_SHOP_LINE} Take "${item.name}" out of the shop.`)
+  const { settings: s } = next
+  if (s?.minutes && s.minutes !== before?.settings?.minutes && endsItself(template)) fail(400, 'own_end', 'This game ends by itself at the finish, so a run has no time limit. Set it to no limit.')
+}
+
 /** The page only knows how many wallets a creator picked by hand, so a group that comes back without any keeps the ones it has. */
 function withWallets(input: unknown, now: Economy): unknown {
   const sent = input as { groups?: unknown } | null
@@ -136,6 +145,7 @@ export function updateEconomy(row: GameRow, wallet: string, input: unknown, mean
     if (!meant) checkAdded(aboutOf({ economy: before }), aboutOf({ economy: next }), madeOf(now))
     noteMeant(row.id, checkPromises(linesOf(next), { before: linesOf(before).map(([, text]) => text), meant }))
     checkRulesFit(next, manifest?.without, row.symbol, before)
+    checkBaseFit(now.template, { economy: next }, { economy: before })
     keepSold(now, next)
     notePast(row.id, now.economy)
     run('UPDATE games SET economy = ?, next_round = 0 WHERE id = ?', JSON.stringify(next), row.id)
@@ -205,6 +215,7 @@ export function updateSettings(row: GameRow, wallet: string, input: unknown, mea
     // How the game is built has a way in of its own, see direct.ts. A rulebook that is saved never touches it, so two open pages cannot overwrite each other.
     const { build } = before, sent = parse(settingsSchema.omit({ build: true }), typeof input === 'object' && !Array.isArray(input) ? { ...withoutOld(before, input), ...input } : input)
     const next = checkSettings({ ...sent, ...(build && { build }) }, dials, manifest?.without, before, madeOf(now))
+    checkBaseFit(now.template, { settings: next }, { settings: before })
     if (!meant) checkAdded(aboutOf({ settings: before }), aboutOf({ settings: next }), madeOf(now))
     noteMeant(row.id, checkPromises([['The news', next.news]], { before: [before.news], meant }))
     run('UPDATE games SET settings = ? WHERE id = ?', JSON.stringify(next), row.id)

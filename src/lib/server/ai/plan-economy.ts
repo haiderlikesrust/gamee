@@ -1,5 +1,6 @@
+import { fitPerks, sellsNothing } from '../../base-limits'
 import { TREASURY_PLANS } from '../../rules'
-import { EFFECTS, economySchema, type Economy, type Item, type Moment, type Rule, type TemplateId, type Tier } from '../../types'
+import { EFFECTS, economySchema, type Economy, type Item, type Manifest, type Moment, type Rule, type TemplateId, type Tier } from '../../types'
 import { seeded, settingFor } from './flavor'
 import { GENRES } from './genres'
 
@@ -26,11 +27,11 @@ function rulesFor(moments: readonly Moment[], items: Item[]): Rule[] {
 }
 
 /** Everything around the tiers and the shop. `items` and `tiers` come from the words or from a model. */
-export const suggested = (items: Item[], tiers: Tier[], moments: readonly Moment[]): Economy => economySchema.parse({
-  items, tiers, rules: rulesFor(moments, items),
-  groups: [{ id: 'loyal-players', name: 'Loyal players', who: { kind: 'days', days: 5 }, perks: { scoreMultiplier: 1, extraLives: 1, discount: 10 } }],
+export const suggested = (sold: Item[], ranks: Tier[], moments: readonly Moment[], /** The game it is for. */ { template, without }: Partial<Pick<Manifest, 'template' | 'without'>> = {}): Economy => { const items = sellsNothing(template) ? [] : sold; return economySchema.parse({
+  items, tiers: ranks.map((t) => ({ ...t, perks: fitPerks(t.perks, template, without) })), rules: rulesFor(moments, items),
+  groups: [{ id: 'loyal-players', name: 'Loyal players', who: { kind: 'days', days: 5 }, perks: fitPerks({ scoreMultiplier: 1, extraLives: 1, discount: 10, unlocks: [], items: [] }, template, without) }],
   treasury: TREASURY_PLANS.find((p) => p.id === 'players')!.treasury,
-})
+}) }
 
 /** Tiers and a shop from the words of the prompt, for this kind of game. */
 export function shopFromWords(text: string, genre: TemplateId): { items: Item[]; tiers: Tier[] } {

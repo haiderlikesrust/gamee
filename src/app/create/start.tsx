@@ -3,6 +3,7 @@
 import Image from 'next/image'
 import { useState } from 'react'
 import { Button, cx, Sheet } from '@/components/ui'
+import { COMPUTER_LINE, needsComputer } from '@/lib/base-limits'
 import type { Starter } from '@/lib/server/starters'
 import type { Missing } from '@/lib/lock'
 import type { TemplateId } from '@/lib/types'
@@ -19,7 +20,7 @@ function Change({ start, starters, onStart, light }: Props & { light?: boolean }
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button size="sm" className={cx('h-11!', light && 'bg-surface! max-[520px]:w-full')} onClick={() => setOpen(true)}>Change<span className="sr-only"> the game it starts from</span></Button>
+      <Button size="sm" className={cx('h-11!', light && 'bg-surface! w-full @lg:w-auto')} onClick={() => setOpen(true)}>Change<span className="sr-only"> the game it starts from</span></Button>
       <Sheet open={open} onClose={() => setOpen(false)} title="What should it start from?" wide>
         <p className="-mt-2 mb-4 text-ink-2">The AI turns it into your own game.</p>
         {/* A button and not one of the choices: it closes the window, and somebody who walks through the games with the arrow keys must not end up there. */}
@@ -76,9 +77,9 @@ export function StartLine(p: Props) {
 export function ChosenBase({ plan: { plan, error, finalise }, missing, ...p }: Props & { plan: PlanView; /** What they described is none of our games. */ missing?: Missing }) {
   const closer = !missing && plan?.closer && p.starters.find((s) => s.id === plan.closer)
   return (
-    <div className="mt-6 rounded-[22px] bg-sunken p-3 dark:bg-line/50">
-      <div className="flex min-h-18 items-center gap-x-4 gap-y-3 max-[520px]:flex-wrap sm:gap-x-5 sm:pr-2">
-        <Image key={p.start.cover} src={p.start.cover} alt="" width={176} height={99} className="aspect-4/3 w-24 shrink-0 rounded-[14px] object-cover sm:aspect-video sm:w-44" />
+    <div className="rounded-[22px] bg-sunken p-3 dark:bg-line/50">
+      <div className="flex min-h-18 flex-wrap items-center gap-x-4 gap-y-3 @lg:flex-nowrap @lg:gap-x-5 @lg:pr-2">
+        <Image key={p.start.cover} src={p.start.cover} alt="" width={176} height={99} className="aspect-4/3 w-24 shrink-0 rounded-[14px] object-cover @lg:aspect-video @lg:w-44" />
         <div className="min-w-0 flex-1">
           <p className="text-[15px] text-ink-2">It starts from</p>
           <p className="font-display text-xl font-semibold leading-tight tracking-[-0.015em] sm:text-2xl">{p.start.name}</p>
@@ -86,6 +87,7 @@ export function ChosenBase({ plan: { plan, error, finalise }, missing, ...p }: P
         </div>
         <Change {...p} light />
       </div>
+      {needsComputer(p.start.id) && <p className="mt-3 px-1 text-pretty text-[15px] leading-snug">{COMPUTER_LINE}</p>}
       <div aria-live="polite">
         {closer ? (
           <div className="mt-3 flex animate-unfold flex-wrap items-center gap-x-4 gap-y-3 rounded-[16px] bg-surface p-4">

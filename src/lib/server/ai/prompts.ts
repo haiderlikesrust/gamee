@@ -15,6 +15,7 @@ import type { BugInfo, BuildContext } from './builder'
 import { guardPart } from './grow-guard'
 import { engineParts, pagesFor, readDoc, templateGuide } from './guides'
 import { listFiles, mapStack, readManifest, SOURCE_EXT } from './policy'
+import { secondOf, secondPart } from './second'
 import { signsPart } from './signs-part'
 import { versionDir } from './versions'
 import { lackingFor, publishedHooks } from './wiring'
@@ -29,7 +30,7 @@ export const MAX_IDLE = 3
 export const READ_ROOM = 24_000
 
 /** Every character here is paid for on every turn, and a first build has 50 cents. The rule above the list says four of these, and a wish for another look is told to the one game that has it (briefPart). */
-const SAID_BEFORE = new Set<CanId>(['adult', 'people', 'luck', 'price', 'look'])
+const SAID_BEFORE = new Set<CanId>(['adult', 'people', 'luck', 'price', 'look', 'flat', 'files', 'common', 'trade', 'admin'])
 
 /** others: people play this game together, so the list of what is not possible does not say that there are none. */
 export function systemPrompt(template: TemplateId, small: boolean, look?: GameLook, others = false) {
@@ -112,11 +113,11 @@ export function taskPrompt(c: BuildContext, small = false) {
     parts.push(`# Job: a change the creator asked for\nMake this change to the game and keep everything else working.\n${untrusted('creator request', job.instructions ?? '')}`)
   } else {
     parts.push(`# Job: milestone "${m?.name}"\nGoal: ${m?.goal}`)
-    if (c.ws.editOnly) parts.push(`# This is the first build\nIts budget is small: reading and writing share it, and you can read ${READ_ROOM.toLocaleString('en-US')} characters beyond the files shown below, pages from read_guide included, so read only lines you will change. Make your first changes in your first or second turn. The files are a finished template that already plays well, and no other template has to be considered. Keep its structure and turn it into this game with edit_file: the texts, the theme, the params, and the few pieces of code that make the idea recognisable in the first minute. Existing code files cannot be replaced as a whole. Later milestones build the rest.`)
+    if (c.ws.editOnly) parts.push(`# This is the first build\nIts budget is small: reading and writing share it, and you can read ${READ_ROOM.toLocaleString('en-US')} characters beyond the files shown below, pages from read_guide included, so read only lines you will change. Make your first changes in your first or second turn. The files are a finished template that already plays well, and ${secondOf(game) ? 'besides the second game named below ' : ''}no other template has to be considered. Keep its structure and turn it into this game with edit_file: the texts, the theme, the params, and the few pieces of code that make the idea recognisable in the first minute. Existing code files cannot be replaced as a whole. Later milestones build the rest.`)
     if (c.redo !== null) parts.push(crashNotes(c, c.redo))
   }
   parts.push(`# The game\nName: ${game.name}\nCoin symbol: ${game.symbol}\nWhat the creator asked for:\n${untrusted('creator idea', withoutBuybacks(game.prompt))}`)
-  parts.push(...briefPart(c), ...orderPart(c))
+  parts.push(...briefPart(c), ...secondPart(c, small), ...orderPart(c))
   parts.push(`# Shop items and holder tiers (read only, the creator sets them)\n${untrusted('shop', `items: ${JSON.stringify(economy.items.map(({ id, name, description, kind, effect }) => ({ id, name, description, kind, effect })))}\ntiers: ${JSON.stringify(economy.tiers.map(({ id, name, perks }) => ({ id, name, perks })))}`)}`)
   const wish = m && settings.wishes[m.id]
   if (wish) parts.push(`# What the creator wants from this step\n${untrusted('creator wish', wish)}`)

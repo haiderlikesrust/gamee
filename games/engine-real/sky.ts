@@ -153,6 +153,7 @@ export interface SkyOptions {
   /** Tints for a sky of another colour. Leave them out for the photographed one. */ sky?: ColorLike; horizon?: ColorLike; ground?: ColorLike
   /** 1 is the haze of the mood. Values under 0.1 mean the density of the plain engine: 0.005 clear, 0.02 dense. */ fog?: number
   /** Radians. */ sunHeight?: number; sunTurn?: number
+  /** Haze per metre at the ground, and the height in metres where it thins out. Replaces fog and the mood's own. */ air?: { density: number; high: number }
   /** Strength of the sun, 1 is the mood's own. */ sunPower?: number
   clouds?: number
   /** Floodlights instead of the sun: the light from above has this colour, and no sun stands in the sky. */ lamps?: ColorLike
@@ -215,7 +216,7 @@ export class RealSky {
     // Bounce light is worked out by the graphics card. Without one, sky and ground light everything from above and below.
     if (plain.on) scene.add(this.hemi)
     scene.fog = this.fog
-    const size = (q: number) => { shadow.mapSize.setScalar(q === 2 ? 1536 : 1024); shadow.distance = q === 0 ? 60 : q === 1 ? 85 : 115; shadow.slow = q < 2 }
+    const size = (q: number) => { shadow.mapSize.setScalar(q === 2 ? 1536 : 1024); shadow.quality = q; shadow.slow = q < 2 }
     r.onQuality = (q) => { size(q); shadow.map?.dispose(); shadow.map = null }
     size(r.quality)
     this.set({ time: theme.time, weather: theme.weather, ...start })
@@ -272,10 +273,10 @@ export class RealSky {
     ;(this.u.uDisc!.value as THREE.Color).copy(this.sunLight).multiplyScalar(wet || lit ? 0 : m.disc)
     this.u.uBoost!.value = m.boost
     ;(this.u.uTurn!.value as THREE.Vector4).x = m.at - az / (Math.PI * 2)
-    const f = k.fog === undefined ? 1 : k.fog > 0.1 ? k.fog : k.fog / 0.005, dense = m.haze * f + WET[this.weather] * (lit ? 0.4 : 1)
+    const f = k.fog === undefined ? 1 : k.fog > 0.1 ? k.fog : k.fog / 0.005, dense = (k.air?.density ?? m.haze * f) + WET[this.weather] * (lit ? 0.4 : 1), high = k.air?.high ?? m.high
     this.fog.density = dense; this.fog.color.copy(near).lerp(far, 0.5)
-    this.haze.uRlAir.value.set(1, 0, m.high, 0.97)
-    this.u.uHazy!.value = THREE.MathUtils.clamp(0.07 / dense, 1.6, 24)
+    this.haze.uRlAir.value.set(1, 0, high, 0.97)
+    this.u.uHazy!.value = k.air ? THREE.MathUtils.clamp(0.8 / (dense * high), 1.6, 24) : THREE.MathUtils.clamp(0.07 / dense, 1.6, 24)
     const g = toColor(k.ground ?? this.theme.ground), grey = g.r * 0.3 + g.g * 0.6 + g.b * 0.1, albedo = new THREE.Color(grey, grey, grey).lerp(g, 0.45)
     albedo.multiplyScalar(Math.min(1, 0.24 / Math.max(grey, 0.02)))
     this.ground.copy(this.sunLight).multiplyScalar(this.sunDirection.y).add(new THREE.Color().setRGB(...m.mean).multiply(gain)).multiply(albedo)
@@ -323,7 +324,7 @@ export class RealSky {
         uniforms: { ...this.airU, ...self, uFall: { value: new THREE.Vector3(...k.fall) }, uBox: { value: new THREE.Vector3(...k.box) }, uSize: { value: k.size }, uLong: { value: k.long }, uLit: { value: k.out ? 0 : 1 }, uColor: { value: toColor(k.color).multiplyScalar(k.gain) }, uAlpha: { value: k.alpha } },
       }))
       m.frustumCulled = false; m.renderOrder = 20; m.userData.noBounce = true
-      this.scene.add(m); this.airs.push(m)
+      this.scene.add(m); this.airs.push(m); if (k === AIR.dust) m.userData.dust = k.alpha
     }
     if (this.weather === 'rain' || this.weather === 'snow' || this.weather === 'embers') add(AIR[this.weather])
     if (!plain.on && MOODS[this.mood].shafts > 0.45 && this.weather !== 'rain') add(AIR.dust)
@@ -337,6 +338,8 @@ export class RealSky {
     const map = this.shadow.map?.depthTexture ?? null
     this.airU.tSun.value = map; this.airU.uSunM.value = this.shadow.matrices; this.airU.uSunK.value = this.shadow._cascadeData
     for (const a of this.airs) a.visible = !!map && this.r.quality > 0 || a.material.uniforms.uLit!.value === 0
+    // Dust belongs over land: a sea with clearAir takes it away.
+    const clear = (this.r.post as { clear?: number }).clear ?? 0; for (const a of this.airs) if (a.userData.dust !== undefined) { a.material.uniforms.uAlpha!.value = a.userData.dust * (1 - clear); if (clear > 0.99) a.visible = false }
   }
 
   dispose() {

@@ -56,7 +56,7 @@ export function tryAround(game: string): { here: number; lobbies: readonly OpenL
 const testedOf = (row: GameRow): RoomsTested => get<{ rooms: RoomsTested }>('SELECT rooms FROM versions WHERE game_id = ? AND n = ?', row.id, row.version_n)?.rooms ?? null
 const playsOf = (row: GameRow, manifest?: Manifest | null) => (manifest === undefined ? liveManifest(row) : manifest) ?? { rooms: [] }
 /** For a ticket: what togetherOf() shows, as the program needs it. */
-export const factsFor = (row: GameRow): Pick<Facts, 'ways' | 'formats'> => factsWays(settingsOf(row), playsOf(row), testedOf(row))
+export const factsFor = (row: GameRow): Pick<Facts, 'ways' | 'formats' | 'load' | 'least'> => factsWays(settingsOf(row), playsOf(row), testedOf(row))
 
 /** GameDetail.together. Null: this site has no program, or the creator wants it for one player. */
 export function togetherOf(row: GameRow, manifest?: Manifest | null): TogetherView | null {

@@ -6,6 +6,7 @@ import { afterAll, describe, expect, test } from 'vitest'
 import { blankForm, readSaved } from '../src/app/create/form'
 import { GET } from '../src/app/api/play/try/[kind]/[build]/[...path]/route'
 import { buy, earned, earnLine, fillFor, firstPurse, playerOf, PRACTICE, priceFor, suggestedRules, tierOf, use, type TryGame } from '../src/lib/try'
+import { sellsNothing } from '../src/lib/base-limits'
 import { blankEconomy } from '../src/lib/rules'
 import { ENGINE_FILES, TEMPLATES, TEMPLATE_IDS, type TemplateId } from '../src/lib/types'
 import { kit, wallet } from './kit'
@@ -139,6 +140,7 @@ describe('the files of /try', () => {
 describe('practice coins', () => {
   test('every base game has a shop, tiers and at most one thing that earns some', () => {
     for (const g of Object.values(games)) {
+      if (sellsNothing(g.id)) { expect(g.items).toEqual([]); continue }
       expect(g.items.length).toBeGreaterThan(0)
       expect(g.tiers.length).toBeGreaterThan(1)
       expect(g.tiers[0]!.minHold).toBe(0)

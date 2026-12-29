@@ -25,6 +25,8 @@ const MOST = 60_000 + TIMES.lastEnd + TIMES.doneRace + 20_000
 const STEP = 4
 /** The share of somebody's way that the others have to see. */
 const SEEN = 0.3
+/** So long both pages may load. A large game says in `match.load` how long one person may need, and here two load at once on a busy machine. */
+export const loadTime = (load?: number) => Math.max(40_000, (load ?? 0) * 2000)
 /** Without a graphics card and with a busy processor a screen can be seconds behind. */
 const BEHIND = 10_000
 /** So many times as long may everything take that depends on the machine, when it has no graphics card. A small server needs a minute for what takes four seconds here. */
@@ -61,7 +63,7 @@ export function shapesOf(rooms: readonly ManifestRoom[], has: ManifestMatch | un
   ]
 }
 
-export interface RoomTestOptions { settings?: Pick<PlaySettings, 'dials' | 'look'>; economy: Economy; symbol: string; signal?: AbortSignal; /** For tests: what was seen of each way. */ sees?: (r: ManifestRoom, s: Seen) => void }
+export interface RoomTestOptions { /** match.load of the manifest: seconds that one person may need. */ load?: number; settings?: Pick<PlaySettings, 'dials' | 'look'>; economy: Economy; symbol: string; signal?: AbortSignal; /** For tests: what was seen of each way. */ sees?: (r: ManifestRoom, s: Seen) => void }
 
 /** What happened with one way, for judge(). Null and missing: it did not come so far. */
 export interface Seen {
@@ -84,7 +86,7 @@ export interface Seen {
   ended: boolean
   results: ({ says: number[] | null } | null)[]
   errors: string[]
-  /** No graphics card, and the pages could not keep up. */
+  /** The pages did not load in time and nothing went wrong in them, or there is no graphics card and they could not keep up. */
   slow?: boolean
 }
 
@@ -111,7 +113,8 @@ export function judge(r: Pick<ManifestRoom, 'way' | 'as'>, s: Seen, shape?: 'rou
   if (s.late === false) out.push(SAYS.late)
   if (s.beaten !== null && s.beaten > STEP) out.push(SAYS.last)
   if (shape === 'rounds') { if (!s.round) out.push(SAYS.round) }
-  else if (!s.ended || s.results.some((x) => !x || (r.way === 'versus' && !x.says?.some((n) => n > 0)))) out.push(SAYS.result)
+  // A race can end before anybody is at the finish, and then nobody has a place (sideRanks() in games/engine/room.ts).
+  else if (!s.ended || s.results.some((x) => !x || (r.way === 'versus' && !((r.as ?? 'race') === 'race' ? x.says?.length : x.says?.some((n) => n > 0))))) out.push(SAYS.result)
   // The second one has to live like the first, not only begin.
   else if (!shape && (!s.second || (life(s.played) > 1 && life(s.second) === 0))) out.push(SAYS.again)
   if ([...s.first, ...s.played, ...s.without?.after ?? [], ...s.second ?? []].some((p) => p.refused > 0)) out.push(SAYS.refused)
@@ -127,7 +130,7 @@ export async function testRooms(gameId: string, dir: string, rooms: readonly Tri
       if (o.signal?.aborted) throw new Error('Stopped')
       const table = new Table(gameId, stage, r, o)
       let timer: NodeJS.Timeout | undefined
-      const frozen = new Promise<void>((done) => { timer = setTimeout(() => { table.seen.errors.push('The game froze and stopped answering. Look for an endless loop.'); done() }, MOST + 90_000 * (stage.software ? PATIENCE : 1)) })
+      const frozen = new Promise<void>((done) => { timer = setTimeout(() => { table.seen.errors.push('The game froze and stopped answering. Look for an endless loop.'); done() }, MOST + (50_000 + loadTime(o.load)) * (stage.software ? PATIENCE : 1)) })
       const work = table.run()
       work.catch(() => {})
       try { await Promise.race([work, frozen]) } catch (e) {
@@ -152,7 +155,7 @@ export async function testTogether(gameId: string, dir: string, signal?: AbortSi
   if (!m.manifest.rooms.length) return []
   if (!env().ROOMS_URL) return null
   const row = get<GameRow>('SELECT * FROM games WHERE id = ?', gameId)
-  return testRooms(gameId, dir, [...m.manifest.rooms, ...shapesOf(m.manifest.rooms, m.manifest.match)], { economy: row ? economyOf(row) : blankEconomy(), symbol: row?.symbol ?? 'TEST', ...(row && { settings: settingsOf(row) }), signal })
+  return testRooms(gameId, dir, [...m.manifest.rooms, ...shapesOf(m.manifest.rooms, m.manifest.match)], { economy: row ? economyOf(row) : blankEconomy(), symbol: row?.symbol ?? 'TEST', load: m.manifest.match?.load, ...(row && { settings: settingsOf(row) }), signal })
 }
 
 /** For versions.rooms. One way that does not work is enough: the site cannot tell people which of two buttons to leave alone. */
@@ -196,7 +199,7 @@ class Table {
     const clock = setInterval(() => this.room?.tick(performance.now()), TIMES.gather)
     this.loops.push(new Promise((r) => { this.stop = () => { clearInterval(clock); r() } }))
     const all = await Promise.all(Array.from({ length: people }, (_, i) => this.sit(new Chair(word(), i * 5))))
-    if (!await until(() => all.every((c) => c.ready), 40_000 * this.times)) { if (this.stage.software) seen.slow = true; return }
+    if (!await until(() => all.every((c) => c.ready), loadTime(this.o.load) * this.times)) { seen.slow = true; return }
     this.start(all[0]!)
     if (!await until(() => all.every((c) => c.gos.some((g) => g.at < performance.now() - 1000)), 15_000 * this.times)) return
     seen.first = await this.prove(all, 1)

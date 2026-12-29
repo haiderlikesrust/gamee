@@ -68,6 +68,21 @@ interface Making { key: string; r: Recipe; rate: number; b: AudioBuffer; g: Retu
 
 export interface Loop { volume(v: number): void; pitch(v: number): void; stop(): void }
 
+/** A continuous sound with a place in the world. */
+export interface Voice {
+  /** volume 1 is the loudness of the recipe, rate 2 an octave up. at: where it is, left out it sits at the ear. cut: the highest pitch that comes through, in Hertz, for walls and distance. */
+  set(o: { volume: number; rate: number; at?: THREE.Vector3; cut?: number }): void
+  stop(): void
+}
+
+/** What arrives of a sound at the ear: how loud, from which side, and the highest pitch that the air lets through. */
+export function hearing(at: THREE.Vector3 | null, ear: THREE.Vector3, right: THREE.Vector3, volume: number, cut = 20000) {
+  if (!at) return { volume, pan: 0, cut: clamp(cut, 60, 20000) }
+  const dx = at.x - ear.x, dy = at.y - ear.y, dz = at.z - ear.z, d = Math.hypot(dx, dy, dz)
+  // The same fall as play() near by. Far out it goes on, down to nothing at 400 m.
+  return { volume: volume * Math.min(1, 7 / (7 + Math.max(0, d - 3) * 0.75)) * clamp((400 - d) / 200), pan: d > 0.5 ? clamp((dx * right.x + dz * right.z) / d, -1, 1) * 0.75 * clamp(d / 3) : 0, cut: clamp(Math.min(cut, 20000 / (1 + (d / 90) ** 1.4)), 60, 20000) }
+}
+
 export class AudioEngine {
   /** Overall loudness, 0 to 1. */
   volume = 0.9
@@ -107,7 +122,11 @@ export class AudioEngine {
     const len = Math.floor(c.sampleRate * 1.3), ir = c.createBuffer(2, len, c.sampleRate)
     for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch), l = lp(c.sampleRate); for (let i = 0; i < len; i++) d[i] = l(nz(), 3800 - (3000 * i) / len) * (1 - i / len) ** 3.2 * 0.9 }
     const room = c.createConvolver(); room.buffer = ir
-    this.fx.connect(this.master); this.wet.connect(room); room.connect(this.master); this.music_.connect(this.master); this.master.connect(squash); squash.connect(c.destination)
+    this.fx.connect(this.master); this.wet.connect(room); room.connect(this.master); this.music_.connect(this.master); this.master.connect(squash)
+    // The last word: whatever adds up in one moment, no sample gets over full scale. Below 0.8 nothing is changed.
+    const half = c.createGain(), edge = c.createWaveShaper(), n = 4097, curve = new Float32Array(n); half.gain.value = 0.5
+    for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 4 - 2, a = Math.abs(x); curve[i] = Math.sign(x) * (a < 0.8 ? a : 0.8 + 0.18 * Math.tanh((a - 0.8) / 0.18)) }
+    edge.curve = curve; squash.connect(half); half.connect(edge); edge.connect(c.destination)
     this.loops_.connect(this.fx); this.written.connect(this.music_); this.music_.connect(this.room); this.room.connect(room)
   }
 
@@ -153,7 +172,7 @@ export class AudioEngine {
     }
     if (r.even && top > 0) for (let i = 0; i < n; i++) d[i]! *= 0.85 / top
     if (r.loop) { const f = Math.floor(n * 0.08); for (let i = 0; i < f; i++) { const k = i / f; d[i] = d[i]! * k + d[n - f + i]! * (1 - k) } const cut = new AudioBuffer({ numberOfChannels: 1, length: n - f, sampleRate: rate }); cut.getChannelData(0).set(d.subarray(0, n - f)); this.buffers.set(key, cut); return cut }
-    for (let i = 0; i < 200 && i < n; i++) d[n - 1 - i]! *= i / 200
+    if (!r.round) for (let i = 0; i < 200 && i < n; i++) d[n - 1 - i]! *= i / 200
     this.buffers.set(key, b)
     return b
   }
@@ -178,8 +197,8 @@ export class AudioEngine {
     s.start()
   }
 
-  /** Adds your own sound. make receives the sample rate and returns a function of time giving -1 to 1. ahead: false when make itself takes long: call prepare([name]) once it is quick. */
-  define(name: string, seconds: number, make: (sampleRate: number) => (t: number) => number, volume = 0.4, ahead = true) { this.custom.set(name, { seconds, make, volume }); this.buffers.delete(name); if (this.making?.key === name) this.making = null; if (ahead) this.queue(name) }
+  /** Adds your own sound. make receives the sample rate and returns a function of time giving -1 to 1. ahead: false when make itself takes long: call prepare([name]) once it is quick. round: true for a loop whose end already fits its beginning: nothing is faded. */
+  define(name: string, seconds: number, make: (sampleRate: number) => (t: number) => number, volume = 0.4, ahead = true, round = false) { this.custom.set(name, { seconds, make, volume, round }); this.buffers.delete(name); if (this.making?.key === name) this.making = null; if (ahead) this.queue(name) }
 
   /** The sound of a growing streak: each step is one note higher, up to 14. */
   combo(step: number, volume = 1) { const n = clamp(Math.floor(step), 0, 14); this.play('combo', { pitch: 2 ** ((STEPS[n % 5]! + 12 * Math.floor(n / 5)) / 12), vary: 0, volume }) }
@@ -205,6 +224,30 @@ export class AudioEngine {
     return {
       volume: (v) => { vol = v; if (gain && this.ctx) gain.gain.setTargetAtTime(v * (known.volume ?? 0.3), this.ctx.currentTime, 0.05) }, pitch: (v) => { rate = v; if (src && this.ctx) src.playbackRate.setTargetAtTime(v, this.ctx.currentTime, 0.04) },
       stop: () => { dead = true; this.loops.delete(entry); if (src && gain && this.ctx) { gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05); src.stop(this.ctx.currentTime + 0.3) } },
+    }
+  }
+
+  /** Like loop(), with a place: it gets quieter and duller with the distance and comes from its side. Doppler is part of the rate you give. */
+  voiceAt(name: LoopName | (string & {})): Voice {
+    const known = this.custom.get(name) ?? LOOPS2[name] ?? R[name]
+    if (!known) throw new Error(`Unknown loop "${name}". Built in: engine, skid, wind, rain, hum, fire, ${Object.keys(LOOPS2).join(', ')}`)
+    let on: { src: AudioBufferSourceNode; gain: GainNode; dull: BiquadFilterNode; pan: StereoPannerNode } | null = null, want = { volume: 0, rate: 1, pan: 0, cut: 20000 }, dead = false
+    const entry = { start: () => {
+      const c = this.ctx; if (!c || dead || on) return
+      on = { src: c.createBufferSource(), gain: c.createGain(), dull: c.createBiquadFilter(), pan: c.createStereoPanner() }
+      on.src.buffer = this.buffer(name, 'loop:'); on.src.loop = true; on.src.playbackRate.value = want.rate; on.gain.gain.value = want.volume; on.dull.type = 'lowpass'; on.dull.Q.value = 0.4; on.dull.frequency.value = want.cut; on.pan.pan.value = want.pan
+      on.src.connect(on.dull); on.dull.connect(on.gain); on.gain.connect(on.pan); on.pan.connect(this.loops_); on.src.start()
+    } }
+    this.loops.add(entry); entry.start()
+    if (!on) this.queue(this.custom.has(name) ? name : `loop:${name}`)
+    return {
+      set: (o) => {
+        want = { rate: Math.max(0.01, o.rate), ...hearing(o.at ?? null, this.ear, this.right, o.volume * (known.volume ?? 0.3), o.cut) }
+        const c = this.ctx; if (!on || !c) return
+        const t = c.currentTime
+        on.gain.gain.setTargetAtTime(want.volume, t, 0.04); on.src.playbackRate.setTargetAtTime(want.rate, t, 0.03); on.pan.pan.setTargetAtTime(want.pan, t, 0.05); on.dull.frequency.setTargetAtTime(want.cut, t, 0.06)
+      },
+      stop: () => { dead = true; this.loops.delete(entry); const c = this.ctx; if (!on || !c) return; const { src, gain, pan } = on; gain.gain.setTargetAtTime(0, c.currentTime, 0.05); src.stop(c.currentTime + 0.3); src.onended = () => pan.disconnect() },
     }
   }
 

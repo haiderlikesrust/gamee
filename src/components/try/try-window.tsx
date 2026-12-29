@@ -2,6 +2,7 @@
 
 import Image from 'next/image'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { ClipButton } from '@/components/clip/clip-button'
 import { useClip } from '@/components/clip/use-clip'
@@ -13,12 +14,14 @@ import { Button, ButtonLink, CoinMark, cx, Spinner } from '@/components/ui'
 import { coins, compact, useApi } from '@/lib/client'
 import { roomPath, type RoomEntryBody } from '@/lib/rooms'
 import { earnWhen, PRACTICE, type TryGame } from '@/lib/try'
+import { doorOf } from '@/lib/try-door'
 import { tryRoomGame, type TryHere } from '@/lib/try-rooms'
-import { IconButton } from '../game/bits'
+import { IconButton, Loaded } from '../game/bits'
 import { useCanFullscreen, useFullscreen } from '../game/game-host'
 import { BackIcon, ExpandIcon, MutedIcon, PeopleIcon, ShrinkIcon, SoundIcon } from '../game/icons'
 import { SAFE, useSideways } from '../game/player-window'
 import { PracticeSheet } from './practice-sheet'
+import { DoorCard } from './try-door'
 import { Beside, Choice, ChoiceLine, lobbiesOf, OthersSheet, roomFoot } from './try-together'
 import { tryRoomFor, tryWorld } from './try-world'
 import { useTry, type Result } from './use-try'
@@ -39,6 +42,9 @@ const FOOT_CHOICE = '[--foot:calc(12.75rem+env(safe-area-inset-bottom))] sm:[--f
 /** The choice is on the screen between two runs only, and only then somebody asks who is here. */
 const HERE_MS = 5000
 
+/** So often the page asks again whether others can be reached. */
+const ASKS = 4
+
 /** A dashed coin. The yellow one is only for a coin that is real. */
 const PracticeCoin = ({ className }: { className?: string }) => <svg viewBox="0 0 20 20" className={className} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden><circle cx="10" cy="10" r="7.5" strokeDasharray="3.2 2.7" /><path d="M10 7v6" /></svg>
 
@@ -51,6 +57,8 @@ export function TryWindow({ game }: { game: TryGame }) {
   const bar = useRef<HTMLElement>(null)
   const frame = useRef<HTMLIFrameElement>(null)
   const [open, setOpen] = useState(false)
+  /** The page with the ways in, until he has taken one. The game loads behind it and hears no key. */
+  const words = useMemo(() => doorOf(game.id), [game.id]), [through, setThrough] = useState(!words)
   const [others, setOthers] = useState(false)
   const [docked, setDocked] = useState(true)
   /** The bars were asked for during a run. The game waits until the player goes back to it. */
@@ -61,8 +69,8 @@ export function TryWindow({ game }: { game: TryGame }) {
   const side = useSideways()
   // The name of the game, and no logo: it has no coin.
   const clip = useClip(frame, { title: game.name, logo: null, player: useMyName() }), { runStart: clipStart, runEnd: clipEnd } = clip
-  const { phase, load, reload, running, last, purse, setPurse, muted, setMuted } = useTry(game, frame, {
-    paused: open || others || held,
+  const { phase, share, load, reload, running, last, purse, setPurse, muted, setMuted } = useTry(game, frame, {
+    paused: open || others || held || !through,
     onRun: useCallback((on: boolean) => (on ? clipStart() : clipEnd()), [clipStart, clipEnd]),
     onCoins: useCallback(() => setOpen(true), []),
     onBoard: useCallback(() => setNotice({ id: Date.now(), text: 'Practice runs are not ranked. A game with a coin has a leaderboard.' }), []),
@@ -77,6 +85,7 @@ export function TryWindow({ game }: { game: TryGame }) {
   /** The code of the friends he plays with, or was asked to come to. */
   const invited = useRef<string | null>(null)
   const goIn = useCallback((body: RoomEntryBody) => {
+    setThrough(true)
     // Out of the room before, so that nobody waits for him there.
     closeRoom()
     invited.current = body.want === 'friends' ? body.code ?? null : null
@@ -98,10 +107,10 @@ export function TryWindow({ game }: { game: TryGame }) {
 
   const ways = game.together
   const follow = useCallback(() => {
-    const goal = readGoal(location.hash), code = goal && typeof goal === 'object' && 'code' in goal ? goal.code : null, before = world.back()
+    const goal = readGoal(location.hash), code = goal && typeof goal === 'object' && 'code' in goal ? goal.code : null, before = world.back(code)
     // Loading the page again leads back to the own seat, and not to the question whether he wants to come.
     if (before && (goal === null || code === before.code)) return goIn({ want: code ? 'friends' : 'any', code: before.code })
-    if (code) { invited.current = code; closeRoom(); return setPlace('card') }
+    if (code) { invited.current = code; setThrough(true); closeRoom(); return setPlace('card') }
     if (goal === null) return
     if (!ways) { setHash(''); return setNotice({ id: Date.now(), text: 'Nobody can be reached right now, so this game is for you alone.' }) }
     const w = typeof goal === 'object' && 'lobby' in goal ? ways.find((x) => (x.format ?? x.way) === goal.lobby) : undefined
@@ -140,9 +149,18 @@ export function TryWindow({ game }: { game: TryGame }) {
     return () => { window.removeEventListener('pagehide', left); window.removeEventListener('pageshow', back) }
   }, [world])
 
-  const shown = docked || held
+  const shown = docked || held, door = place === 'alone' && !through ? words : null
+  // The press on "alone" was for the game, so the next key is too.
+  useEffect(() => { if (through && place === 'alone' && phase === 'ready') frame.current?.focus({ preventScroll: true }) }, [through, place, phase])
   const { data: now } = useApi<TryHere>(ways && place === 'alone' && shown ? lobbiesOf(game.id) : null, { every: HERE_MS })
   const canMeet = !!ways?.length && now?.on !== false, here = now?.on ? now.here : null
+  // The rooms program was too slow for the page, as right after a start. The first visitor does not have to load the page again.
+  const { refresh } = useRouter(), [asks, setAsks] = useState(0)
+  useEffect(() => {
+    if (!door || ways || asks >= ASKS) return
+    const t = setTimeout(() => { refresh(); setAsks(asks + 1) }, 1500 * (asks + 1))
+    return () => clearTimeout(t)
+  }, [door, ways, asks, refresh])
   // The choice goes away with it, so it says why. Otherwise it looks like a wrong press.
   useEffect(() => { if (others && !canMeet) { setOthers(false); setNotice({ id: Date.now(), text: 'Nobody can be reached right now, so this game is for you alone.' }) } }, [others, canMeet])
 
@@ -213,15 +231,17 @@ export function TryWindow({ game }: { game: TryGame }) {
         </nav>
       )}
 
-      {place === 'alone' && <iframe key={load} ref={frame} title={`${game.name}, playable game`} src={game.src} sandbox="allow-scripts allow-pointer-lock" allow="fullscreen; gamepad; autoplay"
+      {place === 'alone' && <iframe key={load} ref={frame} inert={!!door} title={`${game.name}, playable game`} src={game.src} sandbox="allow-scripts allow-pointer-lock" allow="fullscreen; gamepad; autoplay"
         className={cx('absolute right-(--right,0px) border-0', shown && side ? 'w-[calc(100%-var(--bar)-var(--right,0px))]' : 'w-[calc(100%-var(--left,0px)-var(--right,0px))]',
           shown && !side ? 'top-(--bar) h-[calc(100%-var(--bar)-var(--foot))]' : 'top-(--top,0px) h-[calc(100%-var(--top,0px)-var(--bottom,0px))]')} />}
+
+      {door && phase !== 'broken' && phase !== 'missing' && <DoorCard game={game} door={door} here={here} meet={canMeet} asking={!ways && asks < ASKS} share={phase === 'ready' ? 1 : share} side={side} onAlone={() => setThrough(true)} onOthers={() => goIn({ want: 'open' })} onFriends={friends} />}
 
       {place === 'alone' && phase !== 'ready' && (
         <div className={cx('absolute right-0 grid place-items-center', side ? 'inset-y-0 left-(--bar)' : 'bottom-(--foot) left-0 top-(--bar)')}>
           <Image src={game.clip?.still ?? game.cover} alt="" fill sizes="100vw" preload className="object-cover" />
           <div role="status" className="relative mx-4 max-w-sm rounded-3xl bg-surface px-6 py-5 text-center text-ink shadow-float">
-            {phase === 'loading' ? <span className="flex items-center gap-3 font-semibold"><Spinner className="shrink-0" /> Loading {game.name}</span>
+            {phase === 'loading' ? <><span className="flex items-center gap-3 font-semibold"><Spinner className="shrink-0" /> Loading {game.name}</span><Loaded share={share} /></>
               : <div className="space-y-4"><p>{phase === 'slow' ? 'Still loading. It starts on its own once everything has arrived. If nothing happens, load it again.' : phase === 'missing' ? 'This game needs a part of our site that is not there yet. Your connection is fine. Please come back later.' : 'This game did not start. Check your connection, then load it again.'}</p><Button tone="ink" onClick={reload}>Load it again</Button></div>}
           </div>
         </div>
@@ -266,7 +286,7 @@ function Line({ last, game: { rules: [rule], moments }, short }: { last: Result 
   if (!last) return <><p className="font-semibold leading-snug">A game to start from, without a coin yet<span className={cx('font-normal text-ink-2', short ? 'max-2xl:hidden' : 'max-lg:hidden')}>. Launch one, and the AI turns this into your own game.</span></p>{earn}</>
   return (
     <div className="num animate-sheet-in">
-      <p className="leading-snug">You scored <b className="font-display text-xl font-semibold tracking-[-0.01em]">{coins(last.score)}</b>{last.earned > 0 && <> and earned {coins(last.earned)} {PRACTICE}</>}</p>
+      <p className="leading-snug">{/* A race has a place and a time, and no points. */ last.score > 0 || !last.earned ? <>You scored <b className="font-display text-xl font-semibold tracking-[-0.01em]">{coins(last.score)}</b>{last.earned > 0 && <> and earned {coins(last.earned)} {PRACTICE}</>}</> : <>You earned {coins(last.earned)} {PRACTICE}</>}</p>
       {last.earned > 0 ? <p className="text-[15px] leading-snug text-ink-2 max-sm:hidden">In a game with a coin, its creator decides what a run can earn.</p> : earn}
     </div>
   )

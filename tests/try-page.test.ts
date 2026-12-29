@@ -37,10 +37,10 @@ for (const kind of ['racer', 'towers', 'dash']) await tryGame(kind)
 /** What one tab keeps. */
 function tab() { const m = new Map<string, string>(); return { m, store: () => ({ getItem: (key: string) => m.get(key) ?? null, setItem: (key: string, v: string) => void m.set(key, v), removeItem: (key: string) => void m.delete(key) }) } }
 /** A window with the real world of the page. Its requests go to our site without a network. */
-function sit(kind: string, { store, at = freshAddress(), now = Date.now }: { store?: ReturnType<typeof tab>['store']; at?: string; now?: () => number } = {}) {
+function sit(kind: string, { store, shelf, at = freshAddress(), now = Date.now }: { store?: ReturnType<typeof tab>['store']; /** What the browser keeps for all its tabs. */ shelf?: ReturnType<typeof tab>['store']; at?: string; now?: () => number } = {}) {
   const asked: string[] = [], bodies: RoomEntryBody[] = []
   const site = (async (url: string, { body }: { body: RoomEntryBody & { id: string } }) => { asked.push(url); if (url.endsWith('/report')) return T.reportTry(kind, body.id); bodies.push(body); return T.enterTry(kind, body, at) }) as unknown as typeof api
-  const world = tryWorld(kind, store ?? tab().store, now, site)
+  const world = tryWorld(kind, store ?? tab().store, now, site, shelf ?? tab().store)
   const p = createPage(W.b, { kind: 'race', thinks: 120, ours: world })
   return Object.assign(p, { world, asked, bodies, says: () => { const v = p.link.view; return footSays(v, v.room?.phase === 'result' || (v.room?.phase === 'waiting' && v.match?.over) ? resultOf(v, tryRoomFor({ id: kind, name: kind } as never, () => {})) : null) } })
 }
@@ -98,6 +98,17 @@ describe('the window that somebody has', () => {
     const shut = sit('racer', { store: () => { throw new Error('blocked') } }); shut.link.enter({ want: 'open' }); await inside(shut); shut.world.leave('abc'); expect(shut.world.back()).toBeNull()
     for (const odd of ['{', '1', 'null', '{"code":5}', '{"code":"x","sessionId":1,"at":1}']) { const w = tab(); w.m.set('ploot:try:racer', odd); expect(sit('racer', w).world.back()).toBeNull() }
   })
+  test('a closed tab: the link of the same friends leads back to the own seat, once, and no other link does', async () => {
+    let now = 1e12; const browser = tab(), o = { shelf: browser.store, now: () => now }, ada = sit('racer', o); ada.link.enter({ want: 'friends' }); await inside(ada); const code = ada.link.view.code!, seat = ada.link.view.room!.seat
+    ada.world.leave(code); ada.cut(1e9); await W.pass(500)
+    // Without the link, or with another one, he is somebody new.
+    for (const link of [undefined, null, 'ABCDEFGHJK']) expect(sit('racer', o).world.back(link)).toBeNull()
+    const again = sit('racer', o), had = again.world.back(code)!; expect(had.code).toBe(code); expect(sit('racer', o).world.back(code)).toBeNull()
+    again.link.enter({ want: 'friends', code }); expect(await inside(again)).toBe(true); expect(again.bodies[0]!.sessionId).toBe(had.sessionId); expect(again.link.view.room!.seat).toBe(seat); expect(again.link.view.room!.people).toHaveLength(1)
+    // The page that comes back by itself takes its seat off the shelf too, so nobody else can sit on it.
+    again.world.leave(code); expect(again.world.back()).not.toBeNull(); expect(browser.m.size).toBe(0)
+    again.world.leave(code); now += TIMES.gone + 1; expect(sit('racer', o).world.back(code)).toBeNull()
+  })
   test('it keeps one number for all its rooms, and asks only addresses of the try page', async () => {
     const ada = sit('racer'); ada.link.enter({ want: 'open' }); await inside(ada); const mine = ada.link.view.session!.sessionId; ada.link.enter({ want: 'friends' }); await inside(ada)
     expect(ada.link.view.session!.sessionId).toBe(mine); ada.link.start(); expect(await over(1, ada)).toBe(true); expect(new Set(ada.asked)).toEqual(new Set(['/api/try/racer/rooms']))
@@ -150,6 +161,8 @@ describe('the words', () => {
     expect(friendWords(look({}), 'race')).toBe('Your friend is here as Red Stork. There is room for 7 more.'); expect(friendWords(look({ people: 3 }), 'race')).toBe('3 people are here. There is room for 5 more.')
     expect(friendWords(look({ people: 8 }), 'race')).toBe('8 people are here. Every place is taken right now.'); expect(friendWords(look({ phase: 'match' }), 'last')).toBe('Your friend is here as Red Stork. A match has begun. You come in with the next match.')
     expect(friendWords(look({ people: 0, names: [] }), 'race')).toContain('Nobody is there right now.')
+    // The program knows better than the kind of the game when somebody new can play.
+    expect(friendWords(look({ phase: 'match', late: 'next' }), 'race')).toBe('Your friend is here as Red Stork. A race has begun. You come in with the next race.'); expect(friendWords(look({ phase: 'match', late: 'now' }), 'last')).toContain('You come in at once.')
     expect(renderToStaticMarkup(createElement(LinkCard, { game: tryRoomFor({ id: 'racer', name: 'Drift racer', cover: '/x.jpg' } as never, () => {}), code: 'ABCDEFGHJK', onJoin() {}, onAlone() {} }))).toContain('Join')
   })
   test('the lobby of friends: the link first while he is by himself, Start first when somebody is there, and no press while the connection is gone', () => {

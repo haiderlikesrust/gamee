@@ -39,7 +39,7 @@ function parsed<T>(schema: z.ZodType<T>, text: string | null): T | null {
   try { return text === null ? null : schema.safeParse(JSON.parse(text)).data ?? null } catch { return null }
 }
 const whole = z.number().int().min(0)
-const lookShape: z.ZodType<RoomLook> = z.object({ names: z.array(z.string().max(40)).max(ROOM_MOST), people: whole, most: whole, way: z.enum(ROOM_WAYS).nullable(), phase: z.enum(['waiting', 'countdown', 'match', 'result']), left: z.number().nullable() })
+const lookShape: z.ZodType<RoomLook> = z.object({ names: z.array(z.string().max(40)).max(ROOM_MOST), people: whole, most: whole, way: z.enum(ROOM_WAYS).nullable(), phase: z.enum(['waiting', 'countdown', 'match', 'result']), left: z.number().nullable(), late: z.enum(['now', 'seat', 'next']).optional() })
 const statsShape = z.object({ people: whole, games: z.record(z.string(), whole), open: z.record(z.string(), whole), lobbies: openLobbies.optional().catch(undefined), tries: z.boolean().optional().catch(undefined) })
 /** tries: this program has rooms for the try pages. One from before does not say it. */
 export type Around = RoomStats & { open: Record<string, number>; tries?: boolean }

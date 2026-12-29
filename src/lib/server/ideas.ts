@@ -33,6 +33,14 @@ const IDEAS: Record<TemplateId, readonly string[]> = {
     'Swamp pirates race motor boats through the reeds',
     'Drift around every corner in the rain and beat your best lap',
   ],
+  motorsport: [
+    'Realistic car racing above the sea at dusk, two laps',
+    'Supercar racing past a lighthouse, side by side into every bend',
+    'A realistic racing game with eight fast cars and one narrow bridge',
+    'Racing supercars through a tunnel and out above the sea',
+    'A racing simulator on a coast road where late braking wins',
+    'Realistic race at sunset, start lights, slipstream and one last bend',
+  ],
   runner: [
     'A frog jumps across floating teacups to reach the moon',
     'Climb a giant beanstalk, and never fall',

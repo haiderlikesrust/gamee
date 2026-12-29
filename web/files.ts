@@ -12,10 +12,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 const TYPES: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.map': 'application/json; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.avif': 'image/avif', '.ico': 'image/x-icon', '.mp4': 'video/mp4', '.webm': 'video/webm',
-  '.glb': 'model/gltf-binary', '.hdr': 'application/octet-stream', '.ktx2': 'image/ktx2', '.wasm': 'application/wasm', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg',
+  '.glb': 'model/gltf-binary', '.hdr': 'application/octet-stream', '.bin': 'application/octet-stream', '.ktx2': 'image/ktx2', '.wasm': 'application/wasm', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg',
 }
 /** Everything else is packed already. */
-const PACKS = new Set(['.js', '.css', '.json', '.map', '.txt', '.svg', '.glb', '.hdr', '.wasm'])
+const PACKS = new Set(['.js', '.css', '.json', '.map', '.txt', '.svg', '.glb', '.hdr', '.bin', '.wasm'])
 const gzip = promisify(gzipLater)
 
 /** Where web/pack.ts puts the packed copies, by the hash of what is in the file. */
@@ -33,7 +33,7 @@ function rules(at: string, tagOf: () => string): Pick<Held, 'cache' | 'headers'>
   // A game says which engine it means, see engineTag() in play.ts. Then a browser never has to ask again.
   if (at.startsWith('/engine/')) return { cache: (query) => (query === `?v=${tagOf()}` ? YEAR : 'public, max-age=0'), headers: open }
   if (at.startsWith('/game-assets/')) return { cache: () => 'public, max-age=3600', headers: open }
-  if (/^\/brand\/(clips|stars)\//.test(at)) return { cache: () => 'public, max-age=86400, stale-while-revalidate=604800', headers: {} }
+  if (/^\/brand\/(clips|stars|stage)\//.test(at)) return { cache: () => 'public, max-age=86400, stale-while-revalidate=604800', headers: {} }
   return { cache: () => 'public, max-age=0', headers: {} }
 }
 

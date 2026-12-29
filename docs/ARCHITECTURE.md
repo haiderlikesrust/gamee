@@ -292,6 +292,9 @@ Everything below is imported by other modules. Keep the names and shapes.
 
 ### builder (`src/lib/server/ai/`)
 - `openrouter.ts` client. `credits(): Promise<{remainingUsd: number | null}>`
+- **A mix of two games** (`second.ts`). `games.second` holds the second template, read from the prompt at launch, and `secondOf(game)` is the only reader. The game stays a game of its main template: engine, look, rooms and the system prompt are those. The builder gets three things more. A part of the task says what the second game brings, with the size of its files. `read_second` finds lines in those files or shows a piece of one: 12,000 characters in a small job, taken from what the job may read in all, and 60,000 in a large one. The line `second-game` stands in the checklist. No job gets more money for it. A game without a second one gets none of this, and its prompts are the same byte for byte.
+  - **The proof is a moment.** `playtest()` fills `report.second` with moments that only the second game has, are in the manifest of the build, were seen later than 1.5 seconds into a run, and are rung in the file for players by a source file that the main game does not come with. The same build is then opened for somebody who presses play and nothing else (`rungAlone()`): what rings there at about the same time comes from a clock and does not count. Neither does a call that waits for a value which only `bot(ctx)` sets. This shows that something happens to a player, not that it is good.
+  - **Where it holds a build back.** "Core gameplay", or the first later step when that one is left out, does not go out without the proof, and neither does a later step or a wish that loses it. When a repair has lost it, the next step has to bring it back and a wish is not held up by that. The first version is asked once and goes live without it, because prizes begin with it, and the feed says that the part is not in yet. A repair always goes out. After three failed steps the proof is only asked for, and the feed says once that building goes on without it. `secondShown()` tells the pages whether the live version has the proof. Until then none of them says that the game has parts of the second one. Before a build is refused it is played 45 seconds more.
 - `plan.ts` `planFor(prompt, {mayUseModel}): Promise<GamePlan>` template plus suggested tiers, shop and rewards. Reads and writes the `plans` table. The launch calls it again, so the client never decides the template. `effectProblems(items): string[]` what is wrong with shop items, in sentences for the creator
 - `ask/` `askFor(prompt, {template, close}, {mayUseModel}): Promise<Ask>` the questions before a launch, and `can.ts`, the one list of what this site cannot do. `brief-part.ts` holds a build to the brief. See QUESTIONS.md
 - `read/` rules in words. `readRule(text, terms)` one sentence, `rulesInPrompt(prompt, moments, without)` what a description says about earning. `claims.ts` checks what a model has found there. See CREATOR-RULES.md and QUESTIONS.md
@@ -345,6 +348,15 @@ The home page never looks empty, and never shows anything that is not there. `sr
 - "Say it. Play it." (`say.tsx`) has ideas (`src/lib/server/ideas.ts`), a few sentences for every kind. `tests/home.test.ts` holds each one to the planner without a model: a new kind needs two or more that lead to it.
 - The number of games in the heading comes from the list. The fee comes from `tradeFees()` and `lib/prizes.ts`, never from the text, and the page says that prizes start with the first version. A coin without a game has no Play button and never stands on the first screen.
 - An idea goes on as `/create?prompt=<sentence>`. It becomes the description, and a longer text that was there before is kept and offered (`withIdea` in `src/app/create/form.ts`).
+
+## The step "Your game"
+
+- `src/app/create/stage.tsx` fills the window with footage of the game the coin starts from. One bar holds the text, and `stage-panel.tsx` holds everything else. The panel is in the address (`/create?step=game&panel=1`), so Back closes it.
+- Nothing on the stage asks a model. `src/lib/stage-words.ts` reads which light a text asks for, which words light up and what no footage shows. Its worlds are a copy of the ones in `flavor.ts`, and `tests/stage-words.test.ts` holds the two together. `src/lib/stage-ideas.ts` has the ideas of Surprise me and the twists.
+- `src/lib/stage-shots.ts` lists the footage and says what can be seen in it. `shotFor()` only ever gives footage of the same game. A word lights up only when its wish is in the picture, the rest stands under "Not in the preview".
+- `npx tsx scripts/stage-films.ts make racer-night` records a film again, `list` writes the corners of its billboard. The camera stands still, so the coin lies on that billboard as one flat layer. After a new film look at the board, wide and upright.
+- The picture comes first, the film when the page is done, never with data saving or reduced motion (`moving.tsx`). A picture that does not come is said, and then no word lights up.
+- "Try it" (`try-draft.tsx`) opens our starting game over the page with the coin of the draft. It takes the game from `GET /api/try/[kind]`, saves nothing and earns nothing.
 
 ## HTTP API
 
@@ -419,6 +431,7 @@ The home page never looks empty, and never shows anything that is not there. `sr
 | GET `/api/play/try/[kind]/[hash]/[...path]` public | | files of a base game, for `/try/[kind]`. With `?room=1` an old hash is a 404 instead of a way to the new one |
 | POST `/api/try/[kind]/rooms` public | like the one of a coin game | `{url, ticket, session}`, never `nobody`. 409 `room_off`, 503 `room_down`, 400 `room_code` |
 | POST `/api/try/[kind]/rooms/look` public | `{code}` | `RoomLook`, only for codes of friends in this base game |
+| GET `/api/try/[kind]` public | | `{game: TryGame}`: one of our starting games as `/try/<kind>` opens it, for a page that plays it over itself. 404 when there is none. |
 | GET `/api/try/[kind]/rooms/lobbies` public | | `TryHere`: whether it can be played together now, how many are in public lobbies, and each way. The same for everybody |
 | POST `/api/try/[kind]/rooms/report` public | `{id, sessionId}` | `{ok}`. `sessionId` is not looked at |
 | GET `/api/pwa/[slug]` public | | web app manifest so a game installs as a PC app |

@@ -3,7 +3,9 @@ import { notFound, redirect } from 'next/navigation'
 import { cache } from 'react'
 import { installScript } from '@/components/game/install-script'
 import { PlayerWindow } from '@/components/game/player-window'
+import { ComputerOnly } from '@/components/computer-only'
 import { InlineScript } from '@/components/inline-script'
+import { needsComputer } from '@/lib/base-limits'
 import { roomsAt } from '@/lib/server/env'
 import { findGame, gameDetail, payoutsOn, publishedManifest } from '@/lib/server/games'
 import { sharePicture } from '@/lib/server/share'
@@ -71,7 +73,9 @@ export default async function Page({ params }: Props) {
       {/* Goes away with this page. */}
       <style>{css}</style>
       <InlineScript code={installScript} />
-      <PlayerWindow initial={game} behind={backgroundOf(game)} payouts={payoutsOn()} rooms={roomsAt() !== null} />
+      <ComputerOnly full on={needsComputer(game.template)} name={game.name} cover={game.cover} back={`/g/${game.mint}`}>
+        <PlayerWindow initial={game} behind={backgroundOf(game)} payouts={payoutsOn()} rooms={roomsAt() !== null} />
+      </ComputerOnly>
     </>
   )
 }

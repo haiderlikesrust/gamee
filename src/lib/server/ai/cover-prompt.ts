@@ -17,6 +17,8 @@ export interface CoverBrief {
   description: string
   prompt: string
   template: TemplateId
+  /** The other game of a mix, see mix.ts. */
+  second?: TemplateId
   look: CoverLook
   theme: Theme
   /** What the questions before the launch made of the description, see docs/QUESTIONS.md. Its text about the game stands in for the prompt. */
@@ -102,6 +104,18 @@ const KINDS: Record<TemplateId, Kind> = {
       'the start, the whole field leaps forward at once and gravel flies',
     ],
     mind: 'The vehicles carry no numbers, plates or stickers.',
+  },
+  motorsport: {
+    name: 'realistic racing game', from: ['low', 'front', 'side', 'above'],
+    plays: 'a race of supercars on a narrow road between cliffs and the sea, bumper to bumper at full speed',
+    moments: [
+      'two cars side by side into a bend above the sea, tyres smoking under the brakes',
+      'the leader comes out of a tunnel into low evening sun, the others right behind',
+      'the whole field leaps off the grid when the red lights go out',
+      'a car at the edge of the road, dust from the gravel behind its wheels, waves far below',
+      'the last straight, the car behind pulls out of the slipstream',
+    ],
+    mind: 'The cars are designs of their own, with no numbers, plates, badges or stickers.',
   },
   runner: {
     name: 'jumping game', from: ['low', 'side', 'above', 'wide', 'front'],
@@ -649,7 +663,7 @@ Nothing of it can be seen anywhere in the picture, not even far away. This count
 
   if (!heroless) parts.push(`Only if the main figure is a person, and nothing above says what they look like: ${person}${b.look === 'blocky' ? ', built from boxes like everything else' : ''}, dressed and equipped for exactly this place and this job. Soldiers, knights, divers, pilots and racing drivers wear the helmet of their trade, and then the hair does not matter.`)
 
-  parts.push(`What is played: ${kind.plays}.
+  parts.push(`What is played: ${kind.plays}.${b.second ? ` This game is a mix, and its other half has to be seen in the same picture and the same moment: ${KINDS[b.second].plays}. The first half gives the place and the camera. The other half is there through what the main figure does, holds or meets. It is one scene and never a picture in two parts.` : ''}
 The moment: ${moment}.${calm ? ` There is no fight in this picture: ${peace ? '' : 'tools and weapons are lowered or on the back, '}nobody aims at anybody, nothing burns or breaks.` : ''}
 Camera: ${VIEWS[view]}.
 Composition: ${composition} One clear main subject and one clear action, readable at the size of a stamp, with a simple dark and light pattern. No branch, leaves or tree trunk in a corner as a frame. The lower right quarter holds only calm ground, sky, water or shadow, because a button lies there: no face, hand, weapon, vehicle or bright light. Every screen cuts the edges a little differently. So the whole main subject, with its head, its raised arm and its tool, stays clear of the upper and the lower edge, and the outer eighth on the left and on the right only shows more of the place.`)

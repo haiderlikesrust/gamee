@@ -2,6 +2,7 @@
 
 import { Field } from '@/components/ui'
 import { coins, compact, usd } from '@/lib/client'
+import { NO_SHOP_LINE, sellsNothing } from '@/lib/base-limits'
 import { describeItem } from '@/lib/rules'
 import { EFFECTS, type EffectKey, type Item } from '@/lib/types'
 import { useDesk, worth } from './context'
@@ -18,13 +19,14 @@ const IDEAS: Omit<Item, 'id'>[] = [
 ]
 
 export function ShopChapter() {
-  const { book: { economy: e }, change, showNew, terms } = useDesk()
+  const { book: { economy: e }, change, showNew, terms, game } = useDesk()
   const add = (i: Omit<Item, 'id'>) => { const id = newId(); change({ items: [...e.items, { ...i, id }] }); showNew(id) }
   const blank: Omit<Item, 'id'> = { name: '', description: '', price: 50_000, kind: 'unlock', effect: { key: 'health', value: EFFECTS.health.start } }
+  if (sellsNothing(game.template) && !e.items.length) return <p className="max-w-[60ch] text-pretty text-[17px] text-ink-2">{NO_SHOP_LINE}</p>
   return e.items.length ? (
     <>
       <ul className="space-y-2">{e.items.map((i) => <ItemRow key={i.id} item={i} />)}</ul>
-      <AddButton full={e.items.length >= MOST ? `${MOST} items is the most a shop can have.` : null} onClick={() => add(blank)}>Add an item</AddButton>
+      <AddButton full={sellsNothing(game.template) ? NO_SHOP_LINE : e.items.length >= MOST ? `${MOST} items is the most a shop can have.` : null} onClick={() => add(blank)}>Add an item</AddButton>
     </>
   ) : (
     <>

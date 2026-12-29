@@ -200,6 +200,8 @@ People can also play the base games on `/try` together, without a coin and for n
 
 The limits were chosen. What they lead to was measured on the computer this was built on, before the headers of the packets: 300 people who play normally send out 1.3 MB (10 Mbit) a second in rooms of 8 and 4.1 MB (33 Mbit) in rooms of 24, and take 11 to 21% of one core. When 300 people send as much as they are allowed to, in rooms of 24, about 5.5 MB (44 Mbit) a second remain, after a few seconds of up to 60 MB. The match of a coin game beside it stayed open, and new players of coin games came in.
 
+A game that is still being made has a try page only on a server with its name in `PLOOT_TEST_GAMES`, for example `PLOOT_TEST_GAMES=motorsport`. The live site leaves the setting out, and then the game is on no list, no page and in no room.
+
 ## When it is down
 
 Nobody loses money, and every game can still be played alone.

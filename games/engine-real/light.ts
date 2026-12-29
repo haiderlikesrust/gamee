@@ -5,7 +5,7 @@ import type { Sky, Theme, TimeOfDay, Weather } from '../engine/sky'
 import type { Ctx } from '../engine/types'
 import { RealRenderer, type RealPost } from './lens'
 import { PROBE_READ, type BounceOptions } from './probes'
-import { CASCADES, SHADOW_FUNCTIONS, SHADOW_SUN } from './shadows'
+import { CASCADES, extras, SHADOW_FUNCTIONS, SHADOW_SUN } from './shadows'
 import { surfaceQuality, surfaceWeather } from './surface'
 import { cut, plain, useShortBodies } from '../engine/plain'
 import { HAZE, MOODS, RealSky, type Mood, type SkyOptions } from './sky'
@@ -31,7 +31,7 @@ const hooks = new WeakMap<THREE.Material, { own: Hook; full: Hook }>()
 function hookMaterials() {
   const plain: Hook = () => {}
   const wrap = (own: Hook): { own: Hook; full: Hook } => {
-    const full: Hook = function (this: THREE.Material, s, r) { own.call(this, s, r); if (on && !(this as THREE.RawShaderMaterial).isRawShaderMaterial) for (const k in common) s.uniforms[k] = common[k]! }
+    const full: Hook = function (this: THREE.Material, s, r) { own.call(this, s, r); if (on && !(this as THREE.RawShaderMaterial).isRawShaderMaterial) for (const k in common) s.uniforms[k] = common[k]!; if (on && extras.head && !(this as THREE.RawShaderMaterial).isRawShaderMaterial) { Object.assign(s.uniforms, extras.uniforms); s.fragmentShader = extras.head + s.fragmentShader } }
     // The default cache key is the source of the hook, so it has to stay the source of the original.
     full.toString = () => own.toString()
     return { own, full }
@@ -41,6 +41,14 @@ function hookMaterials() {
     configurable: true,
     get(this: THREE.Material) { return (hooks.get(this) ?? base).full },
     set(this: THREE.Material, own: Hook) { hooks.set(this, wrap(own)) },
+  })
+  // The same for the key, so that a change of the extras builds the shaders again. The one of the prototype stays the same function: others ask for that.
+  const key = THREE.Material.prototype.customProgramCacheKey, keys = new WeakMap<() => string, () => string>(), mine = new WeakMap<THREE.Material, () => string>()
+  const keyed = (own: () => string) => { let k = keys.get(own); if (!k) { k = function (this: THREE.Material) { return extras.key ? `${own.call(this)} ${extras.key}` : own.call(this) }; keys.set(own, k); keys.set(k, k) } return k }
+  Object.defineProperty(THREE.Material.prototype, 'customProgramCacheKey', {
+    configurable: true,
+    get(this: THREE.Material) { return keyed(mine.get(this) ?? key) },
+    set(this: THREE.Material, own: () => string) { mine.set(this, own) },
   })
   // three.js draws the far side of things into shadow maps, which lets light in under round things and along walls.
   const sides = new WeakMap<THREE.Material, THREE.Side>()
@@ -151,6 +159,17 @@ function patchShaders() {
       #endif
       radiance += iblRadiance;`],
   ])
+  // A highlight on lacquer is a thousand times as bright as the lacquer. Past a point it only makes the bloom swim.
+  const chunk = THREE.ShaderChunk as unknown as Record<string, string>
+  chunk.lights_fragment_end += /* glsl */ `
+#if defined( RL_GLINT ) && defined( RE_Direct )
+{ vec3 s = reflectedLight.directSpecular; reflectedLight.directSpecular = s * min( 1., uRlGlint / max( max( s.r, max( s.g, s.b ) ), 1e-4 ) );
+#ifdef USE_CLEARCOAT
+  s = clearcoatSpecularDirect; clearcoatSpecularDirect = s * min( 1., uRlGlint / max( max( s.r, max( s.g, s.b ) ), 1e-4 ) );
+#endif
+}
+#endif`
+  swap('lights_pars_begin', [['uniform bool receiveShadow;', '#ifdef RL_GLINT\nuniform float uRlGlint;\n#endif\nuniform bool receiveShadow;']])
   swap('opaque_fragment', [['gl_FragColor = vec4( outgoingLight, diffuseColor.a );', /* glsl */ `gl_FragColor = vec4( outgoingLight, diffuseColor.a );
 #if defined( RL_LIT ) && defined( OPAQUE )
 gl_FragColor.a = clamp( dot( rlSun + totalEmissiveRadiance, vec3( .3, .6, .1 ) ) / max( dot( outgoingLight, vec3( .3, .6, .1 ) ), 1e-4 ), 0., 1. );
@@ -203,6 +222,7 @@ export interface RealLightOptions {
   /** Strength of the sun, 1 is the mood's own. */ sunPower?: number
   /** Floodlights instead of the sun: the light from above has this colour, and no sun stands in the sky. For a stadium in the evening, with sunHeight around 1.2. */ lamps?: ColorLike
   /** 1 is the haze of the mood, 0 none, 4 thick. */ haze?: number
+  /** Haze per metre at the ground and the height where it thins out, for wide land: { density: 0.0002, high: 350 }. Stands above haze. */ air?: { density: number; high: number }
   /** Colour of the open ground, for the light it throws back. */ ground?: ColorLike
   /** Area of the bounce light. Default: 64 m around the level or the player. */ bounce?: BounceOptions
   /** Any setting of the camera: exposure, contrast, saturation, grain, shafts, motionBlur ... */ post?: Partial<RealPost>
@@ -247,7 +267,7 @@ export function realLight(ctx: Ctx, o: RealLightOptions = {}): RealLight {
     // What the creator chose for the light was handed to the sky of the core.
     sky = realSky(ctx.scene, renderer, ctx.theme, skyOptions(o), oldSky['picked'])
     renderer.onLost = onLost; renderer.onRestored = onRestored
-    stepInFor(old, renderer, ['render', 'resize', 'adapt', 'setQuality', 'sample', 'compile', 'begin', 'allocate'], ['post', 'quality', 'scale', 'width', 'height', 'drawCalls', 'triangles', 'onQuality', 'onLost', 'onRestored'])
+    stepInFor(old, renderer, ['render', 'resize', 'adapt', 'setQuality', 'sample', 'compile', 'begin', 'allocate', 'cutTo'], ['post', 'shadow', 'quality', 'scale', 'width', 'height', 'drawCalls', 'triangles', 'onQuality', 'onLost', 'onRestored'])
     stepInFor(oldSky, sky, ['set', 'look', 'bake', 'frame'], ['sun', 'hemi', 'fog', 'sunDirection', 'time', 'weather', 'mood', 'fixed', 'onChange'])
   }
   renderer.aiming = () => (ctx.player as { aim?: number } | null)?.aim ?? 0

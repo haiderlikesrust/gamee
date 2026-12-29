@@ -29,6 +29,16 @@ export const idle = (s: SeatIn) => s.played !== undefined && !somebodyPlayed(s.p
 /** How long somebody played. An idle seat has no win, no points and no rule from it. */
 export const playedMs = (r: Receipt, s: SeatIn) => (idle(s) ? 0 : hereMs(r, s))
 
+/**
+ * The most points of a seat where the length of the match is known in laps: receipt.least comes from the ticket, so the site has said
+ * it. Whoever never came home has no points for the finish and for a place. Infinity: the game or the program says nothing about it.
+ */
+export function mostPoints(r: Pick<Receipt, 'as' | 'least'>, s: Pick<SeatIn, 'done'>, least: { seconds: number; points?: { home: number; out: number } } | undefined): number {
+  return r.as === 'race' && r.least && least?.points ? (s.done === null ? least.points.out : least.points.home) * (r.least / least.seconds) : Infinity
+}
+/** Whether a moment of a race can have been at all, whatever the browser says: he has finished, and the race was old enough before he was out of it. */
+export const couldBe = (r: Receipt, s: SeatIn, m: { home?: true; after?: number }) => r.as !== 'race' || ((!m.home || s.done !== null) && until(r, s) >= (m.after ?? 0) * SECOND)
+
 /** What the site knows about a seat by itself. Nothing of it comes from the program or a game. */
 export interface Known {
   wallet: string

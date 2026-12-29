@@ -57,6 +57,13 @@ export const KINDS: Record<KindId, Kind> = {
     must: ['What do players drive?', ['Fast street cars', 'Players drive fast street cars.'], ['Small karts', 'Players drive small karts.'], ['Something nobody expects', 'Players drive something that is no car at all.']],
     place: ['Where are the tracks?', ['A city at night', 'The tracks are in a city at night.'], ['A road along the coast', 'The tracks run along a coast.'], ['Mountains with snow', 'The tracks are in the mountains, with snow.']],
   },
+  motorsport: {
+    noun: 'A car racing game', best: 'The fastest drivers', rivals: 'drivers',
+    play: ['What is a race about?', ['Late braking and clean lines', 'A race is about late braking and clean lines.'], ['Close racing in every bend', 'A race is about close racing in every bend.'], ['One perfect lap', 'A race is about one perfect lap.']],
+    end: ['How long is a race?', ['Two laps', 'A race has two laps, and the place at the finish counts.'], ['One quick lap', 'A race has one lap, and the place at the finish counts.'], ['Four long laps', 'A race has four laps, and the place at the finish counts.']],
+    must: ['How good are the other drivers?', ['Easy to beat', 'The other drivers are easy to beat.'], ['About as good as most people', 'The other drivers are about as good as most people.'], ['Very hard to beat', 'The other drivers are very hard to beat.']],
+    place: ['What do the cars look like?', ['Black and yellow', 'The car of the player is black and yellow.'], ['White with one stripe', 'The car of the player is white with one stripe.'], ['Every car another colour', 'Every car has another colour.']],
+  },
   runner: {
     noun: 'A jumping game', best: 'The best climbers', rivals: 'runners',
     play: ['What does the player do most of the time?', ['Climb higher and higher', 'The player climbs higher and higher.'], ['Jump from island to island', 'The player jumps from one island to the next.'], ['Run away from something', 'Something chases the player, so stopping is no choice.']],

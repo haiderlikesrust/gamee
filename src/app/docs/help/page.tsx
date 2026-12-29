@@ -1,6 +1,8 @@
 import type { Metadata } from 'next'
 import { P, Question, Section, Table, To, Top } from '@/components/docs/parts'
 import { docsPage } from '@/lib/docs-pages'
+import { needsComputer } from '@/lib/base-limits'
+import { templatesOnDisk } from '@/lib/server/ai/templates'
 
 export const metadata: Metadata = { title: 'Questions and fixes', description: docsPage('help').line }
 
@@ -33,7 +35,7 @@ export default function HelpPage() {
           <Question q="Why does a game have no prizes yet?"><p>Prizes start when the AI has built the first version of a game. Until then all the money of the game pays the AI. The page of the game says how far it is.</p></Question>
           <Question q="I won and got nothing"><p>Look at “Earn” on the page of the game. It says what your last run brought and why. The most common reasons are in <To page="earn" section="not">Why a run may not count</To>.</p></Question>
           <Question q="The game is slow or stutters"><p>Close other tabs with games or videos, and make sure your browser uses the graphics card. A smaller window helps as well.</p></Question>
-          <Question q="Does it work on a phone?"><p>The games have touch controls. Shooters and block worlds are easier with a mouse and a keyboard.</p></Question>
+          <Question q="Does it work on a phone?"><p>The games have touch controls. Shooters and block worlds are easier with a mouse and a keyboard.{templatesOnDisk().some(needsComputer) && ' The realistic car race is only for a computer, with a keyboard or a gamepad.'}</p></Question>
           <Question q="Do I have to buy something to play?"><p>No. Every game can be played for free, to its end. To win coins, most games want you to hold some.</p></Question>
           <Question q="Somebody asks for my secret words"><p>That is always a scam, whoever they say they are. Mute and report them.</p></Question>
         </div>

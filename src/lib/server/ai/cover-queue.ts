@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import sharp from 'sharp'
-import { USD } from '../../types'
+import { TEMPLATES, USD } from '../../types'
 import { addEvent, all, get, run, tx, type GameRow } from '../db'
 import { storedBrief } from '../brief'
 import { lookOf, themeOf } from '../first-cover'
@@ -180,7 +180,7 @@ function briefOf(g: GameRow, refused: number): Omit<CoverBrief, 'hasReference'> 
   return {
     name: plain ? '' : g.name, description: plain ? '' : g.description, prompt: plain ? '' : withoutBuybacks(g.prompt), wishes: plain ? [] : Object.values(settings.wishes),
     ...(!plain && brief && { brief: { game: brief.game, must: brief.must.map((m) => m.text) } }), never: plain ? [] : [...(brief?.never ?? []), settings.never], another: brief?.not.some((n) => n.id === 'kind') ?? false,
-    template: g.template as CoverBrief['template'], look: lookOf(g), theme: themeOf(g), seed: g.id, ...(refused ? { calm: true } : {}),
+    template: g.template as CoverBrief['template'], ...(g.second && Object.hasOwn(TEMPLATES, g.second) && { second: g.second as CoverBrief['template'] }), look: lookOf(g), theme: themeOf(g), seed: g.id, ...(refused ? { calm: true } : {}),
   }
 }
 

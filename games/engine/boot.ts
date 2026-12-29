@@ -265,7 +265,7 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
   const ctx: Ctx = {
     // Filled in by BoardKit below.
     ...(null as never as BoardCtx),
-    scene, camera, renderer, input, audio, fx, hud, coin, rng: new Rng(1), time, params: manifest.params, theme: manifest.theme, manifest, bot, world, sky, physics, run, player: null, vehicles: [], navGrid: null,
+    scene, camera, unseen: !!again, renderer, input, audio, fx, hud, coin, rng: new Rng(1), time, params: manifest.params, theme: manifest.theme, manifest, bot, world, sky, physics, run, player: null, vehicles: [], navGrid: null,
     mobs: null as never, pickups: null as never, room: null as never, topDown: null as never, flyer: null as never, armor: null as never, duel: null as never, drive: null as never, add: null as never, crowd: null as never, spot: null as never, signs: null as never,
     firstPerson: (o) => use(new FirstPerson(ctx, o)), thirdPerson: (o) => use(new ThirdPerson(ctx, o)), runner: (o) => use(new Runner(ctx, o)),
     vehicle(o) { const v = new Vehicle(ctx, o); if (v.driven) use(v); ctx.vehicles.push(v); return v },
@@ -273,7 +273,7 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
     nav(o) { return world.kit.still(() => (ctx.navGrid = new Nav(physics, o))) }, waves: (o) => new Waves(ctx, o), smooth: (o) => smoother.add(o),
     texture(path, o) { if (!/^(assets|\/game-assets)\//.test(path)) throw new Error(`texture("${path}"): use a file in assets/, for example "assets/wall.webp"`); return loadTexture(path, o) },
     // The first call comes before anything is built, and before the lamps that every shader has to know.
-    loading(text, share) { hud.loading(text, share); if (TESTER && unpainted()) return drawn(); if (!ready && steps++) renderer.begin(scene, camera); return drawn() },
+    loading(text, share) { hud.loading(text, share); if (coin.hosted && !again && share !== undefined) coin.send({ t: 'loading', share: clamp(share) }); if (TESTER && unpainted()) return drawn(); if (!ready && steps++) renderer.begin(scene, camera); return drawn() },
     moment, save: saves.open, onRule(id, fn) { if (typeof fn !== 'function') throw new Error(`ctx.onRule("${id}", fn) needs a function`); words.set(id, fn) },
     onHeal(fn) { mend = fn },
     offerPack: (id) => active && offers.offer(id), onPack(fn) { cards.push(fn) },
@@ -439,7 +439,8 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
     else if (m.t === 'pause') { if (state === 'playing') pause() }
     else if (m.t === 'resume') { if (!hud.refocus()) focusOn(renderer.canvas) }
   }
-  renderer.onLost = () => { lost = true; tape.full = true; if (state === 'playing') pause(); hud.toast('The graphics card was reset. Restoring the game.', { seconds: 5 }) }
+  // Some graphics cards never come back. Nobody should wait in front of a black picture without a word.
+  renderer.onLost = () => { setTimeout(() => { if (lost) hud.toast('The picture did not come back. Please reload the page.', { seconds: 600 }) }, 8000); lost = true; tape.full = true; if (state === 'playing') pause(); hud.toast('The graphics card was reset. Restoring the game.', { seconds: 5 }) }
   renderer.onRestored = () => { lost = false; sky.bake(); hud.toast('Ready again', { tone: 'good' }) }
 
   // ---- Loop -------------------------------------------------------------------

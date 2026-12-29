@@ -54,7 +54,24 @@ describe('sharpness and richness of the picture', () => {
     expect([p.scale, p.quality]).toEqual([1, 2])
     expect(play(p, 300, steady(33.3)).changes).toBe(0)
   })
-  it('does not blame the picture for slow scripts', () => { const p = new Pace(); expect(play(p, 30, steady(30), 24).changes).toBe(0) })
+  it('does not blame the picture for slow scripts: it looks once whether fewer things help, and gives the picture back', () => {
+    const p = new Pace(), r = play(p, 30, steady(30), 24)
+    expect(r.low.scale).toBe(1); expect([p.scale, p.quality]).toEqual([1, 2])
+    expect(play(p, 300, steady(30), 24).changes).toBe(0)
+  })
+  it('draws fewer things on a slow processor instead of a smaller picture, at 60 and at 144 pictures a second', () => {
+    for (const beat of [16.7, 1000 / 144]) {
+      // 9 ms for the game and 6 ms of drawing calls for every step of quality; the graphics card is bored.
+      const p = new Pace(), s = screen(beat, (x) => 9 + 6 * x.quality); let t = 0, low = 1
+      while (t < 60_000) { const f = s(p); t += f; p.step(f, 9 + 6 * p.quality); low = Math.min(low, p.scale) }
+      expect([beat, low, p.quality < 2]).toEqual([beat, 1, true]); expect(p.aim).toBeLessThan(17)
+    }
+  })
+  it('never takes a busy processor for a slow screen', () => {
+    const p = new Pace(); play(p, 5, steady(1000 / 144)); let t = 0
+    while (t < 20_000) { const f = 21 - 3 * (2 - p.quality) + (t % 3 - 1) * 0.1; t += f; p.step(f, f - 1) }
+    expect(p.quality).toBeLessThan(2); expect(p.aim).toBeLessThan(18)
+  })
   it('starts where the device was put and never goes above it', () => {
     const p = new Pace({ quality: 1 })
     play(p, 40, steady(33.3 * 1.4)); play(p, 600, steady(16.7))

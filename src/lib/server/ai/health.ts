@@ -6,7 +6,7 @@ import { baseHash, baseState, noteBase, provenHash, wantedBase, type BaseState }
 import { playtest } from './playtest'
 import { readManifest } from './policy'
 import { PlaytestUnavailable, TooSlowHere } from './stage'
-import { folderProblem, templateDir } from './templates'
+import { folderProblem, isHidden, templateDir } from './templates'
 import { build, copySource, removeDir } from './versions'
 
 // Every finished game is built and opened once per version of its files, before many coins start from it. One that does
@@ -57,7 +57,7 @@ export async function checkBases(signal?: AbortSignal): Promise<string | null> {
   const taken: string[] = [], first = wantedBase()
   for (const id of [...TEMPLATE_IDS].sort((a, b) => Number(b === first) - Number(a === first))) {
     // Half a folder is somebody still writing it.
-    if (folderProblem(id)) continue
+    if (isHidden(id) || folderProblem(id)) continue
     const m = readManifest(templateDir(id))
     if ('error' in m) continue
     const hash = baseHash(templateDir(id), m.manifest.look, true)

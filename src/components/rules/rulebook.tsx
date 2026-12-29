@@ -151,7 +151,7 @@ function Suggest({ chapter, desk, mark, onAdd, onRemove }: { chapter: Chapter; d
   const [shown, setShown] = useState<{ busy: boolean; error?: string; plan?: GamePlan } | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const { book, game } = desk
-  const idea = shown?.plan ? suggestion(chapter, book, { economy: shown.plan.economy, said: shown.plan.said, moments: game.moments.length ? game.moments : shown.plan.moments, without: game.moments.length ? game.without : shown.plan.without }, game.prompt, game.symbol) : null
+  const idea = shown?.plan ? suggestion(chapter, book, { economy: shown.plan.economy, said: shown.plan.said, template: game.template, moments: game.moments.length ? game.moments : shown.plan.moments, without: game.moments.length ? game.without : shown.plan.without }, game.prompt, game.symbol) : null
 
   const ask = async () => {
     setShown({ busy: true })

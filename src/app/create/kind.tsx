@@ -29,7 +29,7 @@ export function KindQuestion({ missing, understood, starters, signIn, onRead, on
   const games = [...close, ...starters.filter((s) => !close.includes(s))]
   const [first] = close
   return (
-    <section aria-labelledby="kind-question" className={cx(box, 'mt-6!')}>
+    <section aria-labelledby="kind-question" className={cx(box, 'mt-0!')}>
       {why === 'kind' && understood && (
         <>
           <p className="text-[15px] font-semibold text-ink-2">What the AI understood</p>

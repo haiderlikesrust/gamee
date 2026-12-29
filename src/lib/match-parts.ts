@@ -114,15 +114,17 @@ export const formatSchema = /* @__PURE__ */ (() => z.object({
   id: z.string().regex(ID), name: z.string().trim().min(1).max(24),
   /** Which ready-made setting it began as. Only for a picture and for the studio. */
   known: z.string().regex(ID).optional(),
+  /** What it is played with, in a game that has several kinds of match on one map: 'car', 'boat'. One of `variants` in the manifest. Strangers of two kinds never meet. */
+  variant: z.string().regex(ID).optional(),
   ...parts(),
 }).superRefine((f, c) => { for (const problem of problemsOf(f as MatchFormat)) c.addIssue({ code: 'custom', message: problem }) }))()
 export type MatchFormat = {
-  id: string; name: string; known?: string; sides: Sides; people: { least: number; most: number }; goal: Goal; beaten: { then: 'out' | 'back' | 'side'; lives?: number; after?: number; help: boolean }
+  id: string; name: string; known?: string; variant?: string; sides: Sides; people: { least: number; most: number }; goal: Goal; beaten: { then: 'out' | 'back' | 'side'; lives?: number; after?: number; help: boolean }
   rounds: { of: number; win: 'best' | 'sum' | 'knockout'; swap: boolean }; ring: 'slow' | 'normal' | 'fast' | null; friendlyFire: boolean; roles: Role[]; fill: number; kit: { start?: string; find: boolean; climb: boolean }
   time: { minutes: number; up: 'best' | 'nobody' | number; halves?: boolean; extra?: boolean }; late: 'now' | 'next'; turns: boolean; join: ('alone' | 'party' | 'link')[]
 }
 /** What the words of a creator, the AI or a button say. Everything that is not said is missing, and settle() asks or shows it. */
-export const draftSchema = /* @__PURE__ */ (() => z.object({ id: z.string().regex(ID), name: z.string().trim().min(1).max(24), known: z.string().regex(ID), ...parts() }).partial())()
+export const draftSchema = /* @__PURE__ */ (() => z.object({ id: z.string().regex(ID), name: z.string().trim().min(1).max(24), known: z.string().regex(ID), variant: z.string().regex(ID), ...parts() }).partial())()
 export type MatchDraft = Partial<MatchFormat>
 
 /** settings.match. Left out: settings.together decides, like before. */
@@ -183,7 +185,16 @@ export const manifestMatchSchema = /* @__PURE__ */ (() => z.object({
   beaten: z.array(z.enum(['out', 'back', 'side'])).max(3).default([]),
   /** Everything else that is not there by itself. */
   has: z.array(z.enum(ABLE)).max(ABLE.length).default([]),
-}).refine((m) => m.goals.every((g) => (g.is === 'own') === (g.id !== undefined)), 'match: a goal of its own needs a name, and only that one'))()
+  /** Kinds of match on one map, like cars and boats. Every format belongs to one of them, to the first when it says nothing. Only list what is built. name: one of it, "Car". */
+  variants: z.array(z.object({ id: z.string().regex(ID), name: z.string().trim().min(1).max(16) })).min(1).max(FIT.formats).optional(),
+  /** Seconds everybody has to load before a match of strangers starts without him. Left out: TIMES.load. Only for a game that is large. */
+  load: z.number().int().min(20).max(60).optional(),
+  /** Seconds in which nobody can have finished such a match, for each of what the param `per` counts, like laps. Whoever says so sooner does not end it for the others. Only for a race. */
+  least: z.object({ seconds: z.number().int().min(1).max(3600), per: z.string().regex(/^[A-Za-z][A-Za-z0-9]{0,39}$/).optional(),
+    /** The most points for each of them: home for who has finished, out for who has not. The server refuses more in a match, where the score is only what a screen says. */
+    points: z.object({ home: z.number().int().min(1).max(1e8), out: z.number().int().min(0).max(1e8) }).optional() }).optional(),
+}).refine((m) => m.goals.every((g) => (g.is === 'own') === (g.id !== undefined)), 'match: a goal of its own needs a name, and only that one')
+  .refine((m) => new Set(m.variants?.map((v) => v.id)).size === (m.variants?.length ?? 0), 'match.variants lists the same one twice'))()
 export type ManifestMatch = z.infer<typeof manifestMatchSchema>
 
 // ---- The prize of a match -----------------------------------------------------------------------------------------------
@@ -197,7 +208,7 @@ export const placesSchema = /* @__PURE__ */ (() => z.array(z.number().int().min(
 // Only additions. Whoever does not send them gets a room like today. rooms.ts puts these fields into its own schemas.
 
 /** facts.formats. facts.ways stays next to it, so an old program still opens a room. */
-export const factsMore = () => ({ formats: z.array(formatSchema).min(1).max(FIT.formats).optional() })
+export const factsMore = () => ({ formats: z.array(formatSchema).min(1).max(FIT.formats).optional(), /** Seconds to load, see manifestMatchSchema. */ load: z.number().int().min(20).max(60).optional(), /** Seconds nobody can be faster than, see `least` there. */ least: z.number().min(1).max(36_000).optional() })
 /** In the ticket. wants: the format he picked, null: whatever comes. party: signed by the site, so nobody can say that he came with somebody. */
 export const ticketMore = () => ({ /** He opens a public lobby, see `opens` in rooms.ts. */ opens: z.boolean().optional(), chat: z.boolean().optional(), wants: z.string().regex(ID).nullable().optional(), party: z.string().regex(/^[A-Za-z0-9_-]{8,32}$/).nullable().optional() })
 /**

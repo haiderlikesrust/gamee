@@ -1,3 +1,4 @@
+import type { Page } from 'playwright-core'
 import { BRIDGE_VERSION, parseGameMessage, TapeBox, type GameSetup, type GameToHost, type HostToGame, type Seal } from '../../bridge'
 import type { Truth } from '../../fair'
 import { unpack } from '../../tape-form'
@@ -51,6 +52,8 @@ export interface FilmOptions {
   host?: Host
   /** How well the hands play: milliseconds that a key stays down at least. */
   hold?: number
+  /** Plays instead of the hands that press anything, for a game where those never get anywhere. ready: before the page opens. */
+  hands?: { ready?: (page: Page) => Promise<unknown>; play: (page: Page) => Promise<unknown> }
   /** Gives up after this many milliseconds. */
   most?: number
   signal?: AbortSignal
@@ -60,7 +63,7 @@ export interface FilmOptions {
 export class NoTape extends Error { override name = 'NoTape' }
 
 /** One visit, or null when no run came to an end in time. */
-export async function filmVisit(gameId: string, dir: string, { seconds, runs: wanted, n = 0, setup: more, init: about, host, hold = 60, most = 60_000 + seconds * 4000, signal }: FilmOptions): Promise<Filmed | null> {
+export async function filmVisit(gameId: string, dir: string, { seconds, runs: wanted, n = 0, setup: more, init: about, host, hold = 60, hands, most = 60_000 + seconds * 4000, signal }: FilmOptions): Promise<Filmed | null> {
   let size: readonly [number, number] = SIZES[n % SIZES.length]!
   const setup: GameSetup = { dials: {}, look: {}, minutes: seconds / 60, ...more }
   const truth: Truth = { runs: [], items: [], tiers: [tier], rules: [], had: [tier], groups: [], badges: [], balance: 0, owned: {}, packs: 0 }
@@ -74,6 +77,7 @@ export async function filmVisit(gameId: string, dir: string, { seconds, runs: wa
     // It also answers for how long a run lasts at once, like our page does. A game that waits too long starts without knowing it, and then the tape does not fit.
     await page.addInitScript(`if (window === top) { window.tapes = []; const setup = ${JSON.stringify({ t: 'setup', ...setup, signs })}; addEventListener('message', (e) => { const m = e.data; if (m && m.t === 'hello') e.source.postMessage(setup, '*'); if (m && m.t === 'tape') window.tapes.push({ i: m.i, of: m.of, data: btoa(String.fromCharCode(...new Uint8Array(m.data))) }) }) }`)
     await page.setViewportSize({ width, height })
+    await hands?.ready?.(page)
     await page.goto(url())
     const send = (m: HostToGame) => page.evaluate((x) => (window as unknown as { send: (m: unknown) => void }).send(x), m)
     const init: HostToGame = host?.init ?? about ?? { t: 'init', v: BRIDGE_VERSION, symbol: 'TEST', player: { balance: 0, tier, groups: [], badges: [], inventory: {} }, items: [], tiers: [tier], muted: true, practice: false, spots: [], rules: [] }
@@ -92,6 +96,7 @@ export async function filmVisit(gameId: string, dir: string, { seconds, runs: wa
         if (m?.t === 'buy') await send({ t: 'purchase', requestId: m.requestId, ok: false })
       }
       if (!playing) { await sleep(700); await page.frames().find((f) => f !== page.mainFrame())?.locator('[data-a=play]').first().click({ timeout: software ? 10_000 : 800 }).catch(() => {}); continue }
+      if (hands) { await hands.play(page); continue }
       const k = KEYS[Math.floor(Math.random() * KEYS.length)]!
       await page.keyboard.down(k); await page.mouse.move(Math.random() * width, Math.random() * height, { steps: 3 }); if (Math.random() < 0.5) await page.mouse.click(Math.random() * width, Math.random() * height)
       await sleep(hold + Math.random() * 200); await page.keyboard.up(k)

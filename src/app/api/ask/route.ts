@@ -17,14 +17,14 @@ export const POST = route({
     { per: 'wallet', max: 20, every: MINUTE },
   ],
   // quick: only by the words. For a launch that must not wait.
-  body: z.object({ prompt: draftSchema.shape.prompt, template: z.enum(TEMPLATE_IDS).optional(), start: draftSchema.shape.start, quick: z.boolean().optional(),
+  body: z.object({ prompt: draftSchema.shape.prompt, template: z.enum(TEMPLATE_IDS).optional(), start: draftSchema.shape.start, mix: draftSchema.shape.mix, quick: z.boolean().optional(),
     // The rest of the launch, as far as it is written.
     about: z.object({ name: z.string().max(200).default(''), description: z.string().max(2000).default(''), wishes: z.array(z.string().max(400)).max(10).default([]), rules: z.array(z.string().max(300)).max(100).default([]),
       names: z.array(z.string().max(60)).max(120).optional(), lines: z.array(z.string().max(200)).max(120).optional(), matches: z.boolean().optional() }).optional() }),
 }, async ({ req, wallet, body }) => {
-  const plan = await planFor(body.prompt, { mayUseModel: false, start: body.start })
+  const plan = await planFor(body.prompt, { mayUseModel: false, start: body.start, mix: body.mix })
   // A base the creator chose decides, and so does another one than ours that a model found for the plan. The questions are about that one.
-  const picked = body.start ?? (body.template && body.template !== plan.template && templatesOnDisk().includes(body.template) ? body.template : null)
+  const picked = plan.mix ? null : body.start ?? (body.template && body.template !== plan.template && templatesOnDisk().includes(body.template) ? body.template : null)
   const start = picked ? { template: picked, close: true, ...(body.start && { chosen: true as const }) } : startOf(plan)
   // No coin has earned this money yet. Whoever asks too often gets the questions we wrote ourselves, and no error.
   const mayUseModel = !body.quick && wallet !== null && (askIsFree(body.prompt, start)

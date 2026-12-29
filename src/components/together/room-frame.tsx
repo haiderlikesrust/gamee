@@ -3,6 +3,7 @@
 import Image from 'next/image'
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
 import { CoverMessage, NO_ENGINE, UNREACHED, useCrashes, useMuted, type Dock } from '@/components/game/game-host'
+import { Loaded } from '@/components/game/bits'
 import { describeHit } from '@/components/game/run-host'
 import { useSigns } from '@/components/game/sign-wire'
 import type { PlayerAccount } from '@/components/game/use-player'
@@ -53,6 +54,7 @@ export function RoomFrame({ game, account, link, view, paused, docked, onNote, o
   const key = frame ? `${frame.key}.${tried}` : null
   const [phase, setPhase] = useState<{ of: string | null; is: 'loading' | 'waiting' | 'slow' | 'ready' | 'crashed' | 'unreached' | 'missing' }>({ of: null, is: 'loading' })
   const is = phase.of === key ? phase.is : 'loading'
+  const [loaded, setLoaded] = useState<{ of: string | null; share: number }>({ of: null, share: 0 })
 
   const player = account && account.player.wallet === (session?.player.wallet ?? null) ? account.player : session?.player ?? null
   const live = useRef({ game, player, frame, muted, key, session, open: view.open })
@@ -128,6 +130,7 @@ export function RoomFrame({ game, account, link, view, paused, docked, onNote, o
       if (!m || !s.key) return
       switch (m.t) {
         case 'hello': if (s.frame) post({ t: 'setup', ...s.frame.facts.settings, room: s.frame.start, signs: signs() }); break
+        case 'loading': setLoaded({ of: s.key, share: m.share }); break
         case 'ready':
           wasPaused.current = false
           setPhase({ of: s.key, is: 'ready' })
@@ -191,6 +194,7 @@ export function RoomFrame({ game, account, link, view, paused, docked, onNote, o
               : <>
                 <span className="flex items-center gap-3 font-semibold"><Spinner className="shrink-0" /> Loading {game.name}</span>
                 <span className="mt-1.5 block text-[15px] text-ink-2">{is === 'waiting' ? 'This takes longer on a slow connection.' : 'Everybody in a match gets a fresh copy of the game.'}</span>
+                <Loaded share={loaded.of === key ? loaded.share : null} />
               </>}
           </div>
         </div>

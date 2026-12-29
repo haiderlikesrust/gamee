@@ -27,8 +27,8 @@ async function main(data: string): Promise<string> {
   const { tryBase } = await import('../src/lib/server/ai/health')
   const { readManifest } = await import('../src/lib/server/ai/policy')
   const { drawsInSoftware } = await import('../src/lib/server/ai/stage')
-  const { folderProblem, templateDir } = await import('../src/lib/server/ai/templates')
-  const games = TEMPLATE_IDS.filter((id) => !folderProblem(id)), unknown = named.find((n) => !games.some((id) => id === n))
+  const { folderProblem, isHidden, templateDir } = await import('../src/lib/server/ai/templates')
+  const games = TEMPLATE_IDS.filter((id) => !isHidden(id) && !folderProblem(id)), unknown = named.find((n) => !games.some((id) => id === n))
   if (unknown) throw new Error(`There is no starting game ${unknown}.`)
   if (await drawsInSoftware()) throw new Error('This computer has no graphics card that the browser can use. A game that looks right here proves nothing about the full look.')
 

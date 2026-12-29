@@ -43,9 +43,9 @@ const TEXTS = [
 describe('which wishes have to be settled', () => {
   test('every entry of can.ts says whether it stops a launch, and why', () => {
     const by = (stops: string | null) => CAN_IDS.filter((id) => LOCKS[id].stops === stops).toSorted()
-    expect(by('game')).toEqual(['adult', 'chat', 'device', 'format', 'internet', 'making', 'people', 'platform', 'price', 'saves', 'together', 'write'])
+    expect(by('game')).toEqual(['adult', 'chat', 'common', 'device', 'format', 'internet', 'making', 'people', 'platform', 'price', 'race-arms', 'race-damage', 'race-field', 'race-ride', 'race-road', 'race-sky', 'race-tune', 'saves', 'together', 'trade', 'write'])
     expect(by('money')).toEqual(['entry', 'first', 'holders', 'invites', 'luck', 'othermoney', 'pot', 'self'])
-    expect(by(null)).toEqual(['brands', 'look', 'paying'])
+    expect(by(null)).toEqual(['admin', 'brands', 'files', 'flat', 'look', 'paying'])
     for (const id of CAN_IDS) expect(LOCKS[id].why.length, id).toBeGreaterThan(20)
   })
   test('what is offered instead can be built', () => {
@@ -92,7 +92,7 @@ describe('the kind of game', () => {
     expect(await missingKind(text)).toMatchObject({ why: 'nothing', wish: '' })
     expect(openIn(await read(text), {})[0]).toMatchObject({ code: 'open_words' })
   })
-  test.each([['a cozy fishing game', 'A fishing game'], ['Mini golf on the moon, 9 holes, fewest strokes wins', 'A mini golf game'], ['rhythm game with techno music in a club', 'A music game'], ['poker night with sharks', 'poker'], ['make a game like flappy bird', 'flappy bird']])('understood and not possible yet: %s', async (text, wish) => {
+  test.each([['a cozy fishing game', 'A fishing game'], ['Mini golf on the moon, 9 holes, fewest strokes wins', 'A mini golf game'], ['rhythm game with techno music in a club', 'rhythm game'], ['poker night with sharks', 'poker'], ['make a game like flappy bird', 'flappy bird']])('understood and not possible yet: %s', async (text, wish) => {
     const m = (await missingKind(text))!
     expect(m.why).toBe('kind')
     expect(m.wish.toLowerCase()).toBe(wish.toLowerCase())

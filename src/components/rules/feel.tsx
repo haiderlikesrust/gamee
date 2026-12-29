@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { endsItself } from '@/lib/base-limits'
 import { RUN_MINUTES } from '@/lib/types'
 import { useDesk } from './context'
 import { AddButton, Example, Examples, Part } from './entry'
@@ -30,9 +31,9 @@ export function Feel() {
         {!look?.none && <LookPicker without={game.without} value={s.look} onChange={(next) => set({ look: next })} />}
       </Part>
 
-      <Part title="How long a run lasts" text="With a limit, everybody has the same time for a high score.">
+      {!(endsItself(game.template) && !s.minutes) && <Part title="How long a run lasts" text="With a limit, everybody has the same time for a high score.">
         <Choice label="How long a run lasts" hideLabel value={s.minutes} onChange={(minutes) => set({ minutes })} options={RUN_MINUTES.map((m) => ({ id: m, name: m ? `${m} min` : 'No limit' }))} className="max-w-2xl" />
-      </Part>
+      </Part>}
 
       <CoinSigns />
 

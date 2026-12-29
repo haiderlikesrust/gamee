@@ -11,6 +11,8 @@ import { DAY, kit } from './kit'
 // What the home page shows with no coins, with a few and with many.
 
 await kit('home')
+// The whole library, also the games that a server only shows when it is told to.
+process.env.PLOOT_TEST_GAMES = 'motorsport'
 const { ideasToday, PLACES, stage, worthTelling } = await import('../src/lib/server/home')
 const { ideas } = await import('../src/lib/server/ideas')
 const { starters } = await import('../src/lib/server/starters')

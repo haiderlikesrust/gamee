@@ -2,7 +2,7 @@ import { askMatches } from '../../../rooms/ask'
 import { widestScore } from '../bridge'
 import { forPoints, partOf, rivals } from '../match'
 import { leftOf24h, MATCH_PRIZE, NOTHING, type Sum } from '../limits'
-import { countedOnce, elsewhere, inFirst, inMs, judge, MATCH, partsOf, hereMs, idle, leftIt, playedMs, pointsCount, type Judged, type Known } from '../matches'
+import { couldBe, countedOnce, elsewhere, inFirst, inMs, judge, MATCH, mostPoints, partsOf, hereMs, idle, leftIt, playedMs, pointsCount, type Judged, type Known } from '../matches'
 import { AFTER_WHY, ASK_MOST, BEFORE_WHY, LEAST_HOLD, sideOf, TIMES, type AfterWhy, type BeforeWhy, type MatchGot, type MatchWorth, type Receipt, type RoomMatch } from '../rooms'
 import { listed } from '../rules'
 import type { PlaySession, RuleHit } from '../types'
@@ -291,7 +291,7 @@ export function overMatch(row: GameRow, id: string, answer?: RoomMatch | null): 
     const round = get<RoundRow>(`SELECT * FROM rounds WHERE id = ? AND status = 'running'`, prizeRound(id)), promise = round ? JSON.parse(round.rules) as PrizeRules : null
     const has = (w: string, least = need) => held!.get(w)! >= least
     // Whoever had the coins at the start counts as beaten, also when he has sold them since. Who came later is asked now.
-    const { seen, went } = parked(row, r, rows, ended), known = rows.map((x): Known | null => (x?.wallet ? { wallet: x.wallet, from: x.visitor, holds: x.holds === null ? has(x.wallet) : x.holds === 1, barred: barredIn(row, x.wallet) } : null))
+    const { seen, went, early } = parked(row, r, rows, ended), known = rows.map((x): Known | null => (x?.wallet ? { wallet: x.wallet, from: x.visitor, holds: x.holds === null ? has(x.wallet) : x.holds === 1, barred: barredIn(row, x.wallet) } : null))
     // While matches rest nobody has won anything, like in one that we cut off ourselves.
     const rests = resting(), j = judge(rests ? { ...seen, why: 'restart' } : seen, known)
     const to = promise?.to ?? {}, shares = BigInt(Math.max(r.side, j.shares)), parts = r.format ? partsOf(seen, j, promise?.places) : null
@@ -302,7 +302,7 @@ export function overMatch(row: GameRow, id: string, answer?: RoomMatch | null): 
     // Without a price nothing is written either, and the worker comes back.
     const quote = round && sum > coin ? await costOf(row, sum - coin, BigInt(round.quote)) : 0n
     openRounds(row.id)
-    tx(() => settle(row, { id, r: seen, went, ended, again, rows, known, j, rests, who, wins, coin, quote }))
+    tx(() => settle(row, { id, r: seen, went, early, ended, again, rows, known, j, rests, who, wins, coin, quote }))
     return true
   })
 }
@@ -310,12 +310,14 @@ export function overMatch(row: GameRow, id: string, answer?: RoomMatch | null): 
 /**
  * Whoever began something else was not there from then on, unless he was out or had finished before: a run alone, or another
  * match. went: those for whom it ended like that. A new ticket alone says nothing, he may only have lost his connection.
+ * early: who says that he is home sooner than anybody can be. He was there until then, has no place, and is believed about nobody.
  */
-function parked(row: GameRow, r: Receipt, rows: (SeatRow | null)[], ended: number): { seen: Receipt; went: Set<number> } {
-  const began = ended - r.length, went = new Set<number>()
+function parked(row: GameRow, r: Receipt, rows: (SeatRow | null)[], ended: number): { seen: Receipt; went: Set<number>; early: Set<number> } {
+  const began = ended - r.length, went = new Set<number>(), early = new Set<number>(), least = r.as === 'race' ? (r.least ?? 0) * SECOND : 0
   const next = (x: SeatRow) => get<{ at: number | null }>(`SELECT MIN(m.began_at) at FROM runs o JOIN seats y ON y.run_id = o.id JOIN matches m ON m.id = y.match_id
     WHERE o.game_id = ? AND o.wallet = ? AND o.started_at > ? AND m.began_at > ? AND m.id <> ?`, row.id, x.wallet, x.started_at - HOUR, began, r.id)!.at
-  return { went, seen: { ...r, seats: r.seats.map((s, i) => {
+  return { went, early, seen: { ...r, seats: r.seats.map((s, i) => {
+    if (s.done !== null && s.done < least) { early.add(i); return { ...s, out: Math.min(s.done, s.out ?? Infinity), done: null, says: null } }
     const x = rows[i], left = x ? Math.min(x.ended_at ?? Infinity, next(x) ?? Infinity) : Infinity, at = Math.max(s.in, left - began)
     if (at >= r.length - SECOND || (s.done !== null && s.done <= at + 5 * SECOND) || (s.out !== null && s.out <= at)) return s
     went.add(i)
@@ -324,8 +326,8 @@ function parked(row: GameRow, r: Receipt, rows: (SeatRow | null)[], ended: numbe
 }
 
 /** wins: what each winner was promised, and whether he still holds the coins he needs. coin, quote: what of it is there, and what the rest costs now. */
-interface Settled { id: string; r: Receipt; went: Set<number>; ended: number; /** Maybe not for the first time, see putBackAt(). */ again: boolean; rows: (SeatRow | null)[]; known: (Known | null)[]; j: Judged; rests: boolean; who: Map<string, Standing>; wins: Map<number, { coin: bigint; has: boolean }>; coin: bigint; quote: bigint }
-function settle(row: GameRow, { id, r, went, ended, again, rows, known, j, rests, who, wins, coin, quote }: Settled) {
+interface Settled { id: string; r: Receipt; went: Set<number>; early: Set<number>; ended: number; /** Maybe not for the first time, see putBackAt(). */ again: boolean; rows: (SeatRow | null)[]; known: (Known | null)[]; j: Judged; rests: boolean; who: Map<string, Standing>; wins: Map<number, { coin: bigint; has: boolean }>; coin: bigint; quote: bigint }
+function settle(row: GameRow, { id, r, went, early, ended, again, rows, known, j, rests, who, wins, coin, quote }: Settled) {
   const now = Date.now(), was = get<{ ended_at: number | null; began_at: number }>('SELECT ended_at, began_at FROM matches WHERE id = ?', id)
   // The site and the worker are two programs.
   if (was && was.ended_at !== null) return
@@ -344,8 +346,8 @@ function settle(row: GameRow, { id, r, went, ended, again, rows, known, j, rests
     if (!fair) return 'link'
     if (x.wallet === null) return 'guest'
     if (rests) return 'rests'
-    const ms = inMs(r, s), most = widestScore(publishedManifest(row.id, x.version_n).scoring, JSON.parse(x.rules) as RunRule[], (Math.min(ms, x.minutes ? x.minutes * MINUTE : Infinity) + NETWORK_SLACK) / 1000)
-    return went.has(i) && s.done === null ? 'other' : hereMs(r, s) < MIN_RUN ? 'brief' : idle(s) ? 'idle' : s.score > most ? 'high' : null
+    const { scoring, match } = publishedManifest(row.id, x.version_n), ms = inMs(r, s), most = widestScore({ maxPerRun: Math.min(scoring.maxPerRun, mostPoints(r, s, match?.least)), maxPerSecond: scoring.together ?? scoring.maxPerSecond }, JSON.parse(x.rules) as RunRule[], (Math.min(ms, x.minutes ? x.minutes * MINUTE : Infinity) + NETWORK_SLACK) / 1000)
+    return early.has(i) ? 'high' : went.has(i) && s.done === null ? 'other' : hereMs(r, s) < MIN_RUN ? 'brief' : idle(s) ? 'idle' : s.score > most ? 'high' : null
   })
   rows.forEach((x, i) => {
     if (!x) return
@@ -379,9 +381,9 @@ function settle(row: GameRow, { id, r, went, ended, again, rows, known, j, rests
     const newest = get<{ id: number }>('SELECT COALESCE(MAX(id), 0) id FROM rule_hits')!.id
     for (const rule of rules) {
       // Which way it is was not known while they played. A rule for another one gives nothing, and uses nothing up.
-      const { when } = rule, place = when.on === 'moment' ? moments.find((m) => m.key === when.key)?.place : undefined
-      // Who came in first is said by the receipt, and not by a game.
-      if (!countsIn(rule, r.way) || (place !== undefined && !inFirst(j, i, place))) dropHits('ref = ? AND rule_id = ?', x.id, rule.id)
+      const { when } = rule, moment = when.on === 'moment' ? moments.find((m) => m.key === when.key) : undefined
+      // Who came in first, and who came home at all, is said by the receipt, and not by a game.
+      if (!countsIn(rule, r.way) || (moment && ((moment.place !== undefined && !inFirst(j, i, moment.place)) || !couldBe(r, s, moment)))) dropHits('ref = ? AND rule_id = ?', x.id, rule.id)
     }
     hits.push(...settleHits(row, x.id, ok(i), ms))
     if (ok(i)) {

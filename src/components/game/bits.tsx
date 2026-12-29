@@ -87,6 +87,13 @@ export function CoinAmount({ logo, amount, symbol, className }: { logo: string; 
   return <span className={cx('num inline-flex items-center gap-1.5 whitespace-nowrap font-semibold', className)}><Image src={logo} alt="" width={40} height={40} className="size-[1.2em] rounded-full object-cover" />{amount}{symbol && ` ${symbol}`}</span>
 }
 
+/** How far a game is that takes a while to come. null: it has not said anything, then nothing is there and nothing moves when it comes. */
+export const Loaded = ({ share }: { share: number | null }) => (
+  <span role="progressbar" aria-label="Loaded" aria-valuemin={0} aria-valuemax={100} aria-valuenow={share === null ? undefined : Math.round(share * 100)} className={cx('mt-3 block h-1.5 overflow-hidden rounded-full bg-line', share === null && 'opacity-0')}>
+    <span className="block h-full rounded-full bg-ink transition-[width] duration-500" style={{ width: `${Math.max(0.03, share ?? 0) * 100}%` }} />
+  </span>
+)
+
 export function IconButton({ label, onClick, children, className, pressed }: { label: string; onClick: () => void; children: ReactNode; className?: string; pressed?: boolean }) {
   return (
     <button type="button" aria-label={label} title={label} aria-pressed={pressed} onClick={onClick}

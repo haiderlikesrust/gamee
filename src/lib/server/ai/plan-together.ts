@@ -1,4 +1,4 @@
-import { cannotIn } from './ask/can'
+import { CAN, cannotIn } from './ask/can'
 import { ROOM_MOST, WAY_MOST, type ManifestRoom, type RoomKind, type RoomWay, type SaidPart, type TogetherSaid } from '../../rooms'
 import type { ManifestMatch } from '../../match'
 import { formatsSaid, isAgainst } from './read-format'
@@ -50,7 +50,9 @@ const TEAM = [
 /** "2 against 2", "three versus three". Only with the same number on both sides: "2 against 20" is mostly a hero and his enemies. */
 const EVEN_SIDES = [['1', 'one'], ['2', 'two'], ['3', 'three'], ['4', 'four'], ['5', 'five'], ['6', 'six'], ['7', 'seven'], ['8', 'eight'], ['10', 'ten'], ['11', 'eleven'], ['12', 'twelve']].map(([n, word]) => `(?:${n}|${word}) (?:against|versus) (?:${n}|${word})`)
 const VERSUS = [
-  ...EVEN_SIDES,
+  ...EVEN_SIDES, `${N} (?:teams|sides|squads) of ${N}`, '\\d ?v ?\\d(?: ?v ?\\d)+', '\\d{2,4} ?(?:v|vs) ?\\d{2,4}',
+  // Ways to play that only make sense with several people.
+  'infection (?:mode|match)', 'prop ?hunt', 'juggernaut mode', '(?:hardpoint|(?<!(?:world|global|total|galactic|alien|robot) )domination)(?: mode)?', '(?:push|pushing|escort|escorting) (?:a |the )?payload', 'payload (?:mode|race|match)', `(?:one|1) (?:player|person) (?:is |as |plays )(?:\\w+ ){0,3}(?:against|vs|versus) (?:${N} |the |all )*(?:others?|rest|${PLAYERS})`,
   '\\d ?(?:v|vs|gegen|contra|contre|on) ?\\d', 'one (?:vs?|versus|on) one', 'uno contra uno', 'un contre un', 'eins gegen eins', 'um contra um',
   'pvpv?e?', 'player (?:vs?|versus|against) player', 'jugador contra jugador', 'joueur contre joueur', 'spieler gegen spieler', 'jogador contra jogador',
   `(?:against|vs|versus|contra|contre|gegen|challenge|challenging|race|racing|beat|beating|fight|fighting|battle|battling|duel|outrun|retar a|desafiar|defier) (?:${FRIENDS}|(?:another|other|real|online|random|otro|otra|un autre|otros|andere|echte|autres|vrais|outros) ${PLAYERS}|real ${PLAYERS}|others(?: online)?|strangers)(?! (?:monsters?|robots?|bots?|animals?))`,
@@ -107,7 +109,7 @@ function listen(prompt: string): { wish: Wish | null; no: boolean } {
         for (const m of part.matchAll(pattern)) {
           const before = part.slice(0, m.index), after = part.slice(m.index + m[0].length), sure = way === 'team' || BY_NAME.test(m[0])
           if (NOT_BEFORE.test(before) || NOT_AFTER.test(after) || SCORE_AFTER.test(after) || (!sure && BOSS_AFTER.test(after)) || (/(?:friend|amigo|ami|freund) $/.test(` ${m[0]} `) && STORY_AFTER.test(after)) || SIDE_AFTER.test(after)) { no = true; continue }
-          if (sure ? PARTNER.test(after) : MACHINE.test(after) || MACHINE.test(` ${m[0]} `)) { no = true; continue }
+          if (sure ? PARTNER.test(after) : (MACHINE.test(after) && !/ bots? (?:\w+ ){0,2}fill/.test(after)) || MACHINE.test(` ${m[0]} `)) { no = true; continue }
           hit = true
           if (way !== 'any') ways.add(way)
         }
@@ -203,7 +205,15 @@ const BIG = any(
 /** The creator wants no chat between the people in a match. "No voice chat" is something else: there never is one. */
 const NO_CHAT = any('(?:no|without|disable|turn off|switch off|sin|sans|ohne|kein(?:en)?|sem|pas de) (?:the |a |any |el |den |o )?(?:text |live |in ?game |global )?chat(?:s|ting)?', 'chat (?:is |should be |must be |stays )?(?:off|disabled|deactivated|aus)')
 const NEGATIVE = /(?: no| not| non| never| without| dont| don t| sin| nunca| ohne| kein\w*| nicht| nie| sans| pas de| pas| jamais| sem| nao| nem) (?:\w+ ){0,2}$/
-const CROWD = /(?<= )(\d{2,3}) (?:\w+ )?(?:players?|people|persons?|jugadores|personas|joueurs|personnes|spielern?|leute|personen|jogadores|pessoas)(?= )/
+/** "5000 players", "1,000 people", which is "1 000" here. */
+const CROWD = /(?<= )(\d{1,3}(?: \d{3})+|\d{2,7}) (?:\w+ )?(?:players?|people|persons?|jugadores|personas|joueurs|personnes|spielern?|leute|personen|jogadores|pessoas)(?= )/
+
+/** "50v50" */
+const BIG_SIDES = /(?<= )(\d{1,4}) ?(?:v|vs|versus|against) ?(\d{1,4})(?= )/
+/** How many people a piece speaks of. */
+const crowdIn = (p: string) => { const sides = BIG_SIDES.exec(p); return Math.max(Number(CROWD.exec(p)?.[1]?.replaceAll(' ', '') ?? 0), sides ? Number(sides[1]) + Number(sides[2]) : 0) }
+/** A place to hold and a thing to push are not among the ways to win, see CAN.format. */
+const PLACE_OR_PUSH = any('(?:hardpoint|(?<!(?:world|global|total|galactic|alien|robot) )domination|control points?)(?: mode)?', '(?:push|pushing|escort|escorting) (?:a |the )?payload', 'payload (?:mode|race|match)')
 
 const found = (part: string, re: RegExp): boolean => { const m = re.exec(part); return m !== null && !NEGATIVE.test(part.slice(0, m.index)) }
 
@@ -219,7 +229,7 @@ export function saidTogether(prompt: string, rooms: readonly ManifestRoom[], mat
   const first = (re: RegExp) => pieces.find(({ p }) => found(p, re))
   const last = first(LAST), all = percent(prompt)
   // A story has a last man standing too. It counts when somebody else plays, or when he gets something.
-  const pays = pieces.find(({ p }) => PAYS.some((re) => found(p, re) && !SUM.test(` ${re.exec(p)![0]} `))), stake = first(STAKE), crowd = pieces.find(({ p }) => Number(CROWD.exec(p)?.[1] ?? 0) > largest)
+  const pays = pieces.find(({ p }) => PAYS.some((re) => found(p, re) && !SUM.test(` ${re.exec(p)![0]} `))), stake = first(STAKE), crowd = pieces.find(({ p }) => crowdIn(p) > largest)
   const against = /(?<= )(?:bots?|computers?|ai|cpu|zombies?|monsters?) ?(?= )/.test(all) && !wants
   const many = Boolean(wants) || (!against && (/ battle ?royale? /.test(all) || (Boolean(last) && Boolean(pays || crowd)) || (Boolean(stake) && / players? | each other /.test(all))))
   if (many) {
@@ -247,7 +257,9 @@ export function saidTogether(prompt: string, rooms: readonly ManifestRoom[], mat
     if (ok.length && !shaped?.parts.length) parts.push({ take: 'together', said, together: { way: ok.length === 2 ? 'both' : ok[0]!, ...(as && ok.includes('versus') ? { as } : {}), ...most } })
     const quiet = pieces.find(({ p }) => NO_CHAT.test(p))
     if (quiet && parts.length) parts.push({ take: 'quiet', said: quiet.said })
-    if (crowd) not.push({ said: crowd.said, why: 'crowd', n: largest })
+    const place = first(PLACE_OR_PUSH)
+    if (place && !not.some((n) => n.why === 'format')) not.push({ said: place.said, why: 'format', text: CAN.format.says })
+    if (crowd && !not.some((n) => n.why === 'crowd' || n.text?.includes('begin beside each other'))) not.push({ said: crowd.said, why: 'crowd', n: largest })
     const big = first(BIG)
     if (pays && rivals) {
       const n = Number(PART.exec(pays.p)?.[1] ?? 0), small = SMALL_PART.test(pays.p)

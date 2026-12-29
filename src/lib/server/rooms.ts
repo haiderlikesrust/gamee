@@ -76,14 +76,14 @@ export async function enterRoom(was: GameRow, { want, way, format, code: said, p
   if (want === 'any' && code === null && !together && hereOf(row, { wallet, visitor }) === 0) return { nobody: true }
 
   const elsewhere = sitsElsewhere(row, wallet, sessionId), { session, runId } = await enterMatch(row, wallet, address, link, sessionId)
-  const p = personOf(row, wallet, visitor, session.sessionId, sessionId, elsewhere), { ways: old, formats } = factsFor(row)
+  const p = personOf(row, wallet, visitor, session.sessionId, sessionId, elsewhere), { ways: old, formats, ...times } = factsFor(row)
   const wants = formats?.some((f) => f.id === format) ? format! : null, picked = ways.find((w) => (wants ? w.format === wants : w.way === way)) ?? ways[0]!
   return {
     url: socketUrl(at.url), session,
     ticket: sealTicket({
       v: 1, id: runId, until: Date.now() + TIMES.ticket, game: row.id, met: link ? 'link' : 'open', room: link ? code ?? newFriendsCode(row.id) : code,
       way: picked.way,
-      facts: { version: session.version, settings: session.settings, ways: old, ...(formats && { formats }) }, made, ...(formats && { wants, party: together }), ...(want === 'open' && code === null && { opens: true }), chat: settingsOf(row).chat !== false && !stopped('chat'),
+      facts: { version: session.version, settings: session.settings, ways: old, ...(formats && { formats }), ...times }, made, ...(formats && { wants, party: together }), ...(want === 'open' && code === null && { opens: true }), chat: settingsOf(row).chat !== false && !stopped('chat'),
       p: p.toString('base64url'), a: visitor, animal: p[0]! % ANIMALS.length, looks: looksOf(session.player, economyOf(row).items),
     }, at.mac),
   }

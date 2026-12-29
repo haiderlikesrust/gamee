@@ -21,10 +21,12 @@ const ask = (prompt: string, rooms: ManifestRoom[]) => askFromWords(prompt, { te
 const told = (a: Ask) => [...a.questions.flatMap((q) => q.cannot ?? []), ...a.notes.map((n) => n.id)]
 const topics = (a: Ask) => a.questions.filter((q) => !q.after).map((q) => q.topic)
 
+/** Without what only one of our games cannot do, see `only`. */
+const HERE = CAN_IDS.filter((id) => !CAN[id].only)
 test('the list says no, and the manifest of a game says yes', () => {
-  expect(missing()).toEqual(CAN_IDS)
-  expect(missing({ rooms: [] })).toEqual(CAN_IDS)
-  expect(missing({ rooms: ROOMS })).toEqual(CAN_IDS.filter((id) => id !== 'together' && id !== 'write'))
+  expect(missing()).toEqual(HERE)
+  expect(missing({ rooms: [] })).toEqual(HERE)
+  expect(missing({ rooms: ROOMS })).toEqual(HERE.filter((id) => id !== 'together' && id !== 'write'))
   expect(canHere('chat', { rooms: ROOMS })).toBe(false)
 })
 

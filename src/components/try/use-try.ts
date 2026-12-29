@@ -22,6 +22,8 @@ export type TryIn = Pick<TryGame, 'items' | 'tiers' | 'rules' | 'setup'> & { coi
 export function useTry(game: TryIn, frame: RefObject<HTMLIFrameElement | null>, { paused, onCoins, onBoard, onRun }: { /** A run begins or is over. */ onRun?: (on: boolean) => void; paused: boolean; /** The game asks for more coins. */ onCoins: () => void; /** The game asks for the leaderboard. */ onBoard: () => void }) {
   const [muted, setMuted] = useMuted()
   const [phase, setPhase] = useState<Phase>('loading')
+  /** How far the game is with loading, 0 to 1. null: it has not said so. */
+  const [share, setShare] = useState<number | null>(null)
   const [load, setLoad] = useState(0)
   const [running, setRunning] = useState(false)
   const [last, setLast] = useState<Result | null>(null)
@@ -48,7 +50,7 @@ export function useTry(game: TryIn, frame: RefObject<HTMLIFrameElement | null>, 
     return () => clearTimeout(t)
   }, [phase, load])
 
-  const reload = useCallback(() => { setPhase('loading'); setRunning(false); setLoad((n) => n + 1) }, [])
+  const reload = useCallback(() => { setPhase('loading'); setShare(null); setRunning(false); setLoad((n) => n + 1) }, [])
 
   /** The sound setting the game already has, so its own button is never answered with an echo. */
   const told = useRef(muted)
@@ -64,6 +66,9 @@ export function useTry(game: TryIn, frame: RefObject<HTMLIFrameElement | null>, 
       switch (m.t) {
         case 'hello':
           post({ t: 'setup', ...(game.setup ?? { dials: {}, look: {}, minutes: 0 }), signs: signs() })
+          break
+        case 'loading':
+          setShare(m.share)
           break
         case 'ready':
           told.current = s.muted
@@ -140,5 +145,5 @@ export function useTry(game: TryIn, frame: RefObject<HTMLIFrameElement | null>, 
   }, [phase, paused, running, post, frame])
   useEffect(() => { if (phase === 'ready') frame.current?.focus() }, [phase, frame])
 
-  return { phase, load, reload, running, last, purse, setPurse: change, muted, setMuted }
+  return { phase, share, load, reload, running, last, purse, setPurse: change, muted, setMuted }
 }

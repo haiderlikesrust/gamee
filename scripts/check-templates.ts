@@ -166,7 +166,7 @@ async function check(browser: Browser, origin: string, e: Entry, device: typeof 
   const label = one?.label ?? (device === DESKTOP ? e.id : `${e.id}-${device.name}`)
   const problems: string[] = []
   const lines: string[] = []
-  const open = async (q: string) => { const ctx = await browser.newContext({ viewport: device.viewport, ...device.options }); await ctx.addInitScript(NO_MOUSE_LOCK); const page = await ctx.newPage(); const h = new Host(page, origin, label, one?.setup ?? PLAIN); const t = Date.now(); await page.goto(`${origin}/host?id=${e.id}&q=${encodeURIComponent(q)}`); const ok = await h.until('ready', 20_000); if (!ok) h.fail('the game never became ready'); return { ctx, h, ms: Date.now() - t, ok } }
+  const open = async (q: string) => { const ctx = await browser.newContext({ viewport: device.viewport, ...device.options }); await ctx.addInitScript(NO_MOUSE_LOCK); const page = await ctx.newPage(); const h = new Host(page, origin, label, one?.setup ?? PLAIN); const t = Date.now(); await page.goto(`${origin}/host?id=${e.id}&q=${encodeURIComponent(q)}`); const ok = await h.until('ready', Math.max(20, e.manifest.match?.load ?? 0) * 1000); if (!ok) h.fail('the game never became ready'); return { ctx, h, ms: Date.now() - t, ok } }
 
   // Menus by hand, like a person who opens the game and looks around.
   const menus = async () => {
@@ -176,10 +176,16 @@ async function check(browser: Browser, origin: string, e: Entry, device: typeof 
       if (!ok) { await h.shot('failed'); return }
       await sleep(900); await h.pump(); await h.shot('title')
       const f = h.frame!
-      await f.locator('[data-a=shop]').first().click({ timeout: 5000 }); await sleep(500); await h.shot('shop')
-      await f.locator('[data-a=buy]').first().click({ timeout: 5000 }); await sleep(400); await h.pump(); await sleep(300)
-      if (!(await f.locator('.cg-item button.own').count())) h.fail('a bought item does not show as owned')
-      await f.locator('[data-a=close]').first().click(); await f.locator('[data-a=play]').first().click()
+      const shop = f.locator('[data-a=shop]').first()
+      // A game that sells nothing hides the button itself. Without any button this still waits, and fails.
+      if (await shop.count() && !(await shop.isVisible())) lines.push('sells nothing')
+      else {
+        await shop.click({ timeout: 5000 }); await sleep(500); await h.shot('shop')
+        await f.locator('[data-a=buy]').first().click({ timeout: 5000 }); await sleep(400); await h.pump(); await sleep(300)
+        if (!(await f.locator('.cg-item button.own').count())) h.fail('a bought item does not show as owned')
+        await f.locator('[data-a=close]').first().click()
+      }
+      await f.locator('[data-a=play]').first().click()
       if (!(await h.until('runStart', 3000))) h.fail('Play did not start a run')
       await sleep(1000); await h.pump()
       await h.page.keyboard.press('Escape'); await sleep(500)

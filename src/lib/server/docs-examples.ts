@@ -106,6 +106,7 @@ export const PROMPTS: readonly GameExample[] = [
   { id: 'fps', prompt: 'A first-person shooter in a lighthouse town at night. Take it back house by house, find the four fuses, and hold the harbour until the boat comes. You lose when the big lamp goes out.' },
   { id: 'royale', prompt: 'A battle royale on a frozen lake. Everybody parachutes in with nothing, searches fishing huts for gear, and the ice breaks from the outside in. The last one standing wins.' },
   { id: 'slasher', prompt: 'A knight with a sword climbs a sleeping stone giant. Each blow wakes another part of it. Parry its hands, break the crystals, and finish it at the heart.' },
+  { id: 'motorsport', prompt: 'A realistic car race above the sea with eight fast cars, two laps. The rivals brake late and leave no room. Your car is white with one gold stripe, and fans cheer behind the walls.' },
   { id: 'racer', prompt: 'Drift noodle carts down a mountain road at night, three laps, seven rivals. Every clean drift fills the boost. Spill the soup and you slow down.' },
   { id: 'football', prompt: 'A football game five against five on a beach at sunset. Barefoot players, a wooden stand full of fans, and big waves behind the goal.' },
   { id: 'carball', prompt: 'Rocket cars play football on the roof of a skyscraper in the rain. Glass walls, neon goals, four minutes, most goals win.' },
@@ -118,6 +119,9 @@ export const PROMPTS: readonly GameExample[] = [
 ]
 
 /** The same wish, said badly and said well. */
+/** Two of our games in one description. */
+export const MIXED = 'A kart race on a frozen lake. Every kart has a gun on the roof, so you shoot the other drivers out of your way. Three laps, and the first one home wins.'
+
 export const BETTER = [
   { weak: 'Make a fun game', strong: 'Climb a clock tower as a little ghost. Jump from gear to gear, catch bells for points, and do not get squashed. The run ends when you fall.', why: 'The first one names no game at all. The second says who you are, what you do and how it ends.' },
   { weak: 'A shooter with good graphics', strong: 'A first-person shooter in a flooded subway station. Slow, tense, few bullets. Something moves under the water. Get the generator running and reach the last train.', why: 'The AI cannot build “good”. It can build a place, a mood and a goal.' },

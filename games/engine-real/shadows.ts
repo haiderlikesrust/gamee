@@ -11,8 +11,27 @@ import { SunLight } from 'three/addons/lights/SunLight.js'
 export const CASCADES = 3
 /** Column of each cascade in the map. The near one is in the middle, so that it touches both others. */
 const COLUMN = [1, 0, 2], ALL = [0, 1, 2], TURNS = [[0, 1], [0, 2], [0, 1], [0]], SLOW = [[0, 1], [0], [0, 2], [0]]
-/** Metres from the camera each cascade covers. */
-const REACH = [8, 30, 115]
+export type Reach = [number, number, number]
+/** Metres from the camera each cascade covers, from the weakest quality to the strongest. */
+const REACH: readonly Reach[] = [[8, 30, 60], [8, 30, 85], [8, 30, 115]]
+/** Lowest height, in metres, that sees the sun, for a square of land around the origin. map: one number per corner of the land, row by row, z then x, see sunMap(). size: metres a side. */
+export interface SunMap { map: THREE.Texture; size: number }
+
+/**
+ * Things that only some games ask for. Each adds a line in front of every shader and a letter to its key,
+ * so a game that asks for nothing gets the very same shaders as before.
+ */
+export const extras = {
+  head: '', key: '', /** Counts the changes. */ change: 0,
+  uniforms: { tRlLand: { value: null as THREE.Texture | null }, /** Half a side, corners per metre, corners a side, half the soft edge in metres. */ uRlLand: { value: new THREE.Vector4(0, 1, 1, 0.45) }, uRlGlint: { value: 24 } },
+  /** Asks for a part or gives it up. True when the shaders have to be built again. */
+  ask(name: 'RL_SUNMAP' | 'RL_GLINT', on: boolean) {
+    const line = `#define ${name}\n`
+    if (this.head.includes(line) === on) return false
+    this.head = on ? this.head + line : this.head.replace(line, ''); this.key = this.head.replace(/#define RL_|\n/g, ' ').trim().toLowerCase(); this.change++
+    return true
+  },
+}
 /** How far toward the sun things still cast into the picture. */
 const BACK = 150
 
@@ -39,8 +58,28 @@ export class CascadeShadow extends THREE.LightShadow<THREE.OrthographicCamera> {
   softness = 0.011
   /** Half the diagonal of the view at one metre. It only grows, so aiming down sights and sprinting do not change the maps. */
   private wide = 0.9
-  /** Metres covered by the last cascade. */
-  distance = REACH[2]!
+  /** Reach of the cascades by quality, 0 to 2. For a game that wants to choose every number. */
+  reaches: Reach[] = REACH.map((r) => [...r])
+  /** Set by the sky, which knows when the quality changes. */ quality = 2
+  /** Metres each cascade covers. Set it to the numbers for a strong machine: on the others the last one shrinks by as much as the usual one. */
+  get reach(): Reach { return this.reaches[this.quality]! }
+  set reach(r: Reach) { this.reaches = REACH.map((u) => [r[0], r[1], Math.max(r[1] * 1.2, (r[2] * u[2]) / REACH[2]![2])]); this.stale = true }
+  /** Shade of the land itself, for everything beyond the last cascade and for hills outside of it. */
+  get sunMap(): SunMap | null { return this.land }
+  set sunMap(m: SunMap | null) {
+    this.land = m; extras.ask('RL_SUNMAP', !!m)
+    if (!m) return
+    const n = (m.map.image as { width: number }).width, u = extras.uniforms; u.tRlLand.value = m.map; u.uRlLand.value.set(m.size / 2, cornersOf(n) / m.size, n, 0.45)
+  }
+  private land: SunMap | null = null
+  /**
+   * Things that move fast: vehicles. They are drawn into every map in every picture, while the still world waits for its turn,
+   * so that their shadow never trails behind. Give simple shapes with castShadow. One that is not visible itself shows only as a shadow;
+   * to take it away, remove it from the list or hide what it hangs on. They do not cast a second time with the world.
+   */
+  readonly movers: THREE.Object3D[] = []
+  /** The maps hold something old: all of them are drawn again. */ stale = false
+  /** Keeps the cascades where they are while the movers are drawn. */ hold = false
   private cams: THREE.OrthographicCamera[] = []
   readonly matrices: THREE.Matrix4[] = []
   private frusta: THREE.Frustum[] = []
@@ -50,9 +89,16 @@ export class CascadeShadow extends THREE.LightShadow<THREE.OrthographicCamera> {
   private readonly centres: THREE.Vector3[] = []; private readonly sun = new THREE.Vector3(); private turn = 0; private size = 0
   /** Weak machines draw the wide cascades less often. */ slow = false
   private faces: readonly number[] = ALL; private planned = false
+  /** Maps that were drawn last. */ get last() { return this.faces }
+  /** Dots of a map that a ball can throw its shadow on: map, left, bottom, right, top. */
+  place(i: number, b: THREE.Sphere): [number, number, number, number, number] | null {
+    const w = this.mapSize.x, k = this._cascadeData[i]!, r = b.radius * k.y * w + 3, left = COLUMN[i]! * w
+    C.copy(b.center).applyMatrix4(this.matrices[i]!); const x = C.x * CASCADES * w, y = C.y * w, x0 = Math.max(left, Math.floor(x - r)), x1 = Math.min(left + w, Math.ceil(x + r)), y0 = Math.max(0, Math.floor(y - r)), y1 = Math.min(w, Math.ceil(y + r))
+    return x1 > x0 && y1 > y0 ? [i, x0, y0, x1, y1] : null
+  }
 
   /** The fitting of a cascade: middle, reach and size. */
-  private fit(i: number, near: number) { const far = i === CASCADES - 1 ? this.distance : REACH[i]!, k = this.wide, mid = Math.min(far, ((near + far) / 2) * (1 + k * k)); return { far, mid, r: Math.max(Math.hypot(far - mid, far * k), Math.hypot(mid - near, near * k)) } }
+  private fit(i: number, near: number) { const far = this.reach[i]!, k = this.wide, mid = Math.min(far, ((near + far) / 2) * (1 + k * k)); return { far, mid, r: Math.max(Math.hypot(far - mid, far * k), Math.hypot(mid - near, near * k)) } }
 
   constructor() {
     super(new THREE.OrthographicCamera(-5, 5, 5, -5, 0.5, 500))
@@ -77,7 +123,7 @@ export class CascadeShadow extends THREE.LightShadow<THREE.OrthographicCamera> {
     if (grown) this.wide = wide * 1.03
     this.planned = light.castShadow && light.visible; this.faces = (this.slow ? SLOW : TURNS)[(this.turn = (this.turn + 1) % 4)]!
     DIR.setFromMatrixPosition(light.matrixWorld).normalize(); F.set(0, 0, -1).transformDirection(view.matrixWorld)
-    if (grown || !this.map || this.size !== this.mapSize.x || DIR.distanceToSquared(this.sun) > 1e-8) { this.faces = ALL; return }
+    if (grown || this.stale || !this.map || this.size !== this.mapSize.x || DIR.distanceToSquared(this.sun) > 1e-8) { this.faces = ALL; return }
     // Only one of the wide ones is drawn in a picture, or that picture takes much longer than the others. The one the view has left furthest goes first.
     let near = 0, worst = 0.1, next = 0
     for (let i = 0; i < CASCADES; i++) { const { far, mid, r } = this.fit(i, near), off = C.setFromMatrixPosition(view.matrixWorld).addScaledVector(F, mid).distanceTo(this.centres[i]!) / r; if (i && off > worst) { worst = off; next = i } near = far * 0.9 }
@@ -88,6 +134,8 @@ export class CascadeShadow extends THREE.LightShadow<THREE.OrthographicCamera> {
   override updateMatrices(light: THREE.Light, view?: THREE.Camera) {
     if (!view) return
     this.planned = false
+    if (this.hold) { this.faces = ALL; return }
+    this.stale = false
     DIR.setFromMatrixPosition(light.matrixWorld).normalize(); this.sun.copy(DIR); this.size = this.mapSize.x
     // Clearing keeps the maps that are not drawn this time.
     const map = this.map, w = this.mapSize.x, left = Math.min(...this.faces.map((i) => COLUMN[i]!))
@@ -113,6 +161,130 @@ export class CascadeShadow extends THREE.LightShadow<THREE.OrthographicCamera> {
     }
   }
 }
+
+/**
+ * Shade of a whole land in one pass along the sun: per corner of the table the lowest height, in metres, that still sees the sun.
+ * heights: n x n, row by row, z then x, size metres a side around the origin. to: the sun. out is used again when given.
+ */
+export function sunMap(heights: ArrayLike<number>, o: { n: number; size: number; unit?: number; to: THREE.Vector3; out?: Float32Array }): Float32Array {
+  const { n, unit = 1 } = o, out = o.out ?? new Float32Array(n * n)
+  const cell = o.size / cornersOf(n), len = Math.hypot(o.to.x, o.to.z), drop = o.to.y / Math.max(len, 1e-6)
+  if (len < 1e-3) { for (let k = 0; k < n * n; k++) out[k] = heights[k]! * unit - UNDER; return out }
+  // Walks away from the sun, a row at a time, along the axis the light follows more. Every corner asks the row before how high its shade still is.
+  const dx = -o.to.x / len, dz = -o.to.z / len, alongX = Math.abs(dx) > Math.abs(dz), main = alongX ? dx : dz, side = (alongX ? dz : dx) / Math.abs(main), step = alongX ? 1 : n, cross = alongX ? n : 1
+  const fall = (cell / Math.abs(main)) * drop, whole = Math.floor(-side), part = -side - whole
+  for (let r = 0; r < n; r++) {
+    const row = (main > 0 ? r : n - 1 - r) * step, before = row - Math.sign(main) * step
+    for (let c = 0; c < n; c++) {
+      const k = row + c * cross, own = heights[k]! * unit - UNDER
+      if (!r) { out[k] = own; continue }
+      const a = c + whole, p = a >= 0 && a < n ? before + a * cross : -1, q = a + 1 >= 0 && a + 1 < n ? before + (a + 1) * cross : -1
+      const high = (i: number) => (i < 0 ? -1e4 : Math.max(out[i]!, heights[i]! * unit))
+      const x = high(p), y = high(q), shade = (x < -9e3 ? y : y < -9e3 ? x : x + (y - x) * part) - fall
+      out[k] = shade > own ? shade : own
+    }
+  }
+  return out
+}
+/** Corners of a table along one side, without the last row that some tables have too many. */
+const cornersOf = (n: number) => n - (n & 1)
+/** The ground never shades itself, but everything this far below it lies in the dark: a tunnel, a cellar. */
+const UNDER = 1.6
+
+/** Shade of the land for a shader. 1 is sun. */
+export const LAND_SUN = /* glsl */ `
+uniform highp sampler2D tRlLand; uniform vec4 uRlLand;
+float rlLandSun(vec3 p){
+  vec2 g = (p.xz + uRlLand.x) * uRlLand.y; float n = uRlLand.z - 1.; if (min(g.x, g.y) < 0. || max(g.x, g.y) > n) return 1.;
+  ivec2 a = ivec2(g), b = min(a + 1, ivec2(n)); vec2 f = g - vec2(a);
+  float low = mix(mix(texelFetch(tRlLand, a, 0).r, texelFetch(tRlLand, ivec2(b.x, a.y), 0).r, f.x), mix(texelFetch(tRlLand, ivec2(a.x, b.y), 0).r, texelFetch(tRlLand, b, 0).r, f.x), f.y);
+  return smoothstep(-uRlLand.w, uRlLand.w, p.y - low);
+}`
+
+const RECTS = 64
+/**
+ * Draws the movers of the sun's shadow into every map in every picture. The still world goes into maps of its own, in turns as always.
+ * From there only the places are copied that were drawn anew or where a mover stood in the last picture.
+ */
+export class MoverShadows {
+  /** The eye of the player. Pictures for anything else, mirrors and rehearsals, leave the movers alone. */ eye: THREE.Camera | null = null
+  private still: THREE.WebGLRenderTarget | null = null; private live: THREE.WebGLRenderTarget | null = null; private busy = false
+  private readonly bag = new THREE.Object3D(); private readonly balls = new WeakMap<THREE.Object3D, THREE.Sphere>()
+  /** Where movers were drawn in the last picture: map, then left, bottom, right, top in dots. */ private old: [number, number, number, number, number][] = []
+  private readonly rects = new THREE.BufferAttribute(new Float32Array(RECTS * 18), 3); private readonly copy: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; private readonly stage = new THREE.Scene(); private readonly flat = new THREE.Camera()
+
+  constructor(private readonly r: THREE.WebGLRenderer, private readonly sky: () => { sun: THREE.DirectionalLight; shadow: CascadeShadow } | null) {
+    this.copy = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', this.rects.setUsage(THREE.DynamicDrawUsage) as THREE.BufferAttribute), new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3, uniforms: { t: { value: null } }, vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: 'uniform highp sampler2D t; void main(){ gl_FragDepth = texelFetch(t, ivec2(gl_FragCoord.xy), 0).r; }',
+      depthFunc: THREE.AlwaysDepth, colorWrite: false, side: THREE.DoubleSide, toneMapped: false,
+    }))
+    this.copy.frustumCulled = false; this.stage.add(this.copy); this.stage.matrixWorldAutoUpdate = false
+    type Draw = (lights: THREE.Light[], scene: THREE.Object3D, camera: THREE.Camera) => void
+    const maps = r.shadowMap as unknown as { render: Draw; autoUpdate: boolean; needsUpdate: boolean }, draw = maps.render.bind(maps) as Draw
+    maps.render = (lights, scene, camera) => {
+      if (this.busy) return
+      const s = this.sky(), shadow = s?.shadow, due = maps.autoUpdate || maps.needsUpdate
+      if (!s || !shadow || camera !== this.eye || !lights.includes(s.sun) || (!this.still && !shadow.movers.length)) { if (due && this.still && shadow && lights.includes(s!.sun)) shadow.stale = true; draw(lights, scene, camera); return }
+      this.busy = true
+      const list = shadow.movers.filter(shown), seen = shadow.movers.map((o) => o.visible), auto = maps.autoUpdate
+      try {
+        const fresh = this.prepare(shadow), live = this.live!, still = this.still!
+        for (const o of shadow.movers) o.visible = false
+        if (fresh || due) {
+          if (fresh) { shadow.stale = true; if (!due) shadow.plan(s.sun, camera) }
+          maps.needsUpdate = true; shadow.map = still; draw(lights, scene, camera); shadow.map = live
+        }
+        // What was drawn anew, and where the movers were.
+        const drawn = fresh ? ALL : due ? shadow.last : [], w = shadow.mapSize.x, now: typeof this.old = []
+        const back = [...drawn.map((i): (typeof this.old)[0] => [i, COLUMN[i]! * w, 0, (COLUMN[i]! + 1) * w, w]), ...this.old.filter((q) => !drawn.includes(q[0]))]
+        for (const o of list) { o.updateWorldMatrix(true, true); const b = this.ball(o); for (const i of ALL) { const q = shadow.place(i, b); if (q && now.length < RECTS - CASCADES) now.push(q) } }
+        this.old = now
+        this.restore(back, still, live)
+        if (!list.length) return
+        for (const o of list) o.visible = true
+        this.bag.children = list; shadow.hold = true; maps.needsUpdate = true; live.scissorTest = false
+        const clear = this.r.clear; this.r.clear = () => {}
+        try { draw([s.sun], this.bag, camera) } finally { this.r.clear = clear; shadow.hold = false; this.bag.children = [] }
+      } finally { shadow.movers.forEach((o, i) => { o.visible = seen[i]! }); maps.autoUpdate = auto; maps.needsUpdate = false; this.busy = false }
+    }
+  }
+  /** Two sets of maps, one to draw the still world into and one that the shaders read. True when they are new. */
+  private prepare(shadow: CascadeShadow) {
+    const w = shadow.mapSize.x * CASCADES, h = shadow.mapSize.y
+    if (this.still && shadow.map === this.live && this.still.width === w && this.still.height === h) return false
+    this.still?.dispose(); shadow.map?.dispose()
+    const make = (live: boolean) => {
+      const t = new THREE.WebGLRenderTarget(w, h, { format: THREE.RedFormat, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) }), d = t.depthTexture!
+      if (live) { d.compareFunction = THREE.LessEqualCompare; d.minFilter = d.magFilter = THREE.LinearFilter } else d.minFilter = d.magFilter = THREE.NearestFilter
+      return t
+    }
+    this.still = make(false); shadow.map = this.live = make(true); this.old = []
+    return true
+  }
+  private restore(list: typeof this.old, still: THREE.WebGLRenderTarget, live: THREE.WebGLRenderTarget) {
+    if (!list.length) return
+    const { r, copy } = this, a = this.rects.array as Float32Array, target = r.getRenderTarget(), auto = r.autoClear; let n = 0
+    for (const [, x0, y0, x1, y1] of list) for (const [x, y] of [[x0, y0], [x1, y0], [x1, y1], [x0, y0], [x1, y1], [x0, y1]] as const) { a[n++] = (x / live.width) * 2 - 1; a[n++] = (y / live.height) * 2 - 1; a[n++] = 0 }
+    this.rects.clearUpdateRanges(); this.rects.addUpdateRange(0, n); this.rects.needsUpdate = true; copy.geometry.setDrawRange(0, n / 3); copy.material.uniforms.t!.value = still.depthTexture
+    live.scissorTest = false; r.autoClear = false; r.setRenderTarget(live); r.render(this.stage, this.flat); r.setRenderTarget(target); r.autoClear = auto
+  }
+  /** Ball around a mover, in its own axes. */
+  private ball(o: THREE.Object3D) {
+    let b = this.balls.get(o)
+    if (!b) {
+      const box = new THREE.Box3(), back = new THREE.Matrix4().copy(o.matrixWorld).invert(), m = new THREE.Matrix4(), one = new THREE.Box3()
+      o.traverse((c) => { const g = (c as THREE.Mesh).geometry; if (!g || !c.castShadow) return; if (!g.boundingBox) g.computeBoundingBox(); box.union(one.copy(g.boundingBox!).applyMatrix4(m.multiplyMatrices(back, c.matrixWorld))) })
+      if (box.isEmpty()) return new THREE.Sphere(new THREE.Vector3().setFromMatrixPosition(o.matrixWorld), 0)
+      // Wheels turn and doors open.
+      box.getBoundingSphere((b = new THREE.Sphere())); b.radius = b.radius * 1.08 + 0.1; this.balls.set(o, b)
+    }
+    return SPOT.copy(b).applyMatrix4(o.matrixWorld)
+  }
+  dispose() { this.still?.dispose(); this.copy.geometry.dispose(); this.copy.material.dispose() }
+}
+const SPOT = new THREE.Sphere()
+/** Whatever it hangs on is there. */
+const shown = (o: THREE.Object3D) => { for (let p = o.parent; p; p = p.parent) if (!p.visible) return false; return true }
 
 /** The sun or the moon. Its position is the direction it shines from. */
 export function realSun() {
@@ -176,6 +348,9 @@ float sunAt(vec3 p){
 
 /** Replaces the two-cascade sun shadow of three.js. */
 export const SHADOW_SUN = /* glsl */ `
+#ifdef RL_SUNMAP
+${LAND_SUN}
+#endif
 float getSunShadow(sampler2DShadow shadowMap, SunLightShadow sunLightShadow, int shadowIndex){
 #ifdef GUN_VIEW
   // Hands and gun cover a few centimetres of the map. The noise of the soft edge would lie on them like cloth, so they ask in fixed places.
@@ -187,6 +362,10 @@ float getSunShadow(sampler2DShadow shadowMap, SunLightShadow sunLightShadow, int
   // Every pixel reads one cascade. Where two meet, noise mixes them. Reading both made the shader three times as big.
   float edge = .02 + .05 * rlNoise(gl_FragCoord.yx + 31.7); int j = -1;
   for (int i = SUN_LIGHT_CASCADES - 1; i >= 0; i--) { int k = shadowIndex * SUN_LIGHT_CASCADES + i; if (rlEdge((sunShadowMatrix[k] * vec4(p, 1.)).xyz, i) > edge) j = k; }
+#ifdef RL_SUNMAP
+  float land = rlLandSun(p); if (land <= 0. || j < 0) return mix(1., land, sunLightShadow.shadowIntensity);
+  return mix(1., min(land, rlCascade(shadowMap, j, shadowIndex * SUN_LIGHT_CASCADES + SUN_LIGHT_CASCADES - 1, p, n, rlNoise(gl_FragCoord.xy) * 6.2831853, uRlTaps)), sunLightShadow.shadowIntensity);
+#endif
   if (j < 0) return 1.;
   return mix(1., rlCascade(shadowMap, j, shadowIndex * SUN_LIGHT_CASCADES + SUN_LIGHT_CASCADES - 1, p, n, rlNoise(gl_FragCoord.xy) * 6.2831853, uRlTaps), sunLightShadow.shadowIntensity);
 #endif

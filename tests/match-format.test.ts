@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { z } from 'zod'
-import { abilityOf, computersFor, FIT, fits, formatOf, formatSchema, formatsOf, forPoints, KNOWN, linesOf, manifestMatchSchema, missing, nearest, nextFormat, oldWay, partOf, placesSchema, placeSides, problemsOf, queuesOf, rivals, roundsOver, roundWinner, settle, sidesFor, tableFor, worthOf, type KnownId, type ManifestMatch, type MatchDraft, type MatchFormat, type SideRow } from '../src/lib/match'
+import { abilityOf, computersFor, factsWays, FIT, fits, formatOf, formatSchema, formatsOf, forPoints, KNOWN, linesOf, manifestMatchSchema, missing, nearest, nextFormat, oldWay, partOf, placesSchema, placeSides, problemsOf, queuesOf, readyFor, rivals, roundsOver, roundWinner, settle, sidesFor, tableFor, worthOf, type KnownId, type ManifestMatch, type MatchDraft, type MatchFormat, type SideRow } from '../src/lib/match'
 import { readAndSettle, readMatch } from '../src/lib/match-words'
 import { matchPrizeSchema, receiptSchema, ROOM_KINDS, togetherSchema, waysOf, type ManifestRoom, type Together } from '../src/lib/rooms'
 import { blankEconomy } from '../src/lib/rules'
@@ -204,6 +204,26 @@ describe('who has won', () => {
       const sum = at.reduce((n, p, s) => n + partOf(places, p, { sides, on: on[s]!, tied: p === 1 ? tied : 1 }) * on[s]!, 0); expect(sum).toBeLessThanOrEqual(1_000_000)
     }
     expect(partOf(undefined, 1, { sides: 8, on: 1, tied: 1 })).toBe(1_000_000); expect(partOf(undefined, 2, { sides: 8, on: 1, tied: 1 })).toBe(0); expect(partOf([60, 40], 2, { sides: 2, on: 2, tied: 1 }), 'the last of two gets nothing').toBe(0); expect(partOf([60, 25, 15], 3, { sides: 6, on: 4, tied: 1 })).toBe(37_500)
+  })
+})
+
+describe('kinds of match on one map', () => {
+  const M: ManifestMatch = { most: 8, side: 4, goals: [{ is: 'finish' }], beaten: [], has: ['bots'], variants: [{ id: 'car', name: 'Car' }] }, two: ManifestMatch = { ...M, variants: [...M.variants!, { id: 'boat', name: 'Boat' }] }
+  test('one kind: every race is one with it, and nobody hears a word about it', () => {
+    const all = readyFor(M); expect(all.map((f) => [f.id, f.name, f.variant])).toEqual([['race', 'Race', 'car']]); expect(linesOf(all[0]!).join(' ')).not.toMatch(/car/i)
+    expect(settle({ ...KNOWN.race, variant: 'car' }, 8).format.variant).toBe('car'); expect(formatSchema.parse(all[0])).toEqual(all[0]); expect(formatSchema.safeParse({ ...all[0], variant: 'A car' }).success).toBe(false)
+  })
+  test('several kinds: one race of each, and strangers of two kinds never stand in one line', () => {
+    const all = readyFor(two); expect(all.map((f) => [f.id, f.name, f.variant])).toEqual([['race-car', 'Car race', 'car'], ['race-boat', 'Boat race', 'boat']])
+    expect(queuesOf(all).map((l) => l.map((f) => f.variant))).toEqual([['car'], ['boat']]); expect(queuesOf([...all, { ...all[0]!, id: 'short', people: { least: 2, most: 6 } }]).map((l) => l.map((f) => f.id))).toEqual([['race-car', 'short'], ['race-boat']])
+  })
+  test('a format from before is the first kind, a kind that is gone waits, and the nearest one is offered', () => {
+    const { variant: _, ...old } = readyFor(M)[0]!; expect(missing(old, two)).toEqual([]); expect(formatsOf({ match: { formats: [old] } }, { rooms: [], match: two }, 'works').formats[0]!.format.variant).toBe('car')
+    const boat = readyFor(two)[1]!; expect(missing(boat, M)).toHaveLength(1); expect(formatsOf({ match: { formats: [boat] } }, { rooms: [], match: M }, 'works').formats).toEqual([]); expect(nearest(boat, M)!.variant).toBe('car'); expect(nearest(boat, two)!.variant).toBe('boat')
+    expect(missing(boat, { ...M, variants: undefined })).toHaveLength(1)
+  })
+  test('the program hears how long a large game takes to load', () => {
+    expect(factsWays({ match: { formats: readyFor(M) } }, { rooms: [], match: { ...M, load: 45 } }, 'works').load).toBe(45); expect(factsWays({ match: { formats: readyFor(M) } }, { rooms: [], match: M }, 'works')).not.toHaveProperty('load')
   })
 })
 

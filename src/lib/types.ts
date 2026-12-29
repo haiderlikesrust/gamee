@@ -8,6 +8,7 @@ import type { PrizeBack } from './fair-wire'
 import type { InLine } from './in-line'
 import type { Saved } from './saves'
 import { SIGN_LINE } from './signs'
+import type { Mix } from './mix'
 
 // Shared by the browser, the API, the worker and the AI builder.
 // USD is always an integer number of micros (1 USD = 1_000_000).
@@ -46,6 +47,7 @@ export const TEMPLATES = {
   tactics: { name: 'Squad tactics', blurb: 'Four units, one grid, think before you move.', cover: '/brand/covers/tactics.png' },
   football: { name: 'Night match', blurb: 'Five against five under floodlights, most goals win.', cover: '/brand/covers/football.png' },
   carball: { name: 'Floodlight cup', blurb: 'Rocket cars, one big ball and two goals.', cover: '/brand/covers/carball.png' },
+  motorsport: { name: 'Coast Lap', blurb: 'Eight fast cars, one road along the coast, two laps.', cover: '/brand/covers/motorsport.png' },
   golf: { name: 'Tiny golf', blurb: 'Nine odd holes, as few strokes as you can.', cover: '/brand/covers/golf.png' },
   puzzle: { name: 'Gem trays', blurb: 'Match, chain and beat the goal.', cover: '/brand/covers/puzzle.png' },
   party: { name: 'Wobble run', blurb: 'Thirty racers, one obstacle course, few qualify.', cover: '/brand/covers/party.png' },
@@ -55,6 +57,8 @@ export const TEMPLATES = {
 } satisfies Record<string, { name: string; blurb: string; cover: string }>
 export type TemplateId = keyof typeof TEMPLATES
 export const TEMPLATE_IDS = Object.keys(TEMPLATES) as [TemplateId, ...TemplateId[]]
+/** Not finished: only a server whose PLOOT_TEST_GAMES names one shows it anywhere. Take it out of this list to release it. See isHidden() in templates.ts. */
+export const TEST_GAMES: readonly TemplateId[] = []
 
 export const BUILDERS = ['claude', 'chatgpt'] as const
 export type Builder = (typeof BUILDERS)[number]
@@ -436,6 +440,10 @@ export const momentSchema = z.object({
   also: z.array(z.string().trim().min(1).max(48)).max(12).optional(),
   /** It means that the player came in first, or in the first two or three, like "podium". In a match with others the receipt decides that, not the game. */
   place: z.number().int().min(1).max(3).optional(),
+  /** It cannot be true before the finish of a race. In a match with others it only counts for who has finished there, by the receipt. */
+  home: z.literal(true).optional(),
+  /** Seconds of a race before it can be true for anybody, like a lap. In a match with others the receipt is asked. */
+  after: z.number().int().min(1).max(3600).optional(),
 })
 export type Moment = z.infer<typeof momentSchema>
 
@@ -637,7 +645,7 @@ export const manifestSchema = z.object({
   tagline: z.string().trim().max(120),
   controls: z.array(z.object({ keys: z.string().max(24), action: z.string().max(40) })).max(12),
   /** Score plausibility limits. The server rejects anything above them. */
-  scoring: z.object({ label: z.string().max(20), maxPerSecond: z.number().positive().max(100_000), maxPerRun: z.number().positive().max(1e9) }),
+  scoring: z.object({ label: z.string().max(20), maxPerSecond: z.number().positive().max(100_000), maxPerRun: z.number().positive().max(1e9), /** The same for a second of a match, where nothing multiplies. There the score is only what the player's own screen says. Left out: maxPerSecond. */ together: z.number().positive().max(100_000).optional() }),
   theme: z.object({
     primary: hex, secondary: hex, accent: hex, sky: hex, ground: hex, fog: hex,
     time: z.enum(TIMES),
@@ -678,6 +686,8 @@ export const draftSchema = z.object({
   prompt: z.string().trim().min(8, 'Say a little more about the game').max(2000),
   /** The base game the creator chose to start from. Without it the prompt decides. */
   start: z.enum(TEMPLATE_IDS).optional(),
+  /** What the creator pressed on the line about a mix of two games. Nothing: it is as the prompt says. See mix.ts. */
+  mix: z.object({ lead: z.enum(TEMPLATE_IDS), only: z.boolean().optional() }).optional().catch(undefined),
   builder: z.enum(BUILDERS),
   /** Make this game's pictures with Higgsfield instead of the OpenRouter image model. */
   higgsfield: z.boolean().default(false),
@@ -702,6 +712,8 @@ export interface GamePlan extends PlanTogether {
   chosen?: boolean
   /** The prompt clearly asks for another kind of game than the chosen one. This base is closer to it. */
   closer?: TemplateId
+  /** The prompt mixes two of our games. template is its main one. */
+  mix?: Mix
   /** Suggested tiers, shop and treasury plan. The creator can edit them. */
   economy: Economy
   /** What can be turned in the game it starts from, and what happens in it. */
@@ -771,6 +783,10 @@ export interface GameCard extends CardTogether {
   /** painting: an AI is painting a new cover right now. soon: a better one is expected. Null: this one stays. */
   coverComing: 'painting' | 'soon' | null
   template: TemplateId
+  /** The other game of a mix of two of ours, see mix.ts. */
+  second?: TemplateId
+  /** Our test player has seen the part out of that one in the version that is live. Until then no page says that the game has it. */
+  secondIn?: true
   creator: string
   /** The address of the coin. Its page is /g/<mint> and its game /play/<mint>. */
   mint: string

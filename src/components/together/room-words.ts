@@ -120,25 +120,25 @@ export const PRACTICE_FRIENDS = 'It is practice, so nothing in it counts.'
 
 /** The card behind a link: who is there, and what happens to somebody who comes in now. */
 export function lookWords(look: RoomLook, as: RoomKind | null): string {
-  const { names, people, most, way, phase } = look
+  const { names, people, most, way, phase, late } = look
   if (people === 0) return 'Nobody is there right now. Go in first, and the others find you there.'
   const more = people - names.length, who = listed([...names, ...(more > 0 ? [`${more} more`] : [])])
   const here = `${who || `${people} people`} ${people === 1 ? 'is' : 'are'} here. ${people} of ${most}.`
   if (people >= most) return `${here} The room is full right now.`
   if (phase !== 'match' && phase !== 'countdown') return here
-  const into = way && lateInto(way, as)
-  return `${here} They are playing. ${into === 'now' ? 'You come in at once.' : into === 'seat' ? 'You take the place of a computer player, or come in with the next match.' : 'You come in with the next match.'}`
+  const into = late ?? (way && lateInto(way, as)), next = `You come in with the next ${as === 'race' ? 'race' : 'match'}.`
+  return `${here} They are playing. ${into === 'now' ? 'You come in at once.' : into === 'seat' ? 'You take the place of a computer player, or come in with the next match.' : next}`
 }
 
 /** The same for a link into a starting game. Whoever opens it knows one of them, but not under the name he has in here. */
 export function friendWords(look: RoomLook, as: RoomKind | null): string {
-  const { names, people, most, way, phase } = look, more = most - people
+  const { names, people, most, way, phase, late } = look, more = most - people
   if (people === 0) return 'Nobody is there right now. Go in first, and the others find you there.'
   const here = people === 1 ? `Your friend is here${names[0] ? ` as ${names[0]}` : ''}.` : `${people} people are here.`
   if (more <= 0) return `${here} Every place is taken right now.`
   if (phase !== 'match' && phase !== 'countdown') return `${here} There is room for ${more} more.`
-  const into = way && lateInto(way, as)
-  return `${here} ${people === 1 ? 'A match has begun.' : 'They are playing.'} ${into === 'now' ? 'You come in at once.' : into === 'seat' ? 'You take the place of a computer player, or come in with the next match.' : 'You come in with the next match.'}`
+  const into = late ?? (way && lateInto(way, as)), is = as === 'race' ? 'race' : 'match'
+  return `${here} ${people === 1 ? `A ${is} has begun.` : 'They are playing.'} ${into === 'now' ? 'You come in at once.' : into === 'seat' ? 'You take the place of a computer player, or come in with the next match.' : `You come in with the next ${is}.`}`
 }
 
 /** One line about the room for the bar at the top. */

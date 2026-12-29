@@ -15,6 +15,7 @@ const PICKS: Partial<Record<TemplateId, readonly Wanted[]>> = {
   dash: ['race', 'own:last', 'free-for-all'],
   football: ['one-on-one', 'two-on-two', 'three-on-three', 'four-on-four', 'five-on-five'],
   fps: ['own:team', 'battle-royale', 'free-for-all', 'team-deathmatch', 'squads'],
+  motorsport: ['race'],
   puzzle: ['free-for-all'],
   racer: ['race'],
   royale: ['battle-royale', 'duos', 'squads'],
@@ -29,8 +30,8 @@ export function wayLine(ways: readonly RoomWayView[], rooms: Manifest['rooms']):
   return rooms.find(same)?.line.replaceAll('{n}', String(Math.max(...ways.filter(same).map((x) => x.most)))) ?? null
 }
 
-type Plays = { rooms: Manifest['rooms']; match?: Manifest['match'] }
-export interface TryWays { /** For the page. */ ways: RoomWayView[]; /** For a ticket. The same ways as the program needs them. */ facts: { ways: Facts['ways']; formats?: MatchFormat[] } }
+type Plays = { rooms: Manifest['rooms']; match?: Manifest['match']; params?: Manifest['params'] }
+export interface TryWays { /** For the page. */ ways: RoomWayView[]; /** For a ticket. The same ways as the program needs them. */ facts: Pick<Facts, 'ways' | 'formats' | 'load' | 'least'> }
 
 function make(kind: string, plays: Plays): TryWays | null {
   const { rooms, match } = plays
@@ -41,7 +42,7 @@ function make(kind: string, plays: Plays): TryWays | null {
     return f ? [f] : []
   }
   const ready = match ? readyFor(match) : [], picks = Object.hasOwn(PICKS, kind) ? PICKS[kind as TemplateId] : undefined
-  const some = picks?.flatMap((id) => (id.startsWith('own:') ? own(id.slice(4)) : ready.filter((f) => f.id === id))) ?? rooms.flatMap((r) => own(r.way === 'team' ? 'team' : r.as ?? 'race'))
+  const some = picks?.flatMap((id) => (id.startsWith('own:') ? own(id.slice(4)) : ready.filter((f) => f.known === id))) ?? rooms.flatMap((r) => own(r.way === 'team' ? 'team' : r.as ?? 'race'))
   const one = some.filter((f, i) => some.findIndex((x) => x.id === f.id) === i).slice(0, FIT.formats), good = matchSettingsSchema.safeParse({ formats: one })
   // Without formats: "as a team" and "against each other", like games from before there were any.
   const chosen = good.success ? { together: togetherFor(one), match: good.data } : { together: { way: 'both' as const } }

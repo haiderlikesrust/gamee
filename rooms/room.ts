@@ -213,6 +213,8 @@ export function createRoom({ code, met, first, now: born, random, id, expect = (
   /** Seats of this room: the format with the most people that can be next. */
   const room = () => (pick ? Math.max(...line(pick.id).map((f) => f.people.most)) : spec().most)
   const all = () => seats.filter((s): s is Sat => s !== null)
+  /** A game that is large gives people more time before a match starts without them. */
+  const loads = () => (facts.load ? facts.load * 1000 : TIMES.load)
   const running = () => (match && !match.over ? match : null)
   const clock = (m: Match, now: number) => Math.min(m.over?.length ?? m.ends, Math.max(0, Math.round(now - m.start)))
   /** The clock of the pages: every round begins at 0. */
@@ -237,7 +239,7 @@ export function createRoom({ code, met, first, now: born, random, id, expect = (
   }
   function left(now: number): number | null {
     // Nobody is ready although the time is up: it waits for people, and a clock that stands at 0 says nothing.
-    const m = match, until = phase === 'waiting' ? opened && second !== null && now < second + TIMES.opened ? second + TIMES.opened : (enough !== null && (met === 'open' || pressed) && now < enough + TIMES.load ? enough + TIMES.load : null)
+    const m = match, until = phase === 'waiting' ? opened && second !== null && now < second + TIMES.opened ? second + TIMES.opened : (enough !== null && (met === 'open' || pressed) && now < enough + loads() ? enough + loads() : null)
       : phase === 'result' ? (met === 'open' && m?.over ? m.over.at + TIMES.result : null)
         : phase === 'countdown' ? m!.start + m!.from : m!.timed ? m!.start + m!.ends : null
     return until === null ? null : Math.max(0, Math.round(until - now))
@@ -449,7 +451,7 @@ export function createRoom({ code, met, first, now: born, random, id, expect = (
     if (phase === 'waiting' && !coming(now) && vote(here)) { enough = null; reload() }
     const there = here.slice(0, spec().most)
     // The clock of the site went back, so what it says now looks older than what this room has. All agree, so it is true.
-    if (enough !== null && now >= enough + TIMES.load && there.length && !there.some(fits)) take(there.toSorted((a, b) => b.ticket.made - a.ticket.made)[0]!.ticket.facts)
+    if (enough !== null && now >= enough + loads() && there.length && !there.some(fits)) take(there.toSorted((a, b) => b.ticket.made - a.ticket.made)[0]!.ticket.facts)
     // Whoever comes after everybody else has left is the second one again.
     if (there.length < 2) second = null
     if (resting || there.length < least()) { enough = null; pressed = false; return }
@@ -460,7 +462,7 @@ export function createRoom({ code, met, first, now: born, random, id, expect = (
     enough ??= now
     // A page that has got no new ticket is waited for like one that still loads. A game that was switched off comes to rest like this.
     const set = there.filter((s) => s.ready && fresh(s) && fits(s))
-    if (set.length >= least() && (set.length === there.length || now >= enough + TIMES.load) && pace(now)) begin(set.toSorted((a, b) => a.n - b.n), now)
+    if (set.length >= least() && (set.length === there.length || now >= enough + loads()) && pace(now)) begin(set.toSorted((a, b) => a.n - b.n), now)
   }
 
   /** Whoever has opened a lobby wants others in it, so it does not run off with the first two. Nobody waits long for that, and all together can begin at once. */
@@ -681,7 +683,7 @@ export function createRoom({ code, met, first, now: born, random, id, expect = (
       ...(m.receipt ? { phase: 'over', ms: ms(now - m.over!.at) } : now < m.start ? { phase: 'countdown', ms: ms(m.start - now) } : { phase: 'match', ms: ms(now - m.start) }),
     }
   }
-  const about = (m: Match) => ({ id: m.id, game, version: m.facts.version, way: m.way, as: m.as, side: m.side, met, ...(m.f && { format: m.f }) })
+  const about = (m: Match) => ({ id: m.id, game, version: m.facts.version, way: m.way, as: m.as, side: m.side, met, ...(m.f && { format: m.f }), ...(m.facts.least !== undefined && { least: m.facts.least }) })
   /** Who came with whom, as a number that means nothing outside of this match. */
   const partyNo = (m: Match, party: string | null) => (party === null ? null : [...new Set(m.rows.flatMap((r) => r.party ?? []))].indexOf(party) % ROOM_MOST)
 
@@ -867,7 +869,7 @@ export function createRoom({ code, met, first, now: born, random, id, expect = (
     },
     look(now) {
       const people = all().filter((s) => s.line)
-      return { names: people.map(nameOf), people: people.length, most: room(), way, phase, left: left(now) }
+      return { names: people.map(nameOf), people: people.length, most: room(), way, phase, left: left(now), ...(running() && { late: running()!.f?.late ?? lateInto(running()!.way, running()!.as) }) }
     },
     shown(now) {
       const m = running(), people = all().length
@@ -907,11 +909,12 @@ export function createRoom({ code, met, first, now: born, random, id, expect = (
     shut(no) { for (const s of all()) { const l = s.line; s.line = null; l?.close(no) } },
   }
 
-  /** The first one has finished. The others have a little longer, or somebody could hold up everybody. */
+  /** The first one has finished. The others have a little longer, or somebody could hold up everybody. After a long race that is more: whoever drives a fifth slower than the winner still arrives. */
   function hurry(m: Match) {
-    const more = m.as === 'race' ? TIMES.doneRace : m.as === 'turns' ? TIMES.doneTurns : null
-    if (more === null || m.rows.filter((r) => r.done !== null).length !== 1) return
-    const sooner = m.rows.find((r) => r.done !== null)!.done! + more
+    // Sooner than anybody can be there: that is somebody who has given up, or who is not honest. The others go on.
+    const least = (m.facts.least ?? 0) * 1000, first = m.rows.filter((r) => r.done !== null && r.done >= least), more = m.as === 'race' ? Math.max(TIMES.doneRace, (first[0]?.done ?? 0) / 4) : m.as === 'turns' ? TIMES.doneTurns : null
+    if (more === null || first.length !== 1) return
+    const sooner = first[0]!.done! + more
     if (sooner < m.ends) { m.ends = sooner; m.hurried = true }
     m.timed = true; changed = true
   }

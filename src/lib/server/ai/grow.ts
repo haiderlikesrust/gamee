@@ -18,6 +18,7 @@ import { madeHere } from './ask/can'
 import { strictFranchisesIn } from './flavor'
 import { grownOf, grownStates, viewOf, type Grown } from './grown'
 import { templateGuide } from './guides'
+import { secondOf } from './second'
 import { isBusy, isOpenLook, openRepair } from './jobs'
 import { openRequest } from './lock'
 import { aiPaused, chat, requireCredit, StoppedError, type ContentPart, type Message } from './openrouter'
@@ -129,6 +130,7 @@ const FIELD = 'People play matches here, so the field, the ball, the vehicles an
 const KINDS: Partial<Record<TemplateId, string>> = {
   puzzle: BOARD, cards: BOARD, football: FIELD, carball: FIELD,
   racer: 'A part is a new stretch or place beside the track: a detour that is not faster, a jump, something to discover next to the road. The laps, the track people know and the times they drive stay comparable.',
+  motorsport: 'A part is something new to see beside the road or out at sea. The road, the cars, the laps and the times people drive stay exactly as they are.',
   runner: 'A part is a new kind of stretch that comes up on the way, with its own look and one new thing to do.', dash: 'A part is a new kind of stretch that comes up on the way, with its own look and one new thing to do.',
   towers: 'A part is a new place on the map with something to do in it. The ways of the enemies, the towers and their numbers stay as they are.',
 }
@@ -137,11 +139,12 @@ export const kindOf = (t: TemplateId) => KINDS[t] ?? 'A part is a new place in t
 
 function aboutGame(g: GameRow, notes: string | null): string {
   const settings = settingsOf(g), m = liveManifest(g)!, { files } = sizeOf(g)!, grow = settings.build?.grow
+  const second = secondOf(g)
   const parts = grownStates(g).slice(0, 12), brief = storedBrief(g.id), waits = Object.values(settings.wishes).filter(Boolean)
   const versions = all<{ n: number; notes: string }>(`SELECT n, notes FROM versions WHERE game_id = ? AND status IN ('live','archived') ORDER BY n DESC LIMIT 8`, g.id)
   return [
     `# The game\nName: ${g.name}\nWhat its creator asked for:\n${untrusted('creator idea', g.prompt)}`,
-    `# What a part is in this game\n${kindOf(g.template as TemplateId)}`,
+    `# What a part is in this game\n${kindOf(g.template as TemplateId)}${second ? ` The game also has parts of ${second.name}, and they stay. A new part may use them.` : ''}`,
     grow?.words ? `# The direction its creator wants\nThis counts more than anything else you find.\n${untrusted('creator direction', grow.words)}` : '',
     settings.never ? `# What its creator never wants\n${untrusted('creator never', settings.never)}` : '',
     brief?.not.length ? `# What cannot be built here\n${untrusted('not possible', brief.not.map((n) => `- ${n.wish}`).join('\n'))}` : '',

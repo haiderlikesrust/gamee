@@ -162,6 +162,7 @@ holdPayoutsWhile(() => (booksHeld() ? 'This site was put back from a copy, and i
 
 export interface GameRow {
   id: string; slug: string; status: string; prompt: string; template: string; builder: string
+  /** The second game of a mix, see secondOf() in ai/second.ts. */ second: string | null
   name: string; symbol: string; description: string; logo: string; cover: string | null; higgsfield: number; links: string; economy: string; settings: string
   creator: string; mint: string | null; pool: string | null; config: string | null; damm_pool: string | null
   treasury: string; target_usd: number; version_n: number | null

@@ -90,6 +90,8 @@ export interface Bot {
 export interface Ctx extends BoardCtx, CastCtx, Movers {
   scene: THREE.Scene
   camera: THREE.PerspectiveCamera
+  /** Our side plays this visit again and nobody looks: a game may leave out what is only seen or heard. Never anything that changes the run, takes a number from Math.random() or puts a button on the page. */
+  readonly unseen: boolean
   renderer: Renderer
   input: Input
   audio: AudioEngine

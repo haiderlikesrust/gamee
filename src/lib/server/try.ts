@@ -101,6 +101,6 @@ export async function tryGame(kind: string): Promise<TryGame | null> {
   return {
     ...starter, src: frameUrl(starter.id, hash), behind: manifest.theme.fog, items, tiers, moments: manifest.moments,
     version: buildNumber(hash), together, meet: together && wayLine(together, manifest.rooms),
-    rules: suggestedRules(suggested(items, tiers, manifest.moments).rules, manifest.moments),
+    rules: suggestedRules(suggested(items, tiers, manifest.moments, manifest).rules, manifest.moments),
   }
 }

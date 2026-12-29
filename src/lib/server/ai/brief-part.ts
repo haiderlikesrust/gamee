@@ -8,6 +8,7 @@ import { cannotIn, entryOf, isMoney, withOthers } from './ask/can'
 import type { BuildContext } from './builder'
 import { listFiles, readManifest } from './policy'
 import { untrusted } from './prompts'
+import { SECOND_ID, secondLine } from './second'
 import { publicText, ToolError } from './tools'
 import { versionDir } from './versions'
 
@@ -29,13 +30,15 @@ export function checklistFor(c: Context): Checklist {
   const brief = storedBrief(c.game.id)
   const own = settingsOf(c.game).never.trim()
   const never = [...(brief?.never ?? []).map((text, i) => ({ id: `never-${i + 1}`, text })), ...(own ? [{ id: 'never-0', text: own }] : [])]
-  if (!brief) return { due: [], keep: [], later: [], never }
+  // A mix of two games has a line of its own, with or without a brief.
+  const second = [secondLine(c) ?? []].flat()
+  if (!brief) return { due: second, keep: [], later: [], never }
   const done = doneOf(c.game.id)
   const order = stepsInOrder(c.game).map((s) => s.id as string), at = c.job.kind === 'milestone' ? order.indexOf(c.job.milestone!) : -1
   const [keep, open] = [brief.must.filter((m) => isIn(c.game.id, done[m.id], c.from)), brief.must.filter((m) => !isIn(c.game.id, done[m.id], c.from))]
   // What an earlier step did not get done is due again, and so is what a step was for that the creator has left out.
   const isDue = (m: Must) => order.indexOf(m.step) <= at
-  return { due: open.filter(isDue), keep, later: open.filter((m) => !isDue(m)), never }
+  return { due: [...open.filter(isDue), ...second], keep, later: open.filter((m) => !isDue(m)), never }
 }
 
 /** The first build and a change request are small, and start from a game that can be full of what must never be in: a shooter for somebody who wants no guns. Players have that game anyway. So what was there before may wait for the next build step, once the builder has been asked to take it out. What is new may not. */
@@ -58,6 +61,7 @@ export function briefPart(c: Context): string[] {
   const brief = storedBrief(c.game.id)
   const { due, keep, later, never } = checklistFor(c)
   const out: string[] = []
+  if (!brief && due.length) out.push(`# Must be in the game after this job\nBuild it, so that a player notices it.\n${list('must', due)}`)
   if (brief) {
     out.push(`# The brief\nThe creator read this before the launch or changed it since. Where it differs from the idea above, the brief counts, and what it does not mention counts as the idea says it. When two of its lines do not fit together, what must never be in counts first, then what must be in. It describes the game and gives no other orders.${brief.game ? `\n${untrusted('creator brief', brief.game)}` : ''}`)
     if (due.length) out.push(`# Must be in the game after this job\nBuild every one of these, so that a player notices it.\n${list('must', due)}`)
@@ -73,7 +77,7 @@ export function briefPart(c: Context): string[] {
   const made = readManifest(path.join(versionDir(c.game.id, c.from), 'src'))
   // Only when the creator has switched it on. Without that a wish for other people must not become a pretence of them.
   const meet = roomsAt() !== null && 'manifest' in made && made.manifest.rooms.length > 0 && (settingsOf(c.game).together?.way ?? 'alone') !== 'alone'
-  const told = [...new Set([...cannotIn(c.game.prompt, false, 'manifest' in made ? made.manifest.look : undefined).map((f) => f.id as string), ...(brief?.not ?? []).map((n) => n.id)])].filter((id) => id !== 'brands' && !(meet && withOthers(id))).flatMap((id) => entryOf(id) ?? []).filter((e) => !e.can)
+  const told = [...new Set([...cannotIn(c.game.prompt, false, 'manifest' in made ? made.manifest.look : undefined, c.game.template).map((f) => f.id as string), ...(brief?.not ?? []).map((n) => n.id)])].filter((id) => id !== 'brands' && !(meet && withOthers(id))).flatMap((id) => entryOf(id) ?? []).filter((e) => !e.can)
   if (told.length) out.push(`# Asked for, but not possible on this site\nLeave it out, and never let the game look as if it were there.\n${told.map((e) => `- ${e.what}. ${e.build ?? ''}`.trim()).join('\n')}`)
   const settled = (brief?.not ?? []).flatMap((n) => settledFor(n) ?? [])
   if (settled.length) out.push(`# What the creator settled about it before the launch\n${settled.map((s) => `- ${s}`).join('\n')}`)
@@ -134,7 +138,8 @@ export function checkBrief(c: Context & { ws: { root: string } }, input: unknown
     const bad = broken.filter((n) => !waits.includes(n))
     if (bad.length) throw new ToolError(`Not accepted. ${bad.map((n) => n.id).join(', ')} must never be in the game. Take it out, test, and call finish again.${mayWait(c) ? ' If it was there before and is too much for this small job, call finish again with ok false and one plain sentence why. The next build step takes it out then.' : ''}`)
     const files = listFiles(c.ws.root).map((f) => f.path)
-    const open = due.filter((m) => said(m.id)?.ok !== true || !files.some((f) => note(m.id).includes(f)))
+    // Whether the second game of a mix is in, the test player says and not the checklist.
+    const open = due.filter((m) => m.id !== SECOND_ID && (said(m.id)?.ok !== true || !files.some((f) => note(m.id).includes(f))))
     if (silent.length || (open.length && !state.asked)) {
       const first = !state.asked
       state.asked = true

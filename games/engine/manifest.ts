@@ -34,7 +34,14 @@ export function checkManifest(input: unknown): Manifest {
       const g = bag(x, `match.goals.${i}`), is = one(g.is, `match.goals.${i}.is`, GOALS)
       if ((is === 'own') !== (g.id !== undefined)) wrong.push('match: a goal of its own needs a name, and only that one')
       return { is, ...(g.id === undefined ? {} : { id: key(g.id, `match.goals.${i}.id`, GOAL) }) }
-    }), beaten: words('match.beaten', BEATEN, f), has: words('match.has', ABLE, f) } }
+    }), beaten: words('match.beaten', BEATEN, f), has: words('match.has', ABLE, f), ...(f.variants === undefined ? {} : { variants: variants(f.variants) }), ...(f.load === undefined ? {} : { load: whole(f.load, 'match.load', 20, 60) }), ...(f.least === undefined ? {} : { least: least(f.least) }) } }
+  }
+  const least = (v: unknown) => { const l = bag(v, 'match.least'); return { seconds: whole(l.seconds, 'match.least.seconds', 1, 3600), ...(l.per === undefined ? {} : { per: key(l.per, 'match.least.per', DIAL) }) } }
+  const variants = (v: unknown) => {
+    if (!Array.isArray(v) || !v.length || v.length > FIT.formats) { wrong.push(`match.variants: must be a list of 1 to ${FIT.formats}`); return [] }
+    const all = v.map((x, i) => { const at = `match.variants.${i}`, k = bag(x, at); return { id: key(k.id, `${at}.id`, GOAL), name: text(trimmed(k.name), `${at}.name`, 16, 1) } })
+    if (new Set(all.map((k) => k.id)).size !== all.length) wrong.push('match.variants: lists the same one twice')
+    return all
   }
   const one = (v: unknown, at: string, of: string[]) => { if (!of.includes(v as string)) wrong.push(`${at}: must be one of ${of.join(', ')}`); return v as string }
 

@@ -23,16 +23,18 @@ const literal = (s: string) => `["'\`]${escaped(s)}["'\`]`
 const STRINGS = /["'`]([\w-]{1,80})["'`]/g
 
 /** The first argument of every call of `name`, as it is written. */
-function firstArguments(code: string, name: string): string[] {
+const firstArguments = (code: string, name: string) => callsOf(code, name).map((c) => c.arg)
+/** The same with the place of each call. */
+function callsOf(code: string, name: string): { at: number; arg: string }[] {
   return [...code.matchAll(new RegExp(`\\b${name}\\(`, 'g'))].map((m) => {
-    const from = m.index + m[0].length
+    const from = m.index + m[0].length, is = (to: number, trim = true) => ({ at: m.index, arg: trim ? code.slice(from, to).trim() : code.slice(from, to) })
     let depth = 0
     for (let i = from; i < Math.min(code.length, from + 400); i++) {
       const c = code[i]!
       if ('([{'.includes(c)) depth++
-      else if (')]}'.includes(c)) { if (depth-- === 0) return code.slice(from, i).trim() } else if (c === ',' && depth === 0) return code.slice(from, i).trim()
+      else if (')]}'.includes(c)) { if (depth-- === 0) return is(i) } else if (c === ',' && depth === 0) return is(i)
     }
-    return code.slice(from, from + 400)
+    return is(from + 400, false)
   })
 }
 
@@ -44,6 +46,13 @@ function idsIn(code: string, name: string) {
 }
 type Calls = ReturnType<typeof idsIn>
 const calls = (c: Calls, id: string, code: string) => c.any.has(id) || (c.open && new RegExp(literal(id)).test(code))
+
+/** Whether code calls ctx.moment with this key. */
+export const ringsIn = (code: string, key: string) => calls(idsIn(code, 'moment'), key, code)
+
+/** Where code calls ctx.moment with this key, and where it calls it with one that is worked out. */
+export const ringsAt = (code: string, key: string): { at: number; open: boolean }[] =>
+  callsOf(code, 'moment').flatMap(({ at, arg }): { at: number; open: boolean }[] => (new RegExp(literal(key)).test(arg) ? [{ at, open: false }] : /["'`][\w-]+["'`]/.test(arg) ? [] : [{ at, open: true }]))
 
 const quoted = (ids: string[]) => ids.map((k) => `"${k}"`).join(', ')
 
