@@ -1,9 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { DIRECT, isOwn } from '../../director'
+import { DIRECT, isOwn, type Action } from '../../director'
 import { wantedIn, type Part } from '../../parts'
 import { USD, type TemplateId } from '../../types'
-import { addEvent, get, kvGet, kvSet, type GameRow, type JobRow } from '../db'
+import { addEvent, get, kvGet, kvSet, run, type GameRow, type JobRow } from '../db'
 import { withPlan } from '../direct'
 import { env } from '../env'
 import { storedBrief } from '../brief'
@@ -16,7 +16,7 @@ import { neverIn } from './brief-part'
 import type { BuildContext } from './builder'
 import { heldOf, MOVE_KEY, neversOf, planOfGame } from './design'
 import type { Guard } from './grow-guard'
-import { failJob, isBuilt, planOf, spentOn } from './jobs'
+import { failJob, isBuilt, MOVED, planOf, spentOn } from './jobs'
 import { labels, partsIn, partsOn, partsReady } from './parts'
 import { listFiles, mapStack, readManifest } from './policy'
 import { untrusted } from './prompts'
@@ -62,7 +62,7 @@ interface Entry extends Wanted {
   files?: string
   /** What the model has taken of this job. */
   clock?: { job: string; ms: number }
-  /** waits: only its creator can start it, because the money for all of them is used. */
+  /** waits: only its creator can start it, because he has left it out or the money for all of them is used. */
   end?: 'in' | 'failed' | 'gone' | 'waits'
 }
 /** wait: they become cards one after the other. */
@@ -125,9 +125,16 @@ const slug = (s: string) => s.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]
 const cardText = (w: Wanted) => `Build a missing part: ${bare(w)}`
 
 /** How long its tries have taken by now, from the moment each was in the line. */
-const taken = (gameId: string, e: Entry, now = Date.now()) =>
-  e.cards.reduce((sum, card) => sum + get<{ ms: number }>('SELECT COALESCE(SUM(COALESCE(finished_at, ?) - created_at), 0) ms FROM jobs WHERE game_id = ? AND card = ?', now, gameId, card)!.ms, 0)
-export const timeLeft = (gameId: string, e: Entry) => PART.end - taken(gameId, e)
+const taken = (gameId: string, e: Entry, only = '') =>
+  e.cards.reduce((sum, card) => sum + get<{ ms: number }>(`SELECT COALESCE(SUM(COALESCE(finished_at, ?) - created_at), 0) ms FROM jobs WHERE game_id = ? AND card = ? ${only}`, Date.now(), gameId, card)!.ms, 0)
+/** What came to a version that its creator has played and sent back is done. His remarks are new work and get minutes of their own. */
+const SINCE = 'AND rowid > COALESCE((SELECT MAX(x.rowid) FROM jobs x JOIN tryouts t ON t.job_id = x.id WHERE x.game_id = jobs.game_id AND x.card = jobs.card), 0)'
+export const timeLeft = (gameId: string, e: Entry) => PART.end - taken(gameId, e, SINCE)
+/** What may still go into all of them without a word of the creator. */
+const freeOf = (gameId: string, s: State) => PART.all - s.all.flatMap((e) => [...(e.past ?? []), ...e.cards]).reduce((n, c) => n + spentOn(gameId, c), 0)
+const usd = (n: number) => `$${(Math.ceil(n / 10_000) / 100).toFixed(2)}`
+/** What it still waits for, or null. */
+const lacks = (gameId: string) => { const n = PART.least - budget(gameId).available; return n > 0 ? `as soon as ${usd(n)} more in trading fees has come in` : null }
 
 /** Players have it, and not only its creator who looks at it first. */
 const isLive = (gameId: string, card: string) => get(`SELECT 1 FROM versions v JOIN jobs j ON j.id = v.job_id WHERE j.game_id = ? AND j.card = ? AND v.status IN ('live','archived')`, gameId, card) !== undefined
@@ -152,28 +159,33 @@ export function tendMissing(g: GameRow): void {
     const before = JSON.stringify(s), plan = planOf(g)
     for (const e of s.all) {
       const id = e.cards.at(-1)!, card = plan.find((c) => c.id === id)
-      if (e.end === 'waits' && card && !card.skip) delete e.end
-      if (card) { if (card.text !== e.text) renamed(e, card.text!) }
+      // Left out or stopped by its creator, or thrown away after he has played it. The next one does not wait for it.
+      if (card?.skip) e.end ??= 'waits'
+      else if (card && e.end === 'waits') delete e.end
+      // It was live, crashed for players and is back on the plan. Another try is up to its creator.
+      if (card && e.end === 'in') Object.assign(e, { end: 'failed', left: 0, why: 'Players had it, and the version with it crashed for them and was taken down.' })
+      if (card) { if (card.text !== e.text) renamed(g.id, e, card.text!) }
       else if (e.end !== 'in' && !isLive(g.id, id)) {
         // Its creator has asked for another try, and then it stands there under a new name.
-        const next = plan.find((c) => c.from === 'part' && !s!.all.some((x) => x.cards.includes(c.id)) && (c.text === e.text || !plan.some((x) => x.text === e.text)))
-        if (next) { Object.assign(e, { cards: [next.id], past: [...(e.past ?? []), ...e.cards], left: 0 }); delete e.end; if (next.text !== e.text) renamed(e, next.text!) } else { e.end = 'gone'; if (e.files) { removeDir(jobDir(g.id, e.files)); delete e.files } }
+        const next = plan.find((c) => c.part && !s!.all.some((x) => x.cards.includes(c.id) || (x !== e && x.text === c.text)) && (c.text === e.text || !plan.some((x) => x.text === e.text)))
+        if (next) { Object.assign(e, { cards: [next.id], past: [...(e.past ?? []), ...e.cards], left: 0 }); delete e.end; if (next.text !== e.text) renamed(g.id, e, next.text!) } else { e.end = 'gone'; dropFiles(g.id, e) }
       }
     }
     if (JSON.stringify(s) !== before) kvSet(keyOf(g.id), s)
-    const open = s.all.find((e) => !e.end)
-    if (open && !hasEnded(g, open)) return
+    if (s.all.filter((e) => !e.end && !hasEnded(g, e)).length) return
     s = read(g.id)!
     if (s.wait.length && partsOn()) nextPart(g, s)
   } catch (e) { console.error(`[missing] ${g.slug}: ${(e as Error).message}`) }
 }
 
-/** The creator has written the card anew. */
-function renamed(e: Entry, text: string) {
+const dropFiles = (gameId: string, e: Entry) => { if (e.files) removeDir(jobDir(gameId, e.files)); delete e.files }
+/** The creator has written the card anew, so what was built for the old words is of no use. */
+function renamed(gameId: string, e: Entry, text: string) {
   const name = text.replace(/^build a missing part:\s*/i, '').split('\n')[0]!.trim()
   e.text = text
   e.name = name.length > 48 || textProblem(name) ? 'the part in your words' : name
   delete e.ours; delete e.say; delete e.why
+  dropFiles(gameId, e)
 }
 
 /** Whether the one that was being built has come to its end by now. */
@@ -182,8 +194,10 @@ function hasEnded(g: GameRow, e: Entry): boolean {
   // With "show me first" it goes live when its creator has looked at it.
   if (isLive(g.id, card)) { partLive(g.id, card); return true }
   // One that runs has a clock of its own. This is for the line, and for a place to test that never comes.
-  const job = get<JobRow>(`SELECT * FROM jobs WHERE game_id = ? AND card = ? AND status = 'queued'`, g.id, card)
-  if (!job || timeLeft(g.id, e) > 0) return false
+  const job = get<JobRow>('SELECT * FROM jobs WHERE game_id = ? AND card = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', g.id, card)
+  // partFailed() has not heard of it, so a worker from before there were parts has built it.
+  if (job?.status === 'failed' && job.error !== MOVED) { change(g.id, card, (x) => { x.end = 'failed'; x.why = job.error ?? '' }); return true }
+  if (job?.status !== 'queued' || timeLeft(g.id, e) > 0) return false
   failJob(job, LATE, job.started_at === null && e.cards.length === 1 ? 'Our builders were busy with other games, so its turn did not come in time.' : LATE)
   return true
 }
@@ -191,18 +205,26 @@ export const LATE = 'It used all its time.'
 
 function nextPart(g: GameRow, s: State): void {
   const w = s.wait.shift()!, text = cardText(w), had = new Set(planOf(g).map((c) => c.id))
-  const free = PART.all - s.all.flatMap((e) => [...(e.past ?? []), ...e.cards]).reduce((n, c) => n + spentOn(g.id, c), 0), goes = free >= PART.least
-  const e: Entry = { ...w, key: `part-${w.ours ?? slug(w.name)}`, text, cards: [], left: 1, ...(!goes && { end: 'waits' as const }) }
+  const free = freeOf(g.id, s), goes = free >= PART.least, keys = new Set([...s.all.map((e) => e.key), ...(liveManifest(g)?.moments ?? []).map((m) => m.key)])
+  let key = `part-${w.ours ?? slug(w.name)}`
+  // Names in letters we cannot use here all look the same, and a moment that is there already would prove nothing.
+  for (let n = 2; keys.has(key); n++) key = `part-${w.ours ?? slug(w.name)}-${n}`
+  const e: Entry = { ...w, key, text, cards: [], left: 1, ...(!goes && { end: 'waits' as const }) }
   // Whatever happens now, it is not thought of a second time.
   kvSet(keyOf(g.id), s)
-  withPlan(g.id, `New on the plan, because no finished part does it: ${bare(w)}`, () => [{ do: 'add', text, most: goes ? Math.min(PART.most, free) : PART.most, care: 'normal', next: true, from: 'part' }], 'site')
+  try {
+    withPlan(g.id, `New on the plan, because no finished part does it: ${bare(w)}`, () => [{ do: 'add', text, most: goes ? Math.min(PART.most, free) : PART.most, care: 'normal', next: true, part: true }], 'site')
+  } catch {
+    addEvent(g.id, 'info', 'part', `No finished part does this: ${bare(w)}. The plan is full, so there is no room for it. The creator can take something off the plan and ask for it again.`)
+    return
+  }
   const id = planOf(gameById(g.id)!).find((c) => !had.has(c.id))!.id
   e.cards.push(id); s.all.push(e)
   if (!goes) withPlan(g.id, `Waits for your word: ${bare(w)}`, () => [{ do: 'skip', id }], 'site')
   kvSet(keyOf(g.id), s)
-  const lacks = PART.least - budget(g.id).available, usd = (n: number) => `$${(Math.ceil(n / 10_000) / 100).toFixed(2)}`
+  const later = lacks(g.id)
   addEvent(g.id, 'info', 'part', !goes ? `No finished part does this: ${bare(w)}. The AI has spent ${usd(PART.all)} on missing parts, so this one waits on the plan until the creator puts it back.`
-    : `${upper(saidPart(w))} comes next, because no finished part does it. ${lacks > 0 ? `It starts by itself as soon as ${usd(lacks)} more in trading fees has come in.` : 'It starts right away.'} The version that is live can be played meanwhile.`)
+    : `${upper(saidPart(w))} comes next, because no finished part does it. ${later ? `It starts by itself ${later}.` : 'It starts right away.'} The version that is live can be played meanwhile.`)
 }
 
 /** After a version with it is live. */
@@ -228,19 +250,24 @@ export function partFailed(job: JobRow, error: string, reason: string, live: num
   const id = e.left > 0 && timeLeft(job.game_id, e) > PART.again ? onceMore(job, e) : null
   if (id) {
     change(job.game_id, job.card!, (x) => { x.left--; x.why = error.slice(0, 1500); x.cards.push(id) })
-    return `The first try at ${saidPart(e)} did not work out. ${reason}${stays} The AI tries it once more right away, and it knows what went wrong.`
+    return `The first try at ${saidPart(e)} did not work out. ${reason}${stays} The AI tries it once more ${lacks(job.game_id) ?? 'right away'}, and it knows what went wrong.`
   }
   change(job.game_id, job.card!, (x) => { x.end = 'failed'; x.why = error.slice(0, 1500); delete x.files })
   const close = live ? partsReady(gameById(job.game_id)!, path.join(versionDir(job.game_id, live), 'src')).slice(0, 3).map((p) => p.name[0]!.toLowerCase() + p.name.slice(1)) : []
   return `We could not build “${bare(e)}”. ${reason}${stays}${close.length ? ` Close to it and ready: ${close.join(', ')}. Change the text of the card, take one of these, or leave it out.` : ' Change the text of the card, or leave it out.'}`
 }
 
-/** The card for the second try, in the same place. Null when it is not on the plan any more. */
+/** The card for the second try, in the same place. Null when it is not on the plan any more, or when the money for all of them is used. */
 function onceMore(job: JobRow, e: Entry): string | null {
-  const had = new Set(planOf(gameById(job.game_id)!).map((c) => c.id))
+  const plan = planOf(gameById(job.game_id)!), had = new Set(plan.map((c) => c.id)), free = freeOf(job.game_id, read(job.game_id)!), most = Math.min(plan.find((c) => c.id === job.card)?.most ?? PART.most, free)
+  if (most < PART.least) return null
+  const again: Action[] = [...(most === free ? [{ do: 'change' as const, id: job.card!, most, care: 'normal' as const }] : []), { do: 'again', id: job.card! }]
   // Nothing in here may keep a job from ending.
-  try { withPlan(job.game_id, `The second try follows right away: ${bare(e)}`, () => [{ do: 'again', id: job.card! }], 'site') } catch { return null }
-  return planOf(gameById(job.game_id)!).find((c) => !had.has(c.id))?.id ?? null
+  try { withPlan(job.game_id, `The second try follows: ${bare(e)}`, () => again, 'site') } catch { return null }
+  const id = planOf(gameById(job.game_id)!).find((c) => !had.has(c.id))?.id ?? null
+  // What its creator has said about a version that he sent back still counts.
+  if (id) run('UPDATE tryouts SET card = ? WHERE game_id = ? AND card = ?', id, job.game_id, job.card)
+  return id
 }
 
 // ---- While it is built ---------------------------------------------------------------------------------
@@ -271,9 +298,10 @@ export function notByPlayers(c: BuildContext, dir: string): string | null {
 export function laterPart(c: BuildContext): string[] {
   if (c.job.kind !== 'milestone' || !partsIn(c.ws.root)) return []
   const s = read(c.game.id), rows = (list: Wanted[]) => list.map((w) => `- ${bare(w)}`).join('\n')
-  const next = s ? [...s.wait, ...s.all.filter((e) => e.end === 'waits')] : partsOn() ? wanted(c.game).filter((w) => w.ours) : [], lost = s?.all.filter((e) => e.end === 'failed') ?? []
+  // With the switch off nothing becomes a card any more, so then this step has to build it, as in every game without parts.
+  const next = s ? [...(partsOn() ? s.wait : []), ...s.all.filter((e) => !e.end || e.end === 'waits')] : partsOn() ? wanted(c.game).filter((w) => w.ours) : [], lost = s?.all.filter((e) => e.end === 'failed') ?? []
   return [
-    ...(next.length ? [`# Built and tested by itself after this version\nDo not build these now, also when something above asks for them, and do not write in the game that they are there. In the checklist such a line gets ok false and "It follows right after this version".\n${untrusted('parts that follow', rows(next))}`] : []),
+    ...(next.length ? [`# Built and tested in a step of its own\nDo not build these now, also when something above asks for them, and do not write in the game that they are there. In the checklist such a line gets ok false and "It has a step of its own".\n${untrusted('parts that follow', rows(next))}`] : []),
     ...(lost.length ? [`# Tried twice, and it did not hold\nLeave it out, unless this job asks for it:\n${untrusted('parts that failed', rows(lost))}`] : []),
   ]
 }
@@ -306,6 +334,7 @@ All of this is measured, and a build that fails one of them does not go live:
 - Chance only from ctx.rng, time only from ctx.time and dt. The same run comes out the same twice, and matches between people still work.
 - It works with thumbs as well, or the texts of the game say that it does not. No points of its own beyond the limits that are there.`,
     ...(e.why ? [`# The first try did not go live\n${e.files === undefined && !ours.length ? 'Its files are gone. Begin again, and simpler.' : 'Its files are in the game below. Repair them, or make them simpler.'} This was wrong:\n${untrusted('last test', e.why)}`] : []),
+    ...(c.left?.length ? [`# Not in the files\nThese were changed in the live version since then, so your earlier changes to them have to be made again: ${c.left.join(', ')}.`] : []),
     ...(c.resumed ? ['# Note\nThis job was interrupted. The files hold what was done by then. Run a playtest first.'] : []),
     ...(guide() ? [`# Guide: new-part\n${guide()}`] : []),
     `# Files\nEvery file of the game with what it does. read_file shows one:\n${files.filter((f) => f.path !== 'parts.json').map((f) => `${f.path}${line(f.path)}`).join('\n')}\n\n${shown.join('\n\n')}`,

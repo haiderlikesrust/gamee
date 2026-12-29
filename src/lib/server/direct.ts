@@ -115,7 +115,7 @@ function checkWords(row: GameRow, texts: string[]) {
 const textsOf = (a: Action) => (a.do === 'check' ? [a.check.text] : 'text' in a && a.text ? [a.text] : [])
 /** Pictures of their own, pointing and helpers are not there yet, so nothing of them is saved. */
 function onlyBuilt(a: Action): Action {
-  if (a.do === 'add') { const { at: _at, things: _things, from, ...rest } = a; return { ...rest, ...(from === 'check' && { from }) } }
+  if (a.do === 'add') { const { at: _at, things: _things, part: _part, from, ...rest } = a; return { ...rest, ...(from === 'check' && { from }) } }
   return a.do === 'set' && a.first ? { ...a, first: { hours: a.first.hours } } : a
 }
 
@@ -248,7 +248,7 @@ export function returnCard(gameId: string, version: number): void {
     if (!j?.card || !j.instructions || build?.cards?.some((c) => c.id === j.card) || grownOf(gameId, j.card)) return
     const { steps, busy, done } = standing(g), plan = fullPlan(build, steps)
     const at = plan.findLastIndex((c) => busy.has(c.id) || done.has(c.id) || steps.some((s) => s.starter && s.id === c.id)) + 1
-    const next = buildSchema.safeParse({ ...build, cards: plan.toSpliced(at, 0, { id: j.card, text: j.instructions, most: Math.min(Math.max(j.budget_usd, DIRECT.least), DIRECT.most), ...(j.care && { care: j.care }), ...(j.maker && j.maker !== g.builder && { by: j.maker }) }) })
+    const next = buildSchema.safeParse({ ...build, cards: plan.toSpliced(at, 0, { id: j.card, text: j.instructions, most: Math.min(Math.max(j.budget_usd, DIRECT.least), DIRECT.most), ...(j.care && { care: j.care }), ...(j.maker && j.maker !== g.builder && { by: j.maker }), ...(partOf(gameId, j.card) && { part: true as const }) }) })
     // A full plan has no room for it. Then it only stands in the diary.
     if (next.success) save(g, next.data)
   })

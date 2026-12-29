@@ -104,7 +104,9 @@ export function noteOwnPart(dir: string, name: string, files: string[]): void {
   const had = partsIn(dir)
   if (!had) return
   const slug = name.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30).replace(/-+$/, '')
-  const next = partsFileSchema.safeParse({ ...had, parts: [...had.parts.filter((p) => p.id !== `own-${slug || 'part'}`), { id: `own-${slug || 'part'}`, v: 1, files }] })
+  // Names in other letters can come to the same id, and then both stand under it.
+  const id = `own-${slug || 'part'}`, same = had.parts.find((p) => p.id === id)?.files.filter((f) => existsSync(path.join(dir, f))) ?? []
+  const next = partsFileSchema.safeParse({ ...had, parts: [...had.parts.filter((p) => p.id !== id), { id, v: 1, files: [...new Set([...files, ...same])].slice(0, 12) }] })
   if (next.success) writeFileSync(path.join(dir, PARTS_FILE), written(next.data))
 }
 
@@ -130,7 +132,8 @@ function usedIn(dir: string, read: (dir: string, f: string) => string | null): S
     const text = seen.has(f) ? null : read(dir, f)
     if (text === null) continue
     seen.add(f)
-    for (const m of text.matchAll(/(?:\bfrom|\bimport)\s*["'](\.{1,2}\/[^"']+)["']/g)) open.push(path.posix.join(path.posix.dirname(f), m[1]!))
+    // Only where a line begins, so one that was turned into a comment does not count.
+    for (const m of text.matchAll(/(?:^|;)\s*(?:import\s*(?:[^"'`;]*?\bfrom\s*)?|export\b[^"'`;]*?\bfrom\s*)["'](\.{1,2}\/[^"']+)["']/gm)) open.push(path.posix.join(path.posix.dirname(f), m[1]!))
   }
   return seen
 }
@@ -146,9 +149,10 @@ function wentAround(fixed: readonly string[], from: string, now: string): string
   const own = fixed.map((f) => ({ f, lines: longLines(text(from, f) ?? '') })).filter((x) => x.lines.size >= 4)
   for (const { path: f } of listFiles(now)) {
     if (!f.endsWith('.js') || fixed.includes(f)) continue
-    const code = text(now, f)
-    if (code === null || code === text(from, f)) continue
-    const has = longLines(code), copied = own.find((x) => [...x.lines].filter((l) => has.has(l)).length > x.lines.size * COPY)
+    const code = text(now, f), was = text(from, f)
+    if (code === null || code === was) continue
+    // What stood in both of them before is nothing that this build has copied.
+    const has = longLines(code), had = longLines(was ?? ''), copied = own.find((x) => [...x.lines].filter((l) => has.has(l) && !had.has(l)).length > x.lines.size * COPY)
     if (copied) return `${f} is a copy of ${copied.f}, and that is a protected file. Delete the copy and call the file as it is. ${TOLD}`
   }
   return null

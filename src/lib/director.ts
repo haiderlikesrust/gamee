@@ -77,8 +77,9 @@ export const cardSchema = z.object({
   /** Own pictures that belong to it. */
   things: z.array(z.string().regex(ID)).min(1).max(DIRECT.things).optional(),
   /** Whose idea it was, when not the creator's. */
-  /** part: something that no finished part does, put there by the site right after the first version, see ai/missing-part.ts. */
-  from: z.enum(['helper', 'players', 'check', 'part']).optional(),
+  from: z.enum(['helper', 'players', 'check']).optional(),
+  /** Something that no finished part does, put there by the site right after the first version, see ai/missing-part.ts. A key of its own: a site or worker from before passes over it, and could not read the settings of the game with another word in `from`. */
+  part: z.literal(true).optional(),
 }).refine((c) => isOwn(c.id) === (c.text !== undefined), 'Only an own card has a text, and it needs one')
 export type Card = z.infer<typeof cardSchema>
 
@@ -282,7 +283,7 @@ export function priceOf(id: string, plan: readonly Card[], steps: readonly Step[
   const rest = Math.max(cost - f.carried, Math.min(cost, lim.minJob))
   if (step?.starter) return price(rest, lim.minJob)
   // People wait for a missing part, so it begins with less than it may cost at most.
-  if (card.from === 'part') return price(rest, Math.min(rest, DIRECT.least))
+  if (card.part) return price(rest, Math.min(rest, DIRECT.least))
   // Own cards are paid from what is there. A step also waits until all steps before it were earned, so that something stays for repairs.
   const before = step ? plan.slice(0, at + 1).filter((c) => !c.skip && !isOwn(c.id)).reduce((n, c) => n + mostOf(c, steps, build), 0) : 0
   return price(rest, rest, before)
@@ -318,7 +319,7 @@ export function nextCard(o: {
   if (p.missing > 0) return { id, go: false, why: 'money', missing: p.missing }
   const daily = o.build?.daily
   // It never keeps the others waiting for a limit that it does not fit into.
-  if (card.from === 'part' && daily !== undefined) p.budget = Math.min(p.budget, daily)
+  if (card.part && daily !== undefined) p.budget = Math.min(p.budget, daily)
   if (daily !== undefined && p.budget > daily) return { id, go: false, why: 'limit', most: p.budget }
   if (daily !== undefined && (o.spentToday ?? 0) + p.budget > daily) return { id, go: false, why: 'day', until: o.dayEnds ?? o.now + DAY }
   return { id, go: true, budget: p.budget, tries: f.tries }
@@ -330,7 +331,7 @@ const own = { most: cardSchema.shape.most, by: cardSchema.shape.by, care: cardSc
 const no = <T extends z.ZodType>(s: T) => s.nullable().optional()
 const { first, live, repair, daily, by, care, grow } = buildSchema.shape
 export const actionSchema = z.discriminatedUnion('do', [
-  z.object({ do: z.literal('add'), text: words(DIRECT.cardText), ...own, at: placeSchema.optional(), things: cardSchema.shape.things, /** Before all others. */ next: z.literal(true).optional(), from: cardSchema.shape.from }),
+  z.object({ do: z.literal('add'), text: words(DIRECT.cardText), ...own, at: placeSchema.optional(), things: cardSchema.shape.things, /** Before all others. */ next: z.literal(true).optional(), from: cardSchema.shape.from, /** Only the site says this. */ part: cardSchema.shape.part }),
   z.object({ do: z.literal('change'), id: z.string().regex(ID), text: words(DIRECT.cardText).optional(), most: no(own.most.unwrap()), by: no(own.by.unwrap()), care: no(own.care.unwrap()) }),
   /** before null: at the end. */
   z.object({ do: z.literal('move'), id: z.string().regex(ID), before: z.string().regex(ID).nullable() }),
