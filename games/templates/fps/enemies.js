@@ -1,6 +1,4 @@
 import { STYLES, fighter, fighterOf, gun, mindOf, person, prepareBodies, prepareSquad, way } from '@ploot/engine'
-import { FROM } from './missions.js'
-import { ZONES } from './place.js'
 
 // Everybody who shoots back. One line per kind. How they think is the job of
 // fighter() in the engine: cover, bursts, going around, holding down, throwing
@@ -30,7 +28,7 @@ export function prepareEnemies(ctx, sides) {
   prepareBodies(ctx, [...own.map((e) => e.body(1)), ...plain.flatMap((e) => (e.person.style ? [e.person.style] : STYLES).map((style) => person({ ...e.person, style, seed: 1 }).hold(gun(e.gun))))])
 }
 
-/** on.fall(mob, hit), on.armour(mob), on.come(mob) for a man of a stage. hit.crit is a head shot, hit.cause says 'grenade' or 'strike'. */
+/** place: cover, posts and named as buildPlace gives them, from and zones as in missions.js and place.js. on.fall(mob, hit), on.armour(mob), on.come(mob) for a man of a stage. hit.crit is a head shot, hit.cause says 'grenade' or 'strike'. */
 export function createEnemies(ctx, place, on) {
   const { num, rng } = ctx, used = new Set(); let seed = rng.int(1, 9000), side = 'desert', hard = 0
   // Thumbs aim slower than a mouse.
@@ -76,17 +74,17 @@ export function createEnemies(ctx, place, on) {
     /** Side and strength of the men that come from now on. */
     of(mission) { side = mission.side ?? 'desert'; hard = mission.hard ?? 0; used.clear() },
     /** They run away and are gone once nobody looks. */
-    fallBack(men) { const p = ctx.player.position, far = Object.values(FROM).flat(); for (const m of men) { if (m.dead) continue; const [x, z] = far.filter((q) => Math.hypot(q[0] - p.x, q[1] - p.z) > 18).reduce((a, b) => (Math.hypot(a[0] - m.position.x, a[1] - m.position.z) < Math.hypot(b[0] - m.position.x, b[1] - m.position.z) ? a : b)); fighterOf(ctx, m)?.leave({ x, y: floor(x, z), z }) } },
+    fallBack(men) { const p = ctx.player.position, far = Object.values(place.from).flat(); for (const m of men) { if (m.dead) continue; const [x, z] = far.filter((q) => Math.hypot(q[0] - p.x, q[1] - p.z) > 18).reduce((a, b) => (Math.hypot(a[0] - m.position.x, a[1] - m.position.z) < Math.hypot(b[0] - m.position.x, b[1] - m.position.z) ? a : b)); fighterOf(ctx, m)?.leave({ x, y: floor(x, z), z }) } },
     /** Turns a group of a mission into calls that make one man each. */
     group(g, stage) {
-      const zone = Array.isArray(stage.zone) ? stage.zone : ZONES[stage.zone], op = room.together || undefined, extra = Math.round(g.who.length * (num('enemyCount') * (stage.count ?? 1) - 1)), who = [...g.who]
+      const zone = Array.isArray(stage.zone) ? stage.zone : place.zones[stage.zone], op = room.together || undefined, extra = Math.round(g.who.length * (num('enemyCount') * (stage.count ?? 1) - 1)), who = [...g.who]
       for (let i = 0; i < extra; i++) who.push(rng.pick(['rifleman', 'runner', 'breacher']))
       if (extra < 0) for (let i = 0; i > extra && who.length > 1; i--) who.splice(who.findIndex((k) => !ENEMIES[k].boss), 1)
       if (g.rooms !== undefined) {
         const h = place.named[stage.house], low = h.at[1] + g.rooms * 3 - 0.6, rooms = rng.shuffle(h.rooms.filter((r) => r.at[1] > low && r.at[1] < low + 2))
         return who.map((k, i) => () => { const r = rooms[i % rooms.length], p = h.doors[0]?.at ?? h.at, turn = Math.atan2(p[0] - r.at[0], p[2] - r.at[2]); return spawn(k, r.at, { op, ease: stage.ease, post: { at: r.at, turn }, yaw: turn, calm: 11, patience: 5 + i * 3 }) })
       }
-      const list = g.at ?? FROM[g.from]
+      const list = g.at ?? place.from[g.from]
       return who.map((k, i) => () => {
         const [x, z] = list[i % list.length], lap = Math.floor(i / list.length)
         return spawn(k, [x + lap * 0.9, floor(x, z), z + lap * 0.7], { op, zone, ease: stage.ease, goal: stage.at, calm: g.calm, yaw: g.turn, beat: g.beat?.map(([a, b]) => ({ at: [a, floor(a, b), b] })) })

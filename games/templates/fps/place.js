@@ -73,6 +73,8 @@ export const ZONES = {
 const FIRES = [[1.9, 23.6, 1], [-30.4, -0.4, 0.8]], SMOKE = [{ at: [-3.4, 2, -24], look: 'black', size: 1.5, density: 0.9 }, { at: [30, 6, -40], look: 'grey', size: 2.4, density: 0.7 }]
 /** Boxes of ammunition: x, z, turn. One is in the house, that is where it runs short. */
 export const AMMO = [[-5.4, 16.8, E], [-17.2, 3.6, W], [-29.4, -20.4, 0], [-12.8, -34.9, 0]]
+/** The field store at the tent, where the coin is spent. reach: metres. */
+export const STORE = { at: [-3.9, 41.2], reach: 2.6 }
 /** The pickup that takes the player home. */
 export const EXIT = { at: [1.2, -50.4], turn: 0.35 }
 
