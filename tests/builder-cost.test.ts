@@ -12,7 +12,7 @@ import { ECONOMY, FakeRouter, PRICE, sandbox, type Seen } from './builder-helper
 
 const project = process.cwd()
 const root = sandbox({ DEMO_AI_LIMIT_USD: '1000' })
-for (const p of ['games/ENGINE.md', 'games/docs', 'games/templates/fps']) cpSync(path.join(project, p), path.join(root, p), { recursive: true })
+for (const p of ['games/ENGINE.md', 'games/docs', 'games/templates/fps', 'games/templates/racer']) cpSync(path.join(project, p), path.join(root, p), { recursive: true })
 // Nothing is played here, so an empty engine for its look is enough.
 for (const d of ['public/engine/v1', 'engine-test/v1']) { mkdirSync(path.join(root, d), { recursive: true }); writeFileSync(path.join(root, d, 'engine-real.js'), '') }
 const pt = vi.hoisted(() => ({ shot: Buffer.alloc(0) }))
@@ -68,8 +68,8 @@ interface Work { bytes: number; reasoning: number }
 interface Result { status: string; usd: number; turns: number; written: number; firstUsd: number; prompt: number; trims: number }
 
 /** Works until the builder stops it: one new file per turn, a file read back on every second, a playtest on every third. */
-async function simulate(o: { builder: string; milestone: 'playable' | 'core'; /** starter: what a launch leaves for the first build, worked out by the site itself. */ budget: number | 'starter'; /** The budget of the whole build in dollars. */ target?: number; /** Creator fees that are there already, in dollars. */ earned?: number; work: Work; brief?: Brief; build?: Build }): Promise<Result> {
-  const id = `cost-${o.builder}-${o.budget}${o.brief ? '-brief' : ''}${o.target ? `-${o.target}-${o.earned ?? 0}` : ''}${o.build ? '-orders' : ''}-${perToken}`.replace('.', '-')
+async function simulate(o: { builder: string; milestone: 'playable' | 'core'; /** starter: what a launch leaves for the first build, worked out by the site itself. */ budget: number | 'starter'; /** The budget of the whole build in dollars. */ target?: number; /** Creator fees that are there already, in dollars. */ earned?: number; work: Work; brief?: Brief; build?: Build; /** The second game of a mix. All of it that may be read is read. */ second?: string }): Promise<Result> {
+  const id = `cost-${o.builder}-${o.budget}${o.brief ? '-brief' : ''}${o.target ? `-${o.target}-${o.earned ?? 0}` : ''}${o.build ? '-orders' : ''}${o.second ? '-mix' : ''}-${perToken}`.replace('.', '-')
   D.run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, cover, economy, creator, treasury, target_usd, created_at, launched_at)
          VALUES(?,?,'live',?,'fps',?,'Frost Line','FROST','Hold the line in the snow.','/x.webp',NULL,?,?,'t',?,1,1)`,
     // A creator of its own, because a wallet gets the starter money at once for two coins a day only.
@@ -79,6 +79,7 @@ async function simulate(o: { builder: string; milestone: 'playable' | 'core'; /*
   else L.post({ gameId: id, account: 'ops', kind: 'ops_fee', usd: 60_000_000, ref: id })
   if (o.brief) B.saveBrief(id, o.brief)
   if (o.build) D.run('UPDATE games SET settings = ? WHERE id = ?', JSON.stringify({ build: o.build }), id)
+  if (o.second) D.run('UPDATE games SET second = ? WHERE id = ?', o.second, id)
   router.chats = []
   let sent: string[] = []
   const r: Result = { status: '', usd: 0, turns: 0, written: 0, firstUsd: 0, prompt: 0, trims: 0 }
@@ -99,6 +100,7 @@ async function simulate(o: { builder: string; milestone: 'playable' | 'core'; /*
     const calls: [string, Record<string, unknown>][] = [['write_file', { path: o.milestone === 'playable' ? `new${turn}.js` : file, content }]]
     if (turn % 2 === 0) calls.push(['read_file', { path: turn % 4 ? 'enemies.js' : 'main.js' }])
     if (turn % 3 === 0) calls.push(['playtest', {}])
+    if (o.second && turn < 8) calls.push(['read_second', { file: ['TEMPLATE.md', 'kart.js', 'racers.js', 'track.js', 'rivals.js', 'main.js', 'gadgets.js'][turn - 1]! }])
     const out = Math.min(tokensOf(calls) + o.work.reasoning, seen.body.max_tokens)
     r.written += content.length
     const long = seen.body.model.startsWith('openai/') && r.prompt >= LONG
@@ -158,6 +160,22 @@ test('and it does with as many tokens as a real build had', async () => {
     expect(r.turns).toBeGreaterThanOrEqual(6)
   } finally { perToken = USUAL }
 })
+
+test('a mix of two games is built for the same money, with all of the second game read that may be', async () => {
+  perToken = MEASURED
+  try {
+    const r = await simulate({ builder: 'claude', milestone: 'playable', budget: 'starter', work: { bytes: 2_400, reasoning: 400 }, brief: BRIEF, second: 'racer' })
+    report('starter for a mix, with a brief and the tokens of a real build', r)
+    expect(r.status).toBe('passed')
+    expect(r.usd).toBeLessThanOrEqual(0.42)
+    expect(r.turns).toBeGreaterThanOrEqual(5)
+    // The second half of it is one step of nine dollars, and stays inside of it as well.
+    const core = await simulate({ builder: 'claude', milestone: 'core', budget: 9_000_000, work: { bytes: 4_000, reasoning: 900 }, brief: BRIEF, second: 'racer' })
+    report('core for a mix, $9.00, Opus', core)
+    expect(core.usd).toBeLessThanOrEqual(9)
+    expect(core.turns).toBeGreaterThanOrEqual(25)
+  } finally { perToken = USUAL }
+}, 120_000)
 
 /** As many locks and tests as a creator can have, all of them as long as they can be. */
 const ORDERS: Build = {

@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { expect, test, vi } from 'vitest'
-import { ECONOMY, sandbox } from './builder-helpers'
+import { ECONOMY, MANIFEST, sandbox } from './builder-helpers'
 
 const root = sandbox({ AI_MODE: 'demo' })
 const pt = vi.hoisted(() => ({ results: [] as boolean[] }))
@@ -109,4 +109,21 @@ test('a job stopped by a shutdown goes back in the queue with its try intact', a
   const job = J.createJob({ gameId: id, kind: 'milestone', milestone: 'playable', budget: 500_000 })!
   await B.runJob(job, AbortSignal.abort())
   expect(J.jobById(job)).toMatchObject({ status: 'queued', attempt: 0 })
+})
+
+test('a mix goes live with the demo builder as any other game, and nobody reads that the second half is in', async () => {
+  const other = path.join(root, 'games/templates/racer')
+  mkdirSync(other, { recursive: true })
+  writeFileSync(path.join(other, 'TEMPLATE.md'), '# Racer\n\nGuides: models\n')
+  writeFileSync(path.join(other, 'manifest.json'), JSON.stringify({ ...MANIFEST, template: 'racer', moments: [{ key: 'drift', label: 'a corner is drifted' }] }))
+  writeFileSync(path.join(other, 'main.js'), `import { defineGame } from '@ploot/engine'\nexport default defineGame({ update(dt, ctx) { ctx.moment('drift') } })\n`)
+  const id = await launched()
+  D.run('UPDATE games SET second = ? WHERE id = ?', 'racer', id)
+  for (const [milestone, budget] of [['playable', 500_000], ['core', 9_000_000]] as const) {
+    L.post({ gameId: id, account: 'ops', kind: 'ops_fee', usd: 20_000_000, ref: `mix-${milestone}` })
+    const job = J.createJob({ gameId: id, kind: 'milestone', milestone, budget })!
+    await B.runJob(job)
+    expect([milestone, J.jobById(job)!.error]).toEqual([milestone, null])
+  }
+  expect(D.all<{ message: string }>('SELECT message FROM events WHERE game_id = ?', id).map((e) => e.message).join('\n')).toMatch(/^(?![\s\S]* part is )[\s\S]*The demo builder cannot build the racing game part\./)
 })

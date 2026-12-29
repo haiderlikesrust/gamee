@@ -23,6 +23,7 @@ import { askTests, lostTests, openTests, ordersOf, overLocks, putBack, saidOf, t
 import { mapStack, readManifest } from './policy'
 import { MAX_IDLE, READ_ROOM, systemPrompt, taskPrompt } from './prompts'
 import { testTogether } from './roomtest'
+import { LONGER_SECONDS, readSecond, SECOND_ID, secondMissing, secondOf, secondReason, secondRoom, secondSeen, secondTools } from './second'
 import { signsGone } from './signs-part'
 import { describeSame, NOT_SAME } from './same'
 import { PlaytestUnavailable, requirePlaytest, sleep, TooSlowHere } from './stage'
@@ -72,6 +73,8 @@ export interface BuildContext {
   test(): Promise<TestOutcome>
   /** Our test of playing together with the files as they are now, for a report that has passed. It takes a minute or two. */
   testRooms(t: Tested): Promise<void>
+  /** For a mix, when the test player has not seen the second game in a report that has passed: it plays once more and longer. */
+  testSecond(t: Tested): Promise<void>
 }
 
 /** The job ended without a publishable build. publicReason is safe to show on the site. */
@@ -218,6 +221,13 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
         // The last build in `out` can be of other files.
         if (t.report.rooms === undefined && !('problems' in await build(work, out, game.id))) t.report.rooms = await testTogether(game.id, out, signal)
       },
+      async testSecond(t) {
+        if (!secondOf(game) || t.report.second?.length || 'problems' in await build(work, out, game.id)) return
+        const r = await playing((begun) => playtest(game.id, out, { signal, begun, seconds: LONGER_SECONDS }))
+        if (!r) return
+        t.report.second = r.report.second
+        t.report.moments = [...new Set([...t.report.moments, ...r.report.moments])]
+      },
     }
 
     // The last try ended because this machine was too slow to test. As long as it is, the model costs money for nothing.
@@ -254,6 +264,14 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
       if (context.guard.together) await context.testRooms(result.tested)
       const why = against(context.guard, work, result.tested.report) ?? (await context.soak())
       if (why) throw new BuildFailed(why, 'It did not pass the stricter tests for new parts of the world, so players do not get it.')
+      requireSameVersion(game)
+      requireMine(job)
+    }
+    // The demo builder writes no code, so it can bring no second half either.
+    if (env().AI_MODE !== 'demo' && secondMissing(context, result.tested.report)?.wall) {
+      await context.testSecond(result.tested)
+      const no = secondMissing(context, result.tested.report)
+      if (no) throw new BuildFailed(no.why, secondReason(game))
       requireSameVersion(game)
       requireMine(job)
     }
@@ -456,6 +474,8 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
   let reminded = false
   let roomsTold = false
   let testsTold = false
+  let secondTold = false
+  const tools = [...TOOLS, ...secondTools(c)], second = secondRoom(c, small)
   let looked = false
   const briefState = freshCheck()
   let lastReply = Date.now()
@@ -487,9 +507,9 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
     let reply
     try {
       reply = await chat({
-        model, messages, tools: TOOLS, maxTokens: small ? SMALL_OUTPUT : MAX_OUTPUT, minTokens: 1200, known, signal: c.signal,
+        model, messages, tools, maxTokens: small ? SMALL_OUTPUT : MAX_OUTPUT, minTokens: 1200, known, signal: c.signal,
         effort: small ? 'low' : 'medium',
-        cache: { session: job.id, shared: `builder-${game.template}` },
+        cache: { session: job.id, shared: `builder-${game.template}${tools.length > TOOLS.length ? `+${game.second}` : ''}` },
         // A hair under the real remainder, because the ledger rounds every charge up.
         budgetUsd: () => (left() - 10) / USD, onCharge: charge(milestoneNote(job)),
       })
@@ -515,7 +535,7 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
     const pictures: ContentPart[] = []
     const results: string[] = []
     const before = hashSource(ws.root)
-    const tests = played.size
+    const tests = played.size, unread = second.left
     for (const [i, call] of calls.entries()) {
       const args = parsed[i]
       let result: string
@@ -525,8 +545,10 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
         if (name === 'playtest') {
           const t = await test()
           const no = c.guard ? against(c.guard, ws.root, t.tested?.report ?? null) : null
-          result = t.text + locksNote() + (t.tested ? testLines(c.orders, t.tested.report) : '') + (no ? `\nNot good enough for a new part yet:\n${no}` : '')
+          result = t.text + locksNote() + (t.tested ? testLines(c.orders, t.tested.report) + secondSeen(c, t.tested.report) : '') + (no ? `\nNot good enough for a new part yet:\n${no}` : '')
           if (t.tested?.screenshot) pictures.push(await forModel(t.tested.screenshot))
+        } else if (name === 'read_second') {
+          result = readSecond(c, second, args)
         } else if (name === 'generate_texture') {
           if (textures >= MAX_TEXTURES) throw new ToolError(`The limit is ${MAX_TEXTURES} textures per job.`)
           texturePath(ws, args.name)
@@ -560,6 +582,13 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
             reminded = true
             throw new ToolError(`Not accepted yet. These rules of the creator still do nothing: ${waiting.join(', ')}. The task says what each one needs. Build them. If one is truly impossible in this game, call finish again.`)
           }
+          // The second game of a mix. Its own word is no proof: the test player has to have seen it.
+          if (secondMissing(c, lastPass!.report)) await c.testSecond(lastPass!)
+          const half = secondMissing(c, lastPass!.report)
+          if (half && (half.wall || !secondTold)) {
+            secondTold = true
+            throw new ToolError(`Not accepted${half.wall ? '' : ' yet'}. ${half.why}${half.wall ? '' : ' If it cannot be done with what is left of the budget, call finish again with ok false and one plain sentence why. Then it comes with a later step.'}`)
+          }
           // What is known by now is said before the long tests of playing together.
           const early = c.guard ? against(c.guard, ws.root, lastPass!.report) : null
           if (early) throw new ToolError(`Not accepted.\n${early}`)
@@ -587,7 +616,8 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
           const fixed = Array.isArray(args.fixed_bugs) ? args.fixed_bugs.filter((x): x is string => typeof x === 'string' && mine.has(x) && !(still && isSameBug(c.bugs, x))) : []
           if (job.kind === 'autofix' && !fixed.length && still && c.bugs.some((b) => b.message === NOT_SAME)) throw new ToolError(`Not accepted. ${describeSame(lastPass!.report.again)}`)
           if (job.kind === 'autofix' && !fixed.length) throw new ToolError('Not accepted. List the ids of the reports you fixed in fixed_bugs.')
-          const brief = checkBrief(c, args.checklist, briefState)
+          // What the test player has seen counts for the second game, and it stands in the report.
+          const brief = checkBrief(c, args.checklist, briefState).filter((x) => x.id !== SECOND_ID)
           const said = saidOf(c.orders, args.checklist).map((s) => ({ ...s, how: s.ok ? '' : publicText(s.how, 160) ?? 'It does not hold.' }))
           if (said.length) lastPass!.report.proofs = said
           return { notes: publicText(args.notes, 600) ?? fallbackNotes(job, highlights), tested: lastPass!, fixedBugs: fixed, brief }
@@ -602,7 +632,9 @@ async function modelBuild(c: BuildContext): Promise<BuildResult> {
       }
       results.push(result)
     }
-    idle = hashSource(ws.root) === before && played.size === tests ? idle + 1 : 0
+    // Reading the second game of a mix is work as well, and it ends by itself: there is only so much to read.
+    if (hashSource(ws.root) !== before || played.size !== tests) idle = 0
+    else if (unread - second.left < 1000) idle++
     if (idle >= MAX_IDLE) return lastChance(STUCK)
     const status = `\n[budget left: ${Math.max(0, Math.round((left() / job.budget_usd) * 100))} percent, turn ${turn} of ${MAX_TURNS}]${idleNote(idle)}`
     calls.forEach((call, i) => messages.push({ role: 'tool', tool_call_id: call.id, content: results[i]! + (i === calls.length - 1 ? status : '') }))

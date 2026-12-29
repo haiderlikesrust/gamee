@@ -5,6 +5,7 @@ import { chain } from './chain'
 import type { GameRef } from './chain/types'
 import { all, get, type GameRow } from './db'
 import { dataPath, env } from './env'
+import { withGuards } from './guards'
 import { fail, logError } from './http'
 import { DAY } from './rate'
 import { payoutsHeld } from './stops'
@@ -96,7 +97,7 @@ export function publishedManifest(gameId: string, n: number): Manifest {
   const key = `${gameId}/${n}`
   let m = manifests.get(key)
   if (!m) {
-    m = manifestSchema.parse(JSON.parse(readFileSync(/* turbopackIgnore: true */ dataPath('games', gameId, `v${n}`, 'manifest.json'), 'utf8')))
+    m = withGuards(manifestSchema.parse(JSON.parse(readFileSync(/* turbopackIgnore: true */ dataPath('games', gameId, `v${n}`, 'manifest.json'), 'utf8'))))
     if (manifests.size > 500) manifests.clear()
     manifests.set(key, m)
   }

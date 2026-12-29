@@ -23,8 +23,8 @@ const ten = (more: Partial<Contest> = {}): Contest => contest({ id: 'ten', name:
 const money = (contests: Contest[] = [], rules: Rule[] = []): Partial<Economy> => ({ rules, treasury: plan({ fees: fees({ prizes: 100 }), shop: { prizes: 100, events: 0, burn: 0 }, contests, rulePay: { share: 10, minHold: 0 }, matchPrize: { share: 5, minHold: 10_000 } }) })
 const coins = (id: string, key: string): Rule => rule({ id, when: { on: 'moment', key, nth: 1 }, then: [{ do: 'coins', coins: 50 }], limit: { times: 5, per: 'day' } })
 
-async function world(people: number, economy: Partial<Economy>) {
-  k.on(); const ws = Array.from({ length: people }, wallet), g = await k.game(economy, { buyers: ws, manifest: motorsport as unknown as Partial<Manifest>, earned: 3_000_000_000n })
+async function world(people: number, economy: Partial<Economy>, manifest: unknown = motorsport) {
+  k.on(); const ws = Array.from({ length: people }, wallet), g = await k.game(economy, { buyers: ws, manifest: manifest as Partial<Manifest>, earned: 3_000_000_000n })
   await k.syncGame(g.id); await k.claimGameFees(g.id, { force: true }); k.rounds.openRounds(g.id)
   return { ...g, ws, seats: (...i: number[]) => i.map((x) => ({ w: ws[x]!, from: `50.0.0.${x}` })) }
 }
@@ -125,6 +125,14 @@ describe('with others', () => {
     // The first one never came home, the others did.
     const b = await world(3, money([], rules)), y = await stage.begin(b.id, b.seats(0, 1, 2), race()); await y.end([null, 245, 262], { length: 330, why: 'time', seats: [0, 12_000, 12_000].map((score) => ({ ...awake, score, says: says(3, 1, 2) })), during: both(b, y, 0, 1, 2) })
     await worker(b.id); expect(counted(b)).toEqual(['0 lap', '1 home', '1 lap', '2 home', '2 lap']); toEndOfRules(b.id); await worker(b.id); expect(paid(b.id, '-r-').map(([w, n]) => [b.ws.indexOf(w), n]).sort()).toEqual([[0, 50], [1, 100], [2, 100]])
+  })
+  test('alone against computers in a public lobby: the laps and the finish pay, winning does not, also when the AI has left the safety words out of the manifest', async () => {
+    const bare = { ...motorsport, moments: motorsport.moments.map(({ key, label }) => ({ key, label })), match: { ...motorsport.match, least: undefined } }, rules = [coins('home', 'race-finished'), coins('lap', 'lap-finished'), coins('podium', 'podium'), coins('win', 'race-won')]
+    for (const manifest of [motorsport, bare]) {
+      const g = await world(1, money([], rules), manifest), m = await stage.begin(g.id, g.seats(0), race())
+      await m.end([245], { why: 'done', seats: [{ ...awake, score: 12_000, says: says(1) }], during: async () => { for (const id of ['home', 'lap', 'podium', 'win']) await k.play.ruleInRun(k.row(g.id), m.runs[0]!.sessionId, m.runs[0]!.runId, id) } })
+      await worker(g.id); expect(all("SELECT rule_id FROM rule_hits WHERE game_id = ? AND status <> 'void' ORDER BY rule_id", g.id).map((r) => r.rule_id)).toEqual(['home', 'lap'])
+    }
   })
   test('our server starts again in the middle of a race: nobody has won, and everything that was set aside is free again', async () => {
     const g = await world(3, money()), was = k.treasury.free(g.id, 'prizes'), m = await stage.begin(g.id, g.seats(0, 1, 2), race()); await m.end([null, null, null], { length: 90, why: 'restart', seats: honest }); await worker(g.id)

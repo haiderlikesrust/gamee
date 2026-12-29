@@ -33,7 +33,7 @@ function rules(at: string, tagOf: () => string): Pick<Held, 'cache' | 'headers'>
   // A game says which engine it means, see engineTag() in play.ts. Then a browser never has to ask again.
   if (at.startsWith('/engine/')) return { cache: (query) => (query === `?v=${tagOf()}` ? YEAR : 'public, max-age=0'), headers: open }
   if (at.startsWith('/game-assets/')) return { cache: () => 'public, max-age=3600', headers: open }
-  if (/^\/brand\/(clips|stars)\//.test(at)) return { cache: () => 'public, max-age=86400, stale-while-revalidate=604800', headers: {} }
+  if (/^\/brand\/(clips|stars|stage)\//.test(at)) return { cache: () => 'public, max-age=86400, stale-while-revalidate=604800', headers: {} }
   return { cache: () => 'public, max-age=0', headers: {} }
 }
 

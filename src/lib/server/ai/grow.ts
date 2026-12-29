@@ -18,6 +18,7 @@ import { madeHere } from './ask/can'
 import { strictFranchisesIn } from './flavor'
 import { grownOf, grownStates, viewOf, type Grown } from './grown'
 import { templateGuide } from './guides'
+import { secondOf } from './second'
 import { isBusy, isOpenLook, openRepair } from './jobs'
 import { openRequest } from './lock'
 import { aiPaused, chat, requireCredit, StoppedError, type ContentPart, type Message } from './openrouter'
@@ -138,11 +139,12 @@ export const kindOf = (t: TemplateId) => KINDS[t] ?? 'A part is a new place in t
 
 function aboutGame(g: GameRow, notes: string | null): string {
   const settings = settingsOf(g), m = liveManifest(g)!, { files } = sizeOf(g)!, grow = settings.build?.grow
+  const second = secondOf(g)
   const parts = grownStates(g).slice(0, 12), brief = storedBrief(g.id), waits = Object.values(settings.wishes).filter(Boolean)
   const versions = all<{ n: number; notes: string }>(`SELECT n, notes FROM versions WHERE game_id = ? AND status IN ('live','archived') ORDER BY n DESC LIMIT 8`, g.id)
   return [
     `# The game\nName: ${g.name}\nWhat its creator asked for:\n${untrusted('creator idea', g.prompt)}`,
-    `# What a part is in this game\n${kindOf(g.template as TemplateId)}`,
+    `# What a part is in this game\n${kindOf(g.template as TemplateId)}${second ? ` The game also has parts of ${second.name}, and they stay. A new part may use them.` : ''}`,
     grow?.words ? `# The direction its creator wants\nThis counts more than anything else you find.\n${untrusted('creator direction', grow.words)}` : '',
     settings.never ? `# What its creator never wants\n${untrusted('creator never', settings.never)}` : '',
     brief?.not.length ? `# What cannot be built here\n${untrusted('not possible', brief.not.map((n) => `- ${n.wish}`).join('\n'))}` : '',

@@ -9,6 +9,7 @@ import type { MatchFormat } from '../match'
 import { buybackAlone, buybackLeft, describeBuyback, describePrize, describeRule } from '../rules'
 import { coverComing } from './ai/cover-orders'
 import { inLine } from './ai/in-line'
+import { secondShown } from './ai/second'
 import { buildOf, isBuilt, MAX_ATTEMPTS, MOVED, stepPrice, stepsOf, takenDown } from './ai/jobs'
 import { versionFile } from './ai/versions'
 import { waitingRules } from './ai/wiring'
@@ -90,7 +91,7 @@ function change24h(gameId: string, now: number): number | null {
 }
 
 function card(row: GameRow, milestones: MilestoneView[], earned: number, together = togetherOf(row)): GameCard {
-  const now = Date.now()
+  const now = Date.now(), second = secondShown(row)
   const ways = together?.ways ?? [], inRooms = ways.length ? inRoomsOf(row.id) : 0
   const current = milestones.find((m) => m.state === 'building' || m.state === 'queued' || m.state === 'look') ?? milestones.find((m) => m.state === 'locked') ?? milestones.at(-1)!
   const target = BigInt(row.quote_target)
@@ -104,6 +105,7 @@ function card(row: GameRow, milestones: MilestoneView[], earned: number, togethe
     cover: coverOf(row),
     coverComing: coverComing(row),
     template: row.template as TemplateId,
+    ...(second && { second: second.template, ...(second.in && { secondIn: true as const }) }),
     creator: row.creator,
     // Only a launched coin has a page, and by then it has its address.
     mint: row.mint ?? '',

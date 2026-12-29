@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Image from 'next/image'
 import { B, List, Note, P, Prompt, Section, Table, To, Top } from '@/components/docs/parts'
 import { docsPage } from '@/lib/docs-pages'
-import { BETTER, PROMPTS } from '@/lib/server/docs-examples'
+import { BETTER, MIXED, PROMPTS } from '@/lib/server/docs-examples'
 import { starterOf } from '@/lib/server/starters'
 
 export const metadata: Metadata = { title: 'Describe your game', description: docsPage('describe').line }
@@ -52,6 +52,9 @@ export default function DescribePage() {
             )
           })}
         </ul>
+        <P>A description can also mix two of these games. Write what the player does in both, and the page says how it read you, for example “Racing game with parts of the shooter”. One press puts the other one first or leaves it out.</P>
+        <Prompt>{MIXED}</Prompt>
+        <P>The first game gives the rules, the look and the ways to play together. You start with that one alone, and the AI builds the parts of the second into it step by step. Some pairs fit better than others, and the page warns you when there is little room for the second.</P>
       </Section>
 
       <Section page="describe" id="questions">
