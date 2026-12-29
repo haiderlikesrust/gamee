@@ -159,7 +159,7 @@ export function partsPart(c: BuildContext): string[] {
   const free = all.filter((p) => p.how !== 'set' && !here.includes(p) && judged(c, p, m, here) === null)
   const own = file.parts.filter((p) => p.id.startsWith('own-') && p.files.length).flatMap((p) => p.files)
   const head = '# Parts\nFinished parts that are tried and tested. Before you write something new, look whether one does it: part({ find }). Take one only when this game needs it.'
-  const [ready, has] = [free.length ? 'Ready to take. part({ take }) copies the files and says how to connect them, so never write them again:' : '', here.length ? 'In this game already. Change them in place with edit_file:' : '']
+  const [ready, has] = [free.length ? 'Ready to take. part({ take }) copies the files and says how to connect them, so never write them again:' : '', here.length ? `In this game already. Change them in place with edit_file${fixed ? ', but not the protected files below' : ''}:` : '']
   const end = [own.length ? `Made for this game: ${own.slice(0, 8).join(', ')}.` : '', fixed].filter(Boolean)
   let room = TASK - [head, ready, has, ...end].join('\n').length - 80, cut = false
   const fitting = (list: Part[]) => list.flatMap((p) => { const l = `- ${partLine(p)}`; if (l.length + 1 > room) { cut = true; return [] } room -= l.length + 1; return [l] })
@@ -198,8 +198,10 @@ export async function partTool(c: BuildContext, args: Record<string, unknown>): 
   return what === 'show' ? show(c, all, p) : take(c, all, p)
 }
 
+const SMALL = new Set(['the', 'and', 'with', 'for', 'that', 'this', 'from', 'some', 'can', 'who', 'you', 'player', 'something'])
 function find(c: BuildContext, all: Part[], text: string): string {
-  const words = [...new Set(text.toLowerCase().match(/\p{L}{3,}/gu) ?? [])].map((w) => w.replace(/(?:ing|es|s)$/, '')).filter((w) => w.length > 2), said = new Set(wantedIn(text, all))
+  // The beginnings of the words, so that carry finds carried.
+  const words = [...new Set((text.toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter((w) => !SMALL.has(w)).map((w) => w.replace(/(?:ing|es|s)$/, '')).filter((w) => w.length > 2).map((w) => w.slice(0, Math.max(4, w.length - 2))))], said = new Set(wantedIn(text, all))
   const score = (p: Part) => (said.has(p) ? 5 : 0) + words.filter((w) => [p.id, p.name, p.what, ...p.gives, ...p.moments.map((x) => x.label), ...p.words].join(' ').toLowerCase().includes(w)).length
   const hits = all.map((p) => ({ p, n: score(p) })).filter((x) => !words.length || x.n > 0).sort((a, b) => b.n - a.n)
   if (!hits.length) return 'No part does this. Look for a call of the engine in your instructions, or build it in a new file.'
