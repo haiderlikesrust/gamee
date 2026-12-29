@@ -6,7 +6,7 @@ import { createHero } from './hero.js'
 // saved for the player, apart from the untouched world of the runs that count.
 // With the dial "crewPeace" friends build like this together, in one new land that is gone after the match.
 
-const BLOCKS = ['plank', 'cobble', 'stone_brick', 'brick', 'wood', 'glass', 'door', 'torch', 'lamp', 'birch_plank', 'pine_plank', 'birch_wood', 'pine_wood', 'sandstone', 'stone', 'moss_cobble', 'slate', 'dirt', 'grass', 'sand', 'snow', 'ice', 'leaves', 'wool', 'red_wool', 'yellow_wool', 'blue_wool', 'green_wool', 'fence', 'ladder', 'furnace', 'workbench', 'red_flower', 'yellow_flower', 'blue_flower', 'tall_grass']
+const BLOCKS = ['plank', 'cobble', 'stone_brick', 'brick', 'wood', 'glass', 'door', 'torch', 'lamp', 'birch_plank', 'pine_plank', 'birch_wood', 'pine_wood', 'sandstone', 'stone', 'moss_cobble', 'slate', 'dirt', 'grass', 'sand', 'snow', 'ice', 'leaves', 'wool', 'red_wool', 'yellow_wool', 'blue_wool', 'green_wool', 'fence', 'ladder', 'furnace', 'workbench', 'red_flower', 'yellow_flower', 'blue_flower', 'tall_grass', 'campfire', 'amber_seam', 'briar_tile', 'kiln_tile', 'chime_tile', 'farmland', 'wheat']
 
 export function createCalm(ctx, land) {
   const { sky } = land

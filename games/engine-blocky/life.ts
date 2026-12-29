@@ -22,7 +22,7 @@ export interface LifeWorld {
 
 let world: LifeWorld | null = null
 /** Light that is there without sun and torch, for land, bodies and loose things alike. Dark, but a wall is still a wall. open is GLSL for how much sky there is: the night outside has its own light. */
-export const floorLight = (open: string) => `(vec3(1.0, 1.06, 1.24) * (1. - .52 * ${open}))`
+export const floorLight = (open: string) => `mix(vec3(.34, .43, .67), vec3(.48, .51, .60), ${open})`
 /** Tells bodies which world lights them. blockWorld() calls it by itself. Pass null at the end. */
 export const useWorld = (w: LifeWorld | null) => { world = w }
 export const lifeWorld = () => world
@@ -45,7 +45,7 @@ const OPEN = { sky: 1, block: 0 }
 export const lightOf = (p: { x: number; y: number; z: number }) => world?.lightAt?.(p) ?? OPEN
 
 /** Filled by blockSky(): how much daylight there is (0 night, 1 day) and the colour torches throw. */
-export const glow = { day: { value: 1 }, torch: { value: new THREE.Color(1, 0.62, 0.3) } }
+export const glow = { day: { value: 1 }, torch: { value: new THREE.Color(1, 0.53, 0.21) } }
 
 // ---- SkinPen ---------------------------------------------------------------------
 

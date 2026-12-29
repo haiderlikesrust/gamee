@@ -1,13 +1,19 @@
 import { RECIPES } from '@ploot/engine'
 
+import { skiff } from './boat.js'
+import { coats, tailoring } from './armor.js'
+import { archery, bowItems } from './bow.js'
+
 // Things to make. The list of the bag, and the quick button that makes the next
 // useful thing with everything it needs on the way: planks, sticks, then the tool.
 
 /** Left out: what has no use in this game. Add your own recipes at the end. */
 const NO_USE = /_hoe$|^bucket$|^chest$/
-export const recipes = [...RECIPES.filter((r) => !NO_USE.test(r.make))]
+const basic = RECIPES.filter((r) => !NO_USE.test(r.make))
+export const recipes = [...basic, ...archery, ...tailoring, { make: 'boat', from: { plank: 5 } }, { make: 'campfire', from: { cobble: 3, coal: 1 } }]
 /** Your own things: { ruby: { name: 'Ruby', text: 'Shines.', paint: (p) => p.rect(5, 5, 6, 6, '#e03050') } } */
-export const items = {}
+export const items = { ...bowItems, ...coats, boat: skiff }
+export const heartRecipes = [...basic, ...RECIPES.filter((r) => r.make === 'chest')]
 
 /** How good a tool has to be for a block. 0 is the bare hand. */
 export const TIERS = ['', 'wood', 'stone', 'copper', 'iron', 'opal']

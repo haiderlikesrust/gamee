@@ -1,5 +1,6 @@
 import { blockHerd } from '@ploot/engine'
 import { MORE } from './crew.js'
+import { wardens } from './wardens.js'
 import { POINTS } from './points.js'
 
 // Day and night, the creatures, and the last fight. When the creator of the game
@@ -9,7 +10,7 @@ import { POINTS } from './points.js'
 /** A match takes half an hour at most. With others the beast comes so early that everybody sees the end. */
 const MATCH = 27
 
-export function createNights(ctx, land, { drops, beacons, points, crew = null }) {
+export function createNights(ctx, land, { drops, beacons, points, crew = null, mine = false }) {
   const { sky, world } = land, { hud, audio, room } = ctx, num = (k) => ctx.num(k), last = crew ? Math.max(1, Math.min(num('nights'), Math.floor(MATCH / (num('dayMinutes') + num('nightMinutes'))))) : num('nights')
   let beast = null, far = 0, fast = 0, won = false, awake = false, gone = 0
   /** The night that is on, or the last one there was. */
@@ -17,9 +18,10 @@ export function createNights(ctx, land, { drops, beacons, points, crew = null })
 
   const opts = {
     sky, drops, day: num('animals'), night: 0, cave: num('caveCreatures'),
-    power: () => num('creaturePower') + num('powerGrowth') * Math.max(0, sky.day - 1),
+    power: () => num('creaturePower') + num('powerGrowth') * Math.max(0, Math.min(sky.day, last + 1) - 1),
     names: { mossback: 'Old Mossback' },
     onBeaten(kind, mob) {
+      guards.beaten(kind)
       const n = POINTS.beaten[kind]
       if (kind !== 'mossback') ctx.moment('creature', kind)
       // Together everybody has beaten it and has won, not only whoever hit it last.
@@ -28,7 +30,7 @@ export function createNights(ctx, land, { drops, beacons, points, crew = null })
       if (kind === 'mossback') win()
     },
   }
-  const herd = blockHerd(ctx, opts), until = () => (sky.still ? 'Last until the next day' : 'Last until the morning')
+  const herd = blockHerd(ctx, opts), guards = wardens(ctx, land, herd), until = () => (sky.still ? 'Last until the next day' : 'Last until the morning')
   const count = () => { opts.night = Math.min(10, Math.round(num('nightCreatures') + num('nightGrowth') * Math.max(0, nightOf() - 1))) }
 
   function win() {
@@ -37,14 +39,14 @@ export function createNights(ctx, land, { drops, beacons, points, crew = null })
     hud.banner('The frontier is safe', 'The old beast is gone', 4); audio.play('win')
     ctx.time.after(3.2, () => ctx.run.end({ title: 'You saved the frontier' }))
   }
-  function wake() {
+  function wake(remaining = 0) {
     if (beast || won || awake) return
     awake = !!crew
     // The others leave room for this fight.
     opts.night = Math.min(opts.night, 2); ctx.moment('beast', nightOf())
     const p = (ctx.player.dead && room.folk.find((q) => !q.dead) || ctx.player).position, at = world.spawnSpots({ min: 18, max: 30, cave: false, room: 4 })[0] ?? world.spawnSpots({ min: 10, max: 45, room: 3 })[0] ?? p
     // Together the host says where, and update() finds it on every screen.
-    if (!crew || room.host) beast = herd.spawn('mossback', at, { health: (num('beastHealth') * (crew ? 1 + MORE.beast * (crew().most - 1) : 1)) / opts.power(), yaw: Math.atan2(p.x - at.x, p.z - at.z) })
+    if (!crew || room.host) beast = herd.spawn('mossback', at, { health: ((remaining || num('beastHealth')) * (crew ? 1 + MORE.beast * (crew().most - 1) : 1)) / opts.power(), yaw: Math.atan2(p.x - at.x, p.z - at.z) })
     hud.banner('Old Mossback is here', beacons.all ? 'The light has softened its hide' : `Its hide is stone. ${until()}`, 4.5)
     audio.music('dark', 1); audio.play('explosion', { volume: 0.6, pitch: 0.5 }); ctx.fx.shake(0.6)
   }
@@ -63,19 +65,23 @@ export function createNights(ctx, land, { drops, beacons, points, crew = null })
     if (n < 1 || won) return
     const got = points.add(POINTS.night * n); points.tally.nights = n; ctx.moment('morning', n)
     // With all beacons lit it can be beaten, so that fight goes on by day.
-    if (beast || awake) { if (n >= last && !beacons.all) ctx.run.end({ title: 'You lasted all the nights' }); return }
-    hud.banner(sky.still ? `Day ${sky.day}` : 'Morning', `Night ${n} is over, ${got} points`, 3); if (!sky.night) audio.music('calm', 0.4)
+    if (beast || awake) { if (n >= last && !beacons.all) { won = true; beast = null; ctx.run.end({ title: 'You lasted all the nights' }) }; return }
+    hud.banner(sky.still ? `Day ${sky.day}` : 'Morning', mine ? 'The night is over' : `Night ${n} is over, ${got} points`, 3); if (!sky.night) audio.music('calm', 0.4)
   }
   count()
   // A run may begin after dark. When that is the last night, the beast is on its way.
-  if (sky.late && Math.max(1, nightOf()) >= last) ctx.time.after(6, wake)
+  if (sky.late && Math.max(1, nightOf()) >= last) ctx.time.after(6, () => wake())
 
   return {
-    herd,
+    herd, guards,
+    resume(done, remaining) {
+      won = done; count()
+      if (!won && (remaining || beacons.lit.has('home') || (sky.late && nightOf() >= last))) wake(remaining)
+    },
     /** The night in which the beast comes. */
     last,
-    save(w) { w.u8((awake ? 1 : 0) | (won ? 2 : 0) | (fast ? 4 : 0)) },
-    load(r) { const f = r.u8(); awake = !!(f & 1); won = !!(f & 2); fast = f & 4 ? 1 : 0; count(); if (awake) opts.night = Math.min(opts.night, 2) },
+    save(w) { w.u8((awake ? 1 : 0) | (won ? 2 : 0) | (fast ? 4 : 0) | guards.cleared << 3) },
+    load(r) { const f = r.u8(); guards.cleared = f >> 3; awake = !!(f & 1); won = !!(f & 2); fast = f & 4 ? 1 : 0; count(); if (awake) opts.night = Math.min(opts.night, 2) },
     get beast() { return beast },
     get number() { return Math.max(1, nightOf()) },
     get called() { return fast > 0 },
@@ -83,10 +89,17 @@ export function createNights(ctx, land, { drops, beacons, points, crew = null })
     /** What to do when the beast is here and cannot be beaten yet. */
     get until() { return until() },
     /** The player wakes the old beacon: evening comes at once and the beast with it. */
-    call() { if (beast || fast || awake) return; fast = 1; hud.banner('The old beacon wakes', 'The beast has seen it', 3); if (!sky.late) sky.hour = Math.max(sky.hour, 18.25); ctx.time.after(4, wake) },
+    call() { if (beast || fast || awake) return; fast = 1; hud.banner('The old beacon wakes', 'The beast has seen it', 3); if (!sky.late) sky.hour = Math.max(sky.hour, 18.25); ctx.time.after(4, () => wake()) },
     /** How much of a hit goes through. */
     share: (mob) => (mob.kind === 'mossback' && !beacons.all ? num('beastHide') : 1),
     update(dt) {
+      // Leave slots for the three wardens, a birth and the last beast.
+      const full = ctx.mobs.count() >= 20
+      opts.day = full ? 0 : num('animals')
+      opts.cave = full ? 0 : num('caveCreatures')
+      if (full) opts.night = 0
+      else if (!beast && !awake) count()
+      guards.update(dt, beast)
       // Days and nights have their own length. A blocky day has 12.65 hours of light.
       sky.minutes = sky.late ? (num('nightMinutes') * 24) / 11.35 : (num('dayMinutes') * 24) / 12.65
       if (crew) {

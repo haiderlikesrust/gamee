@@ -1,4 +1,6 @@
-// What counts. Raise scoring.maxPerSecond and maxPerRun in manifest.json when you raise these.
+import manifest from './manifest.json'
+
+// All points for the survival run pass through one budget.
 
 export const POINTS = {
   /** First time each: the tools and stations. */
@@ -10,13 +12,24 @@ export const POINTS = {
   chest: 120, place: 150, night: 400, win: 5000, nightLeft: 1200,
 }
 
-export function createPoints(ctx, bag) {
+export function createPoints(ctx, bag, casual = false) {
   const seen = new Set(), tally = { beaten: 0, nights: 0, beacons: 0, ore: 0 }
-  const add = (n, at) => { const got = ctx.run.add(n); if (at) ctx.fx.number(at, `+${got}`, { color: '#ffe08a', big: n >= 1000 }); return got }
+  let credited = 0
+  const add = (n, at) => {
+    if (casual) return 0
+    const { maxPerRun, maxPerSecond } = manifest.scoring
+    const room = Math.min(maxPerRun, Math.floor(maxPerSecond * ctx.run.seconds)) - credited
+    const amount = Math.min(n, Math.floor(room / Math.max(1, ctx.run.multiplier)))
+    if (amount <= 0) return 0
+    credited += Math.round(amount * ctx.run.multiplier)
+    const got = ctx.run.add(amount)
+    if (at && got) ctx.fx.number(at, `+${got}`, { color: '#ffe08a', big: n >= 1000 })
+    return got
+  }
   return {
     tally, add,
     /** Pays only the first time in a run. Returns true when it did. */
-    once(key, n, text) { if (seen.has(key)) return false; seen.add(key); const got = add(n); if (POINTS.first[key]) ctx.moment('made', key); if (key === 'iron_pick') ctx.moment('iron-pick'); if (text) ctx.hud.toast(`+${got} ${text}`, { tone: 'good' }); return true },
+    once(key, n, text) { if (seen.has(key)) return false; seen.add(key); const got = add(n); if (POINTS.first[key]) ctx.moment('made', key); if (key === 'iron_pick') ctx.moment('iron-pick'); if (text) ctx.hud.toast(got ? `+${got} ${text}` : text, { tone: 'good' }); return true },
     /** Looks for new things in the bag. Returns true when there was one. */
     made() { let any = false; for (const s of bag.slots) if (s && POINTS.first[s.id] && !seen.has(s.id)) any = this.once(s.id, POINTS.first[s.id], bag.info(s.id).name)
       return any

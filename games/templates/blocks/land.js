@@ -1,4 +1,8 @@
-import { blockSky, blockWorld, ramp } from '@ploot/engine'
+import { blockSky, blockWorld, paintItem, ramp } from '@ploot/engine'
+
+import { hearth } from './farm.js'
+import { settle } from './villages.js'
+import { carve, masonry } from './vaults.js'
 
 // The place: the island, the camp with the old beacon, the four beacon sites, the
 // chests and the trees. Also what is saved of it.
@@ -12,7 +16,7 @@ export const LANDS = [
 ]
 const SKIN = { home: 'grass', forest: 'grass', desert: 'sand', snow: 'snowy_grass', peak: 'snow' }
 /** What lies in the chests. The first one stands in the camp. */
-const LOOT = { camp: { bread: 2, apple: 2, torch: 3 }, forest: { copper: 4, torch: 6, bread: 2 }, desert: { iron: 4, gold: 1, bread: 3 }, other: { iron: 2, coal: 4, apple: 3 } }
+const LOOT = { camp: { bread: 2, apple: 2, torch: 3, seeds: 4, meat: 1 }, forest: { copper: 4, torch: 6, bread: 2 }, desert: { iron: 4, gold: 1, bread: 3 }, other: { iron: 2, coal: 4, apple: 3 } }
 
 const SIGNS = {
   forest: ['...##...', '..####..', '.######.', '..####..', '.######.', '########', '...##...', '...##...'],
@@ -33,11 +37,22 @@ const old = (p) => { const t = ramp('#8b8f9a', 6, 0.04), d = ramp('#8b8f9a', 3, 
 export const PALETTE = { old_stone: { paint: old, hard: Infinity, tool: 'pick', sound: 'stone', drops: null } }
 for (const l of [...LANDS, { id: 'home', color: '#ffe08a' }]) for (const lit of [false, true]) PALETTE[`${l.id}_${lit ? 'fire' : 'cold'}`] = { paint: sign(l.id, l.color, lit), hard: Infinity, sound: 'stone', drops: null, light: lit ? 15 : 0 }
 
-/** Letters of a saved world at most. A save holds 32 KB, and 18,000 blocks of houses take 14. */
-const MOST = 32000
+Object.assign(PALETTE, masonry, { campfire: hearth })
+
+// Count the complete JSON, including both worlds and escaped quotes.
+function fits(keep) {
+  let bytes = 0
+  for (const ch of JSON.stringify({ start: {}, keep })) {
+    const n = ch.codePointAt(0)
+    bytes += n < 128 ? 1 : n < 2048 ? 2 : n < 65536 ? 3 : 4
+    if (bytes > 32768) return false
+  }
+  return true
+}
 
 export function createLand(ctx) {
   const world = blockWorld(ctx, { seed: ctx.num('worldSeed'), palette: PALETTE, keep: true })
+  for (const [id, b] of Object.entries(PALETTE)) paintItem(id, b.paint ?? ((p) => p.fill(b.color)))
   const sky = blockSky(ctx, { minutes: 0, start: 17.2, cover: 0.28, view: ctx.num('viewDistance') })
   const { yaw } = world.start, [sx, sy, sz] = world.cellAt(world.start.at), Y = sy - 1, fx = Math.sin(yaw), fz = Math.cos(yaw)
   /** Cell that is so many blocks ahead of the start and to the right of it. */
@@ -83,6 +98,8 @@ export function createLand(ctx) {
   for (const [a, r, n] of [[4, -10, 4], [-3, 9, 5], [13, -7, 4]]) oak(...from(a, r), n)
   const [lx, lz] = from(7, -4)
   for (let i = 0; i < 4; i++) world.set(lx + (Math.abs(fx) > 0.7 ? 0 : i), Y + 1, lz + (Math.abs(fx) > 0.7 ? i : 0), 'wood', Math.abs(fx) > 0.7 ? 2 : 1)
+  const [fireX, fireZ] = from(4, 4)
+  world.set(fireX, Y + 1, fireZ, 'campfire')
   const [cx, cz] = from(7, 1)
   world.set(cx, Y + 1, cz, 'chest', toCamp(cx, cz))
   for (const [a, r, b] of [[6, 2.4, 'cobble'], [15, 9, 'moss_cobble'], [6, 7, 'moss_cobble'], [14, 0.4, 'cobble']]) { const [x, z] = from(a, r); if (!world.get(x, Y + 1, z)) world.set(x, Y + 1, z, b) }
@@ -96,6 +113,8 @@ export function createLand(ctx) {
   for (let x = 8; x < world.size[0] - 8; x += 2) for (let z = 8; z < world.size[2] - 8; z += 2) { const y = ground(x, z); if (y > top[1]) top = [x, y, z] }
   sites.peak = beacon('peak', top[0], top[2], Math.min(top[1], world.size[1] - 7), [2, 1, 1, 3])
 
+  const halls = carve(ctx, world, sites, ground)
+  const towns = ctx.num('villages') ? settle(world, sites, ground, level) : []
   // ---- Trees, ores and chests, looked up once.
   const trunks = [], chests = new Map(), ores = {}
   for (let x = 1; x < world.size[0] - 1; x++) for (let z = 1; z < world.size[2] - 1; z++) for (let y = 1; y < world.size[1] - 2; y++) {
@@ -106,11 +125,13 @@ export function createLand(ctx) {
     else if (n === 'chest') chests.set(`${x},${y},${z}`, x === cx && z === cz ? LOOT.camp : LOOT[world.biomeAt(world.center(x, y, z).x, world.center(x, y, z).z)] ?? LOOT.other)
   }
 
+  for (const h of halls) for (const key of h.boxes) chests.set(key, h.loot)
+
   // ---- What stays. Every run for points gets the untouched island, so all begin at the same place. What somebody built in
   // peace is his: it is saved for him and there again next time.
-  const save = ctx.save({ keep: { peace: '' } }, () => land.saving?.())
+  const save = ctx.save({ keep: { peace: '', island: '' } }, () => land.saving?.())
   const land = {
-    world, sky, sites, chests, start: world.start,
+    world, sky, sites, chests, halls, towns, start: world.start,
     /** Free floor for a pack stand: ctx.spot(id, { at: land.stand, turn: land.standTurn }). */
     stand: world.center(...((c) => [c[0], Y + 1, c[1]])(from(3, -4))).setY(world.start.at.y).clone(), standTurn: yaw + Math.PI * 0.75,
     /** Puts the world of a mode in place: 'calm' is what this player has built, everything else is untouched. */
@@ -119,8 +140,13 @@ export function createLand(ctx) {
     get begin() { const at = world.start.at.clone(); if (world.solid(sx, sy, sz) || world.solid(sx, sy + 1, sz)) at.y = world.top(at.x, at.z).y; return at },
     /** calm.js puts a function here while somebody builds in peace. It is called right before the game is saved. */
     saving: null,
-    /** Saves the peaceful world. False when it has grown too large for a save: then the last state that fits stays. */
-    keep() { const text = world.pack(), fits = text.length <= MOST; if (fits) save.keep.peace = text; return fits },
+    get saved() { return save.keep.island },
+    /** Replace one whole snapshot only when both worlds still fit. */
+    keep(id = 'peace', text = world.pack()) {
+      if (!fits({ ...save.keep, [id]: text })) return false
+      save.keep[id] = text
+      return true
+    },
     /** Middle of the nearest trunk that still stands, or null. not("x,y,z") leaves some out. */
     tree(p, not = null) {
       let best = null, near = 1e9

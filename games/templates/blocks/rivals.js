@@ -48,8 +48,8 @@ export function createRivals(ctx, arena, duelOf) {
       const k = d > 2.3 ? 1 : d < 1.4 ? -0.6 : 0, a = Math.sin(time.now * 1.3 + this.seat.n) * 0.7
       this.dx = (x / l) * k + (z / l) * a; this.dz = (z / l) * k - (x / l) * a
       if (d < 3 && this.hit <= 0) {
-        this.hit = 0.62 + Math.random() * 0.3; duelOf().company.hits(this.seat)
-        if (Math.random() < num('rivalSkill')) room.blow(s, 13 * num('hitDamage'), { from: { x: me.position.x, z: me.position.z }, knock: 5, by: this.seat.n })
+        this.hit = 0.62 + ctx.rng.next() * 0.3; duelOf().company.hits(this.seat)
+        if (ctx.rng.chance(num('rivalSkill'))) room.blow(s, 13 * num('hitDamage'), { from: { x: me.position.x, z: me.position.z }, knock: 5, by: this.seat.n })
       }
     }
     /** One block after the other around the own heart. What was dug away is put there again. */
@@ -58,7 +58,7 @@ export function createRivals(ctx, arena, duelOf) {
       if (far > 3.6) { this.go(dt, at, 3); return }
       const free = this.wait <= 0 && this.mine.left > 0 && SHELL.find(([i, j, k]) => !world.solid(cell[0] + i, cell[1] + j, cell[2] + k) && !world.taken(cell[0] + i, cell[1] + j, cell[2] + k))
       this.tool = 'cobble'
-      if (free) { const c = [cell[0] + free[0], cell[1] + free[1], cell[2] + free[2]]; this.wait = 1.5 + Math.random() * 1.4; world.center(...c, A); this.turnTo(A); duelOf().share.builds(this.seat, ...c, (this.laid += 1) % 3 ? 'cobble' : 'plank'); duelOf().company.hits(this.seat) } else {
+      if (free) { const c = [cell[0] + free[0], cell[1] + free[1], cell[2] + free[2]]; this.wait = 1.5 + ctx.rng.next() * 1.4; world.center(...c, A); this.turnTo(A); duelOf().share.builds(this.seat, ...c, (this.laid += 1) % 3 ? 'cobble' : 'plank'); duelOf().company.hits(this.seat) } else {
         // Around the heart, with an eye on the lake.
         const a = time.now * 0.25 + this.seat.n, x = at.x + Math.sin(a) * 3 - this.me.position.x, z = at.z + Math.cos(a) * 3 - this.me.position.z, l = Math.hypot(x, z)
         if (l > 0.7) { this.dx = x / l; this.dz = z / l; this.fast = 0.45 }
@@ -81,7 +81,7 @@ export function createRivals(ctx, arena, duelOf) {
         this.path = null; this.turnTo(at); this.tool = 'stone_pick'; this.works = true
         const l = at.distanceTo(eye)
         for (let t = 0.4; t < l; t += 0.2) { const c = world.cellAt(A.copy(eye).lerp(at, t / l)); if (world.solid(...c) && !world.get(...c).startsWith('heart')) { this.digs(dt, c); return } }
-        if (this.hit <= 0) { this.hit = 0.55 + Math.random() * 0.2; duel.blow(this.seat, h); duel.company.hits(this.seat) }
+        if (this.hit <= 0) { this.hit = 0.55 + ctx.rng.next() * 0.2; duel.blow(this.seat, h); duel.company.hits(this.seat) }
         return
       }
       this.go(dt, at, 2.2)

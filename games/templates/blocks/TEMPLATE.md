@@ -1,6 +1,6 @@
 # Block frontier (blocks)
 
-First person block world, 160 by 160 blocks, with forest, desert, snow, a lake, mines and ores. The player digs, makes tools, builds, eats and fights what comes at night. Four beacons stand in four lands and each takes better things to light. With all four burning the old beacon in the camp calls the beast, and beating it wins. On the seventh night it comes by itself. A second button in the menu, "Build in peace", gives every block, no creatures and no points.
+First person block world, 160 by 160 blocks, with forest, desert, snow, a lake, mines and ores. The player digs, makes tools, builds, eats and fights what comes at night. Four beacons stand in four lands and each takes better things to light. With all four burning the old beacon in the camp calls the beast, and beating it wins. On the seventh night it comes by itself. "Build in peace" gives every block, no creatures and no points. "My world" keeps a survival island with nights. Both are unranked.
 
 Good for: mining and building, survival, crafting, exploring, islands, space colonies, farms, peaceful builders, anything with a world the player can change. Works without changes, so keep it running after every edit.
 
@@ -14,12 +14,18 @@ Engine: players, first-person, third-person, physics, enemies
 | `manifest.json` | name, theme, controls, scoring limits, `params` | rename, tune |
 | `main.js` | connects the parts, what E does with a block, chests, end facts | add a block that does something |
 | `land.js` | `LANDS` (the beacons and what they need), `LOOT`, `SIGNS`, `PALETTE` (own blocks), the camp and the sites, what stays between runs | change the place, add blocks |
+| `boat.js` | skiff, animated oars, buoyancy and wake | tune water travel |
+| `farm.js`, `animals.js` | the field clock, campfires, breeding and the wolf | change food, growth and animal behavior |
+| `villages.js` | sites, houses, street patrols, trader | change the houses, lines or swaps |
+| `caves.js`, `vaults.js`, `wardens.js` | winding ore galleries, three halls and their guards | change tunnels, traps and boss patterns |
 | `beacons.js` | `createBeacons`: needs, lighting, fires | change what a beacon is |
+| `bow.js`, `armor.js`, `boxes.js` | arrows, wearable coats and painted boxes | tune damage, materials and colors |
 | `make.js` | `recipes`, `items`, which pick an ore needs, the order of the quick button | add things to make |
 | `quest.js` | `createQuest`: the next step on screen and its marker | change the goal or the hints |
 | `nights.js` | `createNights`: creatures by day and night, the beast, how a run ends | change the danger |
 | `hero.js` | `createHero`: both views, digging, hitting, placing, eating, skins, keys | change how it plays |
 | `points.js` | `POINTS`: everything that counts | change the score |
+| `homestead.js` | saved survival | change what My world remembers |
 | `calm.js` | the unranked building mode and its blocks | change the builder |
 | `crew.js`, `duel.js`, `arena.js`, `rivals.js` | playing with other people | see the guide blocks-together |
 | `title.js` | `VIEW`, `titleCast`: the picture behind the menu | change the title |
@@ -32,11 +38,14 @@ The world has its own colours: they are painted into the blocks. `accent` colour
 
 ## Params
 
-All but the first two are read at the start of a run. Multiply a number of your own by the dial it belongs to, or that dial does less than its text says.
+World seed, view, caves, wardens and villages are read in setup. Other tuning is read at the start of a run or while playing. Multiply a number of your own by the dial it belongs to, or that dial does less than its text says.
 
 | Param | Default | Meaning | Sensible range |
 |---|---|---|---|
 | `worldSeed` | 7 | another number is another island | any whole number. Look at the camp and the four sites after a change |
+| `villages` | 1 | add both villages at setup | 0 or 1 |
+| `deepCaves` | 5 | extra chambers in the lower galleries | 0 to 8 |
+| `briarBoss`, `kilnBoss`, `chimeBoss` | 1 | forest sweep, desert fire fan and snow ice burst. Each can be turned off | 0 or 1 |
 | `viewDistance` | 130 | metres until the land is lost in haze | 70 to 160 |
 | `dayMinutes`, `nightMinutes` | 3.4, 2.2 | real minutes of light and of dark | 1.5 to 10, 1 to 5 |
 | `nights` | 7 | the night the beast comes | 2 to 12 |
@@ -46,6 +55,8 @@ All but the first two are read at the start of a run. Multiply a number of your 
 | `walkSpeed`, `runSpeed`, `jumpPower` | 4.6, 6.8, 7.8 | below 6.8 a jump does not reach the next block | 3.5 to 6, 5 to 9, 7.4 to 10 |
 | `reach` | 5 | metres the hand reaches | 4 to 7 |
 | `digSpeed` | 1.15 | speed of all digging | 0.8 to 3 |
+| `rowSpeed` | 9 | boat speed before sprint and perks | 6 to 12 |
+| `arrowSpeed` | 28 | launch speed in metres per second | 18 to 42 |
 | `hitDamage`, `hitRate` | 1, 2.4 | multiplies the damage of the thing in the hand, hits per second | 0.5 to 3, 1.5 to 4 |
 | `fallDamage` | 6 | damage per metre a second above a safe fall. 0 is none | 0 to 12 |
 | `animals`, `nightCreatures`, `caveCreatures` | 8, 4, 3 | how many live near the player at one time | 0 to 14, 0 to 8, 0 to 6 |
@@ -55,12 +66,13 @@ All but the first two are read at the start of a run. Multiply a number of your 
 | `beaconHealth` | 15 | more health with every beacon | 0 to 40 |
 | `beaconCost` | 1 | multiplies all needs of the beacons | 0.4 to 2 |
 | `forestStone`, `forestCoal`, `desertCopper`, `desertCoal`, `snowIron`, `snowCopper`, `peakGold`, `peakOpal` | 10, 4, 8, 6, 8, 6, 6, 4 | what the beacons take | 2 to 30 |
+| `cropSeconds`, `wolfDamage` | 48, 9 | time to ripe wheat, bite damage | 6 to 180, 3 to 15 |
 | `appleChance`, `wheatChance` | 0.1, 0.16 | food from leaves and high grass | 0 to 0.5 |
 | `duelSeats`, `rivalSkill` | 6, 0.62 | against each other: computers fill up to so many, and how well they fight | 2 to 8, 0.2 to 1 |
 | `aloneMatch`, `matchMinutes` | 0, 6 | 1: somebody alone plays the match of hearts against computers, so many minutes | 0 or 1, 3 to 12 |
 | `crewPeace` | 0 | 1: friends build in peace, no creatures and no points | 0 or 1 |
 
-Points are in `POINTS` in `points.js`. A run that lights all beacons and beats the beast on the third day is worth about 29,000. If you raise points or add ways to earn them, raise `scoring` too. The limits must hold for a perfect player with the easiest dials, times 1.9 for the best tier and score item: a win in two minutes for `maxPerSecond`, twelve long nights of fighting for `maxPerRun`.
+Points are in `POINTS` in `points.js`. A run that lights all beacons and beats the beast on the third day is worth about 29,000. Keep the scoring limits. The survival budget checks elapsed time and the run multiplier. The limits must hold for a perfect player with the easiest dials, times 1.9 for the best tier and score item: a win in two minutes for `maxPerSecond`, twelve long nights of fighting for `maxPerRun`.
 
 ## Dials and moments
 
@@ -76,6 +88,34 @@ The creator turns the dials in `manifest.json` without a build, and makes rules 
 "Build in peace" is a `casual` mode: nothing counts there, and its world is saved for the player. No points, no moments, no rule of the creator, no time limit, no item used up.
 
 **Light and weather.** The creator can pick a light. Then it stands still while the clock goes on: `sky.late` says that the clock has night, `sky.still` is the light that was picked or null, and `sky.night` is what counts for creatures. Always night means creatures all the time, always day means none above the ground, and the beast still comes after the last day. A rule that changes the time moves the clock itself, so its night is a real one. Use `sky.late` for everything that counts nights and `sky.night` for everything that needs darkness.
+
+## My world
+
+A solo casual title button. Like peace it has no points, ranked entry, creator rules or consumables. One `ctx.save` call holds two strings in `keep` because the engine resets `start` for all casual buttons. Only My world reads the survival string. Never read either string in a ranked run or a room.
+
+`world.pack()` stores changed blocks and their states. The survival record adds occupied slots and wear, the player, clock, beacon and warden flags, unfinished crops, loose items, nearby livestock, wolf bond and finale. Normal wandering enemies and shots do not persist. After death return at camp with the bag. Finish the last fight or survive the last night to end the run. On reopening, the island stays available for building and surviving. Both worlds together must fit in 32 KiB. When full, the last complete snapshot stays and the game warns the player. Undo changes to make space.
+
+## On the water
+
+Make a boat from five planks. Hold it at the surface of the lake or sea and press E or Use. Move to row. Jump, reach land or use it again to pack it. It stays in the bag. Teammates see the hull and oars. Block light drives the warm torch pools and cool cave shadows. The ripples, glints and flame flicker are visual only.
+
+## Food and friends
+
+Take seeds and meat from the camp chest. Tall grass drops seeds too. Use seeds on grass, dirt or farmland and use ripe wheat to gather two wheat and two seeds. Up to 96 plants grow at once. Digging early gets a seed back. Use meat on the glowing campfire or make another one with coal and three cobble.
+
+Hold meat near the gray wolf and use it to make a friend. The wolf fights nearby enemies. Feed a pair within eight blocks two wheat (woollies or longears), two apples (rootlings) or two seeds (cluckers). Young animals grow for 50 seconds. Animals need a rest between births. The team shares the wolf, fields and animals. Set `animals` to 0 to start without animals.
+
+## Villages
+
+Reedbank and Clay Hill each have two houses and a striped stall. Face a person and press E or Use. At the trader hold two wheat for twelve arrows or four gold for iron armor. If the game has a shop, hold an opal to open it. The opal stays in the bag. Patrols use the shared sky clock. The homes also stand in peace, without their residents.
+
+## Equipment
+
+Use a workbench to make a bow from four sticks and wool. Two sticks and one cobble make eight arrows anywhere. Hold Dig to fire and aim above distant targets. Each arrow stops on the first wall or creature. The strongest coat in the bag is worn automatically. Leather, iron and gold block 18%, 32% and 46% of damage. Press V to see the helmet and vest. These recipes are for survival and team play. Hearts keeps its own equipment.
+
+## Below the beacons
+
+Look for the lit ladder arch nine blocks east or west of each of the first three beacons. Let go to descend, hold Jump to climb. Step off bright floor tiles before they fire. Back away from Briar Bell, dodge the fan of Kiln Eye, and keep moving against Glass Chime. They drop gold and opal. The far arches lead to a geode under camp and the old mine. Only Old Mossback ends the hunt.
 
 ## With other people
 

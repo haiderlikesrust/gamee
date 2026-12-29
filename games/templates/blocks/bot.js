@@ -4,7 +4,7 @@ import { createWalker } from './walk.js'
 // The test player. It follows the same steps as the panel at the top left: goes to
 // the place, digs, makes, puts down torches in the dark, and fights what comes near.
 
-const HOSTILE = /trudger|springer|lampling|lurker|mossback/
+const HOSTILE = /trudger|springer|lampling|lurker|mossback|briar|kiln|chime/
 const spot = new THREE.Vector3()
 let mind
 
@@ -56,6 +56,16 @@ export function bot(ctx, g) {
     else { m.skip.add(m.chest); m.chest = null }
   }
 
+  // The camp chest has enough meat to make a friend before leaving.
+  if (!g.crew && !g.animals.tame && now < 18 && bag.count('meat')) {
+    const wolf = ctx.mobs.list.find((q) => q.kind === 'wolf' && !q.dead)
+    if (wolf && wolf.distance() < 18) {
+      if (wolf.distance() > 2.6) { b.goTo(wolf.position); walk.hop(p); return }
+      if (b.aimAt(wolf.center(spot), 0.4) < 0.25 && pick((id) => id === 'meat')) b.press('interact')
+      return
+    }
+  }
+
   // 2. Dark: a torch on the floor two steps ahead. The one in the hand shines too, so it is decided once.
   const light = world.lightAt(p.eye)
   if (light.sky < 0.3 && light.block < 0.5 && now > m.torch && p.grounded) { m.lay = now + 1; m.torch = now + 4 }
@@ -65,6 +75,25 @@ export function bot(ctx, g) {
     return
   }
 
+  // On the way out of the forest, explore one hall. Give up if the ladder
+  // was dug away or the route takes too long.
+  const hall = land.halls[0]
+  if (!g.crew && !m.visited && g.beacons.lit.has('forest') && !beast) {
+    m.visitUntil ??= now + 44
+    const near = Math.hypot(p.position.x - hall.entry.x, p.position.z - hall.entry.z)
+    if (now > m.visitUntil || g.nights.guards.cleared & 1) m.visited = true
+    else if (p.position.y < 12) {
+      if (hall.at.distanceTo(p.position) > 4) { b.goTo(hall.at); return }
+      m.visited = true
+    } else if (near < 2) {
+      b.hold('jump', false)
+      b.aimAt(spot.copy(hall.entry).setY(p.eye.y - 5), 0.35)
+      if (near > 0.32) b.goTo(hall.entry)
+      return
+    }
+    else if (walk.go(p, hall.entry, 1.2)) return
+    else m.visited = true
+  }
   const goal = quest.goal
   if (!goal) return
   // 3. Digging something: the nearest block of its kind that can be reached.

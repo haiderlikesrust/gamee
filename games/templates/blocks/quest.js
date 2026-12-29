@@ -12,7 +12,7 @@ export function createQuest(ctx, land, { bag, beacons, points, nights }) {
   const { world, sites } = land, { hud, input } = ctx, close = new Set()
   let shown = null, show = 0, clock = 0, goal = null, offer = null, steps = null, inside = false, entered = false
   const near = (s) => close.has(s)
-  const fight = () => ctx.mobs.nearest(ctx.player.position, 6, (m) => !m.dead && !/woolly|rootling|clucker|longear/.test(m.kind)) !== null
+  const fight = () => ctx.mobs.nearest(ctx.player.position, 6, (m) => !m.dead && !/woolly|rootling|clucker|longear|wolf/.test(m.kind)) !== null
 
   /** Where to look for an ore: first the old mine, and once there the nearest one, also behind rock. */
   function mine(p, name) {

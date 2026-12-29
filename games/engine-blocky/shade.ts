@@ -92,7 +92,11 @@ const FINISH = /* glsl */ `
   float open = skyL * skyL, held = uHeld.w - distance(-vViewPosition, uHeld.xyz) * .85;
   if (uHeld.w > .5) blockL = max(blockL, held / 15. * (.86 + .14 * max(dot(normal, normalize(uHeld.xyz + vViewPosition)), 0.)));
   reflectedLight.directDiffuse = reflectedLight.directDiffuse * smoothstep(.02, .5, skyL) * mix(1., shutL, .55) + lamps * shutL;
-  vec3 torch = uTorch * (blockL * blockL * 4.2 * (1. - .72 * uDay * open));
+  // Amber pools recede into cooler shadow. The slow flicker changes only
+  // the picture, never spawn light, mining or game time.
+  float flame = 1. + .024 * sin(uTime * 5.3) + .014 * sin(uTime * 11.1);
+  vec3 torch = mix(uTorch, vec3(1., .77, .48), smoothstep(.68, 1., blockL))
+    * (blockL * blockL * 5.35 * flame * (1. - .72 * uDay * open));
   reflectedLight.indirectDiffuse = (reflectedLight.indirectDiffuse * mix(.03, 1., open) + BRDF_Lambert(diffuseColor.rgb) * (torch + ${floorLight('open')})) * shutL * vDim;
   totalEmissiveRadiance += diffuseColor.rgb * shine * 2.6;
 }`
@@ -166,8 +170,19 @@ ${DECODE}\n${LIGHT}\nfloat c0(vec3 p){ vec2 q = p.xz - vec2(cell.xz); return q.x
           n = mix(n, .4 + (ease(flat2 * vec2(.21, .33) + t * .06) - .5) * .22, blur);
           int k = int(clamp(floor((n - .22) * 1.75 * 5.), 0., 4.));
           float edge = pow(1. - abs(dot(normalize(vViewPosition), normalize(vNormal))), 3.);
-          diffuseColor = lava ? vec4(uLava[k], 1.) : vec4(uWater[k], mix(.68, .96, edge));
-          shine = lava ? 1. : 0.;${hint(`diffuseColor = vInfo.x > .5 ? vec4(uLava[2], 1.) : vec4(uWater[2], .8); shine = vInfo.x > .5 ? 1. : 0.;
+          // Crossed, pixel-stepped ripples. The troughs stay transparent
+          // head-on. Grazing angles pick up the sky and broken silver crests.
+          vec3 lake = uWater[k] * vec3(.70, 1.13, 1.08);
+          float crest = 0.;
+          if (!lava) {
+            float wave = sin(grid.y * 6. + grid.x * 1.7 + t * 1.8 + n * 5.)
+                       + sin(grid.x * 3.2 - grid.y * 4.2 - t * 1.3);
+            crest = smoothstep(1.43, 1.7, wave) * (1. - blur) * skyL * uDay;
+            lake = mix(lake, vec3(.028, .23, .36), .16 + .13 * wave);
+            lake += vec3(.34, .59, .66) * crest;
+          }
+          diffuseColor = lava ? vec4(uLava[k], 1.) : vec4(lake, mix(.54 + .2 * crest, .95, edge));
+          shine = lava ? 1. : crest * .28;${hint(`diffuseColor = vInfo.x > .5 ? vec4(uLava[2], 1.) : vec4(uWater[2], .8); shine = vInfo.x > .5 ? 1. : 0.;
 ${PLAIN_LIGHT}`)}`],
         ['#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal) * (gl_FrontFacing ? 1. : -1.), nonPerturbedNormal = normal;'], ['#include <lights_fragment_begin>', LAMPS], ['#include <lights_fragment_end>', FINISH],
         ['#include <opaque_fragment>', `#ifdef USE_FOG\n if (!lava) outgoingLight = mix(outgoingLight, fogColor * mix(.03, 1., skyL * skyL), edge * .55);\n#endif\n#include <opaque_fragment>`],

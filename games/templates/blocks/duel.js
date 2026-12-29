@@ -1,8 +1,7 @@
-import { blockChests, blockCompany, blockDrops, blockHerd, inventory, RECIPES, shareWorld } from '@ploot/engine'
+import { blockChests, blockCompany, blockDrops, blockHerd, inventory, shareWorld } from '@ploot/engine'
 import { createLights, GROUND, WIDE } from './arena.js'
-import { crewRecipes } from './crew.js'
 import { createHero } from './hero.js'
-import { hasTool, items, makeAll, plan, tierOf, wanted } from './make.js'
+import { hasTool, heartRecipes, items, makeAll, plan, tierOf, wanted } from './make.js'
 import { createPoints } from './points.js'
 import { createRivals } from './rivals.js'
 
@@ -43,7 +42,7 @@ export function createDuel(ctx, arena) {
   room.comeBack({ after: REST, at: spotOf, while: (seat) => (heartOf(seat)?.left ?? 0) > 0 })
   let phase = 'build', beaten = 0, broken = 0, next = 0, told = 0, alarm = 0
 
-  const bag = inventory(ctx, { key: 'KeyQ', pad: 2, recipes: crewRecipes(RECIPES), items, start: room.format?.kit.find ? BARE : KIT }), drops = blockDrops(ctx, { bag }), points = createPoints(ctx, bag)
+  const bag = inventory(ctx, { key: 'KeyQ', pad: 2, recipes: heartRecipes, items, start: room.format?.kit.find ? BARE : KIT }), drops = blockDrops(ctx, { bag }), points = createPoints(ctx, bag)
   // No creatures here. This only finds who stands in front of the sword.
   const herd = blockHerd(ctx, { sky, day: 0, night: 0, cave: 0 })
   /** Nobody leaves his own land while the walls stand, not with his hands either. Hearts and what is under them stay. */
