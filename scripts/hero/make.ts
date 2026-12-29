@@ -9,11 +9,10 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { add, bake, box, check, cross, joinMeshes, lathe, len, mirrored, moved, part, reduce, shifted, sub, toMesh, tree, triangles, unit } from './kit'
-import * as body from '../../assets-source/hero/wild/body'
-import * as aero from '../../assets-source/hero/wild/aero'
-import * as cabin from '../../assets-source/hero/wild/cabin'
-import * as wheels from '../../assets-source/hero/wild/wheels'
-import { WHEEL } from '../../assets-source/hero/wild/lines'
+
+// The workshop is not in git and not on the server, so its parts are only asked for when somebody runs this.
+const wild = (name) => import(new URL(`../../assets-source/hero/wild/${name}.ts`, import.meta.url).href)
+const [body, aero, cabin, wheels, { WHEEL }] = await Promise.all(['body', 'aero', 'cabin', 'wheels', 'lines'].map(wild))
 
 const args = process.argv.slice(2), val = (n, d) => { const i = args.indexOf('--' + n); return i < 0 ? d : args[i + 1] }, RAYS = args.includes('--quick') ? 24 : Number(val('rays', 128))
 const out = val('out', join(dirname(fileURLToPath(import.meta.url)), '../../public/game-assets/real/race/car-wild.bin')), t0 = Date.now(), say = (...a) => console.log(((Date.now() - t0) / 1000).toFixed(1).padStart(6), 's ', ...a)
