@@ -10,7 +10,7 @@
   "tried": ["motorsport", "gunrace"],
   "needs": ["course", "car", "race"],
   "gives": ["controls"],
-  "holds": ["camera", "fire", "hand", "back"],
+  "holds": ["camera", "hand", "back"],
   "params": {},
   "dials": [],
   "moments": [],
