@@ -111,10 +111,10 @@ export async function runJob(jobId: string, stop: AbortSignal = new AbortControl
   const found = jobById(jobId)
   const job = found?.status === 'queued' ? claimJob(jobId) : found
   if (!job || job.status !== 'running') return
-  return onClock(job.id, job.game_id, () => runClaimed(job, signal))
+  return onClock(job.id, job.game_id, () => runClaimed(job, stop))
 }
 
-async function runClaimed(job: JobRow, signal: AbortSignal): Promise<void> {
+async function runClaimed(job: JobRow, stop: AbortSignal): Promise<void> {
   const work = jobDir(job.game_id, job.id)
   const out = `${work}-out`
   noteStep(job.id, 'read')

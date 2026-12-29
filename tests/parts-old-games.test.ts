@@ -14,7 +14,7 @@ const pt = vi.hoisted(() => ({ shot: Buffer.alloc(0) }))
 vi.mock('../src/lib/server/ai/stage', async (original) => ({ ...(await original<typeof import('../src/lib/server/ai/stage')>()), requirePlaytest: async () => {} }))
 vi.mock('../src/lib/server/ai/playtest', async (original) => ({
   ...(await original<typeof import('../src/lib/server/ai/playtest')>()),
-  playtest: async () => ({ screenshot: pt.shot, report: { ok: true, reasons: [], readyMs: 500, runStarted: true, runsEnded: 1, bestScore: 10, errors: [], blocked: [], blank: false, fps: { average: 60, low: 50 }, drawCalls: 50, triangles: 900, moments: [], rules: [], stands: [], waiting: [], software: false, browser: 'test', durationMs: 1 } }),
+  playtest: async (_: string, __: string, o: { quick?: boolean } = {}) => ({ screenshot: pt.shot, report: { ok: true, reasons: [], readyMs: 500, runStarted: true, runsEnded: 1, bestScore: 10, errors: [], blocked: [], blank: false, fps: { average: 60, low: 50 }, drawCalls: 50, triangles: 900, moments: [], rules: [], stands: [], waiting: [], software: false, browser: 'test', durationMs: 1, ...(!o.quick && { again: { same: true, runs: 2, other: 2 } }) } }),
 }))
 const D = await import('../src/lib/server/db'), L = await import('../src/lib/server/ledger'), O = await import('../src/lib/server/ai/openrouter'), V = await import('../src/lib/server/ai/versions'), J = await import('../src/lib/server/ai/jobs')
 const { runJob } = await import('../src/lib/server/ai/builder'), { fixedProblem } = await import('../src/lib/server/ai/parts')

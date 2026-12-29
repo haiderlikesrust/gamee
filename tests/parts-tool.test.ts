@@ -9,6 +9,9 @@ import { MANIFEST, sandbox } from './builder-helpers'
 // The library of parts for the builder: its labels, parts.json, the protected files, and the tool that copies a part.
 // With small made-up parts in a throwaway project folder. A take that is refused must leave every file as it was.
 
+// No game is hidden today. The parts of the next one must not be shown before it is ready.
+vi.mock('../src/lib/types', async (real) => ({ ...(await real<typeof import('../src/lib/types')>()), TEST_GAMES: ['gunrace'] }))
+
 const root = sandbox({ PARTS: 'on' })
 const L = await import('../src/lib/server/ai/parts')
 const { bundle, readManifest, scanSource } = await import('../src/lib/server/ai/policy')

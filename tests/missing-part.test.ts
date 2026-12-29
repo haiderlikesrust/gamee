@@ -15,13 +15,13 @@ vi.mock('../src/lib/server/ai/stage', async (original) => ({ ...(await original<
 const busy = async () => { pt.together++; pt.most = Math.max(pt.most, pt.together); await new Promise((r) => setTimeout(r, pt.wait)); pt.together-- }
 vi.mock('../src/lib/server/ai/playtest', async (original) => ({
   ...(await original<typeof import('../src/lib/server/ai/playtest')>()),
-  playtest: async (_: string, dir: string, o: { seconds?: number; signal?: AbortSignal } = {}) => {
+  playtest: async (_: string, dir: string, o: { seconds?: number; signal?: AbortSignal; quick?: boolean } = {}) => {
     pt.seen.push({ dir, seconds: o.seconds })
     if (pt.hang && !/[\\/]v\d+$/.test(dir)) await new Promise((_, no) => o.signal!.addEventListener('abort', () => no(new Error('Stopped')), { once: true }))
     if (o.seconds === 60) await busy()
     // The version that is live has nothing of the new part.
     const now = /[\\/]v\d+$/.test(dir) ? {} : { ...pt.usual, ...(o.seconds === 60 ? {} : pt.next.shift()) }
-    return { screenshot: pt.shot, report: { ok: true, reasons: [], readyMs: 500, runStarted: true, runsEnded: 1, bestScore: 10, errors: [], blocked: [], blank: false, fps: { average: 60, low: 50 }, drawCalls: 50, triangles: 90_000, moments: [], rules: [], stands: [], waiting: [], software: false, browser: 'test', durationMs: 1, ...now } }
+    return { screenshot: pt.shot, report: { ok: true, reasons: [], readyMs: 500, runStarted: true, runsEnded: 1, bestScore: 10, errors: [], blocked: [], blank: false, fps: { average: 60, low: 50 }, drawCalls: 50, triangles: 90_000, moments: [], rules: [], stands: [], waiting: [], software: false, browser: 'test', durationMs: 1, ...(!o.quick && { again: { same: true, runs: 2, other: 2 } }), ...now } }
   },
 }))
 vi.mock('../src/lib/server/ai/roomtest', async (original) => ({ ...(await original<typeof import('../src/lib/server/ai/roomtest')>()), testTogether: async () => { pt.rooms++; await busy(); return [] } }))

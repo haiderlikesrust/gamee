@@ -32,8 +32,8 @@ describe('what is said about it', () => {
   })
   test('another starting game has it, but only one that people can choose', () => {
     const says = (open?: string[]) => fit([gun], { ...shooter, open }).no[0]!.says
-    expect(says()).toBe('Shoot from the car: this does not work in the shooter.')
-    expect(says(['fps'])).toBe(says())
+    expect(says(['fps'])).toBe('Shoot from the car: this does not work in the shooter.')
+    expect(says()).toBe(says(['fps', 'gunrace']))
     expect(says(['fps', 'gunrace'])).toBe('Shoot from the car: this does not work in the shooter. This one has it: the armed race.')
     expect(fit([gun], { template: 'gunrace', look: 'real', matches: false })).toEqual({ ready: ['car-gun'], no: [] })
   })
