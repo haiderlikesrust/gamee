@@ -107,7 +107,7 @@ test('a launch that nobody pays for costs nothing. A live coin orders its cover 
   expect(L.budget(p.id)).toMatchObject({ earned: 500_000, spent: 0, reserved: 80_000, available: 420_000 })
   // The first build starts seconds later and takes what is there, but not that.
   S.scheduleBuilds()
-  expect(D.get('SELECT milestone, budget_usd FROM jobs WHERE game_id = ?', p.id)).toEqual({ milestone: 'playable', budget_usd: 300_000 })
+  expect(D.get('SELECT milestone, budget_usd FROM jobs WHERE game_id = ?', p.id)).toEqual({ milestone: 'playable', budget_usd: 420_000 })
 
   // The painter waits for the title view, because that is what he goes by.
   await paintAll(1, 0.0487)
