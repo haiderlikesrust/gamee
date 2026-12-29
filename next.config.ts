@@ -9,7 +9,7 @@ const openToGames = [
 ]
 
 /** Pages that look the same to everybody who is not signed in: nothing on the server asks who it is. With a page that does, take it out here. */
-const same = [...['/', '/how', '/stats', '/create', '/try/:kind', '/g/:slug', '/play/:slug'].map((source) => ({ source, ...share(2) })), { source: '/explore', ...share(2, 'ploot-explore') }]
+const same = [...['/', '/how', '/stats', '/create', '/building', '/try/:kind', '/g/:slug', '/play/:slug'].map((source) => ({ source, ...share(2) })), { source: '/explore', ...share(2, 'ploot-explore') }]
   .map(({ source, ...h }) => ({ source, headers: Object.entries(h).map(([key, value]) => ({ key, value })) }))
 
 const config: NextConfig = {
@@ -37,6 +37,7 @@ const config: NextConfig = {
       ...same,
       // A clip keeps its name when a game changes, so a visitor may see the old one for a day more.
       { source: '/brand/clips/:file', headers: [{ key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' }] },
+      { source: '/brand/players/:file', headers: [{ key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' }] },
       { source: '/brand/stars/:file', headers: [{ key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' }] },
       {
         source: '/((?!api/play|engine|game-assets).*)',

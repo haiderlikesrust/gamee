@@ -3,6 +3,9 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { ClipButton } from '@/components/clip/clip-button'
+import { useClip } from '@/components/clip/use-clip'
+import { useMyName } from '@/components/profile/use-my-name'
 import { LinkCard } from '@/components/together/link-card'
 import { RoomWindow } from '@/components/together/room-window'
 import { intoLobby, readGoal, setHash, useRoom } from '@/components/together/use-room'
@@ -56,8 +59,11 @@ export function TryWindow({ game }: { game: TryGame }) {
   const full = useFullscreen()
   const can = useCanFullscreen()
   const side = useSideways()
+  // The name of the game, and no logo: it has no coin.
+  const clip = useClip(frame, { title: game.name, logo: null, player: useMyName() }), { runStart: clipStart, runEnd: clipEnd } = clip
   const { phase, load, reload, running, last, purse, setPurse, muted, setMuted } = useTry(game, frame, {
     paused: open || others || held,
+    onRun: useCallback((on: boolean) => (on ? clipStart() : clipEnd()), [clipStart, clipEnd]),
     onCoins: useCallback(() => setOpen(true), []),
     onBoard: useCallback(() => setNotice({ id: Date.now(), text: 'Practice runs are not ranked. A game with a coin has a leaderboard.' }), []),
   })
@@ -237,6 +243,8 @@ export function TryWindow({ game }: { game: TryGame }) {
       )}
       {/* Beside a phone held sideways there is no room for a sentence. The game's own screen has the score. */}
       {place === 'alone' && side && notice && <p role="status" key={notice.id} className="pointer-events-none absolute left-(--bar) right-0 top-1.5 z-10 mx-3 w-fit animate-sheet-in rounded-3xl bg-surface px-4 py-1.5 text-[13px] font-medium text-ink shadow-float">{notice.text}</p>}
+
+      {place === 'alone' && phase === 'ready' && !running && <ClipButton clip={clip} className={shown && !side ? 'bottom-[calc(var(--foot)+1rem)]' : undefined} />}
 
       {place === 'alone' && !shown && (
         <button type="button" aria-label="Pause and show the bar" onClick={() => setHeld(true)} className="group absolute left-1/2 top-[env(safe-area-inset-top)] z-10 flex h-8 w-24 -translate-x-1/2 touch-none justify-center pt-1">

@@ -468,6 +468,7 @@ export function WalletButton({ className }: { className?: string }) {
         <p className="num select-all break-all rounded-control bg-sunken px-4 py-3 text-[15px] dark:bg-line/50">{address}</p>
         {isDemo && <p className="mt-3 text-[15px] text-ink-2">A throwaway wallet that lives only in this browser. It holds play money, so never send real SOL to it.</p>}
         <ButtonLink href="/earned" tone="ink" className="mt-5 w-full" onClick={() => setOpen(false)}>What you have earned</ButtonLink>
+        <ButtonLink href="/me" className="mt-2 w-full" onClick={() => setOpen(false)}>Your player page</ButtonLink>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <Button onClick={copy}>{copied ? 'Copied' : 'Copy address'}</Button>
           <Button onClick={() => { setOpen(false); disconnect().catch((e: unknown) => toast(errorText(e), 'bad')) }}>Disconnect</Button>

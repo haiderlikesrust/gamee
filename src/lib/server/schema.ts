@@ -634,6 +634,24 @@ CREATE INDEX IF NOT EXISTS fees_in_game ON fees_in(game_id, at);
 -- The coin of the site itself, one row or none. Pages pin it and show it in gold. Only a fresh signature of the owner writes it.
 CREATE TABLE IF NOT EXISTS platform_coin (one INTEGER PRIMARY KEY CHECK (one = 1), mint TEXT NOT NULL, game_id TEXT NOT NULL REFERENCES games(id), by_wallet TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
 
+-- ---- Player pages, see profile.ts. A row is there only when a player has made one, and it goes away when he deletes it. ----
+CREATE TABLE IF NOT EXISTS profiles (
+  wallet TEXT PRIMARY KEY,
+  -- The last part of its address. Small letters only, so two can never look the same.
+  handle TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  face INTEGER NOT NULL DEFAULT 0,
+  -- open: others can see it. found: search engines may list it. Both are off until the player wants them.
+  open INTEGER NOT NULL DEFAULT 0, found INTEGER NOT NULL DEFAULT 0,
+  -- ProfileShows as JSON.
+  shows TEXT NOT NULL DEFAULT '{}',
+  -- The owner of the site has closed it, and why.
+  off_at INTEGER, off_why TEXT,
+  made_at INTEGER NOT NULL, changed_at INTEGER NOT NULL,
+  -- When the handle was last changed.
+  named_at INTEGER NOT NULL
+) STRICT;
+
 -- Demo chain state. Unused on devnet and mainnet.
 CREATE TABLE IF NOT EXISTS demo_pools (mint TEXT PRIMARY KEY, state TEXT NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS demo_balances (owner TEXT NOT NULL, mint TEXT NOT NULL, amount TEXT NOT NULL, PRIMARY KEY (owner, mint)) STRICT;

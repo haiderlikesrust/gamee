@@ -5,6 +5,7 @@ import { all, booksHeld, get, kvGet, run, tx, type GameRow } from '../src/lib/se
 import { noteAtOnce } from '../src/lib/server/ai/in-line'
 import { claimJob, jobById, renewLease, requeueExpired } from '../src/lib/server/ai/jobs'
 import { runJob } from '../src/lib/server/ai/builder'
+import { beforePicture } from '../src/lib/server/ai/before-picture'
 import { coverSweep } from '../src/lib/server/ai/cover'
 import { orderMissing } from '../src/lib/server/ai/cover-orders'
 import { paintNext, resetPainters } from '../src/lib/server/ai/cover-queue'
@@ -227,6 +228,8 @@ async function main() {
     loop('rollback', MINUTE, () => errand('now', () => rollbackCheck(stopping.signal))),
     // Every game gets a picture of its own title view. With real AI that is what its cover is painted from.
     loop('views', 3 * SECOND, () => errand('calm', () => coverSweep(stopping.signal), true)),
+    // What a game looked like before its first build, for the page "Building now".
+    loop('pictures', 3 * SECOND, async () => { const done = await errand('calm', () => beforePicture(stopping.signal), true); if (done) log(`[pictures] ${done}`) }),
     ...Array.from({ length: PAINTERS }, () => loop('covers', 2 * SECOND, painter)),
     // Coins that had to wait for their starter money, and pictures that nobody has ordered.
     loop('orders', MINUTE, () => { startAllLate(); orderMissing() }),

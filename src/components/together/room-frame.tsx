@@ -34,7 +34,7 @@ export function rulesInRoom(game: Pick<GameDetail, 'economy' | 'waitingRules' | 
 /** Read instead of the game by somebody who came in while a match of the version before was running. */
 export const CHANGED = 'This game has just been updated. You come in with the next match.'
 
-export interface RoomFrameHandle { focus: () => void }
+export interface RoomFrameHandle { focus: () => void; /** The frame itself, for the recorder of clips. */ el: () => HTMLIFrameElement | null }
 
 const writing = () => !!document.activeElement?.matches('input, textarea')
 
@@ -153,7 +153,7 @@ export function RoomFrame({ game, account, link, view, paused, docked, onNote, o
     return () => window.removeEventListener('message', listen)
   }, [link, post, tell, rule, report, fps, setMuted, signs])
 
-  useImperativeHandle(ref, () => ({ focus: () => el.current?.focus({ preventScroll: true }) }), [])
+  useImperativeHandle(ref, () => ({ focus: () => el.current?.focus({ preventScroll: true }), el: () => el.current }), [])
   // Somebody who writes to the others while it loads keeps the keyboard.
   useEffect(() => { if (is === 'ready' && !writing()) el.current?.focus({ preventScroll: true }) }, [is])
 
