@@ -125,9 +125,10 @@ describe('opened again', () => {
     await test_('')
     const out = path.join(root, `o${n}`), o = { economy: ECONOMY, symbol: 'TEST', seconds: 2 }
     expect(browsersAtOnce()).toBe(1)
-    const one = async () => { const after = await playtest('fixture', out, { ...o, quick: true }); return playtest('fixture', out, { ...o, twice: true, after }) }
-    const [a, b, c] = await Promise.all([errand('first', one), errand('build', one), errand('build', () => playtest('fixture', out, { ...o, twice: true }))])
-    expect([a, b, c].map((r) => [r!.report.ok, isFull(r!.report), r!.report.again!.same])).toEqual(Array(3).fill([true, true, a!.report.again!.same]))
+    const quick = () => playtest('fixture', out, { ...o, quick: true })
+    // The first version gives its place away between the two halves of its test, and the other build stands behind it.
+    const [first, other] = await Promise.all([errand('first', async () => playtest('fixture', out, { ...o, twice: true, after: await quick() })), errand('build', async () => [await quick(), await quick()])])
+    expect([first, ...other].map((r) => [r.report.ok, isFull(r.report)])).toEqual([[true, true], [true, false], [true, false]])
     expect(places.busy()).toBe(0)
   }, 300_000)
   test('one that breaks with progress does not', async () => {
