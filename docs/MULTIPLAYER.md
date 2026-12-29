@@ -138,6 +138,9 @@ A game can be played with different things: cars, later bikes, boats and planes.
 
 - `match.load` in the manifest is how many whole seconds a window may take to load before the others begin without it, 20 to 60. Left out, it is `TIMES.load`.
 - After the first person is home, the others get 45 seconds or a quarter of his time, whichever is more. A race of ten minutes needs more than one of one minute.
+- `match.least` is for a race: `seconds` nobody can be faster than for each of what `per` counts, like laps, and `points`, the most that each of them can pay, `home` with a finish and `out` without one. The site puts the seconds into the ticket, and the receipt carries them back. A match with more points than that is refused, however long it took.
+- A moment with `home: true` counts in a race with others only for who has finished, and one with `after: 108` only when the race was that old. Otherwise anybody could have the coins of "a race is finished" by saying so.
+- **What is left:** the browser also says when it has finished. So a changed one can still claim an honest maximum, never more.
 - **Who comes late to a race** in a private lobby waits in it, sees who is driving, and drives in the next one. Whoever loads the page again keeps his seat and his place on the road.
 
 ### 3b. The chat

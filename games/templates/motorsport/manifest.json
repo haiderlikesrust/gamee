@@ -29,7 +29,7 @@
     { "key": "overtake", "label": "a player moves up a place", "also": ["pass a rival", "an overtake", "pass another car"] },
     { "key": "lead", "label": "a player takes the lead" },
     { "key": "lap-finished", "label": "a lap is finished", "also": ["drive a lap", "a lap"], "after": 108 },
-    { "key": "best-lap", "label": "a lap is faster than the ones before", "after": 216 },
+    { "key": "best-lap", "label": "a player beats their own best lap", "also": ["a new personal best lap", "a new best lap", "set a lap record", "a new lap record", "beat your best time"], "after": 216 },
     { "key": "race-finished", "label": "a race is finished", "also": ["finish a race", "cross the finish line"], "home": true },
     { "key": "podium", "label": "a race ends in the first three", "also": ["a podium", "top three"], "place": 3 },
     { "key": "race-won", "label": "a race is won", "also": ["win", "win a race", "first place"], "place": 1 }
