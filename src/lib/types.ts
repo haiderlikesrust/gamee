@@ -75,6 +75,16 @@ export const MILESTONES = [
   { id: 'upkeep', name: 'Upkeep fund', share: 10, goal: 'Pays for hourly bug fixes and creator change requests.' },
 ] as const
 export type MilestoneId = (typeof MILESTONES)[number]['id']
+/**
+ * What one step may cost, in the same unit as target and starter. The first version may use all of the starter money, also
+ * when the target is small: its share alone (30 cents of $30) is used up before the AI has written anything. The upkeep fund
+ * gives the difference, so the steps still add up to the target.
+ */
+export function stepCost(target: number, starter: number, id: MilestoneId): number {
+  const share = (x: MilestoneId) => (target * MILESTONES.find((m) => m.id === x)!.share) / 100
+  const first = Math.min(Math.max(share('playable'), starter), share('playable') + share('upkeep'))
+  return id === 'playable' ? first : id === 'upkeep' ? share('playable') + share('upkeep') - first : share(id)
+}
 
 // ---- Economy (creator controlled, never editable by the AI after launch) ----
 

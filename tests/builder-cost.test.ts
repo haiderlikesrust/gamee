@@ -68,14 +68,14 @@ interface Work { bytes: number; reasoning: number }
 interface Result { status: string; usd: number; turns: number; written: number; firstUsd: number; prompt: number; trims: number }
 
 /** Works until the builder stops it: one new file per turn, a file read back on every second, a playtest on every third. */
-async function simulate(o: { builder: string; milestone: 'playable' | 'core'; /** starter: what a launch leaves for the first build, worked out by the site itself. */ budget: number | 'starter'; work: Work; brief?: Brief; build?: Build }): Promise<Result> {
-  const id = `cost-${o.builder}-${o.budget}${o.brief ? '-brief' : ''}${o.build ? '-orders' : ''}-${perToken}`.replace('.', '-')
+async function simulate(o: { builder: string; milestone: 'playable' | 'core'; /** starter: what a launch leaves for the first build, worked out by the site itself. */ budget: number | 'starter'; /** The budget of the whole build in dollars. */ target?: number; /** Creator fees that are there already, in dollars. */ earned?: number; work: Work; brief?: Brief; build?: Build }): Promise<Result> {
+  const id = `cost-${o.builder}-${o.budget}${o.brief ? '-brief' : ''}${o.target ? `-${o.target}-${o.earned ?? 0}` : ''}${o.build ? '-orders' : ''}-${perToken}`.replace('.', '-')
   D.run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, cover, economy, creator, treasury, target_usd, created_at, launched_at)
          VALUES(?,?,'live',?,'fps',?,'Frost Line','FROST','Hold the line in the snow.','/x.webp',NULL,?,?,'t',?,1,1)`,
     // A creator of its own, because a wallet gets the starter money at once for two coins a day only.
-    id, id, 'A wave shooter in a frozen harbour. '.repeat(20), o.builder, JSON.stringify(ECONOMY), `creator ${id}`, env().TARGET_BUDGET_USD * 1e6)
+    id, id, 'A wave shooter in a frozen harbour. '.repeat(20), o.builder, JSON.stringify(ECONOMY), `creator ${id}`, (o.target ?? env().TARGET_BUDGET_USD) * 1e6)
   await V.publishTemplate(D.get('SELECT * FROM games WHERE id = ?', id)!)
-  if (o.budget === 'starter') { L.creditStarter(id); orderCover(id) }
+  if (o.budget === 'starter') { L.creditStarter(id); orderCover(id); if (o.earned) L.post({ gameId: id, account: 'ops', kind: 'ops_fee', usd: o.earned * 1e6, ref: id }) }
   else L.post({ gameId: id, account: 'ops', kind: 'ops_fee', usd: 60_000_000, ref: id })
   if (o.brief) B.saveBrief(id, o.brief)
   if (o.build) D.run('UPDATE games SET settings = ? WHERE id = ?', JSON.stringify({ build: o.build }), id)
@@ -113,7 +113,7 @@ async function simulate(o: { builder: string; milestone: 'playable' | 'core'; /*
   await runJob(job)
   const done = J.jobById(job)!
   // The cover is paid from the same half dollar, and it is ordered first.
-  if (o.budget === 'starter') expect(done.budget_usd).toBe(420_000)
+  if (o.budget === 'starter') expect(done.budget_usd).toBe(o.earned ? 500_000 : 420_000)
   return { ...r, status: done.status, usd: done.spent_usd / 1e6, turns: router.chats.length }
 }
 
@@ -126,6 +126,14 @@ test('the starter credit pays for a real first build', async () => {
   report('starter, $0.42 of $0.50, Sonnet', r)
   expect(r.status).toBe('passed')
   expect(r.usd).toBeLessThanOrEqual(0.42)
+  expect(r.turns).toBeGreaterThanOrEqual(9)
+})
+
+// The site runs with $30 since the change to pump.fun. One percent of that was 30 cents, and the first real build ended there without a line of code.
+test.each([0, 5])('and it does with the 30 dollars the site really has, when the coin has earned %i more', async (earned) => {
+  const r = await simulate({ builder: 'claude', milestone: 'playable', budget: 'starter', target: 30, earned, work: { bytes: 2_400, reasoning: 400 }, brief: BRIEF })
+  report(`starter of a $30 build, ${earned} earned`, r)
+  expect(r.status).toBe('passed')
   expect(r.turns).toBeGreaterThanOrEqual(9)
 })
 

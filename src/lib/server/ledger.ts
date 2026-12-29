@@ -1,5 +1,5 @@
 import { readEconomy } from '../rules'
-import { MILESTONES, POT_IDS, USD, type MilestoneId, type PotId } from '../types'
+import { MILESTONES, POT_IDS, stepCost, USD, type MilestoneId, type PotId } from '../types'
 import type { ClaimResult, Collected } from './chain/types'
 import { all, get, kvGet, run, tx } from './db'
 import { env } from './env'
@@ -261,10 +261,7 @@ export function done(gameId: string): { prizes: bigint; burned: bigint; buildUsd
   return { prizes: -BigInt(r.prizes), burned: -BigInt(r.burned), buildUsd: -r.build }
 }
 
-export function milestoneCost(targetUsdMicros: number, id: MilestoneId) {
-  const m = MILESTONES.find((x) => x.id === id)!
-  return Math.round((targetUsdMicros * m.share) / 100)
-}
+export const milestoneCost = (targetUsdMicros: number, id: MilestoneId) => Math.round(stepCost(targetUsdMicros, usdMicros(env().STARTER_BUDGET_USD), id))
 
 /** Total a game must have earned before a milestone unlocks. */
 export function milestoneThreshold(targetUsdMicros: number, id: MilestoneId) {
