@@ -7,7 +7,7 @@ import { kit, wallet } from './kit'
 const k = await kit('brief')
 const { all, get, kvSet, run } = await import('../src/lib/server/db')
 const B = await import('../src/lib/server/brief')
-const { CAN } = await import('../src/lib/server/ai/ask/can')
+const { CAN, saysOf } = await import('../src/lib/server/ai/ask/can')
 const { sessionCookie } = await import('../src/lib/server/auth')
 const { saveImage } = await import('../src/lib/server/uploads')
 const { default: sharp } = await import('sharp')
@@ -113,7 +113,7 @@ describe('in the studio', () => {
     const g = await k.game()
     const wants = { ...BRIEF, not: [], must: [must('m1', 'The lamps flicker.'), must('m2', 'It looks photorealistic.')] }
     B.saveBrief(g.id, wants)
-    expect(B.briefView(k.row(g.id))).toMatchObject({ must: [{ text: 'The lamps flicker.' }], not: [{ wish: 'It looks photorealistic.', id: 'look', says: CAN.look.says, possible: false }] })
+    expect(B.briefView(k.row(g.id))).toMatchObject({ must: [{ text: 'The lamps flicker.' }], not: [{ wish: 'It looks photorealistic.', id: 'look', says: saysOf('look', 'soft'), possible: false }] })
     // Its base can get another look later. This game keeps the one its files have.
     k.publish(g.id, { look: 'real' })
     B.saveBrief(g.id, wants)

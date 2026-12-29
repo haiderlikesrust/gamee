@@ -30,7 +30,7 @@ export const MAX_IDLE = 3
 export const READ_ROOM = 24_000
 
 /** Every character here is paid for on every turn, and a first build has 50 cents. The rule above the list says four of these, and a wish for another look is told to the one game that has it (briefPart). */
-const SAID_BEFORE = new Set<CanId>(['adult', 'people', 'luck', 'price', 'look'])
+const SAID_BEFORE = new Set<CanId>(['adult', 'people', 'luck', 'price', 'look', 'flat', 'files', 'common', 'trade', 'admin'])
 
 /** others: people play this game together, so the list of what is not possible does not say that there are none. */
 export function systemPrompt(template: TemplateId, small: boolean, look?: GameLook, others = false) {
