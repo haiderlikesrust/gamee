@@ -36,7 +36,10 @@ describe('a game without its test player', () => {
     const b = await bundle(templateDir(id))
     if ('errors' in b) throw new Error(formatViolations(b.errors))
     expect(marks(b.code)).toEqual([])
-    expect(marks(b.test.code).length).toBeGreaterThan(0)
+    // The races drive with the brain of their computers, so of theirs only the method itself can be seen.
+    const method = (code: string) => (/^\s*bot(\d*: \(|\d*\()/m.test(code) ? 1 : 0)
+    expect(method(b.code)).toBe(0)
+    expect(marks(b.test.code).length + method(b.test.code)).toBeGreaterThan(0)
     expect(b.code.length).toBeLessThan(b.test.code.length)
     // Everything else is the same text, so the same game.
     const was = new Set(b.test.code.split('\n').map((l) => l.trim())), fresh = b.code.split('\n').map((l) => l.trim()).filter((l) => !was.has(l) && !/^import |^\/\//.test(l))

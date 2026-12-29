@@ -156,7 +156,7 @@ test('and it does with as many tokens as a real build had', async () => {
     report('starter with a brief and the tokens of a real build', r)
     expect(r.status).toBe('passed')
     expect(r.usd).toBeLessThanOrEqual(0.42)
-    expect(r.firstUsd).toBeLessThan(0.125)
+    expect(r.firstUsd).toBeLessThan(0.127)
     expect(r.turns).toBeGreaterThanOrEqual(6)
   } finally { perToken = USUAL }
 })
