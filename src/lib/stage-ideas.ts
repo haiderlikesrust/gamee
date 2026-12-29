@@ -159,6 +159,13 @@ const TURNS: Partial<Record<TemplateId, Turn[]>> = {
     turn('fans', 'Add cheering fans', 'Fans stand behind the walls and cheer.', /\bfans?\b|crowd|cheer/i), turn('whale', 'Add a whale', 'A whale jumps out of the sea.', /\bwhales?\b/i),
     turn('balloons', 'Add balloons', 'Hot air balloons float over the sea.', /balloons?/i), turn('names', 'Name the rivals', 'Every rival has a name and a number.', /\bnames?\b/i),
   ],
+  gunrace: [
+    turn('champion', 'Add a champion', 'The champion starts right beside you.', BOSS), turn('short', 'Just one lap', 'A race has one lap.', /\blaps?\b/i),
+    turn('calm', 'Nobody shoots back', 'The rivals do not shoot back.', /shoot back/i), turn('hard', 'Better rivals', 'The other drivers are very hard to beat.', /(?:hard|easy) to beat/i),
+    turn('few', 'Few bullets', 'The guns are nearly empty most of the time.', /empty|ammo|ammunition|bullets/i), turn('gold', 'Paint it gold', 'Your car is gold.', /\bgold/i),
+    turn('wasp', 'Black and yellow', 'Your car is black and yellow.', /\b(?:black|yellow|wasp)\b/i), turn('whale', 'Add a whale', 'A whale jumps out of the sea.', /\bwhales?\b/i),
+    turn('balloons', 'Add balloons', 'Hot air balloons float over the sea.', /balloons?/i), turn('names', 'Name the rivals', 'Every rival has a name and a number.', /\bnames?\b/i),
+  ],
   racer: [
     turn('chase', 'Somebody follows you', 'Somebody follows you and gets faster.', /follow|chas|behind you/i), turn('narrow', 'Shrink the road', 'The road gets narrower every lap.', /narrow/i),
     turn('cargo', 'Carry something', 'You carry a tall cake that must not fall.', /spill|carr(?:y|ies)|cargo|deliver|parcel|cake/i), turn('jumps', 'Add big jumps', 'There are big jumps over deep gaps.', /\bjump|ramp|backflip/i),
@@ -242,7 +249,7 @@ const TURNS: Partial<Record<TemplateId, Turn[]>> = {
     turn('secret', 'Hide a card', 'Every rival hides one secret card.', /secret|hides?\b/i), turn('traps', 'Add trap cards', 'Some creatures lie in wait and jump out.', /\btraps?\b|in wait/i),
   ],
 }
-const SKY: Partial<Record<TemplateId, Turn[]>> = { cards: [], puzzle: [], motorsport: [] }
+const SKY: Partial<Record<TemplateId, Turn[]>> = { cards: [], puzzle: [], motorsport: [], gunrace: [] }
 /** Everything a game can offer, for the test and for finding a sentence again. */
 export const turnsOf = (template: TemplateId): Turn[] => {
   const own = TURNS[template] ?? [], sky = SKY[template] ?? [NIGHT, SNOW, FOG, RAIN]

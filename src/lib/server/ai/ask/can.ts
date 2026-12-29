@@ -10,7 +10,7 @@ import { negatedIn } from '../genres'
 import { buybackInPrompt } from '../read/buyback'
 import { canPay } from '../read/times'
 import { flat } from '../read/words'
-import { RACE_CANNOT, type RaceCannot } from './cannot-race'
+import { RACE_CANNOT, saidIn, type RaceCannot } from './cannot-race'
 import { lookSays, looksIn, viewWished, type View } from './looks'
 import { ABROAD, FINE, MORE } from './more-words'
 
@@ -21,8 +21,8 @@ import { ABROAD, FINE, MORE } from './more-words'
 export type CanId = 'together' | 'format' | 'pot' | 'paying' | 'entry' | 'luck' | 'first' | 'self' | 'holders' | 'price' | 'othermoney' | 'invites' | 'look' | 'flat' | 'files' | 'common' | 'trade' | 'admin' | 'brands' | 'people' | 'chat' | 'write' | 'saves' | 'making' | 'internet' | 'platform' | 'device' | 'adult' | RaceCannot
 
 export interface Entry {
-  /** Only games that start from this one cannot do it. */
-  only?: TemplateId
+  /** Only games that start from this one, or from one of these, cannot do it. */
+  only?: TemplateId | readonly TemplateId[]
   can: boolean
   /** For a model that writes questions: what must never be promised. */
   what: string
@@ -279,8 +279,10 @@ export const CAN: Record<CanId, Entry> = {
   ...RACE_CANNOT,
 }
 export const CAN_IDS = Object.keys(CAN) as CanId[]
+/** It is about some of our games, and this is none of them. */
+const elsewhere = ({ only }: Entry, here?: string) => !!only && !([only].flat() as string[]).includes(here ?? '')
 /** The one answer to "can this game do it?". Nearly everything depends on the site. Whether people can play together depends on the game as well, and then its manifest says so. The lock of a launch asks here and has no list of its own. */
-export const canHere = (id: CanId, made?: Pick<Made, 'rooms' | 'template'>) => CAN[id].can || (withOthers(id) && !!made?.rooms?.length) || (!!CAN[id].only && CAN[id].only !== made?.template)
+export const canHere = (id: CanId, made?: Pick<Made, 'rooms' | 'template'>) => CAN[id].can || (withOthers(id) && !!made?.rooms?.length) || elsewhere(CAN[id], made?.template)
 /** Possible in every game that people can play with each other. The page does all of it: who meets whom, and the chat. */
 export const withOthers = (id: string) => id === 'together' || id === 'write'
 export const missing = (made?: Pick<Made, 'rooms' | 'template'>) => CAN_IDS.filter((id) => !canHere(id, made))
@@ -359,7 +361,7 @@ export const isMoney = (id: string): id is MoneyId => (MONEY as readonly string[
 const LAST = new Map<string, Found[]>()
 /** Everything a text asks for that this site cannot do, in the order it stands there. "No multiplayer" asks for nothing. line: it is one line of the brief. look: how the base is drawn, to find a wish for another look. here: the base itself, to find what only that one cannot do. */
 export function cannotIn(text: string, line = false, look?: GameLook, here?: string): Found[] {
-  const key = `${line ? 1 : 0}${look ?? ''}|${CAN_IDS.some((id) => CAN[id].only === here) ? here : ''}|${CAN_IDS.map((id) => (CAN[id].can ? 1 : 0)).join('')} ${text}`
+  const key = `${line ? 1 : 0}${look ?? ''}|${CAN_IDS.some((id) => CAN[id].only && !elsewhere(CAN[id], here)) ? here : ''}|${CAN_IDS.map((id) => (CAN[id].can ? 1 : 0)).join('')} ${text}`
   let found = LAST.get(key)
   if (!found) {
     if (LAST.size >= 2000) LAST.clear()
@@ -373,7 +375,7 @@ function findIn(original: string, line: boolean, look?: GameLook, here?: string)
   const { seen: text, back } = visible(original)
   // "No" and "without" end with their line, unless they are the last word in it.
   const lines = evenly(text).replace(NO_AT_THE_END, (m) => ' '.repeat(m.length)), joined = text.replace(ONWARD, (m) => ' '.repeat(m.length)), low = evenly(joined)
-  const found = CAN_IDS.flatMap((id) => (CAN[id].can || !FIND[id] || (CAN[id].inLines && !line) || (CAN[id].only && CAN[id].only !== here) ? [] : [...low.matchAll(FIND[id])].map((m) => ({ id, at: m.index, end: m.index + m[0].length }))))
+  const found = CAN_IDS.flatMap((id) => (CAN[id].can || !FIND[id] || (CAN[id].inLines && !line) || elsewhere(CAN[id], here) ? [] : [...low.matchAll(FIND[id])].map((m) => ({ id, at: m.index, end: m.index + m[0].length }))))
   for (const id of CAN_IDS) if (!CAN[id].can && ABROAD[id]) for (const m of text.matchAll(ABROAD[id])) found.push({ id, at: m.index, end: m.index + m[0].length })
   const fine = new Map([...new Set(found.map((f) => f.id))].map((id) => [id, FIND_FINE.has(id) ? [...low.matchAll(FIND_FINE.get(id)!)].map((m) => [m.index, m.index + m[0].length] as const) : []] as const))
   const isFine = (f: { id: CanId; at: number; end: number }) => !!fine.get(f.id)?.some(([at, end]) => at <= f.at && f.end <= end)
@@ -419,9 +421,9 @@ export function withoutLook(text: string, look: GameLook, here?: string): string
 /** The sentence for the first thing in a text that cannot be done, or null. Used for single lines a creator writes. A borrowed name counts as well: the builder is held to every line, and may never use one. rooms: how people can play this game together. */
 export function cannotSay(text: string, look?: GameLook, rooms?: Made['rooms'], /** The game it starts from. */ template?: string): { id: CanId; says: string; quote: string } | null {
   const [first] = cannotIn(text, true, look, template).filter((f) => !canHere(f.id, { rooms, template }))
-  return first ? { id: first.id, says: saysOf(first.id, look), quote: first.quote } : null
+  return first ? { id: first.id, says: saysOf(first.id, look, template), quote: first.quote } : null
 }
-/** The sentence of an entry. look: how this game is drawn, so the one about another look says what it does look like. */
-export const saysOf = (id: CanId, look?: GameLook) => (id === 'look' && look ? lookSays(look) : CAN[id].says)
+/** The sentence of an entry. look: how this game is drawn, so the one about another look says what it does look like. template: the game it starts from. */
+export const saysOf = (id: CanId, look?: GameLook, template?: string) => saidIn(id, template) ?? (id === 'look' && look ? lookSays(look) : CAN[id].says)
 /** What is told about a wish that was put aside, by its id. Null when the list does not know it. */
 export const entryOf = (id: string) => (Object.hasOwn(CAN, id) ? CAN[id as CanId] : null)

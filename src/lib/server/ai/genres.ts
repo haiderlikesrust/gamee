@@ -44,6 +44,10 @@ const VACUUM = '(?:asteroids?|no air|outer space|zero gravity|nebulas?|galax(?:y
 const CARS = '(?:(?:rc |race |rocket |racing |battle |toy |sports? |fast |flying )?cars|cars? (?:instead of|not) (?:people|players|legs)|(?:rc |race |rocket |racing |battle |toy )cars?|(?:go )?karts?|(?:monster )?trucks?|vehicles?|buggies|(?:motor)?bikes?|vans|tax(?:i|is)|buses|tractors|lawn ?mowers|forklifts)', BALL_GAME = '(?:football|soccer|basket ?ball|(?:ice )?hockey|hand ?ball|volley ?ball|futsal|ball game)(?! (?:stadiums?|fields?|pitch|fans?|players?|manager|cards?))'
 const CUBES = '(?:blocks?|voxels?|cubes?|blocky)'
 
+/** A realistic race with guns in it. SO is a word that may stand between, and none that turns it into something else. */
+const ARMS = '(?<!start(?:ing|er)? )(?:(?:machine |mini|gatling |mounted |big |real )?guns?|weapons?|bullets)', RACE = 'rac(?:e|es|ing|ers?)', FAST = '(?:super|hyper|sports?|gt|race|racing) ?cars?', COAST = '(?:coast|coastal|cliff|ocean|seaside) roads?'
+const SO = '(?:(?!(?:no|not|without|never|nobody|instead|than|go|karts?|boats?|bikes?|motor\\w*|horses?|planes?|trucks?|drones?|toys?) )\\w+ )', SHOOT = '(?:shoot(?:s|ing)?(?! (?:stars?|past|off|out) )|gun(?:s|ning)? down)'
+
 const LIFE = 'One extra life for your next run.'
 const TRY = 'One extra try in your next run.'
 const SCORE = 'Score 20% more in your next run.'
@@ -514,12 +518,16 @@ export const GENRES: Record<TemplateId, Genre> = {
   },
   gunrace: {
     near: ['motorsport', 'racer', 'carball'],
-    has: ['motorsport', 'racer'],
+    has: ['motorsport', 'racer', 'fps'],
+    // Real or fast cars, or the coast road, and always a gun. Every phrase is longer than the one of the race or the shooter in it.
+    // Guns in another sentence than the race are found in readyIn() of plan.ts. Karts with guns stay with the racer.
     does: [
-      ['realistic (?:car )?rac(?:e|es|ing) (?:games? )?with (?:machine )?guns', '(?:armed|weaponi[sz]ed) (?:(?:super|sports?) ?)?cars? rac(?:e|es|ing)'],
+      [`realistic ${SO}{0,3}${RACE} ${SO}{0,8}(?:${ARMS}|${SHOOT})`, `${ARMS} ${SO}{0,6}realistic ${SO}{0,3}${RACE}`, `(?:armed|weaponi[sz]ed|gun mounted) (?:(?:${FAST}|cars?) ${SO}{0,3})?${RACE}(?: games?)?`, `${RACE} ${SO}{0,3}(?:armed|weaponi[sz]ed) (?:${FAST}|cars?)`,
+        `(?:super|hyper|sports) ?cars? ${SO}{0,6}(?:${ARMS}|${SHOOT}) ${SO}{0,8}${RACE}`, `(?:super|hyper|sports) ?cars? ${SO}{0,4}${RACE} ${SO}{0,8}(?:${ARMS}|${SHOOT})`, `${RACE} ${SO}{0,3}(?:super|hyper|sports) ?cars? ${SO}{0,6}(?:${ARMS}|${SHOOT})`,
+        `${RACE} ${SO}{0,6}(?:${ARMS}|${SHOOT}) ${SO}{0,8}${COAST}`, `${COAST} ${SO}{0,3}${RACE} ${SO}{0,8}(?:${ARMS}|${SHOOT})`, `${RACE} ${SO}{0,4}real(?:istic)? cars ${SO}{0,5}(?:${ARMS}|${SHOOT})`],
     ],
-    abroad: [],
-    about: [[1, 'guns? on the (?:bonnet|hood)']],
+    abroad: ['carreras? realistas? (?:de \\w+ )?con (?:armas|ametralladoras?|pistolas)', 'realistisches? (?:autorennen|rennspiel|rennen) mit (?:waffen|maschinengewehren|pistolen|schusswaffen)', 'corridas? realistas? (?:de \\w+ )?com armas', 'course de voitures realistes? avec (?:des )?armes'],
+    about: [[1, 'guns? on the (?:bonnet|hood)', 'armou?red (?:super |sports )?cars?']],
     famous: [],
     // Like the race it is made from. See sellsNothing() in base-limits.ts.
     shop: [],

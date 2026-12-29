@@ -131,6 +131,7 @@ const KINDS: Partial<Record<TemplateId, string>> = {
   puzzle: BOARD, cards: BOARD, football: FIELD, carball: FIELD,
   racer: 'A part is a new stretch or place beside the track: a detour that is not faster, a jump, something to discover next to the road. The laps, the track people know and the times they drive stay comparable.',
   motorsport: 'A part is something new to see beside the road or out at sea. The road, the cars, the laps and the times people drive stay exactly as they are.',
+  gunrace: 'A part is something new to see beside the road or out at sea. The road, the cars, their guns and armour, the laps and the points stay exactly as they are.',
   runner: 'A part is a new kind of stretch that comes up on the way, with its own look and one new thing to do.', dash: 'A part is a new kind of stretch that comes up on the way, with its own look and one new thing to do.',
   towers: 'A part is a new place on the map with something to do in it. The ways of the enemies, the towers and their numbers stay as they are.',
 }

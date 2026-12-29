@@ -24,7 +24,7 @@ What every template must have: `manifest.json`, `main.js` plus small modules, `T
 
 | Look | What it means | Bases |
 |---|---|---|
-| `real` | Photo-like materials, real human proportions, cinematic light, worn and dirty surfaces, muted colours | fps, royale, carball, football. Planned: survivors, skies, tanks, fighter, dungeon, horror, tactics, city |
+| `real` | Photo-like materials, real human proportions, cinematic light, worn and dirty surfaces, muted colours | fps, royale, carball, football, motorsport, gunrace. Planned: survivors, skies, tanks, fighter, dungeon, horror, tactics, city |
 | `blocky` | One metre blocks, 16 by 16 pixel textures without smoothing, box people and animals, square sun and clouds | blocks |
 | `soft` | Rounded clay forms and bright theme colours | slasher, racer, runner, dash, towers, puzzle, cards. Planned: farm, tycoon, golf, party, rhythm |
 
@@ -54,6 +54,7 @@ Original designs in all three: no real weapon or car brands, no uniforms, maps, 
 | football | Night match | Five against five under floodlights, most goals win | football, soccer, fifa, futsal, penalties, world cup, five a side |
 | carball | Floodlight cup | Rocket cars, one big ball and two goals | rocket league, car soccer, football with cars, ice hockey with cars |
 | motorsport | Coast Lap | Eight fast cars, one road along the coast, two laps | realistic car racing, realistic racing game, racing simulator, supercar racing |
+| gunrace | Armed race | The coast road with a gun on the bonnet | realistic race with guns, armed supercar racing, racing simulator with weapons |
 | golf | Tiny golf | Nine odd holes, as few strokes as you can | golf, mini golf, bowling, billiards, marble |
 | puzzle | Gem trays | Match, chain and beat the goal | candy crush, match three, tetris, puzzle, brain |
 | party | Wobble run | Thirty racers, one obstacle course, few qualify | fall guys, party, obstacle course, battle of friends |

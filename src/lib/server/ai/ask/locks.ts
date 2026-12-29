@@ -1,7 +1,7 @@
 import { LEFT_OUT, stepFor, TOPICS, type Answer, type Ask, type Note, type Offer, type Question } from '../../../brief'
 import { WHERE, whereLine, wishText, type About, type Where, type Wish } from '../../../lock'
 import { linesOf, type MatchFormat } from '../../../match'
-import { CAN, canHere, cannotIn, isMoney, type CanId, type Made, type MoneyId } from './can'
+import { CAN, canHere, cannotIn, isMoney, saysOf, type CanId, type Made, type MoneyId } from './can'
 import { MOST_SHARE, saidTogether } from '../plan-together'
 import { contest, PRIZES } from './coins'
 import { paidIn } from '../read/prompt'
@@ -121,7 +121,7 @@ export function wishesOf(text: string, line = false, made?: Made): Wish[] {
   const found = cannotIn(text, line, undefined, made?.template).filter((f) => isStop(f.id, made) && !(f.id === 'pot' && paid(f.at)))
   const shaped = made?.match && made.rooms?.length ? (saidTogether(text, made.rooms, made.match)?.not ?? []).filter((n) => n.why === 'format') : []
   return [
-    ...[...new Set(found.map((f) => f.id))].map((id) => ({ id, says: CAN[id].says, quotes: once(found.filter((f) => f.id === id).map((f) => f.quote)).slice(0, 20) })),
+    ...[...new Set(found.map((f) => f.id))].map((id) => ({ id, says: saysOf(id, undefined, made?.template), quotes: once(found.filter((f) => f.id === id).map((f) => f.quote)).slice(0, 20) })),
     ...(shaped.length ? [{ id: 'format', says: [...new Set(shaped.map((n) => n.text ?? CAN.format.says))].join(' ').slice(0, 400), quotes: once(shaped.map((n) => n.said)).slice(0, 20) }] : []),
   ]
 }
@@ -141,7 +141,7 @@ export function wishesAbout(about: About, made?: Made): Wish[] {
   const found = WHERE.flatMap((where) => [about[where] ?? []].flat().flatMap((text) => read(where, text)).map((w) => ({ ...w, where })))
   return [...new Set(found.map((w) => w.id))].map((id) => {
     const mine = found.filter((w) => w.id === id), where = [...new Set(mine.map((w) => w.where))]
-    return { id, says: CAN[id as CanId].says, quotes: once(mine.flatMap((w) => w.quotes)).slice(0, 20), where, ...(isMoney(id) && where.some((w) => w !== 'wishes' && w !== 'rules') && { promise: true as const }) }
+    return { id, says: saysOf(id as CanId, undefined, made?.template), quotes: once(mine.flatMap((w) => w.quotes)).slice(0, 20), where, ...(isMoney(id) && where.some((w) => w !== 'wishes' && w !== 'rules') && { promise: true as const }) }
   })
 }
 /** Both together. What the description of the game says already is not looked for anywhere else. */
@@ -168,7 +168,7 @@ const unpaid = (wishes: Wish[], paid: string[], text: string) => wishes.flatMap(
 function allWishes(prompt: string, asks: Ask[], made?: Made, paid: string[] = []): Wish[] {
   const mine = unpaid(wishesOf(prompt, false, made), paid, prompt)
   const told = asks.flatMap((a) => [...a.questions.flatMap((q) => (q.cannot ? [{ id: q.cannot, wish: q.quote ?? '' }] : [])), ...a.notes]).filter((n) => isStop(n.id, made) && n.wish.trim().length > 1 && !mine.some((w) => w.id === n.id) && !isPaidOut(n.id, n.wish, paid, prompt) && !(isMoney(n.id) && saysNoMore(n.wish, paid)))
-  return [...mine, ...[...new Set(told.map((n) => n.id))].map((id) => ({ id, says: CAN[id as CanId].says, quotes: once(told.filter((n) => n.id === id).map((n) => n.wish)).slice(0, 20) }))]
+  return [...mine, ...[...new Set(told.map((n) => n.id))].map((id) => ({ id, says: saysOf(id as CanId, undefined, made?.template), quotes: once(told.filter((n) => n.id === id).map((n) => n.wish)).slice(0, 20) }))]
 }
 
 const INSTEAD = 'What should happen instead?'

@@ -63,7 +63,7 @@ const SPECIAL: Record<TemplateId, RegExp> = {
   fps: any('shotguns?', 'snipers?', 'rifles?', 'pistols?', 'revolvers?', 'flare guns?', 'mini ?guns?', 'machine guns?', 'rocket launchers?', 'rail ?guns?', 'lasers?', 'paint ?ball', 'nerf', 'cross ?bows?', 'weapons?', 'bigger guns', 'next gun', 'escopetas?', 'fusils?', 'gewehre?'),
   slasher: any('axes?', 'swords?', 'katanas?', 'hammers?', 'spears?', 'daggers?', 'staff', 'scythes?', 'blades?', 'shields?', 'bosses', 'giants?', 'dragons?', 'espadas?', 'epees?', 'schwert\\w*', 'hachas?'),
   motorsport: any('(?:super|sports?|race|racing|gt) ?cars?', 'cars?', 'coches', 'autos?', 'voitures?', 'carros?'),
-  gunrace: any('(?:super|sports?|race|racing|gt) ?cars?', 'cars?', 'coches', 'autos?', 'voitures?', 'carros?'),
+  gunrace: any('(?:machine ?)?guns?', 'weapons?', 'armou?r', 'waffen', 'armas', 'armes', '(?:super|sports?|race|racing|gt) ?cars?', 'cars?', 'coches', 'autos?', 'voitures?', 'carros?'),
   racer: any('karts?', 'bikes?', 'motor ?\\w*', 'trucks?', 'cars?', 'coches', 'hover\\w*', 'carts?', 'boats?', 'horses?', 'snails?', 'motos?', 'traktor\\w*', 'tuk tuk', 'lawn ?mowers?', 'weapons', 'boosts?', 'nitro', 'ghosts?', 'autos?', 'voitures?', 'carros?'),
   runner: any('lava', 'coins?', 'stars?', 'fish', 'carrots?', 'wall\\w*', 'double jumps?', 'checkpoints?', 'mushrooms?', 'avalanches?', 'police', 'falling \\w+', 'moving \\w+', 'wind'),
   survivors: any('level up', 'powers?', 'spells?', 'weapons?', 'fire by themselves', 'upgrades?', 'abilities', 'new power\\w*'),

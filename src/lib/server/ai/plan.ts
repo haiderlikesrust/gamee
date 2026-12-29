@@ -225,8 +225,10 @@ function spellOut(pattern: string): string[] {
   }
   return either()
 }
-const NAMES = Object.values(GENRES).flatMap((g) => g.famous.flatMap(([, ...names]) => names)).flatMap(spellOut).flatMap((n) => n.split(' '))
-const PHRASES = [...Object.values(GENRES).flatMap((g) => [...g.does.flat(), ...g.about.flat()]), ...ELSEWHERE.flat(), ...MISREAD].flatMap((w) => typeof w === 'string' ? spellOut(w) : [])
+/** A hidden game changes nothing, so its words correct no spelling either. */
+const KNOWN_KINDS = TEMPLATE_IDS.filter((t) => !isHidden(t)).map((t) => GENRES[t])
+const NAMES = KNOWN_KINDS.flatMap((g) => g.famous.flatMap(([, ...names]) => names)).flatMap(spellOut).flatMap((n) => n.split(' '))
+const PHRASES = [...KNOWN_KINDS.flatMap((g) => [...g.does.flat(), ...g.about.flat()]), ...ELSEWHERE.flat(), ...MISREAD].flatMap((w) => typeof w === 'string' ? spellOut(w) : [])
 const KNOWN = new Set([...REAL_WORDS, ...NAMES, ...PHRASES.flatMap((w) => w.split(' '))])
 const shorter = (w: string) => [...w].map((_, i) => w.slice(0, i) + w.slice(i + 1))
 /** Long enough to recognise with a letter wrong, and worth recognising. */
@@ -321,6 +323,9 @@ const MEETS = /^(?:1 ?(?:v|vs|on) ?1|one on one)$/
 /** "GTA graphics", "graphics like Fortnite" */
 const DRAWN_BEFORE = / (?:graphics|visuals|art(?: style)?|textures?) (?:like|of|from|as in) $/, DRAWN_BEHIND = /^ (?:style |level |like )?(?:graphics|visuals|art|textures?)(?= )/
 
+/** A gun or a shot, also in the languages that genres.ts knows the race in. The gun at the start is none. */
+const ARMS = / (?:(?<! start(?:ing|er)? )guns?|(?:machine|mini) ?guns?|weapons?|bullets|shoot(?:s|ing)?(?! (?:stars?|past|off|out|for) )|armed(?= (?:(?:super|hyper|sports?|gt|race|racing) ?)?(?:cars?|rac(?:e|es|ing)) )|waffen|maschinengewehre?n?|armas|ametralladoras?|armes)(?= )/g
+
 /**
  * What a text says, seen from the games that are ready. aside: what stands beside a game of ours that is named, and is only
  * a thing in it or how it is drawn. Without this one level or one enemy would decide about a game that was named first.
@@ -331,8 +336,8 @@ function readyIn(text: string) {
   const all = hitsIn(text), armed = (['slasher', 'fps'] as const).filter((t) => ready.includes(t) && all.some((h) => h.rule.side === t))
   // Hordes and swarms are who one fights. With a sword or a gun in the text that is a game of ours.
   const fights = (h: Hit) => swarm && armed.length === 1 && h.rule.side === 'survivors' && /^(?:hordes?|swarms?)$/.test(text.slice(h.at, h.end)) ? { ...h, rule: { ...h.rule, side: armed[0]!, near: armed[0]!, points: Math.min(h.rule.points, 4), idea: `${armed[0]}.${h.rule.idea}` } } : h
-  const hits = all.map(fights).map((h) => (swarm && h.rule.side === 'survivors' && text.trim().includes(' ') && ZOMBIES.test(text.slice(h.at, h.end)) ? { ...h, rule: { ...h.rule, side: 'fps' as const, near: 'fps' as const, points: Math.min(h.rule.points, 4), idea: `fps.${h.rule.idea}` } } : h))
-  const isNegated = negatedIn(text, hits), named = hits.filter((h) => h.rule.points === NAME && isReady(h) && !isNegated(h))
+  const spoken = all.map(fights).map((h) => (swarm && h.rule.side === 'survivors' && text.trim().includes(' ') && ZOMBIES.test(text.slice(h.at, h.end)) ? { ...h, rule: { ...h.rule, side: 'fps' as const, near: 'fps' as const, points: Math.min(h.rule.points, 4), idea: `fps.${h.rule.idea}` } } : h))
+  const hits = armedRace(text, spoken), isNegated = negatedIn(text, hits), named = hits.filter((h) => h.rule.points === NAME && isReady(h) && !isNegated(h))
   const aside = (h: Hit): boolean => {
     const before = text.slice(0, h.at), behind = text.slice(h.end), others = named.filter((n) => n.rule.side !== h.rule.side)
     if (!h.rule.side || !others.length) return false
@@ -346,6 +351,14 @@ function readyIn(text: string) {
     return !!gap && (THEY_ARE.test(gap) || (!IS_IT.test(gap) && (HOLDS.test(gap) || (/ , /.test(gap) && gap.split(' ').length > 6))))
   }
   return { ready, hits, isNegated, aside }
+}
+
+/** "A realistic race. Every car has a machine gun": the realistic race with guns is a game of its own, wherever the guns stand in the text. Not beside a shooter that is named. */
+function armedRace(text: string, hits: Hit[]): Hit[] {
+  if (isHidden('gunrace')) return hits
+  const arms = [...text.matchAll(ARMS)].map((m) => ({ at: m.index + 1, end: m.index + m[0].length })), race = hits.filter((h) => h.rule.side === 'motorsport' && !h.rule.theme), isOut = negatedIn(text, [...hits, ...arms])
+  if (!arms.some((a) => !isOut(a)) || !race.some((h) => !isOut(h)) || hits.some((h) => h.rule.side === 'fps' && h.rule.points === NAME && !isOut(h))) return hits
+  return hits.map((h) => (race.includes(h) ? { ...h, rule: { ...h.rule, side: 'gunrace' as const, near: 'gunrace' as const, idea: `gunrace.${h.rule.idea}` } } : h))
 }
 
 const PART_OF: Record<string, TemplateId> = { cards: 'cards', towers: 'towers', puzzles: 'puzzle', races: 'racer' }

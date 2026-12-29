@@ -107,7 +107,7 @@ const OWNERS: [accept: string, prompt: string][] = [
 ]
 
 test('prompts as people type them get a template that fits, and a kind of game nobody made stays open', () => {
-  expect(OWNERS).toHaveLength(64)
+  expect(OWNERS).toHaveLength(65)
   expect(new Set(OWNERS.flatMap(([accept]) => accept.split(','))).size).toBe(TEMPLATE_IDS.length + 1)
   const picks = OWNERS.map(([accept, prompt]) => ({ accept, prompt, ...templateFromWords(prompt) }))
   expect(picks.filter((p) => p.accept ? !p.accept.split(',').includes(p.template) : p.clear).map((p) => `${p.prompt} (got ${p.template})`)).toEqual([])

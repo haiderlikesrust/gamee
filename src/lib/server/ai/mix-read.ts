@@ -121,7 +121,7 @@ const BOTH: [titles: string, main: TemplateId, second: TemplateId][] = [
 const TICKER = / (?:burns?|buys?|back|hold|earn|win) $/
 
 /** These two are one game of ours already, or one is always a part of the other. */
-const ONE_GAME: [TemplateId, TemplateId][] = [['fps', 'royale'], ['racer', 'motorsport'], ['racer', 'football'], ['racer', 'carball'], ['football', 'carball']]
+const ONE_GAME: [TemplateId, TemplateId][] = [['fps', 'royale'], ['racer', 'motorsport'], ['racer', 'gunrace'], ['motorsport', 'gunrace'], ['fps', 'gunrace'], ['racer', 'football'], ['racer', 'carball'], ['football', 'carball']]
 export const isOneGame = (a: TemplateId, b: TemplateId) => ONE_GAME.some((p) => p.includes(a) && p.includes(b) && a !== b)
 
 interface Half { side: TemplateId; kind: Kind; named: boolean; famous?: boolean; at: number; end: number; words: string }
@@ -308,6 +308,8 @@ function kindBeside(text: string, wish: Span, ready: readonly TemplateId[]): Hal
 /** The two halves that the words speak of, main first, or null. Never with a game that is not ready. */
 export type ReadMix = Pick<Mix, 'main' | 'second' | 'words'>
 export function mixInWords(prompt: string, ready: readonly TemplateId[]): ReadMix | null {
+  // The armed race is two of ours in one already, so whoever clearly means it wants no mix. "Mad max karts" is not that clear.
+  if (ready.includes('gunrace')) { const said = kindSaid(prompt); if (said.clear && said.template === 'gunrace') return null }
   const read = halvesIn(prompt, ready)
   if (!read) return null
   const { text } = read, found = settle(text, read.found)
