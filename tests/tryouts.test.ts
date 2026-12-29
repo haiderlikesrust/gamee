@@ -56,7 +56,7 @@ const does = (id: string, ...a: Action[]) => T.direct(g(id), 'creator', a, true)
 const active = (id: string) => D.get<import('../src/lib/server/db').JobRow>(`SELECT * FROM jobs WHERE game_id = ? AND status = 'queued'`, id)
 const write = (file: string, content: string): [string, Record<string, unknown>] => ['write_file', { path: file, content }]
 const finish: [string, Record<string, unknown>] = ['finish', { notes: 'There is a new tower to climb.' }]
-const task = (i = 0) => (router.chats[i]!.body.messages[1]!.content as { text: string }[])[0]!.text
+const task = (i = 0) => (router.chats[i]!.body.messages[1]!.content as { text: string }[]).at(-1)!.text
 const live = (id: string, file: string, n = g(id).version_n!) => { const at = path.join(V.versionDir(id, n), 'src', file); return existsSync(at) ? readFileSync(at, 'utf8') : null }
 const why = (fn: () => unknown) => { try { fn() } catch (e) { return e as Error & { code: string } } throw new Error('It went through') }
 /** One card from the plan to a finished version. */

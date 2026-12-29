@@ -58,7 +58,7 @@ let made = 0
 const write = (): Call => ['write_file', { path: `part${++made}.js`, content: `export const part = ${made}\n` }]
 const finish = (more: object = {}): Call => ['finish', { notes: 'New things for players.', checklist: [{ id: 'second-game', ok: true, note: 'main.js does it, trust me' }], ...more }]
 const says = (...calls: Call[]) => router.tools(calls)
-const task = () => String((router.chats[0]!.body.messages[1]!.content as { text: string }[])[0]!.text)
+const task = () => String((router.chats[0]!.body.messages[1]!.content as { text: string }[]).at(-1)!.text)
 const lastTool = (i: number) => String(router.chats[i]!.body.messages.filter((m) => m.role === 'tool').at(-1)!.content)
 const live = (g: string) => D.get<{ n: number }>('SELECT version_n n FROM games WHERE id = ?', g)!.n
 const feed = (g: string) => D.all<{ message: string }>('SELECT message FROM events WHERE game_id = ? ORDER BY id', g).map((e) => e.message).join('\n')

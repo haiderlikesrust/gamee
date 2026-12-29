@@ -416,6 +416,34 @@ test('screenshots go to the model small, and are published at full size', async 
   expect(await sharp(V.versionFile(g, 2, 'screenshot.jpg')!).metadata()).toMatchObject({ width: 960, height: 540 })
 })
 
+test('the version that is live is not tested once more: its report and its picture come with the task', async () => {
+  const g = await newGame()
+  const change = (from: number) => router.tools([['edit_file', { path: 'rules.js', old: `speed = ${from}`, new: `speed = ${from + 1}` }], ['playtest', {}]])
+  // Version 1 is a starting game without a report, so there it is as it was.
+  router.replies = [router.tools([['playtest', {}]]), change(3), router.tools([['finish', { notes: 'Faster movement.' }]])]
+  await runJob(job(g, 9_000_000))
+  expect(JSON.stringify(router.chats[0]!.body.messages[1])).not.toContain('# How it plays now')
+  expect(pt.runs).toBe(2)
+  router.chats = []; pt.runs = 0
+  router.replies = [router.tools([['playtest', {}]]), () => { expect(pt.runs).toBe(0); return change(4) }, router.tools([['finish', { notes: 'Faster movement.' }]])]
+  const id = job(g, 9_000_000, { milestone: 'world' })
+  await runJob(id)
+  const task = router.chats[0]!.body.messages[1]!.content as { type: string; text?: string; cache_control?: object }[]
+  expect(task.map((p) => p.type)).toEqual(['image_url', 'text'])
+  expect(task[1]).toMatchObject({ cache_control: { type: 'ephemeral' } })
+  expect(task[1]!.text).toMatch(/# How it plays now[\s\S]*It has passed[\s\S]*PASSED[\s\S]*# Current files/)
+  expect(lastTool(1)).toMatch(/Nothing has changed yet[\s\S]*PASSED/)
+  expect(J.jobById(id)!.status).toBe('passed')
+  expect(pt.runs).toBe(1)
+  // A repair looks for what that test has not seen.
+  D.run(`INSERT INTO bugs(id, game_id, version_n, source, signature, message, first_seen, last_seen) VALUES('bug-now', ?, 3, 'player', 'sig', 'It stops', 1, 1)`, g)
+  router.chats = []; pt.runs = 0
+  router.replies = [router.tools([['playtest', {}]]), change(5), router.tools([['finish', { notes: 'Repaired.', fixed_bugs: ['bug-now'] }]])]
+  await runJob(job(g, 3_000_000, { kind: 'autofix', milestone: undefined, instructions: JSON.stringify({ bugs: ['bug-now'] }) }))
+  expect(JSON.stringify(router.chats[0]!.body.messages[1])).not.toContain('# How it plays now')
+  expect(pt.runs).toBe(2)
+})
+
 test('old results are dropped only when that is cheaper than carrying them', () => {
   const price = { minPrompt: 0, prompt: 5e-6, cached: 2e-7, completion: 2e-5 }
   const talk = (big: number) => [

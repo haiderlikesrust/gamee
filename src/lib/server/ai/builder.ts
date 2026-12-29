@@ -22,6 +22,7 @@ import { AiPausedError, BudgetError, chat, priceOf, requireCredit, StoppedError,
 import { chargeNote, makeTexture } from './pictures'
 import { describeReport, describeRooms, playtest, slowHere, type PlaytestReport } from './playtest'
 import { askTests, lostTests, openTests, ordersOf, overLocks, putBack, saidOf, testLines, type Orders } from './order-part'
+import { playsNow, sameAsLive, withPicture } from './plays-now'
 import { mapStack, readManifest } from './policy'
 import { MAX_IDLE, READ_ROOM, systemPrompt, taskPrompt } from './prompts'
 import { testTogether } from './roomtest'
@@ -495,11 +496,12 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
   const system = systemPrompt(game.template as TemplateId, small, ws.original.look, roomsAt() !== null && (settingsOf(game).together?.way ?? 'alone') !== 'alone')
   const charge = (what: string) => (id: string, usd: number, source: ChargeSource) => recordSpend(game.id, job.id, id, usd, chargeNote(what, source))
   await planFirst(c, left, charge('plan of the game'))
+  const now = playsNow(c)
   const messages: Message[] = [
     // Two marks: what every build of this template starts with, and the task, which outlives a trim.
     // OpenRouter translates them for OpenAI models.
     { role: 'system', content: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] },
-    { role: 'user', content: [{ type: 'text', text: taskPrompt(c, small), cache_control: { type: 'ephemeral' } }] },
+    { role: 'user', content: withPicture({ type: 'text', text: taskPrompt(c, small, now), cache_control: { type: 'ephemeral' } }, now?.shot ? await forModel(now.shot) : null) },
   ]
   const startHash = hashSource(path.join(versionDir(game.id, c.from), 'src'))
 
@@ -578,7 +580,10 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
       try {
         if (!args) throw new ToolError('Your call was cut off or is not valid JSON, so nothing happened. Split large files into smaller ones.')
         const name = call.function.name
-        if (name === 'playtest') {
+        if (name === 'playtest' && now && hashSource(ws.root) === now.hash) {
+          played.add(now.hash)
+          result = sameAsLive(now)
+        } else if (name === 'playtest') {
           const t = await test()
           const no = c.guard ? against(c.guard, ws.root, t.tested?.report ?? null) : null
           result = t.text + locksNote() + (t.tested ? testLines(c.orders, t.tested.report) + secondSeen(c, t.tested.report) + moveSeen(c, t.tested.report) : '') + (no ? `\nNot good enough for a new part yet:\n${no}` : '')

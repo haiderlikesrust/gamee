@@ -49,7 +49,7 @@ const request = (id: string, text: string, o: Partial<Parameters<typeof J.create
 const manifest = (id: string, n = gameById(id)!.version_n!) => JSON.parse(readFileSync(path.join(V.versionDir(id, n), 'manifest.json'), 'utf8')) as typeof MANIFEST
 const src = (id: string) => path.join(V.versionDir(id, gameById(id)!.version_n!), 'src')
 const lastTool = (i: number) => String(router.chats[i]!.body.messages.filter((m) => m.role === 'tool').at(-1)!.content)
-const task = (i = 0) => (router.chats[i]!.body.messages[1]!.content as { text: string }[])[0]!.text
+const task = (i = 0) => (router.chats[i]!.body.messages[1]!.content as { text: string }[]).at(-1)!.text
 const events = (id: string) => D.all<{ message: string; type: string }>('SELECT message, type FROM events WHERE game_id = ? ORDER BY id', id)
 const write = (file: string, content: string): [string, Record<string, unknown>] => ['write_file', { path: file, content }]
 const done = (more = {}): [string, Record<string, unknown>] => ['finish', { notes: 'There is a new tower to climb.', ...more }]

@@ -15,6 +15,7 @@ import type { BugInfo, BuildContext } from './builder'
 import { designPart } from './design'
 import { guardPart } from './grow-guard'
 import { engineParts, pagesFor, readDoc, templateGuide } from './guides'
+import { playsNowPart, type PlaysNow } from './plays-now'
 import { listFiles, mapStack, readManifest, SOURCE_EXT } from './policy'
 import { secondOf, secondPart } from './second'
 import { signsPart } from './signs-part'
@@ -98,7 +99,8 @@ function currentFiles(root: string, small: boolean, first?: Set<string>) {
   return `All files:\n${files.map((f) => `${f.path} (${f.bytes} bytes)`).join('\n')}\n\nContents${shown.length < files.filter((f) => SOURCE_EXT.includes(path.posix.extname(f.path))).length ? ' (use read_file for the others)' : ''}:\n${shown.join('\n\n')}`
 }
 
-export function taskPrompt(c: BuildContext, small = false) {
+/** now: what our test said about the version it begins with. */
+export function taskPrompt(c: BuildContext, small = false, now: PlaysNow | null = null) {
   const { job, game } = c
   const economy = economyOf(game)
   const settings = settingsOf(game)
@@ -128,6 +130,7 @@ export function taskPrompt(c: BuildContext, small = false) {
   if (job.kind !== 'autofix') parts.push(...packsPart(c, small))
   parts.push(...togetherPart(c, settings))
   if (c.resumed) parts.push(`# Note\nThis job was interrupted earlier. The files already contain part of the work. Run a playtest first to see where it stands.${c.left?.length ? ` These files were changed in the live version since then, so your earlier changes to them are not in and have to be made again: ${c.left.join(', ')}.` : ''}`)
+  if (now) parts.push(playsNowPart(now))
   parts.push(`# Current files\n${currentFiles(c.ws.root, small, job.kind === 'autofix' ? filesIn(c.bugs.map((b) => bugText(game.id, b)).join('\n')) : undefined)}`)
   return parts.join('\n\n')
 }
