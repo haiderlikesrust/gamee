@@ -34,7 +34,7 @@ export async function boot(load) {
 const W = await import('../src/lib/server/ai/wiring')
 const D = await import('../src/lib/server/db')
 const { describeSave, savesToTry } = await import('../src/lib/server/ai/saves-tried')
-const { describeReport, playtest } = await import('../src/lib/server/ai/playtest')
+const { describeReport, isFull, playtest } = await import('../src/lib/server/ai/playtest')
 const { build } = await import('../src/lib/server/ai/versions')
 afterAll(() => D.db().close())
 
@@ -107,6 +107,17 @@ describe('opened again', () => {
     expect(JSON.parse(r.save!)).toEqual({ start: { level: 1 }, keep: { best: 0 } })
     expect(describeReport(r)).toContain('kept for a player: in start level, in keep best')
   }, 60_000)
+  test('what the quick test leaves out can be done alone after it, and nobody plays the rest again', async () => {
+    await test_('')
+    const out = path.join(root, `o${n}`), o = { economy: ECONOMY, symbol: 'TEST', seconds: 2 }
+    const quick = await playtest('fixture', out, { ...o, twice: true, quick: true })
+    expect([quick.report.ok, isFull(quick.report)]).toEqual([true, false])
+    const rest = await playtest('fixture', out, { ...o, twice: true, after: quick })
+    expect(rest.report).toEqual({ ...quick.report, again: rest.report.again })
+    expect(isFull(rest.report)).toBe(true)
+    expect(isFull(quick.report)).toBe(false)
+    expect(rest.screenshot).toBe(quick.screenshot)
+  }, 180_000)
   test('one that breaks with progress does not', async () => {
     const own = await test_(`if (on) throw new Error('No level ' + level)`)
     expect(own.ok).toBe(false)

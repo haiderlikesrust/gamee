@@ -8,16 +8,17 @@ import { ECONOMY, FakeHiggsfield, FakeRouter, pictureReply, sandbox } from './bu
 // each case controls the playtest result. builder-playtest.test.ts uses a real one.
 
 const root = sandbox({ DEMO_AI_LIMIT_USD: '1000', HIGGSFIELD_KEY_ID: 'id', HIGGSFIELD_KEY_SECRET: 'secret' })
-const pt = vi.hoisted(() => ({ results: [] as boolean[], runs: 0, shot: Buffer.alloc(0) }))
+const pt = vi.hoisted(() => ({ results: [] as boolean[], runs: 0, shot: Buffer.alloc(0), kinds: [] as string[], same: [] as boolean[] }))
 vi.mock('../src/lib/server/ai/stage', async (original) => ({ ...(await original<typeof import('../src/lib/server/ai/stage')>()), requirePlaytest: async () => {} }))
 vi.mock('../src/lib/server/ai/playtest', async (original) => ({
   ...(await original<typeof import('../src/lib/server/ai/playtest')>()),
-  playtest: async () => {
-    pt.runs++
-    const ok = pt.results.shift() ?? true
+  playtest: async (_: string, _dir: string, o: { twice?: boolean; quick?: boolean; after?: object } = {}) => {
+    pt.kinds.push(o.after ? 'rest' : o.quick ? 'quick' : 'full')
+    if (!o.after) pt.runs++
+    const ok = o.after ? true : pt.results.shift() ?? true
     return {
       screenshot: pt.shot,
-      report: { ok, reasons: ok ? [] : ['Error (update): boom is not defined'], readyMs: ok ? 500 : null, runStarted: ok, runsEnded: 0, bestScore: 0, errors: [], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 20, triangles: 900, stands: [], moments: [], rules: [], waiting: [], browser: 'test', durationMs: 1 },
+      report: { ok, reasons: ok ? [] : ['Error (update): boom is not defined'], readyMs: ok ? 500 : null, runStarted: ok, runsEnded: 0, bestScore: 0, errors: [], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 20, triangles: 900, stands: [], moments: [], rules: [], waiting: [], browser: 'test', durationMs: 1, ...(ok && o.twice && !o.quick && { again: { same: pt.same.shift() ?? true, runs: 1, other: 0 } }) },
     }
   },
 }))
@@ -44,7 +45,7 @@ afterAll(() => { router.stop(); hf.stop() })
 beforeEach(() => {
   hf.reset()
   router.chats = []; router.pictures = []; router.replies = []; router.generations = {}; router.lookups = 0; router.limitRemaining = 50
-  pt.results = []; pt.runs = 0
+  pt.results = []; pt.runs = 0; pt.kinds = []; pt.same = []
   D.run(`DELETE FROM kv WHERE key = 'ai.pause'`)
   O.useFakeOpenRouter(router.url)
 })
@@ -414,6 +415,122 @@ test('screenshots go to the model small, and are published at full size', async 
   const sent = router.chats[1]!.body.messages.at(-1)!.content as { image_url?: { url: string } }[]
   expect(await sharp(Buffer.from(sent[1]!.image_url!.url.split(',')[1]!, 'base64')).metadata()).toMatchObject({ width: 768, height: 432 })
   expect(await sharp(V.versionFile(g, 2, 'screenshot.jpg')!).metadata()).toMatchObject({ width: 960, height: 540 })
+})
+
+test('the version that is live is not tested once more: its report and its picture come with the task', async () => {
+  const g = await newGame()
+  const change = (from: number) => router.tools([['edit_file', { path: 'rules.js', old: `speed = ${from}`, new: `speed = ${from + 1}` }], ['playtest', {}]])
+  // Version 1 is a starting game without a report, so there it is as it was.
+  router.replies = [router.tools([['playtest', {}]]), change(3), router.tools([['finish', { notes: 'Faster movement.' }]])]
+  await runJob(job(g, 9_000_000))
+  expect(JSON.stringify(router.chats[0]!.body.messages[1])).not.toContain('# How it plays now')
+  expect(pt.runs).toBe(2)
+  router.chats = []; pt.runs = 0
+  router.replies = [router.tools([['playtest', {}]]), () => { expect(pt.runs).toBe(0); return change(4) }, router.tools([['finish', { notes: 'Faster movement.' }]])]
+  const id = job(g, 9_000_000, { milestone: 'world' })
+  await runJob(id)
+  const task = router.chats[0]!.body.messages[1]!.content as { type: string; text?: string; cache_control?: object }[]
+  expect(task.map((p) => p.type)).toEqual(['image_url', 'text'])
+  expect(task[1]).toMatchObject({ cache_control: { type: 'ephemeral' } })
+  expect(task[1]!.text).toMatch(/# How it plays now[\s\S]*It has passed[\s\S]*PASSED[\s\S]*# Current files/)
+  expect(lastTool(1)).toMatch(/Nothing has changed yet[\s\S]*PASSED/)
+  expect(J.jobById(id)!.status).toBe('passed')
+  expect(pt.runs).toBe(1)
+  // A repair looks for what that test has not seen.
+  D.run(`INSERT INTO bugs(id, game_id, version_n, source, signature, message, first_seen, last_seen) VALUES('bug-now', ?, 3, 'player', 'sig', 'It stops', 1, 1)`, g)
+  router.chats = []; pt.runs = 0
+  router.replies = [router.tools([['playtest', {}]]), change(5), router.tools([['finish', { notes: 'Repaired.', fixed_bugs: ['bug-now'] }]])]
+  await runJob(job(g, 3_000_000, { kind: 'autofix', milestone: undefined, instructions: JSON.stringify({ bugs: ['bug-now'] }) }))
+  expect(JSON.stringify(router.chats[0]!.body.messages[1])).not.toContain('# How it plays now')
+  expect(pt.runs).toBe(2)
+})
+
+const quicker = (progress = 'Made movement quicker'): [string, Record<string, unknown>] => ['edit_file', { path: 'rules.js', old: 'speed = 3', new: 'speed = 4', progress }]
+const liveNow = (g: string) => D.get<{ n: number }>('SELECT version_n n FROM games WHERE id = ?', g)!.n
+test('a first version goes live with the first test it passes, and nothing more is asked', async () => {
+  const g = await newGame()
+  pt.results = [false, true]
+  router.replies = [router.tools([['playtest', {}]]), router.tools([quicker(), ['playtest', {}]])]
+  const id = job(g, 500_000, { milestone: 'playable' })
+  // The starting game itself never goes out as the first version, however well it plays.
+  pt.results = [true, false, true]
+  router.replies.push(router.tools([['write_file', { path: 'a.js', content: 'export const a = 1\n' }], ['playtest', {}]]))
+  await runJob(id)
+  expect(JSON.stringify(router.chats[0]!.body.messages[1])).toContain('Players get this version with its first passed test')
+  expect(router.chats).toHaveLength(3)
+  expect(J.jobById(id)!.status).toBe('passed')
+  expect(D.get('SELECT notes FROM versions WHERE game_id = ? AND n = 2', g)).toEqual({ notes: 'Made movement quicker.' })
+  // A later step goes on until the AI says that it is done.
+  router.chats = []
+  router.replies = [router.tools([['write_file', { path: 'b.js', content: 'export const b = 1\n' }], ['playtest', {}]]), router.tools([['finish', { notes: 'More to do.' }]])]
+  await runJob(job(g, 9_000_000))
+  expect(JSON.stringify(router.chats[0]!.body.messages[1])).not.toContain('first passed test')
+  expect(router.chats).toHaveLength(2)
+})
+
+test('in the middle of a build only the play is tested, and everything once for the files that go live', async () => {
+  const g = await newGame()
+  pt.results = [false, true, true]
+  router.replies = [router.tools([quicker(), ['playtest', {}]]), router.tools([['write_file', { path: 'a.js', content: 'export const a = 1\n' }], ['playtest', {}]]), router.tools([['write_file', { path: 'b.js', content: 'export const b = 1\n' }], ['playtest', {}]]), router.tools([['finish', { notes: 'All of it is there.' }]])]
+  await runJob(job(g, 9_000_000))
+  expect(pt.kinds).toEqual(['quick', 'quick', 'quick', 'rest'])
+  expect(lastTool(2)).toContain('This was the quick test.')
+  const kept = JSON.parse(D.get<{ playtest: string }>('SELECT playtest FROM versions WHERE game_id = ? AND n = 2', g)!.playtest) as object
+  expect(kept).toMatchObject({ ok: true, again: { same: true } })
+  // Files that nobody has tested are tested whole at once.
+  pt.kinds = []
+  router.replies = [router.tools([['write_file', { path: 'c.js', content: 'export const c = 1\n' }], ['finish', { notes: 'One more thing.' }]])]
+  await runJob(job(g, 9_000_000, { milestone: 'world' }))
+  expect(pt.kinds).toEqual(['full'])
+  // And in a first version the rest follows by itself, without another question to the model.
+  const first = await newGame()
+  router.chats = []; pt.kinds = []
+  router.replies = [router.tools([quicker(), ['playtest', {}]])]
+  await runJob(job(first, 500_000, { milestone: 'playable' }))
+  expect([liveNow(first), router.chats.length, pt.kinds]).toEqual([2, 1, ['quick', 'rest']])
+})
+
+test('nothing goes live when nobody has looked whether a run comes out the same twice', async () => {
+  const g = await newGame(), src = path.join(root, 'untested')
+  V.copySource(path.join(V.versionDir(g, 1), 'src'), src)
+  const { playtest } = await import('../src/lib/server/ai/playtest'), tested = (r: object) => ({ hash: V.hashSource(src), ...(r as Awaited<ReturnType<typeof playtest>>) })
+  const go = (t: ReturnType<typeof tested>) => V.publish({ gameId: g, src, jobId: null, notes: 'x', tested: t })
+  await expect(go(tested(await playtest(g, src, { quick: true })))).rejects.toThrow('only tested quickly')
+  expect(liveNow(g)).toBe(1)
+  expect(existsSync(V.versionDir(g, 2))).toBe(false)
+  await go(tested(await playtest(g, src, { twice: true })))
+  expect(liveNow(g)).toBe(2)
+})
+
+test('a run that differs is said once before a build is taken, and a first version does not go out by itself with it', async () => {
+  for (const milestone of ['playable', 'core'] as const) {
+    const g = await newGame()
+    router.chats = []; pt.same = [false, true]
+    router.replies = [router.tools([quicker(), ['playtest', {}]]), ...(milestone === 'core' ? [router.tools([['finish', { notes: 'Quicker.' }]])] : []), router.tools([['write_file', { path: 'a.js', content: 'export const a = 1\n' }], ['finish', { notes: 'Quicker, and fair.' }]])]
+    const id = job(g, milestone === 'core' ? 9_000_000 : 500_000, { milestone })
+    await runJob(id)
+    expect(J.jobById(id)!.status).toBe('passed')
+    expect(String(router.chats.at(-1)!.body.messages.filter((m) => m.role === 'tool').at(-1)!.content)).toContain('THE SAME RUN TWICE: no')
+    expect(D.get('SELECT notes FROM versions WHERE game_id = ? AND n = 2', g)).toEqual({ notes: 'Quicker, and fair.' })
+  }
+})
+
+test.each<[string, object, string, number]>([
+  ['a test that our computer measures, said once', { build: { checks: [{ id: 't-score', text: 'It gives many points.', measure: { what: 'score', than: 'least', value: 5000 } }] } }, 'This is what the creator wants, and it is not so yet', 2],
+  ['something that must never be in', { never: 'Clowns.' }, 'must never be in the game: never-0', 1],
+  ['a sign that the creator asked for', { signs: { wish: 'On the harbour wall.' } }, 'where the coin shall hang', 1],
+  ['a test in the words of the creator, asked for once', { build: { checks: [{ id: 't-own', text: 'It snows.' }] } }, 'Call finish now, with notes and the checklist', 2],
+])('at once is not without the walls: %s', async (_, settings, said, version) => {
+  const g = await newGame()
+  D.run('UPDATE games SET settings = ? WHERE id = ?', JSON.stringify(settings), g)
+  const stop = new AbortController()
+  router.replies = [
+    router.tools([['write_file', { path: 'rules.js', content: 'export const speed = 4\n' }], quicker(), ['write_file', { path: 'clowns.js', content: 'export const clowns = 3\n' }], ['playtest', {}]]),
+    () => { expect(liveNow(g)).toBe(1); return router.tools([['write_file', { path: 'more.js', content: 'export const more = 1\n' }], ['playtest', {}]]) }, () => { stop.abort(); return router.tools([]) },
+  ]
+  await runJob(job(g, 500_000, { milestone: 'playable' }), stop.signal)
+  expect(router.chats[1]!.body.messages.filter((m) => m.role === 'tool').map((m) => String(m.content)).join()).toContain(said)
+  expect(liveNow(g)).toBe(version)
 })
 
 test('old results are dropped only when that is cheaper than carrying them', () => {

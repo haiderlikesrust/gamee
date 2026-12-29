@@ -26,7 +26,7 @@ vi.mock('../src/lib/server/ai/playtest', async (original) => ({
   playtest: async (_g: string, _d: string, o: PlaytestOptions = {}) => {
     pt.played.push({ seconds: o.seconds })
     const keys = pt.sees.length > 1 ? pt.sees.shift()! : pt.sees[0]!
-    return { screenshot: pt.shot, report: { ok: true, reasons: [], readyMs: 500, runStarted: true, runsEnded: 0, bestScore: 0, errors: [], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 20, triangles: 900, stands: [], moments: keys, rules: [], waiting: [], browser: 'test', durationMs: 1, second: keys } }
+    return { screenshot: pt.shot, report: { ok: true, reasons: [], readyMs: 500, runStarted: true, runsEnded: 0, bestScore: 0, errors: [], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 20, triangles: 900, stands: [], moments: keys, rules: [], waiting: [], browser: 'test', durationMs: 1, again: { same: true, runs: 1, other: 0 }, second: keys } }
   },
 }))
 const D = await import('../src/lib/server/db')
@@ -58,7 +58,7 @@ let made = 0
 const write = (): Call => ['write_file', { path: `part${++made}.js`, content: `export const part = ${made}\n` }]
 const finish = (more: object = {}): Call => ['finish', { notes: 'New things for players.', checklist: [{ id: 'second-game', ok: true, note: 'main.js does it, trust me' }], ...more }]
 const says = (...calls: Call[]) => router.tools(calls)
-const task = () => String((router.chats[0]!.body.messages[1]!.content as { text: string }[])[0]!.text)
+const task = () => String((router.chats[0]!.body.messages[1]!.content as { text: string }[]).at(-1)!.text)
 const lastTool = (i: number) => String(router.chats[i]!.body.messages.filter((m) => m.role === 'tool').at(-1)!.content)
 const live = (g: string) => D.get<{ n: number }>('SELECT version_n n FROM games WHERE id = ?', g)!.n
 const feed = (g: string) => D.all<{ message: string }>('SELECT message FROM events WHERE game_id = ? ORDER BY id', g).map((e) => e.message).join('\n')

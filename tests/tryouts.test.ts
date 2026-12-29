@@ -15,7 +15,7 @@ vi.mock('../src/lib/server/ai/playtest', async (original) => ({
   ...(await original<typeof import('../src/lib/server/ai/playtest')>()),
   playtest: async () => {
     pt.runs++
-    return { screenshot: pt.shot, report: { ok: true, reasons: [], readyMs: 5000, runStarted: true, runsEnded: 2, bestScore: 40, errors: [], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 20, triangles: 900, stands: [], moments: [], rules: [], waiting: [], rooms: null, browser: 'test', durationMs: 1, ...pt.next.shift() } as unknown as PlaytestReport }
+    return { screenshot: pt.shot, report: { ok: true, reasons: [], readyMs: 5000, runStarted: true, runsEnded: 2, bestScore: 40, errors: [], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 20, triangles: 900, stands: [], moments: [], rules: [], waiting: [], rooms: null, browser: 'test', durationMs: 1, again: { same: true, runs: 1, other: 0 }, ...pt.next.shift() } as unknown as PlaytestReport }
   },
 }))
 const D = await import('../src/lib/server/db')
@@ -56,7 +56,7 @@ const does = (id: string, ...a: Action[]) => T.direct(g(id), 'creator', a, true)
 const active = (id: string) => D.get<import('../src/lib/server/db').JobRow>(`SELECT * FROM jobs WHERE game_id = ? AND status = 'queued'`, id)
 const write = (file: string, content: string): [string, Record<string, unknown>] => ['write_file', { path: file, content }]
 const finish: [string, Record<string, unknown>] = ['finish', { notes: 'There is a new tower to climb.' }]
-const task = (i = 0) => (router.chats[i]!.body.messages[1]!.content as { text: string }[])[0]!.text
+const task = (i = 0) => (router.chats[i]!.body.messages[1]!.content as { text: string }[]).at(-1)!.text
 const live = (id: string, file: string, n = g(id).version_n!) => { const at = path.join(V.versionDir(id, n), 'src', file); return existsSync(at) ? readFileSync(at, 'utf8') : null }
 const why = (fn: () => unknown) => { try { fn() } catch (e) { return e as Error & { code: string } } throw new Error('It went through') }
 /** One card from the plan to a finished version. */

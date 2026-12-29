@@ -11,7 +11,7 @@ const repo = process.cwd(), root = sandbox({ AI_MODE: 'demo' })
 vi.mock('../src/lib/server/ai/stage', async (original) => ({ ...(await original<typeof import('../src/lib/server/ai/stage')>()), requirePlaytest: async () => {} }))
 vi.mock('../src/lib/server/ai/playtest', async (original) => ({
   ...(await original<typeof import('../src/lib/server/ai/playtest')>()),
-  playtest: async () => ({ screenshot: null, report: { ok: true, reasons: [], errors: [], blocked: [], stands: [], moments: [], rules: [], waiting: [], fps: null } }),
+  playtest: async () => ({ screenshot: null, report: { ok: true, reasons: [], errors: [], blocked: [], stands: [], moments: [], rules: [], waiting: [], fps: null, again: { same: true, runs: 1, other: 0 } } }),
 }))
 const D = await import('../src/lib/server/db')
 const L = await import('../src/lib/server/ledger')

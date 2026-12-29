@@ -9,6 +9,7 @@ import { note } from '../diary'
 import { cardOf } from '../direct'
 import { recordSpend } from '../ledger'
 import { settingsOf } from '../lookup'
+import { goesAtOnce, nothingTold, notYet } from './at-once'
 import { atWorkKey, noteStep } from './at-work'
 import { checkBrief, freshCheck, strayIn, type Checked } from './brief-part'
 import { carryOver } from './carry'
@@ -20,10 +21,11 @@ import { grownOf } from './grown'
 import { baseKey, buildOf, carried, claimJob, failJob, jobBugs, jobById, milestoneName, MOVED, openRepair, postpone, releaseBugs, seenByBot, sentBack, takenDown, UNTESTED, type Untested } from './jobs'
 import { AiPausedError, BudgetError, chat, priceOf, requireCredit, StoppedError, type ChargeSource, type ContentPart, type Message, type PriceTier, type ToolCall } from './openrouter'
 import { chargeNote, makeTexture } from './pictures'
-import { describeReport, describeRooms, playtest, slowHere, type PlaytestReport } from './playtest'
+import { describeReport, describeRooms, isFull, playtest, slowHere, type PlaytestReport } from './playtest'
 import { askTests, lostTests, openTests, ordersOf, overLocks, putBack, saidOf, testLines, type Orders } from './order-part'
 import { fixedProblem, heldFile, noteOwnPart, PARTS_FILE, partTool, partTools } from './parts'
 import { buildingLine, clockOf, keepFiles, LATE, newFiles, notByPlayers, ownName, partLive, partOf, saidPart, timeLeft } from './missing-part'
+import { playsNow, sameAsLive, withPicture } from './plays-now'
 import { mapStack, readManifest } from './policy'
 import { MAX_IDLE, READ_ROOM, systemPrompt, taskPrompt } from './prompts'
 import { testTogether } from './roomtest'
@@ -77,8 +79,8 @@ export interface BuildContext {
   /** Adds a line to the public build feed. */
   say(level: 'info' | 'good' | 'warn', message: string): void
   wait(ms: number): Promise<void>
-  /** Scan, bundle and playtest the files as they are now. */
-  test(): Promise<TestOutcome>
+  /** Scan, bundle and playtest the files as they are now. full: with everything that has to be known before players get them, which is so unless it says no. after: the quick test they have passed, so that only the rest is done. */
+  test(o?: { full?: boolean; after?: Tested }): Promise<TestOutcome>
   /** Our test of playing together with the files as they are now, for a report that has passed. It takes a minute or two. */
   testRooms(t: Tested): Promise<void>
   /** For a mix, when the test player has not seen the second game in a report that has passed: it plays once more and longer. */
@@ -197,14 +199,20 @@ export async function runJob(jobId: string, stop: AbortSignal = new AbortControl
         const t = setTimeout(() => { signal.removeEventListener('abort', stop); resolve() }, ms * pace)
         signal.addEventListener('abort', stop, { once: true })
       }),
-      async test() {
+      async test({ full = true, after } = {}) {
         const built = await build(work, out, game.id)
         if ('problems' in built) return { ok: false, text: `FAILED before playing. Fix this first:\n${built.problems}` }
         const hash = hashSource(work)
-        if (known?.hash === hash) { const { outcome } = known; known = undefined; return outcome }
+        if (known?.hash === hash) {
+          const { outcome } = known
+          known = undefined
+          if (!full || !outcome.tested?.report.ok) return outcome
+          after = outcome.tested
+        }
+        const passed = after?.hash === hash ? after : undefined
         noteStep(job.id, 'test')
         if (missing && !testing) { testing = true; tell(`Testing ${saidPart(missing)}.`) }
-        const result = await playing((begun) => playtest(game.id, out, { signal, begun, twice: true, seek: context.guard?.key ?? moveToSee(game) }))
+        const result = await playing((begun) => playtest(game.id, out, { signal, begun, twice: full, quick: !full, after: passed, seek: context.guard?.key ?? moveToSee(game) }))
         if (!result) { noteStep(job.id, 'write', false); return { ok: false, text: TOO_HEAVY } }
         await live
         const { report } = result, { guard } = context
@@ -213,7 +221,7 @@ export async function runJob(jobId: string, stop: AbortSignal = new AbortControl
           const there = await playtest(game.id, versionDir(game.id, from), { signal, at: result.where }).catch((e: unknown) => { if (signal.aborted) throw e; return null })
           if (there?.report.ok) Object.assign(guard, { was: { ...there.report, again: guard.was.again }, where: result.where })
         }
-        if (slowHere(report)) {
+        if (!passed && slowHere(report)) {
           const slower = async (sure: boolean) => {
             const first = await old(result.where, sure), was = first?.fps?.average ?? null, now = report.fps!.average
             // Another program may have been busy during one of the two. The work for one picture tells whose fault it is, and also
@@ -277,7 +285,7 @@ export async function runJob(jobId: string, stop: AbortSignal = new AbortControl
 
     // The last try ended because this machine was too slow to test. As long as it is, the model costs money for nothing.
     if (kvGet(untestedKey(job.id))) {
-      if (resumed) known = { outcome: await context.test(), hash: hashSource(work) }
+      if (resumed) known = { outcome: await context.test({ full: false }), hash: hashSource(work) }
       run('DELETE FROM kv WHERE key = ?', untestedKey(job.id))
     }
     const part = job.kind === 'request' ? grownOf(game.id, job.card) : null
@@ -396,8 +404,9 @@ async function isGood(job: JobRow, work: string, out: string): Promise<boolean> 
 const forget = (gameId: string, jobId: string) => { removeDir(jobDir(gameId, jobId)); removeDir(goodDir(jobDir(gameId, jobId))); removeDir(`${goodDir(jobDir(gameId, jobId))}-half`); run('DELETE FROM kv WHERE key IN (?,?,?)', baseKey(jobId), untestedKey(jobId), atWorkKey(jobId)) }
 const untestedKey = (jobId: string) => `${UNTESTED}${jobId}`
 
-/** 5, 10, 20 and 40 minutes, then every hour. The only browser of a small server is there for other games too. */
-const pauseAfter = (times: number) => Math.min(60, 5 * 2 ** (times - 1)) * 60_000
+/** 5, 10, 20 and 40 minutes, then every hour. The only browser of a small server is there for other games too. For a first version somebody is watching, so four tries come quickly before that. */
+const QUICK_TRIES = 4
+const pauseAfter = (times: number, first: boolean): number => (first ? (times <= QUICK_TRIES ? 25_000 : pauseAfter(times - QUICK_TRIES, false)) : Math.min(60, 5 * 2 ** (times - 1)) * 60_000)
 function noteUntested(jobId: string): Untested {
   const known = kvGet<Untested | number>(untestedKey(jobId))
   // An older worker left only the time.
@@ -461,12 +470,13 @@ function settleFailure(job: JobRow, e: unknown, signal: AbortSignal): boolean {
   if (e instanceof PlaytestUnavailable) {
     // A problem with this machine. Charging the game a failed try for it would be wrong.
     console.error(`[builder] ${job.id} is waiting: ${message}`)
+    const first = job.milestone === 'playable', slow = e instanceof TooSlowHere
     // Its minutes run while it waits, so it asks again soon.
     if (partOf(job.game_id, job.card)) postpone(job.id, 60_000)
-    else if (e instanceof TooSlowHere) {
+    else if (slow || first) {
       const { times } = noteUntested(job.id)
-      if (times === 1) addEvent(job.game_id, 'info', 'progress', 'The server is too busy to test the new build right now. It tries again in a few minutes. Nothing is lost.', job.id)
-      postpone(job.id, pauseAfter(times))
+      if (slow && times === 1) addEvent(job.game_id, 'info', 'progress', `The server is too busy to test the new build right now. It tries again in ${first ? 'half a minute' : 'a few minutes'}. Nothing is lost.`, job.id)
+      postpone(job.id, pauseAfter(times, first))
     } else postpone(job.id, 5 * 60_000)
     return true
   }
@@ -577,11 +587,12 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
   const system = systemPrompt(game.template as TemplateId, small, ws.original.look, roomsAt() !== null && (settingsOf(game).together?.way ?? 'alone') !== 'alone')
   const charge = (what: string) => (id: string, usd: number, source: ChargeSource) => recordSpend(game.id, job.id, id, usd, chargeNote(what, source))
   await planFirst(c, left, charge('plan of the game'))
+  const now = playsNow(c)
   const messages: Message[] = [
     // Two marks: what every build of this template starts with, and the task, which outlives a trim.
     // OpenRouter translates them for OpenAI models.
     { role: 'system', content: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] },
-    { role: 'user', content: [{ type: 'text', text: taskPrompt(c, small), cache_control: { type: 'ephemeral' } }] },
+    { role: 'user', content: withPicture({ type: 'text', text: taskPrompt(c, small, now), cache_control: { type: 'ephemeral' } }, now?.shot ? await forModel(now.shot) : null) },
   ]
   const source = path.join(versionDir(game.id, c.from), 'src'), startHash = hashSource(source)
 
@@ -591,8 +602,8 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
   let idle = 0
   let reminded = false
   let roomsTold = false
-  let testsTold = false
-  let secondTold = false
+  let sameTold = false
+  const told = nothingTold(), hurry = goesAtOnce(c), beganHash = hashSource(ws.root)
   const mixed = secondTools(c), library = partTools(c), tools = [...TOOLS, ...mixed, ...library], second = secondRoom(c, small)
   let looked = false
   const briefState = freshCheck()
@@ -602,11 +613,17 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
   const feed = progressFeed(c)
   const highlights: string[] = []
 
-  const test = async (): Promise<TestOutcome> => {
-    played.add(hashSource(ws.root))
-    const t = await c.test()
+  /** Whoever repairs a run that does not come out the same twice has to see that in every test, and a new part of the world is compared in all of it. */
+  const always = !!c.guard || c.bugs.some((b) => b.message === NOT_SAME)
+  /** The files as they are have passed, and nothing is left to look at. */
+  const whole = () => (lastPass?.hash === hashSource(ws.root) && isFull(lastPass.report) ? lastPass : undefined)
+  const test = async (full = always): Promise<TestOutcome> => {
+    const hash = hashSource(ws.root), after = full && lastPass?.hash === hash && !isFull(lastPass.report) ? lastPass : undefined
+    played.add(hash)
+    const t = await c.test({ full, after })
     if (t.ok) lastPass = t.tested
-    feed.test(t)
+    // It was said after the quick one.
+    if (!after || !t.ok) feed.test(t)
     return t
   }
 
@@ -666,10 +683,13 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
       try {
         if (!args) throw new ToolError('Your call was cut off or is not valid JSON, so nothing happened. Split large files into smaller ones.')
         const name = call.function.name
-        if (name === 'playtest') {
+        if (name === 'playtest' && now && hashSource(ws.root) === now.hash) {
+          played.add(now.hash)
+          result = sameAsLive(now)
+        } else if (name === 'playtest') {
           const t = await test()
           const no = c.guard ? against(c.guard, ws.root, t.tested?.report ?? null) : null
-          result = t.text + locksNote() + (t.tested ? testLines(c.orders, t.tested.report) + secondSeen(c, t.tested.report) + moveSeen(c, t.tested.report) : '') + (no ? `\nNot good enough for a new part yet:\n${no}` : '')
+          result = t.text + locksNote() + (t.tested ? testLines(c.orders, t.tested.report) + secondSeen(c, t.tested.report) + moveSeen(c, t.tested.report) : '') + (no ? `\nNot good enough for a new part yet:\n${no}` : '') + (t.ok && t.tested && !isFull(t.tested.report) ? QUICK : '')
           if (t.tested?.screenshot) pictures.push(await forModel(t.tested.screenshot))
         } else if (name === 'read_second') {
           result = readSecond(c, second, args)
@@ -683,8 +703,8 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
         } else if (name === 'finish') {
           const hash = hashSource(ws.root)
           if (hash === startHash) throw new ToolError('Not accepted. Nothing has changed yet.')
-          if (lastPass?.hash !== hash) {
-            const t = await test()
+          if (!whole()) {
+            const t = await test(true)
             if (t.tested?.screenshot && !t.ok) pictures.push(await forModel(t.tested.screenshot))
             if (!t.ok) throw new ToolError(`Not accepted. The game must pass a playtest first.\n${t.text}`)
           }
@@ -694,27 +714,30 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
             const over = overLocks(c.orders, snapshot(ws.root))
             if (over) throw new ToolError(`Not accepted. ${over}`)
             // A busy machine can make one test slow. That is not the fault of the build, so it gets another one.
-            if (lostTests(c.orders, lastPass!.report)) await test()
+            if (lostTests(c.orders, lastPass!.report)) await test(true)
             const lost = lastPass!.hash === hash ? lostTests(c.orders, lastPass!.report) : null
             if (lost) throw new ToolError(`Not accepted. The creator wants this to stay true, and it was before your changes: ${lost}`)
             const open = openTests(c.orders, lastPass!.report), ask = askTests(c.orders, args.checklist)
-            if ((open || ask.length) && !testsTold) {
-              testsTold = true
+            if ((open || ask.length) && !told.tests) {
+              told.tests = true
               throw new ToolError(`Not accepted yet.${open ? ` This is what the creator wants, and it is not so yet: ${open}` : ''}${ask.length ? ` The checklist has to say of these tests of the creator that they hold, and which file makes it so: ${ask.join(', ')}.` : ''} If it cannot be done with what is left of the budget, call finish again${ask.length ? ' with ok false and one plain sentence why' : ''}.`)
             }
           }
+          // Tests in the middle do not look at it. It is said once, and what is left is filed as a problem to repair.
+          const other = job.kind === 'autofix' || c.guard || sameTold ? null : describeSame(lastPass!.report.again)
+          if (other) { sameTold = true; throw new ToolError(`Not accepted yet. ${other} If it cannot be done with what is left of the budget, call finish again.`) }
           const bare = signsGone(c, ws.root)
           if (bare) throw new ToolError(`Not accepted. ${bare}`)
           const waiting = lastPass!.report.waiting
-          if (waiting.length && job.kind !== 'autofix' && !c.part && !reminded) {
+          if (waiting.length && job.kind !== 'autofix' && !c.part && !reminded && !hurry) {
             reminded = true
             throw new ToolError(`Not accepted yet. These rules of the creator still do nothing: ${waiting.join(', ')}. The task says what each one needs. Build them. If one is truly impossible in this game, call finish again.`)
           }
           // The second game of a mix. Its own word is no proof: the test player has to have seen it.
           if (secondMissing(c, lastPass!.report)) await c.testSecond(lastPass!)
           const half = secondMissing(c, lastPass!.report)
-          if (half && (half.wall || !secondTold)) {
-            secondTold = true
+          if (half && (half.wall || !told.second)) {
+            told.second = true
             throw new ToolError(`Not accepted${half.wall ? '' : ' yet'}. ${half.why}${half.wall ? '' : ' If it cannot be done with what is left of the budget, call finish again with ok false and one plain sentence why. Then it comes with a later step.'}`)
           }
           // What is known by now is said before the long tests of playing together.
@@ -724,14 +747,8 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
             const no = await proven(c, lastPass!)
             if (no) throw new ToolError(`Not accepted.\n${no}`)
           }
-          if (!ws.editOnly && job.kind !== 'autofix' && !roomsTold) {
-            await c.testRooms(lastPass!)
-            const broken = lastPass!.report.rooms?.filter((r) => !r.ok && !r.unsure) ?? []
-            if (broken.length) {
-              roomsTold = true
-              throw new ToolError(`Not accepted yet. ${describeRooms(broken)}\nRepair it. If it cannot be done with what is left of the budget, call finish again: then people play this version alone until a later build has repaired it.`)
-            }
-          }
+          const apart = await roomsBroken(lastPass!)
+          if (apart) throw new ToolError(`Not accepted yet. ${apart}`)
           // Nobody asked for this part, so it only reaches players when nothing at all speaks against it.
           if (c.guard && !c.part) {
             const no = against(c.guard, ws.root, lastPass!.report) ?? (await c.soak())
@@ -768,6 +785,12 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
       }
       results.push(result)
     }
+    const names = calls.map((call) => call.function.name)
+    if (hurry && names.includes('playtest') && !names.includes('finish')) {
+      const why = await atOnce()
+      if (typeof why !== 'string') return why
+      if (why) results[names.lastIndexOf('playtest')] += `\nNot with the players yet: ${why}`
+    }
     // Reading the second game of a mix is work as well, and it ends by itself: there is only so much to read.
     if (hashSource(ws.root) !== before || played.size !== tests) idle = 0
     else if (unread - second.left < 1000) idle++
@@ -778,9 +801,33 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
   }
   return lastChance('It used all its turns')
 
+  /** Said once. The first version has no money for it, and publish() tests it in any case. */
+  async function roomsBroken(t: Tested): Promise<string | null> {
+    if (ws.editOnly || job.kind === 'autofix' || roomsTold) return null
+    await c.testRooms(t)
+    const broken = t.report.rooms?.filter((r) => !r.ok && !r.unsure) ?? []
+    if (!broken.length) return null
+    roomsTold = true
+    return `${describeRooms(broken)}\nRepair it. If it cannot be done with what is left of the budget, call finish again: then people play this version alone until a later build has repaired it.`
+  }
+
   function locksNote(): string {
     const over = fixedProblem(source, ws.root) ?? (job.kind === 'autofix' || !c.orders.locks.length ? null : overLocks(c.orders, snapshot(ws.root)))
     return over ? `\n${over}` : ''
+  }
+
+  /** After a test in a job that goes live with the first one it passes. A text: why it does not. Empty: there is nothing to say. */
+  async function atOnce(): Promise<BuildResult | string> {
+    const hash = hashSource(ws.root)
+    if (lastPass?.hash !== hash || hash === startHash || hash === beganHash) return ''
+    // What costs nothing comes first, then everything that the quick test has left out.
+    const no = fixedProblem(source, ws.root) ?? notYet(c, lastPass.report, briefState, told)
+    if (no) return no
+    if (!whole()) await test(true)
+    const t = whole()
+    if (!t) return ''
+    if (secondMissing(c, t.report)) await c.testSecond(t)
+    return notYet(c, t.report, briefState, told) ?? (await roomsBroken(t)) ?? { tested: t, notes: fallbackNotes(job, highlights), fixedBugs: [] }
   }
 
   /** The job is over. Work that passes its playtest was paid for, so players get it. */
@@ -793,7 +840,7 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
     const met = job.kind === 'autofix' ? c.bugs.filter((b) => (kvGet<number>(seenByBot(b.id)) ?? 0) >= c.from).map((b) => b.id) : []
     const unfinished = () => new BuildFailed(`${why} before finishing the fix`, `${why} before the fix was ready.`)
     if (job.kind === 'autofix' && !met.length) throw unfinished()
-    const tested = lastPass?.hash === hash ? lastPass : (await test()).tested
+    const tested = whole() ?? (await test(true)).tested
     if (!tested?.report.ok) throw new BuildFailed(`${why}. ${tested ? describeReport(tested.report) : 'The code did not bundle.'}`, `${why} before it passed the playtest.`)
     // The one about the same run twice is met by the test itself, and it says when it is still there.
     const gone = met.filter((id) => !(tested.report.again?.same === false && isSameBug(c.bugs, id)))
@@ -806,13 +853,15 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
   /** The extra round ended before the AI said that it was done. Its work counts when nothing at all speaks against it, and otherwise the version before it. */
   async function afterRound(good: BuildResult, hash: string): Promise<BuildResult> {
     if (hash === good.tested.hash) return good
-    const tested = lastPass?.hash === hash ? lastPass : (await test()).tested, r = tested?.report
+    const tested = whole() ?? (await test(true)).tested, r = tested?.report
     if (r?.ok && r.moments.length >= good.tested.report.moments.length && r.waiting.length <= good.tested.report.waiting.length && !fixedProblem(source, ws.root) && !overLocks(c.orders, snapshot(ws.root)) && !lostTests(c.orders, r) && !signsGone(c, ws.root) && !secondMissing(c, r) && !strayIn(c, briefState)) return { ...good, tested: tested! }
     putGoodBack(c)
     return good
   }
 }
 
+/** Under a test in the middle of a build that has passed. */
+const QUICK = '\nThis was the quick test. finish plays the game as well for what it leaves out: the same run twice, and what happens when nobody plays.'
 /** Below this part of its budget there is nothing left to repair what a second look finds. */
 const SECOND_LOOK = 0.12
 const LOOK_AGAIN = 'Not accepted yet. The creator pays for a second look at this work. Read the task once more as somebody who has never seen your code, and go through what you have changed. Is every part of it there, and does a player notice it? Does anything look unfinished in the screenshot, feel unfair, stop working after a restart, or run out of things after a minute? Repair what you find, test it, and call finish again. When there is nothing to repair, call finish again right away.'

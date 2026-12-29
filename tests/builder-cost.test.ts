@@ -15,13 +15,14 @@ const root = sandbox({ DEMO_AI_LIMIT_USD: '1000' })
 for (const p of ['games/ENGINE.md', 'games/docs', 'games/templates/fps', 'games/templates/racer']) cpSync(path.join(project, p), path.join(root, p), { recursive: true })
 // Nothing is played here, so an empty engine for its look is enough.
 for (const d of ['public/engine/v1', 'engine-test/v1']) { mkdirSync(path.join(root, d), { recursive: true }); writeFileSync(path.join(root, d, 'engine-real.js'), '') }
-const pt = vi.hoisted(() => ({ shot: Buffer.alloc(0) }))
+/** busy: the next test finds a problem. A first version would be live with the first one it passes, and here it shall use up its money. */
+const pt = vi.hoisted(() => ({ shot: Buffer.alloc(0), busy: false }))
 vi.mock('../src/lib/server/ai/stage', async (original) => ({ ...(await original<typeof import('../src/lib/server/ai/stage')>()), requirePlaytest: async () => {} }))
 vi.mock('../src/lib/server/ai/playtest', async (original) => ({
   ...(await original<typeof import('../src/lib/server/ai/playtest')>()),
   playtest: async () => ({
     screenshot: pt.shot,
-    report: { ok: true, reasons: [], readyMs: 900, runStarted: true, runsEnded: 1, bestScore: 900, errors: [], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 120, triangles: 90_000, stands: [], moments: [], rules: [], waiting: [], browser: 'test', durationMs: 1 },
+    report: { ok: !pt.busy || (pt.busy = false), reasons: [], readyMs: 900, runStarted: true, runsEnded: 1, bestScore: 900, errors: [], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 120, triangles: 90_000, stands: [], moments: [], rules: [], waiting: [], browser: 'test', durationMs: 1, again: { same: true, runs: 1, other: 0 } },
   }),
 }))
 const { env } = await import('../src/lib/server/env')
@@ -115,7 +116,7 @@ async function simulate(o: { builder: string; milestone: 'playable' | 'core'; /*
     const content = `export const part = '${`${turn} `.padEnd(o.work.bytes, 'x')}'\n`
     const calls: [string, Record<string, unknown>][] = [['write_file', { path: o.milestone === 'playable' ? `new${turn}.js` : file, content }]]
     if (turn % 2 === 0) calls.push(['read_file', { path: turn % 4 ? 'enemies.js' : 'main.js' }])
-    if (turn % 3 === 0) calls.push(['playtest', {}])
+    if (turn % 3 === 0) { calls.push(['playtest', {}]); pt.busy = o.milestone === 'playable' && !o.plan }
     if (o.plan && turn - r.asked.length >= o.plan) calls.push(['finish', { notes: 'New things for players.', checklist: [...BRIEF.must.map((m) => ({ id: m.id, ok: true, note: 'new2.js does it' })), ...BRIEF.never.map((_, i) => ({ id: `never-${i + 1}`, ok: true, note: 'nowhere' }))] }])
     if (o.second && turn < 8) calls.push(['read_second', { file: ['TEMPLATE.md', 'kart.js', 'racers.js', 'track.js', 'rivals.js', 'main.js', 'gadgets.js'][turn - 1]! }])
     const out = Math.min(tokensOf(calls) + o.work.reasoning, seen.body.max_tokens)
@@ -191,7 +192,7 @@ test('and it does with as many tokens as a real build had', async () => {
     report('starter with a brief and the tokens of a real build', r)
     expect(r.status).toBe('passed')
     expect(r.usd).toBeLessThanOrEqual(0.42)
-    expect(r.firstUsd).toBeLessThan(0.125)
+    expect(r.firstUsd).toBeLessThan(0.127)
     expect(r.turns).toBeGreaterThanOrEqual(6)
   } finally { perToken = USUAL }
 })

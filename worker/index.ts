@@ -215,7 +215,8 @@ async function main() {
     loop('schedule', 5 * SECOND, scheduleBuilds),
     // Games whose plan is done: the AI decides what their world gets next. Usually none is ready, and then it only reads.
     loop('grow', 2 * MINUTE, async () => { const done = await growNext(stopping.signal); if (done) log(`[grow] ${done}`) }),
-    loop('build', 2 * SECOND, startBuilds),
+    // It only reads the line, and somebody who has just launched is looking at it.
+    loop('build', SECOND / 2, startBuilds),
     // Versions that wait for their creator, and older ones that come back. Usually nothing waits, and then it is one short query.
     loop('looks', 5 * SECOND, async () => { const done = await errand('now', () => tendTryouts(stopping.signal)); if (done) log(`[looks] ${done}`) }),
     loop('back', 5 * SECOND, async () => { const done = await errand('now', () => bringBack(stopping.signal)); if (done) log(`[back] ${done}`) }),

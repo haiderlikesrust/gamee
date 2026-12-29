@@ -15,7 +15,7 @@ const pt = vi.hoisted(() => ({ shot: Buffer.alloc(0), ok: true }))
 vi.mock('../src/lib/server/ai/stage', async (o) => ({ ...(await o<object>()), requirePlaytest: async () => {} }))
 vi.mock('../src/lib/server/ai/playtest', async (o) => ({
   ...(await o<object>()),
-  playtest: async () => ({ screenshot: pt.shot, report: { ok: pt.ok, reasons: pt.ok ? [] : ['Error (1x): wheel is not defined'], readyMs: 500, runStarted: true, runsEnded: 0, bestScore: 0, errors: pt.ok ? [] : [{ message: 'wheel is not defined', stack: '', count: 1 }], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 20, triangles: 900, stands: [], moments: [], rules: [], waiting: [], browser: 't', durationMs: 1 } }),
+  playtest: async () => ({ screenshot: pt.shot, report: { ok: pt.ok, reasons: pt.ok ? [] : ['Error (1x): wheel is not defined'], readyMs: 500, runStarted: true, runsEnded: 0, bestScore: 0, errors: pt.ok ? [] : [{ message: 'wheel is not defined', stack: '', count: 1 }], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 20, triangles: 900, stands: [], moments: [], rules: [], waiting: [], browser: 't', durationMs: 1, again: { same: true, runs: 1, other: 0 } } }),
 }))
 const D = await import('../src/lib/server/db')
 const L = await import('../src/lib/server/ledger')

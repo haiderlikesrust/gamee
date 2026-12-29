@@ -13,7 +13,7 @@ const pt = vi.hoisted(() => ({ shot: Buffer.alloc(0) }))
 vi.mock('../src/lib/server/ai/stage', async (original) => ({ ...(await original<typeof import('../src/lib/server/ai/stage')>()), requirePlaytest: async () => {} }))
 vi.mock('../src/lib/server/ai/playtest', async (original) => ({
   ...(await original<typeof import('../src/lib/server/ai/playtest')>()),
-  playtest: async () => ({ screenshot: pt.shot, report: { ok: true, reasons: [], readyMs: 500, runStarted: true, runsEnded: 0, bestScore: 0, errors: [], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 20, triangles: 900, stands: [], moments: [], rules: [], waiting: [], browser: 'test', durationMs: 1 } }),
+  playtest: async () => ({ screenshot: pt.shot, report: { ok: true, reasons: [], readyMs: 500, runStarted: true, runsEnded: 0, bestScore: 0, errors: [], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 20, triangles: 900, stands: [], moments: [], rules: [], waiting: [], browser: 'test', durationMs: 1, again: { same: true, runs: 1, other: 0 } } }),
 }))
 const D = await import('../src/lib/server/db')
 const L = await import('../src/lib/server/ledger')
@@ -51,7 +51,7 @@ async function newGame(o: { brief?: Brief | null; prompt?: string; never?: strin
 const job = (gameId: string, milestone: string | null = 'core', extra: Partial<Parameters<typeof J.createJob>[0]> = {}) => J.createJob({ gameId, kind: 'milestone', milestone: milestone as 'core', budget: 9_000_000, ...extra })!
 const write = (name: string, content: string): [string, Record<string, unknown>] => ['write_file', { path: name, content }]
 const finish = (checklist?: { id: string; ok: boolean; note: string }[]): [string, Record<string, unknown>] => ['finish', { notes: 'New things for players.', ...(checklist && { checklist }) }]
-const task = () => String((router.chats[0]!.body.messages[1]!.content as { text: string }[])[0]!.text)
+const task = () => String((router.chats[0]!.body.messages[1]!.content as { text: string }[]).at(-1)!.text)
 const lastTool = (i: number) => String(router.chats[i]!.body.messages.filter((m) => m.role === 'tool').at(-1)!.content)
 const LAMPS = { id: 'm1', ok: true, note: 'lamps.js makes them flicker' }
 const RAT = { id: 'm2', ok: true, note: 'rat.js brings the rat in the last wave' }

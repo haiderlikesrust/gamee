@@ -9,6 +9,7 @@ import { all, get } from '../db'
 import { economyOf, settingsOf } from '../lookup'
 import { CAN, missing, type CanId } from './ask/can'
 import { pluginsOf, spotsWith } from '../plugins/settings'
+import { atOncePart, goesAtOnce } from './at-once'
 import { briefPart } from './brief-part'
 import { orderPart } from './order-part'
 import type { BugInfo, BuildContext } from './builder'
@@ -17,6 +18,7 @@ import { guardPart } from './grow-guard'
 import { engineParts, pagesFor, readDoc, templateGuide } from './guides'
 import { laterPart, partTask } from './missing-part'
 import { partsPart } from './parts'
+import { playsNowPart, type PlaysNow } from './plays-now'
 import { listFiles, mapStack, readManifest, SOURCE_EXT } from './policy'
 import { secondOf, secondPart } from './second'
 import { signsPart } from './signs-part'
@@ -100,7 +102,8 @@ function currentFiles(root: string, small: boolean, first?: Set<string>) {
   return `All files:\n${files.map((f) => `${f.path} (${f.bytes} bytes)`).join('\n')}\n\nContents${shown.length < files.filter((f) => SOURCE_EXT.includes(path.posix.extname(f.path))).length ? ' (use read_file for the others)' : ''}:\n${shown.join('\n\n')}`
 }
 
-export function taskPrompt(c: BuildContext, small = false) {
+/** now: what our test said about the version it begins with. */
+export function taskPrompt(c: BuildContext, small = false, now: PlaysNow | null = null) {
   const { job, game } = c
   const economy = economyOf(game)
   const settings = settingsOf(game)
@@ -121,6 +124,7 @@ export function taskPrompt(c: BuildContext, small = false) {
   } else {
     parts.push(`# Job: milestone "${m?.name}"\nGoal: ${m?.goal}`)
     if (c.ws.editOnly) parts.push(`# This is the first build\nIts budget is small: reading and writing share it, and you can read ${READ_ROOM.toLocaleString('en-US')} characters beyond the files shown below, pages from read_guide included, so read only lines you will change. Make your first changes in your first or second turn. The files are a finished template that already plays well, and ${secondOf(game) ? 'besides the second game named below ' : ''}no other template has to be considered. Keep its structure and turn it into this game with edit_file: the texts, the theme, the params, and the few pieces of code that make the idea recognisable in the first minute. Existing code files cannot be replaced as a whole. Later milestones build the rest.`)
+    if (goesAtOnce(c)) parts.push(atOncePart)
     if (c.redo !== null) parts.push(crashNotes(c, c.redo))
   }
   parts.push(`# The game\nName: ${game.name}\nCoin symbol: ${game.symbol}\nWhat the creator asked for:\n${untrusted('creator idea', withoutBuybacks(game.prompt))}`)
@@ -134,6 +138,7 @@ export function taskPrompt(c: BuildContext, small = false) {
   if (job.kind !== 'autofix') parts.push(...packsPart(c, small))
   parts.push(...togetherPart(c, settings))
   if (c.resumed) parts.push(`# Note\nThis job was interrupted earlier. The files already contain part of the work. Run a playtest first to see where it stands.${c.left?.length ? ` These files were changed in the live version since then, so your earlier changes to them are not in and have to be made again: ${c.left.join(', ')}.` : ''}`)
+  if (now) parts.push(playsNowPart(now))
   parts.push(`# Current files\n${currentFiles(c.ws.root, small, job.kind === 'autofix' ? filesIn(c.bugs.map((b) => bugText(game.id, b)).join('\n')) : undefined)}`)
   return parts.join('\n\n')
 }

@@ -15,7 +15,7 @@ vi.mock('../src/lib/server/ai/playtest', async (original) => ({
   ...(await original<typeof import('../src/lib/server/ai/playtest')>()),
   playtest: async () => ({
     screenshot: pt.shot,
-    report: { ok: true, reasons: [], readyMs: 5000, runStarted: true, runsEnded: 2, bestScore: 40, errors: [], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 20, triangles: 900, stands: [], moments: [], rules: [], waiting: [], rooms: null, browser: 'test', durationMs: 1, ...pt.next.shift() } as unknown as PlaytestReport,
+    report: { ok: true, reasons: [], readyMs: 5000, runStarted: true, runsEnded: 2, bestScore: 40, errors: [], blocked: [], blank: false, fps: { average: 50, low: 40 }, drawCalls: 20, triangles: 900, stands: [], moments: [], rules: [], waiting: [], rooms: null, browser: 'test', durationMs: 1, again: { same: true, runs: 1, other: 0 }, ...pt.next.shift() } as unknown as PlaytestReport,
   }),
 }))
 const D = await import('../src/lib/server/db')
@@ -49,7 +49,7 @@ const request = (id: string, text: string, o: Partial<Parameters<typeof J.create
 const manifest = (id: string, n = gameById(id)!.version_n!) => JSON.parse(readFileSync(path.join(V.versionDir(id, n), 'manifest.json'), 'utf8')) as typeof MANIFEST
 const src = (id: string) => path.join(V.versionDir(id, gameById(id)!.version_n!), 'src')
 const lastTool = (i: number) => String(router.chats[i]!.body.messages.filter((m) => m.role === 'tool').at(-1)!.content)
-const task = (i = 0) => (router.chats[i]!.body.messages[1]!.content as { text: string }[])[0]!.text
+const task = (i = 0) => (router.chats[i]!.body.messages[1]!.content as { text: string }[]).at(-1)!.text
 const events = (id: string) => D.all<{ message: string; type: string }>('SELECT message, type FROM events WHERE game_id = ? ORDER BY id', id)
 const write = (file: string, content: string): [string, Record<string, unknown>] => ['write_file', { path: file, content }]
 const done = (more = {}): [string, Record<string, unknown>] => ['finish', { notes: 'There is a new tower to climb.', ...more }]
