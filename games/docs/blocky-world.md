@@ -76,7 +76,7 @@ grass dirt stone slate cobble moss_cobble sand sandstone snow snowy_grass ice gr
 
 `blockHand(ctx, { skin, sleeve })` in `startRun`, after `ctx.firstPerson`. `hold(name)` takes a block or thing: `pick axe shovel sword hoe` with `wood_ stone_ copper_ iron_ opal_` before it, `bread bucket water_bucket stick coal copper iron gold opal wheat seeds apple meat roast leather bone feather coin`. `work(true)` keeps swinging, `swing()` strokes once. The right tool digs two to seven times faster. Stone and ore need a pick: `world.yields(name)` is false when nothing would be left. A torch in the hand lights the way.
 
-For a body: `body.hold(blockTool('iron_sword'))`. `blockPicture(name, 48)` is an `<img src>` for your own interface.
+For a body: `body.hold(blockTool('iron_sword'))`. `blockPicture(name, 48)` is an `<img src>` for your own interface. A mesh of your own takes `thingMaterial()`: it has the light of its place when you call `relight(material, position, dt)` in every update. Its shape needs `color`, `aPx` (zeros) and `aTile` (`-1, 0, 0` for every corner).
 
 `pixels('flag', (p) => p.fill('#a33').rect(2, 2, 4, 4, '#fff'))` makes a texture for your own meshes.
 

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { shared } from '../engine/materials'
 import { hint, plain } from '../engine/plain'
-import { floorLight, glow } from './life'
+import { floorLight, glow, torchLight } from './life'
 
 // How blocks are lit. A face is four numbers on the graphics card, its shape comes
 // from a small table and its light from the bytes in light.ts, blended over the
@@ -92,7 +92,9 @@ const FINISH = /* glsl */ `
   float open = skyL * skyL, held = uHeld.w - distance(-vViewPosition, uHeld.xyz) * .85;
   if (uHeld.w > .5) blockL = max(blockL, held / 15. * (.86 + .14 * max(dot(normal, normalize(uHeld.xyz + vViewPosition)), 0.)));
   reflectedLight.directDiffuse = reflectedLight.directDiffuse * smoothstep(.02, .5, skyL) * mix(1., shutL, .55) + lamps * shutL;
-  vec3 torch = uTorch * (blockL * blockL * 4.2 * (1. - .72 * uDay * open));
+  // The slow flicker changes only the picture, never spawn light, mining or game time.
+  float flame = 1. + .024 * sin(uTime * 5.3) + .014 * sin(uTime * 11.1);
+  vec3 torch = ${torchLight('blockL', 'open')} * flame;
   reflectedLight.indirectDiffuse = (reflectedLight.indirectDiffuse * mix(.03, 1., open) + BRDF_Lambert(diffuseColor.rgb) * (torch + ${floorLight('open')})) * shutL * vDim;
   totalEmissiveRadiance += diffuseColor.rgb * shine * 2.6;
 }`
@@ -104,7 +106,7 @@ const PLAIN = (alpha: string) => hint(`
 vec4 texel = textureLod(uTiles, vec3((floor(vPx) + .5) / 16., vInfo.x), 0.); diffuseColor = vec4(texel.rgb * vInfo.z, ${alpha}); shine = ${alpha === '1.' ? '(1. - texel.a) * 1.1' : 'vInfo.y * step(vPx.y, 7.99)'};
 ${PLAIN_LIGHT}`)
 const PLAIN_LIGHT = `skyL = vSky.x; blockL = vBlock.x; if (uHeld.w > .5) blockL = max(blockL, (uHeld.w - distance(-vViewPosition, uHeld.xyz) * .85) / 15.);
-open = mix(.03, 1., skyL * skyL) * vDim * .8; sunny = .82 * smoothstep(.02, .5, skyL); more = (uTorch * (blockL * blockL * 4.2 * (1. - .72 * uDay * skyL * skyL)) + ${floorLight('(skyL * skyL)')}) * vDim; glow += diffuseColor.rgb * shine * 2.6;`
+open = mix(.03, 1., skyL * skyL) * vDim * .8; sunny = .82 * smoothstep(.02, .5, skyL); more = (${torchLight('blockL', '(skyL * skyL)')} + ${floorLight('(skyL * skyL)')}) * vDim; glow += diffuseColor.rgb * shine * 2.6;`
 export type LooseMaterial = THREE.MeshLambertMaterial & { lit: { value: THREE.Vector2 } }
 
 /** Materials of one world. They share their uniforms. */
@@ -166,8 +168,19 @@ ${DECODE}\n${LIGHT}\nfloat c0(vec3 p){ vec2 q = p.xz - vec2(cell.xz); return q.x
           n = mix(n, .4 + (ease(flat2 * vec2(.21, .33) + t * .06) - .5) * .22, blur);
           int k = int(clamp(floor((n - .22) * 1.75 * 5.), 0., 4.));
           float edge = pow(1. - abs(dot(normalize(vViewPosition), normalize(vNormal))), 3.);
-          diffuseColor = lava ? vec4(uLava[k], 1.) : vec4(uWater[k], mix(.68, .96, edge));
-          shine = lava ? 1. : 0.;${hint(`diffuseColor = vInfo.x > .5 ? vec4(uLava[2], 1.) : vec4(uWater[2], .8); shine = vInfo.x > .5 ? 1. : 0.;
+          // Crossed, pixel-stepped ripples. The troughs stay transparent
+          // head-on. Grazing angles pick up the sky and broken silver crests.
+          vec3 lake = uWater[k] * vec3(.42, 1.13, 1.04);
+          float crest = 0.;
+          if (!lava) {
+            float wave = sin(grid.y * 6. + grid.x * 1.7 + t * 1.8 + n * 5.)
+                       + sin(grid.x * 3.2 - grid.y * 4.2 - t * 1.3);
+            crest = smoothstep(1.6, 1.85, wave) * (1. - blur) * skyL * uDay;
+            lake = mix(lake, vec3(.02, .23, .36), .26 + .13 * wave);
+            lake += vec3(.2, .36, .4) * crest;
+          }
+          diffuseColor = lava ? vec4(uLava[k], 1.) : vec4(lake, mix(.68 + .1 * crest, .95, edge));
+          shine = lava ? 1. : crest * .28;${hint(`diffuseColor = vInfo.x > .5 ? vec4(uLava[2], 1.) : vec4(uWater[2], .8); shine = vInfo.x > .5 ? 1. : 0.;
 ${PLAIN_LIGHT}`)}`],
         ['#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal) * (gl_FrontFacing ? 1. : -1.), nonPerturbedNormal = normal;'], ['#include <lights_fragment_begin>', LAMPS], ['#include <lights_fragment_end>', FINISH],
         ['#include <opaque_fragment>', `#ifdef USE_FOG\n if (!lava) outgoingLight = mix(outgoingLight, fogColor * mix(.03, 1., skyL * skyL), edge * .55);\n#endif\n#include <opaque_fragment>`],
@@ -186,20 +199,20 @@ export function looseMaterial(tiles: { value: THREE.Texture | null }, bits = fal
   const m = new THREE.MeshLambertMaterial({ vertexColors: !bits, alphaTest: 0.5 }) as LooseMaterial
   m.lit = { value: new THREE.Vector2(1, 0) }
   m.onBeforeCompile = (s) => {
-    s.uniforms.uTiles = tiles; s.uniforms.uTorch = glow.torch; s.uniforms.uLit = m.lit
+    s.uniforms.uTiles = tiles; s.uniforms.uTorch = glow.torch; s.uniforms.uDay = glow.day; s.uniforms.uLit = m.lit
     s.vertexShader = swap(s.vertexShader, [
       ['#include <common>', `#include <common>\nvarying vec2 vPx; flat varying vec3 vTile; ${bits ? 'attribute vec4 aBit; attribute vec2 aLit; flat varying vec2 vLit; attribute vec2 aPx;' : 'attribute vec2 aPx; attribute vec3 aTile;'}`],
       ['#include <uv_vertex>', bits ? 'vPx = aBit.yz + aPx * 3.; vTile = vec3(aBit.x, 0., aBit.w); vLit = aLit;' : 'vPx = aPx; vTile = aTile;'],
     ])
     s.fragmentShader = swap(s.fragmentShader, [
-      ['#include <common>', `#include <common>\nuniform vec3 uTorch; varying vec2 vPx; flat varying vec3 vTile; ${bits ? 'flat varying vec2 vLit;' : 'uniform vec2 uLit;'}\n${CRISP}`],
+      ['#include <common>', `#include <common>\nuniform vec3 uTorch; uniform float uDay; varying vec2 vPx; flat varying vec3 vTile; ${bits ? 'flat varying vec2 vLit;' : 'uniform vec2 uLit;'}\n${CRISP}`],
       // x is the tile, below 0 for plain colour. y says how alpha is used: 0 shine, 1 cut out. z is shine.
       ['#include <map_fragment>', 'float shine = vTile.z; if (vTile.x > -.5) { vec4 t = tileAt(vPx, vTile.x); diffuseColor.rgb *= t.rgb; if (vTile.y > .5) diffuseColor.a = t.a; else shine = max(shine, (1. - t.a) * 1.1); }'],
       ['#include <lights_fragment_end>', `#include <lights_fragment_end>
         { vec2 l = ${bits ? 'vLit' : 'uLit'}; vec3 up = transformNormalByInverseViewMatrix(normal, viewMatrix);
         float dim = up.y > .5 ? 1. : up.y < -.5 ? .6 : .72 + .16 * abs(up.z);
         reflectedLight.directDiffuse *= smoothstep(.02, .5, l.x);
-        reflectedLight.indirectDiffuse = (reflectedLight.indirectDiffuse * mix(.03, 1., l.x * l.x) + BRDF_Lambert(diffuseColor.rgb) * (uTorch * (l.y * l.y * 4.2) + ${floorLight('(l.x * l.x)')})) * dim;
+        reflectedLight.indirectDiffuse = (reflectedLight.indirectDiffuse * mix(.03, 1., l.x * l.x) + BRDF_Lambert(diffuseColor.rgb) * (${torchLight('l.y', '(l.x * l.x)')} + ${floorLight('(l.x * l.x)')})) * dim;
         totalEmissiveRadiance += diffuseColor.rgb * shine * 2.6; }`],
     ])
   }

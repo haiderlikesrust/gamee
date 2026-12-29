@@ -74,6 +74,12 @@ export function itemMesh(name: string, size = 1): HeldMesh {
   return m
 }
 
+/**
+ * Material for a thing of your own that has the light of its place, like armor, a boat or an arrow: relight(material, position, dt) in every
+ * update. The shape needs color, aPx (zeros) and aTile: [-1, 0, shine]. Its shader is that of everything held, so it is ready since the title.
+ */
+export const thingMaterial = (): LooseMaterial => looseMaterial(texture)
+
 /** A block or a tool for the hand of a boxBody: body.hold(blockTool('iron_pick')). */
 export function blockTool(name: string): Weapon {
   const object = new THREE.Group(), tip = new THREE.Object3D(), root = new THREE.Object3D(), m = itemMesh(name, 1), tool = /(pick|axe|shovel|sword|hoe)$/.test(name), kind = name.replace(/^.*_/, '')
@@ -92,7 +98,7 @@ export function blockTool(name: string): Weapon {
 export interface HandOptions { /** Colour of the hand. */ skin?: ColorLike; /** Colour of the sleeve. */ sleeve?: ColorLike; /** How far to the right, 1 is normal. A negative number is the left hand. */ side?: number }
 /** Where a thing sits in the hand and how it leans, in the view: x right, y up, z back. */
 const POSES = {
-  cube: { size: 0.27, at: [0.0, 0.15, -0.06], turn: [0.08, 0.72, 0] }, tool: { size: 0.53, at: [0.012, 0.172, -0.115], turn: [0.12, 1.95, 0.32] }, flat: { size: 0.36, at: [-0.02, 0.15, -0.06], turn: [0.05, 0.42, 0.06] }, torch: { size: 0.66, at: [0.0, 0.16, -0.05], turn: [-0.12, 0.6, 0.1] },
+  cube: { size: 0.27, at: [0.0, 0.15, -0.06], turn: [0.08, 0.72, 0] }, tool: { size: 0.53, at: [0.012, 0.172, -0.115], turn: [0.12, 1.95, 0.32] }, flat: { size: 0.34, at: [0.03, 0.05, -0.05], turn: [0.05, 0.42, 0.06] }, bow: { size: 0.6, at: [0.07, 0.01, -0.12], turn: [0, 1.75, 0.1] }, torch: { size: 0.66, at: [0.0, 0.16, -0.05], turn: [-0.12, 0.6, 0.1] },
 } as const
 
 /** The player's own arm in the first person. Make it in startRun after ctx.firstPerson. */
@@ -122,6 +128,8 @@ export class BlockHand {
   }
   /** Takes a block or a thing into the hand. null is the bare hand. */
   hold(name: string | null) { if (name === this.next) return this; if (name) shapeFor(name); this.next = name; const w = world(); if (w) { w.tool = name; w.carried = name && w.blocks.has(name) ? w.blocks.of(name).light : 0 } return this }
+  /** Something the arm wears, like a cuff, made for thingMaterial(). It takes the material of the arm and with it its light, and lies over it at once. */
+  wear(m: THREE.Mesh) { m.material = this.material; this.arm.add(m); drawOnTop(m); return this }
   /** One stroke, for placing, hitting and eating. */
   swing(seconds = 0.3) { if (this.t > 0.55) { this.t = 0; this.long = seconds } return this }
   /** Keeps swinging while on is true. Call it every update with the state of the dig button. */
@@ -146,7 +154,7 @@ export class BlockHand {
     this.item?.removeFromParent(); this.item?.material.dispose(); this.item = null; this.raise = 0; this.name = this.next
     const n = this.name
     if (!n) return
-    const m = (this.item = itemMesh(n)), pose = cubic(n) ? POSES.cube : /(pick|axe|shovel|sword|hoe|stick|bone)$/.test(n) ? POSES.tool : n === 'torch' ? POSES.torch : POSES.flat
+    const m = (this.item = itemMesh(n)), pose = cubic(n) ? POSES.cube : /(pick|axe|shovel|sword|hoe|stick|bone)$/.test(n) ? POSES.tool : n === 'torch' ? POSES.torch : n === 'bow' ? POSES.bow : POSES.flat
     m.scale.setScalar(pose.size); m.position.set(pose.at[0] * this.side, pose.at[1], pose.at[2]); m.rotation.set(pose.turn[0], pose.turn[1], pose.turn[2], 'YXZ')
     m.material.lit = this.material.lit; this.object.add(m); drawOnTop(this.object)
   }

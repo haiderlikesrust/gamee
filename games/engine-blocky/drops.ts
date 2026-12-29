@@ -86,6 +86,8 @@ export class Drops {
     if (this.list.length >= MOST) this.remove(Math.max(0, this.names ? this.list.findIndex((d) => !d.net || net > 0) : 0))
     // A block is a cube of six faces.
     const mesh = this.spare.get(name)?.pop() ?? itemMesh(name), one = mesh.geometry, block = mesh.geometry.getAttribute('position').count === 24
+    // Too small for a shadow, and there may be forty of them.
+    mesh.castShadow = false
     mesh.scale.setScalar(block ? SIZE : FLAT); mesh.position.set(at.x, at.y, at.z); mesh.rotation.y = Math.random() * 6
     if (count > 1) mesh.geometry = heapOf(mesh.geometry, block)
     this.object.add(mesh); this.ctx.smooth(mesh)

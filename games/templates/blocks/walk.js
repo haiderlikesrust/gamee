@@ -10,7 +10,7 @@ export function createWalker(ctx, g) {
   const b = ctx.bot, { bag, land } = g, { world } = land, goal = new THREE.Vector3(1e9, 0, 0), last = new THREE.Vector3()
   let path = null, step = 0, plan = 0, look = 0, tier = 0, dead = 0, exit = null, until = 0
   const cost = (name) => (name === 'old_stone' || /^heart|_cold$|_fire$|^core$|workbench|furnace|chest/.test(name) || (NEEDS[name] ?? 0) > tier ? Infinity : /leaves$|dirt$|grass$|sand$|gravel$/.test(name) ? 2.5 : tier ? 4 : 14)
-  const tool = (kind) => { let at = -1, best = -1; for (let i = 0; i < bag.bar.length; i++) { const id = bag.slots[i]?.id ?? ''; if (id.endsWith(kind) && tierOf(id) >= best) { best = tierOf(id); at = i } } if (at >= 0 && bag.selected !== at) bag.select(at); return at >= 0 }
+  const tool = (kind) => { let id = null, best = 0; for (const s of bag.slots) if (s?.id.endsWith(kind) && bag.info(s.id).damage > best) { best = bag.info(s.id).damage; id = s.id } if (id && bag.held !== id) bag.hold(id); return !!id }
 
   /** In the rock or in a pit. */
   const deep = (p) => { if (land.inCave(p.eye)) return true; let high = 0; for (let i = 0; i < 4; i++) if (world.top(p.position.x + Math.sin(i * 1.57) * 3, p.position.z + Math.cos(i * 1.57) * 3, spot).y > p.position.y + 1.5) high++; return high > 2 }
@@ -26,7 +26,7 @@ export function createWalker(ctx, g) {
 
   const walker = {
     get path() { return path }, get step() { return step },
-    /** Takes a tool of a kind in the hand, the best pick first. */
+    /** Takes the best tool of a kind in the hand, from the bag too. */
     tool,
     forget() { path = null },
     /** Digs one cell. True while it is still there and in reach. */

@@ -107,7 +107,9 @@ export class BlockWorld {
   private fresh: Uint8Array; private firstMeta: Uint8Array; private grown: Uint8Array; private begun = false
   private changed: number[] = []; private was: number[] = []
   private walls: Collider[] = []; private floor: Collider; private group = new THREE.Group()
-  private outline: THREE.Group; private crack: THREE.Mesh; private crackLooks: THREE.MeshBasicMaterial[]
+  /** Parts of 16 by 16 by 16 cells in which something is not as it was made. pack() looks at nothing else. */
+  private worked = new Set<number>()
+  private outline: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; private thin = { value: 1 }; private crack: THREE.Mesh; private crackLooks: THREE.MeshBasicMaterial[]
   private digging = -1; private dug = 0; private showFor = 0; private tapT = 0
   private sample: THREE.Mesh<THREE.BufferGeometry, LooseMaterial> | null = null
   private hits: BlockHit = { x: 0, y: 0, z: 0, name: '', nx: 0, ny: 0, nz: 0, distance: 0, point: new THREE.Vector3() }
@@ -148,15 +150,13 @@ export class BlockWorld {
     for (const [k, p] of Object.entries(this.land.places)) this.places[k] = this.center(p.x, p.y, p.z).setY(this.origin.y + p.y)
 
     // The frame around the aimed block and its cracks.
-    this.outline = new THREE.Group()
-    const line = new THREE.MeshBasicMaterial({ color: '#08080b', transparent: true, opacity: 0.6, fog: false }), k = 0.022
-    for (const a of [-0.5, 0.5]) for (const b of [-0.5, 0.5]) for (const [size, p] of [[[1 + k, k, k], [0, a, b]], [[k, 1 + k, k], [a, 0, b]], [[k, k, 1 + k], [a, b, 0]]] as const) { const m = new THREE.Mesh(new THREE.BoxGeometry(...(size as [number, number, number])), line); m.position.set(...(p as [number, number, number])); this.outline.add(m) }
+    this.outline = frame(this.thin)
     this.crackLooks = Array.from({ length: CRACKS }, (_, n) => { const p = tiles.paint(`crack${n}`); return new THREE.MeshBasicMaterial({ map: pixels(`crack${n}`, (q) => q.data.set(p.data)), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }) })
     this.crack = new THREE.Mesh(new THREE.BoxGeometry(1.002, 1.002, 1.002), this.crackLooks[0]!); this.crack.renderOrder = 4
     this.outline.visible = this.crack.visible = false; ctx.scene.add(this.outline, this.crack)
     this.feel = new Feel(ctx, this, this.solids, o.breath ?? 16); this.screen = new BlockScreen(ctx)
 
-    sounds(ctx); glow.torch.value.setRGB(1.75, 1.12, 0.58)
+    sounds(ctx)
     const post = ctx.renderer.post; post.ao = 0; post.vignette = Math.min(post.vignette, 0.16); post.saturation = 1; post.contrast = 0.1; post.lift.setRGB(0.24, 0.25, 0.29)
     if (o.nav !== false) { this.nav = new BlockNav(this); ctx.navGrid = this.nav as never }
     useWorld(this as never)
@@ -260,6 +260,7 @@ export class BlockWorld {
     if (was === id && meta[i] === state) return true
     cells[i] = id; meta[i] = state
     if (was !== id) { this.changed.push(i); this.was.push(was) }
+    if (this.begun) this.worked.add(partOf(x, y, z))
     this.mesh.mark(x, y, z); this.matter.touched(x, y, z); this.link?.noted(x, y, z)
     if (was !== id) this.onChange?.(x, y, z, name, this.blocks.list[was]?.name ?? null)
     return true
@@ -285,7 +286,17 @@ export class BlockWorld {
    * What the player changed, as one short text for ctx.save: save.keep.land = world.pack(). About 11 KB after 5,000 blocks of
    * tunnels, and a save holds 32 KB. An untouched world gives ''. Where the world helps in a run, it belongs in `start`.
    */
-  pack(): string { this.made(); return packWorld({ size: this.size, seed: this.seed, cells: this.land.cells, meta: this.land.meta, fresh: this.fresh, freshMeta: this.firstMeta }, (id) => this.blocks.list[id]!.name) }
+  pack(): string {
+    this.made()
+    const { cells, meta } = this.land, { fresh, firstMeta } = this, [w, h, d] = this.size, at: number[] = []
+    for (const p of this.worked) {
+      const x0 = (p & 15) * 16, z0 = ((p >> 4) & 15) * 16, y0 = (p >> 8) * 16
+      let n = 0
+      for (let y = y0; y < Math.min(h, y0 + 16); y++) for (let z = z0; z < Math.min(d, z0 + 16); z++) for (let x = x0, i = (y * d + z) * w + x0; x < Math.min(w, x0 + 16); x++, i++) if (cells[i] !== fresh[i] || meta[i] !== firstMeta[i]) { at.push(i); n++ }
+      if (!n) this.worked.delete(p)
+    }
+    return packWorld({ size: this.size, seed: this.seed, cells, meta, fresh, freshMeta: firstMeta }, (id) => this.blocks.list[id]!.name, at)
+  }
   /** Puts back what pack() gave, in startRun. False, and an untouched world, when the text is empty, broken or from a world of another size or seed. Blocks this game no longer has are left out. */
   unpack(text: string): boolean {
     this.made()
@@ -294,13 +305,14 @@ export class BlockWorld {
     return edits !== null
   }
   /** From here on the world counts as made, and every change to it as the work of a player. */
-  private made() { if (!this.begun) { this.begun = true; this.fresh.set(this.land.cells); this.firstMeta.set(this.land.meta) } }
+  private made() { if (!this.begun) { this.begun = true; this.worked.clear(); this.fresh.set(this.land.cells); this.firstMeta.set(this.land.meta) } }
   /** Changes since the world was made, for a variable that lives as long as the page. Give it to load(). */
   save(): number[] { const out: number[] = [], { cells, meta } = this.land; for (let i = 0; i < cells.length; i++) if (cells[i] !== this.fresh[i] || meta[i] !== this.firstMeta[i]) out.push(i, cells[i]! + meta[i]! * 256); return out }
   /** Brings saved changes back. Without an argument the world is new again. */
   load(edits: readonly number[] = []) {
     const [w, , d] = this.size, { cells, meta } = this.land, next = this.fresh.slice(), extra = this.firstMeta.slice()
-    for (let k = 0; k < edits.length; k += 2) { next[edits[k]!] = edits[k + 1]! & 255; extra[edits[k]!] = edits[k + 1]! >> 8 }
+    this.worked.clear()
+    for (let k = 0; k < edits.length; k += 2) { const i = edits[k]!; next[i] = edits[k + 1]! & 255; extra[i] = edits[k + 1]! >> 8; this.worked.add(partOf(i % w, Math.floor(i / (w * d)), Math.floor(i / w) % d)) }
     this.matter.clear()
     for (let i = 0; i < next.length; i++) if (next[i] !== cells[i] || extra[i] !== meta[i]) { if (next[i] !== cells[i]) { this.changed.push(i); this.was.push(cells[i]!) } cells[i] = next[i]!; meta[i] = extra[i]!; this.mesh.mark(i % w, Math.floor(i / (w * d)), Math.floor(i / w) % d) }
     return this
@@ -383,12 +395,12 @@ export class BlockWorld {
     this.sound(b, 'place', this.center(x, y, z, tmp))
     return true
   }
-  /** True when the player or a mob is in the cell. */
+  /** True when the player or a mob is in the cell. A friend gives way and does not count. */
   taken(x: number, y: number, z: number, tall = 1): boolean {
     const c = this.center(x, y, z, spot), hits = (p: { x: number; y: number; z: number }, r: number, h: number) => Math.abs(p.x - c.x) < 0.5 + r - 0.02 && Math.abs(p.z - c.z) < 0.5 + r - 0.02 && p.y < c.y - 0.52 + tall && p.y + h > c.y - 0.48, p = this.ctx.player
     if (p && hits(p.position, p.radius, p.height)) return true
     if (this.link) for (const q of this.ctx.room.folk) if (!q.dead && hits(q.position, q.radius, q.height)) return true
-    for (const m of this.ctx.mobs.list) if (!m.dead && hits(m.position, m.radius, m.height)) return true
+    for (const m of this.ctx.mobs.list) if (!m.dead && !m.data.friendly && hits(m.position, m.radius, m.height)) return true
     return false
   }
   /** Uses the aimed block: opens and closes doors. Returns its name, so the game can open a chest or a workbench. */
@@ -451,8 +463,8 @@ export class BlockWorld {
       // A black frame would not show in the dark.
       const l = this.lightAt(this.outline.position), bright = Math.max(l.sky * l.sky * (0.25 + 0.75 * glow.day.value), l.block * l.block * 1.5), thin = clamp(eye.distanceTo(this.outline.position) * 0.3 - 0.06, 0.12, 1)
       // As thin close by as it is at arm's length.
-      for (let i = 0; i < 12; i++) { const n = i % 3; this.outline.children[i]!.scale.set(n === 0 ? 1 : thin, n === 1 ? 1 : thin, n === 2 ? 1 : thin) }
-      ;((this.outline.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial).color.setScalar(damp(0.3, 0.003, 14, bright))
+      this.thin.value = thin
+      this.outline.material.color.setScalar(damp(0.3, 0.003, 14, bright))
     }
     const held = this.mesh.shades.u.uHeld.value, player = this.ctx.player
     if (this.carried && player) { spot.copy(player.eye); if (player instanceof FirstPerson) spot.copy(eye); spot.applyMatrix4(camera.matrixWorldInverse); held.x = spot.x; held.y = spot.y; held.z = spot.z }
@@ -474,7 +486,7 @@ export class BlockWorld {
     // One loose block stands for everything that is held, dropped or falls later.
     if (!this.sample) { const m = (this.sample = new THREE.Mesh(cubeGeometry(this.blocks.of('stone'), 1), looseMaterial(this.tiles))); m.scale.setScalar(1e-4); m.position.copy(this.start.at); m.castShadow = true; m.frustumCulled = false }
     if (on) this.group.add(this.sample); else this.sample.removeFromParent()
-    for (const m of [this.outline, this.crack]) { m.scale.setScalar(on ? 0 : 1); m.traverse((c) => { c.frustumCulled = !on }) }
+    for (const m of [this.outline, this.crack]) { m.scale.setScalar(on ? 0 : 1); m.frustumCulled = !on }
   }
   /** Called before a new run. What setup() dug and built belongs to the world. */
   reset() {
@@ -485,12 +497,29 @@ export class BlockWorld {
   dispose() {
     this.group.removeFromParent(); this.outline.removeFromParent(); this.crack.removeFromParent(); this.feel.dispose(); this.screen.dispose()
     this.mesh.dispose(); this.matter.dispose(); this.solids.dispose(); for (const w of this.walls) w.remove(); this.floor.remove()
-    for (const m of [...(this.outline.children as THREE.Mesh[]), this.crack]) { m.geometry.dispose(); (m.material as THREE.Material).dispose() }
+    for (const m of [this.outline, this.crack]) { m.geometry.dispose(); (m.material as THREE.Material).dispose() }
     for (const m of this.crackLooks) m.dispose()
     if (this.sample) { this.sample.geometry.dispose(); this.sample.material.dispose() }
     if (this.nav && (this.ctx.navGrid as unknown) === this.nav) this.ctx.navGrid = null
     useWorld(null)
   }
+}
+
+/** Number of the part of 16 by 16 by 16 cells a cell is in. */
+const partOf = (x: number, y: number, z: number) => ((y >> 4) << 8) | ((z >> 4) << 4) | (x >> 4)
+/** Twelve thin beams along the edges of a block, in one draw call. thin is how thick they are now, 1 is 22 millimetres: the shader knows for every corner to which side its beam grows. */
+function frame(thin: { value: number }) {
+  const g = new THREE.BufferGeometry(), box = new THREE.BoxGeometry(), v = box.getAttribute('position'), pos: number[] = [], side: number[] = [], idx: number[] = [], k = 0.022
+  for (const a of [-0.5, 0.5]) for (const b of [-0.5, 0.5]) for (let n = 0; n < 3; n++) {
+    for (const i of box.index!.array) idx.push(i + pos.length / 3)
+    for (let i = 0; i < v.count; i++) for (let q = 0; q < 3; q++) { const c = v.getComponent(i, q); if (q === n) { pos.push(c * (1 + k)); side.push(0) } else { pos.push(q === (n + 1) % 3 ? a : b); side.push(c * k) } }
+  }
+  box.dispose()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aSide', new THREE.Float32BufferAttribute(side, 3)); g.setIndex(idx)
+  const m = new THREE.MeshBasicMaterial({ color: '#08080b', transparent: true, opacity: 0.6, fog: false })
+  m.onBeforeCompile = (s) => { s.uniforms.uThin = thin; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aSide; uniform float uThin;').replace('#include <begin_vertex>', 'vec3 transformed = position + aSide * uThin;') }
+  m.customProgramCacheKey = () => 'blocky-frame'
+  return new THREE.Mesh(g, m)
 }
 
 /**

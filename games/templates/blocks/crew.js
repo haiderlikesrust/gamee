@@ -74,9 +74,9 @@ export function createCrew(ctx, land, g) {
 
   // ---- Somebody comes late. He gets the world as it is now, not how it came to be.
   room.carry((w) => {
-    w.u8(most); share.save(w); sky.save(w); chests.save(w); drops.save(w); beacons.save(w); nights.save(w); nights.herd.save(w)
+    w.u8(most); share.save(w); sky.save(w); chests.save(w); drops.save(w); beacons.save(w); nights.save(w); nights.herd.save(w); g.farm.save(w); g.animals.save(w)
   }, (r) => {
-    most = r.u8(); share.load(r); sky.load(r); chests.load(r); drops.load(r); beacons.load(r); nights.load(r); nights.herd.load(r)
+    most = r.u8(); share.load(r); sky.load(r); chests.load(r); drops.load(r); beacons.load(r); nights.load(r); nights.herd.load(r); g.farm.load(r); g.animals.load(r)
     // The fires have made everybody stronger, so him too.
     for (const l of LANDS) if (beacons.lit.has(l.id)) hero.grow(ctx.num('beaconHealth'))
     later.length = 0; for (const key of land.chests.keys()) if (chests.used(...key.split(',').map(Number))) g.opened.add(key)

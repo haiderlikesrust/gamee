@@ -14,12 +14,13 @@ class Queue {
 
 export class Light {
   readonly data: Uint8Array
-  /** Cells whose light changed since the last upload: [x0, y0, z0, x1, y1, z1], both ends included. Empty when x1 is below x0. */
-  readonly box = [1e9, 1e9, 1e9, -1, -1, -1]
+  /** Cells whose light changed since the last upload, a box for every 32 by 32 columns, so two torches far apart do not send all the land between them: x0, y0, z0, x1, y1, z1, both ends included. Empty when x1 is below x0. */
+  readonly boxes: Int16Array
+  private across: number
   private wall = new Uint8Array(256); private cost = new Uint8Array(256); private glow = new Uint8Array(256)
   private add = new Queue(); private cut = new Queue()
   constructor(private w: number, private h: number, private d: number, private cells: Uint8Array, blocks: Blocks) {
-    this.data = new Uint8Array(w * h * d)
+    this.data = new Uint8Array(w * h * d); this.across = Math.ceil(w / 32); this.boxes = new Int16Array(this.across * Math.ceil(d / 32) * 6); this.clean()
     this.cost.fill(1)
     for (const b of blocks.list) if (b) { this.wall[b.id] = b.opaque ? 1 : 0; this.cost[b.id] = b.cost; this.glow[b.id] = b.opaque ? b.light : Math.min(14, b.light) }
   }
@@ -42,7 +43,7 @@ export class Light {
     this.spreadSky()
     for (let i = 0; i < data.length; i++) if (glow[cells[i]!]) add.push(i)
     this.spreadGlow()
-    this.box[0] = this.box[1] = this.box[2] = 0; this.box[3] = w - 1; this.box[4] = h - 1; this.box[5] = d - 1
+    for (let z = 0; z < d; z += 32) for (let x = 0; x < w; x += 32) { this.mark(z * w + x); this.mark(((h - 1) * d + Math.min(d - 1, z + 31)) * w + Math.min(w - 1, x + 31)) }
   }
 
   /** Follows changed cells. at holds their numbers, was the block numbers from before. */
@@ -101,8 +102,8 @@ export class Light {
     this.spreadGlow()
   }
 
-  private mark(i: number) { const { w, d, box } = this, x = i % w, r = (i / w) | 0, z = r % d, y = (r / d) | 0; if (x < box[0]!) box[0] = x; if (y < box[1]!) box[1] = y; if (z < box[2]!) box[2] = z; if (x > box[3]!) box[3] = x; if (y > box[4]!) box[4] = y; if (z > box[5]!) box[5] = z }
-  clean() { const b = this.box; b[0] = b[1] = b[2] = 1e9; b[3] = b[4] = b[5] = -1 }
+  private mark(i: number) { const { w, d, boxes: b } = this, x = i % w, r = (i / w) | 0, z = r % d, y = (r / d) | 0, k = ((z >> 5) * this.across + (x >> 5)) * 6; if (x < b[k]!) b[k] = x; if (y < b[k + 1]!) b[k + 1] = y; if (z < b[k + 2]!) b[k + 2] = z; if (x > b[k + 3]!) b[k + 3] = x; if (y > b[k + 4]!) b[k + 4] = y; if (z > b[k + 5]!) b[k + 5] = z }
+  clean() { const b = this.boxes; for (let k = 0; k < b.length; k += 6) { b[k] = b[k + 1] = b[k + 2] = 999; b[k + 3] = b[k + 4] = b[k + 5] = -1 } }
 
   private spreadSky() {
     const { w, h, d, data, cells, cost, add } = this, step = w * d
