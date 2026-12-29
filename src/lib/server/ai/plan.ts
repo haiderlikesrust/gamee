@@ -5,6 +5,7 @@ import {
   COIN_SUPPLY, draftSchema, economySchema, EFFECTS, itemSchema, TEMPLATE_IDS, TEMPLATES, tierSchema, UNLOCKS,
   type Economy, type EffectKey, type GamePlan, type Item, type Manifest, type TemplateId,
 } from '../../types'
+import { type Mix, type MixChoice } from '../../mix'
 import { chain } from '../chain'
 import { get, run, tx } from '../db'
 import { env, roomsAt } from '../env'
@@ -16,6 +17,7 @@ import { cannotIn, isMoney } from './ask/can'
 import { contestsAsked } from './ask/coins'
 import { strictFranchisesIn } from './flavor'
 import { ELSEWHERE, GENRES, MISREAD, negatedIn, ORDINARY, REAL_WORDS } from './genres'
+import { deniedIn, isOneGame, mixFor, mixInWords, type ReadMix } from './mix-read'
 import { shopFromWords, suggested } from './plan-economy'
 import { wantsPacks, withoutBrands, withoutPacks } from './plan-packs'
 import { saidTogether } from './plan-together'
@@ -50,13 +52,14 @@ const hashOf = (text: string, fit: GamePlan['fit'], ready: Ready) =>
   createHash('sha256').update(`plan:v12:${fit === 'good' ? '' : ready.join()}:${text}`).digest('hex')
 
 /** What is kept. The rest of a plan comes from the template and the words, and those are always there. */
-type Kept = Pick<GamePlan, 'template' | 'fit' | 'economy'>
-interface PlanRow { template: string; fit: GamePlan['fit']; economy: string }
+type Kept = Pick<GamePlan, 'template' | 'fit' | 'economy'> & { /** The second half, when only a model has found a mix. */ second?: TemplateId }
+interface PlanRow { template: string; fit: GamePlan['fit']; economy: string; second: string | null }
 function stored(text: string, ready: Ready): Kept | null {
   for (const fit of ['good', 'loose'] as const) {
-    const row = get<PlanRow>('SELECT template, fit, economy FROM plans WHERE hash = ?', hashOf(text, fit, ready))
+    const row = get<PlanRow>('SELECT template, fit, economy, second FROM plans WHERE hash = ?', hashOf(text, fit, ready))
     const template = ready.find((t) => t === row?.template)
-    if (row && template) return { template, fit: row.fit, economy: readEconomy(row.economy) }
+    const second = row?.second && ready.find((t) => t === row.second)
+    if (row && template) return { template, fit: row.fit, economy: readEconomy(row.economy), ...(second && { second }) }
   }
   return null
 }
@@ -64,7 +67,7 @@ function stored(text: string, ready: Ready): Kept | null {
 const store = (text: string, ready: Ready, plan: Kept, source: 'words' | 'model') => tx(() => {
   const first = stored(text, ready)
   if (first) return first
-  run('INSERT OR REPLACE INTO plans(hash, template, fit, economy, source, created_at) VALUES(?,?,?,?,?,?)', hashOf(text, plan.fit, ready), plan.template, plan.fit, JSON.stringify(plan.economy), source, Date.now())
+  run('INSERT OR REPLACE INTO plans(hash, template, fit, economy, source, created_at, second) VALUES(?,?,?,?,?,?,?)', hashOf(text, plan.fit, ready), plan.template, plan.fit, JSON.stringify(plan.economy), source, Date.now(), plan.second ?? null)
   return plan
 })
 
@@ -85,10 +88,21 @@ export function playedBy(kind: TemplateId): TemplateId | null {
   return ready.find((id) => { const { params, rooms } = templateManifest(id); return 'aloneMatch' in params && rooms.some((r) => r.as === 'last' && r.bots) }) ?? null
 }
 
-/** start: the base the creator chose. It is kept, and then nothing is asked, paid or stored. */
-export async function planFor(prompt: string, { mayUseModel, start }: { mayUseModel: boolean; start?: TemplateId }): Promise<GamePlan> {
+/** The two games that these words mix, or null. A model may have found it, where the words left the plan open. */
+export function mixSaid(prompt: string): ReadMix | null {
+  const ready = templatesOnDisk(), read = mixInWords(prompt, ready)
+  if (read) return read
+  const kept = stored(normal(prompt), ready)
+  return kept?.second && !deniedIn(prompt, ready).includes(kept.second) ? { main: kept.template, second: kept.second } : null
+}
+
+/** start: the base the creator chose. It is kept, and then nothing is asked, paid or stored. mix: what they pressed about a mix. The words are read again, and it counts only for the pair that they speak of. */
+export async function planFor(prompt: string, { mayUseModel, start, mix: choice }: { mayUseModel: boolean; start?: TemplateId; mix?: MixChoice }): Promise<GamePlan> {
   const said = draftSchema.shape.prompt.parse(prompt)
-  const kept = start ? chosenPlan(said, start) : await keptPlan(said, mayUseModel)
+  // A mix that the words speak of needs no model, and is never stored.
+  const planned = start || mixInWords(said, templatesOnDisk()) ? null : await keptPlan(said, mayUseModel)
+  const mix = mixFor(mixSaid(said), { start, choice })
+  const kept = mix ? mixedPlan(said, mix, planned, !!start) : planned ? withoutSecond(planned) : chosenPlan(said, start!)
   const m = templateManifest(kept.template)
   // Without a program for matches nobody can play together, and then the page has no word about it.
   const rooms = roomsAt() ? m.rooms : null, wins = rooms ? winsInPrompt(said, m, rooms) : []
@@ -98,9 +112,17 @@ export async function planFor(prompt: string, { mayUseModel, start }: { mayUseMo
   const meets = rooms && saidTogether(rest, rooms, m.match), together = meets && buyback ? { ...meets, parts: meets.parts.filter((p) => p.take !== 'fees' || p.to !== 'prizes') } : meets
   const book = besideWins(readPrompt(rest, m.moments, m.without), wins), asked = contestsAsked(rest), notes = book.said.filter((s) => s.notes.length).map((s) => [s.rule.id, s.notes.join(' ')])
   return {
-    ...kept, dials: dialsOf(m), moments: m.moments, without: m.without, rooms: rooms ?? [], ...(rooms && m.match && { match: m.match }), together, packs: wantsPacks(said), said: [...wins, ...book.said].map((s) => s.rule), timed: timedInPrompt(rest), ...(asked.length && { asked }), ...(buyback && { buyback }),
+    ...kept, ...(mix && { mix }), dials: dialsOf(m), moments: m.moments, without: m.without, rooms: rooms ?? [], ...(rooms && m.match && { match: m.match }), together, packs: wantsPacks(said), said: [...wins, ...book.said].map((s) => s.rule), timed: timedInPrompt(rest), ...(asked.length && { asked }), ...(buyback && { buyback }),
     ...(notes.length && { notes: Object.fromEntries(notes) }), ...(book.open.length && { open: book.open.map((o) => o.moment) }),
   }
+}
+
+const withoutSecond = ({ template, fit, economy }: Kept): Kept => ({ template, fit, economy })
+
+/** The one that leads is what it starts from. The shop that a model wrote stays as long as that is the same one. */
+function mixedPlan(said: string, { main }: Mix, planned: Kept | null, chosen: boolean): Kept & Pick<GamePlan, 'chosen'> {
+  const shop = () => { const { items, tiers } = shopFromWords(normal(said), main); return suggested(items, tiers, templateManifest(main).moments) }
+  return { template: main, fit: 'good', economy: planned?.template === main ? planned.economy : shop(), ...(chosen && { chosen }) }
 }
 
 /** The base somebody chose, and a word about it when their description clearly means another kind of game. */
@@ -139,7 +161,7 @@ async function keptPlan(said: string, mayUseModel: boolean): Promise<Kept> {
 }
 
 /** True when asking for this plan again cannot cost anything. */
-export const planIsFree = (prompt: string) => env().AI_MODE !== 'openrouter' || stored(normal(prompt), templatesOnDisk()) !== null || templateFromWords(prompt).clear
+export const planIsFree = (prompt: string) => env().AI_MODE !== 'openrouter' || stored(normal(prompt), templatesOnDisk()) !== null || templateFromWords(prompt).clear || mixInWords(prompt, templatesOnDisk()) !== null
 
 /** A model could say more about these words than we can, and none has read them yet. */
 export const isUnread = (prompt: string) => !planIsFree(prompt)
@@ -254,13 +276,24 @@ export function kindSaid(prompt: string): Matched {
 
 /** other: the words for a kind of game that is none of ours. alone: something in it is done as in this kind, and in no other nearly as much, or the kind is named and no other. */
 interface Matched { template: TemplateId; clear: boolean; found: boolean; own: boolean; other: string | null; alone: boolean }
-function matched(text: string): Matched {
+/** What stands in a text and is not a part of something longer. */
+function hitsIn(text: string) {
   const hits = RULES.flatMap((rule) => [...text.matchAll(rule.re)].map((m) => ({ rule, words: m[0].split(' ').length, at: m.index, end: m.index + m[0].length })))
   // The longer phrase wins, so "god of war" is never read as "war" and "puzzle platformer" is not a puzzle.
   // A name counts as longer than something the player does: "dance battle with robots" is about dancing.
   type Hit = (typeof hits)[number]
   const longer = (a: Hit, b: Hit) => a.words - b.words + (a.rule.side && b.rule.side ? (Number(a.rule.points === NAME) - Number(b.rule.points === NAME)) * 1.5 : (Number(!a.rule.side) - Number(!b.rule.side)) * 0.5)
-  const kept = hits.filter((h) => !hits.some((k) => k.at < h.end && h.at < k.end && longer(k, h) > 0))
+  return hits.filter((h) => !hits.some((k) => k.at < h.end && h.at < k.end && longer(k, h) > 0))
+}
+/** The text about the game as it is read here, and what was found in it. For mix-read.ts, which looks for two kinds in one text. */
+export function hitsSaid(prompt: string) {
+  const text = withoutPacks(withoutBrands(` ${plain(aboutTheGame(prompt))} `))
+  return { text, hits: hitsIn(text).map(({ rule, at, end }) => ({ side: rule.side, name: rule.points === NAME, famous: rule.idea.endsWith('.famous'), at, end })) }
+}
+
+function matched(text: string): Matched {
+  const kept = hitsIn(text)
+  type Hit = (typeof kept)[number]
 
   const isNegated = negatedIn(text, kept)
   // The last noun says what a thing is: a "farming tower defence" is tower defence, and "farming" is only what it looks like.
@@ -348,6 +381,8 @@ const CHANCE = /\b(?:(?:booster|card|loot|mystery|starter) ?(?:packs?|box(?:es)?
 const answerSchema = (ready: Ready) => z.object({
   template: z.enum(ready),
   fit: z.enum(['good', 'loose']),
+  // An answer without a usable one is an answer about one game. It is no reason to ask and pay again.
+  second: z.enum([...ready, 'none']).catch('none'),
   items: z.array(itemSchema).min(4).max(6),
   tiers: z.array(tierSchema).min(3).max(4),
 }).superRefine((p, ctx) => {
@@ -372,6 +407,7 @@ const responseFormat = (ready: Ready) => ({
     schema: object({
       template: { type: 'string', enum: ready },
       fit: { type: 'string', enum: ['good', 'loose'] },
+      second: { type: 'string', enum: [...ready, 'none'] },
       items: { type: 'array', items: object({
         id: { type: 'string' }, name: { type: 'string' }, description: { type: 'string' }, price: { type: 'integer' },
         kind: { type: 'string', enum: ['unlock', 'consumable', 'cosmetic'] },
@@ -400,6 +436,7 @@ ${ready.map((t) => `- ${t}: ${TEMPLATES[t].name}. ${TEMPLATES[t].blurb}`).join('
 Fields:
 - template: the one whose camera, controls and goal need the least change to become this game. What the player does counts, not the setting.
 - fit: "good" when the template already plays like the game described, "loose" when most of its mechanics have to be replaced, or when the description does not say what the player does.
+- second: "none", unless the description clearly asks for a mix of two of these templates. Then the other one, whose own play has to be in the game as well. Guns, a boss, a shop, coins or a place are no second game.
 - items: 5 things sold in the game for coins. Lowercase ids with dashes. A name and one short sentence each, no exclamation marks, no dashes as punctuation. Never something required to finish a run, a random pack or box, or a promise to win. Include a consumable that costs little, two or three unlocks, and one cosmetic.
 - tiers: 4 groups by how many coins a player holds. The first has minHold 0 and no perks (scoreMultiplier 1, extraLives 0, discount 0). Later ones get gentle perks: scoreMultiplier up to 1.5, extraLives up to 2, discount up to 20, and unlocks ["gold"] for the top tier only, which gives players a gold look.
 
@@ -418,6 +455,7 @@ const planWithModel = async (prompt: string, ready: Ready) => askSmall<Kept>({
   check(answer) {
     const r = answerSchema(ready).safeParse(answer)
     if (!r.success) return { problems: r.error.issues.slice(0, 12).map((i) => `- ${i.path.join('.')}${i.path.length ? ': ' : ''}${i.message}`).join('\n') }
-    return { ok: { template: r.data.template, fit: r.data.fit, economy: suggested(r.data.items, r.data.tiers, templateManifest(r.data.template).moments) } }
+    const second = r.data.fit === 'good' && r.data.second !== 'none' && r.data.second !== r.data.template && !GENRES[r.data.template].has?.includes(r.data.second) && !isOneGame(r.data.template, r.data.second) ? r.data.second : null
+    return { ok: { template: r.data.template, fit: r.data.fit, ...(second && { second }), economy: suggested(r.data.items, r.data.tiers, templateManifest(r.data.template).moments) } }
   },
 })

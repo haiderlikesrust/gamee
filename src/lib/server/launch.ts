@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { customAlphabet } from 'nanoid'
+import { secondIn } from '../mix'
 import { runsByItself } from '../rules'
 import { asSaid } from '../together'
 import { draftSchema, TEMPLATES, type Draft, type GamePlan, type QuoteView, type RuleHit, type Signable } from '../types'
@@ -75,7 +76,7 @@ export function freeSlug(name: string, symbol: string): string {
 /** live: this coin is on the chain already, so there is nothing left to sign. firstBuy: what the dev buy brings and costs, to the unit. Null without one. */
 export interface PreparedLaunch { gameId: string; slug: string; mint: string; signable: Signable; firstBuy: QuoteView | null; live?: true }
 
-const baseNote = ({ template, chosen }: GamePlan) => `This game starts from the ${TEMPLATES[template].name} base, ${chosen ? 'which its creator chose' : 'the closest match to its prompt'}.`
+const baseNote = ({ template, chosen, mix }: GamePlan) => secondIn(mix) ? `This game starts from the ${TEMPLATES[template].name} base and gets parts of our ${TEMPLATES[mix!.second].name}, as its prompt asks.` : `This game starts from the ${TEMPLATES[template].name} base, ${chosen ? 'which its creator chose' : 'the closest match to its prompt'}.`
 
 /** A launch nobody signed leaves nothing behind, no files either. */
 const forget = (gameId: string) => {
@@ -177,7 +178,7 @@ async function prepare(input: unknown, wallet: string, firstBuy: bigint): Promis
   if (clash) fail(400, clash.code, clash.text)
   if (draft.higgsfield && !higgsfieldOn()) fail(409, 'no_higgsfield', 'Higgsfield pictures are not available right now. Untick "Use Higgsfield" and launch again.')
   // Last, because it is the only check that can cost money. The template is decided here, whatever the page showed.
-  const plan = await planFor(draft.prompt, { mayUseModel: true, start: draft.start })
+  const plan = await planFor(draft.prompt, { mayUseModel: true, start: draft.start, mix: draft.mix })
   // Whoever writes "last one to survive wins" and presses Launch gets that, without answering the question about it.
   draft = asSaid(plan.together, typed)
   checkEconomy(draft.economy)
@@ -220,7 +221,7 @@ async function prepare(input: unknown, wallet: string, firstBuy: bigint): Promis
     if (p.mint !== coin.mint || p.treasury !== treasury) throw new Error('The launch was prepared for another coin or another treasury.')
     tx(() => {
       extendIntent(p.signable.intent, { of, buys: p.firstBuy })
-      run('UPDATE games SET mint = ?, pool = ?, quote_target = ? WHERE id = ?', p.mint, p.pool, String(p.quoteTarget), id)
+      run('UPDATE games SET mint = ?, pool = ?, quote_target = ?, second = ? WHERE id = ?', p.mint, p.pool, String(p.quoteTarget), secondIn(plan.mix), id)
       addEvent(id, 'info', 'base', baseNote(plan))
     })
     return { gameId: id, slug, mint: p.mint, signable: p.signable, firstBuy: p.firstBuy }

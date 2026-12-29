@@ -16,6 +16,7 @@ import { BUILDERS, TEMPLATES, type Builder, type GamePlan, type Plugins, type Pu
 import { MAX_PROMPT, MIN_PROMPT, promptParts, type Form } from './form'
 import { EarlierText } from './idea'
 import { BorrowedNote, Section } from './parts'
+import { MixLine } from './mix-line'
 import { ChosenBase, type Choice } from './start'
 import { KindQuestion } from './kind'
 import { Talk } from './talk'
@@ -25,6 +26,8 @@ const IDEAS = [
   { label: 'Lighthouse in the fog', prompt: 'You are the keeper of a lighthouse and hold it with an old rifle against smugglers who come out of the fog. Take back the harbour house by house, then get to the last boat.' },
   { label: 'Night noodle delivery', prompt: 'Drift a noodle cart down a mountain road at night. Do not spill the soup, and beat your own ghost to the harbour.' },
   { label: 'The sleeping giant', prompt: 'A tiny knight climbs and fights a sleeping stone giant. Each blow wakes another part of it, and the last fight is the heart.' },
+  { label: 'Karts with cannons', prompt: 'Race karts through a harbour at night. Every kart has a gun on the roof, so you shoot the other drivers on the straights and drift past them in the bends. Three laps, and the first one home wins.' },
+  { label: 'The locked clock tower', prompt: 'Climb a clock tower by jumping from ledge to ledge. Every floor stays shut until you solve a small puzzle with its gears. A fall costs one floor.' },
   { label: 'Bosses that drop card packs', prompt: 'A first-person shooter in an old arcade at night. Every machine hides a boss. After each boss the player can open a pack of Pokemon cards.' },
 ]
 
@@ -77,6 +80,7 @@ export function GameStep({ form, own, problems, refusedPacks, config, plan, star
           : (
             <>
               {start ? <ChosenBase start={start} starters={starters} plan={plan} missing={missing} onStart={(id) => onChange({ start: id })} /> : <Base typed={typed} plan={plan} sure={!!plan.plan?.ours || (!!talk.talk && !talk.stale)} />}
+              <MixLine mix={plan.plan?.mix} busy={plan.busy} onLead={(lead) => onChange(start ? { start: lead, mix: undefined } : { mix: { lead } })} onChoice={(mix) => onChange({ mix })} />
               {problems.brief && <p role="alert" className="mt-3 max-w-[62ch] text-pretty text-[15px] font-medium text-down">{problems.brief}</p>}
               <Talk key={led} onRule={onRule} view={talk} config={config} typed={typed} held={held} money={{ buyback: written, asked: plan.plan?.asked, economy: form.economy, symbol: form.symbol || 'coins', onEconomy: (economy) => onChange({ economy }) }} />
             </>

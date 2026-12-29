@@ -16,6 +16,7 @@ import { useWallet } from '@/components/wallet'
 import { paysMatches, takesNear } from '@/lib/brief'
 import { useConfig } from '@/lib/client'
 import { aboutOf, OPEN_CODES, type Open } from '@/lib/lock'
+import { secondIn } from '@/lib/mix'
 import { TEMPLATES, type GamePlan, type TemplateId } from '@/lib/types'
 import { CoinStep } from './coin-step'
 import { blankForm, checkCoin, checkGame, checkRules, clearSaved, finish, loadSaved, hasRules, promptParts, saveDraft, STEPS, withIdea, type Form, type Step } from './form'
@@ -128,14 +129,15 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
   // ---- What the server makes of this prompt -----------------------------------
 
   const { used: prompt } = useMemo(() => promptParts(typed.prompt), [typed.prompt])
-  const plan = usePlan(prompt, typed.start)
+  const plan = usePlan(prompt, typed.start, typed.mix)
   words.current = plan.plan?.together
   const form = useMemo(() => asSaid(plan.plan?.together, typed), [plan.plan, typed])
   const about = useMemo(() => aboutOf(form), [form])
   const aboutWith = useCallback((p: GamePlan) => aboutOf(asSaid(p.together, latest.current)), [])
-  const talk = useTalk({ prompt, start: form.start, about, aboutWith, loaded, plan, ai: c?.aiMode === 'openrouter' })
+  const talk = useTalk({ prompt, start: form.start, mix: form.mix, about, aboutWith, loaded, plan, ai: c?.aiMode === 'openrouter' })
   const from = starters.find((s) => s.id === form.start)
   const base = from?.name ?? (talk.view.open.some((o) => o.id === 'kind') ? null : plan.plan && TEMPLATES[plan.plan.template].name)
+  const mixed = secondIn(plan.plan?.mix), second = base && mixed ? TEMPLATES[mixed].name : null
   /** How people can play what it starts from. Nobody knows before there is a plan. */
   const plays = c?.together ? plan.plan ?? undefined : undefined
   const onStart = (id: TemplateId | undefined) => change({ start: id })
@@ -358,7 +360,7 @@ export function CreateForm({ incoming, starters }: { incoming: { name: string; s
         <aside aria-label="Launch summary" className={cx(wide ? 'xl:sticky xl:top-6' : 'lg:sticky lg:top-6')}>
           <Card>
             {c ? (
-              <Summary form={form} written={hasRules(typed)} base={base} plays={plays ?? NOBODY} buyback={plan.plan?.buyback} asked={plan.plan?.asked} config={c}>
+              <Summary form={form} written={hasRules(typed)} base={base} second={second} plays={plays ?? NOBODY} buyback={plan.plan?.buyback} asked={plan.plan?.asked} config={c}>
                 {/* Phones have the same buttons fixed to the bottom of the screen. */}
                 <div className={cx('mt-5 hidden', wide ? 'xl:block' : 'lg:block')}>
                   {step === 'coin' ? <Button tone="ink" size="lg" className="w-full" onClick={() => goTo('game')}>Next: your game</Button> : start}

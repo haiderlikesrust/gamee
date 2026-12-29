@@ -38,6 +38,8 @@ export async function missingKind(prompt: string): Promise<Missing | null> {
   const ours = playedBy(said.template)
   // The words name a kind that is none of ours. A model that calls it a good match all the same does not count.
   const another = said.other !== null || (said.alone && !ours)
+  // Which of the two is meant is no question: both are, and the page says which one leads.
+  if (plan.mix && !another) return null
   if (plan.fit === 'good' && !another) return null
   const noneOfOurs = modelFoundNone(prompt)
   const fits = ours !== null && plan.template === ours

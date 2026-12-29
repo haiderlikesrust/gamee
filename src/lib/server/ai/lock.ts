@@ -1,5 +1,6 @@
 import { asSentence, BRIEF_LIMITS, isEmpty, type Ask, type Brief } from '../../brief'
 import { aboutOf, isMeant, openIn, wishText, type About, type Open, type Wish } from '../../lock'
+import { mixName } from '../../mix'
 import { TEMPLATES, type Draft, type GamePlan } from '../../types'
 import { kvGet, kvSet } from '../db'
 import { env } from '../env'
@@ -26,7 +27,7 @@ export async function askWithLocks(prompt: string, start: Start, o: { mayUseMode
 }
 
 /** The base from the plan, as the questions want it. */
-export const startOf = (plan: Pick<GamePlan, 'template' | 'fit' | 'chosen'>): Start => ({ template: plan.template, close: !!plan.chosen || plan.fit === 'good', ...(plan.chosen && { chosen: true }) })
+export const startOf = (plan: Pick<GamePlan, 'template' | 'fit' | 'chosen' | 'mix'>): Start => ({ template: plan.template, close: !!plan.chosen || plan.fit === 'good', ...(plan.chosen && { chosen: true }), ...(plan.mix && (plan.mix.only ? { leftOut: plan.mix.second } : { second: plan.mix.second })) })
 
 /** Lines the AI would have to build and cannot. made: the game it builds them in. A line the creator says is meant another way is fine, and so are words of the description (`said`) once they are settled there. */
 export function openLines(brief: Pick<Brief, 'game' | 'must' | 'not'>, lines = [brief.game, ...brief.must.map((m) => m.text)], said = '', made?: Made): Open[] {
@@ -91,5 +92,7 @@ export async function checkLock(draft: Pick<Draft, 'prompt' | 'start' | 'brief'>
   const { missing } = ask
   if (missing?.why === 'kind' && draft.start) brief.not.unshift({ wish: missing.wish.slice(0, BRIEF_LIMITS.line), id: 'kind', how: 'instead', instead: asSentence(TEMPLATES[draft.start].name) })
   brief.not = brief.not.slice(0, BRIEF_LIMITS.not)
+  // The description still speaks of the half they have left out on the page, and the AI reads all of it.
+  if (plan.mix?.only) { const out = `Parts of ${mixName(plan.mix.second).part}.`; brief.never = [out, ...brief.never.filter((l) => l !== out)].slice(0, BRIEF_LIMITS.never) }
   return isEmpty(brief) ? undefined : brief
 }

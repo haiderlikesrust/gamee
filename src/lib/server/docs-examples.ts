@@ -118,6 +118,9 @@ export const PROMPTS: readonly GameExample[] = [
 ]
 
 /** The same wish, said badly and said well. */
+/** Two of our games in one description. */
+export const MIXED = 'A kart race on a frozen lake. Every kart has a gun on the roof, so you shoot the other drivers out of your way. Three laps, and the first one home wins.'
+
 export const BETTER = [
   { weak: 'Make a fun game', strong: 'Climb a clock tower as a little ghost. Jump from gear to gear, catch bells for points, and do not get squashed. The run ends when you fall.', why: 'The first one names no game at all. The second says who you are, what you do and how it ends.' },
   { weak: 'A shooter with good graphics', strong: 'A first-person shooter in a flooded subway station. Slow, tense, few bullets. Something moves under the water. Get the generator running and reach the last train.', why: 'The AI cannot build “good”. It can build a place, a mood and a goal.' },
