@@ -37,7 +37,7 @@ export function height(x, z) {
 
 /** Level ground under the places. */
 export const FLATS = [
-  { at: [-92, 34], radius: 44, height: 6.2 }, { at: [172, 18], radius: 34, height: 2.3 }, { at: [40, 134], radius: 32, height: 5.4 },
+  { at: [-92, 34], radius: 44, height: 6.2 }, { at: [163, 18], radius: 30, height: 2.3, soft: 8.6 }, { at: [40, 134], radius: 32, height: 5.4 },
   { at: [-126, -96], radius: 21, height: 13.5 }, { at: [12, -14], radius: 13, height: 26 }, { at: [-104, 148], radius: 27, height: 4.6 }, { at: [122, -92], radius: 13, height: 6.5 },
 ]
 export const ROADS = [

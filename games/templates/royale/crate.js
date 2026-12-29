@@ -1,4 +1,4 @@
-import { sail, smokeColumn, sound, surface, THREE } from '@ploot/engine'
+import { Canopies, sail, smokeColumn, sound, surface, THREE } from '@ploot/engine'
 import manifest from './manifest.json'
 
 /** Whether a crate can come down there: nothing but sky above it, and room to walk around it. */
@@ -44,11 +44,15 @@ export class Crate {
     for (const t of this.things) t.shut = false
     sound(ctx, 'blast-far', { at: o.position, volume: 0.6 }); sound(ctx, 'hit-wood', { at: o.position, volume: 1.4, pitch: 0.6 }); ctx.fx.dust(o.position, 4)
     const c = ctx.physics.add({ kind: 'box', at: [x, y, z], size: [2.1, 1.35, 1.35], turn: o.rotation.y, tag: 'wood' }), back = this.ways.put(x, z, 1.1)
-    const smoke = smokeColumn(ctx, { at: [x + 1.4, y, z + 0.6], height: 62, width: 9, color: new THREE.Color(manifest.theme.accent).lerp(new THREE.Color('#d8d2c8'), 0.45), density: 0.75 })
+    // Grey smoke with a breath of the colour of the game. The column asks for the density of each puff, the lowest first:
+    // at the landing only the foot of it stands there, and from then on it climbs.
+    let puffs = 0, rises = false
+    const smoke = smokeColumn(ctx, { at: [x + 1.4, y, z + 0.6], height: 62, width: 9, color: new THREE.Color(manifest.theme.accent).lerp(new THREE.Color('#a3a39f'), 0.93), get density() { return rises ? 0.75 : 0.62 * Math.max(0, 1 - puffs++ / 13) ** 1.4 } })
+    rises = true
     this.off = () => { ctx.physics.remove?.(c); back(); smoke.stop() }
   }
 }
-function canopy() { const m = new THREE.Mesh(sail(), new THREE.MeshStandardMaterial({ vertexColors: true, color: manifest.theme.accent, roughness: 0.85, side: THREE.DoubleSide })); m.scale.setScalar(1.25); m.castShadow = true; return m }
+function canopy() { const m = new THREE.Mesh(sail(), Canopies.cloth(manifest.theme.accent)); m.scale.setScalar(1.25); m.castShadow = true; return m }
 /** Call it in setup: a hidden one, so that its shaders are ready before the first comes down. */
 export function prepareCrates(ctx) { const o = box(); o.add(canopy()); o.visible = false; ctx.scene.add(o) }
 /** Planks in a steel frame, with a belt in the colour of the game. */

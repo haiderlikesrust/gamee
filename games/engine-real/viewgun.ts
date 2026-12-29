@@ -3,7 +3,7 @@ import { clamp, damp, lerp, smooth, toColor, type ColorLike, type Vec3 } from '.
 import type { Weapon } from '../engine/models'
 import type { Ctx } from '../engine/types'
 import { Field, Forge, gunMaterial, gunUniforms, paint } from './gunparts'
-import { DESIGNS, GUN_KINDS, gunParts, type GunKind, type PartMesh } from './guns'
+import { DESIGNS, GUN_KINDS, gunParts, SHELL, type GunKind, type PartMesh } from './guns'
 import { Arm, grasp, handTurn, POSES, press, skinArms, type HandLook } from './hands'
 import { finish, Later } from './later'
 import { NOTHING } from './soldier'
@@ -33,7 +33,7 @@ export class Stage {
   clear() { this.booth.clear() }
   /** Lets a mesh throw a shadow on the gun and the hands. */
   cast(m: THREE.Mesh) {
-    const s = m as THREE.SkinnedMesh, p = s.isSkinnedMesh ? new THREE.SkinnedMesh(s.geometry, this.flat) : new THREE.Mesh(m.geometry, this.flat)
+    const s = m as THREE.SkinnedMesh, g = (m.geometry.userData.shade as THREE.BufferGeometry | undefined) ?? m.geometry, p = s.isSkinnedMesh ? new THREE.SkinnedMesh(g, this.flat) : new THREE.Mesh(g, this.flat)
     if (s.isSkinnedMesh) (p as unknown as THREE.SkinnedMesh).bind(s.skeleton, s.bindMatrix)
     p.matrixAutoUpdate = p.matrixWorldAutoUpdate = false; p.matrixWorld = m.matrixWorld; p.frustumCulled = false; p.userData.of = m
     this.booth.add(p)
@@ -99,7 +99,9 @@ void main(){
   // Coated glass: takes a little light, gives a breath of blue back, violet along the edge.
   float rim = smoothstep(.8, 1., max(abs(q.x) * .848, abs(q.y))), sheen = smoothstep(.5, 0., abs(q.x * .5 + q.y - .75)) * .5 + .5, dirt = smudge * (.006 + .04 * rim);
   vec3 col = uAmbient * (mix(vec3(.16, .34, .44), vec3(.34, .27, .5), rim) * (.016 * sheen + .04 * rim) + dirt * .4);
-  gl_FragColor = vec4(col + vec3(1., .045, .02) * uLit * (lit * 3.4 + exp(-far * 420.) * .1), clamp(.035 + dirt + rim * .12 + lit, 0., 1.));
+  // The lamp burns the middle of its dot nearly white, so that it also shows on a red roof and before the sky.
+  float core = 1. - smoothstep(.0004, .0004 + max(w, .0009), far);
+  gl_FragColor = vec4(col + mix(vec3(1., .045, .02) * 3.4, vec3(6.4, 3.1, 2.3), core * core) * uLit * lit + vec3(1., .045, .02) * uLit * exp(-far * 420.) * .13, clamp(.035 + dirt + rim * .12 + lit, 0., 1.));
 #endif
 }` })
   return { m, own }
@@ -116,7 +118,7 @@ function rigOf(ctx: Ctx, look: HandLook): Rig {
   if (r) return r
   const stage = new Stage(ctx.renderer.touch ? 512 : 1024), f = new Forge(true)
   // One shotgun shell, for the hand that loads it.
-  f.use('plastic', { color: '#5e1814', rough: 0.42 }).turn([[-0.022, 0], [-0.022, 0.0101], [0.034, 0.0101], [0.0365, 0.0088], [0.0355, 0.004], [0.0345, 0]], { seg: 28 }); f.use('brass').turn([[-0.0345, 0], [-0.0345, 0.0112], [-0.0325, 0.0112], [-0.0318, 0.0103], [-0.019, 0.0103], [-0.0185, 0.0101]], { seg: 28 })
+  f.use('plastic', { color: SHELL, rough: 0.5 }).turn([[-0.022, 0], [-0.022, 0.0101], [0.034, 0.0101], [0.0365, 0.0088], [0.0355, 0.004], [0.0345, 0]], { seg: 28 }); f.use('brass').turn([[-0.0345, 0], [-0.0345, 0.0112], [-0.0325, 0.0112], [-0.0318, 0.0103], [-0.019, 0.0103], [-0.0185, 0.0101]], { seg: 28 })
   const shell = new THREE.Mesh(f.build().geometry, stage.gunMat); shell.visible = false
   r = { warm: null, stage, arms: arms(stage.skinMat), look: key, now: null, dot: lensMaterial('dot', stage.u), ring: lensMaterial('ring', stage.u), scope: lensMaterial('scope', stage.u), view: null, eye: new THREE.PerspectiveCamera(), poses: new Map(), shell, inside: 0, probe: 0 }
   rigs.set(ctx, r)
@@ -152,6 +154,8 @@ export interface ViewGun {
   /** Strikes with the gun. */
   melee(o?: { seconds?: number; onHit?: () => void }): number
   inspect(seconds?: number): number
+  /** The hands come up from below, as with a new gun. Only the picture: whether he can fire is not asked here. */
+  raise?(): number
   /** Lowers the gun and calls then at the bottom. Make the next gun there: it comes up by itself. */
   holster(then?: () => void, seconds?: number): number
   draw(t: number): void
@@ -341,12 +345,13 @@ export function viewGun(ctx: Ctx, kind: GunKind, look: ViewGunLook = {}): ViewGu
     },
     melee(o = {}) { onHit = o.onHit; if (kind === 'knife') return vm.attack(o); return play('melee', MOVES[hold.small ? 'whip' : 'butt']!, o.seconds ?? 0.62) },
     inspect(seconds = 3.6) { return play('inspect', MOVES[hold.small ? 'lookSmall' : scope ? 'lookLong' : 'look']!, seconds) },
+    raise() { return name ? 0 : play('raise', MOVES.raise!, 0.42) },
     holster(then, seconds = 0.26) { return play('lower', MOVES.lower!, seconds, () => { object.visible = false; then?.() }) },
     update(dt, s) {
       if (dead) return
-      const p = ctx.player as unknown as { speed?: number; grounded?: boolean; aim?: number; turned?: THREE.Vector2; sliding?: boolean; sprinting?: boolean; crouching?: boolean; velocity?: THREE.Vector3; yaw?: number } | null, v = p?.velocity
+      const p = ctx.player as unknown as { speed?: number; grounded?: boolean; aim?: number; turned?: THREE.Vector2; sliding?: boolean; sprinting?: boolean; crouching?: boolean; velocity?: THREE.Vector3; yaw?: number; stride?: number } | null, v = p?.velocity
       st.speed = s?.speed ?? p?.speed ?? 0; st.grounded = s?.grounded ?? p?.grounded ?? true; st.aim = s?.aim ?? p?.aim ?? 0; st.lookX = s?.lookX ?? p?.turned?.x ?? 0; st.lookY = s?.lookY ?? p?.turned?.y ?? 0; st.sliding = s?.sliding ?? p?.sliding; st.sprinting = (s?.sprinting ?? p?.sprinting) && (!name || name === 'raise'); st.crouching = s?.crouching ?? p?.crouching
-      st.side = s?.side ?? (v && p?.yaw !== undefined ? -(v.x * Math.cos(p.yaw) - v.z * Math.sin(p.yaw)) : 0); st.rise = s?.rise ?? v?.y ?? 0
+      st.side = s?.side ?? (v && p?.yaw !== undefined ? -(v.x * Math.cos(p.yaw) - v.z * Math.sin(p.yaw)) : 0); st.rise = s?.rise ?? v?.y ?? 0; st.stride = s?.stride ?? p?.stride
       clock += dt; pull = Math.max(0, pull - dt * 9)
       // Games may push the whole thing out of the picture, as with the plain gun: it comes back by itself.
       if (object.position.lengthSq() > 1e-8) object.position.multiplyScalar(Math.exp(-16 * dt)); else object.position.set(0, 0, 0)

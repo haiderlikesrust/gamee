@@ -42,15 +42,45 @@ describe('where one comes down', () => {
     const g = await alone(await build('royale', { manifest: NONE as never }), { seed: 2, bot: false }), c = g.ctx as any; g.play(); await g.run(2000)
     // The aircraft carries him until it has crossed the island.
     await g.run(13_000); expect(c.run.active).toBe(true); expect(await falls(g, -92, 20, 60)).toBeLessThan(0.3)
-    // A hall, a farm house, a block, the tower with the bell.
-    for (const [x, z, low, high] of [[58, 130, 6.8, 7.6], [24, 146, 4.8, 5.6], [146, 38, 6, 7], [-86, 23, 15, 19]] as const) { const y = await falls(g, x + 0.3, 40, z + 0.2); expect(y, `roof at ${x}, ${z}`).toBeGreaterThan(low); expect(y, `roof at ${x}, ${z}`).toBeLessThan(high) }
+    // A hall, a farm house, a block beside and on the stair hut of its roof, the tower with the bell.
+    for (const [x, z, low, high] of [[58, 130, 6.8, 7.6], [24, 146, 4.8, 5.6], [148.6, 39.8, 6, 7], [146, 38, 8.4, 9], [-86, 23, 15, 19]] as const) { const y = await falls(g, x + 0.3, 40, z + 0.2); expect(y, `roof at ${x}, ${z}`).toBeGreaterThan(low); expect(y, `roof at ${x}, ${z}`).toBeLessThan(high) }
+    // Looked at before one of them has come down: a crate on the ground is solid itself.
+    const crates: any[] = []; c.scene.traverse((o: any) => { if (o.name === 'supply-crate') crates.push(o) }); expect(crates.length).toBeGreaterThan(0)
+    for (const { position: q } of crates) expect(c.physics.groundAt(q.x, q.z, 90)).toBeLessThan(Math.max(0, c.physics.fieldAt(q.x, q.z)) + 0.7)
     // Out into the sea and back: no deeper than the shoulders, and on dry land again.
     const p = c.player, own = Object.getPrototypeOf(p).step; let on = 0; p.step = function (dt: number) { c.input.move.set(0, on); return own.call(p, dt) }
     await falls(g, 224, 4, 10); p.yaw = Math.PI / 2; on = 1; let low = 0; for (let i = 0; i < 24; i++) { p.safe = 9; await g.run(500); low = Math.min(low, p.position.y) }
     expect(low).toBeLessThan(-0.6); expect(low).toBeGreaterThan(-1.9); p.yaw = -Math.PI / 2; for (let i = 0; i < 50 && p.position.y < 1; i++) { p.safe = 9; await g.run(500) } expect(p.position.y).toBeGreaterThan(0.9)
-    const crates: any[] = []; c.scene.traverse((o: any) => { if (o.name === 'supply-crate') crates.push(o) }); expect(crates.length).toBeGreaterThan(0)
-    for (const { position: q } of crates) expect(c.physics.groundAt(q.x, q.z, 90)).toBeLessThan(Math.max(0, c.physics.fieldAt(q.x, q.z)) + 0.7)
+    // Whoever jumps off the pier into the deep water beside the ship floats, no deeper than the shoulders, and gets out as well.
+    for (const [x, z] of [[224, 10], [222, 33], [232, 45]] as const) { on = 0; await falls(g, x, 4, z); expect(c.physics.fieldAt(x, z)).toBeLessThan(-1.9); expect(p.position.y).toBeGreaterThan(-1.9); p.yaw = -Math.PI / 2; on = 1; for (let i = 0; i < 60 && p.position.y < 0.9; i++) { p.safe = 9; await g.run(500) } expect(p.position.y, `still in the sea from ${x}, ${z}`).toBeGreaterThan(0.85) }
     expect(g.errors).toEqual([]); g.page.close()
+  }, 240_000)
+  test('the picture comes from behind him into his eyes and never through a wall or a floor, also when he runs into the house at once', async () => {
+    const built = await build('royale'), at = { layers: ['world', 'prop'] }
+    // Beside the house on Signal Hill and through its door, then past its corner, and between two houses of the village.
+    for (const [x, z, tx, tz] of [[12, -14, 13, -16], [12, -14, 13, -20], [19.1, -14.4, 12, -20], [-108, 29.2, -108, 20]] as const) {
+      const through: string[] = []; let was: any = null, steps = 0, still = 0
+      const g = await alone(built, { seed: 5, bot: false, sees: (c: any) => {
+        const p = c.player, cam = c.camera.position; if (!p) return
+        // On the ground, and the picture is on its way or has just arrived.
+        if (!Object.hasOwn(p, 'step') && was && still < 20) {
+          if (!Object.hasOwn(p, 'frame')) still++
+          const d = cam.clone().sub(was), l = d.length(); steps++
+          if (l > 0.01) { const h = c.physics.raycast(was, d.divideScalar(l), l, at); if (h) through.push(`${h.collider.tag} on a step of ${l.toFixed(2)} m`) }
+          if (c.physics.overlap(cam.clone(), 0.03, at.layers).some((q: any) => q.solid && q.kind !== 'field')) through.push('stands in something')
+        }
+        was = cam.clone()
+      } }), c = g.ctx as any; g.play(); for (let i = 0; i < 40 && !c.player; i++) await g.run(250)
+      const p = c.player; let over = false
+      for (let i = 0; i < 1500 && still < 20; i++) {
+        p.safe = 9
+        if (!Object.hasOwn(p, 'step')) { p.yaw = Math.atan2(tx - p.position.x, tz - p.position.z); g.page.key('KeyW'); g.page.key('ShiftLeft') }
+        else if (over || p.position.y < 100) { if (!over) p.position.y = c.physics.groundAt(x, z, 90) + 40; over = true; p.position.x = x; p.position.z = z; p.yaw = Math.atan2(tx - x, tz - z) }
+        else if (c.time.now > 4) g.page.key('Space', i % 2 === 0)
+        await g.run(17)
+      }
+      expect(steps, 'never came down').toBeGreaterThan(20); expect(through, `from ${x}, ${z}`).toEqual([]); expect(g.errors).toEqual([]); g.page.close()
+    }
   }, 240_000)
 })
 

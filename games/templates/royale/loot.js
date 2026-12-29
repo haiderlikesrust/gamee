@@ -1,4 +1,4 @@
-import { gun, Rng, THREE, wide } from '@ploot/engine'
+import { gun, Rng, surface, THREE, wide } from '@ploot/engine'
 import { GRADES, GUNS, KINDS, nameOf, statsOf, valueOf } from './guns.js'
 import { PLACES } from './land.js'
 
@@ -19,6 +19,8 @@ export function spotsOf(island) {
   const place = (x, z) => PLACES.find((p) => Math.hypot(x - p.at[0], z - p.at[1]) < p.radius + 6)
   const add = (x, y, z, inside) => {
     const low = Math.abs(y - land.height(x, z)) < 1.2, q = low && !ways.free(x, z) && ways.near(x, z, 1.6); if (q) { x = q.x; z = q.z }
+    // On the floor and not in it: a step, a slab or a kerb may lie a little higher than the land.
+    const floor = ways.ctx.physics.groundAt(x, z, y + 0.6); if (Math.abs(floor - y) < 0.4) y = floor
     const p = place(x, z); if (out.some((o) => Math.hypot(o.x - x, o.z - z) < 1.1 && Math.abs(o.y - y) < 1.5)) return; out.push({ x, y, z, inside, place: p?.id ?? '', worth: p?.worth ?? (inside ? 0.4 : 0.15), free: low && ways.free(x, z) })
   }
   for (const h of houses) for (const r of h.rooms) { const [x, y, z] = r.at; add(x, y, z, true) }
@@ -97,65 +99,153 @@ function worthOf(t, has, q, bag) {
 
 // ---- How it looks -----------------------------------------------------------------
 
-const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(1, 1, 1), E = new THREE.Euler(0, 0, 0, 'YXZ'), C = new THREE.Color(), MOST = 40, FAR = 46
-/** One draw call for every kind of thing, only for those that are close. A light in its colour shows from further away what lies there. */
+const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(1, 1, 1), E = new THREE.Euler(0, 0, 0, 'YXZ'), C = new THREE.Color(), MOST = 40, FAR = 40
+/** Metres in which a thing has a bright rim, throws a shadow, and shows its name: indoors, and in the grass, where it is harder to find. */
+const RIM = 14, DARK = 11, NAME = 4.5, WILD = 9
+/** One draw call for every kind of thing, only for those that are close. Nothing glows: the closest have a thin rim over which a glint runs now and then. */
 class Looks {
   constructor(ctx, things, stays = false) {
-    this.ctx = ctx; this.things = things; this.dirty = true; this.t = 0; this.x = this.z = 1e9
-    this.many = Object.fromEntries([...KINDS, ...Object.keys(THINGS)].map((k) => [k, this.make(k)]))
-    const beam = new THREE.CylinderGeometry(0.035, 0.05, 1, 6, 1, true).translate(0, 0.5, 0), disc = new THREE.RingGeometry(0.16, 0.62, 28).rotateX(-Math.PI / 2)
-    this.beams = this.glow(beam, 0.5, (y) => 1 - y); this.discs = this.glow(disc, 0.34, null)
-    if (stays) { for (const m of [...Object.values(this.many), this.beams, this.discs]) { m.count = 1; m.visible = false }; return }
-    ctx.run.own({ dispose: () => { for (const m of [...Object.values(this.many), this.beams, this.discs]) { m.removeFromParent(); m.dispose() } beam.dispose(); disc.dispose() } })
+    this.ctx = ctx; this.things = things; this.dirty = true; this.t = 0; this.x = this.z = 1e9; this.clock = 0; this.named = null
+    this.shine = { uTime: { value: 0 }, uEyes: { value: null }, uBright: { value: 1 } }; this.rim = this.shell()
+    this.many = Object.fromEntries([...KINDS, ...Object.keys(THINGS)].map((k) => [k, this.make(k)])); this.rims = Object.fromEntries(Object.keys(this.many).map((k) => [k, this.edge(k)])); this.stars = this.star()
+    const all = [...Object.values(this.many), ...Object.values(this.rims), this.stars]
+    if (stays) { for (const m of all) { m.count = 1; m.visible = false }; return }
+    ctx.run.own({ dispose: () => { for (const m of all) { m.removeFromParent(); m.dispose() } this.rim.dispose(); this.stars.geometry.dispose(); this.stars.material.dispose(); ctx.scene.userData.lying = [] } })
   }
   make(k) {
-    const g = GUNS[k] ? gunShape(k) : shapeOf(k), m = new THREE.InstancedMesh(g.geometry, g.material, MOST)
-    m.count = 0; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.name = `loot ${k}`; this.ctx.scene.add(m)
+    const g = GUNS[k] ? gunShape(k) : shapeOf(k), m = new THREE.InstancedMesh(g.geometry, g.material, MOST), was = { all: 0, near: 0 }
+    m.count = 0; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.name = `loot ${k}`; m.userData.amount = was; this.ctx.scene.add(m)
+    // Things this small throw a shadow that anybody sees only close by, and only on the finer shadow maps. The closest stand first in the list.
+    m.onBeforeShadow = (_r, _o, _c, sun) => { m.count = sun.isOrthographicCamera && sun.right - sun.left > 60 ? 0 : was.near }
+    m.onBeforeRender = () => { m.count = was.all }
     return m
   }
-  glow(geometry, opacity, fade) {
-    if (fade) { const p = geometry.attributes.position, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) c.fill(fade(p.getY(i)), i * 3, i * 3 + 3); geometry.setAttribute('color', new THREE.BufferAttribute(c, 3)) }
-    const m = new THREE.InstancedMesh(geometry, new THREE.MeshBasicMaterial({ transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, vertexColors: !!fade, fog: false, toneMapped: false }), 160)
-    m.count = 0; m.frustumCulled = false; m.renderOrder = 3; m.setColorAt(0, C.set('#fff')); this.ctx.scene.add(m)
+  edge(k) {
+    const m = new THREE.InstancedMesh(this.many[k].geometry, this.rim, MOST); m.count = 0; m.frustumCulled = false; m.renderOrder = 3; m.name = `loot rim ${k}`; m.setColorAt(0, C.set('#fff')); this.ctx.scene.add(m)
+    // How bright it is drawn follows from how wide the eye stands open, so it is as clear in a cellar as on the beach.
+    m.onBeforeRender = () => this.sees()
+    return m
+  }
+  sees() { const r = this.ctx.light?.renderer ?? {}; this.shine.uEyes.value = r.eyes?.[0]?.texture ?? null; this.shine.uBright.value = r.eyes ? r.post?.exposure ?? 1 : 0 }
+  /** What lies in the open flashes over the grass for a moment, every few seconds, as metal and buckles do in the sun. */
+  star() {
+    const w = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false, toneMapped: false, blending: THREE.AdditiveBlending }), m = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), w, 24)
+    w.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, this.shine)
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime, uBright; uniform sampler2D uEyes; varying vec3 vStar;')
+        .replace('#include <project_vertex>', `vec3 at = instanceMatrix[3].xyz; vec4 mvPosition = viewMatrix * vec4(at, 1.); float far = -mvPosition.z, turn = fract(uTime * .3 + at.x * .37 + at.z * .19), on = smoothstep(0., .07, turn) * (1. - smoothstep(.1, .24, turn)) * smoothstep(1.5, 3., far) * (1. - smoothstep(18., 24., far));
+        mvPosition.xy += position.xy * (.3 + far * .035) * (.6 + .4 * on); gl_Position = projectionMatrix * mvPosition; vStar = vec3(position.xy * 2., on * (uBright > 0. ? 2.6 / max(texelFetch(uEyes, ivec2(0), 0).r * uBright, .02) : .9));`)
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vStar;').replace('#include <color_fragment>', '#include <color_fragment>\nvec2 q = abs(vStar.xy); float ray = exp(-q.x * 5. - q.y * 26.) + exp(-q.y * 5. - q.x * 26.) + exp(-dot(q, q) * 50.); diffuseColor.rgb *= vStar.z; diffuseColor.a = min(ray, 1.) * (1. - smoothstep(.75, 1., max(q.x, q.y)));')
+    }
+    w.customProgramCacheKey = () => 'loot-star'
+    m.count = 0; m.frustumCulled = false; m.renderOrder = 4; m.name = 'loot star'; m.setColorAt(0, C.set('#fff')); this.ctx.scene.add(m); m.onBeforeRender = () => this.sees()
+    return m
+  }
+  /** The back of the thing, a little bigger than the thing itself: what looks out behind it is the rim. */
+  shell() {
+    const m = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.BackSide, fog: false, toneMapped: false })
+    m.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, this.shine)
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime, uBright; uniform sampler2D uEyes; varying vec2 vRim;')
+        .replace('#include <project_vertex>', `vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(transformed, 1.); vec3 out_ = normalize(mat3(modelViewMatrix) * mat3(instanceMatrix) * normal); float away = -mvPosition.z, far = length((viewMatrix * vec4(instanceMatrix[3].xyz, 1.)).xyz);
+        // As thin on the screen from near as from further away.
+        mvPosition.xyz += out_ * clamp(away * .0019, .002, .02);
+        // A little further back, so that it does not draw the lines inside the thing.
+        mvPosition.xyz *= 1. + .022 / max(away, .2); gl_Position = projectionMatrix * mvPosition;
+        float wave = fract(uTime * .32 + instanceMatrix[3].x * .37 + instanceMatrix[3].z * .19) * 3.2 - .6, glint = exp(-pow((position.x + position.y + position.z - wave) * 5., 2.));
+        vRim = vec2((.26 + glint * .6) * (1. - smoothstep(${RIM - 4}., ${RIM}., far)), uBright > 0. ? (.62 + glint * .8) / max(texelFetch(uEyes, ivec2(0), 0).r * uBright, .02) : .8);`)
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vRim;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vRim.y; diffuseColor.a = vRim.x;')
+    }
+    m.customProgramCacheKey = () => 'loot-rim'
     return m
   }
   update(dt) {
-    const c = this.ctx.camera.position; this.t -= dt
+    const c = this.ctx.camera.position; this.t -= dt; this.shine.uTime.value = this.clock = (this.clock + dt) % 1000; this.tells()
     if (this.t > 0 && !this.dirty) return
-    if (!this.dirty && Math.hypot(c.x - this.x, c.z - this.z) < 2.5) return
-    this.t = 0.25; this.dirty = false; this.x = c.x; this.z = c.z
-    const count = Object.fromEntries(Object.keys(this.many).map((k) => [k, 0])); let n = 0
-    for (const t of this.things) {
-      if (t.gone || t.shut) continue
-      const d = Math.hypot(t.x - c.x, t.z - c.z); if (d > 75 || Math.abs(t.y - c.y) > 60) continue
-      const isGun = !!GUNS[t.what]
-      if (n < 160) { const high = t.grade === 2 || t.what === 'armour' ? 1.7 : 1; M.compose(P.set(t.x, t.y + 0.03, t.z), Q.identity(), S.set(1, 1, 1)); this.discs.setMatrixAt(n, M); M.compose(P, Q, S.set(1, high, 1)); this.beams.setMatrixAt(n, M); C.set(colorOf(t)); this.discs.setColorAt(n, C); this.beams.setColorAt(n, C); n++ }
-      if (d > FAR || count[t.what] >= MOST) continue
+    if (!this.dirty && Math.hypot(c.x - this.x, c.z - this.z) < 1.5) return
+    this.t = 0.2; this.dirty = false; this.x = c.x; this.z = c.z
+    const near = []
+    for (const t of this.things) { if (t.gone || t.shut) continue; const d = Math.hypot(t.x - c.x, t.z - c.z); if (d < FAR && Math.abs(t.y - c.y) < 60) near.push([d + Math.abs(t.y - c.y) * 0.3, t]) }
+    near.sort((a, b) => a[0] - b[0]); const open = near.filter(([d, t]) => d < 26 && this.wild(t)).slice(0, 24), { stars } = this
+    this.ctx.scene.userData.lying = open.slice(0, 8).map(([, t]) => t)
+    open.forEach(([, t], i) => { stars.setMatrixAt(i, M.makeTranslation(t.x, t.y + 0.4, t.z)); stars.setColorAt(i, C.set(GUNS[t.what] && !t.grade ? '#f1ece0' : colorOf(t)).lerp(PALE, 0.5)) })
+    stars.count = open.length; stars.visible = open.length > 0; stars.instanceMatrix.needsUpdate = stars.instanceColor.needsUpdate = true
+    const count = Object.fromEntries(Object.keys(this.many).map((k) => [k, [0, 0, 0]]))
+    for (const [d, t] of near) {
+      const n = count[t.what], isGun = !!GUNS[t.what], m = this.many[t.what], rim = this.rims[t.what]; if (n[0] >= MOST) continue
       if (isGun) Q.setFromEuler(E.set(0, t.turn, Math.PI / 2)); else Q.setFromEuler(E.set(0, t.turn, 0))
-      M.compose(P.set(t.x, t.y + (isGun ? 0.07 : 0.01), t.z), Q, S.set(1, 1, 1)); this.many[t.what].setMatrixAt(count[t.what]++, M)
+      M.compose(P.set(t.x, t.y + (isGun ? 0.07 : 0.01), t.z), Q, S.set(1, 1, 1)); m.setMatrixAt(n[0]++, M)
+      if (d < DARK + 1.5) n[1]++
+      if (d < RIM + 1.5) { rim.setMatrixAt(n[2], M); rim.setColorAt(n[2]++, C.set(isGun && !t.grade ? '#f1ece0' : colorOf(t)).lerp(PALE, 0.35)) }
     }
-    for (const [k, m] of Object.entries(this.many)) { m.count = count[k]; m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true }
-    for (const m of [this.beams, this.discs]) { m.count = n; m.visible = n > 0; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true }
+    for (const [k, [all, dark, rims]] of Object.entries(count)) {
+      const m = this.many[k], r = this.rims[k]; m.count = m.userData.amount.all = all; m.userData.amount.near = dark; m.visible = all > 0; m.instanceMatrix.needsUpdate = true
+      r.count = rims; r.visible = rims > 0; if (rims) r.instanceMatrix.needsUpdate = r.instanceColor.needsUpdate = true
+    }
+  }
+  /** Whether it lies on the land and not on a floor. */
+  wild(t) { return (t.wild ??= Math.abs(t.y - this.ctx.physics.fieldAt(t.x, t.z)) < 0.12) }
+  /** The name of the thing he looks at from close by. What he has no gun for yet the match itself points at. */
+  tells() {
+    const { ctx } = this, c = ctx.camera, p = ctx.player; if (!p || p.dead || !ctx.room?.nameOf || ctx.hud.screen) return
+    let best = null, most = 0.86; const armed = !!GUNS[ctx.room.nameOf(p)]
+    c.getWorldDirection(P)
+    for (const t of this.things) {
+      if (t.gone || t.shut || Math.abs(t.x - c.position.x) > WILD || Math.abs(t.z - c.position.z) > WILD || (GUNS[t.what] && !armed)) continue
+      const x = t.x - c.position.x, y = t.y + 0.1 - c.position.y, z = t.z - c.position.z, d = Math.hypot(x, y, z) || 1, k = (x * P.x + y * P.y + z * P.z) / d; if (d < (this.wild(t) ? WILD : NAME) && k > most) { most = k; best = t }
+    }
+    if (best) ctx.hud.marker('thing', { x: best.x, y: best.y + 0.45, z: best.z }, { label: nameOfThing(best), color: colorOf(best), edge: false })
   }
 }
+const PALE = new THREE.Color('#fff6e4')
 /** Call it in setup: one of everything, hidden and without size, and a gun as people carry it. Their shaders are built while the game loads, not in the first second of a match. */
 export function prepareLoot(ctx) { new Looks(ctx, [], true); const g = gun('rifle').object; g.visible = false; ctx.scene.add(g) }
 /** A gun as one shape, the same that people hold. */
 function gunShape(kind) { let mesh = null; gun(kind).object.traverse((o) => { if (o.isMesh && !mesh) mesh = o }); return mesh }
 
-const shapes = new Map()
-/** Small things from a few boxes: a chest, a vest, a roll of bandage, a grenade. */
+/** A box with round edges, as anything has that is filled or pressed from sheet. */
+function soft(w, h, d, r) {
+  // Straps and seams are too thin for that.
+  if (r < 0.007) return new THREE.BoxGeometry(w, h, d)
+  const g = new THREE.BoxGeometry(w, h, d, 3, 3, 3), p = g.attributes.position, n = g.attributes.normal, half = [w / 2, h / 2, d / 2], v = [0, 0, 0], k = [0, 0, 0]
+  for (let i = 0; i < p.count; i++) {
+    // Outer rows of the grid lie on the round part, the others on the flat one.
+    for (let a = 0; a < 3; a++) { const q = [p.getX(i), p.getY(i), p.getZ(i)][a]; v[a] = Math.sign(q) * (Math.abs(q) > half[a] * 0.9 ? half[a] : half[a] - r); k[a] = v[a] - Math.max(-half[a] + r, Math.min(half[a] - r, v[a])) }
+    const l = Math.hypot(...k) || 1; for (let a = 0; a < 3; a++) if (l !== 1 || k[a]) v[a] += (k[a] / l) * r - k[a]
+    p.setXYZ(i, ...v); if (Math.hypot(...k)) n.setXYZ(i, k[0] / l, k[1] / l, k[2] / l)
+  }
+  return g
+}
+const shapes = new Map(), SKIN = { ammo: ['metal-painted', { wear: 0.5, dirt: 0.45 }], vest: ['canvas', { dirt: 0.35 }], armour: ['canvas', { dirt: 0.3 }], kit: ['canvas', { dirt: 0.3 }], grenade: ['metal-painted', { wear: 0.35, dirt: 0.3 }] }
+/** Small things: a tin of cartridges, a vest with its pouches, a bag of bandages, three grenades. */
 function shapeOf(kind) {
   let s = shapes.get(kind); if (s) return s
-  const parts = [], box = (w, h, d, x, y, z, color, turn = 0) => { const g = new THREE.BoxGeometry(w, h, d); g.rotateY(turn); g.translate(x, y, z); parts.push([g, color]) }, tube = (r, h, x, y, z, color, lie) => { const g = new THREE.CylinderGeometry(r, r, h, 14); if (lie) g.rotateZ(Math.PI / 2); g.translate(x, y, z); parts.push([g, color]) }
-  if (kind === 'ammo') { box(0.42, 0.2, 0.24, 0, 0.1, 0, '#4f5a3a'); box(0.44, 0.05, 0.26, 0, 0.215, 0, '#414b30'); box(0.13, 0.03, 0.03, 0, 0.255, 0, '#22241f'); box(0.2, 0.08, 0.005, 0, 0.11, 0.122, '#c9b36a') }
-  if (kind === 'vest' || kind === 'armour') { const c = kind === 'vest' ? '#5a5f4c' : '#3c464f', d = kind === 'vest' ? '#484d3c' : '#2c343b'; box(0.44, 0.13, 0.5, 0, 0.075, 0, c); box(0.34, 0.05, 0.34, 0, 0.16, 0.03, d); for (const k of [-1, 1]) { box(0.09, 0.09, 0.2, k * 0.14, 0.09, -0.33, c); box(0.11, 0.05, 0.12, k * 0.11, 0.2, 0.09, c) } if (kind === 'armour') box(0.26, 0.05, 0.1, 0, 0.2, -0.09, '#6b7680') }
-  if (kind === 'kit') { box(0.32, 0.16, 0.24, 0, 0.08, 0, '#d9d5cb'); box(0.33, 0.03, 0.25, 0, 0.125, 0, '#b9b4a8'); box(0.17, 0.006, 0.055, 0, 0.163, 0, '#b8483a'); box(0.055, 0.007, 0.17, 0, 0.163, 0, '#b8483a') }
-  if (kind === 'grenade') { for (const [x, z] of [[0, 0], [0.1, 0.07], [-0.03, 0.13]]) { const g = new THREE.SphereGeometry(0.05, 12, 9); g.scale(1, 1.2, 1); g.translate(x, 0.06, z); parts.push([g, '#46503a']); tube(0.017, 0.05, x, 0.135, z, '#8b8d85') } }
+  const parts = [], box = (w, h, d, x, y, z, color, r = 0.012) => { const g = soft(w, h, d, Math.min(r, w * 0.45, h * 0.45, d * 0.45)); g.translate(x, y, z); parts.push([g, color]) }, tube = (r, h, x, y, z, color, lie) => { const g = new THREE.CylinderGeometry(r, r, h, 14); if (lie) g.rotateZ(Math.PI / 2); g.translate(x, y, z); parts.push([g, color]) }
+  if (kind === 'ammo') {
+    const c = '#4b4f3a', d = '#3c402e'; box(0.3, 0.16, 0.15, 0, 0.08, 0, c, 0.008); box(0.312, 0.034, 0.162, 0, 0.172, 0, d, 0.008); tube(0.006, 0.13, 0, 0.212, 0, '#2b2d27', true)
+    for (const k of [-1, 1]) { box(0.012, 0.03, 0.02, k * 0.066, 0.198, 0, '#2b2d27', 0.003); box(0.008, 0.1, 0.05, k * 0.153, 0.1, 0, d, 0.003); box(0.25, 0.006, 0.004, 0, 0.08 + k * 0.05, 0.076, d, 0.0015) }
+    box(0.15, 0.028, 0.003, -0.02, 0.09, 0.0765, '#c4b06a', 0.001); box(0.09, 0.012, 0.003, -0.05, 0.062, 0.0765, '#c4b06a', 0.001); box(0.03, 0.06, 0.012, 0.09, 0.15, 0.08, '#6d6f66', 0.004)
+  }
+  if (kind === 'vest' || kind === 'armour') {
+    const heavy = kind === 'armour', c = heavy ? '#4a5158' : '#6a6a4e', d = heavy ? '#3a4047' : '#56573f', e = heavy ? '#2b3036' : '#434431'
+    // It lies on its back: the plate in front, two straps over the shoulders, the sides folded in, pouches in a row.
+    box(0.36, 0.085, 0.42, 0, 0.05, 0.02, c, 0.035); box(0.25, 0.04, 0.2, 0, 0.098, -0.11, d, 0.018)
+    for (const k of [-1, 1]) { box(0.075, 0.05, 0.2, k * 0.115, 0.055, -0.27, c, 0.022); box(0.05, 0.016, 0.06, k * 0.115, 0.086, -0.24, e, 0.006); box(0.09, 0.06, 0.24, k * 0.2, 0.04, 0.08, d, 0.026) }
+    for (let i = -1; i <= 1; i++) { box(0.092, 0.05, 0.14, i * 0.1, 0.112, 0.11, d, 0.014); box(0.094, 0.012, 0.06, i * 0.1, 0.139, 0.068, c, 0.005); box(0.022, 0.006, 0.05, i * 0.1, 0.147, 0.09, e, 0.002) }
+    for (let i = 0; i < 3; i++) box(0.24, 0.006, 0.018, 0, 0.119, -0.175 + i * 0.048, e, 0.002)
+    if (heavy) { box(0.2, 0.05, 0.16, 0, 0.05, 0.3, c, 0.022); for (const k of [-1, 1]) { box(0.12, 0.045, 0.16, k * 0.225, 0.062, -0.17, c, 0.022); box(0.1, 0.006, 0.018, k * 0.225, 0.087, -0.17, e, 0.002) } box(0.1, 0.008, 0.045, 0, 0.122, -0.03, '#7f8a92', 0.003) }
+  }
+  if (kind === 'kit') {
+    const c = '#6f3a30', d = '#572d26', w = '#ded9cc'; box(0.26, 0.12, 0.18, 0, 0.06, 0, c, 0.03); box(0.264, 0.012, 0.184, 0, 0.074, 0, d, 0.005); box(0.02, 0.124, 0.186, -0.085, 0.06, 0, d, 0.006); box(0.02, 0.124, 0.186, 0.085, 0.06, 0, d, 0.006)
+    box(0.09, 0.005, 0.026, 0, 0.122, 0, w, 0.002); box(0.026, 0.005, 0.09, 0, 0.1225, 0, w, 0.002)
+    // Two rolls of gauze beside it.
+    for (const [x, z, t] of [[0.185, 0.03, 0.4], [0.17, -0.06, -0.5]]) { const g = new THREE.CylinderGeometry(0.031, 0.031, 0.07, 16); g.rotateZ(Math.PI / 2); g.rotateY(t); g.translate(x, 0.031, z); parts.push([g, w]) }
+  }
+  if (kind === 'grenade') { for (const [x, z] of [[0, 0], [0.1, 0.07], [-0.03, 0.13]]) { const g = new THREE.SphereGeometry(0.036, 16, 12); g.scale(1, 1.2, 1); g.translate(x, 0.043, z); parts.push([g, '#4c553c']); tube(0.0365, 0.006, x, 0.043, z, '#b59a3f'); tube(0.013, 0.03, x, 0.095, z, '#7d7f77'); box(0.012, 0.05, 0.008, x + 0.022, 0.085, z, '#8b8d85', 0.003) } }
   const at = [], normal = [], color = [], c = new THREE.Color()
   for (const [g, tint] of parts) { const f = g.toNonIndexed(); c.set(tint); at.push(...f.attributes.position.array); normal.push(...f.attributes.normal.array); for (let i = 0; i < f.attributes.position.count; i++) color.push(c.r, c.g, c.b); g.dispose(); f.dispose() }
   const geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3)); geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 3))
-  s = { geometry, material: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 }) }; shapes.set(kind, s)
+  const [name, more] = SKIN[kind]; s = { geometry, material: surface(name, { tint: '#ffffff', vertexColors: true, space: 'object', ...more }) }; shapes.set(kind, s)
   return s
 }
 export const statsFor = (t) => statsOf(t.what, t.grade)
