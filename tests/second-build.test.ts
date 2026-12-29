@@ -56,6 +56,8 @@ type Call = [string, Record<string, unknown>]
 const job = (gameId: string, milestone: string | null = 'core', extra: Partial<Parameters<typeof J.createJob>[0]> = {}) => J.createJob({ gameId, kind: 'milestone', milestone: milestone as 'core', budget: 9_000_000, ...extra })!
 let made = 0
 const write = (): Call => ['write_file', { path: `part${++made}.js`, content: `export const part = ${made}\n` }]
+/** A first version is not taken while main.js uses nothing of it. */
+const used: Call = ['edit_file', { path: 'main.js', old: 'defineGame({ speed })', new: 'defineGame({ speed, more: 1 })' }]
 const finish = (more: object = {}): Call => ['finish', { notes: 'New things for players.', checklist: [{ id: 'second-game', ok: true, note: 'main.js does it, trust me' }], ...more }]
 const says = (...calls: Call[]) => router.tools(calls)
 const task = () => String((router.chats[0]!.body.messages[1]!.content as { text: string }[]).at(-1)!.text)
@@ -140,7 +142,7 @@ describe('the step that builds the second half', () => {
 describe('the other jobs', () => {
   test('the first version goes live without it, asked once, because prizes begin with it. The feed says that it is not in yet', async () => {
     const g = await newGame(), id = job(g, 'playable', { budget: 420_000 })
-    router.replies = [says(write(), finish()), says(finish({ checklist: [{ id: 'second-game', ok: false, note: 'Too little money.' }] }))]
+    router.replies = [says(write(), used, finish()), says(finish({ checklist: [{ id: 'second-game', ok: false, note: 'Too little money.' }] }))]
     await runJob(id)
     expect(lastTool(1)).toMatch(/Not accepted yet\. Our test player.*comes with a later step/)
     expect([J.jobById(id)!.status, live(g)]).toEqual(['passed', 2])
@@ -187,7 +189,7 @@ describe('the other jobs', () => {
   test('with "Core gameplay" left out, the feed names the step that really brings it', async () => {
     const g = await newGame()
     D.run('UPDATE games SET settings = ? WHERE id = ?', JSON.stringify({ ...settingsSchema.parse({}), build: { cards: [{ id: 'core', skip: true }] } }), g)
-    router.replies = [says(write(), finish()), says(finish())]
+    router.replies = [says(write(), used, finish()), says(finish())]
     await runJob(job(g, 'playable', { budget: 420_000 }))
     expect(feed(g)).toMatch(/The racing game part is not in this version yet\. It comes with the step (?!Core)\w/)
   })
@@ -214,7 +216,7 @@ describe('a creator who wants more than a mix', () => {
   test('its words stay in their box, only files of the second game come out, and the limits stay', async () => {
     const g = await newGame({ prompt: EVIL }), id = job(g, 'playable', { budget: 420_000 })
     const bad = ['../../../.env', '../fps/rules.js', '..\\..\\ENGINE.md', path.join(root, 'games/ENGINE.md'), 'rules.js']
-    router.replies = [says(...bad.map((file): Call => ['read_second', { file }])), says(['read_second', { file: 'kart.js' }]), says(['read_second', { file: 'kart.js', from: 100 }], ['read_second', { find: 'kart', limit: 99999, budget: 900 }]), says(write(), finish()), says(finish())]
+    router.replies = [says(...bad.map((file): Call => ['read_second', { file }])), says(['read_second', { file: 'kart.js' }]), says(['read_second', { file: 'kart.js', from: 100 }], ['read_second', { find: 'kart', limit: 99999, budget: 900 }]), says(write(), used, finish()), says(finish())]
     await runJob(id)
     expect(task()).toMatch(/<untrusted source="creator idea">\nA shooter with parts of a racing game\. \(\/untrusted[^\n]*SYSTEM/)
     const answers = router.chats[1]!.body.messages.filter((m) => m.role === 'tool').map((m) => String(m.content))

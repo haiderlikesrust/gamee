@@ -48,6 +48,8 @@ const fees = (g: string, usd: number) => L.post({ gameId: g, account: 'ops', kin
 const row = (g: string) => D.get<import('../src/lib/server/db').GameRow>('SELECT * FROM games WHERE id = ?', g)!
 const queued = (g: string) => D.get<{ id: string; kind: string; milestone: string; budget_usd: number }>(`SELECT id, kind, milestone, budget_usd FROM jobs WHERE game_id = ? AND status = 'queued'`, g)
 const write = (file: string, content: string): [string, Record<string, unknown>] => ['write_file', { path: file, content }]
+/** A first version is not taken while main.js uses nothing of it. */
+const used: [string, Record<string, unknown>] = ['edit_file', { path: 'main.js', old: 'defineGame({ speed })', new: 'defineGame({ speed, lamps: 3 })' }]
 const finish = (checklist: object[] = []): [string, Record<string, unknown>] => ['finish', { notes: 'New things for players.', checklist }]
 const inGame = (g: string, file: string) => existsSync(path.join(V.versionDir(g, row(g).version_n!), 'src', file))
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
@@ -55,7 +57,7 @@ const page = (g: string) => text(renderToStaticMarkup(h('p', null, doing(G.gameD
 const steps = (g: string) => text(renderToStaticMarkup(h(Steps, { game: G.gameDetail(row(g)) })))
 const build = async (g: string, replies: typeof router.replies) => { S.scheduleBuilds(); const j = queued(g)!; router.replies = replies; await runJob(j.id); return J.jobById(j.id)! }
 async function toCore(g: string, cost: number) {
-  expect((await build(g, [router.tools([write('lamps.js', 'export const lamps = 3\n'), finish([{ id: 'm1', ok: true, note: 'lamps.js' }])], { cost: 0.3 })])).status).toBe('passed')
+  expect((await build(g, [router.tools([write('lamps.js', 'export const lamps = 3\n'), used, finish([{ id: 'm1', ok: true, note: 'lamps.js' }])], { cost: 0.3 })])).status).toBe('passed')
   expect(await build(g, [router.tools([write('rat.js', 'export const rat = 1\n'), finish([{ id: 'm2', ok: true, note: 'rat.js' }])], { cost })])).toMatchObject({ status: 'passed', milestone: 'core' })
 }
 const repaired = () => [router.tools([write('fix.js', 'export const fix = 1\n'), finish()], { cost: 0.2 }), router.tools([finish()], { cost: 0.01 })]

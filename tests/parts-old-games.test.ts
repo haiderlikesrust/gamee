@@ -51,7 +51,8 @@ const said = (i: number) => String(router.chats[i]!.body.messages.filter((m) => 
 
 /** Of the prompt, the task and the tools of the first request, taken from commit d15c989 with these same tests. When a text for every game is changed on purpose, take the new ones. */
 const LETTERS = {
-  playable: 'ef44036a3e2a1da5 952e248f8f671b0d b056d01148e167a8',
+  // The first version was told on purpose that people are waiting for it, see atOncePart.
+  playable: 'ef44036a3e2a1da5 8e46045a07cb1805 b056d01148e167a8',
   core: 'ef44036a3e2a1da5 375255a35739411c b056d01148e167a8',
   autofix: 'ef44036a3e2a1da5 373132bfeee6349e b056d01148e167a8',
   request: 'ef44036a3e2a1da5 63b901ac170f212f b056d01148e167a8',

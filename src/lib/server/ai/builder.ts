@@ -9,7 +9,7 @@ import { note } from '../diary'
 import { cardOf } from '../direct'
 import { recordSpend } from '../ledger'
 import { settingsOf } from '../lookup'
-import { goesAtOnce, nothingTold, notYet } from './at-once'
+import { changesOf, goesAtOnce, NOTHING, nothingTold, notYet } from './at-once'
 import { atWorkKey, noteStep } from './at-work'
 import { checkBrief, freshCheck, strayIn, type Checked } from './brief-part'
 import { carryOver } from './carry'
@@ -31,7 +31,7 @@ import { MAX_IDLE, READ_ROOM, systemPrompt, taskPrompt } from './prompts'
 import { testTogether } from './roomtest'
 import { LONGER_SECONDS, readSecond, SECOND_ID, secondMissing, secondOf, secondReason, secondRoom, secondSeen, secondTools } from './second'
 import { signsGone } from './signs-part'
-import { describeSame, NOT_SAME } from './same'
+import { byHandIn, describeSame, NOT_SAME } from './same'
 import { PlaytestUnavailable, requirePlaytest, sleep, TooSlowHere } from './stage'
 import { speedOf } from './speeds'
 import { checkManifest, fileTool, publicText, texturePath, ToolError, TOOLS, type Workspace } from './tools'
@@ -607,7 +607,6 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
   let idle = 0
   let reminded = false
   let roomsTold = false
-  let sameTold = false
   const told = nothingTold(), hurry = goesAtOnce(c), beganHash = hashSource(ws.root)
   const mixed = secondTools(c), library = partTools(c), tools = [...TOOLS, ...mixed, ...library], second = secondRoom(c, small)
   let looked = false
@@ -711,6 +710,7 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
         } else if (name === 'finish') {
           const hash = hashSource(ws.root)
           if (hash === startHash) throw new ToolError('Not accepted. Nothing has changed yet.')
+          if (hurry && (await changesOf(c)) === 'nothing') throw new ToolError(`Not accepted. ${NOTHING}`)
           if (!whole()) {
             const t = await test(true)
             if (t.tested?.screenshot && !t.ok) pictures.push(await forModel(t.tested.screenshot))
@@ -726,14 +726,15 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
             const lost = lastPass!.hash === hash ? lostTests(c.orders, lastPass!.report) : null
             if (lost) throw new ToolError(`Not accepted. The creator wants this to stay true, and it was before your changes: ${lost}`)
             const open = openTests(c.orders, lastPass!.report), ask = askTests(c.orders, args.checklist)
-            if ((open || ask.length) && !told.tests) {
-              told.tests = true
+            if ((open && !told.tests) || (ask.length && !told.asked)) {
+              told.tests ||= open !== null
+              told.asked ||= ask.length > 0
               throw new ToolError(`Not accepted yet.${open ? ` This is what the creator wants, and it is not so yet: ${open}` : ''}${ask.length ? ` The checklist has to say of these tests of the creator that they hold, and which file makes it so: ${ask.join(', ')}.` : ''} If it cannot be done with what is left of the budget, call finish again${ask.length ? ' with ok false and one plain sentence why' : ''}.`)
             }
           }
           // Tests in the middle do not look at it. It is said once, and what is left is filed as a problem to repair.
-          const other = job.kind === 'autofix' || c.guard || sameTold ? null : describeSame(lastPass!.report.again)
-          if (other) { sameTold = true; throw new ToolError(`Not accepted yet. ${other} If it cannot be done with what is left of the budget, call finish again.`) }
+          const other = c.guard || told.same || (job.kind === 'autofix' && wasOther()) ? null : describeSame(lastPass!.report.again)
+          if (other) { told.same = true; throw new ToolError(`Not accepted yet. ${other} If it cannot be done with what is left of the budget, call finish again.`) }
           const bare = signsGone(c, ws.root)
           if (bare) throw new ToolError(`Not accepted. ${bare}`)
           const waiting = lastPass!.report.waiting
@@ -824,11 +825,18 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
     return over ? `\n${over}` : ''
   }
 
+  /** For a repair: the run did not come out the same before it either, and that is a problem of its own. */
+  function wasOther(): boolean {
+    return c.bugs.some((b) => b.message === NOT_SAME) || byHandIn(get<{ p: string | null }>('SELECT playtest p FROM versions WHERE game_id = ? AND n = ?', game.id, c.from)?.p)
+  }
+
   /** After a test in a job that goes live with the first one it passes. A text: why it does not. Empty: there is nothing to say. */
   async function atOnce(): Promise<BuildResult | string> {
     const hash = hashSource(ws.root)
     if (lastPass?.hash !== hash || hash === startHash || hash === beganHash) return ''
     // What costs nothing comes first, then everything that the quick test has left out.
+    const what = await changesOf(c)
+    if (what !== 'game') return `${what === 'nothing' ? NOTHING : 'Only texts and colours are different so far, so it still plays like the starting game.'} Go on with the idea. If this is all that the creator wants, call finish.`
     const no = fixedProblem(source, ws.root) ?? notYet(c, lastPass.report, briefState, told)
     if (no) return no
     if (!whole()) await test(true)
@@ -842,7 +850,7 @@ async function modelLoop(c: BuildContext, round: Round): Promise<BuildResult> {
   async function lastChance(why: string): Promise<BuildResult> {
     const hash = hashSource(ws.root)
     if (round.good) return afterRound(round.good, hash)
-    if (hash === startHash) throw new BuildFailed(`${why} with no changes`, `${why} before anything was ready.`)
+    if (hash === startHash || (hurry && (await changesOf(c)) === 'nothing')) throw new BuildFailed(`${why} with no changes`, `${why} before anything was ready.`)
     // The bot met these in the version this job started from. When it plays the same way and they are gone, they are fixed, also if the
     // money ran out one step before the job could say so. Nobody can say that of the others.
     const met = job.kind === 'autofix' ? c.bugs.filter((b) => (kvGet<number>(seenByBot(b.id)) ?? 0) >= c.from).map((b) => b.id) : []

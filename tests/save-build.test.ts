@@ -9,7 +9,7 @@ import { ECONOMY, MANIFEST, sandbox } from './builder-helpers'
 // the live version writes, and with one that somebody has edited. A real browser, a tiny stand-in engine.
 
 const project = process.cwd()
-const root = sandbox({ AI_MODE: 'demo' })
+const root = sandbox({ AI_MODE: 'demo', BROWSERS_AT_ONCE: '1' })
 for (const at of ['public/engine/v1', 'engine-test/v1']) mkdirSync(path.join(root, at), { recursive: true })
 for (const at of ['public/engine/v1', 'engine-test/v1']) writeFileSync(path.join(root, at, 'engine.js'), `
 const post = (m) => parent.postMessage(m, '*')
@@ -36,6 +36,9 @@ const D = await import('../src/lib/server/db')
 const { describeSave, savesToTry } = await import('../src/lib/server/ai/saves-tried')
 const { describeReport, isFull, playtest } = await import('../src/lib/server/ai/playtest')
 const { build } = await import('../src/lib/server/ai/versions')
+const { browsersAtOnce } = await import('../src/lib/server/ai/browser-state')
+const { errand } = await import('../src/lib/server/ai/places')
+const { places } = await import('../src/lib/server/ai/stage')
 afterAll(() => D.db().close())
 
 describe('read before it runs', () => {
@@ -118,6 +121,15 @@ describe('opened again', () => {
     expect(isFull(quick.report)).toBe(false)
     expect(rest.screenshot).toBe(quick.screenshot)
   }, 180_000)
+  test('two builds that share one browser do not wait for each other for ever', async () => {
+    await test_('')
+    const out = path.join(root, `o${n}`), o = { economy: ECONOMY, symbol: 'TEST', seconds: 2 }
+    expect(browsersAtOnce()).toBe(1)
+    const one = async () => { const after = await playtest('fixture', out, { ...o, quick: true }); return playtest('fixture', out, { ...o, twice: true, after }) }
+    const [a, b, c] = await Promise.all([errand('first', one), errand('build', one), errand('build', () => playtest('fixture', out, { ...o, twice: true }))])
+    expect([a, b, c].map((r) => [r!.report.ok, isFull(r!.report), r!.report.again!.same])).toEqual(Array(3).fill([true, true, a!.report.again!.same]))
+    expect(places.busy()).toBe(0)
+  }, 300_000)
   test('one that breaks with progress does not', async () => {
     const own = await test_(`if (on) throw new Error('No level ' + level)`)
     expect(own.ok).toBe(false)

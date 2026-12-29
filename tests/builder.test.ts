@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import sharp from 'sharp'
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
@@ -8,12 +8,13 @@ import { ECONOMY, FakeHiggsfield, FakeRouter, pictureReply, sandbox } from './bu
 // each case controls the playtest result. builder-playtest.test.ts uses a real one.
 
 const root = sandbox({ DEMO_AI_LIMIT_USD: '1000', HIGGSFIELD_KEY_ID: 'id', HIGGSFIELD_KEY_SECRET: 'secret' })
-const pt = vi.hoisted(() => ({ results: [] as boolean[], runs: 0, shot: Buffer.alloc(0), kinds: [] as string[], same: [] as boolean[] }))
+const pt = vi.hoisted(() => ({ results: [] as boolean[], runs: 0, shot: Buffer.alloc(0), kinds: [] as string[], same: [] as boolean[], before: (_kind: string) => {} }))
 vi.mock('../src/lib/server/ai/stage', async (original) => ({ ...(await original<typeof import('../src/lib/server/ai/stage')>()), requirePlaytest: async () => {} }))
 vi.mock('../src/lib/server/ai/playtest', async (original) => ({
   ...(await original<typeof import('../src/lib/server/ai/playtest')>()),
   playtest: async (_: string, _dir: string, o: { twice?: boolean; quick?: boolean; after?: object } = {}) => {
     pt.kinds.push(o.after ? 'rest' : o.quick ? 'quick' : 'full')
+    pt.before(pt.kinds.at(-1)!)
     if (!o.after) pt.runs++
     const ok = o.after ? true : pt.results.shift() ?? true
     return {
@@ -534,10 +535,10 @@ test('a run that differs is said once before a build is taken, and a first versi
 })
 
 test.each<[string, object, string, number]>([
-  ['a test that our computer measures, said once', { build: { checks: [{ id: 't-score', text: 'It gives many points.', measure: { what: 'score', than: 'least', value: 5000 } }] } }, 'This is what the creator wants, and it is not so yet', 2],
+  ['a test that our computer measures', { build: { checks: [{ id: 't-score', text: 'It gives many points.', measure: { what: 'score', than: 'least', value: 5000 } }] } }, 'This is what the creator wants, and it is not so yet', 1],
   ['something that must never be in', { never: 'Clowns.' }, 'must never be in the game: never-0', 1],
   ['a sign that the creator asked for', { signs: { wish: 'On the harbour wall.' } }, 'where the coin shall hang', 1],
-  ['a test in the words of the creator, asked for once', { build: { checks: [{ id: 't-own', text: 'It snows.' }] } }, 'Call finish now, with notes and the checklist', 2],
+  ['a test in the words of the creator', { build: { checks: [{ id: 't-own', text: 'It snows.' }] } }, 'Call finish now, with notes and the checklist', 1],
 ])('at once is not without the walls: %s', async (_, settings, said, version) => {
   const g = await newGame()
   D.run('UPDATE games SET settings = ? WHERE id = ?', JSON.stringify(settings), g)
@@ -549,6 +550,90 @@ test.each<[string, object, string, number]>([
   await runJob(job(g, 500_000, { milestone: 'playable' }), stop.signal)
   expect(router.chats[1]!.body.messages.filter((m) => m.role === 'tool').map((m) => String(m.content)).join()).toContain(said)
   expect(liveNow(g)).toBe(version)
+})
+
+const wide: [string, Record<string, unknown>] = ['write_file', { path: 'wide.js', content: 'export const wide = 1\n' }]
+const said = () => router.chats.at(-1)!.body.messages.filter((m) => m.role === 'tool').map((m) => String(m.content)).join('\n')
+const manifestOf = (g: string, n: number) => JSON.parse(readFileSync(path.join(V.versionDir(g, n), 'src/manifest.json'), 'utf8')) as { tagline: string }
+test('a first version that is still the starting game for players does not go out, neither by itself nor when the money is gone', async () => {
+  const g = await newGame(), first = { milestone: 'playable' as const }, own = path.join(V.versionDir(g, 1), 'src/main.js')
+  // As in most of our games: it reads its manifest itself, so every text stands in its code.
+  writeFileSync(own, readFileSync(own, 'utf8').replace("import { speed }", "import manifest from './manifest.json'\nimport { speed }").replace('defineGame({ speed })', 'defineGame({ speed, manifest })'))
+  // The new file is used by nothing, so players would get what they have.
+  router.replies = [router.tools([wide, ['playtest', {}]]), router.tools([['finish', { notes: 'All new.' }]]), ...[0, 1, 2].map(() => router.tools([], { text: 'Done.' }))]
+  const id = job(g, 500_000, first)
+  await runJob(id)
+  expect(said()).toMatch(/Not with the players yet: Nothing that players get has changed yet[\s\S]*Not accepted\. Nothing that players get has changed yet/)
+  expect([J.jobById(id)!.status, liveNow(g)]).toEqual(['failed', 1])
+  // Only another line under the title: a test alone does not send that out, but whoever builds it may say that it is all.
+  router.chats = []; pt.kinds = []
+  const { tagline } = manifestOf(g, 1)
+  router.replies = [router.tools([['edit_file', { path: 'manifest.json', old: tagline, new: 'Slow down and look around.' }], ['playtest', {}]]), () => { expect(liveNow(g)).toBe(1); return router.tools([['finish', { notes: 'Another line.' }]]) }]
+  await runJob(job(g, 500_000, first))
+  expect(said()).toContain('Only texts and colours are different so far')
+  expect([liveNow(g), pt.kinds]).toEqual([2, ['quick', 'rest']])
+})
+
+test('a test counts for the files it has seen and for no others', async () => {
+  // Changed after the test, in the same answer.
+  const g = await newGame()
+  router.replies = [router.tools([quicker(), ['playtest', {}], wide]), () => { expect(liveNow(g)).toBe(1); return router.tools([['finish', { notes: 'Quicker.' }]]) }]
+  await runJob(job(g, 500_000, { milestone: 'playable' }))
+  expect([liveNow(g), pt.kinds]).toEqual([2, ['quick', 'full']])
+  // Changed between the whole test and the moment it goes live: it is played again, and only that report is kept.
+  const src = path.join(root, 'late'), { playtest } = await import('../src/lib/server/ai/playtest')
+  V.copySource(path.join(V.versionDir(g, 2), 'src'), src)
+  const tested = { hash: V.hashSource(src), ...(await playtest(g, src, { twice: true })) }, m = path.join(src, 'manifest.json')
+  writeFileSync(m, readFileSync(m, 'utf8').replace(manifestOf(g, 2).tagline, 'Something else.'))
+  pt.kinds = []; pt.same = [false]
+  await V.publish({ gameId: g, src, jobId: null, notes: 'x', tested })
+  expect(pt.kinds).toEqual(['full'])
+  expect(JSON.parse(D.get<{ p: string }>('SELECT playtest p FROM versions WHERE game_id = ? AND n = 3', g)!.p)).toMatchObject({ again: { same: false } })
+  // And when that test fails, nothing goes live.
+  writeFileSync(m, readFileSync(m, 'utf8').replace('Something else.', 'And again.'))
+  pt.results = [false]
+  await expect(V.publish({ gameId: g, src, jobId: null, notes: 'x', tested })).rejects.toThrow('The playtest failed')
+  expect(liveNow(g)).toBe(3)
+})
+
+test('stopped between the quick test and the rest of it: after the restart nothing goes out before the whole test', async () => {
+  const g = await newGame(), stop = new AbortController(), id = job(g, 500_000, { milestone: 'playable' })
+  router.replies = [() => { pt.before = (kind) => { if (kind === 'rest') { stop.abort(); throw new Error('Stopped') } }; return router.tools([quicker(), ['playtest', {}]]) }]
+  await runJob(id, stop.signal)
+  pt.before = () => {}
+  expect([J.jobById(id)!.status, liveNow(g), pt.kinds]).toEqual(['queued', 1, ['quick', 'rest']])
+  router.chats = []; pt.kinds = []
+  // The same files again: the AI has to say that this is it, because nobody knows what it still had in mind.
+  router.replies = [router.tools([['playtest', {}]]), () => { expect(liveNow(g)).toBe(1); return router.tools([['finish', { notes: 'Quicker.' }]]) }]
+  await runJob(id)
+  expect(JSON.stringify(router.chats[0]!.body.messages[1])).toContain('This job was interrupted earlier')
+  expect([J.jobById(id)!.status, liveNow(g), pt.kinds]).toEqual(['passed', 2, ['quick', 'rest']])
+})
+
+test('taken down in the middle of a build: a first version that passes then does not go out on top of it', async () => {
+  const g = await newGame()
+  router.replies = [router.tools([quicker(), ['finish', { notes: 'Quicker.' }]])]
+  await runJob(job(g, 9_000_000))
+  const id = job(g, 500_000, { milestone: 'playable' })
+  router.replies = [() => { V.rollback(g, 'It crashed.'); return router.tools([['edit_file', { path: 'rules.js', old: 'speed = 4', new: 'speed = 5' }], ['playtest', {}]]) }]
+  await runJob(id)
+  expect(J.jobById(id)).toMatchObject({ status: 'failed', error: J.MOVED })
+  expect(liveNow(g)).toBe(1)
+})
+
+test('a repair that makes runs differ hears it once before it is taken, and one that found it like that does not', async () => {
+  const g = await newGame(), bug = (n: number) => D.run(`INSERT INTO bugs(id, game_id, version_n, source, signature, message, first_seen, last_seen) VALUES(?, ?, ?, 'player', ?, 'It stops', 1, 1)`, `stop-${n}`, g, n, `sig-${n}`)
+  const fix = async (n: number) => { bug(n); router.chats = []; const id = job(g, 1_000_000, { kind: 'autofix', milestone: undefined, instructions: JSON.stringify({ bugs: [`stop-${n}`] }) }); await runJob(id); expect(J.jobById(id)!.status).toBe('passed') }
+  const done: [string, Record<string, unknown>] = ['finish', { notes: 'Repaired.', fixed_bugs: ['stop-1', 'stop-2'] }]
+  pt.same = [false, false]
+  router.replies = [router.tools([quicker(), done]), router.tools([wide, done])]
+  await fix(1)
+  expect(said()).toContain('THE SAME RUN TWICE: no')
+  expect([router.chats.length, liveNow(g)]).toEqual([2, 2])
+  pt.same = [false]
+  router.replies = [router.tools([['write_file', { path: 'more.js', content: 'export const more = 1\n' }], done])]
+  await fix(2)
+  expect([router.chats.length, liveNow(g)]).toEqual([1, 3])
 })
 
 test('old results are dropped only when that is cheaper than carrying them', () => {

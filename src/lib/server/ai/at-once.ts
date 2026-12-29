@@ -1,45 +1,68 @@
+import { copyFileSync } from 'node:fs'
+import path from 'node:path'
 import { checklistFor, strayIn, type CheckState } from './brief-part'
 import type { BuildContext } from './builder'
 import { MOVE_KEY, moveHolds, planOfGame } from './design'
 import { askTests, lostTests, openTests, overLocks } from './order-part'
 import { isFull, type PlaytestReport } from './playtest'
-import { readManifest } from './policy'
+import { bundle, manifestText, readManifest } from './policy'
 import { describeSame } from './same'
 import { SECOND_ID, secondMissing } from './second'
 import { signsGone } from './signs-part'
-import { snapshot } from './versions'
+import { copySource, removeDir, snapshot, versionDir } from './versions'
 
 // Somebody who has just launched a coin waits for minutes and not for hours. So the first version of its own goes to the
 // players with the first test it passes, and what could still be nicer comes with the next step. Nothing is left out for
 // that: here stands everything that finish asks for as well, and publish() and runJob() look once more.
 
 /**
- * Whether the work of this job goes live with the first test that it passes. A creator who pays for a second look gets it,
- * and a version that crashed is only repaired when the AI says so.
+ * Whether the work of this job goes live with the first test that it passes. A creator who pays for a second look gets it.
+ * A version that crashed is only repaired when the AI says so, and only the AI knows whether it has done what its creator
+ * said when it was sent back.
  */
-export const goesAtOnce = (c: Pick<BuildContext, 'job' | 'redo' | 'guard' | 'ws'>): boolean => c.ws.editOnly && c.redo === null && !c.guard && c.job.care !== 'careful'
+export const goesAtOnce = (c: Pick<BuildContext, 'job' | 'redo' | 'guard' | 'ws' | 'orders'>): boolean => c.ws.editOnly && c.redo === null && !c.guard && c.job.care !== 'careful' && c.orders.remarks === null
 
-/** What was said before in the same job. Each of these is said once, and then the version goes out without it, as with a second finish. */
-export interface Told { move: boolean; tests: boolean; second: boolean; list: boolean }
-export const nothingTold = (): Told => ({ move: false, tests: false, second: false, list: false })
+/** What the AI has read before in the same job. finish says each of these once and then takes the build without it, because the AI has said that it is done. A test alone says nothing like that, so it never gives anything up. */
+export interface Told { /** Tests that our computer looks at, and those in the words of the creator. */ tests: boolean; asked: boolean; second: boolean; same: boolean }
+export const nothingTold = (): Told => ({ tests: false, asked: false, second: false, same: false })
+
+/** What players would notice of the work so far. nothing: they get the same files, for example because main.js does not use the new one. words: only texts and colours are others. */
+export async function changesOf(c: BuildContext): Promise<'nothing' | 'words' | 'game'> {
+  // The test says what is wrong with it.
+  if ('error' in readManifest(c.ws.root)) return 'game'
+  const src = path.join(versionDir(c.game.id, c.from), 'src'), was = c.orders.before, now = snapshot(c.ws.root), [a, b] = [was.manifest.params, now.manifest.params]
+  if (Object.keys({ ...a, ...b }).some((k) => a[k] !== b[k]) || Object.keys(was.files).some((f) => f.startsWith('assets/') && was.files[f] !== now.files[f])) return 'game'
+  const text = (dir: string) => { const m = readManifest(dir); return 'manifest' in m ? manifestText(m.manifest) : '' }, half = `${c.ws.root}-same`
+  try {
+    // Many games read their own manifest, so its texts stand in their code. With the old one only the code itself is compared.
+    copySource(c.ws.root, half)
+    copyFileSync(path.join(src, 'manifest.json'), path.join(half, 'manifest.json'))
+    const [old, code] = [await bundle(src), await bundle(half)]
+    return !('code' in old) || !('code' in code) || old.code !== code.code ? 'game' : text(src) === text(c.ws.root) ? 'nothing' : 'words'
+  } finally { removeDir(half) }
+}
+export const NOTHING = 'Nothing that players get has changed yet. A new file counts only when main.js uses it.'
 
 /** Why a build that has passed its test does not go to the players yet, for the AI. Null: nothing speaks against it. */
 export function notYet(c: BuildContext, r: PlaytestReport, state: CheckState, told: Told): string | null {
-  const over = overLocks(c.orders, snapshot(c.ws.root)), lost = lostTests(c.orders, r), signs = signsGone(c, c.ws.root), stray = strayIn(c, state), half = isFull(r) ? secondMissing(c, r) : null
+  const over = overLocks(c.orders, snapshot(c.ws.root)), lost = lostTests(c.orders, r), signs = signsGone(c, c.ws.root), stray = strayIn(c, state), half = isFull(r) || told.second ? secondMissing(c, r) : null
   if (over) return over
   if (stray) return `This must never be in the game: ${stray}. Take it out.`
   if (lost) return `The creator wants this to stay true, and it was before your changes: ${lost}`
   if (signs) return signs
-  if (half && (half.wall || !told.second)) { told.second = true; return half.why }
-  if (r.again?.same === false) return describeSame(r.again)
-  if (!told.move && moveLacks(c)) { told.move = true; return 'The special move of the plan is not in the game yet, and without it this is still the starting game. Build it now, small and whole.' }
+  if (half) { told.second = true; return `${half.why}${half.wall ? '' : OR_NOT}` }
+  if (r.again?.same === false) { told.same = true; return `${describeSame(r.again)}${OR_NOT}` }
+  if (moveLacks(c)) return `The special move of the plan is not in the game yet, and without it this is still the starting game. Build it now, small and whole.${OR_NOT}`
   const open = openTests(c.orders, r)
-  if (open && !told.tests) { told.tests = true; return `This is what the creator wants, and it is not so yet: ${open}` }
-  // Nobody but the AI can say these. When it has nothing to say about what must be in, that stays open and is due again in the next step.
+  if (open) { told.tests = true; return `This is what the creator wants, and it is not so yet: ${open}${OR_NOT}` }
+  // Nobody but the AI can say these.
   const { due, never } = checklistFor(c), list = [...due.map((m) => m.id).filter((id) => id !== SECOND_ID), ...askTests(c.orders, [])]
-  if (never.length || (list.length && !told.list)) { told.list = true; return 'Everything that our computer can check holds. Call finish now, with notes and the checklist, and players get this version at once. Only when something of the checklist is not so yet, build that first. Do not polish, the next step does that.' }
+  if (never.length || list.length) return 'Everything that our computer can check holds. Call finish now, with notes and the checklist, and players get this version at once. Only when something of the checklist is not so yet, build that first. Do not polish, the next step does that.'
   return null
 }
+
+/** Only finish may leave these out. */
+const OR_NOT = ' If it cannot be done with what is left of the budget, call finish.'
 
 function moveLacks(c: BuildContext): boolean {
   const plan = planOfGame(c.game.id), m = readManifest(c.ws.root)

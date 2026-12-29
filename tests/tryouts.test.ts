@@ -19,6 +19,7 @@ vi.mock('../src/lib/server/ai/playtest', async (original) => ({
   },
 }))
 const D = await import('../src/lib/server/db')
+const { NOT_SAME } = await import('../src/lib/server/ai/same')
 const L = await import('../src/lib/server/ledger')
 const O = await import('../src/lib/server/ai/openrouter')
 const V = await import('../src/lib/server/ai/versions')
@@ -112,6 +113,17 @@ describe('a version that waits', () => {
     expect(D.all(`SELECT id FROM events WHERE game_id = ? AND message LIKE 'Version 2 is live%'`, id)).toHaveLength(1)
     // Its folder is gone, and nothing was played again that had passed already.
     expect([existsSync(V.tryDir(id, D.get<{ id: string }>('SELECT id FROM tryouts WHERE game_id = ?', id)!.id)), pt.runs]).toEqual([false, 1])
+  })
+
+  test('one that waits without an answer about the same run twice is played again, and what comes out counts', async () => {
+    const id = await newGame()
+    await build(id, 'Build a tower', { 'tower.js': A })
+    const t = Y.openTryout(id)!, { again: _, ...old } = JSON.parse(t.playtest!) as Record<string, unknown>
+    D.run('UPDATE tryouts SET playtest = ? WHERE id = ?', JSON.stringify(old), t.id)
+    pt.runs = 0; pt.next = [{ again: { same: false, runs: 2, other: 2, why: 'The score was 5, and 6 the second time.' } }]
+    Y.take(g(id), 'creator', t.id); await Y.tendTryouts()
+    expect([pt.runs, g(id).version_n]).toEqual([1, 2])
+    expect(D.get('SELECT status, version_n FROM bugs WHERE game_id = ? AND message = ?', id, NOT_SAME)).toEqual({ status: 'open', version_n: 2 })
   })
 
   test('given to the players it is live a moment later, and only its creator can do that', async () => {
@@ -211,6 +223,18 @@ describe('sent back', () => {
     // Nothing of it hangs on the plan any more.
     expect([J.buildOf(g(id))!.cards, J.sentBack(id, t.card)]).toEqual([undefined, null])
     expect(diaryView(g(id), J.buildOf(g(id))).lines.map((l) => l.what)).toEqual(expect.arrayContaining(['Built, and you sent it back: Build a tower', 'Built: Build a tower', expect.stringContaining('You sent it back: Build a tower. The tower is too low.')]))
+  })
+
+  test('a first version does not come back with the first test it passes: the AI has to say that the remarks are done', async () => {
+    const id = await newGame(), quicker = (from: number): [string, Record<string, unknown>] => ['edit_file', { path: 'rules.js', old: `speed = ${from}`, new: `speed = ${from + 1}` }]
+    D.run('DELETE FROM jobs WHERE id = ?', `p-${id}`)
+    const next = async (...replies: typeof router.replies) => { S.scheduleBuilds(); router.chats = []; router.replies = replies; const j = active(id)!; expect(j.milestone).toBe('playable'); await runJob(j.id); return router.chats.length }
+    expect(await next(router.tools([quicker(3), ['playtest', {}]]))).toBe(1)
+    Y.sendBack(g(id), 'creator', Y.openTryout(id)!.id, 'Much faster, and put a tower in.')
+    pass(61_000)
+    expect(await next(router.tools([quicker(4), ['playtest', {}]]), () => { expect(Y.openTryout(id)).toBeUndefined(); return router.tools([finish]) })).toBe(2)
+    expect(task()).not.toContain('first passed test')
+    expect(Y.openTryout(id)).toBeTruthy()
   })
 
   test('with nothing left it needs more money or a yes, and the sum of the card says so', async () => {
