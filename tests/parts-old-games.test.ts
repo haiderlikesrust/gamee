@@ -59,6 +59,8 @@ const LETTERS = {
 const letters = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16)
 
 describe('a coin from before there were parts', () => {
+  // The page for the job that builds a missing part is there, and no other game is told of it.
+  beforeAll(() => writeFileSync('games/docs/new-part.md', '# New part: a thing no part does'))
   for (const kind of ['playable', 'core', 'autofix', 'request'] as const) test(`reads the same letters as before: ${kind}`, async () => {
     const id = await coin(`old-${kind}`)
     vi.stubEnv('PARTS', 'on')
