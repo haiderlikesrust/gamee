@@ -48,4 +48,4 @@ function moveLacks(c: BuildContext): boolean {
 
 /** For the task. */
 export const atOncePart = `# Players get this version with its first passed test
-They are waiting now, so this counts more than testing early and often. Put the idea in whole and connected, in as few turns as you can, without a test in between. In the turn of your last edits call finish with notes and the checklist: it plays the game itself, and when that passes, players have it at once. Otherwise you hear why, and repair only that. Do not polish, the next step does.`
+They are waiting, so this counts more than testing early and often. Put the idea in whole and connected, in few turns, without a test in between. In the turn of your last edits call finish with notes and the checklist: it plays the game itself, and when that passes, players have it at once. Otherwise repair only what it says. Do not polish, the next step does.`
