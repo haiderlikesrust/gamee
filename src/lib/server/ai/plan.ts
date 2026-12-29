@@ -121,7 +121,7 @@ const withoutSecond = ({ template, fit, economy }: Kept): Kept => ({ template, f
 
 /** The one that leads is what it starts from. The shop that a model wrote stays as long as that is the same one. */
 function mixedPlan(said: string, { main }: Mix, planned: Kept | null, chosen: boolean): Kept & Pick<GamePlan, 'chosen'> {
-  const shop = () => { const { items, tiers } = shopFromWords(normal(said), main); return suggested(items, tiers, templateManifest(main).moments) }
+  const shop = () => { const { items, tiers } = shopFromWords(normal(said), main); return suggested(items, tiers, templateManifest(main).moments, templateManifest(main)) }
   return { template: main, fit: 'good', economy: planned?.template === main ? planned.economy : shop(), ...(chosen && { chosen }) }
 }
 
