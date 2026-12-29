@@ -107,6 +107,25 @@ describe('with others', () => {
     await m.end([240, 240.5, 240.8], { length: seconds, why: 'done', seats: [{ ...honest[0], score: 1_000_000 }, { ...honest[1], score: scoring.maxPerSecond * seconds }, { ...honest[2], score: Math.round(2 * 8716) }] })
     await worker(g.id); expect(m.runs.map((r) => runOf(r.runId).accepted)).toEqual([0, 0, 1])
   })
+  test.each([290, 330, 600, 1200])('made up points without a finish, %i seconds: refused, and an honest winner stays first in the contest', async (seconds) => {
+    const g = await world(4, money([ten()])), m = await stage.begin(g.id, g.seats(0, 1, 2, 3), race()), score = Math.min(scoring.maxPerRun, 80 * (seconds - 1)), four = says(4, 1, 2, 3)
+    await m.end([null, 245, 262, 281], { length: seconds, why: 'time', seats: [{ ...awake, score, says: four }, { ...awake, score: 2 * 8716, says: four }, { ...awake, score: 12_000, says: four }, { ...awake, score: 8600, says: four }] })
+    toEnd(g.id); await worker(g.id); await worker(g.id); expect(m.runs.map((r) => runOf(r.runId).accepted)).toEqual([0, 1, 1, 1]); expect(paid(g.id, '-c-ten').map(([w]) => w)).toEqual([g.ws[1], g.ws[2], g.ws[3]])
+  })
+  test('more points than the laps can give are refused with a finish, and what an honest driver has before the last gate counts without one', async () => {
+    const g = await world(4, money([ten()])), m = await stage.begin(g.id, g.seats(0, 1, 2, 3), race()), four = says(1, 2, 3, 4), { home, out } = motorsport.match.least.points
+    await m.end([500, 510, null, null], { length: 560, why: 'time', seats: [{ ...awake, score: LAPS * home + 1, says: four }, { ...awake, score: LAPS * 8716, says: four }, { ...awake, score: LAPS * 6314, says: four }, { ...awake, score: LAPS * out + 1, says: four }] })
+    await worker(g.id); expect(m.runs.map((r) => runOf(r.runId).accepted)).toEqual([0, 1, 1, 0])
+  })
+  test('coins for a finish or a lap: not without a finish, not before a lap can be driven, and never taken from who did it', async () => {
+    const rules = [coins('home', 'race-finished'), coins('lap', 'lap-finished')], counted = (g: { id: string; ws: string[] }) => all('SELECT wallet, rule_id FROM rule_hits WHERE game_id = ? AND status <> \'void\' ORDER BY rule_id', g.id).map((r) => `${g.ws.indexOf(r.wallet as string)} ${r.rule_id}`).sort()
+    const both = (g: { id: string }, m: Awaited<ReturnType<typeof stage.begin>>, ...who: number[]) => async () => { for (const i of who) for (const id of ['home', 'lap']) await k.play.ruleInRun(k.row(g.id), m.runs[i]!.sessionId, m.runs[i]!.runId, id) }
+    // Alone with computers for a minute, and gone.
+    const a = await world(1, money([], rules)), x = await stage.begin(a.id, a.seats(0), race()); await x.end([null], { length: 60, why: 'time', seats: [{ ...awake, score: 2000, says: says(1) }], during: both(a, x, 0) }); await worker(a.id); expect(counted(a)).toEqual([])
+    // The first one never came home, the others did.
+    const b = await world(3, money([], rules)), y = await stage.begin(b.id, b.seats(0, 1, 2), race()); await y.end([null, 245, 262], { length: 330, why: 'time', seats: [0, 12_000, 12_000].map((score) => ({ ...awake, score, says: says(3, 1, 2) })), during: both(b, y, 0, 1, 2) })
+    await worker(b.id); expect(counted(b)).toEqual(['0 lap', '1 home', '1 lap', '2 home', '2 lap']); toEndOfRules(b.id); await worker(b.id); expect(paid(b.id, '-r-').map(([w, n]) => [b.ws.indexOf(w), n]).sort()).toEqual([[0, 50], [1, 100], [2, 100]])
+  })
   test('our server starts again in the middle of a race: nobody has won, and everything that was set aside is free again', async () => {
     const g = await world(3, money()), was = k.treasury.free(g.id, 'prizes'), m = await stage.begin(g.id, g.seats(0, 1, 2), race()); await m.end([null, null, null], { length: 90, why: 'restart', seats: honest }); await worker(g.id)
     expect(k.rewards(g.id)).toEqual([]); expect(k.treasury.free(g.id, 'prizes')).toEqual(was)

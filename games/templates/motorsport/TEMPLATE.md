@@ -45,7 +45,7 @@ Engine: vehicle, players
 
 A lap has eight sectors, and each one pays when it is done: for the way, for the pace against a perfect car, and a little more when it was driven clean. The finish pays, and the place pays at the finish: more against better computers, and nothing without other cars. The easier first race pays like an easy one. Everything goes through `ctx.run.add` in `points.js` and stands on the screen through `hud.points(got, why)`. Private races pay nothing.
 
-Points are paid sector by sector, so a rule like "three times the points for 10 seconds" only counts when a sector ends in that time. If you raise anything in `TABLE` or let races be longer, raise `scoring.maxPerRun` and `scoring.maxPerSecond` with it. Do not pay for overtaking, for time or for driving in circles: whoever wants more points has to drive better.
+Points are paid sector by sector, so a rule like "three times the points for 10 seconds" only counts when a sector ends in that time. If you raise anything in `TABLE` or let races be longer, raise `scoring.maxPerRun` and `scoring.maxPerSecond` with it. A lap may never pay more than `match.least.points` says (`home` with the finish and first place, `out` without them), or honest players are refused in public races. Do not pay for overtaking, for time or for driving in circles: whoever wants more points has to drive better.
 
 ## Rules for changes
 

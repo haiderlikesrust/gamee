@@ -190,7 +190,9 @@ export const manifestMatchSchema = /* @__PURE__ */ (() => z.object({
   /** Seconds everybody has to load before a match of strangers starts without him. Left out: TIMES.load. Only for a game that is large. */
   load: z.number().int().min(20).max(60).optional(),
   /** Seconds in which nobody can have finished such a match, for each of what the param `per` counts, like laps. Whoever says so sooner does not end it for the others. Only for a race. */
-  least: z.object({ seconds: z.number().int().min(1).max(3600), per: z.string().regex(/^[A-Za-z][A-Za-z0-9]{0,39}$/).optional() }).optional(),
+  least: z.object({ seconds: z.number().int().min(1).max(3600), per: z.string().regex(/^[A-Za-z][A-Za-z0-9]{0,39}$/).optional(),
+    /** The most points for each of them: home for who has finished, out for who has not. The server refuses more in a match, where the score is only what a screen says. */
+    points: z.object({ home: z.number().int().min(1).max(1e8), out: z.number().int().min(0).max(1e8) }).optional() }).optional(),
 }).refine((m) => m.goals.every((g) => (g.is === 'own') === (g.id !== undefined)), 'match: a goal of its own needs a name, and only that one')
   .refine((m) => new Set(m.variants?.map((v) => v.id)).size === (m.variants?.length ?? 0), 'match.variants lists the same one twice'))()
 export type ManifestMatch = z.infer<typeof manifestMatchSchema>

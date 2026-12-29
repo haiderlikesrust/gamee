@@ -146,8 +146,8 @@ export function scheduleFix(g: GameRow, asked = false): string | null {
 const alone = new Set<string>()
 /** This machine was too slow to say. One such test keeps the only browser busy for minutes, so the next try has to wait. */
 const later = new Map<string, number>(), AGAIN_AFTER = 3_600_000
-/** Goes up when the test itself gets better: then what it has called broken is tried once more. 2: it no longer takes a slow server for a broken game. */
-const TEST_NOW = 2
+/** Goes up when the test itself gets better: then what it has called broken is tried once more. 2: it no longer takes a slow server for a broken game. 3: nor a large game that loads slowly. */
+const TEST_NOW = 3
 /**
  * Tests playing together where that has not been done: versions from before this site had a rooms program, and all of them
  * after the program has changed. And versions that went live before it, because

@@ -2,7 +2,7 @@ import { askMatches } from '../../../rooms/ask'
 import { widestScore } from '../bridge'
 import { forPoints, partOf, rivals } from '../match'
 import { leftOf24h, MATCH_PRIZE, NOTHING, type Sum } from '../limits'
-import { countedOnce, elsewhere, inFirst, inMs, judge, MATCH, partsOf, hereMs, idle, leftIt, playedMs, pointsCount, type Judged, type Known } from '../matches'
+import { couldBe, countedOnce, elsewhere, inFirst, inMs, judge, MATCH, mostPoints, partsOf, hereMs, idle, leftIt, playedMs, pointsCount, type Judged, type Known } from '../matches'
 import { AFTER_WHY, ASK_MOST, BEFORE_WHY, LEAST_HOLD, sideOf, TIMES, type AfterWhy, type BeforeWhy, type MatchGot, type MatchWorth, type Receipt, type RoomMatch } from '../rooms'
 import { listed } from '../rules'
 import type { PlaySession, RuleHit } from '../types'
@@ -346,7 +346,7 @@ function settle(row: GameRow, { id, r, went, early, ended, again, rows, known, j
     if (!fair) return 'link'
     if (x.wallet === null) return 'guest'
     if (rests) return 'rests'
-    const { scoring } = publishedManifest(row.id, x.version_n), ms = inMs(r, s), most = widestScore({ ...scoring, maxPerSecond: scoring.together ?? scoring.maxPerSecond }, JSON.parse(x.rules) as RunRule[], (Math.min(ms, x.minutes ? x.minutes * MINUTE : Infinity) + NETWORK_SLACK) / 1000)
+    const { scoring, match } = publishedManifest(row.id, x.version_n), ms = inMs(r, s), most = widestScore({ maxPerRun: Math.min(scoring.maxPerRun, mostPoints(r, s, match?.least)), maxPerSecond: scoring.together ?? scoring.maxPerSecond }, JSON.parse(x.rules) as RunRule[], (Math.min(ms, x.minutes ? x.minutes * MINUTE : Infinity) + NETWORK_SLACK) / 1000)
     return early.has(i) ? 'high' : went.has(i) && s.done === null ? 'other' : hereMs(r, s) < MIN_RUN ? 'brief' : idle(s) ? 'idle' : s.score > most ? 'high' : null
   })
   rows.forEach((x, i) => {
@@ -381,9 +381,9 @@ function settle(row: GameRow, { id, r, went, early, ended, again, rows, known, j
     const newest = get<{ id: number }>('SELECT COALESCE(MAX(id), 0) id FROM rule_hits')!.id
     for (const rule of rules) {
       // Which way it is was not known while they played. A rule for another one gives nothing, and uses nothing up.
-      const { when } = rule, place = when.on === 'moment' ? moments.find((m) => m.key === when.key)?.place : undefined
-      // Who came in first is said by the receipt, and not by a game.
-      if (!countsIn(rule, r.way) || (place !== undefined && !inFirst(j, i, place))) dropHits('ref = ? AND rule_id = ?', x.id, rule.id)
+      const { when } = rule, moment = when.on === 'moment' ? moments.find((m) => m.key === when.key) : undefined
+      // Who came in first, and who came home at all, is said by the receipt, and not by a game.
+      if (!countsIn(rule, r.way) || (moment && ((moment.place !== undefined && !inFirst(j, i, moment.place)) || !couldBe(r, s, moment)))) dropHits('ref = ? AND rule_id = ?', x.id, rule.id)
     }
     hits.push(...settleHits(row, x.id, ok(i), ms))
     if (ok(i)) {

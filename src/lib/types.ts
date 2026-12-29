@@ -439,6 +439,10 @@ export const momentSchema = z.object({
   also: z.array(z.string().trim().min(1).max(48)).max(12).optional(),
   /** It means that the player came in first, or in the first two or three, like "podium". In a match with others the receipt decides that, not the game. */
   place: z.number().int().min(1).max(3).optional(),
+  /** It cannot be true before the finish of a race. In a match with others it only counts for who has finished there, by the receipt. */
+  home: z.literal(true).optional(),
+  /** Seconds of a race before it can be true for anybody, like a lap. In a match with others the receipt is asked. */
+  after: z.number().int().min(1).max(3600).optional(),
 })
 export type Moment = z.infer<typeof momentSchema>
 

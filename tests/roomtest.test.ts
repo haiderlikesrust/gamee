@@ -5,7 +5,7 @@ import { afterAll, describe, expect, test } from 'vitest'
 import { ROOM_TEST_SAYS as SAYS, type RoomProof } from '../src/lib/rooms'
 import { blankEconomy } from '../src/lib/rules'
 import { bundle, readManifest, writeBundle } from '../src/lib/server/ai/policy'
-import { caughtUp, judge, noWordYet, roomsTested, shapesOf, testRooms, unsureOf, type Seen } from '../src/lib/server/ai/roomtest'
+import { caughtUp, judge, loadTime, noWordYet, roomsTested, shapesOf, testRooms, unsureOf, type Seen } from '../src/lib/server/ai/roomtest'
 import { YARD } from './room-games'
 
 // The room test of a build. First what it makes of what it has seen, then real pages with the real engine: every template
@@ -77,6 +77,7 @@ describe('what the test makes of what it has seen', () => {
     const t = (o: object) => ({ ...race, ok: false, reasons: ['x'], ...o })
     expect([roomsTested([t({ unsure: true })]), roomsTested([t({ ok: true, reasons: [] }), t({ unsure: true })]), roomsTested([t({}), t({ unsure: true })]), roomsTested([t({ ok: true, reasons: [] })])]).toEqual([null, null, 'broken', 'works'])
   })
+  test('a large game gets the time to load that its manifest speaks of, and nobody gets less than before', () => { expect([loadTime(), loadTime(20), loadTime(45), loadTime(60)]).toEqual([40_000, 40_000, 90_000, 120_000]) })
   test('an error in the game counts, and is said once', () => {
     expect(judge(race, { ...good, errors: ['x is not defined', 'x is not defined'] })).toEqual(['Error while playing together: x is not defined'])
   })
@@ -113,7 +114,7 @@ async function run(name: string, src: string) {
   writeBundle(out, b); writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(m.manifest))
   if (existsSync(path.join(src, 'assets'))) cpSync(path.join(src, 'assets'), path.join(out, 'assets'), { recursive: true })
   const from = Date.now(), sees = (r: { way: string; as?: string; shape?: { of: string } }, s: { played: { moved: number[]; heard: number }[]; seats: number[] }) => console.log(`${name} ${r.shape?.of ?? r.as ?? r.way}: ${Math.round((Date.now() - from) / 1000)} s, moved ${s.played.map((p) => s.seats.map((n) => p.moved[n]).join('/')).join(' and ')}`)
-  return testRooms(name, out, [...m.manifest.rooms, ...shapesOf(m.manifest.rooms, m.manifest.match)], { economy: blankEconomy(), symbol: 'TEST', sees })
+  return testRooms(name, out, [...m.manifest.rooms, ...shapesOf(m.manifest.rooms, m.manifest.match)], { economy: blankEconomy(), symbol: 'TEST', load: m.manifest.match?.load, sees })
 }
 describe.runIf(existsSync(path.join(root, 'public/engine/v1/engine.js')))('in real pages', () => {
   const templates = readdirSync(path.join(root, 'games/templates')).filter((t) => {

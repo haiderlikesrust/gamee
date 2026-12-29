@@ -49,6 +49,12 @@ describe('what a driver earns', () => {
   }, 60_000)
 })
 
+test('the most that a lap can pay is what the manifest tells the server for matches', () => {
+  const { home, out } = motorsport.match.least.points, f = s.field(course, { n: 8, me: true, level: 'normal', laps: 1, seed: 1, ctx: s.world(1) }); let sum = 0
+  const p = s.createPoints({ run: { add: (n: number) => { sum += n; return n } } }, f.race, { level: 2, others: 7 }); for (let i = 0; i < 8; i++) p.sector(i, 0.001, true)
+  expect(sum).toBeLessThanOrEqual(out); expect(sum).toBeGreaterThan(out * 0.99); p.finish(); p.place(1); expect(sum).toBeLessThanOrEqual(home); expect(sum).toBeGreaterThan(home * 0.99)
+})
+
 describe('no way that pays better than racing', () => {
   test.each(['clumsy', 'normal', 'perfect'])('%s who quits after any sector and starts again earns less a minute', (name) => {
     const u = usual(name), best = mean(u.all.map((x) => Math.max(...x.log.map(([t, p]) => (p / (t + 5.4)) * 60)))); expect(best).toBeLessThan(u.minute * 0.95)
