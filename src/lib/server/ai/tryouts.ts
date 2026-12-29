@@ -21,6 +21,7 @@ import { readManifest } from './policy'
 import { roomsTested, testTogether } from './roomtest'
 import { NOT_SAME, notSameDetail } from './same'
 import { fileBug } from './scheduler'
+import { secondNews } from './second'
 import { PlaytestUnavailable } from './stage'
 import { build, copySource, hashSource, moveDir, publish, removeDir, tryDir, versionDir, type Tested } from './versions'
 import { droppedBy } from './wiring'
@@ -115,6 +116,7 @@ export function wentLive(job: JobRow, n: number, f: Pick<Finished, 'notes' | 'br
   noteBuilt(id, n, f.brief)
   if (f.redo !== null) run(`UPDATE bugs SET status = 'fixed', fixed_in = ? WHERE game_id = ? AND version_n = ? AND source = 'auto' AND status = 'open'`, n, id, f.redo)
   addEvent(id, 'good', 'published', `Version ${n} is live. ${f.notes}`, job.id)
+  secondNews(job, n)
   noteScoring(id, job.id, f.from, f.src)
   if (card) { closeCard(id, card, n); dropCard(id, card) }
   // From here on trading fees are divided and coins can be won. In the same transaction, so there is no version without it.

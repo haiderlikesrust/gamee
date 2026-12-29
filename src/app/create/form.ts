@@ -67,7 +67,7 @@ export function readSaved(raw: unknown): Saved | null {
     form: {
       ...blank, name: text('name'), symbol: text('symbol'), logo: text('logo'), description: text('description'), prompt: text('prompt'), firstBuy: text('firstBuy'),
       links: f.links && typeof f.links === 'object' ? f.links : {}, builder: f.builder === 'chatgpt' ? 'chatgpt' : 'claude', higgsfield: f.higgsfield === true,
-      start: TEMPLATE_IDS.find((t) => t === f.start), before: typeof f.before === 'string' ? f.before : undefined,
+      start: TEMPLATE_IDS.find((t) => t === f.start), mix: draftSchema.shape.mix.parse(f.mix), before: typeof f.before === 'string' ? f.before : undefined,
       economy: fromOldDraft(f.economy, s.touched ?? {}), settings: reviveSettings(f.settings), plugins, events: reviveEvents(f.events),
     },
     suggested: s.suggested ?? {},

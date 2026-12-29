@@ -28,6 +28,9 @@ export const settleSteps = <T extends { step: BuildStep }>(lines: T[]): T[] => {
   return lines.map((l) => (l.step === 'playable' && ++first > FIRST_BUILD ? { ...l, step: 'core' as const } : l))
 }
 
+/** The question how the two halves of a mix come together. Without a mix its answer means nothing. */
+export const MEET_ID = 'meet'
+
 // ---- What is asked -------------------------------------------------------------
 
 /** In the order they are asked. "together" waits until the site can do it, see can.ts. "cannot": what takes the place of a wish that cannot be done. "clash": two wishes that cannot both be true. */
@@ -152,6 +155,8 @@ export interface Talk {
   prompt: string
   /** The base game the creator chose, when they did. Another one gets other questions. */
   start?: TemplateId
+  /** What they had pressed about a mix of two games when it was read, see choiceKey() in mix.ts. */
+  mix?: string
   ask: Ask
   given: Given[]
   /** They wanted to go on without answering the rest. */
@@ -172,7 +177,7 @@ const givenSchema = z.object({
   offers: z.array(offerSchema).max(4).optional(), rules: z.array(z.unknown()).max(4).optional(),
 })
 const talkSchema = z.object({
-  prompt: z.string().max(4000), start: z.enum(TEMPLATE_IDS).optional(), ask: askSchema, given: z.array(givenSchema).max(40), skipped: z.boolean(),
+  prompt: z.string().max(4000), start: z.enum(TEMPLATE_IDS).optional(), mix: z.string().max(40).optional(), ask: askSchema, given: z.array(givenSchema).max(40), skipped: z.boolean(),
   edits: z.record(z.string().max(240), z.object({ of: z.string().max(2000), text: z.string().max(2000).nullable(), side: z.enum(['must', 'never']).optional() })),
   extra: z.array(z.object({ key: z.string().max(40), side: z.enum(['must', 'never']), text: z.string().max(400) })).max(20),
   meant: z.array(z.object({ id: z.string().max(24), wish: z.string().max(BRIEF_LIMITS.line) })).max(BRIEF_LIMITS.not).optional(),
@@ -222,8 +227,9 @@ function stillSettles(g: Given, now: Question, next: Ask): boolean {
 }
 
 /** The answers that still fit when the description was changed. What it says itself now needs no answer, and what was about another kind of game is gone. */
-export function keepAnswers(old: Talk, next: Ask): Given[] {
-  const same = old.ask.kind === next.kind
+export function keepAnswers(old: Talk, next: Ask, mix?: string): Given[] {
+  // The other game of a mix leads now, or one of them is left out.
+  const same = old.ask.kind === next.kind && (old.mix ?? '') === (mix ?? '')
   const kept = old.given.filter(answered).flatMap((g): Given[] => {
     const q = next.questions.find((x) => x.id === g.question.id)
     if (q) {
@@ -234,6 +240,7 @@ export function keepAnswers(old: Talk, next: Ask): Given[] {
       const now = q.answers.find((a) => a.text === was?.text) ?? (q.topic === 'coins' ? q.answers.find((a) => a.id === was?.id) : undefined)
       return now ? [{ ...g, question: q, pick: now.id }] : same ? [g] : []
     }
+    if (g.question.id === MEET_ID) return []
     // A question about something that cannot be done goes when the wish is gone, and so does one about two wishes that did not fit together.
     if (g.question.says || g.question.topic === 'clash' || next.settled.includes(g.question.topic)) return []
     return same || ANYWHERE.includes(g.question.topic) ? [g] : []
@@ -242,8 +249,8 @@ export function keepAnswers(old: Talk, next: Ask): Given[] {
 }
 
 /** The same conversation about a changed description. */
-export const moveOn = (old: Talk | null, prompt: string, ask: Ask): Talk =>
-  (old ? { ...old, prompt, ask, given: keepAnswers(old, ask) } : { prompt, ask, given: [], skipped: false, edits: {}, extra: [] })
+export const moveOn = (old: Talk | null, prompt: string, ask: Ask, /** See Talk.mix. */ mix?: string): Talk =>
+  (old ? { ...old, prompt, ask, given: keepAnswers(old, ask, mix) } : { prompt, ask, given: [], skipped: false, edits: {}, extra: [] })
 
 // ---- From the conversation to the brief ----------------------------------------------
 

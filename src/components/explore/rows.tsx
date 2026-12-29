@@ -56,7 +56,7 @@ function Age({ ts }: { ts: number }) {
 }
 
 /** A coin that was launched somewhere else has no game at first. */
-const kind = (game: Pick<GameCard, 'hasGame' | 'template'>) => (game.hasGame ? TEMPLATES[game.template].name : 'No game yet')
+const kind = (game: Pick<GameCard, 'hasGame' | 'template' | 'second' | 'secondIn'>) => (game.hasGame ? `${TEMPLATES[game.template].name}${game.second && game.secondIn ? ` and ${TEMPLATES[game.second].name}` : ''}` : 'No game yet')
 const players = (n: number) => `${compact(n)} ${n === 1 ? 'player' : 'players'} today`
 
 /** The line under a coin on a phone: first what the list is sorted by, then what else is worth knowing. */

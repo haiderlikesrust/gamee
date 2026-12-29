@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto'
-import { asSentence, ASK_LIMITS, BRIEF_LIMITS, stepFor, TOPICS, type Ask, type Loose, type Note, type Offer, type Question, type Topic } from '../../../brief'
+import { asSentence, ASK_LIMITS, BRIEF_LIMITS, MEET_ID, stepFor, TOPICS, type Ask, type Loose, type Note, type Offer, type Question, type Topic } from '../../../brief'
 import { lengthOf } from '../../../limits'
 import { blankEconomy } from '../../../rules'
 import type { Moment, TemplateId } from '../../../types'
 import { linesOf } from '../../../match'
+import { mixLine, mixName } from '../../../mix'
 import type { SaidPart } from '../../../rooms'
 import { get, run } from '../../db'
 import { env } from '../../env'
@@ -13,10 +14,10 @@ import { buybackInPrompt } from '../read/buyback'
 import { paysCoins, readPrompt } from '../read/prompt'
 import { isDatedEvent, shortRhythm } from '../read/times'
 import { besideWins, winsInPrompt } from '../read-together'
-import { kindInWords, templateFromWords, templateManifest } from '../plan'
+import { kindInWords, mixSaid, templateFromWords, templateManifest } from '../plan'
 import { saidTogether } from '../plan-together'
 import { templatesOnDisk } from '../templates'
-import { build, HARD, kindFor, LENGTH, moodFor, NEVER, NEVER_CALM, type Kind as About } from './bank'
+import { build, HARD, kindFor, KINDS, LENGTH, moodFor, NEVER, NEVER_CALM, type Kind as About } from './bank'
 import { CAN, CAN_IDS, canHere, cannotIn, isMoney, madeHere, PLAIN, withoutLook, type Found, type Made } from './can'
 import { coinQuestions, contestsIn, heldToLimits, payFor, PRIZES } from './coins'
 import { isPaidOut } from './locks'
@@ -28,11 +29,12 @@ import { coinLines, coinWishes, earningsLeft, isForFun, levelWishes, linesIn, ov
 
 type Shaped = Extract<SaidPart, { take: 'format' }>
 /** The base a game starts from. close: it plays like what was described, as far as the plan can tell. chosen: the creator picked it, for example in place of a kind we do not have. */
-export interface Start { template: TemplateId; close: boolean; chosen?: true }
+export interface Start { template: TemplateId; close: boolean; chosen?: true; /** The description mixes two of ours, and this is the other one. */ second?: TemplateId; /** The same, and the creator wants to leave that one out. */ leftOut?: TemplateId }
 
 /** The kind of game somebody described, or the one they chose instead. The base can be another one, when nothing closer is ready. */
 export function kindOf(prompt: string, start: Start): Kind {
-  if (start.chosen) return start.template
+  // Of two that are mixed the one that leads is the kind of game. Which one that is has been said already.
+  if (start.chosen || start.second || start.leftOut) return start.template
   const { template, clear } = templateFromWords(prompt)
   return clear ? template : start.close ? start.template : kindInWords(prompt) ?? 'other'
 }
@@ -42,6 +44,9 @@ export interface Desk {
   kind: Kind
   about: About
   base: TemplateId
+  /** From the start. */
+  second?: TemplateId
+  leftOut?: TemplateId
   moments: Moment[]
   /** How the base is drawn, and what it does not have. */
   made: Made
@@ -129,7 +134,7 @@ export function deskFor(typed: string, start: Start, moments: Moment[], made: Ma
   // All of it is said back with a button that makes a rule of it. What has no room there is a note.
   const all = [...left.filter((w) => !contests.some((n) => overlaps(n.wish, w))).map((w) => saidBack(w, moments)), ...book.loose].filter((l) => !FUN.test(l.words))
   const loose = all.slice(0, ASK_LIMITS.loose), rule = [...ruleNote(all.slice(ASK_LIMITS.loose).map((l) => l.words)), ...contests].slice(0, 8)
-  return { prompt, kind, about, base, moments, made, read, ours, notes: [...notesFor(each.filter((f) => f !== together && f !== prize)).slice(0, BRIEF_LIMITS.not - rule.length), ...rule], offered, shaped, loose }
+  return { prompt, kind, about, base, ...(start.second && { second: start.second }), ...(start.leftOut && { leftOut: start.leftOut }), moments, made, read, ours, notes: [...notesFor(each.filter((f) => f !== together && f !== prize)).slice(0, BRIEF_LIMITS.not - rule.length), ...rule], offered, shaped, loose }
 }
 
 /** A payment we could not make a rule of, with its number when there is only one. */
@@ -206,6 +211,22 @@ export function together(d: Desk, others: Question[]): Question[] {
   return [...inOrder(kept), ...after.filter((q) => kept.some((k) => k.id === q.after!.question))]
 }
 
+/** The description says itself how the two halves meet. */
+const MEET = /\b(?:while|between|during|after|before|then|instead|whenever|every|each|on (?:them|it|top|the)|in between|at the same time|that (?:move|summon|open|shoot|call|spawn|send)|in (?:a|an|the))\b/i
+/**
+ * The questions for a mix of two. What the main game asks about its own play could take the second half out again ("The
+ * fights are with bare hands and magic"), so the one about how the two meet stands there instead.
+ */
+function mixed(d: Desk, all: Partial<Record<Topic, Question>>): Question[] {
+  const [one, two] = [mixName(d.base).part, mixName(d.second!).part].map((n) => n.replace(/^the /, ''))
+  const meet = build(MEET_ID, 'play', ['How do the two games come together?', ['Both at the same time', `Both happen at the same time: the ${two} is part of the ${one} from the first minute.`],
+    ['One after the other', `They take turns: a stretch of the ${one}, then a stretch of the ${two}.`], ['The second one now and then', `The ${one} is what players do most. The ${two} comes now and then, as something special.`]], 'core')
+  const fights = ![d.base, d.second!].every((t) => KINDS[t].calm)
+  const topics = openTopics(d).filter((t) => t !== 'play' && t !== 'must')
+  // The answer "Fights and weapons" would forbid half of what they asked for.
+  return [...(MEET.test(d.prompt) ? [] : [meet]), ...topics.flatMap((t) => (t === 'never' && fights ? build('never', 'never', NEVER) : all[t]) ?? [])]
+}
+
 function byHand(d: Desk): Question[] {
   const k = d.about
   const all: Partial<Record<Topic, Question>> = {
@@ -213,13 +234,14 @@ function byHand(d: Desk): Question[] {
     mood: build('mood', 'mood', moodFor(d.made.look), 'playable'), hard: build('hard', 'hard', HARD, 'playable'), never: build('never', 'never', k.never ?? (k.calm ? NEVER_CALM : NEVER)), long: build('long', 'long', k.long ?? LENGTH, 'playable'),
   }
   const room = ASK_LIMITS.questions - d.ours.filter((q) => !q.after).length
+  if (d.second) return mixed(d, all).slice(0, room)
   return openTopics(d).flatMap((t) => all[t] ?? []).slice(0, room)
 }
 
 const short = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, max - 3).replace(/\s+\S*$/, '')}...`)
 
 /** The kind of game in front of the creator's own words, unless they say it themselves. */
-function inShort({ kind, about, read }: Desk, said: string): string {
+function inShort({ kind, about, read, base, second, leftOut }: Desk, said: string): string {
   if (kind === 'other') return said || (read.cannot.some((f) => f.id === 'brands') ? 'A game of the kind you named, with a name, a world and characters of its own.' : 'Only a rough idea so far.')
   const bare = said.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase()
   // "fps" and "shooter" are said with the kind of game already.
@@ -227,6 +249,9 @@ function inShort({ kind, about, read }: Desk, said: string): string {
   const words = about.noun.toLowerCase().split(' ')
   const telling = words.slice(words.at(-1) === 'game' ? -2 : -1).join(' ')
   const same = telling.length > 3 && said.toLowerCase().includes(telling)
+  if (second) return nothing ? `${mixLine({ main: base, second })}.` : `${mixLine({ main: base, second })}. ${said}`
+  // Their words still speak of the half that stays out, so it is said right before them.
+  if (leftOut) return `${about.noun} without parts of ${mixName(leftOut).part}.${nothing ? '' : ` ${said}`}`
   return same ? said : nothing ? `${about.noun}.` : `${about.noun}. ${said}`
 }
 
@@ -310,7 +335,7 @@ export function askFromWords(typed: string, start: Start, moments: Moment[], mad
 const madeOf = (base: TemplateId): Made => { const { look, without, rooms, match } = madeHere(templateManifest(base)); return { look, without, rooms, ...(match && { match }) } }
 const normal = (prompt: string) => prompt.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}%]+/gu, ' ').trim()
 /** Another base, another list of what can be done, or a new way of asking gives a description new questions. */
-const hashOf = (prompt: string, start: Start, made = madeOf(start.template)) => createHash('sha256').update(`ask:v14:${start.template}:${start.chosen ? 'chosen' : start.close}:${made.look}:${made.without}:${[...CAN_IDS.filter((id) => canHere(id, made)), ...(made.rooms ?? []).map((r) => `${r.way}-${r.as ?? ''}`), ...(made.match ? [JSON.stringify(made.match)] : [])]}:${normal(prompt)}`).digest('hex')
+const hashOf = (prompt: string, start: Start, made = madeOf(start.template)) => createHash('sha256').update(`ask:v14:${start.template}:${start.chosen ? 'chosen' : start.close}${start.second ? `:with-${start.second}` : ''}${start.leftOut ? `:without-${start.leftOut}` : ''}:${made.look}:${made.without}:${[...CAN_IDS.filter((id) => canHere(id, made)), ...(made.rooms ?? []).map((r) => `${r.way}-${r.as ?? ''}`), ...(made.match ? [JSON.stringify(made.match)] : [])]}:${normal(prompt)}`).digest('hex')
 /** Our own questions in place of an answer that was paid for and could not be used. The model gets another chance a day later. */
 const GIVEN_UP_MS = 24 * 3_600_000
 function known(hash: string): Ask | null {
@@ -323,7 +348,12 @@ function known(hash: string): Ask | null {
 export const askIsFree = (prompt: string, start: Start) => env().AI_MODE !== 'openrouter' || known(hashOf(prompt, start)) !== null
 
 /** Everything a model has said about these words, whichever of our games it was asked for. Empty when it was never asked. */
-export const askedBefore = (prompt: string): Ask[] => (env().AI_MODE !== 'openrouter' ? [] : templatesOnDisk().flatMap((template) => [{ close: true }, { close: false }, { close: true, chosen: true as const }].flatMap((s) => known(hashOf(prompt, { template, ...s })) ?? [])))
+export const askedBefore = (prompt: string): Ask[] => (env().AI_MODE !== 'openrouter' ? [] : [...templatesOnDisk().flatMap((template) => [{ close: true }, { close: false }, { close: true, chosen: true as const }].flatMap((s) => known(hashOf(prompt, { template, ...s })) ?? [])), ...askedOfMix(prompt)])
+/** The same for a mix: either of the two can lead, and the other one is in it or left out. */
+function askedOfMix(prompt: string): Ask[] {
+  const mix = mixSaid(prompt)
+  return !mix ? [] : [[mix.main, mix.second], [mix.second, mix.main]].flatMap(([template, other]) => [{ second: other! }, { leftOut: other! }].flatMap((o) => [{}, { chosen: true as const }].flatMap((c) => known(hashOf(prompt, { template: template!, close: true, ...o, ...c })) ?? [])))
+}
 
 export async function askFor(prompt: string, start: Start, { mayUseModel }: { mayUseModel: boolean }): Promise<Ask> {
   const { moments } = templateManifest(start.template), made = madeOf(start.template)

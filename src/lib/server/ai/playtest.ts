@@ -6,7 +6,7 @@ import { BRIDGE_VERSION, gameRule, parseGameMessage, spotInfo, widestScore, type
 import { blankEconomy } from '../../rules'
 import type { RoomTest } from '../../rooms'
 import type { Signs } from '../../signs'
-import type { Economy, GameLook, GamePlayer, Manifest, PlaySettings, SpotInfo } from '../../types'
+import type { Economy, GameLook, GamePlayer, Manifest, PlaySettings, SpotInfo, TemplateId } from '../../types'
 import { get, type GameRow } from '../db'
 import { economyOf, settingsOf } from '../lookup'
 import { spotsWith } from '../plugins/settings'
@@ -15,6 +15,7 @@ import { readManifest } from './policy'
 import type { Pulse } from './pulse'
 import { comesOutSame, describeSame, type SameTest } from './same'
 import { describeSave, savesToTry } from './saves-tried'
+import { latest, provenIn, secondOf } from './second'
 import { onStage, sleep, TooSlowHere, type Stage } from './stage'
 import { framesOf, pictures } from './watch'
 import { hooksOf, lackingFor } from './wiring'
@@ -66,6 +67,8 @@ export interface PlaytestReport {
   proofs?: { id: string; ok: boolean; how: string }[]
   /** Whether the same run comes out the same twice, for a build that players are about to get. */
   again?: SameTest
+  /** Only for a mix of two of our games: moments of the second one that prove it, see provenIn() in second.ts. */
+  second?: string[]
   /** What the game kept with ctx.save in this test. The next version is tried with it, because players come back with theirs. */
   save?: string
 }
@@ -82,6 +85,8 @@ export interface PlaytestOptions {
   twice?: boolean
   /** The key of a moment. The picture is taken shortly after it, so that whoever built the place it stands for sees that place. */
   seek?: string
+  /** For a mix, moments of the second game. When each was first seen goes into the proof, and without seek the picture is taken after the first. */
+  prove?: string[]
   signal?: AbortSignal
   /** Only in this place, to compare it with what was seen there. */
   at?: string
@@ -150,24 +155,43 @@ export async function sameTwice(gameId: string, dir: string, seconds?: number, s
 export async function playtest(gameId: string, dir: string, opts: PlaytestOptions = {}): Promise<PlaytestResult> {
   let game: Played | undefined
   const signs = await signsFor(gameId)
+  const row = get<GameRow>('SELECT * FROM games WHERE id = ?', gameId), second = row ? secondOf(row) : null
+  if (second) opts = { ...opts, prove: second.prove }
   const all = () => onStage(gameId, dir, { viewport: VIEW }, opts.signal, (stage) => {
     game = { ...settingsFor(gameId, stage.manifest, readFileSync(path.join(dir, 'main.js'), 'utf8'), opts), signs }
     return playOn(stage, gameId, game, opts)
   }, { at: opts.at })
-  let { crashed, lost, ...result } = await all()
+  let { crashed, lost, seen, ...result } = await all()
   // A page also crashes when other programs leave it no memory. Twice in a row is the game.
-  if (crashed || lost) ({ crashed, lost, ...result } = await all())
+  if (crashed || lost) ({ crashed, lost, seen, ...result } = await all())
   if (lost && result.report.software) throw Object.assign(new TooSlowHere('The part of the browser that draws ended twice on this machine. It may be short of memory.'), { where: result.where })
   if (lost) Object.assign(result.report, { ok: false, reasons: [...result.report.reasons, 'The graphics card gave up twice. Look for an endless loop in a shader, or for pictures and models that take too much memory.'] })
   // The browser above is closed by now. Two of them at once would wait for each other.
+  if (second) {
+    const m = readManifest(dir), proven = (idle?: { key: string; ms: number }[]) => ('manifest' in m ? provenIn(row!.template as TemplateId, second, dir, m.manifest, seen, idle) : [])
+    result.report.second = proven()
+    // What also happens to somebody who presses nothing comes from a clock and from no player.
+    const until = Math.max(0, ...seen.filter((x) => result.report.second!.includes(x.key)).map((x) => latest(x.ms)))
+    if (until && result.report.ok && game) result.report.second = proven(await rungAlone(gameId, dir, game, second.prove, until, opts))
+  }
   if (opts.twice && result.report.ok && game) result.report.again = await comesOutSame(gameId, dir, game, opts.signal)
   return result
 }
 
-async function playOn(stage: Stage, gameId: string, game: Played, opts: PlaytestOptions): Promise<PlaytestResult & { crashed: boolean; lost: boolean }> {
+/** Moments that ring in this build while nobody plays: the file for players, one press to start a run, and nothing after that. When it cannot be found out, there is nothing to say against the game. */
+async function rungAlone(gameId: string, dir: string, game: Played, prove: string[], ms: number, { signal, at }: PlaytestOptions): Promise<{ key: string; ms: number }[]> {
+  try {
+    return await onStage(gameId, dir, { viewport: VIEW }, signal, async (stage) => { const { t } = await visit(stage, game, 'alone', ms / 1000, signal, undefined, prove); return [...t.seen].map(([key, ms]) => ({ key, ms })) }, { at })
+  } catch (e) {
+    if (signal?.aborted) throw e
+    return []
+  }
+}
+
+async function playOn(stage: Stage, gameId: string, game: Played, opts: PlaytestOptions): Promise<PlaytestResult & { crashed: boolean; lost: boolean; seen: { key: string; ms: number }[] }> {
   opts.begun?.()
   const started = Date.now(), { signal } = opts
-  const first = await visit(stage, game, 'bot', opts.seconds ?? PLAY_SECONDS, signal, opts.seek), { t, report } = first
+  const first = await visit(stage, game, 'bot', opts.seconds ?? PLAY_SECONDS, signal, opts.seek, opts.prove), { t, report } = first
   let { crashed } = first, { lost } = t
   // Players come back with what they have saved, with what an older version has saved for them, and with what somebody made up.
   if (report.ok && !lost && t.saved) {
@@ -184,12 +208,14 @@ async function playOn(stage: Stage, gameId: string, game: Played, opts: Playtest
     }
   }
   report.durationMs = Date.now() - started
-  return { report, screenshot: t.sought ?? t.shot, where: stage.where, crashed, lost }
+  return { report, screenshot: t.sought ?? t.shot, where: stage.where, crashed, lost, seen: [...t.seen].map(([key, ms]) => ({ key, ms })) }
 }
 
+/** alone: nobody plays. */
+type How = 'bot' | 'on' | 'alone'
 /** One player who opens the game and plays for so many seconds. */
-async function visit(stage: Stage, game: Played, how: 'bot' | 'on', seconds: number, signal?: AbortSignal, seek?: string): Promise<{ t: Tester; report: PlaytestReport; crashed: boolean }> {
-  const t = new Tester(stage, game, how, seek)
+async function visit(stage: Stage, game: Played, how: How, seconds: number, signal?: AbortSignal, seek?: string, prove?: string[]): Promise<{ t: Tester; report: PlaytestReport; crashed: boolean }> {
+  const t = new Tester(stage, game, how, seek, prove)
   let timer: NodeJS.Timeout | undefined
   const late = new Promise<'late'>((r) => { timer = setTimeout(() => r('late'), CAP_MS) })
   const work = t.play(seconds)
@@ -224,6 +250,8 @@ class Tester {
   /** The picture of what somebody looks for, see PlaytestOptions.seek. */
   sought: Buffer | null = null
   private soughtAt = 0
+  /** Moments that prove the second game of a mix, and how long after the start of a run each was seen, in milliseconds. */
+  seen = new Map<string, number>()
   /** The last thing the game wanted to keep, or null when it keeps nothing. */
   saved: string | null = null
   private errors = new Map<string, PlaytestError>()
@@ -256,7 +284,7 @@ class Tester {
   private stands: { id: string; state: string }[] = []
   private happened = { moments: [] as string[], rules: [] as string[] }
 
-  constructor(private stage: Stage, private game: Played, private how: 'bot' | 'on', private seek?: string) {
+  constructor(private stage: Stage, private game: Played, private how: How, private seek?: string, private prove: string[] = []) {
     this.software = stage.software
     this.blocked = stage.blocked
     this.player = { balance: 0, tier: game.economy.tiers[0]!, groups: [], badges: [], inventory: {} }
@@ -303,17 +331,20 @@ class Tester {
     pulse.much = this.software ? LONG_TASK.software : LONG_TASK.card
     this.started(pulse)
     const began = pulse.now()
-    await page.goto(this.stage.url(this.how), { waitUntil: 'commit' })
+    await page.goto(this.stage.url(this.how === 'alone' ? undefined : this.how), { waitUntil: 'commit' })
     while (this.readyMs === null && (this.loading > 0 && Date.now() - start < readyMsOf(this.game.look) * 3 || !pulse.had(began, readyMsOf(this.game.look), READY_WORK, this.software))) { await this.read(page, start); await sleep(100) }
     if (this.readyMs === null) { this.gaveUp = true; await this.snapshot(page); return }
 
     const { economy, symbol, spots, rules } = this.game
+    if (this.prove.length) await this.listen(page)
     await this.post(page, { t: 'init', v: BRIDGE_VERSION, symbol, player: this.player, items: economy.items, tiers: economy.tiers, muted: true, practice: true, spots, rules })
     const frame = page.frames().find((f) => f !== page.mainFrame()), count = async () => { const n = frame && await framesOf(frame).catch(() => null); return typeof n === 'number' ? n : null }
     const drawn = await count(), before = pulse.now()
     this.worked.from = pulse.main
+    if (this.how === 'alone') return this.standBy(page, start, seconds * 1000)
     await this.useHands(page, start, seconds * 1000)
     await this.read(page, start)
+    if (this.prove.length) await this.lookForSecond(page)
     pulse.playing = false
     // Up to one more report was on its way.
     if (this.fps.length) this.code = ((this.worked.to - this.worked.from) * 1000) / ((this.fps.length + 0.5) * REPORT_SECONDS)
@@ -418,6 +449,20 @@ class Tester {
     }
   }
 
+  /** Presses play and then nothing, until the run is so many milliseconds old. */
+  private async standBy(page: Page, start: number, ms: number) {
+    const since = this.pulse!.now(), { width, height } = VIEW
+    let began = 0
+    for (let step = 0; began ? Date.now() - began < ms : !this.pulse!.had(since, 20_000, PLAY_WORK, this.software); step++) {
+      if (!began && step % 4 === 0) await (step % 8 ? page.keyboard.press('Enter') : page.mouse.click(width / 2, height / 2))
+      await sleep(250)
+      await this.read(page, start)
+      if (this.runStarted) began ||= Date.now()
+      await this.lookForSecond(page)
+    }
+    await this.snapshot(page)
+  }
+
   private post(page: Page, m: HostToGame) {
     return page.evaluate((x) => (window as unknown as { send(m: unknown): void }).send(x), m as unknown)
   }
@@ -460,11 +505,40 @@ class Tester {
 
   /** A picture two seconds after the moment that somebody looks for, when a player has had a look around. */
   private async look(page: Page) {
+    if (this.prove.length) await this.lookForSecond(page)
     if (!this.seek || this.sought) return
     if (!this.soughtAt) {
       const told = await page.frames().find((f) => f !== page.mainFrame())?.evaluate(() => document.querySelector<HTMLElement>('.cg')?.dataset.moments ?? '').catch(() => '')
       if (told?.split(' ').some((m) => m.startsWith(`${this.seek}:`))) this.soughtAt = Date.now()
     } else if (Date.now() - this.soughtAt > 2000) this.sought = await page.screenshot({ type: 'jpeg', quality: 72, timeout: 20_000 }).catch(() => null)
+  }
+
+  /** The page around the game writes down when a run begins and when one of these moments rings. A look from outside comes late on a slow machine. */
+  private async listen(page: Page) {
+    await page.evaluate(() => {
+      const w = window as unknown as { heard: [string, number][] }
+      w.heard = []
+      addEventListener('message', (e: MessageEvent<{ t?: unknown; key?: unknown } | null>) => { const m = e.data; if (m?.t === 'runStart') w.heard.push(['', Date.now()]); else if (m?.t === 'rang' && w.heard.length < 5000) w.heard.push([String(m.key), Date.now()]) })
+    })
+    await page.frames().find((f) => f !== page.mainFrame())?.evaluate((keys) => {
+      const root = document.querySelector<HTMLElement>('.cg'), counts: Record<string, string> = {}
+      if (!root) return
+      new MutationObserver(() => {
+        for (const x of (root.dataset.moments ?? '').split(' ')) {
+          const [key, times] = x.split(':')
+          if (key && keys.includes(key) && counts[key] !== times) { counts[key] = times!; parent.postMessage({ t: 'rang', key }, '*') }
+        }
+      }).observe(root, { attributes: true, attributeFilter: ['data-moments'] })
+    }, this.prove).catch(() => {})
+  }
+  private async lookForSecond(page: Page) {
+    let ran: number | null = null
+    for (const [key, at] of await page.evaluate(() => (window as unknown as { heard?: [string, number][] }).heard ?? [])) {
+      if (!key) ran = at
+      else if (ran !== null) this.seen.set(key, Math.max(this.seen.get(key) ?? 0, at - ran))
+    }
+    // Without a place to look for, the picture shows the second half.
+    this.seek ??= [...this.seen.keys()][0]
   }
 
   private async snapshot(page: Page) {

@@ -11,6 +11,15 @@ After the description, the AI says what it understood, asks what it still needs 
 
 The browser keeps the conversation (`ploot:questions`). It belongs to the description and to the base game the creator chose, when they came from one. When either changes it is read again, and answers that still fit stay (`keepAnswers`). Once a base was chosen, the questions and the brief are about that kind of game, whatever kind the description names (`Start.chosen`). A line the creator had written over the old text is offered again (`strayEdits`).
 
+## Two games in one description
+
+"Karts with guns that shoot each other" is two of our games. `mixInWords` in `src/lib/server/ai/mix-read.ts` finds that in the words, for free, and says which one leads. Where the words are unclear and the small model is asked anyway, its answer can name a second game (`plans.second`). Nothing switches it on. Forbidden things, themes, enemies, names and comparisons are no half (`ruledOut`, `isAside`), and what somebody rules out is not taken from a model either (`deniedIn`). Weak words like "blocks" count only where the text joins two things, as in "football mixed with blocks". Rather one too few than one too many: a mix that is missed is built as a game of one kind, and its words still reach the AI. `tests/mix-read.test.ts` holds the texts that are a mix and the ones that must not be. Put a text there first when one was read wrongly.
+
+- Under the game it starts from stands a line, "Racing game with parts of the shooter", with two buttons: the other one first, or only the first (`mix-line.tsx`). Whoever agrees presses nothing. The line also says when a pair has little room for the second one, or another look.
+- What they press is `Draft.mix`. The server reads the words again (`mixFor`), and a press counts only for the pair that they speak of now.
+- The questions leave room for both halves. One of ours asks how the two come together, unless the text says it. Which game is meant is never asked, and nothing else about the lock changes.
+- The second game is kept in `games.second`. With "only the first" it is empty, and the brief says that those parts stay out, because the description still speaks of them.
+
 ## The lock
 
 No coin starts with a promise that nobody can keep. `prepareLaunch` asks `checkLock` (`src/lib/server/ai/lock.ts`) before anything is written to the chain or signed. It works everything out again from the text and believes nothing the page says. The create page shows the same early: `POST /api/ask` uses the same code, so the same words get the same verdict on both sides (`openIn` in `src/lib/lock.ts`).

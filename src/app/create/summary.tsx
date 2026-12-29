@@ -41,7 +41,7 @@ function Line({ label, children, sub }: { label: string; children: ReactNode; su
   )
 }
 
-export function Summary({ form, base, plays, written, buyback, asked, config, children }: { /** As it would be launched now. */ form: Form; /** The creator has written rules of their own. */ written: boolean; /** What the description says about buybacks. */ buyback?: BuybackSaid; /** The contests it asks for. */ asked?: Contest[] | undefined; /** Name of the game it starts from. */ base: string | null; /** How people can play that one together. */ plays: Plays; config: PublicConfig; children: ReactNode }) {
+export function Summary({ form, base, second, plays, written, buyback, asked, config, children }: { /** As it would be launched now. */ form: Form; /** The creator has written rules of their own. */ written: boolean; /** What the description says about buybacks. */ buyback?: BuybackSaid; /** The contests it asks for. */ asked?: Contest[] | undefined; /** Name of the game it starts from. */ base: string | null; /** The other game of a mix. */ second?: string | null; /** How people can play that one together. */ plays: Plays; config: PublicConfig; children: ReactNode }) {
   const buy = parseUnits(form.firstBuy || '0', QUOTE_DECIMALS) ?? 0n
   const cost = BigInt(config.launch.launchCost), { launch } = config
   const inSol = (cap: number) => `${Math.round(cap).toLocaleString('en-US')} SOL, about ${usd(Math.round((cap * config.solUsd) / 100) * 100)}`
@@ -68,6 +68,7 @@ export function Summary({ form, base, plays, written, buyback, asked, config, ch
         <Line label="Market cap at the start">{inSol(launch.startCapSol)}</Line>
         <Line label="Moves to the open market at">{inSol(launch.fullCapSol)}</Line>
         {base && <Line label="Game starts from">{base}</Line>}
+        {second && <Line label="With parts of">{second}</Line>}
         {packs && <Line label="Card packs">On</Line>}
         {together && <Line label="Together">{together}</Line>}
         {written && <Line label="Your rules">{set ? `${set} written` : 'Set'}</Line>}

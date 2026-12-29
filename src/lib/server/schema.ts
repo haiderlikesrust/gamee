@@ -58,7 +58,9 @@ CREATE TABLE IF NOT EXISTS games (
   -- How the creator fees reach the treasury: 'own', or 'shared' after its wallet was changed, see move-treasuries.ts.
   fee_road TEXT NOT NULL DEFAULT 'own',
   -- 'registered': launched somewhere else and entered by the owner. Its creator fees are not the game's.
-  origin TEXT NOT NULL DEFAULT 'launched'
+  origin TEXT NOT NULL DEFAULT 'launched',
+  -- The second game of a mix of two of ours. Null: it is made from one.
+  second TEXT
 ) STRICT;
 CREATE INDEX IF NOT EXISTS games_status ON games(status, launched_at);
 -- What changes with every trade, for explore.ts. A row is long, and this way it does not have to be read.
@@ -75,7 +77,9 @@ CREATE TABLE IF NOT EXISTS plans (
   fit TEXT NOT NULL,
   economy TEXT NOT NULL,
   source TEXT NOT NULL CHECK (source IN ('words','model')),
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  -- What a model found as the second half of a mix. Words that say it are read every time.
+  second TEXT
 ) STRICT;
 
 -- Questions a model wrote about a description, so the same description never pays twice. See ai/ask.
@@ -686,6 +690,10 @@ export function migrate(d: DatabaseSync) {
   // Coins from before are not traded here any more, so the creator's part of their fees is what was collected.
   step(() => !has('traded_until', 'creator'), () => d.exec(`ALTER TABLE traded_until ADD COLUMN creator TEXT NOT NULL DEFAULT '0';
     UPDATE traded_until SET creator = (SELECT CAST(COALESCE(SUM(CAST(quote AS INTEGER)), 0) AS TEXT) FROM ledger WHERE game_id = traded_until.game_id AND kind IN ('ops_fee','treasury_fee'));`))
+
+  // A game can mix two of ours. Null is every game from before, and an older version of the site never looks at it.
+  step(() => !has('games', 'second'), () => d.exec('ALTER TABLE games ADD COLUMN second TEXT'))
+  step(() => !has('plans', 'second'), () => d.exec('ALTER TABLE plans ADD COLUMN second TEXT'))
 
   // The place in the trades of a coin used to be a sum of fees. Coins from then are not read any more, and only their candles stay.
   step(() => has('candle_state', 'listed'), () => d.exec(`ALTER TABLE candle_state DROP COLUMN fees; ALTER TABLE candle_state DROP COLUMN listed; ALTER TABLE candle_state DROP COLUMN looked; ALTER TABLE candle_state DROP COLUMN short;

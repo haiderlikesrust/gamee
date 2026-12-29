@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { asSentence, ASK_LIMITS, BRIEF_LIMITS, stepFor, type Ask, type Question, type Topic } from '../../../brief'
 import { linesOf } from '../../../match'
+import { mixLine, mixName } from '../../../mix'
 import { TEMPLATES } from '../../../types'
 import { strictFranchisesIn } from '../flavor'
 import { checkClaims, claimsFormat, claimsPrompt, claimsShape, type Claims } from '../read/claims'
@@ -193,12 +194,16 @@ const ABOUT: Record<Topic, string> = {
   place: 'where it takes place', mood: 'how it looks and feels', hard: 'how hard it is', never: 'what must never be in it', long: 'how long a good run takes',
 }
 
+/** Nothing for an ordinary description, so the text to the model stays as it is. */
+const mixPart = ({ base, second, leftOut }: Desk) => (second ? ` The description mixes two games, and that is settled: ${mixLine({ main: base, second })}. The second one: ${TEMPLATES[second].blurb} Both halves have to be in understood and game. Every question and every answer has to leave room for both, and none asks which of the two is meant or whether the second one shall be in it.`
+  : leftOut ? ` The description also speaks of ${mixName(leftOut).part}, and the creator has decided that this half stays out. understood and game leave it out, and nothing is asked about it.` : '')
+
 export function systemPrompt(d: Desk, open: Topic[]) {
   const room = ASK_LIMITS.questions - d.ours.filter((q) => !q.after).length
   const played = d.shaped.filter((p) => !p.near)
   const asked = [...(canHere('together', d.made) ? ['Can people play it together?'] : []), ...d.ours.map((q) => q.text)]
   return `Somebody describes a small 3D browser game that an AI will build. Before that, you say what you understood, and ask the few things that would change what gets built.
-${d.kind === 'other' ? '' : `It is ${d.about.noun.replace(/^A/, 'a')}. `}Building starts from a finished game: ${TEMPLATES[d.base].name}. ${TEMPLATES[d.base].blurb} It is drawn ${DRAWN[d.made.look]}, and that stays: an answer about how it looks or feels may offer colours, light and mood, and never another way of drawing.${d.made.without.length ? ` It has no ${d.made.without.map((w) => HAS_NO[w]).join(', no ')}, so no answer is about that.` : ''}
+${d.kind === 'other' ? '' : `It is ${d.about.noun.replace(/^A/, 'a')}. `}Building starts from a finished game: ${TEMPLATES[d.base].name}. ${TEMPLATES[d.base].blurb}${mixPart(d)} It is drawn ${DRAWN[d.made.look]}, and that stays: an answer about how it looks or feels may offer colours, light and mood, and never another way of drawing.${d.made.without.length ? ` It has no ${d.made.without.map((w) => HAS_NO[w]).join(', no ')}, so no answer is about that.` : ''}
 
 Send:
 - understood: one or two short sentences to the creator that say what the game is, as it can be built. Only what they said, nothing invented. No praise.
