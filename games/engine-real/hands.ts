@@ -12,7 +12,7 @@ interface Digit { at: Vec3; dir: Vec3; up: Vec3; len: Vec3; r: readonly [number,
 const fan = (a: number, down = 0.06): Vec3 => [Math.sin(a) * Math.cos(down), -Math.sin(down), Math.cos(a) * Math.cos(down)]
 const FAN = [0, 0.17, 0.045, -0.1, -0.26]
 const DIGITS: readonly Digit[] = [
-  { at: [0.0235, -0.0105, 0.02], dir: [0.6, -0.27, 0.75], up: [0.5, 0.85, 0], len: [0.045, 0.033, 0.025], r: [0.0165, 0.0136, 0.0119, 0.0104] },
+  { at: [0.0235, -0.0105, 0.02], dir: [0.6, -0.27, 0.75], up: [0.5, 0.85, 0], len: [0.0425, 0.03, 0.0215], r: [0.0162, 0.0128, 0.0115, 0.0096] },
   { at: [0.0292, 0.0015, 0.0915], dir: fan(FAN[1]!), up: [0, 1, 0], len: [0.0455, 0.0275, 0.0215], r: [0.0118, 0.0111, 0.0103, 0.0091] },
   { at: [0.0088, 0.0038, 0.0965], dir: fan(FAN[2]!), up: [0, 1, 0], len: [0.0505, 0.0315, 0.0225], r: [0.0121, 0.0113, 0.0105, 0.0093] },
   { at: [-0.0118, 0.0024, 0.0925], dir: fan(FAN[3]!), up: [0, 1, 0], len: [0.047, 0.0295, 0.0225], r: [0.0117, 0.0109, 0.0101, 0.009] },
@@ -56,7 +56,7 @@ function solid(x: number, y: number, z: number, detail: boolean): number {
     const j1 = c.len[0], j2 = c.len[0] + c.len[1]
     rad += 0.0007 * (bump(s - j1, 0.011) + bump(s - j2, 0.009)) - 0.0005 * bump(s - j1 * 0.55, 0.014) + (up < 0 ? 0.0009 * bump(s - (j2 + c.len[2] * 0.6), 0.012) * -up : 0)
     // A fingertip is a wedge: the nail side slopes down, the pad stays full.
-    if (i) rad -= smooth((u - L + 0.014) / 0.022) * (0.0032 * Math.max(0, up) + 0.0012 * Math.abs(sd))
+    rad -= smooth((u - L + 0.014) / 0.022) * (0.0032 * Math.max(0, up) + (i ? 0.0012 : 0.0004) * Math.abs(sd))
     if (detail) {
       const seam = Math.abs(sd) > 0.6 ? bump(up - 0.12, 0.09) : 0
       rad += 0.00042 * seam - (up < -0.1 ? 0.001 * (bump(s - j1, 0.0024) + bump(s - j2, 0.0022) + (i ? bump(s - 0.012, 0.0025) : 0)) * Math.min(1, -up * 1.6) : 0)
@@ -89,14 +89,14 @@ function solid(x: number, y: number, z: number, detail: boolean): number {
 // ---- Skin ----------------------------------------------------------------------
 
 export interface HandLook { glove?: ColorLike; palm?: ColorLike; guard?: ColorLike; sleeve?: 'camo' | 'cloth' | 'black'; sleeveColor?: ColorLike }
-interface Skin { pos: number[]; nor: number[]; rest: number[]; restN: number[]; zone: number[]; shade: number[]; bone: number[]; weight: number[]; index: number[] }
+interface Skin { pos: number[]; nor: number[]; /** Metres to the seam that runs along, and to the one that runs across. */ seam: number[]; rest: number[]; restN: number[]; zone: number[]; shade: number[]; bone: number[]; weight: number[]; index: number[] }
 /** Bones: 0 upper arm, 1 forearm, 2 hand, then three for each finger from the thumb on. */
 const BONES = 18
 let skin: Skin | null = null, timepiece: number[] = []
 
 /** Turns the solid into a mesh: one point per grid cell on the surface, then pulled exactly onto it. */
 function* glove(s: Skin): Slices<void> {
-  const h = 0.0026, lo = [-0.07, -0.06, -0.062], n = [72, 42, 108] as const, [nx, ny, nz] = n, D = new Float32Array(nx * ny * nz).fill(1), at = (i: number, j: number, k: number) => (k * ny + j) * nx + i, S = 6, reach = h * S * 0.9 + 0.004
+  const h = 0.00275, lo = [-0.07, -0.06, -0.062], n = [72, 42, 108] as const, [nx, ny, nz] = n, D = new Float32Array(nx * ny * nz).fill(1), at = (i: number, j: number, k: number) => (k * ny + j) * nx + i, S = 6, reach = h * S * 0.9 + 0.004
   for (let k = 0; k < nz; k += S) for (let j = 0; j < ny; j += S) for (let i = 0; i < nx; i += S) {
     if (!i && !(j % (S * 2))) yield
     const v = solid(lo[0]! + (i + S / 2) * h, lo[1]! + (j + S / 2) * h, lo[2]! + (k + S / 2) * h, false)
@@ -129,6 +129,8 @@ function* glove(s: Skin): Slices<void> {
     const under = onFinger ? hitBack < 0.08 : y < -0.004 - (z - 0.03) * 0.09, cap = onFinger && f > 0 && u > j2 + 0.0012 && hitBack < 0.42, finger = onFinger && f > 0 && hitBack > 0.45 && u > 0.014 && u < j1 - 0.0095
     const patch = (onFinger && f && f < 3 && u > j2 - 0.004 && hitBack < 0.42) || (f === 0 && u > j2 - 0.002) || (!onFinger && f < 2 && x > 0.012 && z > 0.055 && y < 0.007)
     s.zone.push(patch && !pad ? 6 : pad ? 2 : z < 0.017 && z > -0.012 ? 3 : cap || under || (f === 0 && u > 0.004 && y > -0.02 && hitBack < 0.5) ? 1 : finger ? 2 : 0)
+    // Where the pieces of the glove are sewn together. The material draws groove and thread, finer than these points could.
+    s.seam.push(onFinger ? (Math.asin(clamp(hitBack, -1, 1)) - 0.08) * lerp(c.r[0], c.r[3], clamp(u / (j2 + c.len[2]))) : y + 0.004 + (z - 0.03) * 0.09, onFinger ? u - j2 - (f ? 0.0012 : -0.003) : 0.0185 - z)
     // Neighbouring fingers and the hollow of the hand keep light out.
     const between = onFinger && f && u < j2 + 0.012 ? Math.abs(hitSide) ** 2 * (f === 1 && hitSide > 0 ? 0 : f === 4 && hitSide < 0 ? 0 : 0.55) : 0, web = Math.max(0, 1 - digitGap / 0.006) * 0.35
     // Creases over the joints, sunken seams along the sides, sweat and dirt.
@@ -154,7 +156,7 @@ const girth = (u: number): readonly [number, number] => [lerp(0.0318, 0.0372, sm
 /** Shares of a point on the sleeve between forearm, upper arm and hand. */
 const hang = (s: Skin, z: number) => { const e = smooth((-z - FOREARM + 0.05) / 0.1), near = 0.35 * (1 - smooth((-z - 0.02) / 0.06)); s.bone.push(1, 0, 2, 0); s.weight.push(1 - e - near, e, near, 0) }
 function sleeve(s: Skin) {
-  const seg = 60, rows = 132, L = 0.56, first = s.pos.length / 3, P: number[][] = []
+  const seg = 40, rows = 84, L = 0.56, first = s.pos.length / 3, P: number[][] = []
   const fold = (a: number, u: number) => {
     const bunch = 1.15 * Math.exp(-(((u - 0.088) / 0.045) ** 2)) + Math.exp(-(((u - 0.262) / 0.075) ** 2)) + 0.34, n = noise3(Math.cos(a) * 1.3 + 5, Math.sin(a) * 1.3 + 5, u * 16, 4) - 0.5, m = noise3(Math.cos(a) * 2.1, Math.sin(a) * 2.1 + 9, u * 34, 7) - 0.5
     // Folds run slanted around the arm and change places from side to side.
@@ -177,10 +179,10 @@ function sleeve(s: Skin) {
   for (let i = 0; i <= rows; i++) for (let k = 0; k <= seg; k++) {
     const a = v(i - 1, k), b = v(i + 1, k), c = v(i, k - 1), d = v(i, k + 1), p = v(i, k), ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], wx = d[0] - c[0], wy = d[1] - c[1], wz = d[2] - c[2]
     let x = wy * uz - wz * uy, y = wz * ux - wx * uz, z = wx * uy - wy * ux; const l = Math.hypot(x, y, z) || 1; x /= -l; y /= -l; z /= -l
-    s.pos.push(p[0], p[1], p[2]); s.nor.push(x, y, z)
+    s.pos.push(p[0], p[1], p[2]); s.nor.push(x, y, z); s.seam.push(1, 1)
     s.zone.push(p[2] > -0.0435 && i > 2 ? 5 : 4)
     // Valleys between folds are darker.
-    let mean = 0; for (const [di, dk] of [[-3, 0], [3, 0], [0, -3], [0, 3], [-2, 2], [2, -2]] as const) { const q = v(i + di, k + dk); mean += Math.hypot(q[0], q[1]) / 6 }
+    let mean = 0; for (const [di, dk] of [[-2, 0], [2, 0], [0, -2], [0, 2], [-2, 2], [2, -2]] as const) { const q = v(i + di, k + dk); mean += Math.hypot(q[0], q[1]) / 6 }
     s.shade.push(i < 3 ? 0.35 : clamp(1 - (mean - Math.hypot(p[0], p[1])) * 300, 0.42, 1.1))
     hang(s, p[2])
   }
@@ -193,7 +195,7 @@ function watch(s: Skin): number[] {
   const out: number[] = [], [big, flat] = girth(STRAP), r = big - 0.0012, z = -0.02 - STRAP
   const face = (rows: readonly (readonly Vec3[])[], nor: (i: number, k: number) => Vec3, zone: number, shade = 1) => {
     const n = rows[0]!.length, at = s.pos.length / 3
-    rows.forEach((row, i) => row.forEach((p, k) => { s.pos.push(...p); s.nor.push(...nor(i, k)); s.zone.push(zone); s.shade.push(shade); hang(s, p[2]) }))
+    rows.forEach((row, i) => row.forEach((p, k) => { s.pos.push(...p); s.nor.push(...nor(i, k)); s.seam.push(1, 1); s.zone.push(zone); s.shade.push(shade); hang(s, p[2]) }))
     for (let i = 0; i < rows.length - 1; i++) for (let k = 0; k < n - 1; k++) { const a = at + i * n + k, b = a + n; for (const [p, q, r] of [[a, b, a + 1], [a + 1, b, b + 1]] as const) { V.fromArray(s.pos, p * 3); W.fromArray(s.pos, q * 3).sub(V); X.fromArray(s.pos, r * 3).sub(V); if (W.cross(X).dot(Y.fromArray(s.nor, p * 3)) < 0) out.push(p, q, r); else out.push(p, r, q) } }
   }
   const ring = (h: number, dz: number): Vec3[] => Array.from({ length: 49 }, (_, k) => { const a = (k / 48) * TAU; return [Math.cos(a) * (r + h), Math.sin(a) * (r + h) * flat - 0.001, z + dz] }), wide = 0.0098, H = 0.0028, radial = (_: number, k: number): Vec3 => [Math.cos((k / 48) * TAU), Math.sin((k / 48) * TAU), 0]
@@ -213,24 +215,32 @@ const LAYER = { coat: 0, polymer: 1, suede: 3, cloth: 4, knit: 6, camo: 7, webbi
 /** Glove, sleeve and watch take a third of a second to make, so they are made in slices. */
 export function* skinArms(): Slices<void> {
   if (skin) return
-  const s: Skin = { pos: [], nor: [], rest: [], restN: [], zone: [], shade: [], bone: [], weight: [], index: [] }
+  const s: Skin = { pos: [], nor: [], seam: [], rest: [], restN: [], zone: [], shade: [], bone: [], weight: [], index: [] }
   yield* glove(s); sleeve(s); yield; const t = watch(s)
   if (!skin) { skin = s; timepiece = t }
+}
+/** The same corners with fewer triangles: all corners in one small box become its first one. */
+export function coarser(pos: ArrayLike<number>, index: ArrayLike<number>, box: number) {
+  const first = new Map<number, number>(), out: number[] = [], at = (v: number) => { const q = (k: number) => Math.floor(pos[v * 3 + k]! / box) + 512, key = (q(0) * 1024 + q(1)) * 1024 + q(2), had = first.get(key); if (had !== undefined) return had; first.set(key, v); return v }
+  for (let i = 0; i < index.length; i += 3) { const a = at(index[i]!), b = at(index[i + 1]!), c = at(index[i + 2]!); if (a !== b && b !== c && a !== c) out.push(a, b, c) }
+  return out
 }
 function armGeometry(side: 1 | -1, look: HandLook) {
   if (!skin) finish(skinArms())
   const s = skin!, n = s.pos.length / 3, g = new THREE.BufferGeometry(), f = (a: ArrayLike<number>, c: number) => new THREE.BufferAttribute(new Float32Array(a), c)
   const flip = (a: number[]) => { const o = new Float32Array(a); if (side > 0) for (let i = 0; i < o.length; i += 3) o[i] = -o[i]!; return o }
-  const knit = toColor(look.glove ?? '#918b77'), palm = toColor(look.palm ?? '#a28d6c'), guard = toColor(look.guard ?? '#45464a'), strap = toColor(look.guard ?? '#4a4a46'), camo = (look.sleeve ?? 'camo') === 'camo', cloth = look.sleeveColor ? paint(look.sleeveColor, 0.36) : toColor(camo ? '#8b8368' : look.sleeve === 'black' ? '#26272a' : '#5c5e4a')
+  const knit = toColor(look.glove ?? '#77745f'), palm = toColor(look.palm ?? '#77674d'), guard = toColor(look.guard ?? '#393a3b'), strap = toColor(look.guard ?? '#4a4a46'), camo = (look.sleeve ?? 'camo') === 'camo', cloth = look.sleeveColor ? paint(look.sleeveColor, 0.36) : toColor(camo ? '#8b8368' : look.sleeve === 'black' ? '#26272a' : '#5c5e4a')
   const zones = [[knit, LAYER.knit, 0.92], [palm, LAYER.polymer, 0.8], [guard, LAYER.polymer, 0.74], [strap, LAYER.webbing, 0.95], [cloth, camo ? LAYER.camo : LAYER.cloth, 0.93], [cloth.clone().multiplyScalar(0.92), camo ? LAYER.camo : LAYER.cloth, 0.93], [palm.clone().lerp(guard, 0.45), LAYER.polymer, 0.72], [toColor('#3f4042'), LAYER.coat, 0.4], [toColor('#0d0e10'), LAYER.coat, 0.16], [toColor('#c3c6ae'), LAYER.coat, 0.6]] as const
   const col = new Float32Array(n * 3), mat = new Uint8Array(n * 4)
   for (let i = 0; i < n; i++) { const z = zones[s.zone[i]!]!, k = s.shade[i]!; col[i * 3] = z[0].r * k; col[i * 3 + 1] = z[0].g * k; col[i * 3 + 2] = z[0].b * k; mat[i * 4] = z[1]; mat[i * 4 + 1] = z[2] * 255 }
   const pos = flip(s.pos), nor = flip(s.nor)
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('aRest', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aRestN', new THREE.BufferAttribute(nor, 3)); g.setAttribute('uv', f(new Float32Array(n * 2), 2))
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('aRest', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aRestN', new THREE.BufferAttribute(nor, 3)); g.setAttribute('uv', f(s.seam, 2))
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('aMat', new THREE.BufferAttribute(mat, 4, true)); g.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint8Array(s.bone), 4)); g.setAttribute('skinWeight', f(s.weight, 4))
   const index = new Uint32Array(side > 0 ? [...s.index, ...timepiece] : s.index)
   if (side < 0) for (let i = 0; i < index.length; i += 3) { const a = index[i]!; index[i] = index[i + 1]!; index[i + 1] = a }
   g.setIndex(new THREE.BufferAttribute(index, 1))
+  // The shadow on the gun shows a quarter of the triangles just as well.
+  const low = new THREE.BufferGeometry(); for (const n of ['position', 'skinIndex', 'skinWeight']) low.setAttribute(n, g.getAttribute(n)); low.setIndex(coarser(pos, index, 0.009)); g.userData.shade = low
   return g
 }
 

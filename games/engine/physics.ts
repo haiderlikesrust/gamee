@@ -16,6 +16,8 @@ export interface ColliderOptions {
   radius?: number
   height?: number
   turn?: number
+  /** Ramps only: metres from the slope down to its underside, with air below for bullets, eyes and balls, as under a roof. Bodies stand on it and are kept out as before. Left out it is solid down to its base. */
+  thick?: number
   /** Groups this shape belongs to. Default 'world'. */
   layer?: Layer
   /** false lets things pass through but raycasts and overlaps still find it. */
@@ -44,6 +46,8 @@ export class Collider {
   /** Base centre (centre for spheres). Change it with `move`. */
   readonly pos = new THREE.Vector3()
   hx = 0; hz = 0; height = 0; radius = 0
+  /** Thickness of a ramp with air below. 0: solid down to its base. */
+  thick = 0
   turn = 0; sin = 0; cos = 1
   layer: Layer = 'world'
   bit = 1
@@ -124,6 +128,7 @@ export class Physics {
     if (c.kind === 'box' || c.kind === 'ramp') {
       if (!o.size) throw new Error(`physics.add: a ${c.kind} needs size [width, height, depth]`)
       c.hx = o.size[0] / 2; c.height = o.size[1]; c.hz = o.size[2] / 2
+      if (c.kind === 'ramp') c.thick = o.thick ?? 0
     } else {
       if (!o.radius) throw new Error(`physics.add: a ${c.kind} needs a radius`)
       c.radius = o.radius
@@ -266,7 +271,7 @@ export class Physics {
       for (const c of this.near(p.x, p.z, radius, mask)) {
         if (!c.solid || (ignore !== null && c.owner === ignore)) continue
         if (p.y + height <= c.minY + 0.001) continue
-        if (!this.pushOut(c, p, radius, step)) continue
+        if (!this.pushOut(c, p, radius, step, c.minY > p.y + height * 0.55)) continue
         const { x, z } = this.push
         if (x === 0 && z === 0) continue
         p.x += x; p.z += z
@@ -279,7 +284,8 @@ export class Physics {
   }
   readonly lastPush: Push = { x: 0, z: 0 }
 
-  private pushOut(c: Collider, p: THREE.Vector3, r: number, step: number): boolean {
+  /** over: the shape begins above his waist. */
+  private pushOut(c: Collider, p: THREE.Vector3, r: number, step: number, over = false): boolean {
     const out = this.push
     out.x = out.z = 0
     const dx = p.x - c.pos.x, dz = p.z - c.pos.z
@@ -304,6 +310,8 @@ export class Physics {
       const d = Math.sqrt(d2), k = (r - d) / d
       ox *= k; oz *= k
     } else {
+      // It is a ceiling that his head touches, because he has climbed onto something under it. The nearest side of it can be behind a wall.
+      if (over) return false
       // Centre is inside: leave through the nearest side.
       const l = c.hx + lx, rr = c.hx - lx, b = c.hz + lz, f = c.hz - lz, m = Math.min(l, rr, b, f)
       ox = oz = 0
@@ -439,10 +447,12 @@ export class Physics {
     if (c.kind === 'ramp') {
       const s = c.height / (2 * c.hz), inv = 1 / Math.hypot(1, s)
       const plane = (ly - (lz + c.hz) * s) * inv
-      const qx = clamp(lx, -c.hx, c.hx), qz = clamp(lz, -c.hz, c.hz)
-      if (Math.abs(lx - qx) < 1e-6 && Math.abs(lz - qz) < 1e-6 && plane > -r * 2) { depth = r - plane; ny = inv; nz = -s * inv }
+      const qx = clamp(lx, -c.hx, c.hx), qz = clamp(lz, -c.hz, c.hz), over = Math.abs(lx - qx) < 1e-6 && Math.abs(lz - qz) < 1e-6, under = plane + c.thick * inv
+      // Nearer to the underside of a thin one than to its top: out below.
+      if (over && c.thick && plane + under < 0) { depth = r + under; ny = -inv; nz = s * inv }
+      else if (over && plane > -r * 2) { depth = r - plane; ny = inv; nz = -s * inv }
       else {
-        const top = c.height * ((qz + c.hz) / (2 * c.hz)), qy = clamp(ly, 0, top)
+        const top = c.height * ((qz + c.hz) / (2 * c.hz)), qy = clamp(ly, c.thick ? Math.max(0, top - c.thick) : 0, top)
         nx = lx - qx; ny = ly - qy; nz = lz - qz
         const l = Math.hypot(nx, ny, nz) || 1e-6
         nx /= l; ny /= l; nz /= l; depth = r - l
@@ -583,7 +593,8 @@ export class Physics {
     if (c.kind === 'box') { if (!clip(oy - c.height, dy, 0, 1, 0)) return Infinity }
     else {
       const s = c.height / (2 * c.hz), inv = 1 / Math.hypot(1, s)
-      if (!clip((oy - (lz + c.hz) * s) * inv, (dy - vz * s) * inv, 0, inv, -s * inv)) return Infinity
+      const high = oy - (lz + c.hz) * s, rise = dy - vz * s
+      if (!clip(high * inv, rise * inv, 0, inv, -s * inv) || (c.thick && !clip(-(high + c.thick) * inv, -rise * inv, 0, -inv, s * inv))) return Infinity
     }
     if (t0 < 0 || t0 >= max) return Infinity
     tmpN.set(nx * c.cos + nz * c.sin, ny, -nx * c.sin + nz * c.cos)

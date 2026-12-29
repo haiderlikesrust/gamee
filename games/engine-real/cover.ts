@@ -25,7 +25,7 @@ export interface PropOptions extends Placing {
 }
 type Draw = (m: Mason, r: Rng, o: PropOptions) => void
 
-const WOOD = ['#81715d', '#756755', '#8b7d69', '#6d6153'], BAG = ['#8f8262', '#877a5c', '#978a6a', '#7f7356', '#8d7f66'], OLIVE = '#5a5a43', IRON = '#4b4843'
+const WOOD = ['#81715d', '#756755', '#8b7d69', '#6d6153'], /** Bags of several deliveries: bleached, damp, mended with other cloth. */ BAG = ['#8f8262', '#776c53', '#a29473', '#6d654f', '#8c7a63', '#988b6b', '#7f7a62', '#84745a'], OLIVE = '#5a5a43', IRON = '#4b4843'
 const beam = (m: Mason, a: Vec3, b: Vec3, w: number, d: number, skin: Skin, tint?: ColorLike, tone = 1) => {
   const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], l = Math.hypot(dx, dy, dz)
   return m.box(skin, [w, d, l], { at: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], rot: [-Math.asin(dy / l), Math.atan2(dx, dz), 0], tint, tone })
@@ -72,7 +72,7 @@ const sandbags: Draw = (m, r, o) => {
   for (let i = 0; i < 2; i++) if (r.chance(0.7)) { const [p] = spot(r.range(-L / 2, L / 2), 0.08, r.sign() * r.range(0.45, 0.6)); sandbag(m, p, [r.range(-0.1, 0.1), r.range(0, 3), 0], r, o.tint) }
   const parts = bend ? Math.max(2, Math.ceil(Math.abs(bend) / 0.5)) : 1
   for (let i = 0; i < parts; i++) { const [p, a] = spot(-L / 2 + ((i + 0.5) / parts) * L, 0, 0); m.hit({ size: [L / parts + (bend ? 0.1 : 0), rows * 0.158, 0.5], at: p, turn: a, tag: 'fabric' }) }
-  dust(m, 0, bend ? -L * 0.12 : 0, L * 0.62, 0.95, { alpha: 0.75, tint: '#8f8263', seed: r.int(1, 99) })
+  dust(m, 0, bend ? -L * 0.12 : 0, L * 0.62, 0.95, { alpha: 0.95, tint: '#82745a', seed: r.int(1, 99) })
 }
 
 // ---- Concrete ---------------------------------------------------------------
@@ -175,13 +175,13 @@ const spool: Draw = (m, r) => {
 export const drum: Draw = (m, r, o) => {
   const n = o.count ?? 1, spots: Vec3[] = [[0, 0, 0], [0.62, 0, 0.08], [0.3, 0, 0.56], [-0.33, 0, 0.55], [0.95, 0, 0.6]]
   for (let i = 0; i < n; i++) {
-    const tint = o.tint ?? r.pick(['#4f585a', '#5b4237', '#55543f', '#514e47', '#6e6248']), lie = i > 0 && r.chance(0.18), p = spots[i % spots.length]!, H = 0.88, a = 0.29
-    m.group({ at: lie ? [p[0], a, p[2] + 0.4] : p, rot: lie ? [Math.PI / 2, 0, r.range(-0.5, 0.5)] : [0, r.range(0, 6), 0] }, () => {
+    const tint = o.tint ?? r.pick(['#4f585a', '#5b4237', '#55543f', '#514e47', '#6e6248']), lie = i > 0 && r.chance(0.18), p = spots[i % spots.length]!, H = 0.88, a = 0.29, roll = lie ? r.range(-0.5, 0.5) : 0
+    m.group({ at: lie ? [p[0], a, p[2] + 0.4] : p, rot: lie ? [Math.PI / 2, 0, roll] : [0, r.range(0, 6), 0] }, () => {
       const rib = (y: number): P2[] => [[a - 0.008, y - 0.025], [a + 0.006, y - 0.008], [a + 0.006, y + 0.008], [a - 0.008, y + 0.025]]
       m.lathe('metal-painted', [[0, 0.015], [a - 0.02, 0.015], [a - 0.012, 0], [a, 0.004], [a, 0.02], [a - 0.008, 0.03], ...rib(0.3), ...rib(0.58), [a - 0.008, H - 0.03], [a, H - 0.02], [a, H - 0.004], [a - 0.012, H], [a - 0.02, H - 0.018], [0, H - 0.018]], { tint, tone: r.range(0.85, 1.05), seg: 20 })
       m.fine(() => { m.lathe('metal-rusted', [[0.035, H - 0.02], [0.035, H - 0.002], [0, H - 0.002]], { at: [0.18, 0, 0.05], seg: 8 }) })
     })
-    if (lie) m.hit({ size: [0.6, 0.58, 0.9], at: [p[0], 0, p[2] + 0.4], tag: 'metal' }); else m.hit({ kind: 'cylinder', radius: 0.3, height: H, at: p, tag: 'metal' })
+    if (lie) m.hit({ size: [0.6, 0.58, H], at: [p[0] - Math.sin(roll) * H / 2, 0, p[2] + 0.4 + Math.cos(roll) * H / 2], turn: -roll, tag: 'metal' }); else m.hit({ kind: 'cylinder', radius: 0.3, height: H, at: p, tag: 'metal' })
   }
   dust(m, 0.2, 0.2, 0.55 + n * 0.14, 0.55 + n * 0.1, { alpha: 0.5, tint: '#6b6054', seed: r.int(1, 99) })
 }
@@ -210,11 +210,13 @@ const container: Draw = (m, r, o) => {
   for (const z of [-1, 1]) for (const y of [0.1, H - 0.08]) m.box('metal-painted', [L - 0.2, y < 1 ? 0.16 : 0.12, 0.1], { at: [0, y, z * (W / 2 - 0.05)], tint, tone: 0.85 })
   for (const x of [-1, 1]) for (const y of [0.1, H - 0.08]) m.box('metal-painted', [0.1, 0.14, W - 0.2], { at: [x * (L / 2 - 0.05), y, 0], tint, tone: 0.85 })
   m.box('metal-painted', [L - 0.1, 0.03, W - 0.1], { at: [0, H - 0.05, 0], tint, tone: 0.8, bevel: 0 }); m.box('planks', [L - 0.2, 0.05, W - 0.2], { at: [0, 0.15, 0], tint: '#5e5346', tone: 0.6, bevel: 0 })
-  for (const k of [1, -1]) m.group({ at: [L / 2 - 0.02, 0.16, k * (W / 2 - 0.1)], rot: [0, o.open ? (k > 0 ? -1 : 1) * r.range(0.4, 1.1) : 0, 0] }, () => {
+  for (const k of [1, -1]) m.group({ at: [L / 2 - 0.02, 0.16, k * (W / 2 - 0.1)], rot: [0, o.open ? (k > 0 ? -1 : 1) * (0.75 + r.range(0.4, 1.1)) : 0, 0] }, () => {
     const w = W / 2 - 0.12, z = -k * w / 2
     m.box('metal-painted', [0.05, H - 0.3, w], { at: [0, (H - 0.3) / 2, z], tint, tone: 0.95 })
     for (const e of [0.27, 0.73]) { m.tube('galvanised', [[0.055, 0.02, -k * w * e], [0.055, H - 0.32, -k * w * e]], 0.017, { seg: 6, tint: '#8b8880' }); m.box('galvanised', [0.02, 0.035, 0.34], { at: [0.075, 1.05, -k * w * e - 0.14 * k], tint: '#8b8880' }); m.fine(() => { for (const y of [0.15, 0.75, 1.5, 2.1]) m.box('metal-rusted', [0.05, 0.06, 0.09], { at: [0.04, y, -k * w * e] }) }) }
     m.fine(() => { for (const y of [0.3, 1.1, 1.95]) m.box('metal-painted', [0.03, 0.12, 0.1], { at: [0.03, y, 0], tint, tone: 0.7 }) })
+    // Open doors are as solid as the walls. They stand wide open, so there is room for a man between them.
+    if (o.open) m.hit({ size: [0.09, H - 0.3, w], at: [0.01, 0, z], tag: 'metal' })
   })
   if (o.open) { for (const k of [1, -1]) m.hit({ size: [L, H, 0.1], at: [0, 0, k * (W / 2 - 0.05)], tag: 'metal' }); m.hit({ size: [0.1, H, W], at: [-L / 2 + 0.05, 0, 0], tag: 'metal' }); m.hit({ size: [L, 0.16, W], tag: 'wood' }); m.hit({ size: [L, 0.1, W], at: [0, H - 0.1, 0], tag: 'metal' }) } else m.hit({ size: [L, H, W], tag: 'metal' })
   for (const k of [1, -1]) dust(m, 0, k * W * 0.52, L * 0.52, 0.5, { alpha: 0.6, seed: r.int(1, 99) })
@@ -254,6 +256,9 @@ const stall: Draw = (m, r, o) => {
   m.sheet('canvas', 18, 2, (u, v) => [(u - 0.5) * (w + 0.5), 2.09 - (1 - v) * (0.2 + 0.05 * Math.sin(u * 40)), (d + 0.7) / 2 + 0.01 + 0.02 * Math.sin(u * 23 + seed)], { tint, both: true, shade: (u) => (Math.floor(u * 8) % 2 ? 0.78 : 1) })
   for (const x of [-0.75, 0, 0.78]) m.group({ at: [x, 0.89, 0.02], rot: [0.12, r.range(-0.08, 0.08), 0] }, () => { for (const k of [0, 1, 2, 3]) m.group({ rot: [0, k * Math.PI / 2, 0] }, () => m.box('planks', [k % 2 ? 0.44 : 0.62, 0.14, 0.014], { at: [0, 0.07, k % 2 ? 0.31 : 0.22], tint: r.pick(WOOD), bevel: 0 })); if (r.chance(0.7)) m.fine(() => { const c = r.pick(['#7a3f2a', '#6f7440', '#8b6a35', '#5d4a3a']); for (let i = 0; i < 16; i++) m.lump('leather', [0.1, 0.09, 0.1], r.int(1, 99), { at: [r.range(-0.24, 0.24), 0.09 + r.range(0, 0.04), r.range(-0.15, 0.15)], tint: c }) }) })
   m.hit({ size: [w, 0.95, 1.05], tag: 'wood' })
+  for (const x of [-1, 1]) for (const z of [-1, 1]) m.hit({ kind: 'cylinder', radius: 0.05, height: z > 0 ? 2.15 : 2.45, at: [x * w / 2, 0, z * d / 2], tag: 'wood' })
+  // The cloth over it: whoever is up on the boards has it above him, not through his head.
+  m.hit({ size: [w + 0.4, 0.06, d + 0.6], at: [0, 2.26, 0], tag: 'fabric', seeThrough: true })
   for (const x of [-0.6, 0.65]) m.group({ at: [x, 0, 0.1], rot: [0, r.range(-0.3, 0.3), 0] }, () => { m.box('planks', [0.55, 0.32, 0.4], { at: [0, 0.16, 0], tint: r.pick(WOOD), tone: 0.8 }) })
 }
 const scaffold: Draw = (m, r, o) => {
@@ -262,6 +267,8 @@ const scaffold: Draw = (m, r, o) => {
   for (let i = 0; i <= n; i++) { const y = i * step + 0.12; for (const z of [-1, 1]) { pipe(m, pt(-1, y, z), pt(1, y, z), R); if (i > 0) pipe(m, pt(-1, y + 0.95, z), pt(1, y + 0.95, z), R) } for (const x of [-1, 1]) pipe(m, pt(x, y, -1), pt(x, y, 1), R); if (i < n) pipe(m, pt(i % 2 ? -1 : 1, y, -1), pt(i % 2 ? 1 : -1, y + step, -1), R) }
   for (let i = 1; i <= n; i++) { for (let k = 0; k < 4; k++) if (!(i === n && r.chance(0.2))) plank(m, w + r.range(0.05, 0.3), 0.04, 0.24, [r.range(-0.06, 0.06), i * step + 0.165, -0.38 + k * 0.255], [0, r.range(-0.012, 0.012), 0], r); m.hit({ size: [w, 0.1, d], at: [0, i * step + 0.09, 0], tag: 'wood' }) }
   for (const x of [-1, 1]) for (const z of [-1, 1]) m.hit({ kind: 'cylinder', radius: 0.06, height: n * step, at: pt(x, 0, z), tag: 'metal' })
+  // The slanting pipes at the back let nobody through between them, only shots.
+  for (let i = 0; i < n; i++) m.hit({ size: [w, 1.7, 0.06], at: [0, i * step + 0.2, -d / 2], tag: 'metal', seeThrough: true })
   if (r.chance(0.6)) { const seed = r.int(1, 99); m.sheet('canvas', 8, 8, (u, v) => [(u - 0.5) * w, step + 0.3 + v * 1.7, d / 2 + 0.05 + noise(u * 2 + seed, v * 2, seed) * 0.12 * (1 - v)], { tint: '#6b7568', both: true }) }
 }
 const tent: Draw = (m, r, o) => {
@@ -272,6 +279,11 @@ const tent: Draw = (m, r, o) => {
   for (const z of [-L / 2 + 0.05, 0, L / 2 - 0.05]) pipe(m, [0, 0, z], [0, ridge, z], 0.03, 'planks', WOOD[1])
   m.fine(() => { for (const k of [1, -1]) for (const z of [-L / 2, -L / 6, L / 6, L / 2]) { m.tube('fabric', [[k * (w / 2 + 0.17), eave, z], [k * (w / 2 + 1.05), 0.05, z * 1.08]], 0.007, { seg: 4, tint: '#a29a84' }); m.box('planks', [0.04, 0.26, 0.04], { at: [k * (w / 2 + 1.07), 0.08, z * 1.08], rot: [0, 0, k * 0.4], bevel: 0 }) } })
   for (const k of [1, -1]) m.hit({ size: [0.12, eave, L], at: [k * w / 2, 0, 0], tag: 'fabric' }); m.hit({ size: [w, ridge, 0.1], at: [0, 0, -L / 2], tag: 'fabric' })
+  // The poles, and the flaps at both sides of the way in. There is room for a man left and right of the pole.
+  for (const z of [-L / 2 + 0.05, 0, L / 2 - 0.05]) m.hit({ kind: 'cylinder', radius: 0.04, height: ridge - 0.1, at: [0, 0, z], tag: 'wood' })
+  for (const k of [1, -1]) m.hit({ size: [0.7, eave, 0.08], at: [k * 1.42, 0, L / 2 - 0.02], tag: 'fabric', seeThrough: true })
+  // The slopes bear whoever comes down on them, but stop no bullet and no look. Lower down than a man is tall only the walls do.
+  for (const k of [1, -1]) for (const [a, b] of [[0, 0.7], [0.7, 1.38]] as const) m.hit({ kind: 'ramp', size: [L, (b - a) * 0.606, b - a], thick: 0.06, at: [k * (a + b) / 2, ridge - b * 0.606 - 0.02, 0], turn: -k * Math.PI / 2, tag: 'fabric', seeThrough: true })
   dust(m, 0, 0, w * 0.75, L * 0.62, { alpha: 0.6, tint: '#83765f', seed })
 }
 const generator: Draw = (m, r, o) => {

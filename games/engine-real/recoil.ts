@@ -50,7 +50,7 @@ export const GUN_STATS: Record<GunKind, GunStats> = {
 }
 
 /** What the player is doing. Anything left out is read from ctx.player. */
-export interface GunState { speed: number; grounded: boolean; aim: number; lookX: number; lookY: number; sliding?: boolean; sprinting?: boolean; crouching?: boolean; /** Sideways speed, right is positive. */ side?: number; /** Upward speed. */ rise?: number }
+export interface GunState { speed: number; grounded: boolean; aim: number; lookX: number; lookY: number; sliding?: boolean; sprinting?: boolean; crouching?: boolean; /** Sideways speed, right is positive. */ side?: number; /** Upward speed. */ rise?: number; /** Way walked in radians, half a turn for each step: player.stride. Left out, the gun counts steps of its own. */ stride?: number }
 
 /** Six springs for the gun: right, up, back, pitch, yaw, roll. */
 export class Motion {
@@ -60,7 +60,7 @@ export class Motion {
   sprint = 0; slide = 0; air = 0; crouch = 0; moving = 0
   /** Shots since the trigger was pressed, fades by itself. */
   heat = 0
-  private x = new Float64Array(6); private v = new Float64Array(6); private phase = 0; private clock = Math.random() * 9; private lagX = 0; private lagY = 0; private lagVX = 0; private lagVY = 0; private lean = 0; private fall = 0; private was = true; private step = 0; private bob = 0
+  private x = new Float64Array(6); private v = new Float64Array(6); private phase = 0; private clock = Math.random() * 9; private lagX = 0; private lagY = 0; private lagVX = 0; private lagVY = 0; private lean = 0; private fall = 0; private was = true; private step = 0; private bob = 0; private sink = 0
   private stiff: number; private damping: number
   constructor(readonly kick: Kick) { this.stiff = kick.stiff; this.damping = kick.damp }
 
@@ -82,7 +82,9 @@ export class Motion {
     for (let i = 0; i < 6; i++) { const soft = i > 2 ? 0.62 : 1; v[i]! += (-kx * soft * x[i]! - c * v[i]!) * dt; x[i]! += v[i]! * dt }
     this.heat = Math.max(0, this.heat - dt * 7)
     this.moving = damp(this.moving, on ? clamp(st.speed / 5.4, 0, 1.3) : 0, 9, dt)
-    this.sprint = damp(this.sprint, st.sprinting && st.aim < 0.2 ? 1 : 0, 8.5, dt); this.slide = damp(this.slide, st.sliding ? 1 : 0, 9, dt); this.air = damp(this.air, st.grounded ? 0 : 1, 7, dt); this.crouch = damp(this.crouch, st.crouching ? 1 : 0, 9, dt)
+    this.sprint = damp(this.sprint, st.sprinting && st.aim < 0.2 && st.speed > (this.sprint > 0.5 ? 2.4 : 3) ? 1 : 0, 8.5, dt); this.slide = damp(this.slide, st.sliding ? 1 : 0, 9, dt); this.air = damp(this.air, st.grounded ? 0 : 1, 7, dt); this.crouch = damp(this.crouch, st.crouching ? 1 : 0, 9, dt)
+    // Going down on a knee and getting up again takes the arms along: the gun sinks on the way and comes back.
+    this.sink = damp(this.sink, Math.abs((st.crouching ? 1 : 0) - this.crouch), 15, dt)
     // Landing: the arms give, then catch the gun.
     if (!st.grounded) this.fall = Math.max(this.fall, -(st.rise ?? 0)); else { if (!this.was) this.push(0, -Math.min(1.1, 0.12 + this.fall * 0.085), 0, -Math.min(1.5, this.fall * 0.12), 0, (Math.random() - 0.5) * 0.6); this.fall = 0 }
     if (this.was && !st.grounded && (st.rise ?? 0) > 2) this.push(0, -0.3, 0, 0.5, 0, 0)
@@ -92,19 +94,20 @@ export class Motion {
     this.lagVX += ((tx - this.lagX) * 170 - this.lagVX * 19) * dt; this.lagX += this.lagVX * dt; this.lagVY += ((ty - this.lagY) * 170 - this.lagVY * 19) * dt; this.lagY += this.lagVY * dt
     this.lean = damp(this.lean, clamp((st.side ?? 0) / 6, -1, 1), 7, dt)
     // Steps: the body drops on each foot and shifts over it.
-    this.phase += dt * lerp(4.1, 5.6, this.sprint) * (0.35 + 0.65 * Math.min(1.2, st.speed / 5.4)) * 2 * (this.moving > 0.04 ? 1 : 0)
+    if (st.stride !== undefined) this.phase = st.stride
+    else this.phase += dt * lerp(4.1, 5.6, this.sprint) * (0.35 + 0.65 * Math.min(1.2, st.speed / 5.4)) * 2 * (this.moving > 0.04 ? 1 : 0)
     this.bob = damp(this.bob, this.moving, 8, dt); this.step = Math.sin(this.phase)
     const b = this.bob * lerp(1, 0.1, st.aim), run = this.sprint, a = Math.sin(this.phase), d = Math.cos(this.phase * 2), t = this.clock, calm = lerp(1, 0.55, this.crouch) * lerp(1, 0.32, st.aim)
     const br = Math.sin(t * 1.35), br2 = Math.sin(t * 0.83 + 1.2)
     this.at.set(
       x[0]! + a * lerp(0.0075, 0.022, run) * b - this.lagX * 0.16 * free - this.lean * 0.006 * free + br2 * 0.0011 * calm,
-      x[1]! + (d * lerp(0.0045, 0.013, run) - 0.003) * b + this.lagY * 0.14 * free + br * 0.0017 * calm - this.air * 0.012 * free - this.crouch * 0.004 * free,
+      x[1]! + (d * lerp(0.0045, 0.013, run) - 0.003) * b + this.lagY * 0.14 * free + br * 0.0017 * calm - this.air * 0.012 * free - this.crouch * 0.004 * free - this.sink * 0.06 * free,
       x[2]! + Math.abs(a) * 0.004 * b + this.moving * 0.006 * free,
     )
     this.turn.set(
-      x[3]! + d * lerp(0.004, 0.02, run) * b + this.lagY * 0.75 * free + this.lagY * 0.05 + br * 0.0023 * calm + this.air * 0.04 * free,
+      x[3]! + d * lerp(0.004, 0.02, run) * b + this.lagY * 0.75 * free + this.lagY * 0.05 + br * 0.0023 * calm + this.air * 0.04 * free - this.sink * 0.16 * free,
       x[4]! + a * lerp(0.006, 0.05, run) * b + this.lagX * 0.85 * free + this.lagX * 0.05 + br2 * 0.0021 * calm,
-      x[5]! + a * lerp(0.008, 0.035, run) * b + this.lagX * 0.7 * free - this.lean * 0.055 * lerp(1, 0.4, st.aim) + this.slide * 0.22 * free,
+      x[5]! + a * lerp(0.008, 0.035, run) * b + this.lagX * 0.7 * free - this.lean * 0.055 * lerp(1, 0.4, st.aim) + this.slide * 0.22 * free + this.sink * 0.12 * free,
     )
   }
 }

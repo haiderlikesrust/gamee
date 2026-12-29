@@ -28,7 +28,7 @@ export const ammo = (m: Mason, r: Rng, o: PropOptions) => {
   for (const [x, w] of [[-0.29, 0.24], [0, 0.26], [0.29, 0.24]] as const) m.box('canvas', [w, 0.17, 0.17], { at: [x, 0.16, -0.1], rot: [0, r.range(-0.06, 0.06), 0], tint: '#8a7550', bevel: 0.005 })
   m.fine(() => { for (let i = 0; i < 26; i++) { const k = i / 25, x = 0.28 + Math.sin(i * 0.3) * 0.015, y = k < 0.35 ? 0.24 + k * 0.42 : Math.max(0.012, 0.388 - (k - 0.35) * 0.62), z = 0.1 + (k < 0.35 ? k * 0.45 : 0.165 + Math.max(0, k - 0.93) * 0.9); m.tube('metal-bare', [[x - 0.03, y, z], [x + 0.03, y, z]], (t) => 0.0062 - t * 0.0027, { seg: 5, tint: BRASS, caps: true }) } })
   can(m, [0.66, 0, 0.1], 0.35); can(m, [0.68, 0.19, 0.09], 0.12); can(m, [-0.66, 0, -0.05], -0.5)
-  dust(m, 0, 0.1, 0.9, 0.6, { alpha: 0.5, seed: r.int(1, 99) }); m.hit({ size: [0.95, 0.42, 0.5], tag: 'wood' }); m.hit({ size: [0.34, 0.36, 0.2], at: [0.67, 0, 0.1], tag: 'metal' })
+  dust(m, 0, 0.1, 0.9, 0.6, { alpha: 0.5, seed: r.int(1, 99) }); m.hit({ size: [0.95, 0.42, 0.5], tag: 'wood' }); m.hit({ size: [0.92, 0.79, 0.16], at: [0, 0, -0.31], tag: 'wood' }); m.hit({ size: [0.34, 0.36, 0.2], at: [0.67, 0, 0.1], tag: 'metal' })
 }
 /** The field store: a long case on crates with a rifle rack in its lid, a radio with a whip aerial and a lamp that is on. */
 export const supply = (m: Mason, r: Rng, o: PropOptions) => {
@@ -47,5 +47,5 @@ export const supply = (m: Mason, r: Rng, o: PropOptions) => {
     m.fine(() => { for (const x of [-0.12, -0.04, 0.05]) m.lathe('metal-bare', [[0.018, 0], [0.018, 0.018], [0, 0.02]], { at: [x, 0.1, 0.178], rot: [Math.PI / 2, 0, 0], seg: 10, tint: '#23231f' }); m.box('plastic', [0.12, 0.04, 0.004], { at: [-0.07, 0.2, 0.179], tint: '#c7a552', bevel: 0 }) })
     m.tube('metal-bare', [[0.17, 0.3, -0.12], [0.18, 1.3, -0.12], [0.24, 2.2, -0.12]], (t) => 0.007 - t * 0.004, { seg: 5, tint: '#3d3d38' })
   })
-  dust(m, 0.2, 0.1, 1.5, 0.8, { alpha: 0.5, seed: r.int(1, 99) }); m.hit({ size: [1.46, 0.75, 0.66], tag: 'wood' }); m.hit({ size: [0.46, 0.32, 0.38], at: [0.98, 0, 0.02], tag: 'metal' })
+  dust(m, 0.2, 0.1, 1.5, 0.8, { alpha: 0.5, seed: r.int(1, 99) }); m.hit({ size: [1.46, 0.75, 0.66], tag: 'wood' }); m.hit({ size: [1.34, 1.33, 0.14], at: [0, 0, -0.38], tag: 'wood' }); m.hit({ size: [0.46, 0.32, 0.38], at: [0.98, 0, 0.02], tag: 'metal' })
 }

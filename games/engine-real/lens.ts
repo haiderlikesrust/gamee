@@ -126,7 +126,9 @@ void main(){
         vec3 q = p + uSunV * len * (i + j + .3) / 12.; vec2 uv = q.xy / -q.z / uTan * .5 + .5; float raw = textureLod(tDepth, uv, 0.).r, g = -q.z - linZ(raw);
         if (raw > .03 && g > least && g < len * .55) { hit = max(hit, 1. - i / 14.); }
       }
-      c.rgb *= 1. - hit * direct * uContact * (1. - smoothstep(14., 26., z));
+      // Leaves and blades of grass are cut out of a picture and stand at 1. On the thin edges between them the search only finds black specks.
+      float cut = max(max(texture(tScene, vUv + vec2(uPx.x, 0.)).a, texture(tScene, vUv - vec2(uPx.x, 0.)).a), max(texture(tScene, vUv + vec2(0., uPx.y)).a, texture(tScene, vUv - vec2(0., uPx.y)).a));
+      c.rgb *= 1. - hit * direct * uContact * (1. - smoothstep(14., 26., z)) * (1. - smoothstep(.95, .985, cut)) * (1. - smoothstep(.01 + z * .002, .03 + z * .005, max(abs(n.x - n.y), abs(n.z - n.w))));
     }
     if (uOutline > 0.) {
       vec2 e = uPx * 1.2; float s = linZ(texture(tDepth, vUv + vec2(e.x, 0.)).r) + linZ(texture(tDepth, vUv - vec2(e.x, 0.)).r) + linZ(texture(tDepth, vUv + vec2(0., e.y)).r) + linZ(texture(tDepth, vUv - vec2(0., e.y)).r);

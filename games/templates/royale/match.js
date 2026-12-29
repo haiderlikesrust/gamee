@@ -137,7 +137,7 @@ export function createMatch(ctx, island) {
     bot,
     facts: () => ({ Beaten: beaten, 'Best streak': best, Alive: clockOf(Math.max(0, (room.me.out ? fell : ctx.time.now) - landed)), Precision: `${Math.round((guns.shots ? Math.min(1, guns.hits / guns.shots) : 0) * 100)}%` }),
     update(dt) {
-      ways.step(); plane.update(dt); guns.update(dt); if (fall.state !== 'down') guns.view.object.visible = false; else if (flown) { flown = false; guns.view.object.visible = !p.dead; if (p.dead) hud.banner('', '', 0.01) } loot.update(dt); canopies.update(dt)
+      ways.step(); plane.update(dt); guns.update(dt); if (fall.state !== 'down' || fall.apart) guns.view.object.visible = false; else if (flown) { flown = false; guns.view.object.visible = !p.dead; guns.view.raise?.(); if (p.dead) hud.banner('', '', 0.01) } loot.update(dt); canopies.update(dt)
       for (const c of crates) { const e = c.update(); if (e === 'comes') { ctx.moment('crate-called'); hud.toast('A supply crate is coming down', { tone: 'good', seconds: 3.5 }); ctx.audio.play('wave', { volume: 0.6 }) } if (e === 'opened') ctx.moment('crate-opened') }
       hides(); signs(); noises.update(dt); thumbs.update()
       if (!room.me.out) fell = ctx.time.now

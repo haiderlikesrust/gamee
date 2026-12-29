@@ -74,7 +74,13 @@ export function company(ctx: Ctx): PeopleLook {
       if (!(b instanceof RealBody)) return
       grounded(ctx, b, p); b.raise = 1; b.person = true
     },
-    stance(p, raise) { if (p.body instanceof RealBody) p.body.raise = raise },
+    stance(p, raise) {
+      const b = p.body, q = p.position
+      if (!(b instanceof RealBody)) return
+      b.raise = raise; b.slide = p.pose.slide
+      // Running down a slope or over the edge of a stair he is off the ground for a moment too. A jump or a drop is it only when he goes up, or the ground is a good way down.
+      b.aloft = !p.grounded && (b.aloft || p.velocity.y > 2 || q.y - ctx.physics.groundAt(q.x, q.z, q.y + 0.5) > 0.45)
+    },
     shoots(p, kind) {
       if (!(p.body instanceof RealBody)) return
       fires(ctx, p, kind); noise(ctx, p.position, p)

@@ -169,9 +169,14 @@ export class FirstPerson extends Player {
   sprinting = false
   /** Turn since the last update, for weapon sway. */
   readonly turned = new THREE.Vector2()
+  /** How far he has walked, in radians: half a turn is one step, and a foot comes down at every half turn. Eye, gun and step sound go by it. */
+  stride = 0
   onSlide: (() => void) | null = null
   private canSlide: boolean
-  private eyeY: number; private stepUp = 0; private dip = 0; private bob = 0; private lean = 0; private crouch = 0; private coyote = 0; private buffer = 0; private slideT = 0; private slideWait = 0; private jumps = 0; private walked = 0
+  private eyeY: number; private lean = 0; private crouch = 0; private coyote = 0; private buffer = 0; private slideT = 0; private slideWait = 0; private jumps = 0
+  /** What only the picture knows, now and one step ago: how far the eye has gone down for ducking and for a landing, how far it is off the height of the feet on stairs, and how much it sways. Shots go by `eye`. */
+  private now = { duck: 0, dip: 0, off: 0, stride: 0, sway: 0 }; private was = { ...this.now }
+  private duckV = 0; private dipV = 0; private nod = 0.25; private readonly way = new Float64Array(9); private wayAt = 0; private fallen = 0
   private kickP = 0; private kickY = 0; private kickPV = 0; private kickYV = 0; private fovNow: number
 
   constructor(ctx: Ctx, o: FirstPersonOptions = {}) {
@@ -180,7 +185,7 @@ export class FirstPerson extends Player {
     this.eyeY = this.height - 0.14
     this.snap()
   }
-  protected override snap() { this.eye.copy(this.position).setY(this.position.y + this.eyeY); setForward(this.yaw, this.pitch, this.forward) }
+  protected override snap() { this.way.fill(this.position.y); this.now.off = this.was.off = 0; this.eye.copy(this.position).setY(this.position.y + this.eyeY); setForward(this.yaw, this.pitch, this.forward) }
   /** Speed over the ground. */
   get speed() { return Math.hypot(this.velocity.x, this.velocity.z) }
   /** Throws the view up and sideways. It settles by itself, mostly. */
@@ -230,28 +235,55 @@ export class FirstPerson extends Player {
       this.ctx.audio.play('jump'); this.onJump?.()
     }
     v.y -= physics.gravity * (v.y < 0 ? 1.18 : 1) * dt
-    const y = this.position.y, was = this.grounded
+    const y = this.position.y, was = this.grounded, soon = this.ahead(dt)
     const r = physics.moveCharacter(this.position, v, dt, { radius: this.radius, height: this.crouching ? 1.15 : this.height, grounded: this.grounded })
     this.grounded = r.grounded
-    if (r.grounded && was) this.stepUp += y - this.position.y
-    if (r.landed > 2) { this.dip = Math.min(0.32, r.landed * 0.022); this.ctx.audio.play('land', { volume: clamp(r.landed / 12, 0.25, 1) }); this.onLand?.(r.landed); if (r.landed > 9) this.ctx.fx.dust(this.position, 1.6) }
-    this.stepUp = damp(this.stepUp, 0, 14, dt); this.dip = damp(this.dip, 0, 9, dt)
-    if (this.grounded && !this.sliding) { this.walked += this.speed * dt; const len = this.sprinting ? 2.5 : 1.9; if (this.walked > len) { this.walked -= len; this.ctx.audio.play('step', { volume: this.sprinting ? 1 : 0.7 }); this.onStep?.() } }
+    this.fallen = 0
+    if (r.landed > 2) { this.fallen = r.landed; this.ctx.audio.play('land', { volume: clamp(r.landed / 12, 0.25, 1) }); this.onLand?.(r.landed); if (r.landed > 9) this.ctx.fx.dust(this.position, 1.6) }
+    if (this.grounded && !this.sliding) { const n = Math.floor(this.stride / Math.PI); this.stride += (this.speed * dt / (this.sprinting ? 2.5 : this.crouching ? 1.4 : 1.9)) * Math.PI; if (Math.floor(this.stride / Math.PI) > n) { this.ctx.audio.play('step', { volume: this.sprinting ? 1 : 0.7 }); this.onStep?.() } }
+    this.settle(dt, y, was, soon)
     this.turned.set(0, 0)
     // Recoil is a spring that pulls the view back.
     this.kickPV += (-190 * this.kickP - 22 * this.kickPV) * dt; this.kickYV += (-190 * this.kickY - 22 * this.kickYV) * dt; this.kickP += this.kickPV * dt; this.kickY += this.kickYV * dt
     this.eye.set(this.position.x, this.position.y + this.eyeY - this.crouch * 0.72, this.position.z)
     setForward(this.yaw + this.kickY, this.pitch + this.kickP, this.forward)
   }
+  /** Height of the feet in a moment, as far as it can be walked. At the top of a flight of stairs they come up by a hand's breadth at once, and the eye has to know it before. */
+  private ahead(dt: number) {
+    const p = this.position, v = this.velocity, t = 5 * dt
+    if (!this.grounded || this.speed < 0.3) return p.y
+    const y = this.ctx.physics.groundAt(p.x + v.x * t, p.z + v.z * t, p.y + 0.45, this.radius * 0.7)
+    return y > p.y - 0.45 ? y : p.y
+  }
+  /** The own view after a step: nothing in it jumps, whatever the body does. Never read by the game. */
+  private settle(dt: number, y0: number, stood: boolean, soon: number) {
+    const n = this.now, w = this.was, y = this.position.y
+    w.duck = n.duck; w.dip = n.dip; w.off = n.off; w.stride = n.stride; w.sway = n.sway
+    // Down to where he shoots from: a soft start, an even way, and in time at the same height.
+    const to = this.crouch * 0.72, pull = clamp(900 * (to - n.duck) + 60 * ((to - this.ducked) / dt - this.duckV), -100, 100)
+    this.ducked = to; this.duckV = clamp(this.duckV + pull * dt, -4.6, 4.6); n.duck += this.duckV * dt
+    // The knees take over the speed of the fall where the feet have stopped.
+    if (this.fallen) { this.dipV = Math.min(4.8, this.fallen * 0.72); this.nod = 0.25 + clamp((this.fallen - 6) / 8) * 0.4; n.dip += Math.max(0, this.dipV * dt - (y0 - y)) } else { this.dipV += (-289 * n.dip - 34 * this.dipV) * dt; n.dip += this.dipV * dt }
+    // On the ground the eye follows the mean height of the way, a little behind him and a little ahead.
+    if (this.grounded) {
+      if (!stood) this.way.fill(y + n.off)
+      this.way[this.wayAt] = stood ? soon : y; this.wayAt = (this.wayAt + 1) % this.way.length
+      let sum = 0; for (const h of this.way) sum += h
+      n.off = sum / this.way.length - y
+      if (Math.abs(n.off) > 0.6) { this.way.fill(y); n.off = w.off = 0 }
+    } else n.off = damp(n.off, 0, 14, dt)
+    n.stride = this.stride
+    n.sway = damp(n.sway, this.grounded && !this.sliding ? clamp(this.speed / this.walk) * (1 - this.aim * 0.85) * (1 - 0.8 * clamp(Math.abs(y - y0) / dt / 2)) : 0, 10, dt)
+  }
+  private ducked = 0
   frame(dt: number, alpha: number) {
-    const cam = this.ctx.camera, k = this.grounded && !this.sliding ? clamp(this.speed / this.walk) * (1 - this.aim * 0.85) : 0
-    this.bob += dt * (this.sprinting ? 10.5 : 8.2) * (k > 0.1 ? 1 : 0)
+    const cam = this.ctx.camera, n = this.now, w = this.was, dip = lerp(w.dip, n.dip, alpha)
     const side = -(this.velocity.x * Math.cos(this.yaw) - this.velocity.z * Math.sin(this.yaw))
     this.lean = damp(this.lean, clamp(-side * 0.0035, -0.03, 0.03) + (this.sliding ? 0.05 : 0), 8, dt)
     cam.position.lerpVectors(this.prev, this.position, alpha)
-    cam.position.y += this.eyeY - this.crouch * 0.72 + this.stepUp - this.dip + Math.abs(Math.sin(this.bob)) * 0.035 * k
+    cam.position.y += this.eyeY - lerp(w.duck, n.duck, alpha) + lerp(w.off, n.off, alpha) - dip - Math.cos(2 * lerp(w.stride, n.stride, alpha)) * 0.0175 * lerp(w.sway, n.sway, alpha)
     if (this.dead) cam.position.y = Math.max(this.position.y + 0.35, cam.position.y - 1.1)
-    cam.rotation.set(this.pitch + this.kickP - this.dip * 0.18, this.yaw + this.kickY + Math.PI, this.lean + (this.dead ? 0.5 : 0), 'YXZ')
+    cam.rotation.set(this.pitch + this.kickP - dip * this.nod, this.yaw + this.kickY + Math.PI, this.lean + (this.dead ? 0.5 : 0), 'YXZ')
     this.fovNow = damp(this.fovNow, lerp(this.fov + (this.sprinting ? 5 : 0) + (this.sliding ? 9 : 0), this.aimFov, this.aim), 13, dt)
     if (Math.abs(cam.fov - this.fovNow) > 0.01) { cam.fov = this.fovNow; cam.updateProjectionMatrix() }
     setForward(this.yaw + this.kickY, this.pitch + this.kickP, this.forward)
