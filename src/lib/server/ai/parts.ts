@@ -15,7 +15,7 @@ import { checkManifest, safePath, ToolError } from './tools'
 // before there were parts. It gets nothing from here, letter for letter as it was.
 
 /** The switch of this server. Off: no parts.json for new coins, no tool, no list. Files that are protected already stay so. */
-export const partsOn = () => (process.env.PARTS ?? '').trim() === 'on'
+export const partsOn = () => ['', 'on'].includes((process.env.PARTS ?? '').trim())
 
 // ---- The labels -----------------------------------------------------------------------------------
 

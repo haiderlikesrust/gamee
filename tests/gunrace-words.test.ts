@@ -3,10 +3,13 @@ import os from 'node:os'
 import path from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createElement } from 'react'
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { answer, briefOf, isLock, moveOn, questionsOf, type Given, type Question, type Talk } from '../src/lib/brief'
 import { openIn } from '../src/lib/lock'
 import type { Part } from '../src/lib/parts'
+
+// It is released. What a site shows that hides it is still tested, for the next game that is made this way.
+vi.mock('../src/lib/types', async (real) => ({ ...(await real<typeof import('../src/lib/types')>()), TEST_GAMES: ['gunrace'] }))
 
 // The armed race in words: which prompts land there, that a site which hides it reads every prompt as before, what it
 // cannot do, and the line about building blocks. No model and no browser.
@@ -24,7 +27,7 @@ const { wantedIn } = await import('../src/lib/parts')
 const { PartsLine } = await import('../src/app/create/parts-line')
 const { endsItself, needsComputer, sellsNothing } = await import('../src/lib/base-limits')
 const hide = () => { delete process.env.PLOOT_TEST_GAMES }
-afterEach(() => { process.env.PLOOT_TEST_GAMES = 'gunrace'; delete process.env.PARTS })
+afterEach(() => { process.env.PLOOT_TEST_GAMES = 'gunrace'; process.env.PARTS = 'off' })
 
 /** With guns, and what each of them meant before there was an armed race. */
 const ARMED: [prompt: string, before: string][] = [

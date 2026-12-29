@@ -91,7 +91,7 @@ describe('parts.json', () => {
     vi.stubEnv('PARTS', 'off')
     expect(L.partsFileFor('fps')).toBeNull()
     vi.stubEnv('PARTS', '')
-    expect(L.partsFileFor('fps')).toBeNull()
+    expect(L.partsFileFor('fps')).not.toBeNull()
   })
   test('a broken or hostile one counts as none, and nothing else happens', async () => {
     for (const file of ['', '[]', '{}', 'null', '{"v":2,"parts":[],"fixed":[]}', '{"v":1,"parts":[],"fixed":["../../x.js"]}', '{"v":1,"parts":[{"id":"../x","v":1,"files":[]}],"fixed":[]}', '{"v":1,"parts":[{"id":"x","v":1,"files":["/etc/a.js"]}],"fixed":[]}', `{"v":1,"parts":[],"fixed":[],"x":"${'a'.repeat(20_000)}"}`]) {
