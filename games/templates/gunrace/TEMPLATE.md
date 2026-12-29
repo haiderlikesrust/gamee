@@ -1,24 +1,27 @@
-# Coast Lap (motorsport)
+# Armed Race (gunrace)
 
-Fast cars race two laps on a 6.4 kilometre coast road in the evening: start lamps, seven computers, bends, a bridge, a tunnel, places, lap times, a result and one more race. Alone, or up to eight people on one road.
+Fast cars with two machine guns beside the bonnet race two laps on a 6.4 kilometre coast road in the evening. Whoever loses all armour spins out in smoke for two and a half seconds, comes back on the road and drives on. Beaten rivals pay, and so do pace and place.
 
-Good for: realistic car racing, time trials, races with friends. Works without changes, so keep it running after every edit. Alone the player picks Easy, Normal or Hard on the title; the very first race is one step easier than the choice of the creator. Played on a computer, with a keyboard or a gamepad.
+Good for: races with guns, car combat, a chase on the road. Works without changes, so keep it running after every edit. For one player against up to seven computers. The player picks Easy, Normal or Hard on the title; the very first race is one step easier than the choice of the creator. Played on a computer, with a keyboard or a gamepad.
 
 Guides: real, real-effects
-Engine: vehicle, players
+Engine: vehicle
 
 ## Files
 
 | File | Holds | Edit it to |
 |---|---|---|
-| `manifest.json` | name, controls, `params`, rooms | rename, tune |
+| `manifest.json` | name, controls, `params` | rename, tune |
 | `main.js` | puts the parts together, title, start, finish, test bot | change what happens when |
+| `cargun.js` | `GUN`: damage, rounds a second, reach, how wide it aims; whom the guns are on | change how the guns shoot |
+| `hunt.js` | `HUNT`: armour, how long somebody is out; `PAY`: what a beaten rival is worth; how rivals shoot back | change the fight, see Points |
+| `sight.js` | everything seen and heard of the guns: barrels, flash, streaks, sparks, smoke, fire, the sight, rounds and armour on the screen | change the look, colours and words |
 | `race.js` | lamps, gates, laps, places, results | change rules |
 | `points.js` | `TABLE`: what way, pace, a clean drive, the finish and the place pay | see Points |
 | `craft.js`, `car.js`, `tune.js` | how a car drives, all its numbers | leave alone |
 | `drivers.js` | how computers drive | change rivals |
 | `contact.js` | cars that touch, slipstream | leave alone |
-| `net.js` | how cars of other people are shown | leave alone |
+| `net.js` | not used here, there are no matches | leave alone |
 | `unseen.js` | the race without a picture, for our server | leave alone |
 | `scene.js` | light, coast, road, rock, plants, sea | change the world |
 | `cars.js` | `LIVERIES`, which shape of a car is drawn how far away | change colours and numbers |
@@ -36,24 +39,27 @@ Engine: vehicle, players
 | Param | Default | Meaning | Sensible range |
 |---|---|---|---|
 | `laps` | 2 | laps in a race, a bit more than two minutes each | 1 to 5 |
-| `rivals` | 7 | other cars when somebody plays alone. 0 is a race against the clock | 0 to 7 |
-| `level` | 1 | how good the computers are: 0 easy, 1 normal, 2 hard. Alone only what is picked at first, with others it counts | 0 to 2 |
-
-`match.least` in the manifest is the time in seconds nobody can be faster than, for one lap. It protects a race with others from somebody who only says he is home. After a change that makes a lap much faster or shorter, set it to about 0.95 of the best lap of the computers.
+| `rivals` | 7 | other cars. With 0 there is nobody to shoot at | 3 to 7 |
+| `level` | 1 | how good the computers drive: 0 easy, 1 normal, 2 hard. Only what is picked at first | 0 to 2 |
+| `gunPower` | 1 | how hard the guns hit, also those of the rivals. At 1 twenty hits from near beat a rival, at 2 ten | 0.5 to 2 |
+| `rounds` | 110 | ammunition. It is filled up four times a lap | 40 to 240 |
+| `shootBack` | 1 | rivals never shoot, shoot softly, or harder: 0, 1, 2. They only fire at a player in front of them | 0 to 2 |
 
 ## Points
 
-A lap has eight sectors, and each one pays when it is done: for the way, for the pace against a perfect car, and a little more when it was driven clean. The finish pays, and the place pays at the finish: more against better computers, and nothing without other cars. The easier first race pays like an easy one. Everything goes through `ctx.run.add` in `points.js` and stands on the screen through `hud.points(got, why)`. Private races pay nothing.
+A beaten rival pays 120, and a quarter more for each one in a row within 15 seconds, up to 240. The same car pays again after eight seconds at the earliest, and twelve pay in a lap at most. On easy it is 60 percent. All of that is `PAY` in `hunt.js`. A rival who goes out for another reason pays nothing, and neither do hits.
 
-Points are paid sector by sector, so a rule like "three times the points for 10 seconds" only counts when a sector ends in that time. If you raise anything in `TABLE` or let races be longer, raise `scoring.maxPerRun` and `scoring.maxPerSecond` with it. A lap may never pay more than `match.least.points` says (`home` with the finish and first place, `out` without them), or honest players are refused in public races. Do not pay for overtaking, for time or for driving in circles: whoever wants more points has to drive better.
+A lap has eight sectors, and each one pays when it is done: for the way, for the pace against a perfect car, and a little more when it was driven clean. The finish pays, and the place pays at the finish: more against better computers, and nothing without other cars. The easier first race pays like an easy one. Everything goes through `ctx.run.add` in `points.js` and `hunt.js` and stands on the screen through `hud.points(got, why)`.
+
+If you raise anything in `TABLE` or `PAY`, or let races be longer, raise `scoring.maxPerRun` and `scoring.maxPerSecond` with it. A lap pays 8716 for the drive and 2880 for beaten rivals at most, and a tier can multiply that by 1.5. Never take away the limits of `PAY` (`again` and `lap`): without them somebody could stand still and shoot the same rivals for ever.
 
 ## Rules for changes
 
-What may change: names and words, colours and numbers of the cars (`LIVERIES`), the player's own car (`paint.js`), signs, sound, the picture on the screen, `params`, and the table of points within its limits.
+What may change: names and words, colours and numbers of the cars (`LIVERIES`), the player's own car (`paint.js`), signs, sound, the picture on the screen, how the guns look (`sight.js`), how strong they are, ammunition, armour, how long somebody is out, whether rivals shoot, laps, rivals, and the points within their limits.
 
-What never changes: the road and its gates (`games/engine-real/race`), the checks in `race.js` that make a lap count, the numbers in `craft.js`, `car.js` and `tune.js`, `net.js`, `contact.js` and `match.least`. Our server drives every race again, and a car that drives differently for one player would be refused or unfair.
+What never changes: the road and its gates (`games/engine-real/race`), the checks in `race.js` that make a lap count, the numbers in `craft.js`, `car.js` and `tune.js`, `net.js` and `contact.js`, and that nothing in `cargun.js` and `hunt.js` asks for the picture, the camera or `Math.random()`. Our server drives every race again, and a car that drives differently for one player would be refused or unfair.
 
-What is not possible here, so never promise it: night, rain or another time of day, another road, other vehicles, damage, pit stops, fuel, nitro, weapons, things to pick up, points for drifting, tuning, a faster car for somebody who paid, more than eight cars, more than five laps. If the creator wants something like that, build the nearest thing that is allowed and say so.
+What is not possible here, so never promise it: races with other people, night, rain or another time of day, another road, other vehicles, guns to change or to buy, rockets, mines, bombs, shields, nitro, things to pick up, people on foot, cars that are gone for good, pit stops, fuel, points for drifting, tuning, a faster car or a stronger gun for somebody who paid, more than eight cars, more than five laps, phones. If the creator wants something like that, build the nearest thing that is allowed and say so.
 
 The coin does two things here. A holder with the gold look drives a gold car (`goldOf` in `paint.js`). A better score from a tier is counted by the engine. With a coin the player's car wears the colours of its logo. When the creator names other colours for it, return those in `ownLivery` and keep the emblem and the gold car. Nothing is sold: there is no shop button, and speed, damage, health, lives and skins do nothing.
 
@@ -61,4 +67,4 @@ Everything that is seen or heard goes by `car.model.object`, once a picture (`pi
 
 ## Moments
 
-`sharp-start`, `overtake`, `lead`, `lap-finished`, `best-lap`, `race-finished`, `podium`, `race-won`, all in `listen()` in `main.js`.
+`enemy-beaten` (a rival is beaten) and `chain-four` (four in a row), and from the race `sharp-start`, `overtake`, `lead`, `lap-finished`, `best-lap`, `race-finished`, `podium`, `race-won`. All in `listen()` in `main.js`.

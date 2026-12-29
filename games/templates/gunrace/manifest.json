@@ -3,26 +3,32 @@
   "template": "gunrace",
   "look": "real",
   "title": "Armed Race",
-  "tagline": "Eight fast cars with a gun on the bonnet, one coast road, two laps.",
+  "tagline": "Fast cars with guns on the bonnet, one coast road, two laps.",
   "without": ["time", "weather", "life", "heal", "damage", "speed"],
   "controls": [
     { "keys": "W S or ↑ ↓", "action": "Gas and brake, hold the brake to reverse" },
     { "keys": "A D or ← →", "action": "Steer" },
+    { "keys": "F or left mouse button", "action": "Fire the guns" },
     { "keys": "Space", "action": "Handbrake" },
     { "keys": "C", "action": "Camera behind the car or on the bonnet" },
     { "keys": "V", "action": "Hold to look back" },
     { "keys": "R", "action": "Back on the road" },
-    { "keys": "Gamepad", "action": "Triggers drive, A is the handbrake" }
+    { "keys": "Gamepad", "action": "Triggers drive, right bumper fires" }
   ],
-  "scoring": { "label": "Points", "maxPerSecond": 120, "maxPerRun": 66000, "together": 80 },
+  "scoring": { "label": "Points", "maxPerSecond": 270, "maxPerRun": 88000 },
   "theme": { "primary": "#ffcf4a", "secondary": "#17191f", "accent": "#ffcf4a", "sky": "#8b97a6", "ground": "#5a574c", "fog": "#17191f", "time": "dusk", "weather": "clear" },
-  "params": { "laps": 2, "rivals": 7, "level": 1 },
+  "params": { "laps": 2, "rivals": 7, "level": 1, "gunPower": 1, "rounds": 110, "shootBack": 1 },
   "dials": [
     { "key": "laps", "label": "Laps", "hint": "One lap is 6.4 kilometres, a bit more than two minutes.", "min": 1, "max": 5, "step": 1 },
     { "key": "rivals", "label": "Other cars", "hint": "Alone. With 0 it is a race against the clock.", "min": 0, "max": 7, "step": 1 },
-    { "key": "level", "label": "How good the others drive", "hint": "0 easy, 1 normal, 2 hard. A first race is a step easier, players can choose.", "min": 0, "max": 2, "step": 1 }
+    { "key": "level", "label": "How good the others drive", "hint": "0 easy, 1 normal, 2 hard. A first race is a step easier, players can choose.", "min": 0, "max": 2, "step": 1 },
+    { "key": "gunPower", "label": "How hard the guns hit", "hint": "At 1 it takes twenty hits from near to beat a rival, at 2 ten.", "min": 0.5, "max": 2, "step": 0.25 },
+    { "key": "rounds", "label": "Ammunition", "hint": "Rounds in the guns. They are filled up four times a lap.", "min": 40, "max": 240, "step": 10 },
+    { "key": "shootBack", "label": "Rivals shoot back", "hint": "0 never, 1 softly, 2 harder. Only when you are in front of their guns.", "min": 0, "max": 2, "step": 1 }
   ],
   "moments": [
+    { "key": "enemy-beaten", "label": "a rival is beaten", "also": ["beat a rival", "shoot a rival", "take out a rival", "knock out a car"] },
+    { "key": "chain-four", "label": "four rivals are beaten in a row", "also": ["four in a row", "a streak of four"] },
     { "key": "sharp-start", "label": "a player hits the green light", "also": ["a perfect start", "a flying start"] },
     { "key": "overtake", "label": "a player moves up a place", "also": ["pass a rival", "an overtake", "pass another car"] },
     { "key": "lead", "label": "a player takes the lead" },
