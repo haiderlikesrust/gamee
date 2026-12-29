@@ -19,7 +19,7 @@ const SLOW_MS = 20_000
 /** What it needs of a game. The studio plays versions of a real coin with it, where nothing counts. Without a coin the signs say "Your coin". */
 export type TryIn = Pick<TryGame, 'items' | 'tiers' | 'rules' | 'setup'> & { coin?: Parameters<typeof signsOf>[0] & { logo: string } }
 
-export function useTry(game: TryIn, frame: RefObject<HTMLIFrameElement | null>, { paused, onCoins, onBoard }: { paused: boolean; /** The game asks for more coins. */ onCoins: () => void; /** The game asks for the leaderboard. */ onBoard: () => void }) {
+export function useTry(game: TryIn, frame: RefObject<HTMLIFrameElement | null>, { paused, onCoins, onBoard, onRun }: { /** A run begins or is over. */ onRun?: (on: boolean) => void; paused: boolean; /** The game asks for more coins. */ onCoins: () => void; /** The game asks for the leaderboard. */ onBoard: () => void }) {
   const [muted, setMuted] = useMuted()
   const [phase, setPhase] = useState<Phase>('loading')
   /** How far the game is with loading, 0 to 1. null: it has not said so. */
@@ -29,8 +29,8 @@ export function useTry(game: TryIn, frame: RefObject<HTMLIFrameElement | null>, 
   const [last, setLast] = useState<Result | null>(null)
   const [purse, setPurse] = useState<Purse>(() => firstPurse(game.tiers))
 
-  const live = useRef({ purse, muted, running, onCoins, onBoard })
-  useEffect(() => { live.current = { purse, muted, running, onCoins, onBoard } })
+  const live = useRef({ purse, muted, running, onCoins, onBoard, onRun })
+  useEffect(() => { live.current = { purse, muted, running, onCoins, onBoard, onRun } })
 
   // The frame has an opaque origin, so there is no origin to name. frame-src 'self' keeps anything else out of it.
   const post = useCallback((m: HostToGame) => frame.current?.contentWindow?.postMessage(m, '*'), [frame])
@@ -83,10 +83,12 @@ export function useTry(game: TryIn, frame: RefObject<HTMLIFrameElement | null>, 
         case 'runStart':
           run.current = { times: {}, earned: 0 }
           setRunning(true)
+          s.onRun?.(true)
           break
         case 'runEnd':
           if (!s.running) break
           setRunning(false)
+          s.onRun?.(false)
           setLast({ score: m.score, earned: run.current.earned })
           break
         case 'rule': {

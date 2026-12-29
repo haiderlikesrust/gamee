@@ -1,11 +1,14 @@
 'use client'
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
+import { ClipButton } from '@/components/clip/clip-button'
+import { useClip } from '@/components/clip/use-clip'
 import { IconButton } from '@/components/game/bits'
 import { useMuted } from '@/components/game/game-host'
 import { BackIcon, ExpandIcon, MutedIcon, PeopleIcon, ShrinkIcon, SoundIcon } from '@/components/game/icons'
 import type { PlayerAccount } from '@/components/game/use-player'
 import { useProblem } from '@/components/game/use-player'
+import { useMyName } from '@/components/profile/use-my-name'
 import { Button, cx, Spinner } from '@/components/ui'
 import { useWallet } from '@/components/wallet'
 import { serverNow } from '@/lib/clock'
@@ -60,6 +63,13 @@ export function RoomWindow({ game, account, link, view, onAlone, onAgain, onChan
   const watching = room?.people.find((p) => p.seat === room.seat)?.state === 'watching'
 
   const onNote = useCallback((text: string, tone: 'plain' | 'bad' = 'plain') => setNote({ id: Date.now(), text, tone }), [])
+  // A short video of a match, for whoever was in it. Whoever has won gets the end of it, and that he has won only the site says.
+  const inner = useMemo(() => ({ get current() { return frame.current?.el() ?? null } }), [])
+  const clip = useClip(inner, { title: game.name, logo: game.free ? null : game.logo, player: useMyName() }), { runStart: clipStart, runEnd: clipEnd, won: clipWon } = clip
+  const filmed = phase === 'match' && !watching, won = match?.got?.won === true
+  useEffect(() => { if (!filmed) return; clipStart(); return clipEnd }, [filmed, clipStart, clipEnd])
+  useEffect(() => { if (won && !filmed) clipWon() }, [won, filmed, clipWon])
+
   const focusGame = useCallback(() => frame.current?.focus(), [])
   const chat = useChat({ link, view, playing, covered: sheet, focusGame, onNote })
   useEffect(() => { if (news) onNote(news.text) }, [news, onNote])
@@ -209,6 +219,8 @@ export function RoomWindow({ game, account, link, view, onAlone, onAgain, onChan
               <span className="h-1 w-12 rounded-full bg-white/70 shadow-[0_0_0_1px_rgb(0_0_0/0.25)] transition group-hover:bg-white" />
             </button>
           )}
+
+          {!playing && <ClipButton clip={clip} className="bottom-[calc(var(--bottom,0px)+1rem)]" />}
 
           <ChatOver chat={chat} playing={playing} docked={docked} side={side} hint={!!room && room.people.length > 1 && (phase === 'waiting' || phase === 'countdown' || (worthId !== null && fresh === worthId))} />
 

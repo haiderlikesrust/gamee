@@ -28,6 +28,9 @@ const NAV = [
   { href: '/docs', label: 'Docs' },
 ]
 
+/** In the menu of a phone and in the footer. The row at the top has no place for more. */
+const MORE = [{ href: '/building', label: 'Building now' }]
+
 export function Shell({ mode, children }: { mode: ChainMode; children: ReactNode }) {
   return (
     <ToastProvider>
@@ -106,7 +109,7 @@ function Header() {
       </div>
       <Sheet open={menu} onClose={() => setMenu(false)} title="Menu">
         <nav aria-label="Menu" className="-mx-2 flex flex-col">
-          {nav.map((n) => (
+          {[...nav, ...MORE].map((n) => (
             <Link key={n.href} href={n.href} onClick={() => setMenu(false)} aria-current={path === n.href ? 'page' : undefined}
               className="flex h-14 items-center rounded-control px-3 font-display text-xl font-medium text-ink-2 aria-[current=page]:text-ink">
               {n.label}
@@ -133,7 +136,7 @@ function Footer() {
           <p className="mt-3 max-w-md text-sm text-ink-3">Coins can lose all their value, and games are written by AI and can break. Only spend what you can afford to lose.</p>
         </div>
         <nav aria-label="Footer" className="-mx-3 flex flex-wrap">
-          {nav.map((n) => <Link key={n.href} href={n.href} className="flex h-11 items-center rounded-control px-3 text-sm font-medium text-ink-2 hover:text-ink">{n.label}</Link>)}
+          {[...nav, ...MORE].map((n) => <Link key={n.href} href={n.href} className="flex h-11 items-center rounded-control px-3 text-sm font-medium text-ink-2 hover:text-ink">{n.label}</Link>)}
         </nav>
       </div>
     </div></footer>
