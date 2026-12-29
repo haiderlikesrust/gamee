@@ -118,6 +118,20 @@ export function newlyIn(never: Never[], root: string, start: string, wanted: str
   })
 }
 
+/** A line about what must never be in that a text of ours speaks of. The same rule for words as above, and a list of things is read thing by thing. */
+export function neverIn(never: readonly string[], text: string): string | null {
+  const said = wordsIn(text)
+  for (const line of never) {
+    // "guns, but only water pistols": the second half is what is wanted.
+    const wanted = line.split(/\b(?:but|only|except|instead)\b/i)[0]!, things = [wanted, ...wanted.split(/[,;.\n]|\b(?:and|or|nor)\b/i)]
+    for (const thing of things) {
+      const words = [...wordsIn(thing)].filter((w) => w.length > 2 && !COMMON.has(w))
+      if (words.length <= 3 && words.some((w) => said.has(w))) return line
+    }
+  }
+  return null
+}
+
 const scan = (c: Context & { ws: { root: string } }, never: Never[]) => newlyIn(never, c.ws.root, path.join(versionDir(c.game.id, c.from), 'src'), [storedBrief(c.game.id)?.game ?? '', ...(storedBrief(c.game.id)?.must ?? []).map((m) => m.text)].join(' '))
 const sayFound = (found: ReturnType<typeof newlyIn>) => found.map((f) => `${f.line.id} ("${f.word}" is new in the code)`).join(', ')
 

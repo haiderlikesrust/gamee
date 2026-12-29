@@ -5,6 +5,7 @@ import { MILESTONES, type GameLook, type TemplateId } from '../types'
 import { askFromWords } from './ai/ask'
 import { saysOf, canHere, cannotIn, cannotSay, entryOf, madeHere, type CanId, type Made } from './ai/ask/can'
 import { failedTries, isBuilt, MAX_ATTEMPTS, planOf } from './ai/jobs'
+import { dropPlan, planShown, type PlanShown } from './ai/design'
 import { openLines } from './ai/lock'
 import { templateManifest } from './ai/plan'
 import { get, kvGet, publishChanges, run, tx, type GameRow } from './db'
@@ -149,6 +150,8 @@ export interface BriefView {
   look: GameLook
   /** With the demo builder nothing is checked off. */
   demo: boolean
+  /** What the AI has planned before the first build, and how far the game is from its starting game. Only for a game that has a plan. */
+  plan?: PlanShown
 }
 
 export function briefView(row: GameRow): BriefView {
@@ -164,8 +167,9 @@ export function briefView(row: GameRow): BriefView {
     return { ...m, state: !comes ? 'late' : d && !d.ok ? 'tried' : 'next', ...(comes && { comes }), ...(d?.why && { why: d.why }) }
   })
   const made = madeOf(row)
+  const plan = planShown(row)
   const still = brief.never.flatMap((text) => { const d = done[stillId(text)]; return d && !d.ok ? [{ text, n: d.n }] : [] })
-  return { brief, must, still, not: putAside(brief.not, made), fresh: !saved, recovered: kvGet(`recovered:${row.id}`) !== undefined, look: made.look, demo: env().AI_MODE === 'demo' }
+  return { brief, must, still, not: putAside(brief.not, made), fresh: !saved, recovered: kvGet(`recovered:${row.id}`) !== undefined, look: made.look, demo: env().AI_MODE === 'demo', ...(plan && { plan }) }
 }
 
 /** For a game that was launched without one: what its description says, as a start. */
@@ -185,6 +189,8 @@ export function updateBrief(row: GameRow, wallet: string, input: unknown): Brief
   if (open) fail(409, open.code, `${open.text} When you mean something else by it, say so.`)
   tx(() => {
     const saved = saveBrief(row.id, next, old)
+    // The plan of the AI was made for the text and the lines from before. More of them change nothing about it.
+    if (saved && (saved.game !== plain(old.game) || old.must.some((m) => !saved.must.some((x) => x.text === plain(m.text))))) dropPlan(row.id)
     if (JSON.stringify(before) !== JSON.stringify(saved)) publishChanges(row.id, ['The creator changed the brief, which says what the AI should build. It counts from the next build step.'])
   })
   return briefView(row)

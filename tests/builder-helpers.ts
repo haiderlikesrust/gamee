@@ -16,7 +16,10 @@ export const MANIFEST = {
 }
 export const MAIN = `import { defineGame } from '@ploot/engine'\nimport { speed } from './rules.js'\nexport default defineGame({ speed })\n`
 
-/** Call before importing any server module: they read the environment and the working folder. */
+/**
+ * Call before importing any server module: they read the environment and the working folder. The plan before the first build
+ * is off, because these tests script every answer of the model. tests/design.test.ts and builder-cost.test.ts have it on.
+ */
 export function sandbox(env: Record<string, string> = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'ploot-builder-'))
   const template = path.join(root, 'games/templates/fps')
@@ -30,7 +33,7 @@ export function sandbox(env: Record<string, string> = {}) {
   writeFileSync(path.join(template, 'main.js'), MAIN)
   writeFileSync(path.join(template, 'rules.js'), 'export const speed = 3\n')
   process.chdir(root)
-  Object.assign(process.env, { DATA_DIR: path.join(root, 'data'), CHAIN_MODE: 'demo', AI_MODE: 'openrouter', OPENROUTER_API_KEY: 'test-key-not-real', STARTER_BUDGET_USD: '0.5', TARGET_BUDGET_USD: '100', ...env })
+  Object.assign(process.env, { DATA_DIR: path.join(root, 'data'), CHAIN_MODE: 'demo', AI_MODE: 'openrouter', OPENROUTER_API_KEY: 'test-key-not-real', STARTER_BUDGET_USD: '0.5', TARGET_BUDGET_USD: '100', DESIGN_FIRST: 'off', ...env })
   return root
 }
 

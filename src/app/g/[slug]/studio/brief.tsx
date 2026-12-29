@@ -92,6 +92,12 @@ export function Brief({ game, words }: { game: GameDetail; words: Words }) {
               <TextButton className="ml-0!" onClick={() => document.getElementById('earn-first')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}>Set it now</TextButton>
             </Lines>
           )}
+          {view.plan && (
+            <Lines title="The plan of the AI" text="The AI wrote this before the first build. What you say above counts more.">
+              <ul className="space-y-2.5 py-2">{view.plan.lines.map((l) => <li key={l.say} className="text-[15px] leading-relaxed text-ink-2 [overflow-wrap:anywhere]"><b className="font-semibold text-ink">{l.say}.</b> {l.text}</li>)}</ul>
+              {view.plan.points !== undefined && <p className="py-1 text-[15px] leading-relaxed text-ink-2 [overflow-wrap:anywhere]"><b className="font-semibold text-ink">{view.plan.points} of 100</b> for being another game than the one it started from. {view.plan.same?.length ? `Still alike: ${view.plan.same.join(' ')}` : ''}</p>}
+            </Lines>
+          )}
           {view.not.length > 0 && (
             <Lines title="Not in it, and why">
               <ul className="space-y-2.5 py-2">{view.not.map((n) => <li key={n.wish} className="text-[15px] leading-relaxed text-ink-2"><b className="font-semibold text-ink [overflow-wrap:anywhere]">“{n.wish}”</b> {n.says}{n.settled && <span className="block text-ink [overflow-wrap:anywhere]">{n.settled}</span>}</li>)}</ul>

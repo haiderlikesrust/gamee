@@ -74,6 +74,8 @@ const schema = z.object({
   DEMO_AI_LIMIT_USD: num(5, 0, 1000),
   /** What short questions to a small model may cost in one day, for all visitors together: the plan of a new game, a rule in somebody's own words. After that the words alone decide. */
   PLANS_USD_PER_DAY: num(5, 0, 1000),
+  /** on: before the first code of a new game the AI writes a plan for it, and the build is compared with its starting game, see design.ts and differs.ts. off: neither, also for games that have a plan. */
+  DESIGN_FIRST: oneOf(['on', 'off'], 'on'),
   MODEL_CLAUDE: z.preprocess(blankAsUndefined, z.string().default('anthropic/claude-opus-5.6')),
   MODEL_CHATGPT: z.preprocess(blankAsUndefined, z.string().default('openai/gpt-6.2-sol')),
   MODEL_PLANNER: z.preprocess(blankAsUndefined, z.string().default('anthropic/claude-haiku-5.5')),

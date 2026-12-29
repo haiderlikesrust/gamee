@@ -64,12 +64,22 @@ const BRIEF: Brief = {
   not: [{ wish: 'multiplayer', id: 'together' }, { wish: 'wins fee pot', id: 'pot' }, { wish: 'cod', id: 'brands' }],
 }
 
+/** A plan as long as one can be, so that no real one costs more to write or to read. */
+const long = (n: number) => 'A bathroom as large as a valley with taps and tiles and foam. '.repeat(5).slice(0, n - 1).trim()
+const PLAN = {
+  title: 'Tile Rush', world: long(180), picture: long(220), hands: long(200), choice: long(220), move: { name: 'Tap swing', what: long(280), when: 'somebody swings around a tap', taught: long(180), miss: long(180) },
+  camera: long(120), handling: long(120), goal: long(180), end: long(140), art: long(180), screen: long(140), sound: long(140), parts: Array.from({ length: 8 }, (_, i) => ({ name: `Part number ${i}`, is: 'change', note: long(120) })),
+}
+const EYES = { world: 0, things: 0, art: 0, screen: 0, same: [long(130), long(130), long(130)], order: long(350) }
+/** Tokens a small model thinks before it answers, with effort low. */
+const THOUGHT = 600
+
 interface Work { bytes: number; reasoning: number }
-interface Result { status: string; usd: number; turns: number; written: number; firstUsd: number; prompt: number; trims: number }
+interface Result { status: string; usd: number; turns: number; written: number; firstUsd: number; prompt: number; trims: number; /** What the plan and the comparison cost, in dollars, and the tokens that went in and came out. */ extra: number; asked: string[] }
 
 /** Works until the builder stops it: one new file per turn, a file read back on every second, a playtest on every third. */
-async function simulate(o: { builder: string; milestone: 'playable' | 'core'; /** starter: what a launch leaves for the first build, worked out by the site itself. */ budget: number | 'starter'; /** The budget of the whole build in dollars. */ target?: number; /** Creator fees that are there already, in dollars. */ earned?: number; work: Work; brief?: Brief; build?: Build; /** The second game of a mix. All of it that may be read is read. */ second?: string }): Promise<Result> {
-  const id = `cost-${o.builder}-${o.budget}${o.brief ? '-brief' : ''}${o.target ? `-${o.target}-${o.earned ?? 0}` : ''}${o.build ? '-orders' : ''}${o.second ? '-mix' : ''}-${perToken}`.replace('.', '-')
+async function simulate(o: { builder: string; milestone: 'playable' | 'core'; /** starter: what a launch leaves for the first build, worked out by the site itself. */ budget: number | 'starter'; /** The budget of the whole build in dollars. */ target?: number; /** Creator fees that are there already, in dollars. */ earned?: number; work: Work; brief?: Brief; build?: Build; /** The second game of a mix. All of it that may be read is read. */ second?: string; /** With a plan before the build and the comparison after it. The builder says it is done after so many turns. */ plan?: number }): Promise<Result> {
+  const id = `cost-${o.builder}-${o.budget}${o.brief ? '-brief' : ''}${o.target ? `-${o.target}-${o.earned ?? 0}` : ''}${o.build ? '-orders' : ''}${o.second ? '-mix' : ''}${o.plan ? `-plan${o.plan}` : ''}-${perToken}`.replace('.', '-')
   D.run(`INSERT INTO games(id, slug, status, prompt, template, builder, name, symbol, description, logo, cover, economy, creator, treasury, target_usd, created_at, launched_at)
          VALUES(?,?,'live',?,'fps',?,'Frost Line','FROST','Hold the line in the snow.','/x.webp',NULL,?,?,'t',?,1,1)`,
     // A creator of its own, because a wallet gets the starter money at once for two coins a day only.
@@ -82,9 +92,15 @@ async function simulate(o: { builder: string; milestone: 'playable' | 'core'; /*
   if (o.second) D.run('UPDATE games SET second = ? WHERE id = ?', o.second, id)
   router.chats = []
   let sent: string[] = []
-  const r: Result = { status: '', usd: 0, turns: 0, written: 0, firstUsd: 0, prompt: 0, trims: 0 }
+  const r: Result = { status: '', usd: 0, turns: 0, written: 0, firstUsd: 0, prompt: 0, trims: 0, extra: 0, asked: [] }
   const answer = (seen: Seen) => {
     const price = router.prices[seen.body.model] ?? PRICE
+    if (!seen.body.tools) {
+      const plan = textOf(seen.body.messages[0]).includes('You plan a small'), tokens = tokensOf(seen.body.messages) + tokensOf((seen.body as { response_format?: unknown }).response_format), said = JSON.stringify(plan ? PLAN : EYES), out = Math.min(tokensOf(said) + THOUGHT, seen.body.max_tokens)
+      const usd = tokens * Number(price.prompt) + out * Number(price.completion)
+      r.extra += usd; r.asked.push(`${plan ? 'plan' : 'comparison'} ${tokens} in, ${out} out, $${usd.toFixed(4)}`)
+      return router.tools([], { text: said, cost: usd, tokens: [tokens, out] })
+    }
     const all: unknown[] = [seen.body.tools, ...seen.body.messages]
     const now = all.map(textOf)
     let same = 0
@@ -100,6 +116,7 @@ async function simulate(o: { builder: string; milestone: 'playable' | 'core'; /*
     const calls: [string, Record<string, unknown>][] = [['write_file', { path: o.milestone === 'playable' ? `new${turn}.js` : file, content }]]
     if (turn % 2 === 0) calls.push(['read_file', { path: turn % 4 ? 'enemies.js' : 'main.js' }])
     if (turn % 3 === 0) calls.push(['playtest', {}])
+    if (o.plan && turn - r.asked.length >= o.plan) calls.push(['finish', { notes: 'New things for players.', checklist: [...BRIEF.must.map((m) => ({ id: m.id, ok: true, note: 'new2.js does it' })), ...BRIEF.never.map((_, i) => ({ id: `never-${i + 1}`, ok: true, note: 'nowhere' }))] }])
     if (o.second && turn < 8) calls.push(['read_second', { file: ['TEMPLATE.md', 'kart.js', 'racers.js', 'track.js', 'rivals.js', 'main.js', 'gadgets.js'][turn - 1]! }])
     const out = Math.min(tokensOf(calls) + o.work.reasoning, seen.body.max_tokens)
     r.written += content.length
@@ -145,6 +162,24 @@ test('and it does with a brief, which stands in every request', async () => {
   expect(r.status).toBe('passed')
   expect(r.usd).toBeLessThanOrEqual(0.42)
   expect(r.turns).toBeGreaterThanOrEqual(8)
+})
+
+// The prices of the small model: what it costs today, and what it would cost when somebody sets it to the model of a first build.
+test.each([['the small model', { prompt: '0.0000001', completion: '0.0000005', input_cache_write: '0.000000125', input_cache_read: '0.00000001' }, 4], ['a model as dear as the builder', PRICE, 3]])('the plan and the comparison together stay under five cents, with %s', async (name, price, turns) => {
+  perToken = MEASURED
+  env().DESIGN_FIRST = 'on'
+  router.prices['anthropic/claude-haiku-5.5'] = price
+  const forget = () => { D.run(`DELETE FROM kv WHERE key = 'openrouter.models'`); O.useFakeOpenRouter(router.url) }
+  forget()
+  try {
+    const r = await simulate({ builder: 'claude', milestone: 'playable', budget: 'starter', work: { bytes: 2_400, reasoning: 400 }, brief: BRIEF, plan: turns })
+    report(`a plan and a comparison with ${name}: $${r.extra.toFixed(4)} for ${r.asked.join('; ')}`, r)
+    expect(r.status).toBe('passed')
+    expect(r.asked[0]).toMatch(/^plan/)
+    expect(r.asked.length).toBeLessThanOrEqual(2)
+    expect(r.extra).toBeLessThan(0.05)
+    expect(r.usd).toBeLessThanOrEqual(0.42)
+  } finally { perToken = USUAL; env().DESIGN_FIRST = 'off'; delete router.prices['anthropic/claude-haiku-5.5']; forget() }
 })
 
 test('and it does with as many tokens as a real build had', async () => {

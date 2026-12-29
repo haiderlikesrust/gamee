@@ -178,6 +178,7 @@ Before real money, make the secret on your own computer: `node -e "console.log(r
 | `TESTERS_HERE` | worker | 2 |
 | `TESTERS`, `TESTERS_KEY` | worker | only the test programs on this server |
 | `BUILDS_AT_ONCE` | worker | 2, and 2 more for each game that can be tested at the same time |
+| `DESIGN_FIRST` | web and worker | `on`. Before the first code of a new game the AI writes a plan for it, and the build is compared with its starting game. `off` switches both off, and games are built as before |
 | `PLANS_USD_PER_DAY` | web | 5. What the plans and questions before a launch may cost in one day, for all visitors together |
 
 `TRADE_FEE_BPS`, `START_CAP_USD`, `BOND_CAP_USD` and `PLATFORM_MINT` are from before coins launched on pump.fun. They do nothing any more, and the log says so while they are still there: take them out. Fee, start and bonding are what pump.fun has set, and your own coin is chosen on the admin page.
