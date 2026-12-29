@@ -160,7 +160,7 @@ describe('the check at the end', () => {
     const g = await newGame({ brief: { ...BRIEF, must: [], never: ['Guns.'] } })
     const view = () => B.briefView(D.get('SELECT * FROM games WHERE id = ?', g)!)
     const bad = finish([{ id: 'never-1', ok: false, note: 'The whole starting game is about guns.' }])
-    router.replies = [router.tools([write('a.js', 'export const lamps = 1\n'), bad]), router.tools([bad])]
+    router.replies = [router.tools([write('a.js', 'export const lamps = 1\n'), ['edit_file', { path: 'main.js', old: 'defineGame({ speed })', new: 'defineGame({ speed, lamps: 1 })' }], bad]), router.tools([bad])]
     const id = job(g, 'playable')
     await runJob(id)
     expect(task()).toMatch(/may wait for the next step/)

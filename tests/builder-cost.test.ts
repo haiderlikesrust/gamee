@@ -115,6 +115,8 @@ async function simulate(o: { builder: string; milestone: 'playable' | 'core'; /*
     const file = `part${turn % 24}.js`
     const content = `export const part = '${`${turn} `.padEnd(o.work.bytes, 'x')}'\n`
     const calls: [string, Record<string, unknown>][] = [['write_file', { path: o.milestone === 'playable' ? `new${turn}.js` : file, content }]]
+    // A first version that changes nothing for players is not taken.
+    if (o.milestone === 'playable' && turn - r.asked.length === 1) calls.push(['edit_file', { path: 'main.js', old: 'Building the town', new: 'Building the harbour' }])
     if (turn % 2 === 0) calls.push(['read_file', { path: turn % 4 ? 'enemies.js' : 'main.js' }])
     if (turn % 3 === 0) { calls.push(['playtest', {}]); pt.busy = o.milestone === 'playable' && !o.plan }
     if (o.plan && turn - r.asked.length >= o.plan) calls.push(['finish', { notes: 'New things for players.', checklist: [...BRIEF.must.map((m) => ({ id: m.id, ok: true, note: 'new2.js does it' })), ...BRIEF.never.map((_, i) => ({ id: `never-${i + 1}`, ok: true, note: 'nowhere' }))] }])

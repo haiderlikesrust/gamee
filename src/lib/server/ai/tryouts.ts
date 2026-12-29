@@ -56,11 +56,11 @@ export function gateOf(g: GameRow, kind: JobKind, now = Date.now()): { ends: num
 export async function keep(g: GameRow, job: JobRow, f: Finished, gate: { ends: number; asked: boolean }, onKept: () => void): Promise<void> {
   const id = nanoid(), dir = tryDir(g.id, id)
   try {
-    await stage(g.id, dir, f.src, f.tested)
+    const { tested } = await stage(g.id, dir, f.src, f.tested)
     tx(() => {
       onKept()
       run('INSERT INTO tryouts(id, game_id, job_id, card, status, base_n, notes, playtest, rooms, made_at, ends_at, closed_at, outcome) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
-        id, g.id, job.id, cardOf(job), 'open', g.version_n, f.notes, JSON.stringify(f.tested.report), roomsTested(f.tested.report.rooms), Date.now(), gate.ends, gate.asked ? null : Date.now(), JSON.stringify({ brief: f.brief, redo: f.redo, from: f.from } satisfies Outcome))
+        id, g.id, job.id, cardOf(job), 'open', g.version_n, f.notes, JSON.stringify(tested.report), roomsTested(tested.report.rooms), Date.now(), gate.ends, gate.asked ? null : Date.now(), JSON.stringify({ brief: f.brief, redo: f.redo, from: f.from } satisfies Outcome))
       const left = gate.ends - Date.now(), hours = Math.max(1, Math.round(left / HOUR))
       const when = left < 1.5 * HOUR ? 'an hour' : hours < 48 ? `${hours} hours` : `${Math.round(left / DAY)} days`
       addEvent(g.id, 'good', 'look', gate.asked ? `A new version has passed its tests and is with the creator. Without an answer it goes live after ${when}.` : 'A new version has passed its tests. It goes live when the running contest is over.', job.id)
@@ -80,7 +80,7 @@ async function stage(gameId: string, dir: string, src: string, tested: Tested | 
     const built = await build(src, next, gameId)
     if ('problems' in built) throw new NotAsItIs(built.problems)
     copySource(src, path.join(next, 'src'))
-    const t = tested && isFull(tested.report) ? tested : { hash: hashSource(src), ...await playtest(gameId, next, { twice: true }) }
+    const t = tested && isFull(tested.report) && tested.hash === hashSource(src) ? tested : { hash: hashSource(src), ...await playtest(gameId, next, { twice: true }) }
     if (!t.report.ok) throw new NotAsItIs(t.report.reasons.join(' '))
     if (t.report.rooms === undefined) t.report.rooms = await testTogether(gameId, next)
     if (t.screenshot) writeFileSync(path.join(next, 'screenshot.jpg'), t.screenshot)
@@ -239,7 +239,8 @@ async function tend(t: TryoutRow, now = Date.now()): Promise<string | void> {
       wentLive(job, n, { ...o, notes: t.notes, src })
     },
   })
-  noteSame(g.id, n, reportOf(t).again)
+  // From the version, because publish() may have played it again.
+  noteSame(g.id, n, (JSON.parse(get<{ p: string }>('SELECT playtest p FROM versions WHERE game_id = ? AND n = ?', g.id, n)!.p) as PlaytestReport).again)
   removeDir(tryDir(g.id, t.id))
   return `version ${n} is live`
 }
