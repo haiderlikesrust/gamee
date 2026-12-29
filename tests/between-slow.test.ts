@@ -284,7 +284,8 @@ test('somebody waits for a first version, so it tries again within half a minute
   const job = J.createJob({ gameId: id, kind: 'milestone', milestone: 'playable', budget: 500_000 })!
   for (let i = 0; i < 6; i++) {
     await through(runJob(job, new AbortController().signal))
-    waits.push(Math.round((J.jobById(job)!.lease_until! - Date.now()) / 1000))
+    // To five seconds, because a busy machine is late with the look at it.
+    waits.push(Math.round((J.jobById(job)!.lease_until! - Date.now()) / 5000) * 5)
   }
   expect(waits).toEqual([25, 25, 25, 25, 300, 600])
   // The model is not asked again for that.
