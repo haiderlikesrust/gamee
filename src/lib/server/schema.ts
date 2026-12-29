@@ -221,6 +221,18 @@ CREATE TABLE IF NOT EXISTS covers (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS covers_open ON covers(next_at) WHERE state IN ('waiting','painting');
 
+-- Where the time of a build went, one row for every request to the model and for every part of a test. See ai/times.ts.
+CREATE TABLE IF NOT EXISTS job_times (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id TEXT NOT NULL,
+  game_id TEXT NOT NULL,
+  what TEXT NOT NULL,
+  ms INTEGER NOT NULL,
+  info TEXT NOT NULL,
+  at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS job_times_job ON job_times(job_id, at);
+
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   game_id TEXT NOT NULL,

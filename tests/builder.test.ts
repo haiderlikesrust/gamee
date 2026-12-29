@@ -490,6 +490,24 @@ test('in the middle of a build only the play is tested, and everything once for 
   expect([liveNow(first), router.chats.length, pt.kinds]).toEqual([2, 1, ['quick', 'rest']])
 })
 
+test('where the minutes of a build went is written down, and not a word of what was said', async () => {
+  const g = await newGame()
+  router.replies = [router.tools([quicker(), ['playtest', {}]]), router.tools([['finish', { notes: 'Quicker.' }]])]
+  const id = job(g, 9_000_000)
+  await runJob(id)
+  const rows = D.all<{ what: string; ms: number; info: string; game_id: string }>('SELECT what, ms, info, game_id FROM job_times WHERE job_id = ? ORDER BY id', id)
+  expect(rows.map((r) => r.what)).toEqual(['ask', 'bundle', 'ask', 'bundle', 'rooms'])
+  expect(rows.every((r) => r.ms >= 0 && r.game_id === g)).toBe(true)
+  const ask = JSON.parse(rows[0]!.info) as Record<string, unknown>
+  expect(ask).toMatchObject({ model: expect.any(String), first: expect.any(Number), in: expect.any(Number), out: expect.any(Number), usd: expect.any(Number), ok: true })
+  expect(rows.map((r) => r.info).join()).not.toContain('quicker')
+  // Outside of a build nothing is.
+  const { noteTime } = await import('../src/lib/server/ai/times')
+  const count = () => D.get<{ n: number }>('SELECT COUNT(*) n FROM job_times')!.n, before = count()
+  noteTime('ask', 5)
+  expect(count()).toBe(before)
+})
+
 test('nothing goes live when nobody has looked whether a run comes out the same twice', async () => {
   const g = await newGame(), src = path.join(root, 'untested')
   V.copySource(path.join(V.versionDir(g, 1), 'src'), src)

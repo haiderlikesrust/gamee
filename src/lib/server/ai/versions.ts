@@ -18,6 +18,7 @@ import { ASSET_EXT, bundle, formatViolations, listFiles, manifestText, readManif
 import { withoutWords } from './read/moments'
 import type { SameTest } from './same'
 import { templateDir, templateProblem } from './templates'
+import { timed } from './times'
 import { withoutTester } from './tester'
 import { roomsTested, testTogether } from './roomtest'
 import { droppedBy } from './wiring'
@@ -160,7 +161,7 @@ export async function publish(p: PublishInput): Promise<number> {
     // together it is tested after that, by testRoomsNext(). And when other new coins wait for their first version it comes after
     // those too: until then people go on playing together as in the version before, unless this one has other ways to do it.
     const open = tested !== undefined && tested.report.rooms === undefined && playsTogether(p.gameId), after = open && firstsWait(p.gameId) && sameWays(p.gameId, built.manifest)
-    if (open && !after) tested!.report.rooms = await testTogether(p.gameId, out)
+    if (open && !after) tested!.report.rooms = await timed('rooms', () => testTogether(p.gameId, out))
     const rooms = p.trustedTemplate ? (built.manifest.rooms.length ? 'works' : null) : after ? 'works' : roomsTested(tested?.report.rooms)
     if (tested?.screenshot) writeFileSync(path.join(out, 'screenshot.jpg'), tested.screenshot)
     moveDir(path.join(staging, 'src'), path.join(out, 'src'))

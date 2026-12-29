@@ -43,7 +43,8 @@
     "recover": "tsx scripts/recover.ts",
     "move-treasuries": "tsx scripts/move-treasuries.ts",
     "backup": "tsx scripts/backup.ts",
-    "restore": "tsx scripts/restore.ts"
+    "restore": "tsx scripts/restore.ts",
+    "times": "tsx scripts/build-times.ts"
   },
   "dependencies": {
     "@solana/spl-token": "^0.4.15",

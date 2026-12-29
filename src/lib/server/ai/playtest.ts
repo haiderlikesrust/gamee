@@ -17,6 +17,7 @@ import { comesOutSame, describeSame, type SameTest } from './same'
 import { describeSave, savesToTry } from './saves-tried'
 import { latest, provenIn, secondOf } from './second'
 import { onStage, sleep, TooSlowHere, type Stage } from './stage'
+import { timed } from './times'
 import { framesOf, pictures } from './watch'
 import { hooksOf, lackingFor } from './wiring'
 
@@ -170,9 +171,9 @@ export async function playtest(gameId: string, dir: string, opts: PlaytestOption
   }, { at: opts.at })
   const before = opts.after, known = before && readManifest(dir)
   if (known && 'manifest' in known) setUp(known.manifest)
-  let { crashed, lost, seen, ...result } = before ? { ...before, report: { ...before.report }, crashed: false, lost: false, seen: before.seen ?? [] } : await all()
+  let { crashed, lost, seen, ...result } = before ? { ...before, report: { ...before.report }, crashed: false, lost: false, seen: before.seen ?? [] } : await timed('play', all, (r) => ({ ok: r.report.ok }))
   // A page also crashes when other programs leave it no memory. Twice in a row is the game.
-  if (crashed || lost) ({ crashed, lost, seen, ...result } = await all())
+  if (crashed || lost) ({ crashed, lost, seen, ...result } = await timed('play', all, (r) => ({ ok: r.report.ok })))
   if (lost && result.report.software) throw Object.assign(new TooSlowHere('The part of the browser that draws ended twice on this machine. It may be short of memory.'), { where: result.where })
   if (lost) Object.assign(result.report, { ok: false, reasons: [...result.report.reasons, 'The graphics card gave up twice. Look for an endless loop in a shader, or for pictures and models that take too much memory.'] })
   // The browser above is closed by now. Two of them at once would wait for each other.
@@ -181,9 +182,9 @@ export async function playtest(gameId: string, dir: string, opts: PlaytestOption
     result.report.second = proven()
     // What also happens to somebody who presses nothing comes from a clock and from no player.
     const until = Math.max(0, ...seen.filter((x) => result.report.second!.includes(x.key)).map((x) => latest(x.ms)))
-    if (until && result.report.ok && game && !opts.quick) result.report.second = proven(await rungAlone(gameId, dir, game, second.prove, until, opts))
+    if (until && result.report.ok && game && !opts.quick) result.report.second = proven(await timed('alone', () => rungAlone(gameId, dir, game!, second.prove, until, opts)))
   }
-  if (opts.twice && !opts.quick && result.report.ok && game) result.report.again = await comesOutSame(gameId, dir, game, opts.signal)
+  if (opts.twice && !opts.quick && result.report.ok && game) result.report.again = await timed('twice', () => comesOutSame(gameId, dir, game!, opts.signal), (a) => ({ same: a.same, runs: a.runs }))
   return { ...result, seen }
 }
 

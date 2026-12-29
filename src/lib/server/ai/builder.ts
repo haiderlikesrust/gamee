@@ -33,6 +33,7 @@ import { describeSame, NOT_SAME } from './same'
 import { PlaytestUnavailable, requirePlaytest, sleep, TooSlowHere } from './stage'
 import { speedOf } from './speeds'
 import { checkManifest, fileTool, publicText, texturePath, ToolError, TOOLS, type Workspace } from './tools'
+import { onClock, timed } from './times'
 import { costOf, gateOf, keep, noteSame, wentLive } from './tryouts'
 import { build, copySource, hashSource, jobDir, publish, removeDir, snapshot, tryDir, versionDir, versionFile, type Tested } from './versions'
 
@@ -104,6 +105,10 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
   const found = jobById(jobId)
   const job = found?.status === 'queued' ? claimJob(jobId) : found
   if (!job || job.status !== 'running') return
+  return onClock(job.id, job.game_id, () => runClaimed(job, signal))
+}
+
+async function runClaimed(job: JobRow, signal: AbortSignal): Promise<void> {
   const work = jobDir(job.game_id, job.id)
   const out = `${work}-out`
   noteStep(job.id, 'read')
@@ -180,7 +185,7 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
         signal.addEventListener('abort', stop, { once: true })
       }),
       async test({ full = true, after } = {}) {
-        const built = await build(work, out, game.id)
+        const built = await timed('bundle', () => build(work, out, game.id))
         if ('problems' in built) return { ok: false, text: `FAILED before playing. Fix this first:\n${built.problems}` }
         const hash = hashSource(work)
         if (known?.hash === hash) {
@@ -229,11 +234,11 @@ export async function runJob(jobId: string, signal: AbortSignal = new AbortContr
       },
       async testRooms(t) {
         // The last build in `out` can be of other files.
-        if (t.report.rooms === undefined && !('problems' in await build(work, out, game.id))) t.report.rooms = await testTogether(game.id, out, signal)
+        if (t.report.rooms === undefined && !('problems' in await build(work, out, game.id))) t.report.rooms = await timed('rooms', () => testTogether(game.id, out, signal))
       },
       async testSecond(t) {
         if (!secondOf(game) || t.report.second?.length || 'problems' in await build(work, out, game.id)) return
-        const r = await playing((begun) => playtest(game.id, out, { signal, begun, seconds: LONGER_SECONDS }))
+        const r = await timed('second', () => playing((begun) => playtest(game.id, out, { signal, begun, seconds: LONGER_SECONDS })))
         if (!r) return
         t.report.second = r.report.second
         t.report.moments = [...new Set([...t.report.moments, ...r.report.moments])]
