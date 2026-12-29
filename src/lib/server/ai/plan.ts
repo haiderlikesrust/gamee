@@ -49,7 +49,7 @@ type Ready = TemplateId[]
  * version number drops what older word lists got wrong.
  */
 const hashOf = (text: string, fit: GamePlan['fit'], ready: Ready) =>
-  createHash('sha256').update(`plan:v12:${fit === 'good' ? '' : ready.join()}:${text}`).digest('hex')
+  createHash('sha256').update(`plan:v13:${fit === 'good' ? '' : ready.join()}:${text}`).digest('hex')
 
 /** What is kept. The rest of a plan comes from the template and the words, and those are always there. */
 type Kept = Pick<GamePlan, 'template' | 'fit' | 'economy'> & { /** The second half, when only a model has found a mix. */ second?: TemplateId }
@@ -179,6 +179,9 @@ const NAME = 5
 const BEFORE_TITLE = '(?:(?<=^ (?:(?:a|an|the|i|want|make|me|build|create|please|game|clone|of|like|something|basically|its|it|s) )*)|(?<= (?:like|clone of|version of|similar to|inspired by|based on|meets) ))'
 const AFTER_TITLE = '(?= $| (?:but|clone|type|style|styled|vibes?|kinda|for|lite|remake|x|meets|with|in|or|except|like|where|ripoff|mobile|game|\\d) )'
 
+/** Words of other languages for a kind, by which mix-read.ts finds it too. */
+const ABROAD = new Map<TemplateId, RegExp>()
+
 const RULES: Rule[] = (() => {
   const out: Rule[] = []
   const length = (w: string) => w.split(' ').length
@@ -191,7 +194,8 @@ const RULES: Rule[] = (() => {
     add(t, t, NAME, names.filter((w) => !ORDINARY.has(w)), `${t}.famous`)
     const titles = [...names.filter((w) => ORDINARY.has(w)), ...(g.titles ?? [])]
     if (titles.length) add(t, t, NAME, titles.map((w) => `${BEFORE_TITLE}${w}${AFTER_TITLE}`), `${t}.famous`)
-    add(t, t, NAME, [...g.does[0]!, ...g.abroad])
+    add(t, t, NAME, [...g.does[0]!, ...g.abroad], `${t}.name`)
+    ABROAD.set(t, new RegExp(`^(?:${g.abroad.join('|').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')})$`))
     for (const words of g.does.slice(1)) add(t, t, 4, words)
     for (const [points, ...words] of g.about) add(t, t, points, words)
   }
@@ -226,12 +230,16 @@ const PHRASES = [...Object.values(GENRES).flatMap((g) => [...g.does.flat(), ...g
 const KNOWN = new Set([...REAL_WORDS, ...NAMES, ...PHRASES.flatMap((w) => w.split(' '))])
 const shorter = (w: string) => [...w].map((_, i) => w.slice(0, i) + w.slice(i + 1))
 /** Long enough to recognise with a letter wrong, and worth recognising. */
-const TELLING = new Set([...NAMES, ...PHRASES].filter((w) => w.length > 5 && !w.includes(' ')))
+const TELLING = new Set([...NAMES, ...PHRASES, 'blocky', 'racing', 'battle', 'defense', 'defence', 'league'].filter((w) => w.length > 5 && !w.includes(' ')))
 const MISSING_ONE = new Map([...TELLING].flatMap((w) => shorter(w).map((s) => [s, w] as const)))
+/** So common, and so often typed in a hurry, that five letters are enough: "bloky", "racng". */
+const HURRIED = new Map(['blocky', 'racing', 'battle', 'soccer', 'puzzle', 'runner', 'league'].flatMap((w) => shorter(w).map((s) => [s, w] as const)).filter(([s, w]) => s[0] === w[0] && !['block', 'league'].includes(s)))
 const letters = (w: string) => [...w].sort().join('')
 
 /** "mincraft", "platfromer" and "windmils" mean what they look like: one letter missing, one too many, or two swapped. */
-function spelled(word: string): string {
+function spelled(typed: string): string {
+  const word = typed.replace(/([a-z])\1{2,}/g, '$1$1')
+  if (word.length === 5 && !KNOWN.has(word)) return HURRIED.get(word) ?? word
   if (word.length < 6 || word.length > 20 || KNOWN.has(word) || KNOWN.has(word.replace(/e?[sd]$/, ''))) return word
   const near = [MISSING_ONE.get(word), ...shorter(word).flatMap((s) => TELLING.has(s) ? s : letters(MISSING_ONE.get(s) ?? '') === letters(word) ? MISSING_ONE.get(s) : undefined)]
   return near.find((w) => w?.[0] === word[0]) ?? word
@@ -239,28 +247,29 @@ function spelled(word: string): string {
 
 const CHAT: Record<string, string> = {
   ...SHORT, r: 'are', n: 'and', w: 'with', em: 'them',
-  '1st': 'first', '2nd': 'second', '3rd': 'third', im: 'i m', youre: 'you re', theyre: 'they re', dont: 'don t', doesnt: 'doesn t', cant: 'can t', wont: 'won t', br: 'battle royale', isnt: 'isn t', arent: 'aren t',
+  '1st': 'first', '2nd': 'second', '3rd': 'third', im: 'i m', youre: 'you re', theyre: 'they re', dont: 'don t', doesnt: 'doesn t', cant: 'can t', wont: 'won t', br: 'battle royale', isnt: 'isn t', arent: 'aren t', eachother: 'each other', futball: 'football', maincraft: 'minecraft', mindcraft: 'minecraft',
 }
 /** For reading. A phrase never runs across a comma, so punctuation stays as a word of its own. */
 const plain = (prompt: string) => prompt.toLowerCase().replace(/\bw\/o\b/g, 'without').replace(/\bw\//g, 'with ').replace(/\//g, ' or ').replace(/%/g, ' percent ').replace(/\b(vs|mr|dr|st)\./g, '$1 ')
   .split(/[,;:!?()\n]+|\.(?=\s|$)/).map((s) => normal(s).split(' ').map((w) => CHAT[w] ?? spelled(w)).join(' ').replace(/\b(in|on) to\b/g, '$1to')).filter(Boolean).join(' , ')
+
+/** "$KART is a puzzle game", "my coin RUNNER", "for minecraft fans": the name of a coin and who it is for are no kind of game. */
+const withoutCoin = (prompt: string) => prompt.replace(/\$[a-z][a-z0-9]{1,9}(?![a-z0-9])/gi, ' ')
+  .replace(/\b(coin|token|ticker)( (?:called|named|is))? [A-Z][A-Z0-9]{2,9}\b/g, '$1').replace(/\bfor (?:the )?(?:[\w-]+ ){1,2}(?:fans|lovers)\b/gi, ' ')
 
 /**
  * What is about coins says nothing about the kind of game. "Racing where you bet coins" is about racing, and a contest
  * every 10 minutes fits every game. Left in, it only makes what was said about the game look like too little to go by.
  */
 function aboutTheGame(prompt: string): string {
-  const left = cannotIn(prompt).filter((f) => isMoney(f.id)).reduceRight((s, f) => `${s.slice(0, f.at)} ${s.slice(f.end)}`, prompt)
+  const said = withoutCoin(prompt), left = cannotIn(said).filter((f) => isMoney(f.id)).reduceRight((s, f) => `${s.slice(0, f.at)} ${s.slice(f.end)}`, said)
   // "An hourly race for the top 3" is a contest, and a race as well.
   return left.split(/(?<=[.!?;])(?=\s)|(?<=\n)/).filter((s) => canPay(s) === null || matched(withoutBrands(` ${plain(s)} `)).own).join('')
 }
 
 /** The template the words point at, whether or not it exists yet. clear is false when nothing does, or two kinds of game are about as likely. */
 export function templateFromWords(prompt: string): { template: TemplateId; clear: boolean } {
-  const all = withoutBrands(` ${plain(aboutTheGame(prompt))} `), text = withoutPacks(all)
-  const match = matched(text)
-  // Nothing but packs, so they are what the game is about.
-  const { template, clear } = match.found || text === all ? match : matched(all)
+  const { template, clear } = kindSaid(prompt)
   return { template, clear }
 }
 
@@ -271,36 +280,93 @@ export const kindInWords = (prompt: string): TemplateId | null => { const { temp
 export function kindSaid(prompt: string): Matched {
   const all = withoutBrands(` ${plain(aboutTheGame(prompt))} `), text = withoutPacks(all)
   const match = matched(text)
-  return match.found || text === all ? match : matched(all)
+  if (match.found) return match
+  // Nothing but packs, so they are what the game is about. Or nothing but what a coin cannot do, like "a slot machine".
+  const packs = text === all ? match : matched(all)
+  if (packs.found) return packs
+  const whole = matched(withoutBrands(` ${plain(prompt)} `))
+  return (whole.other && whole.other.length > 4) || (whole.own && whole.alone) ? whole : packs
 }
 
 /** other: the words for a kind of game that is none of ours. alone: something in it is done as in this kind, and in no other nearly as much, or the kind is named and no other. */
 interface Matched { template: TemplateId; clear: boolean; found: boolean; own: boolean; other: string | null; alone: boolean }
 /** What stands in a text and is not a part of something longer. */
-function hitsIn(text: string) {
+interface Hit { rule: Rule; words: number; at: number; end: number }
+function hitsIn(text: string): Hit[] {
   // Words for a game that is still hidden mean what they meant before there was one.
   const hits = RULES.filter(({ side }) => side === null || side === 'other' || !isHidden(side)).flatMap((rule) => [...text.matchAll(rule.re)].map((m) => ({ rule, words: m[0].split(' ').length, at: m.index, end: m.index + m[0].length })))
   // The longer phrase wins, so "god of war" is never read as "war" and "puzzle platformer" is not a puzzle.
   // A name counts as longer than something the player does: "dance battle with robots" is about dancing.
-  type Hit = (typeof hits)[number]
   const longer = (a: Hit, b: Hit) => a.words - b.words + (a.rule.side && b.rule.side ? (Number(a.rule.points === NAME) - Number(b.rule.points === NAME)) * 1.5 : (Number(!a.rule.side) - Number(!b.rule.side)) * 0.5)
   return hits.filter((h) => !hits.some((k) => k.at < h.end && h.at < k.end && longer(k, h) > 0))
 }
 /** The text about the game as it is read here, and what was found in it. For mix-read.ts, which looks for two kinds in one text. */
 export function hitsSaid(prompt: string) {
-  const text = withoutPacks(withoutBrands(` ${plain(aboutTheGame(prompt))} `))
-  return { text, hits: hitsIn(text).map(({ rule, at, end }) => ({ side: rule.side, name: rule.points === NAME, famous: rule.idea.endsWith('.famous'), at, end })) }
+  const text = withoutPacks(withoutBrands(` ${plain(aboutTheGame(prompt))} `)), { hits, aside } = readyIn(text)
+  return { text, hits: hits.filter((h) => !aside(h)).map(({ rule, at, end }) => ({ side: rule.side, name: rule.points === NAME, famous: rule.idea.endsWith('.famous'), abroad: rule.side !== null && rule.side !== 'other' && rule.points === NAME && ABROAD.get(rule.side)!.test(text.slice(at, end)), at, end })) }
+}
+
+/** Fighting zombies is what our shooter is about, as long as there is no game against a swarm of its own. */
+const ZOMBIES = /zombi|undead|^top down (?:shooters?|zombies?)|walking dead|зомби/
+/** Behind a kind of ours: "with a tank level, fishing and a farm" are things in it. Behind "where" or "like" they say what it is. */
+const HOLDS = / (?:with|has|have|on|in|at|against|between|also|mit|gegen|con|com|avec|\d+) /, IS_IT = / (?:where|like|but|is|as|into|about|instead|mixed|combined|crossed|merged|meets|x) /
+/** "The boss is a wrestling champion" */
+const THEY_ARE = / (?:boss|bosses|enem(?:y|ies)|hero|heroes|zombies|rivals?|opponents?|drivers?|players?|goalkeeper|keeper|monsters?|map|arena|level) (?:is|are|looks? like) (?:(?:a|an|the|all|my) )?(?:\w+ )?$/
+/** "Farm animals", "chess pieces", "a tank level" */
+const A_THING = /^ (?:levels?|modes?|pieces|animals|bench|base|bonus(?:es)?|shops?|stages?|missions?|mini ?games?|elements|parts?|quests?|figures|tables?)(?= )/
+/** Heroes and worlds of films and series. Beside a game that is named they say who is in it: "naruto runner" is a runner. */
+const HEROES = /^(?:batman|spider\W?man|superman|naruto|zoro|one piece|demon slayer|attack on titan|solo leveling|afro samurai|(?:batman )?arkham.*|star wars.*|lord of the rings|lotr|game of thrones|kill bill|john wick|james bond|007|rambo|robocop|xena|conan|walking dead|starship troopers|stranger things|ghostbusters)$/
+/** A way to meet, which our own games have. */
+const MEETS = /^(?:1 ?(?:v|vs|on) ?1|one on one)$/
+/** "GTA graphics", "graphics like Fortnite" */
+const DRAWN_BEFORE = / (?:graphics|visuals|art(?: style)?|textures?) (?:like|of|from|as in) $/, DRAWN_BEHIND = /^ (?:style |level |like )?(?:graphics|visuals|art|textures?)(?= )/
+
+/**
+ * What a text says, seen from the games that are ready. aside: what stands beside a game of ours that is named, and is only
+ * a thing in it or how it is drawn. Without this one level or one enemy would decide about a game that was named first.
+ */
+function readyIn(text: string) {
+  const ready = templatesOnDisk(), isReady = (h: Hit) => ready.some((t) => t === h.rule.side)
+  const swarm = ready.includes('fps') && !ready.includes('survivors')
+  const all = hitsIn(text), armed = (['slasher', 'fps'] as const).filter((t) => ready.includes(t) && all.some((h) => h.rule.side === t))
+  // Hordes and swarms are who one fights. With a sword or a gun in the text that is a game of ours.
+  const fights = (h: Hit) => swarm && armed.length === 1 && h.rule.side === 'survivors' && /^(?:hordes?|swarms?)$/.test(text.slice(h.at, h.end)) ? { ...h, rule: { ...h.rule, side: armed[0]!, near: armed[0]!, points: Math.min(h.rule.points, 4), idea: `${armed[0]}.${h.rule.idea}` } } : h
+  const hits = all.map(fights).map((h) => (swarm && h.rule.side === 'survivors' && text.trim().includes(' ') && ZOMBIES.test(text.slice(h.at, h.end)) ? { ...h, rule: { ...h.rule, side: 'fps' as const, near: 'fps' as const, points: Math.min(h.rule.points, 4), idea: `fps.${h.rule.idea}` } } : h))
+  const isNegated = negatedIn(text, hits), named = hits.filter((h) => h.rule.points === NAME && isReady(h) && !isNegated(h))
+  const aside = (h: Hit): boolean => {
+    const before = text.slice(0, h.at), behind = text.slice(h.end), others = named.filter((n) => n.rule.side !== h.rule.side)
+    if (!h.rule.side || !others.length) return false
+    if (h.rule.idea.endsWith('.famous') && (DRAWN_BEFORE.test(before) || DRAWN_BEHIND.test(behind))) return true
+    if (h.rule.points === NAME && HEROES.test(text.slice(h.at, h.end))) return true
+    // "Voxel football" and "football in a blocky world" are football. Whether the blocks can lead is for mix-read.ts to say.
+    if (h.rule.side === 'blocks' && (/^voxels?$/.test(text.slice(h.at, h.end)) || (/^(?:block|blocks|blocky|voxel|cube) worlds?$/.test(text.slice(h.at, h.end)) && / (?:in|inside|of) (?:a|an|the|my) $/.test(before)))) return true
+    if (isReady(h)) return false
+    if (MEETS.test(text.slice(h.at, h.end)) || A_THING.test(behind)) return true
+    const last = others.filter((n) => n.end <= h.at).at(-1), gap = last && text.slice(last.end, h.at)
+    return !!gap && (THEY_ARE.test(gap) || (!IS_IT.test(gap) && (HOLDS.test(gap) || (/ , /.test(gap) && gap.split(' ').length > 6))))
+  }
+  return { ready, hits, isNegated, aside }
+}
+
+const PART_OF: Record<string, TemplateId> = { cards: 'cards', towers: 'towers', puzzles: 'puzzle', races: 'racer' }
+
+/** Words that say a kind of game without its name. "Potions", "planes" or "a big robot" are things, and every game can have them. */
+export const A_KIND = /^(?:.* )?(?:dating|hide (?:and|n) seek|quiz(?:zes)?|trivia|cooking|baking|poker|bingo|business|politics|flying|sailing|fishing|farming|gardening|golf|bowling|billiards|dog ?fights?|dancing|singing|karaoke|wrestling|boxing|chess|role ?play\w*|simulations?|fly a plane)$/
+const KIND_ENDS = /^ (?:$|,|and |or |parts? |sections? |modes? |elements |simulat|between |while |then |at |in |mini ?games? |simulators? |games? )/
+/** "Fishing" is one, and "fishing cats" and "boxing gloves" are not. */
+const isKind = (words: string, behind: string, named: boolean) => (named && !/^\w+ing$/.test(words)) || ((named || A_KIND.test(words)) && KIND_ENDS.test(behind))
+
+/** Kinds we have no game for that stand beside one of ours, like the fishing in "a shooter with fishing". For whoever tells the creator that they become a small part at most. */
+export function besideIn(prompt: string): { kind: TemplateId | 'other'; words: string }[] {
+  const text = withoutPacks(withoutBrands(` ${plain(aboutTheGame(prompt))} `)), { ready, hits, isNegated, aside } = readyIn(text)
+  return hits.flatMap((h) => (h.rule.side && isKind(text.slice(h.at, h.end), text.slice(h.end), h.rule.points === NAME) && !ready.some((t) => t === h.rule.side) && !isNegated(h) && aside(h) && !MEETS.test(text.slice(h.at, h.end)) ? [{ kind: h.rule.side, words: text.slice(h.at, h.end) }] : []))
 }
 
 function matched(text: string): Matched {
-  const kept = hitsIn(text)
-  type Hit = (typeof kept)[number]
-
-  const isNegated = negatedIn(text, kept)
+  const { ready, hits, isNegated, aside } = readyIn(text), kept = hits.filter((h) => !aside(h))
   // The last noun says what a thing is: a "farming tower defence" is tower defence, and "farming" is only what it looks like.
   // This counts where we have the second kind and not the first, so it never takes a game of ours away from anybody.
-  const ready = templatesOnDisk()
-  const isLook = (h: Hit) => h.rule.points === NAME && TEMPLATE_IDS.some((t) => t === h.rule.side && !ready.includes(t)) && !/ (?:games?|sim(?:ulator)?s?)$/.test(text.slice(h.at, h.end))
+  const isLook = (h: Hit) => h.rule.points === NAME && TEMPLATE_IDS.some((t) => t === h.rule.side && !ready.includes(t)) && (!/ (?:games?|sim(?:ulator)?s?)$/.test(text.slice(h.at, h.end)) || /^ (?:themed?|styled?|inspired) /.test(text.slice(h.end)))
     && kept.some((k) => k.rule.points === NAME && ready.some((t) => t === k.rule.side) && k.at > h.at && !isNegated(k) && /^ (?:(?:themed?|styled?|inspired|based) )?$/.test(text.slice(h.end, k.at)))
   const [wanted, unwanted] = [kept.filter((k) => !isNegated(k) && !isLook(k)), kept.filter(isNegated)]
   const ideas = new Map<string, { rule: Rule; points: number }>()
@@ -316,13 +382,18 @@ function matched(text: string): Matched {
   // A battle royale has guns, so guns do not make it unclear. A game somebody names is never just a part of another.
   const named = (t: TemplateId) => of(t, false).some((i) => i.rule.points === NAME)
   const inside = new Set(TEMPLATE_IDS.filter((t) => sum(t, false)).flatMap((t) => (GENRES[t].has ?? []).filter((h) => named(t) || !named(h))))
+  // "Shooter with heroes and a boss in three phases": what is named first, with no other name behind it, is what it is.
+  const names = wanted.filter((k) => k.rule.points === NAME && k.rule.side), lead = names.length && new Set(names.map((k) => k.rule.side)).size === 1 && !wanted.some((k) => k.rule.side && k.at < names[0]!.at) ? ready.find((t) => t === names[0]!.rule.side) : undefined
   // However many knights a prompt has, one racing word outweighs them.
-  const scores = TEMPLATE_IDS.map((t) => ({ t, score: (sum(t, false) + Math.min(sum(t, true), of(t, true).length > 2 ? 3 : 2)) * (inside.has(t) ? 0.5 : 1), said: wanted.reduce((n, k) => n + (k.rule.side === t ? k.rule.points : 0), 0) }))
+  const scores = TEMPLATE_IDS.map((t) => ({ t, raw: (sum(t, false) + Math.min(sum(t, true), of(t, true).length > 2 ? 3 : 2)) * (inside.has(t) ? 0.5 : 1), said: wanted.reduce((n, k) => n + (k.rule.side === t ? k.rule.points : 0), 0) }))
+    .map((s) => ({ ...s, score: s.raw * (lead && lead !== s.t && !inside.has(s.t) ? 0.5 : 1) }))
     // Every idea counts once, so ties happen. Then everything that was said decides.
     .sort((a, b) => b.score - a.score || b.said - a.said)
   const [best, second] = [scores[0]!, scores[1]!]
   const other = sum('other', false)
   const rival = Math.max(second.score, other)
+  // For being sure that nothing else is meant, everything counts in full. "A shooter with cards" may be two games, so a model reads it.
+  const against = Math.max(other, ...scores.filter((s) => s !== best).map((s) => s.raw)), part = /(?<= with (?:\w+ )?)(cards|towers|puzzles|races)(?= (?:,|$))/.exec(text)?.[1], twice = !!part && PART_OF[part] !== best.t
   const nearest = of('other', false).sort((a, b) => b.points - a.points)[0]?.rule
   const near = nearest?.near
   const clues = of(best.t, false).length
@@ -336,7 +407,7 @@ function matched(text: string): Matched {
   const denied = unwanted.some((k) => (k.rule.side === best.t && k.rule.points >= 4 && !ideas.has(k.rule.idea)) || needs?.test(text.slice(k.at, k.end)))
   return {
     template: near && other > best.score ? near : best.score > 0 ? best.t : 'runner',
-    clear: telling && enough && !denied && best.score - rival >= (rival ? 2.5 : 2) && best.score >= rival * 1.4,
+    clear: telling && enough && !denied && !twice && best.score - against >= (against ? 2.5 : 2) && best.score >= against * 1.4,
     found: best.score > 0 || other > 0,
     own: best.score > other && (clues > 0 || best.score >= 2),
     other: nearest && other > best.score ? wanted.filter((k) => k.rule === nearest).map((k) => text.slice(k.at, k.end))[0] ?? null : null,
@@ -432,12 +503,13 @@ const plainUsd = (n: number) => n.toLocaleString('en-US', { maximumSignificantDi
 const systemPrompt = (ready: Ready, cap: number) => `You plan small 3D browser games. Someone describes a game. You choose the finished template it should be built from, and suggest what players can buy with the game's own coin.
 
 Templates:
-${ready.map((t) => `- ${t}: ${TEMPLATES[t].name}. ${TEMPLATES[t].blurb}`).join('\n')}
+${ready.map((t) => `- ${t}: ${TEMPLATES[t].name}. ${TEMPLATES[t].blurb} Look: ${templateManifest(t).look}.`).join('\n')}
 
 Fields:
 - template: the one whose camera, controls and goal need the least change to become this game. What the player does counts, not the setting.
 - fit: "good" when the template already plays like the game described, "loose" when most of its mechanics have to be replaced, or when the description does not say what the player does.
 - second: "none", unless the description clearly asks for a mix of two of these templates. Then the other one, whose own play has to be in the game as well. Guns, a boss, a shop, coins or a place are no second game.
+- Looks cannot be changed: soft shapes, real like a photo, or blocky like a world of cubes. In a mix the first one gives the look. When the description wants a look that the best template lacks and one that can hold this play has, that one is the template and the best one second: "a shooter made of cubes" is the blocky one with the shooter. The look of enemies or a logo does not count.
 - items: 5 things sold in the game for coins. Lowercase ids with dashes. A name and one short sentence each, no exclamation marks, no dashes as punctuation. Never something required to finish a run, a random pack or box, or a promise to win. Include a consumable that costs little, two or three unlocks, and one cosmetic.
 - tiers: 4 groups by how many coins a player holds. The first has minHold 0 and no perks (scoreMultiplier 1, extraLives 0, discount 0). Later ones get gentle perks: scoreMultiplier up to 1.5, extraLives up to 2, discount up to 20, and unlocks ["gold"] for the top tier only, which gives players a gold look.
 

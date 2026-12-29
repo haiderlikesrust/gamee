@@ -20,7 +20,9 @@ import { coinWishes, isForFun, overlaps, saysNoMore, timedWishes, wishesIn } fro
 // answer costs nothing. Nothing from the model is shown before it has passed the checks here.
 
 /** What a model is told about. That the game itself pays nothing is in its rules already. */
-const missing = (made: Made) => cannotBe(made).filter((id) => !CAN[id].inLines && (id !== 'format' || !!made.match))
+/** Rare, and found by their words in what the model writes as well. Naming them costs more than it saves. */
+const BY_WORDS = new Set<CanId>(['flat', 'files', 'common', 'trade', 'admin'])
+const missing = (made: Made) => cannotBe(made).filter((id) => !BY_WORDS.has(id) && !CAN[id].inLines && (id !== 'format' || !!made.match))
 /** Whether and how several people play is a question of the page, in every game that can do it. */
 const ON_THE_PAGE = 'The page asks itself whether people play it together. Leave that out.'
 

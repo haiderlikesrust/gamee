@@ -561,6 +561,8 @@ export function earningsIn(prompt: string, moments: Moment[], options: { symbol?
     // "Most points after 1 hour": what makes it a contest can stand a few words before.
     if (!exact && !/(?<![a-z])(?:your|their|his|own|personal) (?:[a-z]+ )?(?:best|record|life)(?![a-z])/.test(s) && BEST.test(low.slice(Math.max(whole.from, a && from < a.at ? low.lastIndexOf(',', from) + 1 : from, from - 60), Math.max(to, a?.at ?? to)))) return 'few'
     if (exact && /(?<![a-z0-9])(?:most|leader ?board|first (?:player|person|one|guy|\d+) (?:to|who|that))(?![a-z0-9])/.test(s)) return 'few'
+    // "The player with the most | kills gets 1000 coins", "winner of the day 500 coins": of all who play only one gets it.
+    if (exact && (/(?<![a-z])(?:with|has|have|having|gets?|makes?|scores?) (?:the )?(?:most|highest|best|fewest) *$/.test(low.slice(whole.from, from)) || /(?<![a-z])(?:winners?|champions?|best) (?:of|in) (?:the|each|every|a) (?:day|week|month|hour)(?![a-z])/.test(low.slice(from, Math.max(to, a?.at ?? to))))) return 'few'
     return elsewhere(new Clause(s), terms) !== null && !(exact && /(?<![a-z])(?:top|best|first|winn)/.test(s))
   }
 

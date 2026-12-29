@@ -67,6 +67,12 @@ export const LOCKS: { [K in CanId]: Lock & { stops: K extends MoneyId ? 'money' 
     stops: 'game', why: 'How a game is played is the game, when it is played with the voice or on foot.', ask: 'How should it be played instead?',
     ways: [['With keys, mouse and touch', 'The player does everything with keys, the mouse or a finger.']],
   },
+  common: {
+    stops: 'game', why: 'A world or a goal that everybody shares is the point of such a game.',
+    ways: [['Each player has it alone', 'Every player has the goal and the world for themselves, in their own run.']],
+  },
+  trade: { stops: 'game', why: 'Whoever comes to trade finds nobody to trade with.' },
+  admin: { stops: null, why: 'The game plays the same without it. A note says that it is not there.' },
   adult: { stops: 'game', why: 'It is not built at all, so nothing can stand in for it.' },
   // ---- A promise about money
   pot: {
@@ -78,13 +84,15 @@ export const LOCKS: { [K in CanId]: Lock & { stops: K extends MoneyId ? 'money' 
   first: { stops: 'money', why: 'Nobody could ever win that prize.', ways: [['The best one of every day', '', best('day', 1)], ['The best one of every week', '', best('week', 1)]] },
   self: { stops: 'money', why: 'It promises the creator money from the treasury, which is never paid.' },
   holders: { stops: 'money', why: 'It promises pay for holding, which never comes.', ways: [['Holders get help in the game', '']] },
-  othermoney: { stops: 'money', why: 'It promises SOL, NFTs or real money, and nobody sends any.', ways: [['They win the coin of this game', '']] },
+  othermoney: { stops: 'money', why: 'It promises SOL, NFTs or real money, and nobody sends any.', ways: [['Only the coin of this game', '']] },
   invites: { stops: 'money', why: 'It promises pay for bringing people, which never comes.' },
   // ---- Only one of our games cannot do these
   ...RACE_LOCKS,
   // ---- Nobody has to say anything
   paying: { stops: null, why: 'It is possible, only not in the game itself. It becomes a rule or a contest in the next step.' },
   look: { stops: null, why: 'It is the same game to play, drawn in the way of the base. The sentence says so, and every launch would stop at the word "realistic" otherwise.' },
+  flat: { stops: null, why: 'It is the same game to play, only drawn in 3D, and a note says so.' },
+  files: { stops: null, why: 'The AI makes its own in their place, and a note says so.' },
   brands: { stops: null, why: 'It stays the same kind of game with the same mood. Only the names and the characters are our own, and a note says so.' },
 }
 

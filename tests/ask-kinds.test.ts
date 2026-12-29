@@ -9,7 +9,7 @@ import { MAX_SHARE, settingsSchema, type GameLook, type TemplateId, type Without
 process.env.AI_MODE ??= 'demo'
 const { askFromWords } = await import('../src/lib/server/ai/ask')
 const { HARD, KINDS, LENGTH, moodFor, NEVER, NEVER_CALM } = await import('../src/lib/server/ai/ask/bank')
-const { CAN, CAN_IDS, cannotIn, cannotSay, withoutLook } = await import('../src/lib/server/ai/ask/can')
+const { CAN, CAN_IDS, cannotIn, cannotSay, saysOf, withoutLook } = await import('../src/lib/server/ai/ask/can')
 const { templateManifest } = await import('../src/lib/server/ai/plan')
 const { templatesOnDisk } = await import('../src/lib/server/ai/templates')
 const { checkRulesFit } = await import('../src/lib/server/creator')
@@ -103,7 +103,7 @@ describe('how a game is drawn', () => {
     expect(withoutLook(prompt, 'soft')).toBe(left)
     // The shooter is realistic now, so a soft one is asked about here.
     const a = askAbout(prompt, 'fps', base('soft'))
-    expect(a.notes).toContainEqual({ id: 'look', wish: quote, says: CAN.look.says })
+    expect(a.notes).toContainEqual({ id: 'look', wish: quote, says: saysOf('look', 'soft') })
     expect(JSON.stringify([a.game, a.understood, a.must, briefOf(moveOn(null, prompt, a)).must])).not.toMatch(/realist|voxel|next-gen|real life/i)
     expect(briefOf(moveOn(null, prompt, a)).not).toContainEqual({ wish: quote, id: 'look' })
   })
@@ -121,7 +121,7 @@ describe('how a game is drawn', () => {
     expect(cannotIn('a realistic shooter', false, 'real')).toEqual([])
     expect(cannotIn('a voxel world', false, 'blocky')).toEqual([])
     expect(cannotSay('It looks like a cartoon.', 'real')).toMatchObject({ id: 'look' })
-    expect(cannotSay('It looks realistic.', 'blocky')).toMatchObject({ id: 'look', says: CAN.look.says })
+    expect(cannotSay('It looks realistic.', 'blocky')).toMatchObject({ id: 'look', says: saysOf('look', 'blocky') })
     // Who does not say what the base is like gets no answer about it.
     expect(cannotSay('It looks realistic.')).toBeNull()
   })

@@ -41,8 +41,8 @@ const SOMEWHERE = /(?<![a-z0-9])(?:in|on|at|inside|through|across|around|under|o
 
 const MOOD = any('realistic', 'serious', 'gritty', 'dark', 'scary', 'creepy', 'horror', 'tense', 'spooky', 'cozy', 'cosy', 'cute', 'relax\\w*', 'calm', 'chill', 'peaceful', 'funny', 'silly', 'goofy', 'crazy', 'mad', 'absurd', 'colou?rful', 'bright', 'cartoon\\w*', 'retro', 'pixel\\w*', 'neon', 'cyber\\w*', 'epic', 'cinematic', 'gothic', 'blocky', 'low ?poly', 'dramatic', 'brutal', 'dreamy?', 'sad', 'mysterious', 'kawaii', 'pastel', 'realista', 'oscuro', 'divertido', 'realiste', 'sombre', 'drole', 'realistisch', 'duster', 'lustig', 'gruselig', 'sombrio', 'engracado', 'terror')
 const HARD = any('easy', 'hard(?:er|core)?', 'difficult\\w*', 'casual', 'beginners?', 'brutal\\w*', 'relax\\w*', 'kids?', 'children', 'challeng\\w+', 'impossible', 'punishing', 'unforgiving', 'simple', 'for everybody', 'for everyone', 'cozy', 'cosy', 'souls ?like', 'faster and faster', 'thicker', 'gets? (?:faster|darker|worse)', 'dificil', 'facil', 'difficile', 'facile', 'schwer\\w*', 'leicht', 'einfach')
-const EASY = any('easy', 'casual', 'relax\\w*', 'facil', 'facile', 'leicht', 'einfach')
-const TOUGH = any('hard(?:core)?', 'difficult', 'brutal\\w*', 'impossible', 'punishing', 'unforgiving', 'dificil', 'difficile', 'schwer')
+const EASY = any('easy', 'easiest', 'casual', 'relax\\w*', 'facil', 'facile', 'leicht', 'einfach')
+const TOUGH = any('hard(?:core|est)?', 'difficult', 'brutal\\w*', 'impossible', 'punishing', 'unforgiving', 'dificil', 'difficile', 'schwer')
 /** Easy first and hard later is one wish, not two. */
 const IN_TURN = any('at first', 'first', 'then', 'later', 'gets?', 'getting', 'becom\\w+', 'start\\w*', 'begin\\w*', 'ends?', 'learn\\w*', 'master\\w*', 'harder', 'more and more', 'slowly', 'modes?', 'levels?', 'or', 'choose\\w*', 'luego', 'despues', 'al principio', 'puis', 'au debut', 'dann', 'spater', 'am anfang', 'depois', 'no comeco')
 const LONG = any('\\d+ ?(?:minutes?|mins?|seconds?|secs?|minutos|segundos|minuten|sekunden)', '(?:one|two|three|five|ten|a few|fifteen) (?:minutes?|seconds?)', 'quick(?: \\w+)?', 'short(?: \\w+)?', 'long runs?', 'endless(?:ly)?', 'as long as', '\\d+ (?:laps|waves|holes|levels|rounds|nights?)', 'nine holes', 'infinit\\w+', 'corta?s?', 'kurze?', 'courtes?')
@@ -99,7 +99,9 @@ export interface Reading {
   /** It says that it is easy, and also that it is hard. */
   easyAndHard: boolean
   /** Something it wants and does not want, as it would stand in a sentence ("enemies"), and the wishes that want it. */
-  both: { what: string; wishes: string[] } | null
+  both: { what: string; wishes: string[]; /** "a shooter": the kind of game that is nothing without it. */ needs?: string } | null
+  /** Two numbers for one thing, or alone and with others. */
+  others: { text: string; answers: [text: string, line: string][] } | null
 }
 
 const count = (low: string, re: RegExp) => new Set([...low.matchAll(re)].map((m) => m[0].trim().slice(0, 4))).size
@@ -159,7 +161,7 @@ export function readDescription(prompt: string, kind: Kind, moments: Moment[], w
   if (has(low, LONG) || timedInPrompt(prompt).contests.some((c) => lengthOf(c) < UNITS.hour)) said.add('long')
   if (has(low, NEVER)) said.add('never')
   if (has(low, FOR_FUN) || has(rest, EARNS) || isTimed(rest) || paysIn(prompt, moments, without)) said.add('coins')
-  return { words, said, cannot, easyAndHard: has(low, EASY) && has(low, TOUGH) && !has(low, IN_TURN), both: wantedAndNot(prompt) }
+  return { words, said, cannot, easyAndHard: has(low, EASY) && has(low, TOUGH) && !has(low, IN_TURN), both: wantedAndNot(prompt) ?? withoutItsCore(prompt, kind), others: twoAnswers(prompt) }
 }
 
 // ---- Single wishes --------------------------------------------------------------------
@@ -181,6 +183,10 @@ const SOMEWHERE_ELSE = /^\s*(?:in|on|at|inside|under|over|above|below|through|ac
 /** In front of a store or a console, where it only says to bring the game there. */
 const PUT_IT_ON = /(^|[\s,;.!?])(?:(?:and|also|then|please|pls|plz|i (?:want|need|d like) (?:you )?to|can (?:you|u|we)|lets|let's|so)\s+)*(?:(?:put|release|publish|launch|bring|get|ship|upload|make|port|drop|have|sell)(?:ed|s|ing)?\s+(?:it|this|that|the game|my game)(?:\s+(?:out|up|available|work|run|playable))?(?:\s+(?:on|for|to|in|onto))?|for|on|to|in|onto)(?:\s+(?:the|an?|my|your))?\s*$/i
 
+/** "There is a | after each round", "where the | and bases stay": the word in front lost the one it belongs to. */
+const DANGLING = /(?:\b(?:where|there is|there are|and|with|by|in|on|of|for|that|which)\s+)*\b(?:the|a|an|my|your)(?=\s+(?:and|or|with|where|but|to|for|of|in|on|at|after|before|when)\b|\s*[,;.])/gi
+/** "If you die you | lose all your coins": the first half says nothing without the second. */
+const CONDITION = /^(?:and |but )?(?:if|when|whenever|once|as soon as|every time) /i
 /** A line without what cannot be done and without borrowed names, or nothing when only filler is left. */
 export function withoutHits(text: string, hits: Found[]): string {
   if (!hits.length) return text
@@ -206,8 +212,10 @@ export function withoutHits(text: string, hits: Found[]): string {
   }
   out = (out + text.slice(from)).replace(/\b(?:like|as|similar to|based on|inspired by|in the style of)\b(?=\s*(?:$|[,.]|(?:game|type|style|and|but|with)\b))/gi, ' ')
     // What stood between two words is gone, and with it the reason for one of them: "with slot machines and roulette where".
-    .replace(/\b(?:with|and|or|of|from|for)(?=\s+(?:and|or|with|where|but|to|for|of)\b)/gi, ' ').replace(/\b(?:with|and|or|of|from|for)(?=\s+(?:and|or|with|where|but|to|for|of)\b)/gi, ' ').replace(/^\s*(?:style|type|like|clone)\b/i, ' ').replace(/^\s*(?:but|and|or)\s+/i, '').replace(/\s+/g, ' ').replace(/\s(?=[,;.])/g, '').replace(/,\s*(?=[,;.])/g, '').replace(/^[\s,;:.]+|[\s,;:]+$/g, '')
+    .replace(/\b(?:with|and|or|of|from|for)(?=\s+(?:and|or|with|where|but|to|for|of)\b)/gi, ' ').replace(/\b(?:with|and|or|of|from|for)(?=\s+(?:and|or|with|where|but|to|for|of|in|on|at|after|online)\b)/gi, ' ').replace(DANGLING, ' ').replace(/^\s*(?:style|type|like|clone)\b/i, ' ').replace(/^\s*(?:but|and|or)\s+/i, '').replace(/\s+/g, ' ').replace(/\s(?=[,;.])/g, '').replace(/,\s*(?=[,;.])/g, '').replace(/^[\s,;:.]+|[\s,;:]+$/g, '')
   for (let last = ''; last !== out;) { last = out; out = out.replace(/\s(?:and|or|but|with|where|who|that|for|against|from|of|to|a|an|the|some|real)$/i, '').replace(/\s(?:where|that|so) (?:you|they|players?|we|i|everybody|everyone)(?: can| could| will)?$/i, '').replace(/[\s,;:]+$/, '') }
+  out = out.replace(/\s(?:that |which |it )?(?:looks?|looking|can be|could be|should be|with (?:graphics|textures|visuals))$/i, '')
+  if (CONDITION.test(text) && !/,/.test(out) && hits.some((h) => h.id !== 'brands' && h.id !== 'people' && h.end > text.length - 4)) return ''
   return (evenly(out).match(/[a-z0-9']+/g) ?? []).some((w) => !EMPTY.has(w)) ? out : ''
 }
 
@@ -289,6 +297,15 @@ function endsWithout(wish: string): { at: number; what: string } | null {
 }
 /** "No coins for second place" is about who earns, and nothing a build could leave out. */
 const NOBODY_EARNS = /^(?:any )?(?:(?:free|extra) )?(?:coins?|tokens?|\$\w+|rewards?|prizes?|payouts?|money) (?:for|to|when|if|after|per)(?!\p{L})/iu
+/** "No blood zombie shooter with 10 waves": without a comma the game itself comes right behind what must not be in it. */
+const GAME_ITSELF = /\s+(?:(?:first[- ]person|zombie|car|kart|racing|sword|card|tower|endless|battle|jump\p{L}*|space|arcade|survival|puzzle|street|drift|football|soccer)\s+)?(?:shooters?|games?|fps|racers?|racing|runners?|platformers?|royale|defen[cs]e|puzzles?|parkour|football|soccer)(?![\p{L}'’])/iu
+const JOINED = /(?<![\p{L}])(?:in|on|of|for|like|from|to|with|the|this|my|as|a|an|at|between|during|while)(?![\p{L}])/iu
+/** What must not be in it, without the game that is spoken of behind it. null: it says nothing that could be left out. */
+function notWanted(what: string): { line: string; more: boolean } | null {
+  const m = GAME_ITSELF.exec(what), thing = m && !JOINED.test(what.slice(0, m.index)) ? what.slice(0, m.index).trim() : null
+  const line = (thing ?? what).replace(/[\s,;:]+$/, '').replace(/\s+(?:needed|required|necessary)$/i, '')
+  return /^(?:rules|internet|downloads?|sign ?ups?|registration)[.!]?$/i.test(line) ? null : { line, more: thing !== null }
+}
 export interface Lines { must: string[]; never: string[]; /** The wishes they stand in. */ from: string[] }
 /** most: how many of each there is room for. What has no room stays in the text about the game. */
 export function linesIn(prompt: string, most = Infinity): Lines {
@@ -298,7 +315,7 @@ export function linesIn(prompt: string, most = Infinity): Lines {
     const clear = withoutHits(w, cannotIn(w)).replace(POLITE, '')
     // Who earns coins is a rule or a contest, and never something the AI has to build.
     if (!clear || cannotIn(w, true).some((f) => f.id === 'paying') || isTimed(w)) continue
-    if (NO.test(clear)) { const what = clear.replace(NO, '').trim(); if (!cannotIn(what).length && !NOBODY_EARNS.test(what) && !/^(?:wait|sorry|actually|i mean|scratch that|just|but|or rather)(?!\p{L})/iu.test(what)) add(never, what, w) } else if (MUST.test(clear)) add(must, clear.replace(ASKING, ''), w)
+    if (NO.test(clear)) { const what = clear.replace(NO, '').trim(); if (!cannotIn(what).length && !NOBODY_EARNS.test(what) && !/^(?:wait|sorry|actually|i mean|scratch that|just|but|or rather)(?!\p{L})/iu.test(what)) { const not = notWanted(what); if (not) add(never, not.line, not.more ? undefined : w) } } else if (MUST.test(clear)) add(must, clear.replace(ASKING, ''), w)
     else { const end = endsWithout(w); if (end) add(never, end.what) }
   }
   return { must, never, from }
@@ -322,6 +339,31 @@ export function coinWishes(prompt: string, moments: Moment[] = []): string[] {
   // "Nobody gets coins for dying" is nothing that still has to be set.
   const denied = (w: string) => /^(?:(?:and|but|also|so) )?(?:nobody|no one|noone|nothing|never|no|u dont|you dont|you do not|players? (?:dont|do not)) /.test(bare(w)) && !paid.some((p) => overlaps(p, w))
   return wishesIn(prompt, Infinity).filter((w) => timed.has(w) || (has(evenly(w), EARNS) && !denied(w)) || has(evenly(w), FOR_BEST) || (/\d|coin|token|\$/i.test(w) && paid.some((p) => overlaps(p, w))) || (cannotIn(w, true).some((f) => f.id === 'paying') && !denied(w)))
+}
+
+/** "A shooter without weapons": it says no to what the game is made of. With a bow or paint something else is meant. */
+function withoutItsCore(prompt: string, kind: Kind): Reading['both'] {
+  if ((kind !== 'fps' && kind !== 'royale') || /(?<![a-z])(?:bows?|paint|water|snow ?balls?|magic|spells?|lasers?|cross ?bows?|camera|photos?|swords?|fists?|bare hands)(?![a-z])/i.test(prompt)) return null
+  const what = linesIn(prompt).never.map((l) => l.replace(/\.$/, '').toLowerCase()).find((l) => /^(?:weapons?|guns?|shooting)$/.test(l))
+  return what ? { what, wishes: [], needs: kind === 'fps' ? 'a shooter' : 'a battle royale' } : null
+}
+
+const COUNTS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 }
+/** "4 laps, one lap only" and "multiplayer but only single player". Any word that puts them in an order makes it one wish. */
+function twoAnswers(prompt: string): Reading['others'] {
+  const low = evenly(prompt)
+  if (/(?<![a-z])(?:only|just) (?:for )?(?:one|1|a single|single) ?player|(?<![a-z])single ?player only/.test(low) && /(?<![a-z])(?:multi ?player|with (?:my |your )?friends|co ?op|pvp)(?![a-z])/.test(low) && !/(?<![a-z])(?:no|not|without|or|later|also|mode|modes|option\w*) (?:\w+ )?(?:multi|co ?op|pvp|with|single)|(?<![a-z])modes?(?![a-z])/.test(low)) {
+    return { text: 'You want it for one player only, and you also write about other people.', answers: [['For one player', 'The game is for one player.'], ['With other people', '']] }
+  }
+  if (/(?<![a-z])(?:then|or|first|later|after|every|each|per|unlocks?|starts?|until|from|to|up|choose|between|bonus|new|next|modes?|than|not|last|no|day|coins?|points)(?![a-z])/.test(low)) return null
+  for (const thing of ['lap', 'level', 'wave']) {
+    // "10 levels, 3 levels are under water": those three are among the ten.
+    if (new RegExp(`(?<![a-z])${thing}s? (?:are|is|have|has|take|takes|play|plays|where|under|of|in) `).test(low)) continue
+    const said = new Map([...low.matchAll(new RegExp(`(?<![a-z0-9.])(\\d{1,4}|${Object.keys(COUNTS).join('|')}) (?:single |big |huge )?${thing}s?(?![a-z])`, 'g'))].map((m) => [COUNTS[m[1]!] ?? Number(m[1]), true]))
+    const [a, b, more] = [...said.keys()].map((n) => `${n} ${thing}${n === 1 ? '' : 's'}`)
+    if (a && b && !more) return { text: `You wrote ${a}, and also ${b}.`, answers: [[a, `There ${a.startsWith('1 ') ? 'is' : 'are'} ${a}.`], [b, `There ${b.startsWith('1 ') ? 'is' : 'are'} ${b}.`]] }
+  }
+  return null
 }
 
 /** What the description does not want and speaks about all the same, or null. "No enemies, and you kill as many enemies as you can." */

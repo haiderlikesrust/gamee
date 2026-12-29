@@ -3,7 +3,7 @@ import { BRIEF_LIMITS, briefSchema, BUILD_STEPS, isEmpty, settleSteps, stepFor, 
 import { isMeant, settledLine } from '../lock'
 import { MILESTONES, type GameLook, type TemplateId } from '../types'
 import { askFromWords } from './ai/ask'
-import { canHere, cannotIn, cannotSay, entryOf, madeHere, type CanId, type Made } from './ai/ask/can'
+import { saysOf, canHere, cannotIn, cannotSay, entryOf, madeHere, type CanId, type Made } from './ai/ask/can'
 import { failedTries, isBuilt, MAX_ATTEMPTS, planOf } from './ai/jobs'
 import { openLines } from './ai/lock'
 import { templateManifest } from './ai/plan'
@@ -111,7 +111,7 @@ export function moveBuilt(gameId: string, from: number, to: number) {
 
 export interface PutAside extends Note { possible: boolean; /** What the creator said should become of it. */ settled?: string }
 /** Wishes that cannot be done, each with its sentence. One that became possible since then says so, unless it was never meant that way. */
-const putAside = (not: Brief['not'], made: Pick<Made, 'rooms' | 'template'>): PutAside[] => not.flatMap(({ wish, id, how, instead }) => {
+const putAside = (not: Brief['not'], made: Pick<Made, 'rooms' | 'look' | 'template'>): PutAside[] => not.flatMap(({ wish, id, how, instead }) => {
   const entry = entryOf(id)
   const settled = settledLine({ how, instead })
   if (id === 'kind') return [{ wish, id, possible: false, says: 'This kind of game was not possible when you launched.', ...(settled && { settled }) }]
@@ -119,7 +119,7 @@ const putAside = (not: Brief['not'], made: Pick<Made, 'rooms' | 'template'>): Pu
   const can = canHere(id as CanId, made)
   if (can && how === 'meant') return []
   if (id === 'together' && can) return [{ wish, id, possible: true, says: 'People can play this game together now. Switch it on under “Playing together”.' }]
-  return [{ wish, id, possible: can, says: can ? 'This can be built now. Add it to what must be in.' : entry.says, ...(settled && !can && { settled }) }]
+  return [{ wish, id, possible: can, says: can ? 'This can be built now. Add it to what must be in.' : saysOf(id as CanId, made.look), ...(settled && !can && { settled }) }]
 })
 
 /** The build steps in the order of the plan. One that was left out keeps its place, so that its open lines go to the step behind it. */

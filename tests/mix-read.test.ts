@@ -1,4 +1,4 @@
-import { cpSync, readFileSync, rmSync } from 'node:fs'
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { sandbox } from './builder-helpers'
@@ -14,6 +14,9 @@ const READY = Object.keys(manifests) as TemplateId[]
 const root = sandbox({ AI_MODE: 'demo' })
 rmSync(path.join(root, 'games/templates'), { recursive: true, force: true })
 cpSync(path.join(HOME, 'games/templates'), path.join(root, 'games/templates'), { recursive: true })
+// Without its engine a game that is drawn like a photo or in blocks does not count as ready.
+mkdirSync(path.join(root, 'public/engine/v1'), { recursive: true })
+for (const file of ['engine-real.js', 'engine-blocky.js']) writeFileSync(path.join(root, 'public/engine/v1', file), '')
 const { deniedIn, isOneGame, mixFor, mixInWords } = await import('../src/lib/server/ai/mix-read')
 const { PROMPTS, BETTER, MIXED } = await import('../src/lib/server/docs-examples')
 
@@ -70,6 +73,30 @@ const MIXES: [string, TemplateId, TemplateId][] = [
   ['a shooter without puzzles, but with parts of a racing game', 'fps', 'racer'],
   ['not only a racing game but a shooter too', 'racer', 'fps'],
 ]
+/**
+ * The look belongs to the game that leads. So where only the block world is drawn in cubes and has room for the kind that is
+ * wanted, it leads. The owner asked for the first one of these, and it gave a shooter like a photo.
+ */
+const IN_CUBES: [string, TemplateId, TemplateId][] = [
+  ...['blocky shooter game', 'A shooter that looks like Minecraft', 'A shooter in Minecraft style', 'cubic shooter', 'fps with block graphics', 'shooter in a world of cubes', 'bloky shoter', 'blocky sniper game', 'blocky deathmatch', 'blocky war game', 'blocky zombie game', 'blocky 1v1 shooter', 'roblox shooter', 'lego shooter', 'krunker.io clone',
+    'cod but minecraft', 'shooter but like minecraft', 'blocky shooter with drifting cars', 'blocky shooter and tower defense', 'minecraft klon mit pistolen', 'juego de disparos con bloques', 'кубический шутер', '方块射击游戏我要玩'].map((p): [string, TemplateId, TemplateId] => [p, 'blocks', 'fps']),
+  ...['battle royale in a blocky world', 'battle royale made of voxels', 'last man standing, blocky graphics', 'blocky royale', 'lego battle royale', 'fortnite but minecraft'].map((p): [string, TemplateId, TemplateId] => [p, 'blocks', 'royale']),
+  ['voxel racing game', 'blocks', 'racer'], ['voxel racing with guns', 'blocks', 'racer'], ['the whole world is blocks and you race motorbikes', 'blocks', 'racer'], ['paintball arena but the whole map is cubes', 'blocks', 'fps'], ['blocky tower defense', 'blocks', 'towers'], ['blocky platformer', 'blocks', 'runner'], ['voxel sword game', 'blocks', 'slasher'],
+]
+/** Cubes that are no wish for that look, or for a kind that a block world has no room for. */
+const NOT_IN_CUBES = [
+  'shooter but not blocky', 'i do not want a blocky shooter', 'battle royale not like minecraft', 'shooter with less blocky graphics', 'shooter with blocky enemies', 'shooter with wooden blocks as cover', 'shooter where the city is blocks away', 'shooter in an apartment block', 'a block of flats shooter', 'shooter where you block bullets', 'realistic shooter with a blocky logo',
+  'shooter about my token VOXEL', 'shooter for minecraft fans', 'blocky football', 'blocky puzzle', 'blocky endless runner', 'blocky card game', 'roblox obby', 'roblox racing', 'platformer where the walls are made of blocks', 'a voxel game, last one standing wins', 'a voxel world where you mine and craft', 'pixel art shooter', 'cartoon shooter',
+]
+/** Who leads, two kinds at once by a title, and parts named in other languages. */
+const MORE: [string, TemplateId, TemplateId][] = [
+  ['battle royale with block building', 'royale', 'blocks'], ['realistic shooter with building like minecraft', 'fps', 'blocks'], ['card game in minecraft', 'blocks', 'cards'], ['parkour in fortnite', 'royale', 'runner'], ['minecraft racing', 'blocks', 'racer'],
+  ['parkour shooter', 'fps', 'runner'], ['tower defense card game', 'cards', 'towers'], ['add some parkour to a shooter', 'fps', 'runner'], ['cartoon shooter with tower defense', 'towers', 'fps'], ['each level is another game: puzzle, then parkour, then shooter', 'puzzle', 'runner'],
+  ['cars that shoot', 'racer', 'fps'], ['mad max car combat', 'racer', 'fps'], ['clash royale', 'cards', 'towers'], ['orcs must die game with sword and traps', 'towers', 'slasher'], ['tower defence with shooting', 'towers', 'fps'],
+  ['tower defense, and i can walk around and shoot with a gun', 'towers', 'fps'], ['autorennen mit waffen', 'racer', 'fps'], ['carreras de coches con armas', 'racer', 'fps'], ['jeu de course avec des armes', 'racer', 'fps'], ['rennspiel mit schwertern', 'racer', 'slasher'], ['1v1 car race with guns', 'racer', 'fps'], ['make game like minecraft but u can shoot', 'blocks', 'fps'], ['mostly a racing game, with a bit of shooting', 'racer', 'fps'],
+]
+const STILL_ONE = ['a shooter set on a racing track', 'a shooter against football hooligans', 'football coins drop in a shooter', 'naruto runner', 'zombie shooter with batman and spiderman', 'a shooter in a mad max world', 'my coin RUNNER is a card game', '$FPS racing', 'un fps avec plusieurs cartes', 'шутер, разные карты', 'shooter plus tycoon', 'football where you can shoot and pass']
+
 /** Somebody rules the second one out. It must never be built against their word. */
 const FORBIDDEN = [
   "racing game. don't add guns", 'racing game, dont want guns', 'racing game, please leave out guns', 'racing game but guns are not allowed', 'racing game, guns are forbidden', 'shooter, but dont put racing cars in it',
@@ -84,7 +111,7 @@ const ORDINARY = [
   'tower defence where racers in cars attack the base', 'td game where the enemies are race cars', 'card battler with guns and gangsters', 'card game where you summon warriors with swords', 'hero shooter with a guy who has a sword', 'call of duty with a sword as secret weapon', 'jumping game with swords as platforms',
   'runner where you dodge guns and lasers', 'puzzle where you drive the cars out of the parking lot', 'shooter, the puzzle is to find the exit', 'sword fighting game with a double jump', 'zombie shooter where you build walls to protect the house', 'racing game for people who love puzzles of upgrades', 'Battle royale on an island with cars to drive around',
   'a racer with a shop', 'shooter with a card pack', 'football with power ups', 'like Rocket League', 'Mario Kart in space', 'zombie shooter in a castle', 'battle royale with guns', 'tower defence with a boss',
-  'a football shooter who must score', 'racing, no guns', 'a shooter, not a racing game', 'platformer with coins', 'A shooter that looks like Minecraft', 'A shooter in Minecraft style', 'A racing game with Call of Duty graphics',
+  'a football shooter who must score', 'racing, no guns', 'a shooter, not a racing game', 'platformer with coins', 'A racing game with Call of Duty graphics',
   'endless runner where you jump over trains', 'a racing game against time with boosts', 'a platformer with a puzzling story', 'tower defence where towers shoot at waves of zombies', 'first person sword fighting',
   'a shooter where you defend the base against waves', 'a shooter with cars parked in the street', 'Car football with karts', 'Football with race cars', 'A shooter where shooting stars fall and you race against the clock',
   'drive the enemy back with your rifle', 'Shooter in a football stadium', 'A game where you build a team and score goals', 'Block world where you mine ore and fight monsters with a sword', 'bubble shooter', 'a puzzle platformer',
@@ -95,6 +122,11 @@ const ORDINARY = [
 
 describe('what is a mix', () => {
   test.each(MIXES)('%s', (prompt, main, second) => { expect(mixInWords(prompt, READY)).toMatchObject({ main, second }) })
+  test.each([...IN_CUBES, ...MORE])('%s', (prompt, main, second) => { expect(mixInWords(prompt, READY)).toMatchObject({ main, second }) })
+  test.each([...NOT_IN_CUBES, ...STILL_ONE])('no mix: %s', (prompt) => { expect(mixInWords(prompt, READY)).toBeNull() })
+  test('what leads for its look has that look, and room for the second', () => {
+    for (const [prompt, main, second] of IN_CUBES) { expect(manifests[main]!.look, prompt).toBe('blocky'); expect(fitOf(main, second), prompt).not.toBe('little') }
+  })
   test.each(ORDINARY)('no mix: %s', (prompt) => { expect(mixInWords(prompt, READY)).toBeNull() })
   test.each(FORBIDDEN)('ruled out: %s', (prompt) => { expect(mixInWords(prompt, READY)).toBeNull() })
   test('what the page says about a pair is read back as that pair', () => {
