@@ -79,7 +79,8 @@ export function createQuest(ctx, land, { bag, beacons, points, nights }) {
     get goal() { return goal },
     get offer() { return offer },
     near,
-    make() { if (canPut()) return put('workbench'); if (!offer || !steps || !makeAll(bag, steps)) return false; ctx.audio.play('chop', { volume: 0.7 }); if (!points.made()) hud.toast(`Made: ${bag.info(offer).name}`, { tone: 'good' }); if (TOOL.test(offer) && (offer.endsWith('_pick') || !TOOL.test(bag.held ?? ''))) bag.hold(offer); clock = 0; return true },
+    /** A new tool gets a place in the bar. The one in the hand stays there, unless it is a better pick. */
+    make() { if (canPut()) return put('workbench'); if (!offer || !steps || !makeAll(bag, steps)) return false; ctx.audio.play('chop', { volume: 0.7 }); if (!points.made()) hud.toast(`Made: ${bag.info(offer).name}`, { tone: 'good' }); if (TOOL.test(offer)) { const was = bag.held; bag.hold(offer); if (!offer.endsWith('_pick') && TOOL.test(was ?? '')) bag.hold(was) } clock = 0; return true },
     update(dt, p, prompt) {
       if ((clock -= dt) <= 0) {
         clock = 0.3; close.clear()

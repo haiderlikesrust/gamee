@@ -86,8 +86,6 @@
     "matchMinutes": 6
   },
   "dials": [
-    { "key": "villages", "label": "Villages", "hint": "1 adds two villages with traders. 0 leaves the land wild.", "min": 0, "max": 1, "step": 1 },
-    { "key": "deepCaves", "label": "Deep caves", "hint": "Extra caves off the paths between dungeons.", "min": 0, "max": 8, "step": 1 },
     { "key": "playerHealth", "label": "Health", "hint": "How much a player can take before the run ends.", "min": 50, "max": 250, "step": 10 },
     { "key": "digSpeed", "label": "Digging speed", "hint": "Twice the number is twice as fast.", "min": 0.7, "max": 3, "step": 0.05 },
     { "key": "nights", "label": "Nights until the beast", "hint": "It comes in the last night, or when all beacons burn.", "min": 2, "max": 12, "step": 1 },

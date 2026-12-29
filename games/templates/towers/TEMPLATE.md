@@ -37,7 +37,7 @@ Engine: world-pieces, sculpt, bodies
 
 ## Theme
 
-`accent` is the button for the next wave and the first hint. `sky`, `fog` and `time` change the sky and the light, `ground` changes grass, bushes and trees: a blue grey ground at night is a cold pass, an ochre ground by day a dry one. The valley was coloured for its photographs with the theme it came with, and `tone.js` moves it as far as the new theme is from that one, so small steps are safe and strong colours stay muted. `primary` and `secondary` colour the pages around the game. Road, rock and earth keep their colours: the last lines of `makeGround` in `ground.js`. Keep foes lighter than the road, or they are lost from above.
+`accent` is the button for the next wave and the first hint. `sky`, `fog` and `time` change the sky and the light, `ground` changes grass, bushes and trees: a blue grey ground at night is a cold pass, an ochre ground by day a dry one. `tone.js` moves the valley as far as the new theme is from the one it came with, so small steps are safe and strong colours stay muted. `primary` and `secondary` colour the pages around the game. Road, rock and earth keep their colours: the last lines of `makeGround` in `ground.js`. Keep foes lighter than the road, or they are lost from above.
 
 `time` and `weather` are real here, also when a rule of the creator changes them in the middle of a run: `light()` in `main.js` runs each time. Rain makes the ground dark, snow lies on grass and trees after a few seconds.
 

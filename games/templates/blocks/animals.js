@@ -17,7 +17,7 @@ defineBeast('wolf', {
   bones: { root: [null, 0, 0, 0], body: ['root', 0, 12, 0], head: ['body', 0, 15, 8], tail: ['body', 0, 14, -8], ...legs },
   legs: [['fl', 0], ['br', 0.04], ['fr', 0.5], ['bl', 0.54]],
   skin(rng, add) {
-    const gray = '#7c899c', ash = '#394057', cream = '#eee1ca'
+    const gray = '#8b8a88', ash = '#403e42', cream = '#eee1ca'
     add('body', [0, 12, 0], [9, 8, 17], gray)
     add('body', [0, 13, 6], [11, 10, 6], cream)
     add('head', [0, 17, 10], [10, 9, 8], gray)
@@ -64,9 +64,10 @@ defineMind('wolf', {
     m.face(enemy.position)
     if (m.distance(enemy.position) > 1.6 + enemy.radius) { h.go(m, enemy.position.x, enemy.position.z, 1); return }
     // What somebody has just hit himself is left to him: the last blow counts, and the wolf's pays nothing.
-    const bite = ctx.num('wolfDamage') * (d.share?.(enemy) ?? 1), his = enemy.data.struck > enemy.age - 6 && enemy.health <= bite * ctx.run.boost('damage')
-    if (!his && m.every('bite', 1.25)) b.attack(0.65, () => {
-      if (m.dead || d.tired || enemy.dead || m.distance(enemy.position) > 2 + enemy.radius || !ctx.physics.sees(m.eye(), enemy.center())) return
+    const bite = ctx.num('wolfDamage') * (d.share?.(enemy) ?? 1), his = () => (enemy.kind === 'mossback' || enemy.data.struck > enemy.age - 6) && enemy.health <= bite * ctx.run.boost('damage')
+    if (!his() && m.every('bite', 1.25)) b.attack(0.65, () => {
+      // Asked again: he may have hit it while the wolf jumped.
+      if (m.dead || d.tired || enemy.dead || his() || m.distance(enemy.position) > 2 + enemy.radius || !ctx.physics.sees(m.eye(), enemy.center())) return
       enemy.hurt(bite, { from: m.position, knock: 1, cause: 'wolf' })
       // They hit back. When it has had enough it lies down, so it cannot fight for ever for somebody who hides.
       d.grit -= Math.min(8, h.damage(enemy) * 0.5)

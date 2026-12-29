@@ -98,7 +98,7 @@ export function blockTool(name: string): Weapon {
 export interface HandOptions { /** Colour of the hand. */ skin?: ColorLike; /** Colour of the sleeve. */ sleeve?: ColorLike; /** How far to the right, 1 is normal. A negative number is the left hand. */ side?: number }
 /** Where a thing sits in the hand and how it leans, in the view: x right, y up, z back. */
 const POSES = {
-  cube: { size: 0.27, at: [0.0, 0.15, -0.06], turn: [0.08, 0.72, 0] }, tool: { size: 0.53, at: [0.012, 0.172, -0.115], turn: [0.12, 1.95, 0.32] }, flat: { size: 0.36, at: [-0.02, 0.15, -0.06], turn: [0.05, 0.42, 0.06] }, torch: { size: 0.66, at: [0.0, 0.16, -0.05], turn: [-0.12, 0.6, 0.1] },
+  cube: { size: 0.27, at: [0.0, 0.15, -0.06], turn: [0.08, 0.72, 0] }, tool: { size: 0.53, at: [0.012, 0.172, -0.115], turn: [0.12, 1.95, 0.32] }, flat: { size: 0.34, at: [0.03, 0.05, -0.05], turn: [0.05, 0.42, 0.06] }, bow: { size: 0.6, at: [0.07, 0.01, -0.12], turn: [0, 1.75, 0.1] }, torch: { size: 0.66, at: [0.0, 0.16, -0.05], turn: [-0.12, 0.6, 0.1] },
 } as const
 
 /** The player's own arm in the first person. Make it in startRun after ctx.firstPerson. */
@@ -154,7 +154,7 @@ export class BlockHand {
     this.item?.removeFromParent(); this.item?.material.dispose(); this.item = null; this.raise = 0; this.name = this.next
     const n = this.name
     if (!n) return
-    const m = (this.item = itemMesh(n)), pose = cubic(n) ? POSES.cube : /(pick|axe|shovel|sword|hoe|stick|bone)$/.test(n) ? POSES.tool : n === 'torch' ? POSES.torch : POSES.flat
+    const m = (this.item = itemMesh(n)), pose = cubic(n) ? POSES.cube : /(pick|axe|shovel|sword|hoe|stick|bone)$/.test(n) ? POSES.tool : n === 'torch' ? POSES.torch : n === 'bow' ? POSES.bow : POSES.flat
     m.scale.setScalar(pose.size); m.position.set(pose.at[0] * this.side, pose.at[1], pose.at[2]); m.rotation.set(pose.turn[0], pose.turn[1], pose.turn[2], 'YXZ')
     m.material.lit = this.material.lit; this.object.add(m); drawOnTop(this.object)
   }

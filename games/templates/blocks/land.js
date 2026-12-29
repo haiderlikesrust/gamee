@@ -115,6 +115,12 @@ export function createLand(ctx) {
 
   const halls = carve(ctx, world, sites, ground)
   const towns = ctx.num('villages') ? settle(world, sites, ground, level) : []
+  // ---- Making room for all this cut some trees. Leaves that no trunk holds any more go, and the snow on them.
+  const leaf = (x, y, z) => world.get(x, y, z)?.endsWith('leaves'), held = new Set(), loose = []
+  let edge = []
+  for (let x = 0; x < world.size[0]; x++) for (let z = 0; z < world.size[2]; z++) for (let y = 20; y < world.size[1]; y++) if (leaf(x, y, z)) loose.push([x, y, z]); else if (world.get(x, y, z)?.endsWith('wood')) edge.push([x, y, z])
+  for (let step = 0; step < 5; step++) edge = edge.flatMap(([x, y, z]) => [[x + 1, y, z], [x - 1, y, z], [x, y + 1, z], [x, y - 1, z], [x, y, z + 1], [x, y, z - 1]].filter((c) => leaf(...c) && !held.has(`${c}`) && held.add(`${c}`)))
+  for (const [x, y, z] of loose) if (!held.has(`${[x, y, z]}`)) { world.set(x, y, z, null); if (world.get(x, y + 1, z) === 'snow') world.set(x, y + 1, z, null) }
   // ---- Trees, ores and chests, looked up once.
   const trunks = [], chests = new Map(), ores = {}
   for (let x = 1; x < world.size[0] - 1; x++) for (let z = 1; z < world.size[2] - 1; z++) for (let y = 1; y < world.size[1] - 2; y++) {

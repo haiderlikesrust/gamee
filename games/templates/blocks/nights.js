@@ -15,7 +15,7 @@ const NIGHT = 12, CAVE = 6
 
 export function createNights(ctx, land, { drops, beacons, points, crew = null, mine = false }) {
   const { sky, world } = land, { hud, audio, room } = ctx, num = (k) => ctx.num(k), last = crew ? Math.max(1, Math.min(num('nights'), Math.floor(MATCH / (num('dayMinutes') + num('nightMinutes'))))) : num('nights')
-  let beast = null, far = 0, fast = 0, won = false, awake = false, gone = 0
+  let beast = null, far = 0, stuck = 0, close = Infinity, fast = 0, won = false, awake = false, gone = 0
   /** The night that is on, or the last one there was. */
   const nightOf = () => (sky.hour < 18.4 ? sky.day - 1 : sky.day)
 
@@ -55,6 +55,21 @@ export function createNights(ctx, land, { drops, beacons, points, crew = null, m
     if (!crew || room.host) beast = herd.spawn('mossback', at, { health: ((remaining || num('beastHealth')) * (crew ? 1 + MORE.beast * (crew().most - 1) : 1)) / opts.power(), yaw: Math.atan2(p.x - at.x, p.z - at.z) })
     hud.banner('Old Mossback is here', beacons.all ? 'The light has softened its hide' : `Its hide is stone. ${until()}`, 4.5)
     audio.music('dark', 1); audio.play('explosion', { volume: 0.6, pitch: 0.5 }); ctx.fx.shake(0.6)
+  }
+  /** Makes a room for the beast right beside this place and puts it there, on the first side without old stone. Only its horns may touch some. */
+  function breakOut(p) {
+    const [x, y, z] = world.cellAt({ x: p.x, y: p.y + 0.1, z: p.z }), room = []
+    for (let i = -1; i < 2; i++) for (let k = -1; k < 2; k++) for (let v = 0; v < 5; v++) room.push([i, v, k])
+    for (const [a, b] of [[2, 0], [0, 2], [-2, 0], [0, -2]]) {
+      const cells = room.map(([i, v, k]) => [x + a + i, y + v, z + b + k])
+      if (!world.solid(x + a, y - 1, z + b) || cells.some((c) => c[1] < y + 4 && world.solid(...c) && world.blocks.of(world.get(...c)).hard === Infinity)) continue
+      for (const c of cells) if (world.solid(...c)) world.breakAt(...c)
+      beast.position.copy(world.center(x + a, y, z + b)).setY(world.origin.y + y)
+      ctx.fx.dust(beast.position, 10); ctx.fx.shake(0.5); audio.play('explosion', { at: beast.position, volume: 0.7, pitch: 0.6 })
+      return
+    }
+    // Old stone all around a hole: it stands right over it.
+    if (beast.position.y > p.y) beast.position.set(p.x, beast.position.y + 2, p.z)
   }
   sky.onNight = () => {
     const n = nightOf()
@@ -118,9 +133,13 @@ export function createNights(ctx, land, { drops, beacons, points, crew = null, m
         if (!room.host) return
       }
       if (!beast) return
-      // It finds the player again when he is far away or in a hole.
+      // It finds the player again when he is far away.
       far = beast.distance() > 40 ? far + dt : 0
       if (far > 6) { far = 0; const at = world.spawnSpots({ min: 14, max: 26, cave: false, room: 4 })[0]; if (at) beast.position.copy(at) }
+      // It digs its way to whoever is far above or below. When it gets no nearer, for example on old stone, it breaks out of the ground beside him.
+      const p = beast.target?.position, high = p ? Math.abs(p.y - beast.position.y) : 0, way = p ? beast.position.distanceTo(p) : 0
+      if (!(high > 2.5)) { stuck = 0; close = Infinity } else if (way < close - 0.6) { stuck = 0; close = way } else stuck += dt
+      if (stuck > 14) { stuck = 0; breakOut(p) }
     },
   }
 }

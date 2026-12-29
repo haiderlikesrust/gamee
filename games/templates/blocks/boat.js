@@ -13,7 +13,8 @@ export const skiff = {
 const wood = '#bd653d', rim = '#f2bb6a', keel = '#65394a', paint = '#22a599'
 
 function hull(ctx) {
-  const planks = [[0, 0, 0, 1.04, 0.18, 2.1, keel], [0, 0.13, -0.24, 1.12, 0.09, 0.43, rim]]
+  // The floor is above the waves, or the lake would stand in the boat.
+  const planks = [[0, 0.06, 0, 1.04, 0.34, 2.1, keel], [0, 0.22, -0.24, 1.12, 0.09, 0.43, rim]]
   for (const s of [-1, 1]) planks.push(
     [s * 0.55, 0.16, 0, 0.16, 0.39, 2.13, wood], [s * 0.56, 0.37, 0, 0.18, 0.08, 2.2, rim],
     [s * 0.63, 0.2, 0.26, 0.02, 0.22, 0.54, paint],

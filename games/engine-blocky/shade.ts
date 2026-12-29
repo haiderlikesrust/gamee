@@ -170,16 +170,16 @@ ${DECODE}\n${LIGHT}\nfloat c0(vec3 p){ vec2 q = p.xz - vec2(cell.xz); return q.x
           float edge = pow(1. - abs(dot(normalize(vViewPosition), normalize(vNormal))), 3.);
           // Crossed, pixel-stepped ripples. The troughs stay transparent
           // head-on. Grazing angles pick up the sky and broken silver crests.
-          vec3 lake = uWater[k] * vec3(.70, 1.13, 1.08);
+          vec3 lake = uWater[k] * vec3(.42, 1.13, 1.04);
           float crest = 0.;
           if (!lava) {
             float wave = sin(grid.y * 6. + grid.x * 1.7 + t * 1.8 + n * 5.)
                        + sin(grid.x * 3.2 - grid.y * 4.2 - t * 1.3);
-            crest = smoothstep(1.43, 1.7, wave) * (1. - blur) * skyL * uDay;
-            lake = mix(lake, vec3(.028, .23, .36), .16 + .13 * wave);
-            lake += vec3(.34, .59, .66) * crest;
+            crest = smoothstep(1.6, 1.85, wave) * (1. - blur) * skyL * uDay;
+            lake = mix(lake, vec3(.02, .23, .36), .26 + .13 * wave);
+            lake += vec3(.2, .36, .4) * crest;
           }
-          diffuseColor = lava ? vec4(uLava[k], 1.) : vec4(lake, mix(.54 + .2 * crest, .95, edge));
+          diffuseColor = lava ? vec4(uLava[k], 1.) : vec4(lake, mix(.68 + .1 * crest, .95, edge));
           shine = lava ? 1. : crest * .28;${hint(`diffuseColor = vInfo.x > .5 ? vec4(uLava[2], 1.) : vec4(uWater[2], .8); shine = vInfo.x > .5 ? 1. : 0.;
 ${PLAIN_LIGHT}`)}`],
         ['#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal) * (gl_FrontFacing ? 1. : -1.), nonPerturbedNormal = normal;'], ['#include <lights_fragment_begin>', LAMPS], ['#include <lights_fragment_end>', FINISH],

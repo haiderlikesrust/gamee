@@ -37,7 +37,7 @@ export function quiver(ctx, world, bag, share) {
       a = { mesh: boxes(shape, thingMaterial()), v: new THREE.Vector3() }
       ctx.scene.add(a.mesh); ctx.smooth(a.mesh); flying.push(a)
     }
-    a.mesh.visible = true; a.mesh.position.copy(from); a.life = 2.6
+    a.mesh.visible = true; a.mesh.position.copy(from); a.life = 2.6; a.mesh.scale.setScalar(0.05)
     relight(a.mesh.material, from, 0)
     a.power = own ? bowItems.bow.damage * ctx.num('hitDamage') * ctx.coin.effect('damage') : 0
     const speed = ctx.num('arrowSpeed')
@@ -63,6 +63,8 @@ export function quiver(ctx, world, bag, share) {
       if (ray.intersectBox(bounds, hit) && hit.distanceTo(p) < first) { foe = m; first = hit.distanceTo(p) }
     }
     p.addScaledVector(ray.direction, first); relight(a.mesh.material, p, dt)
+    // It starts at the eye. Full size there would hide the whole view for a moment.
+    a.mesh.scale.setScalar(Math.min(1, 0.05 + (2.6 - a.life) * 10))
     a.mesh.rotation.set(-Math.asin(ray.direction.y), Math.atan2(a.v.x, a.v.z), 0, 'YXZ')
     if (foe && a.power) foe.hurt(a.power * share(foe), { from: ctx.player.position, point: p, knock: 3 })
     if (wall || foe) ctx.fx.dust(p, 3, '#eedca7')

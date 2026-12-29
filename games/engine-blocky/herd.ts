@@ -124,14 +124,18 @@ const MINDS: Record<string, Mind> = {
     }
     if ((d.windup = (d.windup ?? 0) - dt) > 0) { b.mood = 0; m.face(p.position); if (m.every('paw', 0.28)) { fx.dust(m.position, 2); fx.shake(0.08) } if (d.windup - dt <= 0) { d.run = 1.5; d.met = false; d.way = m.yaw } return }
     if (b.striking) { if (b.strike > -0.3) m.face(p.position); return }
-    if (r < 4.6 && m.every('slam', 2.9 * wild)) {
-      const at = new THREE.Vector3(m.position.x + Math.sin(m.yaw) * 2.4, m.position.y + 0.06, m.position.z + Math.cos(m.yaw) * 2.4), time = 1.7 * wild
-      b.mood = 0; b.easeRate = 30; h.say(m, 1); fx.warn(at, 3.4, time * 0.56)
-      b.attack(time, () => { fx.ring(at, { radius: 5, color: '#e8d9b8' }); fx.dust(at, 8); fx.shake(0.55); audio.play('explosion', { at, volume: 0.7, pitch: 0.7 }); h.smash(m, true); for (const q of h.near(m, 9, p)) if (q.grounded && Math.hypot(q.position.x - at.x, q.position.z - at.z) < 3.6 && h.level(m, 2.4, q) && (h.reaches(m, q) || h.open(at, m, q))) h.harm(m, 1.1, at, 9, q) })
-    } else if (r > 6.5 && r < 26 && m.every('rock', 4.2 * wild, 0.2) && m.age > 2) {
+    // The blow stays as slow as in the first part: rocks and charges get faster, but there is always time to walk out of the ring. What the ring shows is what it hits.
+    if (r < 4.6 && m.every('slam', 2.9)) {
+      const at = new THREE.Vector3(m.position.x + Math.sin(m.yaw) * 2.4, m.position.y + 0.06, m.position.z + Math.cos(m.yaw) * 2.4), time = 1.7
+      b.mood = 0; b.easeRate = 30; h.say(m, 1); fx.warn(at, 3, time * 0.56)
+      b.attack(time, () => { fx.ring(at, { radius: 5, color: '#e8d9b8' }); fx.dust(at, 8); fx.shake(0.55); audio.play('explosion', { at, volume: 0.7, pitch: 0.7 }); h.smash(m, true); for (const q of h.near(m, 9, p)) if (q.grounded && Math.hypot(q.position.x - at.x, q.position.z - at.z) < 3 && (h.level(m, 2.4, q) || (m.distance(q.position) < 1.2 && m.position.y > q.position.y && h.level(m, 7, q))) && (h.reaches(m, q) || h.open(at, m, q))) h.harm(m, 1.1, at, 9, q) })
+    } else if ((r > 6.5 || p.position.y - m.position.y > 2.4) && r < 26 && m.every('rock', 4.2 * wild, 0.2) && m.age > 2) {
       b.mood = 1; b.easeRate = 30; h.say(m, 1.25)
       b.attack(1.5 * wild, () => { if (!m.dead) h.lob(m, p.position, { speed: 15, size: 0.5, color: '#8b7f72', splash: 2.3, rock: true }) })
-    } else if (r > 5 && r < 18 && m.every('charge', part === 1 ? 11 : 7 * wild, 0.2) && m.age > 6) { d.windup = 1.1; h.say(m, 0.8); fx.warn(m.position, 2.2, 1.1) } else if (r > 3) { h.chase(m, 1); h.smash(m) }
+    } else if (r > 5 && r < 18 && m.every('charge', part === 1 ? 11 : 7 * wild, 0.2) && m.age > 6) { d.windup = 1.1; h.say(m, 0.8); fx.warn(m.position, 2.2, 1.1) } else if (r < 4 && m.position.y - p.position.y > 2.4) {
+      // In a hole right below: it stands over it, and its blows go down.
+      if (r > 0.5) m.steer(((p.position.x - m.position.x) / r) * m.speed, ((p.position.z - m.position.z) / r) * m.speed)
+    } else if (r > 3) { h.chase(m, 1); h.smash(m) }
   } },
 }
 
@@ -327,13 +331,15 @@ export class Herd {
       for (const p of this.near(m, 60)) if (Math.hypot(p.position.x - e.x, p.position.z - e.z) < o.splash && Math.abs(p.position.y + 0.8 - e.y) < 2 && this.open(e, undefined, this.ctx.room.together ? p : undefined)) this.harm(m, o.rock ? 0.9 : 1, e, o.rock ? 8 : 3, p)
     } })
   }
-  /** The finale walks through walls. now breaks at once, without waiting for the next blow. */
+  /** The finale walks through walls. now breaks at once, without waiting for the next blow, and also a layer of the ground when the player is in a hole below. */
   smash(m: Mob, now = false) {
     const w = this.world as (LifeWorld & { breakAt?(x: number, y: number, z: number): string | null }) | null
     const g = this.grid
     if (!w?.breakAt || !g || !(now || m.every('smash', 0.16))) return
     const y0 = g.y(m.position.y + 0.1), s = Math.sin(m.yaw), k = Math.cos(m.yaw)
     for (let i = 1; i <= Math.ceil(m.height / g.cell); i++) for (const a of [-1.1, 0, 1.1]) { const x = g.x(m.position.x + s * (m.radius + 0.7) + k * a), z = g.z(m.position.z + k * (m.radius + 0.7) - s * a); if (w.solid(x, y0 + i, z)) w.breakAt(x, y0 + i, z) }
+    const down = now && m.target ? m.position.y - m.target.position.y : 0, l = m.radius + 0.1
+    if (down > 2.4 || (down > 0.9 && !this.reaches(m))) for (let x = g.x(m.position.x - l); x <= g.x(m.position.x + l); x++) for (let z = g.z(m.position.z - l); z <= g.z(m.position.z + l); z++) if (w.solid(x, y0 - 1, z)) w.breakAt(x, y0 - 1, z)
   }
   /** Creatures of the night do not last in the sun. True while one is on its way out. */
   dawn(m: Mob, b: BoxBeast, dt: number): boolean {
@@ -352,12 +358,12 @@ export class Herd {
     if (!m.dead) prowl(this, m, b, dt)
     return true
   }
-  /** Floats up in water, suffers in lava. */
+  /** Floats up in water, suffers in lava. The finale does not: nobody would have beaten it. */
   private water(m: Mob, dt: number) {
     if (!this.grid) return
     const n = this.grid.at(m.position.x, m.position.y + m.height * 0.45, m.position.z)
     m.data.wet = n === 'water'
-    if (n === 'water') { m.velocity.y += (1.8 - m.velocity.y) * (1 - Math.exp(-7 * dt)); m.grounded = false } else if (n === 'lava' && m.every('lava', 0.4)) { m.data.sun = true; m.hurt(12, { silent: true }) }
+    if (n === 'water') { m.velocity.y += (1.8 - m.velocity.y) * (1 - Math.exp(-7 * dt)); m.grounded = false } else if (n === 'lava' && MINDS[m.kind]?.group !== 'finale' && m.every('lava', 0.4)) { m.data.sun = true; m.hurt(12, { silent: true }) }
   }
 
   // ---- Keeping the land alive ----

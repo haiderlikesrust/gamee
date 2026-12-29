@@ -1,9 +1,7 @@
 import { expect, test, vi } from 'vitest'
 
-vi.mock('@ploot/engine', () => ({ RECIPES: [], blockHerd: () => ({ spawn: () => ({ kind: 'mossback', dead: false, distance: () => 5, position: { copy: () => {} } }) }) }))
-// @ts-expect-error the games are plain JavaScript
+vi.mock('@ploot/engine', () => ({ RECIPES: [], defineBeast: () => {}, defineMind: () => {}, THREE: {}, blockHerd: () => ({ spawn: () => ({ kind: 'mossback', dead: false, distance: () => 5, position: { copy: () => {} } }) }) }))
 const { createNights } = await import('../games/templates/blocks/nights.js')
-// @ts-expect-error the games are plain JavaScript
 const { POINTS } = await import('../games/templates/blocks/points.js')
 
 const LAST = 7
