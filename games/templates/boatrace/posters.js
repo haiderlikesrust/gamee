@@ -13,6 +13,9 @@ export function hangPosters({ signs }, { course }) {
     for (const z of [-2.1, 0.9]) { const m = new THREE.Mesh(drum, skin); m.position.set(0, 0.1 - DECK, z); m.receiveShadow = true; float.add(m) }
     const m = new THREE.Mesh(top, deck); m.position.set(0, -0.09, -0.6); m.castShadow = m.receiveShadow = true; float.add(m)
     // Comes and goes with the board, for a creator who wants no signs.
-    const board = sign.object.children[0] ?? sign.object; board.add(float); board.traverse((o) => { o.userData.noBounce = true })
+    const board = sign.object.children[0] ?? sign.object, print = board.children[0]
+    // Seen from hundreds of metres away, the picture and the black box a finger behind it are at the same depth, and the board flickers. So the picture stands off a little and always counts as the nearer one.
+    if (print) { print.position.z = 0.05; print.castShadow = false; for (const m of [print.material].flat()) { m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -40 } }
+    board.add(float); board.traverse((o) => { o.userData.noBounce = true })
   }
 }
