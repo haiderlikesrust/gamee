@@ -371,15 +371,32 @@ export class BoatCourse extends Line {
 
 /** Radius of a pylon where a wing meets it, and metres from the middle of a gate. */
 export const PYLON = { radius: 1.1, half: 14, high: 25 } as const
+/** Metres of air under the line of the planes, at least. */
+const AIR_OVER = 19
 export class AirCourse extends Line {
   readonly kind = 'air'
-  constructor(d?: CoastData, seed = 0) { super(AIR, 10, d); for (let k = 0; k < 18; k++) this.gates.push({ s: 0, at: new Vector3(), yaw: 0, half: PYLON.half, low: 0, high: 0 }); this.reseed(seed) }
+  private readonly wide: Int16Array | null
+  constructor(d?: CoastData, seed = 0) { super(AIR, 10, d); this.wide = d?.far ?? null; for (let k = 0; k < 18; k++) this.gates.push({ s: 0, at: new Vector3(), yaw: 0, half: PYLON.half, low: 0, high: 0 }); this.reseed(seed) }
   override reseed(seed: number) {
     const r = new Rng((seed >>> 0) * 7 + 90_007)
     this.gates.forEach((g, k) => { const a = r.range(-1, 1), b = r.range(-1, 1), on = seed && k < 17 ? 1 : 0; g.s = ((k + 1) % 18) * (this.length / 18) + a * 18 * on; this.place(g.s, b * 5 * on, g.at); g.yaw = this.heading(g.s); const floor = this.floor(g.at.x, g.at.z); g.high = Math.max(g.at.y + 8, floor + PYLON.high); g.low = Math.max(floor + 4, g.at.y - 16) })
   }
-  /** Height of land or water. */
-  floor(x: number, z: number) { return this.land ? Math.max(0, this.ground(x, z)) : 0 }
+  /** It hugs the land: over the highest place near by, and from there on in long waves, so that a wing has air and a pylon needs no tower. */
+  protected override even() {
+    if (!this.land) return
+    const n = this.count, low = new Float64Array(n), hull = 70, w = 35
+    for (let i = 0; i < n; i++) { const a = (i + n - 1) % n, b = (i + 1) % n, dx = this.X[b]! - this.X[a]!, dz = this.Z[b]! - this.Z[a]!, l = Math.hypot(dx, dz); for (let k = -2; k <= 2; k++) low[i] = Math.max(low[i]!, this.floor(this.X[i]! + (dz / l) * k * 12, this.Z[i]! - (dx / l) * k * 12)) }
+    let y = low.map((_, i) => { let m = 0; for (let j = -hull; j <= hull; j++) m = Math.max(m, low[(i + j + n) % n]!); return m })
+    for (let r = 0; r < 2; r++) y = y.map((_, i) => { let s = 0; for (let j = -w; j <= w; j++) s += y[(i + j + n) % n]!; return s / (2 * w + 1) })
+    for (let i = 0; i < n; i++) this.Y[i] = y[i]! + AIR_OVER
+  }
+  /** Height of land or water. Beyond the played land lie the far mountains, 6 km out: they are drawn in rough strokes, so a few metres are added there. */
+  floor(x: number, z: number) {
+    if (!this.land) return 0
+    const w = this.wide; if (!w || Math.max(Math.abs(x), Math.abs(z)) < HALF - 6) return Math.max(0, this.ground(x, z))
+    const u = clamp((x + 6144) / 48, 0, 254.999), v = clamp((z + 6144) / 48, 0, 254.999), i = Math.floor(u), j = Math.floor(v), f = u - i, g = v - j, k = j * 256 + i, h = (lerp(lerp(w[k]!, w[k + 1]!, f), lerp(w[k + 256]!, w[k + 257]!, f), g)) * 0.05
+    return h > -1.5 ? h + 7 : 0
+  }
   half() { return PYLON.half }
   /** y is the ground below. The height of the line is ys. */
   at(x: number, z: number, out: Spot): Spot {

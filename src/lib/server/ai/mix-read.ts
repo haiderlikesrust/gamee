@@ -121,7 +121,7 @@ const BOTH: [titles: string, main: TemplateId, second: TemplateId][] = [
 const TICKER = / (?:burns?|buys?|back|hold|earn|win) $/
 
 /** These two are one game of ours already, or one is always a part of the other. */
-const ONE_GAME: [TemplateId, TemplateId][] = [['fps', 'royale'], ['racer', 'motorsport'], ['racer', 'gunrace'], ['motorsport', 'gunrace'], ['fps', 'gunrace'], ['racer', 'boatrace'], ['motorsport', 'boatrace'], ['gunrace', 'boatrace'], ['racer', 'football'], ['racer', 'carball'], ['football', 'carball']]
+const ONE_GAME: [TemplateId, TemplateId][] = [['fps', 'royale'], ['racer', 'motorsport'], ['racer', 'gunrace'], ['motorsport', 'gunrace'], ['fps', 'gunrace'], ['racer', 'boatrace'], ['motorsport', 'boatrace'], ['gunrace', 'boatrace'], ['racer', 'planerace'], ['motorsport', 'planerace'], ['gunrace', 'planerace'], ['boatrace', 'planerace'], ['racer', 'football'], ['racer', 'carball'], ['football', 'carball']]
 export const isOneGame = (a: TemplateId, b: TemplateId) => ONE_GAME.some((p) => p.includes(a) && p.includes(b) && a !== b)
 
 interface Half { side: TemplateId; kind: Kind; named: boolean; famous?: boolean; at: number; end: number; words: string }

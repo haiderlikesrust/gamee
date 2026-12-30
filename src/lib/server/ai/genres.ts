@@ -46,7 +46,7 @@ const CUBES = '(?:blocks?|voxels?|cubes?|blocky)'
 
 /** A realistic race with guns in it. SO is a word that may stand between, and none that turns it into something else. */
 const ARMS = '(?<!start(?:ing|er)? )(?:(?:machine |mini|gatling |mounted |big |real )?guns?|weapons?|bullets)', RACE = 'rac(?:e|es|ing|ers?)', FAST = '(?:super|hyper|sports?|gt|race|racing) ?cars?', COAST = '(?:coast|coastal|cliff|ocean|seaside) roads?'
-const SO = '(?:(?!(?:no|not|without|never|nobody|instead|than|go|karts?|boats?|bikes?|motor\\w*|horses?|planes?|trucks?|drones?|toys?) )\\w+ )', SHOOT = '(?:shoot(?:s|ing)?(?! (?:stars?|past|off|out) )|gun(?:s|ning)? down)'
+const SO = '(?:(?!(?:no|not|without|never|nobody|instead|than|go|karts?|boats?|bikes?|motor\\w*|horses?|(?:air|aero|race|racing)?planes?|air|aerial|pylons?|trucks?|drones?|toys?) )\\w+ )', SHOOT = '(?:shoot(?:s|ing)?(?! (?:stars?|past|off|out) )|gun(?:s|ning)? down)'
 
 const LIFE = 'One extra life for your next run.'
 const TRY = 'One extra try in your next run.'
@@ -215,7 +215,7 @@ export const GENRES: Record<TemplateId, Genre> = {
     ranks: ['Drifter', 'Islander', 'Storm chaser'],
   },
   skies: {
-    near: ['racer', 'tanks', 'fps'],
+    near: ['planerace', 'racer', 'tanks', 'fps'],
     has: ['fps'],
     does: [
       ['(?:helicopter|plane|jet|space) shooting(?: games?)?', 'dog ?fights?', 'dog ?fighting', '(?:aerial|air|space) ?(?:combat|battles?(?! royale)|fights?|wars?)', 'space ?(?:shooters?|sims?|flight)', 'flight (?:sim(?:ulator)?s?|combat|games?)', '(?:flying|plane|airplane|pilot) (?:games?|sim(?:ulator)?s?)', 'shoot em ups?', 'shmups?'],
@@ -506,8 +506,8 @@ export const GENRES: Record<TemplateId, Genre> = {
     near: ['racer', 'carball', 'city'],
     has: ['racer'],
     does: [
-      ['(?:super |very |highly |ultra |really )?realistic (?:(?!(?:go|karts?|boats?|bikes?|motor\\w*|horses?|planes?|trucks?|drones?|toys?) )\\w+ )?rac(?:e|es|ing|ers?)(?: games?| sims?)?', 'realistic (?:car |driving )+(?:games?|sims?)', 'rac(?:e|es|ing) games? (?:\\w+ ){0,3}(?:realistic|photo ?realistic)', 'rac(?:e|es|ing) (?:games? )?(?:with |in |of )?real(?:istic)? cars', 'rac(?:e|ing) sim(?:ulator|ulation)?s?', 'motor ?sports?', '(?:super|hyper) ?cars? rac(?:e|es|ing)', 'rac(?:e|es|ing) (?:super|hyper) ?cars?', 'gt3? rac(?:e|es|ing)', 'touring car rac(?:e|es|ing)'],
-      ['(?:cliff|coast|coastal|ocean|seaside) roads? rac(?:e|es|ing)', 'rac(?:e|es|ing) (?:(?!(?:go|karts?|boats?|bikes?|motor\\w*|horses?|planes?|trucks?|drones?|toys?) )\\w+ ){0,3}(?:cliff|coast|coastal) roads?', 'real racing lines?', 'braking points?'],
+      ['(?:super |very |highly |ultra |really )?realistic (?:(?!(?:go|karts?|boats?|bikes?|motor\\w*|horses?|(?:air|aero|race|racing)?planes?|air|aerial|pylons?|trucks?|drones?|toys?) )\\w+ )?rac(?:e|es|ing|ers?)(?: games?| sims?)?', 'realistic (?:car |driving )+(?:games?|sims?)', 'rac(?:e|es|ing) games? (?:\\w+ ){0,3}(?:realistic|photo ?realistic)', 'rac(?:e|es|ing) (?:games? )?(?:with |in |of )?real(?:istic)? cars', 'rac(?:e|ing) sim(?:ulator|ulation)?s?', 'motor ?sports?', '(?:super|hyper) ?cars? rac(?:e|es|ing)', 'rac(?:e|es|ing) (?:super|hyper) ?cars?', 'gt3? rac(?:e|es|ing)', 'touring car rac(?:e|es|ing)'],
+      ['(?:cliff|coast|coastal|ocean|seaside) roads? rac(?:e|es|ing)', 'rac(?:e|es|ing) (?:(?!(?:go|karts?|boats?|bikes?|motor\\w*|horses?|(?:air|aero|race|racing)?planes?|air|aerial|pylons?|trucks?|drones?|toys?) )\\w+ ){0,3}(?:cliff|coast|coastal) roads?', 'real racing lines?', 'braking points?'],
     ],
     abroad: ['carreras? realistas?', 'realistisches? (?:autorennen|rennspiel)', 'corridas? realistas?', 'course de voitures realiste'],
     about: [[1, 'realistic tyres?', 'grip of the tyres'], [1, 'start lights']],
@@ -547,6 +547,20 @@ export const GENRES: Record<TemplateId, Genre> = {
     // Like the race of cars: every boat drives the same. See sellsNothing() in base-limits.ts.
     shop: [],
     ranks: ['Deckhand', 'Skipper', 'Harbour master'],
+  },
+  planerace: {
+    near: ['skies', 'boatrace', 'motorsport'],
+    has: ['skies', 'racer'],
+    does: [
+      [`(?:realistic |real |fast |low )*(?:(?:race|racing|stunt|propeller|sport) ?)?(?:air ?)?planes? (?:\\w+ )?${RACE}(?: (?:games?|sims?|simulators?))?`, `${RACE} (?:game )?(?:(?:with|in|of|between|against|the|your|my|fast|other|real|realistic|eight) ){0,4}(?:race|racing|stunt|propeller)? ?(?:air ?)?planes`, `(?:air|sky|pylon|aerial|aeroplane|aircraft) ?${RACE}(?: games?)?`],
+      [`${RACE} (?:\\w+ ){0,5}(?:pylons?|in the (?:sky|air))`, '(?:around|between|through|past) (?:the |red |yellow |all )*(?:air gates?|pylons?)', '(?:race|racing|stunt) (?:air ?)?planes?', 'free flight', 'fly(?:ing)? (?:freely|wherever (?:you|they|i) wants?)', 'aerobatics?'],
+    ],
+    abroad: ['carreras? de (?:aviones|avionetas)', 'flugzeug(?:renn(?:en|spiel))', 'corridas? de avioes', 'courses? d ?avions', 'гонк[^ ]+ на самолет[^ ]+'],
+    about: [[1, 'pylons?'], [1, 'propellers?', 'wing ?tips?', 'smoke trails?'], [1, 'sky', 'air']],
+    famous: [['plain', 'red bull air race', 'reno air races?', 'air race world championship']],
+    // Like the race of cars: every plane flies the same. See sellsNothing() in base-limits.ts.
+    shop: [],
+    ranks: ['Cadet', 'Race pilot', 'Air master'],
   },
   carball: {
     near: ['racer', 'football', 'runner'],

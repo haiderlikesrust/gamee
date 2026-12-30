@@ -50,6 +50,7 @@ export const TEMPLATES = {
   motorsport: { name: 'Coast Lap', blurb: 'Eight fast cars, one road along the coast, two laps.', cover: '/brand/covers/motorsport.png' },
   gunrace: { name: 'Armed race', blurb: 'The coast road with a gun on the bonnet.', cover: '/brand/covers/gunrace.png' },
   boatrace: { name: 'Harbour Run', blurb: 'Eight power boats around the buoys below the cliffs, three laps.', cover: '/brand/covers/boatrace.png' },
+  planerace: { name: 'Cape Race', blurb: 'Eight race planes low through eighteen gates, or free flight over the whole coast.', cover: '/brand/covers/planerace.png' },
   golf: { name: 'Tiny golf', blurb: 'Nine odd holes, as few strokes as you can.', cover: '/brand/covers/golf.png' },
   puzzle: { name: 'Gem trays', blurb: 'Match, chain and beat the goal.', cover: '/brand/covers/puzzle.png' },
   party: { name: 'Wobble run', blurb: 'Thirty racers, one obstacle course, few qualify.', cover: '/brand/covers/party.png' },

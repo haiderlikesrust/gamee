@@ -1,11 +1,11 @@
 import type { Entry } from './can'
 import type { Lock } from './locks'
 
-// What our realistic races cannot do yet and other games can: each has one course, one evening, one car or boat and eight places.
-// motorsport is the plain one, gunrace has guns on the cars, boatrace is out at sea. Read by can.ts and locks.ts like every other entry there, and
+// What our realistic races cannot do yet and other games can: each has one course, one evening, one car, boat or plane and eight places.
+// motorsport is the plain one, gunrace has guns on the cars, boatrace is out at sea, planerace above it. Read by can.ts and locks.ts like every other entry there, and
 // found only when a game starts from the race that an entry names.
 
-export type RaceCannot = 'race-sky' | 'race-road' | 'race-ride' | 'race-damage' | 'race-field' | 'race-arms' | 'race-tune' | 'armed-gun' | 'armed-out' | 'armed-extras' | 'boat-sky' | 'boat-sea' | 'boat-ride' | 'boat-field' | 'boat-extras' | 'boat-tune'
+export type RaceCannot = 'race-sky' | 'race-road' | 'race-ride' | 'race-damage' | 'race-field' | 'race-arms' | 'race-tune' | 'armed-gun' | 'armed-out' | 'armed-extras' | 'boat-sky' | 'boat-sea' | 'boat-ride' | 'boat-field' | 'boat-extras' | 'boat-tune' | 'plane-sky' | 'plane-land' | 'plane-ride' | 'plane-field' | 'plane-extras' | 'plane-tune'
 
 const MANY = '(?:9|[1-9]\\d+|nine|ten|eleven|twelve|fifteen|sixteen|twenty|thirty|forty|fifty|a hundred|hundreds of)', LAPS = '(?:[6-9]|[1-9]\\d+|six|seven|eight|nine|ten|twelve|fifteen|twenty|fifty|endless)'
 /** "The 10 fastest drivers win" is a contest. */
@@ -13,8 +13,9 @@ const DRIVERS = '(?:(?!best|fastest|quickest|top|first)\\w+ )?(?:cars?|racers?|d
 const OTHERS = '(?:boats?|speed ?boats?|ships?|planes?|air ?planes?|jets?|helicopters?|horses?|buses|vans?)', MOVES = '(?:rac(?:e|es|ing)|driv(?:e|es|ing)|rid(?:e|es|ing)|fl(?:y|ies|ying)|pilot(?:s|ing)?|steer(?:s|ing)?)'
 const PLACES = '(?:deserts?|cit(?:y|ies)|towns?|jungles?|forests?|woods|rain ?forests?|mountains?|villages?|stadiums?|space|moon|mars|ice|snow|high ?ways?|motor ?ways?|downtown|arctic|antarctica|volcano(?:es)?|castles?|streets of \\w+)'
 
-const can = false, plain = { only: 'motorsport', can } as const, armed = { only: 'gunrace', can } as const, both = { only: ['motorsport', 'gunrace'], can } as const, boat = { only: 'boatrace', can } as const
+const can = false, plain = { only: 'motorsport', can } as const, armed = { only: 'gunrace', can } as const, both = { only: ['motorsport', 'gunrace'], can } as const, boat = { only: 'boatrace', can } as const, plane = { only: 'planerace', can } as const
 const BOATS = '(?:(?!best|fastest|quickest|top|first)\\w+ )?(?:boats?|racers?|skippers?|drivers?|opponents?|rivals?|computers?)'
+const PLANES = '(?:(?!best|fastest|quickest|top|first)\\w+ )?(?:(?:air ?)?planes?|racers?|pilots?|opponents?|rivals?|computers?)'
 export const RACE_CANNOT: Record<RaceCannot, Entry> = {
   'race-sky': {
     ...both, what: 'another time of day or other weather in this race: night, morning, rain, snow, fog',
@@ -100,6 +101,61 @@ export const RACE_CANNOT: Record<RaceCannot, Entry> = {
       'boote? (?:aufrusten|kaufen|freischalten)', '(?:mejorar|comprar) (?:(?:el|los|un|tu|su|la|las|una) )?(?:barcos?|lanchas?)', '(?:ameliorer|acheter) (?:(?:le|son|des|un) )?bateaux?', '(?:melhorar|comprar) (?:(?:o|os|um|a) )?(?:barcos?|lanchas?)',
     ],
   },
+  'plane-sky': {
+    ...plane, what: 'another time of day or other weather in this plane race: night, morning, rain, snow, fog, a storm',
+    says: 'This race is at dusk under a clear sky. Night, rain and storms are not possible yet, but the air can be calm or rough.',
+    build: 'The light of the race stays: dusk and a clear sky. Rough air comes from the param gusts.',
+    words: [
+      '(?:at|by) (?:night|sunrise|dawn|noon|midday)', 'night ?(?:time )?(?:rac(?:e|es|ing)|driv(?:e|es|ing)|time)', 'in the (?:dark|morning|moonlight)', '(?:(?:in|with|under|through) )?(?:(?:the|some|a|heavy|pouring|light) )*(?:rain|snow|fog|thunder ?storms?|storms?|blizzards?|hurricanes?)', 'rain(?:y|ing)', 'snow(?:y|ing|fall)', 'foggy', 'day (?:and|to|or) night', 'day night cycles?', '(?:changing|dynamic|different|bad) weather', 'time of day',
+      'nachts', 'bei (?:nacht|regen|schnee|nebel)', 'in der nacht', 'im (?:regen|schnee|nebel|dunkeln|sturm)', 'de noche', '(?:en|por) la noche', '(?:(?:bajo|con|en) (?:la )?)?(?:lluvia|nieve|niebla|tormenta)', 'de nuit', 'la nuit', '(?:sous|dans) la (?:pluie|neige)', '(?:a|de) noite', '(?:(?:na|com|sob) (?:a )?)?chuva',
+    ],
+  },
+  'plane-land': {
+    ...plane, what: 'another course, city, desert, canyon, island or place for this plane race, or more than one',
+    says: 'This race has one course: 6.5 kilometres through eighteen gates along a mountain coast. Cities, canyons and other places are not possible yet.',
+    build: 'The coast, its mountains and the gates stay exactly where they are.',
+    words: [
+      '(?:in|into|through|across|around|over|on|along|down|up|above|between) (?:(?:the|a|an|some|big|wild|narrow|frozen|tall) )*(?:cit(?:y|ies)|sky ?scrapers?|deserts?|canyons?|jungles?|space|arctic|volcano(?:es)?|towns?|rivers?|lakes?|castles?|stadiums?)', '(?:city|desert|canyon|jungle|river|arctic) (?:rac(?:e|es|ing)|tracks?|courses?)', 'new york', 'tokyo', 'dubai', 'paris', 'london', 'las vegas', 'grand canyon', 'alps', 'himalayas?', 'air ?ports?',
+      '(?:several|many|different|multiple|more|various|two|three|four|five|ten|[2-9]|\\d\\d+) (?:\\w+ )?(?:tracks|maps|circuits|courses|places|islands)', '(?:another|new|random|generated|own) (?:track|map|circuit|course)', 'open world',
+      '(?:uber|durch) (?:die|eine|der|einer) (?:stadt|wuste)', '(?:en|por|sobre) (?:la|una) (?:ciudad|selva)', '(?:sur|dans) (?:la|une) ville', '(?:n|pel)a cidade',
+    ],
+  },
+  'plane-ride': {
+    ...plane, what: 'other aircraft in this plane race: jets, helicopters, airliners, gliders, drones, dragons, birds, spaceships, or cars and boats',
+    says: 'Everybody in this race flies the same propeller plane. Jets, helicopters, gliders and cars are not possible here.',
+    build: 'Everybody flies the race plane that is there. No other aircraft and no vehicle on the ground.',
+    words: [
+      '(?:fighter |private )?jets?(?! streams?)', 'helicopters?', 'choppers?', 'air ?liners?', 'passenger planes?', 'boeings?', 'airbus', 'gliders?', 'hang ?gliders?', 'wing ?suits?', 'drones?', 'dragons?', 'space ?ships?', 'biplanes?', 'sea ?planes?', 'paper planes?', 'air ?ships?', '(?:hot air )?balloon rac(?:e|es|ing)', 'jet ?packs?', 'parachutes?', '(?:cars?|motor ?bikes?|boats?) (?:too|as well|and planes?)', '(?:cars?|motor ?bikes?|boats?) (?:rac(?:e|es|ing))',
+      'hubschrauber', 'helicopteros?', 'helicopteres?', 'segelflugzeuge?', 'drachen', 'planeadores?', 'planeurs?',
+    ],
+  },
+  'plane-field': {
+    ...plane, what: 'more than eight planes or more than six laps in this race',
+    says: 'A race has up to eight planes and up to six laps.',
+    build: 'Never more than eight planes or six laps.',
+    words: [
+      `${NOT_BEST}${MANY} ${PLANES}`, `rac(?:e|es|ing) (?:\\w+ ){0,3}(?:of|with|over|has|have|for|in) ${LAPS.replace('[6-9]', '[7-9]').replace('six|', '')} laps?`, `${LAPS.replace('[6-9]', '[7-9]').replace('six|', '')} laps? (?:long )?(?:\\w+ )?rac(?:e|es|ing)`,
+      '(?:9|[1-9]\\d+|zehn|zwolf|zwanzig|dreissig) (?:flugzeuge|piloten|gegner)', '(?:9|[1-9]\\d+|diez|doce|veinte|treinta) (?:aviones|pilotos|rivales)', '(?:9|[1-9]\\d+|dix|douze|vingt|trente) (?:avions|pilotes|adversaires)', '(?:9|[1-9]\\d+|dez|doze|vinte|trinta) (?:avioes|pilotos|adversarios)',
+    ],
+  },
+  'plane-extras': {
+    ...plane, what: 'weapons, dogfights, nitro, boosts, things to pick up, points for tricks, damage, fuel, landing or missions in this plane race',
+    says: 'Only the flying decides this race. Weapons, nitro, things to pick up, fuel, landing and points for tricks are not possible. A roll is there, but only for fun.',
+    build: 'No weapons, no nitro, nothing to pick up, no damage, no landing and no fuel. Points come from points.js alone, and free flight pays nothing.',
+    words: [
+      'nitro\\w*', 'turbo boosts?', '(?:speed )?boost(?:ers?| pads?| buttons?)', 'speed boosts?', 'weapons?', '(?:machine )?guns?', 'cannons?', 'missiles?', 'rockets?', 'bomb(?:s|ing|ers?)?', 'dog ?fights?', 'dog ?fighting', 'shoot(?:s|ing)?(?! stars?)', 'power ?ups?', '(?:ammo |health )?pick ?ups?', '(?:points?|scores?) for (?:\\w+ )?(?:tricks?|rolls?|loops?|loopings?|stunts?)', 'land(?:s|ing)? (?:the |a |your |my |on )+(?:planes?|run ?ways?|carriers?)', 'cargo', 'passengers?', 'rescue missions?', 'missions?',
+      '(?:(?:realistic|crash|plane|full|heavy) )*damages?', 'wreck(?:s|ed|ing)', 'explosions?', 'pit ?stops?', '(?:running out of |low on )?fuel(?: (?:tanks?|consumption|use))?', 'refuel\\w*', 'waffen', 'raketen', 'schiessen', 'armas?', 'disparar', 'misiles', 'armes?', 'tirer', 'atirar', 'schaden', 'danos', 'degats',
+    ],
+  },
+  'plane-tune': {
+    ...plane, what: 'tuning, upgrades that make a plane faster, other plane models, a hangar in this race',
+    says: 'Every plane in this race flies the same, so nobody can buy or tune a faster one. Colours and logos can be your own.',
+    build: 'No tuning, no upgrades and no second plane model. Nothing may change how a plane flies for one player only.',
+    words: [
+      'tuning(?: shops?)?', 'tun(?:e|es) (?:(?:your|the|my|their|his|a|own) )*(?:planes?|engines?)', 'upgrad(?:e|es|ing|able) (?:\\w+ ){0,3}(?:planes?|engines?|speed|parts)', '(?:plane|engine|speed|performance) (?:upgrades?|parts)', 'hangars?', 'unlock(?:s|ing)? (?:\\w+ ){0,2}planes?(?! (?:colou?rs?|paints?|numbers?|liver(?:y|ies)|skins?))', '(?:buy|collect|choose|pick|select)(?:s|ing)? (?:\\w+ ){0,3}planes?(?! (?:colou?rs?|paints?|numbers?|liver(?:y|ies)|skins?))', '(?:different|several|many|various|other) (?:(?:kinds|types) of )?(?:plane models|plane classes|types of planes|planes to (?:choose|pick|fly))',
+      'flugzeuge? (?:aufrusten|kaufen|freischalten)', '(?:mejorar|comprar) (?:(?:el|los|un|tu|su|la|las|una) )?(?:aviones?|avion)', '(?:ameliorer|acheter) (?:(?:le|son|des|un) )?avions?', '(?:melhorar|comprar) (?:(?:o|os|um|a) )?(?:aviao|avioes)',
+    ],
+  },
   'race-damage': {
     ...plain, what: 'damage to cars, wrecks, pit stops, fuel, worn tyres in this race',
     says: 'Cars take no damage in this race, and there are no pit stops, no fuel and no worn tyres. A crash costs time.',
@@ -181,6 +237,12 @@ export const RACE_LOCKS: Record<RaceCannot, Lock & { stops: 'game' }> = {
   'boat-field': { stops, why: 'The size of a race is said to players.', ask: 'Are eight boats and up to six laps enough?', ways: [['Yes, eight boats', 'Eight boats are in a race.'], ['Yes, six laps', 'A race has six laps.']] },
   'boat-extras': { stops, why: 'A race with weapons is another game than one of driving.', ask: 'Shall only the driving count?', ways: [['Yes, only the driving', 'Only good driving decides the race.']] },
   'boat-tune': { stops, why: 'Nobody may be sold a faster boat than the others have.', ask: 'Are your own colours and logo enough?', ways: [['Yes, colours and a logo', 'The boats differ in colours and logos and all drive the same.']] },
+  'plane-sky': { stops, why: 'Somebody who asks for a race in the rain gets another race.', ask: 'Is a plane race at dusk fine?', ways: [['Yes, at dusk with a clear sky', 'The plane race is at dusk under a clear sky.']] },
+  'plane-land': { stops, why: 'Another place is what they want to see.', ask: 'Is the mountain coast fine?', ways: [['Yes, the mountain coast', 'The planes race through gates along a mountain coast.']] },
+  'plane-ride': { stops, why: 'A race of jets or helicopters is another game than one of propeller planes.', ask: 'Is a race of propeller planes fine?', ways: [['Yes, propeller planes', 'Everybody flies a propeller plane.']] },
+  'plane-field': { stops, why: 'The size of a race is said to players.', ask: 'Are eight planes and up to six laps enough?', ways: [['Yes, eight planes', 'Eight planes are in a race.'], ['Yes, six laps', 'A race has six laps.']] },
+  'plane-extras': { stops, why: 'A race with weapons is another game than one of flying.', ask: 'Shall only the flying count?', ways: [['Yes, only the flying', 'Only good flying decides the race.']] },
+  'plane-tune': { stops, why: 'Nobody may be sold a faster plane than the others have.', ask: 'Are your own colours and logo enough?', ways: [['Yes, colours and a logo', 'The planes differ in colours and logos and all fly the same.']] },
   'race-damage': { stops, why: 'Whoever plans around pit stops gets a race without them.', ask: 'Is it fine when a crash only costs time?', ways: [['Yes, a crash only costs time', 'A crash costs time and nothing else.']] },
   'race-field': { stops, why: 'The size of a race is said to players.', ask: 'Are eight cars and up to five laps enough?', ways: [['Yes, eight cars', 'Eight cars are in a race.'], ['Yes, five laps', 'A race has five laps.']] },
   'race-arms': { stops, why: 'A race with weapons is another game than one of driving.', ask: 'Shall only the driving count?', ways: [['Yes, only the driving', 'Only good driving decides a race.']] },

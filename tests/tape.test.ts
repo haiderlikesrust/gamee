@@ -133,6 +133,11 @@ describe('the page that plays a tape again', () => {
     button.focus()
     expect((document as unknown as { activeElement: unknown }).activeElement).toBe(button)
   })
+  it('lets a game finish a screen that a word of the page has drawn again, before the next click', () => {
+    // A race puts its own buttons on the title a moment after it is drawn. Without that moment a second click on Play started a free flight.
+    const boot = readFileSync(new URL('../games/engine/boot.ts', import.meta.url), 'utf8')
+    expect(boot).toMatch(/s\.t === 'host'\) \{ coin\.receive\(s\.m\); await Promise\.resolve\(\) \}/)
+  })
   it('never guesses whether the page had the keyboard: the engine asks the tape', () => {
     // On one side "Resume" had the focus and on the other it had not, so a press of Space was another press.
     const direct = ['engine', 'engine-blocky', 'engine-real'].flatMap((d) => readdirSync(new URL(`../games/${d}`, import.meta.url)).filter((f) => f.endsWith('.ts')).flatMap((f) => readFileSync(new URL(`../games/${d}/${f}`, import.meta.url), 'utf8').split('\n').filter((l) => /document\.hasFocus/.test(l)).map((l) => `${f}: ${l.trim().slice(0, 40)}`)))

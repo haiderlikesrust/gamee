@@ -67,6 +67,7 @@ const PROMPTS: Record<TemplateId | 'none', string[]> = {
   ],
   gunrace: ['a realistic race with guns', 'armed supercar racing on a coast road'],
   boatrace: ['power boat racing between buoys below cliffs', 'a realistic boat race with friends', 'speedboat racing on a rough sea', 'Motorbootrennen um Bojen'],
+  planerace: ['plane race through gates over the sea', 'a realistic air race with friends', 'race planes wing to wing between pylons', 'Flugzeugrennen am Meer'],
   motorsport: [
     'a realistic racing game with supercars', 'super realistic car racing at sunset', 'racing simulator where the tyres matter', 'realistic racing on a road above the sea', 'supercar racing against 7 others',
     'cliff road racing, brake late and use the slipstream', 'a racing game that looks realistic', 'realistisches Rennspiel an der Steilküste', 'motorsport with real physics',

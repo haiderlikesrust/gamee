@@ -367,7 +367,8 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
       for (let s = tape.next(); s; s = tape.next()) {
         if (s.t === 'frame') { frame(s.now); await breath() }
         else if (s.t === 'event') { if (s.size) { blind!.resize(...s.size); await coin.sizeAgain(...s.size) } s.to.dispatchEvent(s.e); blind!.pressed(s.e); if (s.e.type !== 'pointermove') await Promise.resolve() }
-        else if (s.t === 'host') coin.receive(s.m)
+        // What a game adds to a screen that was drawn again comes a moment later. Without it the next click would hit another button.
+        else if (s.t === 'host') { coin.receive(s.m); await Promise.resolve() }
         else if (s.t === 'picture') { renderer.scale = s.scale; if (s.quality !== renderer.quality) renderer.setQuality(s.quality) }
         else { why = 'went on'; break }
         if (TESTER && trial && !trial.seeds.length && state === 'over') break

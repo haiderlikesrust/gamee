@@ -141,6 +141,18 @@ const KINDS: Record<TemplateId, Kind> = {
     ],
     mind: 'The boats are designs of their own, with no numbers, flags, badges or stickers. The buoys carry no writing.',
   },
+  planerace: {
+    name: 'realistic air racing game', from: ['low', 'front', 'side', 'above'],
+    plays: 'a race of small fast propeller planes between tall striped cones of cloth, low over the sea and along a mountain coast',
+    moments: [
+      'a race plane stands on one wing tip between two tall striped cones, the low evening sun on its belly',
+      'two planes wing to wing a few metres above the waves, propellers a blur',
+      'the leader pulls up over a rocky ridge, thin white vapour at the wing tips, the others right behind',
+      'the whole field in formation comes over the bay towards the first gate',
+      'a plane dives from the hills back down to the sea, smoke curling behind it',
+    ],
+    mind: 'The planes are designs of their own, with no numbers, flags, badges or stickers. The striped cones carry no writing.',
+  },
   runner: {
     name: 'jumping game', from: ['low', 'side', 'above', 'wide', 'front'],
     plays: 'a jumping game high above the ground, from one floating or narrow piece of land to the next, picking things up on the way',

@@ -78,6 +78,13 @@ export const KINDS: Record<KindId, Kind> = {
     must: ['How good are the other skippers?', ['Easy to beat', 'The other skippers are easy to beat.'], ['About as good as most people', 'The other skippers are about as good as most people.'], ['Very hard to beat', 'The other skippers are very hard to beat.']],
     place: ['How is the sea?', ['Calm, almost flat', 'The sea is calm and almost flat.'], ['Some waves', 'The sea has some waves.'], ['Rough, the boats jump', 'The sea is rough and the boats jump.']],
   },
+  planerace: {
+    noun: 'A plane race', best: 'The fastest pilots', rivals: 'pilots',
+    play: ['What is a race about?', ['Clean lines through the gates', 'A race is about clean lines through the gates.'], ['Wing to wing all the way', 'A race is about flying wing to wing all the way.'], ['One perfect lap', 'A race is about one perfect lap.']],
+    end: ['How long is a race?', ['Three laps', 'A race has three laps, and the place at the finish counts.'], ['One quick lap', 'A race has one lap, and the place at the finish counts.'], ['Five long laps', 'A race has five laps, and the place at the finish counts.']],
+    must: ['How good are the other pilots?', ['Easy to beat', 'The other pilots are easy to beat.'], ['About as good as most people', 'The other pilots are about as good as most people.'], ['Very hard to beat', 'The other pilots are very hard to beat.']],
+    place: ['How is the air?', ['Calm', 'The air is calm.'], ['A little rough', 'The air is a little rough.'], ['Rough, the planes shake', 'The air is rough and the planes shake.']],
+  },
   runner: {
     noun: 'A jumping game', best: 'The best climbers', rivals: 'runners',
     play: ['What does the player do most of the time?', ['Climb higher and higher', 'The player climbs higher and higher.'], ['Jump from island to island', 'The player jumps from one island to the next.'], ['Run away from something', 'Something chases the player, so stopping is no choice.']],

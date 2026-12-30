@@ -9,11 +9,11 @@ type Sky = readonly [time: StageTime, weather: StageWeather]
 
 /** How our own games look before anybody says a word, from their manifests. Dawn is dusk here. */
 const OWN: Partial<Record<TemplateId, Sky>> = {
-  fps: ['dusk', 'clear'], slasher: ['dusk', 'snow'], racer: ['dusk', 'clear'], motorsport: ['dusk', 'clear'], gunrace: ['dusk', 'clear'], boatrace: ['dusk', 'clear'], runner: ['day', 'clear'], royale: ['day', 'clear'], dash: ['night', 'rain'],
+  fps: ['dusk', 'clear'], slasher: ['dusk', 'snow'], racer: ['dusk', 'clear'], motorsport: ['dusk', 'clear'], gunrace: ['dusk', 'clear'], boatrace: ['dusk', 'clear'], planerace: ['dusk', 'clear'], runner: ['day', 'clear'], royale: ['day', 'clear'], dash: ['night', 'rain'],
   towers: ['dusk', 'clear'], blocks: ['day', 'clear'], football: ['dusk', 'clear'], carball: ['night', 'clear'], puzzle: ['night', 'clear'], cards: ['night', 'clear'],
 }
 /** Games over a table have no sky, so no word about one changes them. The same as `without` in their manifests. */
-const WITHOUT: Partial<Record<TemplateId, readonly ('time' | 'weather')[]>> = { puzzle: ['time', 'weather'], cards: ['weather'], motorsport: ['time', 'weather'], gunrace: ['time', 'weather'], boatrace: ['time', 'weather'] }
+const WITHOUT: Partial<Record<TemplateId, readonly ('time' | 'weather')[]>> = { puzzle: ['time', 'weather'], cards: ['weather'], motorsport: ['time', 'weather'], gunrace: ['time', 'weather'], boatrace: ['time', 'weather'], planerace: ['time', 'weather'] }
 
 // ---- The lists ---------------------------------------------------------------
 
@@ -77,6 +77,7 @@ const GAME: Partial<Record<TemplateId, RegExp>> = {
   racer: /\b(?:race|races|racing|racers?|(?:go ?)?karts?|drift|drifts|drifting|laps?|driv(?:e|es|ing|ers?)|cars?|carts?|roads?|race ?tracks?)\b/g,
   motorsport: /\b(?:(?:realistic|car|sports? ?car) (?:race|racing)|race|races|racing|racers?|race ?tracks?|laps?|driv(?:e|es|ing|ers?)|cars?|(?:super|hyper) ?cars?|roads?|bends?|braking|slipstream)\b/g,
   boatrace: /\b(?:(?:(?:power|speed|motor) ?)?boat (?:race|racing)|race|races|racing|racers?|laps?|(?:(?:power|speed|motor) ?)?boats?|buoys?|waves?|sea|spray|cliffs?)\b/g,
+  planerace: /\b(?:(?:(?:race|racing|air|propeller) ?)?planes? (?:race|racing)|air rac(?:e|es|ing)|race|races|racing|racers?|laps?|(?:(?:race|racing|air|propeller) ?)?planes?|pylons?|gates?|sea|coast|mountains?|cliffs?)\b/g,
   gunrace: /\b(?:(?:armed|realistic|car|sports? ?car) (?:race|racing)|race|races|racing|racers?|laps?|driv(?:e|es|ing|ers?)|cars?|(?:super|hyper) ?cars?|roads?|bends?|braking)\b/g,
   runner: /\b(?:platformers?|platforms?|parkour|obby|jump|jumps|jumping|climb|climbs|climbing|floating islands?|islands? to island|sky islands?|double jumps?)\b/g,
   royale: /\b(?:battle royale|last (?:one|man|person) standing|parachutes?|loot|drop zone|shrinking (?:ring|zone|circle)|islands?)\b/g,
@@ -100,7 +101,7 @@ const THINGS: [words: string, has?: TemplateId[]][] = [
 ]
 /** Shown by games that have them anyway: islands to jump on are under the feet, a ghost of the last lap is in the race. */
 const HAS: Partial<Record<TemplateId, RegExp>> = {
-  fps: /^(?:soldiers?)$/, motorsport: /^(?:cliffs?|bridges?|tunnels?)$/, boatrace: /^(?:cliffs?|bridges?|boats?|harbou?rs?)$/, gunrace: /^(?:cliffs?|bridges?|tunnels?)$/, runner: /^(?:islands?)$/, cards: /^(?:candles?)$/, towers: /^(?:knights?|castles?|giants?)$/, blocks: /^(?:monsters?|sheep|caves?|mines?)$/, royale: /^(?:forests?|boats?|lighthouses?)$/, slasher: /^(?:monsters?)$/, racer: /^(?:cliffs?)$/,
+  fps: /^(?:soldiers?)$/, motorsport: /^(?:cliffs?|bridges?|tunnels?)$/, boatrace: /^(?:cliffs?|bridges?|boats?|harbou?rs?)$/, planerace: /^(?:cliffs?|bridges?|mountains?|planes?)$/, gunrace: /^(?:cliffs?|bridges?|tunnels?)$/, runner: /^(?:islands?)$/, cards: /^(?:candles?)$/, towers: /^(?:knights?|castles?|giants?)$/, blocks: /^(?:monsters?|sheep|caves?|mines?)$/, royale: /^(?:forests?|boats?|lighthouses?)$/, slasher: /^(?:monsters?)$/, racer: /^(?:cliffs?)$/,
 }
 const THING_WORDS = THINGS.map(([words, has]) => ({ re: new RegExp(`\\b(?:(?:an?|one) )?(?:${words})\\b(?! (?:town|ship|train|hotel|house|costume|suit|hat|mask|kitchen|sled|engine|van|themed?|styled?|ears)\\b)`, 'g'), has: new Set(has) }))
 

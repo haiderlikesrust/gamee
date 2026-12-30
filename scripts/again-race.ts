@@ -7,7 +7,7 @@ import { mostFor, playAgain } from '../src/lib/server/ai/again'
 import { bundle, writeBundle } from '../src/lib/server/ai/policy'
 import { filmVisit, type Filmed } from '../src/lib/server/fair/film'
 
-// Drives a whole race of the template motorsport or boatrace in a real browser, with keys, and plays the tape again: the same points, and in which
+// Drives a whole race of the template motorsport, boatrace or planerace in a real browser, with keys, and plays the tape again: the same points, and in which
 // time. again-check.ts presses anything, and with that nobody comes around the coast. No wallet, no database, no network.
 //   npx tsx scripts/again-race.ts game=motorsport laps=1 pictures=60 trouble=0 runs=1 [keep=file | tape=file]
 // trouble=1: the window loses the keyboard twice, somebody opens the menu, the picture freezes, Back is pressed.
@@ -18,14 +18,14 @@ const laps = num('laps', 1), pictures = num('pictures', 60), trouble = num('trou
 const root = path.resolve(import.meta.dirname, `../games/templates/${o.game ?? 'motorsport'}`), dir = mkdtempSync(path.join(tmpdir(), 'ploot-race-')), src = path.join(dir, 'src')
 const say = (...a: unknown[]) => console.log(`[laps ${laps}, ${pictures} pictures${trouble ? ', trouble' : ''}]`, ...a)
 
-/** Which keys somebody holds who sees the road: gas, brake, left, right. Read in the page, pressed by the browser. */
+/** Which keys somebody holds who sees the road: gas, brake, left, right; a plane flies with full power by itself. Read in the page, pressed by the browser. */
 const LOOK = `(() => {
   const race = window.plootRace?.(), e = race?.own; if (!e) return null
   if (e.time || race.over) return { t: race.t, keys: [], done: true }
   const c = e.craft, o = c.spot, R = c.course, V = Math.max(c.speed, 5), see = 0.55, at = (m) => Math.round((o.s + m) / R.step) % R.count, aside = c.velocity.x * Math.cos(o.yaw) - c.velocity.z * Math.sin(o.yaw)
   let bend = 0; for (let k = 0; k < 6; k++) bend += R.bends[at(V * see * (k + 0.5) / 6)] / 6
   const line = race.plan ? (R.line?.[at(V * see)] ?? 0) * 0.6 : 0, miss = o.side - line + aside * see - (bend - (c.aside * 9.81) / (V * V)) * V * V * see * see * 0.5, want = race.plan.speed[at(V * 0.45)] * 0.93, stop = V > want + 1
-  return { t: race.t, way: e.way, place: e.place, keys: [...(stop ? ['KeyS'] : ['KeyW']), ...(miss > 0.7 ? ['KeyD'] : miss < -0.7 ? ['KeyA'] : [])], done: false }
+  return { t: race.t, way: e.way, place: e.place, keys: [...(c.fly ? (stop ? ['Space'] : []) : stop ? ['KeyS'] : ['KeyW']), ...(miss > 0.7 ? ['KeyD'] : miss < -0.7 ? ['KeyA'] : [])], done: false }
 })()`
 const screenOf = `document.querySelector('.cg-screen [data-a=resume]') ? 'pause' : ''`
 
@@ -82,5 +82,5 @@ try {
       const same = a.runs.every((r) => r.score === r.said && r.apart === null); if (!same) process.exitCode = 1
       say(same ? 'SAME' : 'OTHER', a.runs.map((r) => `${r.score} said ${r.said} apart ${r.apart} breaks ${r.breaks}`).join('; '), `played again in ${(a.ms / 1000).toFixed(1)} s, allowed ${(mostFor(seconds * 1000) / 1000).toFixed(0)} s`) }
   }
-} finally { rmSync(dir, { recursive: true, force: true }) }
+} catch (e) { say((e as Error).stack); process.exitCode = 1 } finally { rmSync(dir, { recursive: true, force: true }) }
 process.exit()

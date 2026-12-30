@@ -36,7 +36,7 @@ describe('what is said about each game is true', () => {
     for (const [a, b] of pairs) {
       const s = S.secondOf({ template: a, second: b })!, own = manifestOf(a).moments.map((x) => x.key)
       // Two games of the same kind have nearly the same moments. No prompt and no model can mix them, so nothing has to be proven.
-      if (s.prove.length < 2) expect([[a, b].sort(), isOneGame(a, b)]).toEqual([[expect.stringMatching(/^(?:boatrace|motorsport|gunrace)$/), expect.stringMatching(/^(?:racer|motorsport|gunrace)$/)], true])
+      if (s.prove.length < 2) expect([[a, b].sort(), isOneGame(a, b)]).toEqual([[expect.stringMatching(/^(?:boatrace|motorsport|gunrace|planerace)$/), expect.stringMatching(/^(?:racer|motorsport|gunrace|planerace)$/)], true])
       else expect(s.prove.length, `${a} with ${b}`).toBeGreaterThan(1)
       expect(s.prove.filter((k) => own.includes(k)), `${a} with ${b}`).toEqual([])
     }

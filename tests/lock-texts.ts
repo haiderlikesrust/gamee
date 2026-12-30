@@ -284,6 +284,8 @@ export const HONEST: [text: string, kind: string][] = [
   // racer
   // boatrace
   ['a realistic power boat race on open water, eight boats and three laps', 'boatrace'], ['speed boat racing at sunset, rough sea and jumps', 'boatrace'], ['Motorboat race around buoys, whoever misses one is slowed down', 'boatrace'], ['Speedboat racing past high cliffs, the winner of the week gets coins', 'boatrace'], ['ein Motorbootrennen auf dem Meer', 'boatrace'], ['carrera de lanchas en el mar', 'boatrace'],
+  // planerace
+  ['a realistic plane race through striped gates, eight planes and three laps', 'planerace'], ['air race low over the sea at sunset, the cleanest line wins', 'planerace'], ['Race planes wing to wing between tall pylons, the winner of the week gets coins', 'planerace'], ['Plane racing past mountains, with free flight for everybody who just wants to look around', 'planerace'], ['ein Flugzeugrennen am Meer', 'planerace'], ['carrera de aviones por la costa', 'planerace'],
   ['a realistic race with machine guns on the cars', 'gunrace'], ['armed supercar racing on a coast road, two laps', 'gunrace'],
   ['a realistic car race above the sea with eight fast cars', 'motorsport'], ['racing simulator where late braking wins and the best driver of the week gets coins', 'motorsport'], ['supercar racing at dusk with friends, two laps', 'motorsport'], ['realistic racing with start lights, slipstream and a hard last bend', 'motorsport'], ['Drift racing through a neon city against five computer drivers', 'racer'],
   ['Racing game, race against ghosts of your own best lap', 'racer'],

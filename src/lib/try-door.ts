@@ -15,6 +15,17 @@ const DOORS: Record<string, Door> = {
     alone: 'Race alone', others: 'Find a race', friends: 'Race with friends',
     about: { alone: 'Against seven computers', others: 'Meet whoever is here', friends: 'Send a link, up to 8 boats' },
   },
+  planerace: {
+    line: 'Eight race planes, eighteen gates, three laps. Or free flight over the whole coast.',
+    how: 'How to fly',
+    keys: [
+      { keys: ['A', 'D', '←', '→'], does: 'Turn' }, { keys: ['W', '↑'], does: 'Up' }, { keys: ['S', '↓'], does: 'Down' },
+      { keys: ['Space'], does: 'Slow down' }, { keys: ['Q', 'E'], does: 'Roll once around' }, { keys: ['F'], does: 'Smoke' }, { keys: ['C'], does: 'Change the camera' },
+    ],
+    touch: [{ keys: ['Left thumb'], does: 'Turn, up and down' }, { keys: ['Slower'], does: 'Slow down' }, { keys: ['Smoke'], does: 'On and off' }, { keys: ['View'], does: 'Change the camera' }],
+    alone: 'Fly alone', others: 'Find a race', friends: 'Race with friends',
+    about: { alone: 'A race, or free flight', others: 'Meet whoever is here', friends: 'Send a link, up to 8 planes' },
+  },
   motorsport: {
     line: 'Eight fast cars, one coast road, two laps. The first over the line wins.',
     how: 'How to drive',
