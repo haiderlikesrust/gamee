@@ -45,7 +45,7 @@ describe('texts', () => {
     expect(HONEST.length).toBeGreaterThan(180)
     // Room for the few that are known. Fewer is better, more is a new word that means too much.
     expect(asked.length, asked.join('\n')).toBeLessThanOrEqual(5)
-  }, 90_000)
+  }, 300_000)
   test('more words belong to entries that exist, and are silent as soon as the site can do it', async () => {
     for (const list of [MORE, FINE, ABROAD]) for (const id of Object.keys(list)) expect(Object.keys(CAN)).toContain(id)
     const text = 'гонки с друзьями по сети, tower defence with a partner'

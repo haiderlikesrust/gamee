@@ -98,7 +98,7 @@ describe('not in English, and with mistakes', () => {
   test('Spanish: only what is open is asked, and what is said about coins and blood is kept', () => {
     const t = talk(ES, 'racer')
     expect(asked(t)).toEqual(['end'])
-    expect(t.ask).toMatchObject({ kind: 'racer', never: ['Sangre.'], coins: ['el mas rapido de cada dia gana monedas'], offers: [{ every: 'day', winners: 1 }] })
+    expect(t.ask).toMatchObject({ kind: 'bikerace', never: ['Sangre.'], coins: ['el mas rapido de cada dia gana monedas'], offers: [{ every: 'day', winners: 1 }] })
     expect(t.ask.understood).not.toMatch(/ola|quiero|porfa/)
   })
   test('German: playing online with friends is not possible, and does not stay in the text', () => {
