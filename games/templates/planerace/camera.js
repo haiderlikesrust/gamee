@@ -7,6 +7,8 @@ const V3 = () => new THREE.Vector3(), UP = V3().set(0, 1, 0), F = V3(), U = V3()
 const ease = (k, dt) => 1 - Math.exp(-k * dt)
 /** Seconds of a change between two views. */
 const CHANGE = 0.4
+/** How much of the picture stays with the horizon while the plane leans. */
+const LEVEL = 0.68
 /** The view of the pilot: above and in front of his head, so that the nose and the wings are still there. */
 const HEAD = [0, 0.98, -0.18]
 
@@ -28,8 +30,8 @@ export function createCamera(ctx, course) {
       const v = craft.velocity, V = v.length(); if (V > 8) W.copy(v).divideScalar(V); else W.copy(F)
       // On the ground and slow it looks where the nose points.
       const air = clamp((V - 12) / 25); W.lerp(F, 1 - air).normalize()
-      if (fresh) { dir.copy(W); up.copy(UP).multiplyScalar(0.55).addScaledVector(U, 0.45).normalize(); back = 10; shake = 0 }
-      if (!still) { dir.lerp(W, ease(5.5, dt)).normalize(); S.copy(UP).multiplyScalar(0.55).addScaledVector(U, 0.45); if (S.lengthSq() < 0.05) S.copy(up); up.lerp(S.normalize(), ease(craft.rolls > 0 ? 1.6 : 4.6, dt)).normalize(); back += (9.6 + (V - 100) * 0.032 * air + craft.ahead * 0.5 - back) * ease(3, dt); shake += (m.shake - shake) * ease(6, dt) }
+      if (fresh) { dir.copy(W); up.copy(UP).multiplyScalar(LEVEL).addScaledVector(U, 1 - LEVEL).normalize(); back = 10; shake = 0 }
+      if (!still) { dir.lerp(W, ease(5.5, dt)).normalize(); S.copy(UP).multiplyScalar(LEVEL).addScaledVector(U, 1 - LEVEL); if (S.lengthSq() < 0.05) S.copy(up); up.lerp(S.normalize(), ease(craft.rolls > 0 ? 1.6 : 4.6, dt)).normalize(); back += (9.6 + (V - 100) * 0.032 * air + craft.ahead * 0.5 - back) * ease(3, dt); shake += (m.shake - shake) * ease(6, dt) }
       high += (2.15 + 1.1 * (1 - air) - high) * ease(2, dt)
       if (c.honour !== null) { c.honour += dt; orbit = smooth(clamp((c.honour - 0.15) / 2.8)) * 2.5 + Math.max(0, c.honour - 1.8) * 0.05 }
       look += ((c.back ? 1 : 0) - look) * ease(17, dt); if (look < 0.002) look = 0

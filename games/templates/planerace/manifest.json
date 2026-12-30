@@ -51,16 +51,20 @@
   ],
   "controls": [
     {
+      "keys": "W",
+      "action": "Gas"
+    },
+    {
+      "keys": "S",
+      "action": "Slow down"
+    },
+    {
       "keys": "A D or ← →",
       "action": "Turn"
     },
     {
-      "keys": "W S or ↑ ↓",
+      "keys": "↑ ↓ or Space Shift",
       "action": "Up and down"
-    },
-    {
-      "keys": "Space",
-      "action": "Slow down"
     },
     {
       "keys": "Q E",

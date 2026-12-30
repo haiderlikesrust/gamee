@@ -72,6 +72,26 @@ test('the same seed is the same race, byte for byte, and another seed another on
   const a = go(3); expect(go(3)).toBe(a); expect(go(4)).not.toBe(a)
 }, 60_000)
 
+describe('keys that do what one expects', () => {
+  test('up stops when the key is let go, and down answers as fast as up', () => {
+    const { air, c } = plane({}, true); high(c, 400); const y = c.position.y; run(c, air, 1, [1, 0, 0, 1]); const up = c.fly.climb; run(c, air, 1.8, [1, 0, 0, 0]); expect(Math.abs(c.fly.climb)).toBeLessThan(0.05); expect(c.position.y - y).toBeLessThan(55)
+    high(c, 400); run(c, air, 1, [1, 0, 0, -1]); expect(-c.fly.climb).toBeGreaterThan(up * 0.6)
+  })
+  test('in a race no height that a key can ask for misses a gate, and it comes back to the course', () => {
+    for (const pull of [1, -1]) {
+      const g = S.field(R, { n: 1, me: true, laps: 1 }), { race } = g, c = race.own.craft, p = S.novice(new S.Rng(1)), over = () => c.position.y - R.ys[Math.round(c.spot.s / R.step) % R.count]; let most = 0
+      g.run(30, (e: any, r: any) => { const k = p(e); k[3] = r.t > 0 ? pull : 0; r.command(...k); if (r.t > 0) most = Math.max(most, Math.abs(over())) }); expect(most).toBeGreaterThan(4); expect(most).toBeLessThan(14); expect(heard(g, 'miss')).toEqual([])
+      g.run(4, (e: any, r: any) => r.command(...p(e))); expect(Math.abs(over())).toBeLessThan(5)
+    }
+  }, 30_000)
+  test('it leans over in one movement, and flies straight on when nobody touches it', () => {
+    const { air, c } = plane({}, true); high(c, 400); let was = 0, most = 0; run(c, air, 2, (t) => [1, 0, t < 1 ? 1 : 0, 0], () => { most = Math.max(most, Math.abs(c.fly.bank - was) / D); was = c.fly.bank }); expect(most).toBeLessThan(4.6); expect(Math.abs(c.fly.bank)).toBeLessThan(0.05)
+  })
+  test('taking over from the formation it goes on leaning as it was', () => {
+    const g = S.field(R, { n: 1, me: true, laps: 1 }), c = g.race.own.craft, look: number[] = []; g.run(6, (_e: any, r: any) => r.command(1, 0, 0, 0), () => { if (Math.abs(g.race.t) < 1) look.push(c.fly.bank) }); expect(look.length).toBeGreaterThan(100); expect(Math.max(...look.slice(1).map((b, i) => Math.abs(b - look[i]!) / D))).toBeLessThan(1)
+  })
+})
+
 describe('people', () => {
   test.each([['new', {}], ['clumsy', { late: 20, sloppy: 1.7 }]])('somebody %s comes home and misses few gates', (_n, o) => {
     for (const seed of [1, 2, 3]) { const p = S.novice(new S.Rng(seed), o), g = S.field(R, { me: true, level: 'easy', laps: 1, seed }); g.run(200, (e: any, r: any) => r.command(...p(e))); expect(g.race.own.time).toBeGreaterThan(53); expect(g.race.own.time).toBeLessThan(90); expect(heard(g, 'miss').filter((h: any) => h[2].me).length).toBeLessThan(7) }

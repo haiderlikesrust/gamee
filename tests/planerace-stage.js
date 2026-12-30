@@ -49,6 +49,6 @@ export function novice(rng, { late = 14, sloppy = 1 } = {}) {
     const off = Math.atan2(Math.sin(Math.atan2(dx, dz) - c.yaw), Math.cos(Math.atan2(dx, dz) - c.yaw)) - (Math.abs(spin) < 3 ? spin * 0.35 : 0); queue.push(Math.abs(off) < 0.08 || far < 60 ? 0 : -Math.sign(off))
     const k = queue.length > late ? queue.shift() : 0; held += D; if (dream > 0) dream -= D; else if (k !== key && held > hold) { key = k; held = 0; hold = rng.range(0.08, 0.3) * sloppy }
     // The keys as controls.js reads them: a tap is a small push.
-    long = key ? Math.min(1, long + D / 0.42) : 0; const goal = key * (0.42 + 0.58 * long); wheel += Math.max(-7 * D, Math.min(7 * D, goal - wheel)); return [1, 0, wheel, 0]
+    long = key ? Math.min(1, long + D / 0.5) : 0; const goal = key * (0.4 + 0.6 * long); const quick = (key ? 7 : 3) * D; wheel += Math.max(-quick, Math.min(quick, goal - wheel)); return [1, 0, wheel, 0]
   }
 }

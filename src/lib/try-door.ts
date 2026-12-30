@@ -19,8 +19,8 @@ const DOORS: Record<string, Door> = {
     line: 'Eight race planes, eighteen gates, three laps. Or free flight over the whole coast.',
     how: 'How to fly',
     keys: [
-      { keys: ['A', 'D', '←', '→'], does: 'Turn' }, { keys: ['W', '↑'], does: 'Up' }, { keys: ['S', '↓'], does: 'Down' },
-      { keys: ['Space'], does: 'Slow down' }, { keys: ['Q', 'E'], does: 'Roll once around' }, { keys: ['F'], does: 'Smoke' }, { keys: ['C'], does: 'Change the camera' },
+      { keys: ['W'], does: 'Gas' }, { keys: ['S'], does: 'Slow down' }, { keys: ['A', 'D', '←', '→'], does: 'Turn' },
+      { keys: ['↑', 'Space'], does: 'Up' }, { keys: ['↓', 'Shift'], does: 'Down' }, { keys: ['Q', 'E'], does: 'Roll once around' }, { keys: ['F'], does: 'Smoke' }, { keys: ['C'], does: 'Change the camera' },
     ],
     touch: [{ keys: ['Left thumb'], does: 'Turn, up and down' }, { keys: ['Slower'], does: 'Slow down' }, { keys: ['Smoke'], does: 'On and off' }, { keys: ['View'], does: 'Change the camera' }],
     alone: 'Fly alone', others: 'Find a race', friends: 'Race with friends',

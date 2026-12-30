@@ -8,8 +8,12 @@ import { G } from './tune.js'
 const F = new THREE.Vector3(), U = new THREE.Vector3(), N = new THREE.Vector3(), WALL = { depth: 0, nx: 0, ny: 0, nz: 0, s: -1 }
 /** Help in a race. early: seconds it looks ahead, follow: share of a bend that it takes while no key is pressed, catch: the same when it is about to miss a gate, room: metres it keeps from a pylon,
  *  dive: seconds it looks ahead where the course falls, slow: share of the best speed for a bend above which it slows down.
- *  with: how much the right key becomes the perfect arc, against: how much the wrong key loses near a pylon, wrong: how much of the help is gone while it is held. After `wait` seconds without a key most of the help is `gone`: nobody wins a race with his hands in his pockets. */
-export const AID = { early: 1.1, follow: 0.35, catch: 0.8, room: 10, with: 0.5, against: 0.45, wrong: 1, wait: 2, gone: 0.8, dive: 1.9, slow: 1 }
+ *  with: how much the right key becomes the perfect arc, against: how much the wrong key loses near a pylon, wrong: how much of the help is gone while it is held. After `wait` seconds without a key the help is `gone` and it flies straight on: nobody wins a race with his hands in his pockets. */
+export const AID = { early: 1.1, follow: 0.35, catch: 0.8, room: 10, with: 0.5, against: 0.45, wrong: 1, wait: 2, gone: 1, dive: 1.9, slow: 1 }
+/** Up and down in a race, in metres above and below the course: as much as every gate has room for. Let go, and it comes back to the course. */
+const BAND = 9
+/** How a person's plane leans over: at most so many rad/s, so that a key is a movement and no jerk. How hard its nose goes up and down, m/s2, and how steep at most, rad. */
+const EASY = { roll: 3.4, up: 34, down: 32, steep: 0.6 }
 /** Metres a second straight into the ground that a plane survives. More of it, or a cliff, and it has to go back. */
 const CRASH = 7
 /** Metres from the wheels up to the middle of the plane. */
@@ -27,7 +31,7 @@ export class Plane extends Craft {
     /** Seconds of a roll that has begun, and to which side. */ this.rolls = 0; this.side = 0; this.turned = 0
     /** On its wheels: { line: places along the runway, at: metres, v: m/s, t: seconds }. null in the air. gear: 1 out, 0 folded away. */ this.wheels = null; this.gearOut = 0
     /** Seconds since it struck something, for the picture. */ this.wreck = 0; this.lifted = 0; /** Seconds without a key for the turn. */ this.idle = 0; /** Which pylon it is in, so that one counts once. */ this.pole = -1; this.onPole = null
-    /** Where back() puts it. null: where it is. */ this.lane = null; this.hands = { gas: 1, mode: 'easy', turn: 0, pull: 0, yaw: 0, keep: 9, most: undefined, want: undefined }
+    /** Where back() puts it. null: where it is. */ this.lane = null; /** Lean that is asked for right now, rad. */ this.tilt = 0; this.push = [0, 0, 0]; this.hands = { gas: 1, mode: 'easy', turn: 0, pull: 0, yaw: 0, keep: 9, most: undefined, want: undefined }
   }
   /** Clock of the air, the same on every screen. */
   get now() { return this.sea?.now ?? 0 }
@@ -36,10 +40,10 @@ export class Plane extends Craft {
   fresh(speed) {
     const p = this.position, o = this.spot, m = this.fly, L = this.course; m.clock = this.now
     if (!this.free) p.y = Math.max(p.y, L.floor(p.x, p.z) + 14)
-    this.prev.copy(p); const slope = this.free ? 0 : Math.atan(L.slopes[Math.round(o.s / L.step) % L.count]); m.put(p.x, p.y, p.z, o.yaw, Math.max(40, speed), slope, clamp(Math.atan((-speed * speed * o.bend) / G), -1.2, 1.2)); this.out(); this.weak = this.wreck = this.rolls = 0; this.pole = -1; this.pilot = null; this.steer = 0; this.contact = 0
+    this.prev.copy(p); const slope = this.free ? 0 : Math.atan(L.slopes[Math.round(o.s / L.step) % L.count]); m.put(p.x, p.y, p.z, o.yaw, Math.max(40, speed), slope, clamp(Math.atan((-speed * speed * o.bend) / G), -1.2, 1.2)); this.out(); this.tilt = m.bank; this.weak = this.wreck = this.rolls = 0; this.pole = -1; this.pilot = null; this.steer = 0; this.contact = 0
   }
   /** Straight into free flight, or on a runway: exactly here. */
-  put(x, y, z, yaw, speed, climb = 0) { this.position.set(x, y, z); this.prev.copy(this.position); this.fly.clock = this.now; this.fly.put(x, y, z, yaw, speed, climb, 0); this.out(); this.course.at(x, z, this.spot); this.face(); this.syncCollider(); this.pose() }
+  put(x, y, z, yaw, speed, climb = 0) { this.position.set(x, y, z); this.prev.copy(this.position); this.fly.clock = this.now; this.fly.put(x, y, z, yaw, speed, climb, 0); this.tilt = 0; this.out(); this.course.at(x, z, this.spot); this.face(); this.syncCollider(); this.pose() }
 
   /** A roll once around, to the right (1) or to the left (-1). It needs air below. */
   roll(side) { if (this.rolls > 0 || this.fly.speed < 60 || (this.helped && this.above < 16)) return false; this.rolls = 1e-6; this.side = side; this.turned = 0; return true }
@@ -56,8 +60,8 @@ export class Plane extends Craft {
       turn = turn * own > 0 ? turn + (own * 1.05 - turn) * AID.with * Math.min(1, k * 2.5) + alone * (1 - Math.min(1, k * 2.5)) : clamp(turn * (1 - AID.against * near) + alone * (1 - AID.wrong * k), -1, 1)
     }
     this.idle = Math.abs(raw[2]) > 0.05 ? 0 : this.idle + 1 / 60
-    // Up and down goes by itself, and the keys go on top of it. A plane gets its nose down later than up, so where the course falls it looks further ahead.
-    const far = Math.round((o.s + V * AID.dive) / c.step) % c.count, rise = Math.min(Math.atan2(c.ys[k] + 1 - m.y, V * T), Math.atan2(c.ys[far] + 1 - m.y, V * AID.dive)); pull = clamp(pull * 0.8 + clamp(rise / 0.6, -0.75, 0.9), -1, 1)
+    // Height goes by itself. The keys fly a little higher or lower, never out of the gates. A plane gets its nose down later than up, so where the course falls it looks further ahead.
+    const far = Math.round((o.s + V * AID.dive) / c.step) % c.count, lift = 1 + pull * BAND - m.y, rise = Math.min(Math.atan2(c.ys[k] + lift, V * T), Math.atan2(c.ys[far] + lift, V * AID.dive)); pull = clamp(rise / EASY.steep, -0.9, 0.9)
     // Too fast for the bend that comes: it slows down by itself, a little late.
     let most = Infinity; if (this.guide?.speed) for (const t of [0.3, 0.7, 1.1]) most = Math.min(most, this.guide.speed[Math.round((o.s + V * t) / c.step) % c.count] * (1 + t * 0.09))
     const hold = clamp((V / most - AID.slow) * 12); this.throttle = clamp(raw[0]) * (1 - hold); this.brake = Math.max(clamp(raw[1]), hold); this.turn = turn; this.extra = pull
@@ -71,12 +75,13 @@ export class Plane extends Craft {
     if (this.wheels) { this.taxi(dt); return } this.gearOut = Math.max(0, this.gearOut - dt / 1.8)
     let hands = this.pilot; this.pilot = null
     // What the hands of a computer do travels like the keys of a person.
-    if (hands) { this.throttle = clamp(hands.gas ?? 1); this.brake = 0 }
+    if (hands) { this.throttle = clamp(hands.gas ?? 1); this.brake = 0; this.tilt = m.bank }
     else {
       hands = h; h.mode = this.helped ? 'easy' : 'full'; h.gas = clamp(this.throttle * (1 - this.brake)); h.turn = this.turn; h.pull = this.extra; h.yaw = 0; h.keep = this.free ? 10 : 9; h.most = t.air.gmax
       if (this.free) this.edge(h)
       if (this.lifted > 0) { this.lifted -= dt; h.pull = Math.max(h.pull, 0.22) }
       if (this.rolls > 0) this.around(h, dt)
+      if (h.mode === 'easy') this.lead(h, dt); else this.tilt = m.bank
     }
     // Slowing down: the blades stand flat in the wind.
     if (this.brake > 0.1 && m.speed > 62) { const a = 1 - 0.16 * this.brake * dt; m.vx *= a; m.vy *= a; m.vz *= a }
@@ -86,6 +91,17 @@ export class Plane extends Craft {
     this.out(); this.steer = m.bank / Math.PI; this.contact = 0; this.lean = m.bank; this.rpm = clamp(this.weak > 0 ? m.rpm * (0.72 + 0.1 * Math.sin(this.clock * 34)) : m.rpm); this.wet = 0
     const ease = 1 - Math.exp(-6 * dt); this.ahead += ((this.velocity.length() - was) / dt / G - this.ahead) * ease; this.aside += (m.aside - this.aside) * ease; this.puff += ((this.smoke ? 1 : 0) - this.puff) * (1 - Math.exp(-dt * 7))
     if (!this.free) this.poles()
+  }
+  /** Turn and pull of a person, as a push that the pilot flies. Up and down answer alike and stop when the key is let go, and it leans over in one movement. */
+  lead(h, dt) {
+    const m = this.fly, A = m.tune, go = Math.max(1, Math.hypot(m.vx, m.vz)), sx = -m.vz / go, sz = m.vx / go, V = Math.max(m.speed, 40), can = (A.clmax * 0.45 * 1.225 * V * V * A.wing) / (A.mass * G), strong = Math.min(A.gmax, can) * 0.86, t = h.turn
+    let right = Math.sqrt(Math.max(0, strong * strong - 1)) * G * (0.3 * t + 0.7 * t * Math.abs(t))
+    // In a bend the weight has to stay in the seat, so there it sinks more slowly.
+    const down = EASY.down + (7.4 - EASY.down) * clamp(Math.abs(right) / (1.2 * G)), up = clamp((h.pull * EASY.steep - m.climb) * V * 1.9, -down, EASY.up * (1 - 0.3 * Math.abs(t)))
+    const want = Math.atan2(right, Math.max(up + G, 0.12 * G)), most = EASY.roll * dt; this.tilt += clamp(want - this.tilt, -most, most)
+    // On the way there it pulls only as hard as this lean carries.
+    const now = Math.tan(clamp(this.tilt, -1.5, 1.5)) * Math.max(up + G, 0.12 * G); if (Math.abs(now) < Math.abs(right) || now * right <= 0) right = now
+    const w = this.push; w[0] = sx * right; w[1] = up; w[2] = sz * right; h.mode = 'aim'; h.want = w
   }
   /** How hard it went into the ground, straight onto it, m/s. */
   into(vx, vy, vz) { const c = this.course, m = this.fly, dx = (c.floor(m.x + 3, m.z) - c.floor(m.x - 3, m.z)) / 6, dz = (c.floor(m.x, m.z + 3) - c.floor(m.x, m.z - 3)) / 6; N.set(-dx, 1, -dz).normalize(); return Math.max(0.1, -(vx * N.x + vy * N.y + vz * N.z)) }

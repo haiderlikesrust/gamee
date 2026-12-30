@@ -1,14 +1,18 @@
 import { clamp } from '@ploot/engine'
 
-// Keys, gamepad and thumbs. The engine gives full power by itself, so two fingers turn and two lift or lower the nose.
+// Keys, gamepad and thumbs. The engine gives full power by itself, so a beginner only has to turn. Whoever takes the gas into his own hand has it from then on, as in the other races.
 
 export const settings = { bonnet: false, help: true, /** Down lifts the nose, as with the stick of a real plane. */ invert: false, /** 0 easy, 1 normal, 2 hard: what the player has chosen. -1: nothing yet. */ level: -1, /** Races he has finished alone. */ races: 0 }
 export const LEVELS = ['easy', 'normal', 'hard'], LEVEL_NAMES = ['Easy', 'Normal', 'Hard']
 /** Letters as they stand on this keyboard, where the browser tells. */
 const letters = { W: 'W', A: 'A', S: 'S', D: 'D', R: 'R', C: 'C', V: 'V', F: 'F', Q: 'Q', E: 'E' }
 /** What to press, in the words of what he holds in his hands. */
-export const presses = (device) => (device === 'touch' ? { drive: 'Slide your left thumb to fly', free: 'Slide your left thumb to fly', off: 'Slide your thumb up to lift off', back: 'press Back' } : device === 'pad' ? { drive: 'Left stick to turn, between the pylons', free: 'Left stick flies, A is smoke, the bumpers roll', off: 'Push the left stick up to lift off', back: 'press X' } : { drive: `Turn with ${letters.A} and ${letters.D}, between the pylons`, free: `${letters.A} ${letters.D} turn, ${upKey()} up, ${downKey()} down, ${letters.F} smoke, ${letters.Q} ${letters.E} roll`, off: `Hold ${upKey()} to lift off`, back: `press ${letters.R}` })
-const upKey = () => (settings.invert ? letters.S : letters.W), downKey = () => (settings.invert ? letters.W : letters.S)
+export const presses = (device) => (device === 'touch' ? { drive: 'Slide your left thumb to fly', free: 'Slide your left thumb to fly', off: 'Slide your thumb up to lift off', back: 'press Back' } : device === 'pad' ? { drive: 'Left stick to turn, between the pylons', free: 'Left stick flies, A is smoke, the bumpers roll', off: 'Push the left stick up to lift off', back: 'press X' } : { drive: `Hold ${letters.W} for gas, ${letters.A} and ${letters.D} to turn, between the pylons`, free: `${letters.A} ${letters.D} turn, ${upKey()} up, ${downKey()} down, ${letters.F} smoke, ${letters.Q} ${letters.E} roll`, off: `Hold ${upKey()} to lift off`, back: `press ${letters.R}` })
+const upKey = () => (settings.invert ? '↓' : '↑'), downKey = () => (settings.invert ? '↑' : '↓')
+/** Gas while a key for it was used and is let go: enough to fly on, too little to win. */
+const CRUISE = 0.5
+/** How fast the stick comes back by itself, 1/s: slower than it goes out, so that a tap turns the plane a little instead of only shaking it. */
+const BACK = 3
 
 /** usual: how good the computers are when nobody has chosen. The first race is one step easier. */
 export const levelFor = (usual) => (settings.level >= 0 ? settings.level : clamp(usual - (settings.races ? 0 : 1), 0, 2))
@@ -18,25 +22,26 @@ export function createControls(ctx, { usual = 1, rivals = 7 } = {}) {
   const kept = ctx.save({ keep: { chosen: -1, races: 0, bonnet: false, help: true, invert: false } }).keep; for (const k of Object.keys(kept)) settings[k === 'chosen' ? 'level' : k] = kept[k]; settings.level = clamp(Math.round(settings.level), -1, 2)
   /** Remembered until next time. */
   const keep = () => { for (const k of Object.keys(kept)) kept[k] = settings[k === 'chosen' ? 'level' : k] }
-  input.bind('up', { keys: ['ArrowUp', 'KeyW'] }).bind('down', { keys: ['ArrowDown', 'KeyS'] }).bind('steerLeft', { keys: ['ArrowLeft', 'KeyA'] }).bind('steerRight', { keys: ['ArrowRight', 'KeyD'] })
-    .bind('brake', { keys: ['Space'], pad: [6], touch: 'Slower' }).bind('smoke', { keys: ['KeyF'], pad: [0], touch: 'Smoke' }).bind('rollLeft', { keys: ['KeyQ'], pad: [4] }).bind('rollRight', { keys: ['KeyE'], pad: [5], touch: 'Roll' })
+  input.bind('up', { keys: ['ArrowUp'] }).bind('down', { keys: ['ArrowDown'] }).bind('higher', { keys: ['Space'] }).bind('lower', { keys: ['ShiftLeft', 'ShiftRight'] }).bind('gas', { keys: ['KeyW'] }).bind('steerLeft', { keys: ['ArrowLeft', 'KeyA'] }).bind('steerRight', { keys: ['ArrowRight', 'KeyD'] })
+    .bind('brake', { keys: ['KeyS'], pad: [6], touch: 'Slower' }).bind('smoke', { keys: ['KeyF'], pad: [0], touch: 'Smoke' }).bind('rollLeft', { keys: ['KeyQ'], pad: [4] }).bind('rollRight', { keys: ['KeyE'], pad: [5], touch: 'Roll' })
     .bind('view', { keys: ['KeyC'], pad: [3], touch: 'View' }).bind('behind', { keys: ['KeyV'], pad: [1] }).bind('back', { keys: ['KeyR'], pad: [8, 2], touch: 'Back' })
   input.button('back', null)
   hud.touchHelp = [['Left thumb', 'Turns, up and down'], ['Power', 'Goes by itself'], ['Slower', 'Hold it'], ['Smoke', 'On and off'], ['Roll', 'Once around'], ['View', 'Behind the plane or from the seat']]
-  let wheel = 0, stick = 0, held = 0, back = false
+  let wheel = 0, stick = 0, held = 0, back = false, own = false
   const out = { gas: 1, brake: 0, turn: 0, pull: 0, behind: false }
   keyboard(ctx); if (rivals > 0) levelChoice(ctx, usual, keep); settingsPage(ctx, keep)
   return {
     keep,
-    /** Something was pressed that drives. */ get used() { return out.turn !== 0 || out.pull !== 0 || out.brake > 0.1 },
+    /** Something was pressed that drives. */ get used() { return out.turn !== 0 || out.pull !== 0 || out.brake > 0.1 || (own && out.gas === 1) },
     /** Once a step. */
     read(dt) {
       const touch = input.device === 'touch', keys = (input.down('steerRight') ? 1 : 0) - (input.down('steerLeft') ? 1 : 0)
-      const lift = (input.down('up') ? 1 : 0) - (input.down('down') ? 1 : 0), x = input.stick?.x ?? input.move.x, y = input.stick?.y ?? 0, hand = touch || input.device === 'pad'
-      out.brake = input.pull('brake'); out.behind = input.down('behind')
+      const lift = clamp(((input.down('up') ? 1 : 0) - (input.down('down') ? 1 : 0)) * (settings.invert ? -1 : 1) + (input.down('higher') ? 1 : 0) - (input.down('lower') ? 1 : 0), -1, 1), x = input.stick?.x ?? input.move.x, y = input.stick?.y ?? 0, hand = touch || input.device === 'pad'
+      if (input.down('gas')) own = true; else if (hand) own = false
+      out.brake = input.pull('brake'); out.gas = own && !input.down('gas') ? CRUISE : 1; out.behind = input.down('behind')
       // A tap is a small correction, a key that is held becomes the whole stick within half a second.
-      held = keys ? Math.min(1, held + dt / 0.42) : 0; const goal = keys ? keys * (0.42 + 0.58 * held) : hand ? soft(clamp(x * 1.1, -1, 1)) : 0; wheel += clamp(goal - wheel, -dt * 7, dt * 7)
-      const rise = lift ? lift * (settings.invert ? -1 : 1) : hand ? soft(clamp(y, -1, 1)) * (settings.invert ? -1 : 1) : 0; stick += clamp(rise - stick, -dt * 4.5, dt * 4.5)
+      held = keys ? Math.min(1, held + dt / 0.5) : 0; const goal = keys ? keys * (0.4 + 0.6 * held) : hand ? soft(clamp(x * 1.1, -1, 1)) : 0; const quick = dt * (keys || hand ? 7 : BACK); wheel += clamp(goal - wheel, -quick, quick)
+      const rise = lift ? lift : hand ? soft(clamp(y, -1, 1)) * (settings.invert ? -1 : 1) : 0; stick += clamp(rise - stick, -dt * 4.5, dt * 4.5)
       out.turn = clamp(wheel, -1, 1); out.pull = clamp(stick, -1, 1); return out
     },
     /** The Back button is only there when it helps. */
