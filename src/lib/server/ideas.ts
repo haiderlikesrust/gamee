@@ -30,7 +30,7 @@ const IDEAS: Record<TemplateId, readonly string[]> = {
     'Hover bikes race through a sleeping city',
     'Snails with rocket engines race three laps around a pond',
     'A grand prix of milk vans, five laps, no brakes',
-    'Swamp pirates race motor boats through the reeds',
+    'Swamp pirates race mud karts through the reeds',
     'Drift around every corner in the rain and beat your best lap',
   ],
   motorsport: [

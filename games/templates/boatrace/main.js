@@ -14,6 +14,7 @@ import { createControls, levelFor, LEVELS, presses, settings } from './controls.
 import { createEffects } from './effects.js'
 import { createSound } from './sound.js'
 import { createArch } from './lights.js'
+import { hangPosters } from './posters.js'
 import { clock, createHud, ORDINAL, resultPage } from './hud.js'
 import { createPoints } from './points.js'
 import { unseen } from './unseen.js'
@@ -46,7 +47,7 @@ export default defineGame({
     await ctx.loading('Getting the coast', 0.05)
     // Our server plays a race again without anybody who looks: only the race itself is there then. The points come out the same.
     if (ctx.unseen) ({ scene, boats: cars, buoys, camera, effects, sound, arch } = await unseen(ctx))
-    else { scene = await createScene(ctx, (text, share) => ctx.loading(text, share)); arch = createArch(ctx, scene); await ctx.loading('Launching the boats', 0.48); cars = await createBoats(ctx, scene) }
+    else { scene = await createScene(ctx, (text, share) => ctx.loading(text, share)); arch = createArch(ctx, scene); hangPosters(ctx, scene); await ctx.loading('Launching the boats', 0.48); cars = await createBoats(ctx, scene) }
     cars.ready(ctx.room.together ? [0, 1, 2, 3, 4, 5, 6, 7].filter((n) => n !== ctx.room.seat) : Array.from({ length: clamp(Math.round(ctx.num('rivals')), 0, 7) }, (_, i) => i + 1))
     // The water has to know every hull that swims in it, so it comes after the boats.
     if (!ctx.unseen) { await ctx.loading('Filling the sea', 0.53); scene.fill(cars.pool.map((c) => c.hero.object)); buoys = createBuoys(ctx, scene, cars.coin); camera = createCamera(ctx, scene.course, scene.sea); effects = createEffects(ctx, scene, cars); sound = createSound(ctx, scene, cars) }

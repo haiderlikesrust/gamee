@@ -2,6 +2,11 @@
 
 /** What has to stop each: ids from can.ts, or "kind" for a kind of game we do not have. One of them is enough where there are several. */
 export const IMPOSSIBLE: [text: string, stops: string[]][] = [
+  ['a realistic speed boat race at night in the rain', ['boat-sky']],
+  ['a power boat race down a river through the jungle', ['boat-sea']],
+  ['a realistic boat race where you unlock faster boats in a garage', ['boat-tune']],
+  ['a realistic speed boat race with twenty boats', ['boat-field']],
+  ['a realistic speed boat race with torpedoes', ['boat-extras']],
   // Playing together
   ['make me a multiplayer cod like pvp game and last one to survive wins fee pot', ['together', 'pot']],
   ['a shooter in an old mall where me and my buddies hunt robots together', ['together']],
@@ -277,6 +282,8 @@ export const HONEST: [text: string, kind: string][] = [
   ['Battle Royale auf einer Insel im Nebel', 'royale'],
   ['battle royale en una isla con un puerto', 'royale'],
   // racer
+  // boatrace
+  ['a realistic power boat race on open water, eight boats and three laps', 'boatrace'], ['speed boat racing at sunset, rough sea and jumps', 'boatrace'], ['Motorboat race around buoys, whoever misses one is slowed down', 'boatrace'], ['Speedboat racing past high cliffs, the winner of the week gets coins', 'boatrace'], ['ein Motorbootrennen auf dem Meer', 'boatrace'], ['carrera de lanchas en el mar', 'boatrace'],
   ['a realistic race with machine guns on the cars', 'gunrace'], ['armed supercar racing on a coast road, two laps', 'gunrace'],
   ['a realistic car race above the sea with eight fast cars', 'motorsport'], ['racing simulator where late braking wins and the best driver of the week gets coins', 'motorsport'], ['supercar racing at dusk with friends, two laps', 'motorsport'], ['realistic racing with start lights, slipstream and a hard last bend', 'motorsport'], ['Drift racing through a neon city against five computer drivers', 'racer'],
   ['Racing game, race against ghosts of your own best lap', 'racer'],

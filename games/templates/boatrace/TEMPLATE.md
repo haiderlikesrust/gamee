@@ -28,6 +28,7 @@ Engine: vehicle, players
 | `effects.js` | wake, spray, smoke at the start | |
 | `sound.js` | engines, water, wind, the others going by | |
 | `lights.js` | the floating gate over the line with its lamps, the logo and the name of the coin | change what stands over the line |
+| `posters.js` | the floating boards of the coin beside the course | move the boards |
 | `hud.js` | place, points, laps, times, map, speed, names, result | change what stands on the screen |
 | `controls.js` | keys, gamepad, thumbs, two settings | change controls |
 

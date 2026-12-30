@@ -122,11 +122,12 @@ describe.runIf(existsSync(path.join(root, 'public/engine/v1/engine.js')))('in re
     return existsSync(file) && (JSON.parse(readFileSync(file, 'utf8')) as { rooms?: unknown[] }).rooms?.length
   })
   test('there is a template to test', () => expect(templates).toContain('racer'))
+  // One after another they need up to six minutes each, and several share this computer, so most of the time here is waiting.
   test.concurrent.each(templates)('the template %s can be played together in every way it lists', async (t) => {
     const tests = await run(t, path.join(root, 'games/templates', t))
     expect(tests.flatMap((x) => x.reasons.map((why) => `${x.like ?? x.as ?? x.way}: ${why}`))).toEqual([])
     expect(tests.length).toBeGreaterThan(0)
-  }, 600_000)
+  }, 1_200_000)
   test.concurrent('a game that only one screen changes is found out, and the reason says what to do', async () => {
     const { manifest, main } = YARD as { manifest: object; main: string }, src = path.join(work, 'yard')
     mkdirSync(src)
