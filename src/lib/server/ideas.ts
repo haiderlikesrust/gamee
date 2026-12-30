@@ -41,6 +41,14 @@ const IDEAS: Record<TemplateId, readonly string[]> = {
     'A racing simulator on a coast road where late braking wins',
     'Realistic race at sunset, start lights, slipstream and one last bend',
   ],
+  boatrace: [
+    'Realistic power boat racing between buoys below high cliffs',
+    'Boat race at dusk, eight fast boats and three laps around the bay',
+    'Speedboat racing through an arch of rock, spray on every wave',
+    'Offshore boat race on a rough sea where the brave one wins',
+    'Power boat race past a lighthouse, side by side around every buoy',
+    'A boat racing game with loud engines and a very calm captain',
+  ],
   gunrace: [
     'A realistic race with machine guns on the bonnets, high above the sea',
     'Armed car racing at dusk, two laps, and nobody drives in peace',

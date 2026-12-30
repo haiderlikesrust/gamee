@@ -15,7 +15,7 @@ import { SLICES, type BoatMove } from './boatmove'
 
 const ROWS = 256, HZ = 60, COLS = 32, W = COLS * 2, /** Slices of the left, of the right, two drives, two corners of the stern. */ DRIVE = SLICES * 2, CORNER = DRIVE + 2, /** Where the keel cuts the sea, thrown to either side. */ STEM = CORNER + 2
 /** Drops, clouds of mist, for the own boat and for each other one, from the weakest quality to the strongest. */
-const MANY = [[[1600, 160], [700, 70]], [[9000, 520], [2200, 200]], [[42000, 1700], [7000, 420]]] as const
+const MANY = [[[2400, 220], [800, 80]], [[9000, 520], [2200, 200]], [[42000, 1700], [7000, 420]]] as const
 
 const COMMON = /* glsl */ `
 precision highp float; precision highp int; precision highp sampler2D;
@@ -76,7 +76,7 @@ void main(){
     if (h11(id * .713 + n) < .16) { v.y += (2.2 + 3.6 * w.w); v.xz *= .8; alpha0 = .75; high = 1.; } }
   else v = v * pace + rnd * sp * (tail ? .075 : .11 + .05 * w.w) + vec3(0., drip ? 0. : (w.w * w.w * (tail ? .10 : .085) - .03) * sp, 0.);
   #ifdef MIST
-  float tau = tail ? mix(.45, .9, w.x) : mix(.22, .5, w.x), size = (tail ? .50 : stem ? .46 : root ? .36 : .42) * mix(.7, 1.3, w.y) * (.55 + .5 * st) * (1. + (tail ? 1.7 : 2.6) * pow(k, .7)), alpha = (drip ? .34 : tail ? .36 : stem ? .80 : root ? .62 : .30) * min(1., st * 1.3) * smoothstep(0., .08, k) * pow(1. - k, 1.4);
+  float tau = tail ? mix(.45, .9, w.x) : mix(.22, .5, w.x), size = (tail ? .50 : stem ? .46 : root ? .36 : .42) * mix(.7, 1.3, w.y) * (.55 + .5 * st) * (1. + (tail ? 1.7 : 2.6) * pow(k, .7)), alpha = (drip ? .34 : tail ? .24 : stem ? .80 : root ? .62 : .30) * min(1., st * 1.3) * smoothstep(0., .08, k) * pow(1. - k, 1.4);
   #else
   float tau = tail ? mix(.55, 1.7, w.x) : mix(.28, 1.6, w.x * w.x), size = (tail ? .26 : stem ? .25 : drip ? .17 : root ? .27 : .19) * mix(.6, 1.5, w.y * w.y) * (.5 + .65 * st) * (1. + (tail ? 1.9 : 1.1) * pow(k, .75)), alpha = (tail ? 1.05 : stem ? 1.15 : drip ? .95 : root ? .66 : .30) * min(1., st * (root ? 2.6 : 1.8)) * smoothstep(0., .04, k) * pow(1. - k, tail ? 1.2 : stem ? 1.35 : 2.1);
   #endif
@@ -84,23 +84,27 @@ void main(){
   #ifdef MIST
   if (!tail) v.y *= stem ? .7 : .42;
   #endif
-  vec3 now, p = fly(a.xyz, v, s, tau, now); float low = drip || b.y < 0. ? p.y - uSea + .1 : p.y - a.y + .35; if (low < -.25) return; alpha *= smoothstep(-.25, .15, low) * alpha0 * (stem ? smoothstep(.12, .62, burst) : tail ? mix(.10, 1.2, smoothstep(.34, .76, burst)) : mix(.12, 1., smoothstep(.25, .75, burst)));
+  vec3 now, p = fly(a.xyz, v, s, tau, now); float low = drip || b.y < 0. ? p.y - uSea + .1 : p.y - a.y + .35; if (low < -.25) return; alpha *= smoothstep(-.25, .15, low) * alpha0 * (stem ? smoothstep(.12, .62, burst) : tail ? mix(.03, 1.35, smoothstep(.42, .74, burst)) : mix(.12, 1., smoothstep(.25, .75, burst)));
+  vec3 o1 = (uHull * vec4(p, 1.)).xyz, e1 = (uHull * vec4(uEye, 1.)).xyz, d1 = o1 - e1; float k1 = max(0., -dot(o1, d1) / dot(d1, d1));
+  // Does the hull stand behind this drop, seen from the eye?
+  float over = (1. - smoothstep(.88, 1.12, length((o1 + d1 * k1) * vec3(1., .62, .80)))) * smoothstep(0., .02, k1);
+  // The sign on the stern quarter stays to be read: beside it the sheets lie lower.
+  if (!tail) alpha *= 1. - .75 * over * smoothstep(-.32, -.5, (o1 + d1 * k1).z) * smoothstep(-.42, -.15, o1.y);
   #ifndef MIST
   // Single drops high in the air are hardly seen by an eye, and a lens shows them as breath.
-  { vec3 o1 = (uHull * vec4(p, 1.)).xyz, e1 = (uHull * vec4(uEye, 1.)).xyz; float beyond = smoothstep(.15, .8, -o1.x * sign(e1.x)) * smoothstep(.5, 1.5, abs(e1.x)); vec3 d1 = o1 - e1; float k1 = max(0., -dot(o1, d1) / dot(d1, d1));
-  // Does the hull stand behind this drop, seen from the eye? There single drops high up would be specks of dust on the paint. Beside the hull they may stand in the air.
-  float over = (1. - smoothstep(.88, 1.12, length((o1 + d1 * k1) * vec3(1., .62, .80)))) * smoothstep(0., .02, k1);
+  { float beyond = smoothstep(.15, .8, -o1.x * sign(e1.x)) * smoothstep(.5, 1.5, abs(e1.x)); 
+  // Before the hull single drops high up would be specks of dust on the paint. Beside it they may stand in the air.
   if (drip || b.y < 0.) alpha *= 1. - over * smoothstep(-.35, .05, o1.y); else alpha *= mix(1., mix(stem ? .75 : .5, stem ? .03 : .10, over), stem ? smoothstep(mix(.45, .30, over), mix(2.3, 1.0, over), low) : smoothstep(.9, 2.6, low - (tail ? .9 : 0.))); if (high > .5) alpha *= beyond; }
   #else
   // Breath before the side windows would look like dirt on them.
-  if (drip || b.y < 0.) { vec3 o1 = (uHull * vec4(p, 1.)).xyz; alpha *= .45 * smoothstep(-.1, -.5, o1.y); } else if (!tail) alpha *= 1. - .95 * smoothstep(.25, 1.0, low);
+  if (drip || b.y < 0.) alpha *= .45 * smoothstep(-.1, -.5, o1.y); else if (!tail) alpha *= 1. - .95 * smoothstep(.25, 1.0, low);
   #endif
   // A plume has a side toward the sun and one in its own shade.
   float body = 1.; if (!tail && !stem) body = mix(.35, 1.25, clamp(.42 + .45 * smoothstep(.2, 1.5, low) - slope * 1.6 * dot(normalize(vec3(uHull[0].z, 0., uHull[2].z)), uSunV), 0., 1.)); else { vec3 now2, off = p - fly(a.xyz, mean, s, tau, now2); float wide = .28 + 1.5 * s; vec3 n1 = off / wide - slope * 2.2 * normalize(vec3(uHull[0].z, 0., uHull[2].z)); float l1 = length(n1); body = mix(.55, .5 + .5 * dot(n1, uSunV) / max(l1, .01), smoothstep(.1, .7, l1)); body = mix(.02, 1.55, body); }
   vec4 e = viewMatrix * vec4(p, 1.); float z = -e.z; if (z < .5) return; alpha *= tail ? smoothstep(3., 13., z) : smoothstep(1.5, 8., z);
   #ifdef FEW
   // A weak phone has a twentieth of the drops: each has to be seen by itself.
-  alpha = min(1., alpha * (tail ? 2.6 : stem ? 1.8 : 2.6)); if (tail) size *= 1.5;
+  alpha = min(1., alpha * 2.6); size *= tail ? 1.5 : stem ? 1.7 : 1.25;
   #endif
   // Far away fewer and bigger ones stand for all.
   size *= uBig; float dot1 = z * uTan; if (size < dot1 * .8) { alpha *= size / (dot1 * .8); size = dot1 * .8; }
@@ -137,9 +141,9 @@ interface One { drops: THREE.Mesh; mist: THREE.Mesh; hull: THREE.Matrix4; most: 
 export class Spray {
   readonly object = new THREE.Group(); /** Metres a second. */ readonly wind = new THREE.Vector3(1.2, 0, 2.2); /** Quality 0: few drops, therefore bigger ones. */ private readonly few: boolean; /** Seconds the camera stays open: longer streaks. */ shutter = 1 / 150
   private readonly log: Float32Array; private readonly table: THREE.DataTexture; private readonly list: One[] = []; private readonly u: Record<string, THREE.IUniform>; private readonly trash: { dispose(): void }[] = []; private readonly eye = new THREE.Vector3(); private last = NaN; /** The table goes over as a whole, not line by line. */ private whole = true; private readonly sky: RealSky
-  /** Of each boat: how hard the stem throws, and when each slice was last in the water. */ private readonly stem: Float64Array; private readonly keelAt: Uint8Array; private readonly wetAt: Float64Array
+  /** Of each boat: how hard the stem throws, and when each slice was last in the water. */ private readonly stem: Float64Array; private readonly keelAt: Uint8Array; private readonly wetAt: Float64Array; /** How far the propellers have worked themselves in again after a flight. */ private readonly digs: Float64Array
   constructor(private readonly ctx: Ctx, foam: THREE.Texture, readonly boats = 8) {
-    this.stem = new Float64Array(boats * 2); this.keelAt = new Uint8Array(boats * 2).fill(5); this.wetAt = new Float64Array(boats * (CORNER + 2)).fill(-9); this.sky = realLight(ctx).sky; this.log = new Float32Array(W * 4 * ROWS * boats).fill(0); for (let i = 7; i < this.log.length; i += 8) this.log[i] = -1e6
+    this.stem = new Float64Array(boats * 2); this.digs = new Float64Array(boats).fill(1); this.keelAt = new Uint8Array(boats * 2).fill(5); this.wetAt = new Float64Array(boats * (CORNER + 2)).fill(-9); this.sky = realLight(ctx).sky; this.log = new Float32Array(W * 4 * ROWS * boats).fill(0); for (let i = 7; i < this.log.length; i += 8) this.log[i] = -1e6
     this.table = new THREE.DataTexture(this.log, W, ROWS * boats, THREE.RGBAFormat, THREE.FloatType); this.table.needsUpdate = true; this.table.onUpdate = () => { this.whole = false }
     this.u = { tLog: { value: this.table }, uT: { value: 0 }, uG: { value: 9.81 }, uShut: { value: 0.004 }, uTan: { value: 0.001 }, uWind: { value: this.wind }, uEye: { value: this.eye }, uEyeV: { value: new THREE.Vector3() }, uSunV: { value: this.sky.sunDirection }, uSun: { value: new THREE.Color() }, uSky: { value: new THREE.Color() }, uFog: { value: new THREE.Color() }, uFogK: { value: 0 }, tFoam: { value: foam }, tBits: { value: this.bits(ctx.renderer.three, foam, 0) }, tLong: { value: this.bits(ctx.renderer.three, foam, 0.13) } }
     const q = ctx.renderer.touch ? 0 : ctx.renderer.quality; this.few = q === 0; const quad = (n: number) => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.instanceCount = n; this.trash.push(g); return g }
@@ -180,7 +184,8 @@ export class Spray {
       else { const j = this.keelAt[n]!; put(STEM + s, sign * 0.16, m.y + m.at[j]! * sp + m.keel[j]!, m.at[j]!, st, 1.4, -0.7, v * 0.93); continue }
       put(STEM + s, sign * 0.28, m.level[o2 + k]! + 0.06, z + 0.25, st, 3.4 + 0.10 * v + 0.55 * Math.min(8, e) + 3.2 * hit, 2.1 + 0.048 * v + 0.26 * Math.min(8, e) + 0.9 * hit, v * 0.86)
     }
-    const stern = (m.level[SLICES - 1]! + m.level[2 * SLICES - 1]!) / 2, work = m.bite * gas * (smooth(7, 24, v) * (0.4 + 0.6 * m.rpm) + 0.75 * smooth(2.5, 6, v) * smooth(18, 11, v))
+    this.digs[i]! += ((m.bite > 0.5 ? 1 : 0) - this.digs[i]!) * (m.bite > 0.5 ? 0.07 : 0.3);
+    const stern = (m.level[SLICES - 1]! + m.level[2 * SLICES - 1]!) / 2, work = m.bite * this.digs[i]! * gas * (smooth(7, 24, v) * (0.4 + 0.6 * m.rpm) + 0.75 * smooth(2.5, 6, v) * smooth(18, 11, v))
     for (let k = 0; k < 2; k++) { const s = k ? -1 : 1, w2 = wo + DRIVE + k; if (m.bite > 0.25) wetAt[w2] = t; const dry = t - wetAt[w2]!; if (m.bite < 0.12 && dry < 0.9) put(DRIVE + k, s * 0.62, m.y - 6.9 * sp - 0.35, -6.9, 0.6 * on * Math.exp(-dry / 0.3), 0.3, -0.5, v * 0.92); else put(DRIVE + k, s * 0.66, stern, -7.6, work, 1.1, 1.9 + 0.105 * v, v * 0.13); const c = SLICES - 1 + k * SLICES, in1 = clamp((m.deep[c]! + 0.05) * 4); put(CORNER + k, s * 1.7, m.level[c]!, -6.9, 0.7 * in1 * smooth(5, 20, v), 1.6 + 0.04 * v, 1.6 + 0.05 * v, v * 0.2) }
     if (!this.whole) this.table.addUpdateRange(o, W * 4); this.table.needsUpdate = true
     const l = this.list[i]!; l.at.set(m.x, m.y, m.z); l.seen = t; { let h = 0; for (const x of m.level) h += x; l.sea.value += (h / m.level.length - l.sea.value) * 0.2 } l.m.compose(P.set(m.x, m.y, m.z), Q.setFromEuler(E.set(-m.pitch, m.yaw, m.roll, 'YXZ')), ONE).multiply(EGG)

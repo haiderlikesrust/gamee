@@ -71,6 +71,13 @@ export const KINDS: Record<KindId, Kind> = {
     must: ['How good are the other drivers?', ['Easy to beat', 'The other drivers are easy to beat.'], ['About as good as most people', 'The other drivers are about as good as most people.'], ['Very hard to beat', 'The other drivers are very hard to beat.']],
     place: ['What do the cars look like?', ['Black and yellow', 'The car of the player is black and yellow.'], ['White with one stripe', 'The car of the player is white with one stripe.'], ['Every car another colour', 'Every car has another colour.']],
   },
+  boatrace: {
+    noun: 'A boat race', best: 'The fastest skippers', rivals: 'skippers',
+    play: ['What is a race about?', ['Clean lines around the buoys', 'A race is about clean lines around the buoys.'], ['Close racing on every wave', 'A race is about close racing on every wave.'], ['One perfect lap', 'A race is about one perfect lap.']],
+    end: ['How long is a race?', ['Three laps', 'A race has three laps, and the place at the finish counts.'], ['One quick lap', 'A race has one lap, and the place at the finish counts.'], ['Five long laps', 'A race has five laps, and the place at the finish counts.']],
+    must: ['How good are the other skippers?', ['Easy to beat', 'The other skippers are easy to beat.'], ['About as good as most people', 'The other skippers are about as good as most people.'], ['Very hard to beat', 'The other skippers are very hard to beat.']],
+    place: ['How is the sea?', ['Calm, almost flat', 'The sea is calm and almost flat.'], ['Some waves', 'The sea has some waves.'], ['Rough, the boats jump', 'The sea is rough and the boats jump.']],
+  },
   runner: {
     noun: 'A jumping game', best: 'The best climbers', rivals: 'runners',
     play: ['What does the player do most of the time?', ['Climb higher and higher', 'The player climbs higher and higher.'], ['Jump from island to island', 'The player jumps from one island to the next.'], ['Run away from something', 'Something chases the player, so stopping is no choice.']],

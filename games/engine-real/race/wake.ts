@@ -62,12 +62,12 @@ void main(){
   // vB: where the keel comes into the water, how fast the wet part widens aft, how hard each side works. vC.x: how much of it is in the water.
   float ze = vB.x, l = vP.y, x = abs(vP.x), aft = ze - l, str = (vP.x > 0. ? vB.z : vB.w) * vC.x, r = clamp(aft * vB.y, 0., 1.9), u = x - r, stern = smoothstep(-10.2, -6.6, l), in1 = smoothstep(-.4, 1., aft);
   float n = n1(vec2(x * 1.4, l * .5 + uNow * vV * .5)), m = n1(vQ / 1.1), f = n1(vQ / .42 + 5.);
-  float h = str * in1 * stern * (.26 * exp(-(u - .3) * (u - .3) / .2) - .10 * exp(-(u - 1.6) * (u - 1.6) / .9)) + .12 * str * exp(-(l - ze) * (l - ze) / 1.3 - x * x / .9);
+  float h = str * in1 * stern * (.26 * exp(-(u - .3) * (u - .3) / .2) - .10 * exp(-(u - 1.6) * (u - 1.6) / .9)) ; float foot = str * exp(-(l - ze - .15) * (l - ze - .15) / 1.5 - x * x / .8); h += .25 * foot; // The keel pushes the water up where it goes in: boat and sea touch there.
   h += ((m - .5) * .16 + (n1(vQ / .34) - .5) * .08) * str * in1 * stern * smoothstep(1.4, .2, u);
   // Under way but not yet planing: one steep wave at each side from the middle of the hull aft.
   float hump = smoothstep(3., 7., vV) * smoothstep(19., 11., vV) * vC.x, a2 = 2.4 - l, w2 = .5 + .05 * a2, u2 = x - 1.75 - .20 * a2, on2 = smoothstep(-.5, 3.5, a2) * smoothstep(-9.9, -8., l); h += hump * on2 * (.52 * exp(-u2 * u2 / (w2 * w2) * (u2 > 0. ? 1.8 : .8)) - .16 * exp(-(u2 - 1.9) * (u2 - 1.9)));
   float wide = .35 + .20 * max(aft, 0.), cov = str * in1 * stern * (1.15 * smoothstep(wide * 1.1, wide * .1, u) + .5 * smoothstep(wide * 2.4, wide * .6, u) * (.2 + n + .5 * f - .4));
-  cov += hump * on2 * (1.0 * exp(-(u2 + .1) * (u2 + .1) / .22) * (.35 + n) + .55 * smoothstep(.2, -.5, u2) * (.2 + n));
+  cov += 1.05 * foot * (.45 + .8 * m); cov += hump * on2 * (1.0 * exp(-(u2 + .1) * (u2 + .1) / .22) * (.35 + n) + .55 * smoothstep(.2, -.5, u2) * (.2 + n));
   o = vec4(h, max(cov, 0.), max(cov, 0.), 0.);
 }`
 /** Foam as a field of numbers: where it is above 1 minus the cover there is foam. Little cover leaves threads, much leaves a sheet with holes. Every number is equally frequent, so the cover comes out as asked. */

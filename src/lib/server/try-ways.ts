@@ -15,6 +15,7 @@ const PICKS: Partial<Record<TemplateId, readonly Wanted[]>> = {
   dash: ['race', 'own:last', 'free-for-all'],
   football: ['one-on-one', 'two-on-two', 'three-on-three', 'four-on-four', 'five-on-five'],
   fps: ['own:team', 'battle-royale', 'free-for-all', 'team-deathmatch', 'squads'],
+  boatrace: ['race'],
   motorsport: ['race'],
   puzzle: ['free-for-all'],
   racer: ['race'],

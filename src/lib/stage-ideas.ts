@@ -24,6 +24,13 @@ export const GAMES: Partial<Record<TemplateId, Game>> = {
     places: ['past|a lighthouse that winks at you', 'past|a whale that came to watch', 'past|a picnic nobody wants to leave', 'over|a bridge full of sleepy seagulls', 'through|a tunnel that hums along', 'above|a bay full of white sails', 'past|a snack bar with the best view', 'past|a wedding on the cliff', 'above|the calmest sea in years', 'past|a hill of cheering grandmas', 'past|a giant rubber duck in the bay', 'along|the cliffs just before dinner'],
     twists: ['Every rival has a silly name and a serious face', 'Your car wears the colours of a wasp', 'The lighthouse keeper waves when you lead', 'The quietest rival is the most dangerous one', 'Nobody remembers who came second', 'Your grandmother holds the lap record', 'One rival always brakes far too late', 'The last bend decides everything', 'Fans cheer from the roofs of their camper vans', 'The loser washes all eight cars', 'Seagulls cheer for whoever is last', 'Every rival thinks they taught you to drive'],
   },
+  // One sea, one evening and one boat, like the race of cars. The places are what lies beside the course.
+  boatrace: {
+    say: (h, p) => `A realistic power boat race ${p}. You are ${h}.`,
+    heroes: ['a ferry captain on a day off', 'a fisherman who is late for dinner', 'a lifeguard who never swims', 'a plumber with a love for water', 'a retired admiral with a new toy', 'a grandma who gets seasick on land', 'a pizza courier for faraway harbours', 'a diver who forgot to come up', 'a lighthouse owner who wants to see the other side', 'a swimming teacher in a hurry', 'a postman with wet letters', 'a windsurfer who ran out of wind'],
+    places: ['past|a lighthouse that needs glasses', 'through|an arch of rock with a grumpy echo', 'past|a whale with a front row seat', 'past|a harbour wall full of cheering cousins', 'below|cliffs full of nosy seagulls', 'past|a yacht that is always in the way', 'past|a beach for exactly one person', 'around|buoys that ring when you touch them', 'below|a bridge where everybody waves', 'past|a village that holds its breath', 'past|a rubber duck the size of a church', 'over|the deepest blue in the country'],
+    twists: ['Every rival has a silly name and dry socks', 'The rival with the pink towel is the one to fear', 'Second place has to swim home', 'One rival always waves at the camera', 'The loser scrubs every deck', 'The harbour master holds the lap record', 'The gulls have already picked a winner', 'The last buoy decides everything', 'Your boat is striped like a wasp', 'A dolphin swims along with the leader', 'Everybody gets wet and only one gets a towel', 'Your captain only talks in knots'],
+  },
   gunrace: {
     say: (h, p) => `A realistic race with machine guns on the cars ${p}. You are ${h}.`,
     heroes: ['a retired stunt driver with one more trick', 'a florist with two machine guns', 'a mechanic who fixed the guns first', 'a grandma who never lets anybody pass', 'a debt collector with a very fast car', 'a baker who is late and well armed', 'a tow truck driver who wants revenge', 'a bodyguard without anybody to guard', 'a tailor in a bulletproof suit', 'a lawyer who is tired of talking', 'a beekeeper with a bad temper', 'a bus driver who finally has a sports car'],
@@ -165,6 +172,13 @@ const TURNS: Partial<Record<TemplateId, Turn[]>> = {
     turn('fans', 'Add cheering fans', 'Fans stand behind the walls and cheer.', /\bfans?\b|crowd|cheer/i), turn('whale', 'Add a whale', 'A whale jumps out of the sea.', /\bwhales?\b/i),
     turn('balloons', 'Add balloons', 'Hot air balloons float over the sea.', /balloons?/i), turn('names', 'Name the rivals', 'Every rival has a name and a number.', /\bnames?\b/i),
   ],
+  boatrace: [
+    turn('champion', 'Add a champion', 'The champion starts right beside you.', BOSS), turn('rough', 'Rough sea', 'The sea is rough and the boats jump.', /rough|\bwaves?\b/i),
+    turn('calm', 'Flat sea', 'The sea is calm and almost flat.', /\bcalm\b|\bflat\b/i), turn('short', 'Just one lap', 'A race has one lap.', /\blaps?\b/i),
+    turn('hard', 'Better rivals', 'The other skippers are very hard to beat.', /(?:hard|easy) to beat/i), turn('clock', 'Against the clock', 'There are no rivals, only the clock.', /clock|no rivals|alone/i),
+    turn('wasp', 'Black and yellow', 'Your boat is black and yellow.', /\b(?:black|yellow|wasp)\b/i), turn('whale', 'Add a whale', 'A whale jumps out of the sea.', /\bwhales?\b/i),
+    turn('balloons', 'Add balloons', 'Hot air balloons float over the sea.', /balloons?/i), turn('names', 'Name the rivals', 'Every rival has a name and a number.', /\bnames?\b/i),
+  ],
   gunrace: [
     turn('champion', 'Add a champion', 'The champion starts right beside you.', BOSS), turn('short', 'Just one lap', 'A race has one lap.', /\blaps?\b/i),
     turn('calm', 'Nobody shoots back', 'The rivals do not shoot back.', /shoot back/i), turn('hard', 'Better rivals', 'The other drivers are very hard to beat.', /(?:hard|easy) to beat/i),
@@ -255,7 +269,7 @@ const TURNS: Partial<Record<TemplateId, Turn[]>> = {
     turn('secret', 'Hide a card', 'Every rival hides one secret card.', /secret|hides?\b/i), turn('traps', 'Add trap cards', 'Some creatures lie in wait and jump out.', /\btraps?\b|in wait/i),
   ],
 }
-const SKY: Partial<Record<TemplateId, Turn[]>> = { cards: [], puzzle: [], motorsport: [], gunrace: [] }
+const SKY: Partial<Record<TemplateId, Turn[]>> = { cards: [], puzzle: [], motorsport: [], gunrace: [], boatrace: [] }
 /** Everything a game can offer, for the test and for finding a sentence again. */
 export const turnsOf = (template: TemplateId): Turn[] => {
   const own = TURNS[template] ?? [], sky = SKY[template] ?? [NIGHT, SNOW, FOG, RAIN]

@@ -107,6 +107,7 @@ export const PROMPTS: readonly GameExample[] = [
   { id: 'royale', prompt: 'A battle royale on a frozen lake. Everybody parachutes in with nothing, searches fishing huts for gear, and the ice breaks from the outside in. The last one standing wins.' },
   { id: 'slasher', prompt: 'A knight with a sword climbs a sleeping stone giant. Each blow wakes another part of it. Parry its hands, break the crystals, and finish it at the heart.' },
   { id: 'motorsport', prompt: 'A realistic car race above the sea with eight fast cars, two laps. The rivals brake late and leave no room. Your car is white with one gold stripe, and fans cheer behind the walls.' },
+  { id: 'boatrace', prompt: 'A realistic power boat race around buoys below high cliffs, three laps. The sea is rough, the boats jump off the waves, and a crowd cheers from the harbour wall.' },
   { id: 'gunrace', prompt: 'Armed sports cars race over a coast road above the sea at dusk. Machine guns on every bonnet knock rivals out for a moment, and gates on the road fill the guns. Two laps, first over the line wins.' },
   { id: 'racer', prompt: 'Drift noodle carts down a mountain road at night, three laps, seven rivals. Every clean drift fills the boost. Spill the soup and you slow down.' },
   { id: 'football', prompt: 'A football game five against five on a beach at sunset. Barefoot players, a wooden stand full of fans, and big waves behind the goal.' },

@@ -346,7 +346,7 @@ export class BoatCourse extends Line {
     const g = this.ground(x, z), dry = g > -0.5; out.y = dry ? Math.max(0, g) : 0; out.nx = 0; out.ny = 1; out.nz = 0; out.ground = dry ? Ground.gravel : Ground.water; out.grip = dry ? 0.5 : 1; return out
   }
   point(s: number, side: number, out: Vector3) { this.place(s, side, out); out.y = 0; return out }
-  grid(place: number) { const row = place >> 1, right = place & 1; return this.slot(this.length - 26 - row * 16 - right * 6, right ? -8 : 8) }
+  grid(place: number) { const row = place >> 1, right = place & 1; return this.slot(this.length - 26 - row * 26 - right * 13, right ? -8 : 8) }
   touch(from: Vector3, to: Vector3, radius: number, out: Wall): boolean {
     out.depth = 0; const steps = Math.min(8, Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / Math.max(1, radius))))
     for (let k = 1; k <= steps && !out.depth; k++) {

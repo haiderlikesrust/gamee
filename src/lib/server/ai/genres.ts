@@ -130,7 +130,7 @@ export const GENRES: Record<TemplateId, Genre> = {
   racer: {
     near: ['city', 'skies', 'dash', 'runner'],
     does: [
-      ['(?:taxi|cab|bus|truck|lorry|van|tractor|bumper ?cars?|chariot|scooter|shopping ?(?:cart|trolley)|soap ?box|snow ?mobile|motor ?(?:bike|cycle)) rac(?:es?|ing)', 'races? between', 'time trials?', 'grand prix', 'formula (?:1|one)', '(?:street|kart|drag|car|bike|boat|hover|pod|drone|night|rally) ?rac(?:es?|ing|ers?)', 'racing', 'racers?', 'race games?', 'rally(?:ing)?', 'speedway', 'motocross', 'go ?[ck]arts?', 'karting', '(?:demolition|destruction) derby'],
+      ['(?:taxi|cab|bus|truck|lorry|van|tractor|bumper ?cars?|chariot|scooter|shopping ?(?:cart|trolley)|soap ?box|snow ?mobile|motor ?(?:bike|cycle)) rac(?:es?|ing)', 'races? between', 'time trials?', 'grand prix', 'formula (?:1|one)', '(?:street|kart|drag|car|bike|hover|pod|drone|night|rally) ?rac(?:es?|ing|ers?)', 'racing', 'racers?', 'race games?', 'rally(?:ing)?', 'speedway', 'motocross', 'go ?[ck]arts?', 'karting', '(?:demolition|destruction) derby'],
       ['(?:first|who is first|be first) (?:to|at|across|over) (?:the )?(?:finish|line|bottom|end)', '(?:first|one|who|whoever) (?:\\w+ )?past the (?:winning |finishing )?post(?! office)', 'gallop(?:s|ing)? (?:a?round|along|down) (?:a |the )?(?:\\w+ )?(?:track|course)', 'who is first', 'checkered flag', 'photo finish', 'rac(?:es?|ed)', 'laps?', 'lap times?', 'race ?tracks?', 'finish line', 'pole position'],
       ['ferraris?', 'porsches?', 'bugattis?', 'lamborghinis?', 'teslas?', 'bmws?', 'mustangs?', 'corvettes?', 'carriages?', 'rocket cars?', 'bicycles?', 'bmx', 'soap ?box(?:es)?', 'tour de france', 'karts?', '(?:race|racing|fast|sports?|super|muscle) ?cars?', 'monster trucks?', '(?:motor|super|dirt|quad) ?(?:bikes?|cycles?)', 'hover ?(?:cars?|bikes?|crafts?)', 'cars?', 'bikes?', 'bikers?', 'tuk tuks?', 'lambos?', 'supras?', 'buggy', 'buggies', 'scooters?', 'mopeds?', 'chariots?', 'jet ?(?:skis?|boats?)', '(?:speed|motor|power) ?boats?', 'boats? with (?:a |an )?(?:\\w+ )?(?:motors?|engines?)', 'snow ?mobiles?', 'hot ?rods?', 'shopping (?:carts?|trolleys?)'],
       ['drift(?:s|ing|ers?|ed)?', 'sideways', 'hand ?brakes?', 'burn ?outs', 'skid(?:s|ding)?', 'power ?slid(?:es?|ing)', 'hair ?pins?', '(?:round|around|into|through|take|every|sharp|tight) (?:the |every |each |sharp |tight )*(?:corners?|bends?|curves?|turns)'],
@@ -533,6 +533,21 @@ export const GENRES: Record<TemplateId, Genre> = {
     shop: [],
     ranks: ['Test gunner', 'Road hunter', 'Coast champion'],
   },
+  // A race of boats, and nothing that only has a boat in it: fishing and sea battles have games of their own.
+  boatrace: {
+    near: ['racer', 'motorsport', 'skies'],
+    has: ['racer', 'motorsport'],
+    does: [
+      [`(?:realistic |real |fast |offshore |big )*(?:(?:power|speed|motor|jet|race|racing) ?)?boats? (?:\\w+ )?${RACE}(?: (?:games?|sims?|simulators?))?`, `${RACE} (?:game )?(?:(?:with|in|of|on|between|against|the|your|my|fast|big|other|real|realistic|eight|offshore) ){0,4}(?:power|speed|motor|jet|race|racing)? ?boats`, '(?:power|speed) ?boat(?:s|ing)?(?: games?)?', `(?:offshore|harbou?r|sea|ocean|water) ${RACE}(?: games?)?`, 'regattas?'],
+      [`${RACE} (?:\\w+ ){0,5}(?:buoys?|across the (?:sea|ocean|water|bay)|on (?:the )?(?:water|sea|ocean|waves))`, '(?:around|between|through|past) (?:the |red |yellow |all )*buoys?', 'driv(?:e|es|ing) (?:(?:a|an|the|your|fast|big|power|speed|motor) ?)*boats?', '(?:speed|power|race|racing|motor) ?boats?'],
+    ],
+    abroad: ['carreras? de (?:barcos|lanchas|botes)', '(?:motor|schnell)?boot(?:s)?rennen', 'corridas? de (?:barcos|lanchas)', 'courses? de (?:bateaux|hors bord)', 'gara di motoscafi', 'гонк[^ ]+ на (?:катер|лодк)[^ ]+'],
+    about: [[1, 'buoys?'], [1, 'wakes?', 'propellers?', 'hulls?'], [1, 'waves', 'sea', 'ocean', 'water', 'harbou?rs?', 'marinas?']],
+    famous: [['plain', 'wave race(?: 64)?', 'hydro thunder(?: hurricane)?', 'riptide gp\\d?', 'driver speedboat paradise']],
+    // Like the race of cars: every boat drives the same. See sellsNothing() in base-limits.ts.
+    shop: [],
+    ranks: ['Deckhand', 'Skipper', 'Harbour master'],
+  },
   carball: {
     near: ['racer', 'football', 'runner'],
     has: ['racer', 'football'],
@@ -712,7 +727,8 @@ export const ELSEWHERE: [near: TemplateId, points: 2 | 4, ...words: string[]][] 
   ['tanks', 4, 'godzilla', 'king kong', 'kaijus?', 'sail(?:s|ing|ors?)?'],
   ['racer', 4, 'skateboard(?:s|ing|ers?)?', 'skat(?:e|es|ing|ers?)', 'tony hawk\\W?s?', 'snowboard(?:s|ing|ers?)?', 'ski(?:s|ing|ers?)?', 'ski jump(?:s|ing)?', 'surf(?:s|ing|ers?)?', 'sled(?:s|ding)?'],
   ['racer', 4, 'horse ?rac(?:es?|ing)', 'trains? (?:drivers?|conductors?|simulators?)'],
-  ['racer', 2, 'boats?', `ships?(?! .*${VACUUM})(?<!${VACUUM} .*)`, 'trains?', 'railways?', 'horses?'],
+  ['boatrace', 2, 'boats?'],
+  ['racer', 2, `ships?(?! .*${VACUUM})(?<!${VACUUM} .*)`, 'trains?', 'railways?', 'horses?'],
 ]
 
 /** Famous names that are also ordinary words. Like titles, they count only where a title stands. */

@@ -1,0 +1,210 @@
+{
+  "engine": 1,
+  "template": "boatrace",
+  "look": "real",
+  "title": "Harbour Run",
+  "tagline": "Eight power boats, fourteen pairs of buoys, three laps. First over the line wins.",
+  "rooms": [
+    {
+      "way": "versus",
+      "as": "race",
+      "most": 8,
+      "line": "Up to {n} boats on one sea.",
+      "bots": true
+    }
+  ],
+  "match": {
+    "most": 8,
+    "side": 4,
+    "goals": [
+      {
+        "is": "finish"
+      }
+    ],
+    "beaten": [],
+    "has": [
+      "bots"
+    ],
+    "variants": [
+      {
+        "id": "boat",
+        "name": "Boat"
+      }
+    ],
+    "load": 45,
+    "least": {
+      "seconds": 62,
+      "per": "laps",
+      "points": {
+        "home": 5400,
+        "out": 3900
+      }
+    }
+  },
+  "without": [
+    "time",
+    "weather",
+    "life",
+    "heal",
+    "damage",
+    "speed"
+  ],
+  "controls": [
+    {
+      "keys": "W S or ↑ ↓",
+      "action": "Power and brake, hold brake to go back"
+    },
+    {
+      "keys": "A D or ← →",
+      "action": "Steer"
+    },
+    {
+      "keys": "Space",
+      "action": "Tight turn, costs speed"
+    },
+    {
+      "keys": "C",
+      "action": "Camera behind the boat or over the bow"
+    },
+    {
+      "keys": "V",
+      "action": "Hold to look back"
+    },
+    {
+      "keys": "R",
+      "action": "Back to the buoys"
+    },
+    {
+      "keys": "Gamepad",
+      "action": "Triggers drive, A is the tight turn"
+    }
+  ],
+  "scoring": {
+    "label": "Points",
+    "maxPerSecond": 120,
+    "maxPerRun": 50000,
+    "together": 80
+  },
+  "theme": {
+    "primary": "#ffcf4a",
+    "secondary": "#17191f",
+    "accent": "#ffcf4a",
+    "sky": "#8b97a6",
+    "ground": "#2f4d48",
+    "fog": "#17191f",
+    "time": "dusk",
+    "weather": "clear"
+  },
+  "params": {
+    "laps": 3,
+    "rivals": 7,
+    "level": 1,
+    "waves": 0.4
+  },
+  "dials": [
+    {
+      "key": "laps",
+      "label": "Laps",
+      "hint": "One lap is 3.1 kilometres, about a minute and a half.",
+      "min": 1,
+      "max": 6,
+      "step": 1
+    },
+    {
+      "key": "rivals",
+      "label": "Other boats",
+      "hint": "Alone. With 0 it is a race against the clock.",
+      "min": 0,
+      "max": 7,
+      "step": 1
+    },
+    {
+      "key": "level",
+      "label": "How good the others drive",
+      "hint": "0 easy, 1 normal, 2 hard. A first race is a step easier, players can choose.",
+      "min": 0,
+      "max": 2,
+      "step": 1
+    },
+    {
+      "key": "waves",
+      "label": "Waves",
+      "hint": "0.2 is a calm sea, 0.5 is rough: the boats jump more and are harder to steer.",
+      "min": 0.2,
+      "max": 0.5,
+      "step": 0.05
+    }
+  ],
+  "moments": [
+    {
+      "key": "sharp-start",
+      "label": "a player hits the green light",
+      "also": [
+        "a perfect start",
+        "a flying start"
+      ]
+    },
+    {
+      "key": "overtake",
+      "label": "a player moves up a place",
+      "also": [
+        "pass a rival",
+        "an overtake",
+        "pass another boat"
+      ]
+    },
+    {
+      "key": "lead",
+      "label": "a player takes the lead"
+    },
+    {
+      "key": "lap-finished",
+      "label": "a lap is finished",
+      "also": [
+        "drive a lap",
+        "a lap"
+      ],
+      "after": 62
+    },
+    {
+      "key": "best-lap",
+      "label": "a player beats their own best lap",
+      "also": [
+        "a new personal best lap",
+        "a new best lap",
+        "set a lap record",
+        "a new lap record",
+        "beat your best time"
+      ],
+      "after": 124
+    },
+    {
+      "key": "race-finished",
+      "label": "a race is finished",
+      "also": [
+        "finish a race",
+        "cross the finish line"
+      ],
+      "home": true
+    },
+    {
+      "key": "podium",
+      "label": "a race ends in the first three",
+      "also": [
+        "a podium",
+        "top three"
+      ],
+      "place": 3
+    },
+    {
+      "key": "race-won",
+      "label": "a race is won",
+      "also": [
+        "win",
+        "win a race",
+        "first place"
+      ],
+      "place": 1
+    }
+  ]
+}

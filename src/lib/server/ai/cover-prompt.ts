@@ -129,6 +129,18 @@ const KINDS: Record<TemplateId, Kind> = {
     ],
     mind: 'The cars are designs of their own, with no numbers, plates, badges or stickers.',
   },
+  boatrace: {
+    name: 'realistic power boat racing game', from: ['low', 'front', 'side', 'above'],
+    plays: 'a race of long offshore power boats between big red and yellow buoys below high cliffs, spray flying at full speed',
+    moments: [
+      'two boats side by side around a red buoy, sheets of spray lit by the low evening sun',
+      'the leader jumps off the top of a wave, half the hull out of the water, the others right behind',
+      'the whole field leaps away from the start, white water boiling behind the engines',
+      'a boat shoots through a natural arch of rock, waves breaking on both sides',
+      'the last straight, the boat behind pulls out of the wake of the leader',
+    ],
+    mind: 'The boats are designs of their own, with no numbers, flags, badges or stickers. The buoys carry no writing.',
+  },
   runner: {
     name: 'jumping game', from: ['low', 'side', 'above', 'wide', 'front'],
     plays: 'a jumping game high above the ground, from one floating or narrow piece of land to the next, picking things up on the way',

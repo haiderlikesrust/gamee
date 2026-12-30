@@ -33,7 +33,7 @@ const HALVES: Partial<Record<TemplateId, Speaks>> = {
     loose: [SWORDS],
   },
   racer: {
-    named: ['(?:kart|car|bike|street|drift|motorbike|boat) ?(?:rac(?:es?|ing|ers?))(?: (?:games?|parts?))?', 'racing (?:games?|parts?|sections?|levels?|modes?|sims?|cars?|tracks?)', 'racer', 'race games?', 'racing(?! (?:to|against|through|across|from|for|the|your|my|time|heart|thoughts|up|down|ahead|towards?)(?= ))', 'go karts?', 'karting'],
+    named: ['(?:kart|car|bike|street|drift|motorbike) ?(?:rac(?:es?|ing|ers?))(?: (?:games?|parts?))?', 'racing (?:games?|parts?|sections?|levels?|modes?|sims?|cars?|tracks?)', 'racer', 'race games?', 'racing(?! (?:to|against|through|across|from|for|the|your|my|time|heart|thoughts|up|down|ahead|towards?)(?= ))', 'go karts?', 'karting'],
     does: ['karts?', `driv(?:e|es|ing) (?:(?:a|an|the|your|my|fast|big|own|armou?red|tiny|little|around|in) ){0,3}${VEHICLES}`, `(?:on|in|with) (?:(?:fast|armou?red|tiny) )?(?:race|racing|sports?|battle) ?cars`, '(?:on|with|race|racing) (?:karts|motor ?bikes|motorcycles)', 'drift(?:s|ing)? (?:(?:a|the|your|around|through|into) )*(?:cars?|karts?|corners?|bends?|curves?|turns?)', 'rac(?:e|es|ing) (?:(?:the|your|other|against|a|fast) )*(?:cars?|karts?|laps?|rivals|bikes?)', '(?:is|are|re|ride|rides|riding) (?:on )?(?:dirt bikes?|motor ?bikes?|karts?)', 'cars (?:that |which )?(?:you|i|we|players) can (?:drive|race)', '(?<= (?:royale|fortnite|pubg|warzone|minecraft) )with cars(?= (?:$|,))', '(?:cars|karts|trucks)(?= (?:(?:that|which|who|can) ){1,2}(?:shoot|fire)s? )', `(?<= ${WITH} )(?:autos|coches|carros|voitures|машинами)`],
     loose: ['cars?', 'races?', 'driving'],
   },
@@ -121,7 +121,7 @@ const BOTH: [titles: string, main: TemplateId, second: TemplateId][] = [
 const TICKER = / (?:burns?|buys?|back|hold|earn|win) $/
 
 /** These two are one game of ours already, or one is always a part of the other. */
-const ONE_GAME: [TemplateId, TemplateId][] = [['fps', 'royale'], ['racer', 'motorsport'], ['racer', 'gunrace'], ['motorsport', 'gunrace'], ['fps', 'gunrace'], ['racer', 'football'], ['racer', 'carball'], ['football', 'carball']]
+const ONE_GAME: [TemplateId, TemplateId][] = [['fps', 'royale'], ['racer', 'motorsport'], ['racer', 'gunrace'], ['motorsport', 'gunrace'], ['fps', 'gunrace'], ['racer', 'boatrace'], ['motorsport', 'boatrace'], ['gunrace', 'boatrace'], ['racer', 'football'], ['racer', 'carball'], ['football', 'carball']]
 export const isOneGame = (a: TemplateId, b: TemplateId) => ONE_GAME.some((p) => p.includes(a) && p.includes(b) && a !== b)
 
 interface Half { side: TemplateId; kind: Kind; named: boolean; famous?: boolean; at: number; end: number; words: string }

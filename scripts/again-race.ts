@@ -7,15 +7,15 @@ import { mostFor, playAgain } from '../src/lib/server/ai/again'
 import { bundle, writeBundle } from '../src/lib/server/ai/policy'
 import { filmVisit, type Filmed } from '../src/lib/server/fair/film'
 
-// Drives a whole race of the template motorsport in a real browser, with keys, and plays the tape again: the same points, and in which
+// Drives a whole race of the template motorsport or boatrace in a real browser, with keys, and plays the tape again: the same points, and in which
 // time. again-check.ts presses anything, and with that nobody comes around the coast. No wallet, no database, no network.
-//   npx tsx scripts/again-race.ts laps=1 pictures=60 trouble=0 runs=1 [keep=file | tape=file]
+//   npx tsx scripts/again-race.ts game=motorsport laps=1 pictures=60 trouble=0 runs=1 [keep=file | tape=file]
 // trouble=1: the window loses the keyboard twice, somebody opens the menu, the picture freezes, Back is pressed.
 // keep writes the visit down and does not play it again; tape plays one that was kept, as often as copies says, in one browser.
 
 const o = Object.fromEntries(process.argv.slice(2).map((a) => a.split('=') as [string, string])), num = (k: string, d: number) => Number(o[k] ?? d)
 const laps = num('laps', 1), pictures = num('pictures', 60), trouble = num('trouble', 0) === 1, runs = num('runs', 1), quit = num('quit', 0)
-const root = path.resolve(import.meta.dirname, '../games/templates/motorsport'), dir = mkdtempSync(path.join(tmpdir(), 'ploot-race-')), src = path.join(dir, 'src')
+const root = path.resolve(import.meta.dirname, `../games/templates/${o.game ?? 'motorsport'}`), dir = mkdtempSync(path.join(tmpdir(), 'ploot-race-')), src = path.join(dir, 'src')
 const say = (...a: unknown[]) => console.log(`[laps ${laps}, ${pictures} pictures${trouble ? ', trouble' : ''}]`, ...a)
 
 /** Which keys somebody holds who sees the road: gas, brake, left, right. Read in the page, pressed by the browser. */

@@ -3,11 +3,11 @@
 import type { Perks, Without } from './types'
 
 /** They need the keys of a computer or a gamepad. Whoever opens one with only fingers sees that before anything of the game is loaded, see components/computer-only.tsx. */
-const COMPUTER_ONLY: readonly string[] = ['motorsport', 'gunrace']
-/** They sell nothing yet: every car drives the same, and looks to buy come later. An item would be paid for and do nothing. */
-const NO_SHOP: readonly string[] = ['motorsport', 'gunrace']
+const COMPUTER_ONLY: readonly string[] = ['motorsport', 'gunrace', 'boatrace']
+/** They sell nothing yet: every car and every boat drives the same, and looks to buy come later. An item would be paid for and do nothing. */
+const NO_SHOP: readonly string[] = ['motorsport', 'gunrace', 'boatrace']
 /** They end by themselves, and a limit of minutes would stop everybody before the finish. */
-const OWN_END: readonly string[] = ['motorsport', 'gunrace']
+const OWN_END: readonly string[] = ['motorsport', 'gunrace', 'boatrace']
 
 const has = (list: readonly string[], template: string | null | undefined) => !!template && list.includes(template)
 export const needsComputer = (template?: string | null) => has(COMPUTER_ONLY, template)

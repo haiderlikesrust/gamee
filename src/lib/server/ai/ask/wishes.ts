@@ -64,6 +64,7 @@ const SPECIAL: Record<TemplateId, RegExp> = {
   slasher: any('axes?', 'swords?', 'katanas?', 'hammers?', 'spears?', 'daggers?', 'staff', 'scythes?', 'blades?', 'shields?', 'bosses', 'giants?', 'dragons?', 'espadas?', 'epees?', 'schwert\\w*', 'hachas?'),
   motorsport: any('(?:super|sports?|race|racing|gt) ?cars?', 'cars?', 'coches', 'autos?', 'voitures?', 'carros?'),
   gunrace: any('(?:machine ?)?guns?', 'weapons?', 'armou?r', 'waffen', 'armas', 'armes', '(?:super|sports?|race|racing|gt) ?cars?', 'cars?', 'coches', 'autos?', 'voitures?', 'carros?'),
+  boatrace: any('(?:power|speed|motor|race|racing)? ?boats?', 'ships?', 'lanchas?', 'barcos?', 'bateaux?', '\\w*boote?', 'buoys?'),
   racer: any('karts?', 'bikes?', 'motor ?\\w*', 'trucks?', 'cars?', 'coches', 'hover\\w*', 'carts?', 'boats?', 'horses?', 'snails?', 'motos?', 'traktor\\w*', 'tuk tuk', 'lawn ?mowers?', 'weapons', 'boosts?', 'nitro', 'ghosts?', 'autos?', 'voitures?', 'carros?'),
   runner: any('lava', 'coins?', 'stars?', 'fish', 'carrots?', 'wall\\w*', 'double jumps?', 'checkpoints?', 'mushrooms?', 'avalanches?', 'police', 'falling \\w+', 'moving \\w+', 'wind'),
   survivors: any('level up', 'powers?', 'spells?', 'weapons?', 'fire by themselves', 'upgrades?', 'abilities', 'new power\\w*'),

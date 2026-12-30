@@ -4,6 +4,17 @@
 export interface Door { line: string; how: string; keys: { keys: string[]; does: string }[]; /** The same for thumbs. */ touch: { keys: string[]; does: string }[]; alone: string; others: string; friends: string; /** Below each way. */ about: { alone: string; others: string; friends: string } }
 
 const DOORS: Record<string, Door> = {
+  boatrace: {
+    line: 'Eight power boats, fourteen pairs of buoys, three laps. The first over the line wins.',
+    how: 'How to drive',
+    keys: [
+      { keys: ['W', '↑'], does: 'Power' }, { keys: ['S', '↓'], does: 'Brake, hold it to go back' }, { keys: ['A', 'D', '←', '→'], does: 'Steer' },
+      { keys: ['Space'], does: 'Tight turn' }, { keys: ['R'], does: 'Back to the buoys' }, { keys: ['C'], does: 'Change the camera' },
+    ],
+    touch: [{ keys: ['Left thumb'], does: 'Steer' }, { keys: ['Brake'], does: 'Slow down before a bend' }, { keys: ['Tight'], does: 'Turn harder' }, { keys: ['View'], does: 'Change the camera' }],
+    alone: 'Race alone', others: 'Find a race', friends: 'Race with friends',
+    about: { alone: 'Against seven computers', others: 'Meet whoever is here', friends: 'Send a link, up to 8 boats' },
+  },
   motorsport: {
     line: 'Eight fast cars, one coast road, two laps. The first over the line wins.',
     how: 'How to drive',

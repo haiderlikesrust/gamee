@@ -18,5 +18,6 @@ describe('the realistic race', () => {
   })
   test('has its Play button on the home page', () => { expect(stars().find((s) => s.id === 'car')).toMatchObject({ making: false, game: { tryPath: '/try/motorsport' } }) })
   test.each(['a super realistic racing game with supercars', 'realistic racer', 'racing simulator', 'supercar racing', 'race game with real cars', 'race supercars along a cliff road'])('"%s" gets it', (text) => { expect(templateFromWords(text)).toMatchObject({ template: 'motorsport' }) })
-  test.each(['a kart race with cats', 'racing game', 'boat race on a river', 'go karts on ice', 'realistic kart race', 'Race karts along a cliff road at sunset', 'a realistic boat race'])('"%s" stays with the karts', (text) => { expect(templateFromWords(text)).toMatchObject({ template: 'racer' }) })
+  test.each(['a realistic boat race', 'boat race on a river', 'speedboats racing between buoys'])('"%s" gets the boats', (text) => { expect(templateFromWords(text)).toMatchObject({ template: 'boatrace' }) })
+  test.each(['a kart race with cats', 'racing game', 'go karts on ice', 'realistic kart race', 'Race karts along a cliff road at sunset'])('"%s" stays with the karts', (text) => { expect(templateFromWords(text)).toMatchObject({ template: 'racer' }) })
 })
