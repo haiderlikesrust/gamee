@@ -44,6 +44,7 @@ const OWNERS: [accept: string, prompt: string][] = [
   ['fps', 'youre on a rooftop with a scope. hold breath. one bullet one bear'],
   ['slasher', 'angry chef with two giant knives cuts up an army of killer vegetables. camera behind him, combos, roll out of the way'],
   ['slasher', 'big dad with an axe kills gods one after another, each one is the size of a building'],
+  ['bikerace', 'eight superbikes racing, riders hang off the side with a knee on the asphalt, wheelies out of every bend'],
   ['boatrace', 'offshore boats smashing over big waves, first one round all the buoys takes the money'],
   ['planerace', 'little propeller planes racing between tall pylons, the fastest pilot takes the pot'],
   ['carball', 'rocket league with vintage taxis, three a side, crowd goes wild when somebody scores'],
@@ -161,7 +162,7 @@ test('every genre has words, neighbours, a shop that works and three ranks', asy
     expect(economy.items.map((i) => i.description), id).toEqual(g.shop.map((i) => i[1]))
 
     // Every car of the race drives the same, so there is nothing to sell yet. See sellsNothing() in src/lib/base-limits.ts.
-    if (id === 'motorsport' || id === 'gunrace' || id === 'boatrace' || id === 'planerace') { expect(economy.items).toEqual([]); continue }
+    if (id === 'motorsport' || id === 'gunrace' || id === 'boatrace' || id === 'planerace' || id === 'bikerace') { expect(economy.items).toEqual([]); continue }
     const by = (kind: string) => economy.items.filter((i) => i.kind === kind)
     expect([by('consumable').length, by('unlock').length, by('cosmetic').length], id).toEqual([2, 2, 1])
     for (const i of by('consumable')) expect(i.price, i.name).toBeLessThanOrEqual(50_000)
@@ -230,7 +231,7 @@ test('the nearest template is itself, then a neighbour, and there is always one'
   const now = Object.fromEntries(TEMPLATE_IDS.slice(4).map((t) => [t, nearestOf(t, ['fps', 'slasher', 'racer', 'runner'])]))
   expect(now).toEqual({
     survivors: 'fps', royale: 'fps', skies: 'racer', tanks: 'fps', fighter: 'slasher', dungeon: 'slasher', horror: 'fps', dash: 'runner', towers: 'fps', blocks: 'runner',
-    farm: 'runner', tycoon: 'runner', tactics: 'runner', football: 'runner', carball: 'racer', motorsport: 'racer', gunrace: 'racer', boatrace: 'racer', planerace: 'racer', golf: 'runner', puzzle: 'runner', party: 'runner', rhythm: 'runner', city: 'racer', cards: 'runner',
+    farm: 'runner', tycoon: 'runner', tactics: 'runner', football: 'runner', carball: 'racer', motorsport: 'racer', gunrace: 'racer', boatrace: 'racer', planerace: 'racer', bikerace: 'racer', golf: 'runner', puzzle: 'runner', party: 'runner', rhythm: 'runner', city: 'racer', cards: 'runner',
   })
 })
 

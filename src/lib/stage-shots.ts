@@ -48,5 +48,5 @@ export const STAGE_SHOTS: readonly StageShot[] = [
   { template: 'slasher', time: 'night', weather: 'snow', ...files('slasher-night-snow'), sign: [[0.28171, 0.28283], [0.44764, 0.2899], [0.44789, 0.43179], [0.2828, 0.43108]], tallSign: [[0.1061, 0.36146], [0.4807, 0.36553], [0.48077, 0.46828], [0.10769, 0.46835]] },
   // end of films
   // The armed race has the same road and the same cars. Its guns are not in this film, so no line says that they are.
-  star('motorsport', 'car', 'dusk'), star('gunrace', 'car', 'dusk'), clip('boatrace', 'dusk'), clip('planerace', 'dusk'), clip('royale'), clip('towers'), clip('dash', 'night', 'rain'), clip('carball', 'night'), clip('cards'), clip('puzzle'),
+  star('motorsport', 'car', 'dusk'), star('gunrace', 'car', 'dusk'), clip('boatrace', 'dusk'), clip('planerace', 'dusk'), clip('bikerace', 'dusk'), clip('royale'), clip('towers'), clip('dash', 'night', 'rain'), clip('carball', 'night'), clip('cards'), clip('puzzle'),
 ]

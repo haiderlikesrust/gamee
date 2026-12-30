@@ -48,6 +48,9 @@ const CUBES = '(?:blocks?|voxels?|cubes?|blocky)'
 const ARMS = '(?<!start(?:ing|er)? )(?:(?:machine |mini|gatling |mounted |big |real )?guns?|weapons?|bullets)', RACE = 'rac(?:e|es|ing|ers?)', FAST = '(?:super|hyper|sports?|gt|race|racing) ?cars?', COAST = '(?:coast|coastal|cliff|ocean|seaside) roads?'
 const SO = '(?:(?!(?:no|not|without|never|nobody|instead|than|go|karts?|boats?|bikes?|motor\\w*|horses?|(?:air|aero|race|racing)?planes?|air|aerial|pylons?|trucks?|drones?|toys?) )\\w+ )', SHOOT = '(?:shoot(?:s|ing)?(?! (?:stars?|past|off|out) )|gun(?:s|ning)? down)'
 
+/** Fast motorbikes for the road. Dirt bikes, hover bikes and bicycles stay with the racer. */
+const MOTO = '(?:(?:motor|super|sports?|race|racing) ?bikes?|motor ?cycles?|motos)'
+
 const LIFE = 'One extra life for your next run.'
 const TRY = 'One extra try in your next run.'
 const SCORE = 'Score 20% more in your next run.'
@@ -130,7 +133,7 @@ export const GENRES: Record<TemplateId, Genre> = {
   racer: {
     near: ['city', 'skies', 'dash', 'runner'],
     does: [
-      ['(?:taxi|cab|bus|truck|lorry|van|tractor|bumper ?cars?|chariot|scooter|shopping ?(?:cart|trolley)|soap ?box|snow ?mobile|motor ?(?:bike|cycle)) rac(?:es?|ing)', 'races? between', 'time trials?', 'grand prix', 'formula (?:1|one)', '(?:street|kart|drag|car|bike|hover|pod|drone|night|rally) ?rac(?:es?|ing|ers?)', 'racing', 'racers?', 'race games?', 'rally(?:ing)?', 'speedway', 'motocross', 'go ?[ck]arts?', 'karting', '(?:demolition|destruction) derby'],
+      ['(?:taxi|cab|bus|truck|lorry|van|tractor|bumper ?cars?|chariot|scooter|shopping ?(?:cart|trolley)|soap ?box|snow ?mobile) rac(?:es?|ing)', 'races? between', 'time trials?', 'grand prix', 'formula (?:1|one)', '(?:street|kart|drag|car|bike|hover|pod|drone|night|rally) ?rac(?:es?|ing|ers?)', 'racing', 'racers?', 'race games?', 'rally(?:ing)?', 'speedway', 'motocross', 'go ?[ck]arts?', 'karting', '(?:demolition|destruction) derby'],
       ['(?:first|who is first|be first) (?:to|at|across|over) (?:the )?(?:finish|line|bottom|end)', '(?:first|one|who|whoever) (?:\\w+ )?past the (?:winning |finishing )?post(?! office)', 'gallop(?:s|ing)? (?:a?round|along|down) (?:a |the )?(?:\\w+ )?(?:track|course)', 'who is first', 'checkered flag', 'photo finish', 'rac(?:es?|ed)', 'laps?', 'lap times?', 'race ?tracks?', 'finish line', 'pole position'],
       ['ferraris?', 'porsches?', 'bugattis?', 'lamborghinis?', 'teslas?', 'bmws?', 'mustangs?', 'corvettes?', 'carriages?', 'rocket cars?', 'bicycles?', 'bmx', 'soap ?box(?:es)?', 'tour de france', 'karts?', '(?:race|racing|fast|sports?|super|muscle) ?cars?', 'monster trucks?', '(?:motor|super|dirt|quad) ?(?:bikes?|cycles?)', 'hover ?(?:cars?|bikes?|crafts?)', 'cars?', 'bikes?', 'bikers?', 'tuk tuks?', 'lambos?', 'supras?', 'buggy', 'buggies', 'scooters?', 'mopeds?', 'chariots?', 'jet ?(?:skis?|boats?)', '(?:speed|motor|power) ?boats?', 'boats? with (?:a |an )?(?:\\w+ )?(?:motors?|engines?)', 'snow ?mobiles?', 'hot ?rods?', 'shopping (?:carts?|trolleys?)'],
       ['drift(?:s|ing|ers?|ed)?', 'sideways', 'hand ?brakes?', 'burn ?outs', 'skid(?:s|ding)?', 'power ?slid(?:es?|ing)', 'hair ?pins?', '(?:round|around|into|through|take|every|sharp|tight) (?:the |every |each |sharp |tight )*(?:corners?|bends?|curves?|turns)'],
@@ -140,7 +143,7 @@ export const GENRES: Record<TemplateId, Genre> = {
     about: [[2, 'riders?', '\\d+ (?:drivers|racers|riders|cars)'], [1, 'fastest', 'trophies', 'vroom', 'canyon'], [1, 'downhill', 'garages?', 'podium', 'tractors?', 'fast', 'traffic'], [2, 'kmh', 'km h', 'mph', 'throttle', 'horse ?power'], [1, 'speed(?:ing)?'], [1, 'turbo', 'boost(?:s|ing|ers?)?'], [1, 'highways?', 'streets?', 'roads?'], [2, 'vehicles?'], [1, 'tracks?', 'corners?', 'short ?cuts?', '(?:secret|short) (?:\\w+ )?ways?', 'gallop(?:s|ing)?'], [1, 'engines?', 'wheels?', 'tyres?', 'tires?'], [1, 'motors?']],
     famous: [
       ['sweet', 'mario ?[ck]arts?(?: \\d+)?', 'crash team racing', 'diddy kong racing', 'sonic racing', 'kart ?rider', 'micro machines', 'excite ?bike', 'lightning mcqueen', 'mcqueen'], ['neon', 'need for speed', 'nfs', 'initial d', 'tokyo drift', 'fast (?:and|&) furious', 'wipeout', 'f\\W?zero', 'burnout(?: paradise)?', 'midnight club', 'ridge racer', 'out ?run', 'asphalt \\d+'],
-      ['plain', 'grid legends', 'car ?x', 'trials (?:fusion|rising|evolution)', 'test drive unlimited', 'wreckfest', 'crew motorfest', 'csr racing', 'art of rally', 'absolute drift', 'gravel king', 'f1', 'forza(?: horizon)?', 'gran turismo', 'gt7', 'trackmania', 'nascar', 'moto\\W?gp', 'hot wheels', 'assetto corsa', 'dirt rally', 'hill climb racing', 'indy ?(?:car|500)', 'le mans', 'beam ?ng(?: drive)?', 'verstappen', 'wacky races'], ['desert', 'mad max', 'twisted metal', 'carmageddon', 'pod ?racer', 'excite ?truck', 'road rash'],
+      ['plain', 'grid legends', 'car ?x', 'trials (?:fusion|rising|evolution)', 'test drive unlimited', 'wreckfest', 'crew motorfest', 'csr racing', 'art of rally', 'absolute drift', 'gravel king', 'f1', 'forza(?: horizon)?', 'gran turismo', 'gt7', 'trackmania', 'nascar', 'hot wheels', 'assetto corsa', 'dirt rally', 'hill climb racing', 'indy ?(?:car|500)', 'le mans', 'beam ?ng(?: drive)?', 'verstappen', 'wacky races'], ['desert', 'mad max', 'twisted metal', 'carmageddon', 'pod ?racer', 'excite ?truck', 'road rash'],
     ],
     titles: ['the crew', 'pako', 'ride \\d', 'smash hit', 'split second', 'hill climb', 'real racing \\d', 'project cars', 'most wanted', 'blur', 'asphalt', 'redout', 'grid', 'dirt', 'speed racer', 'flatout'],
     shop: [
@@ -561,6 +564,21 @@ export const GENRES: Record<TemplateId, Genre> = {
     // Like the race of cars: every plane flies the same. See sellsNothing() in base-limits.ts.
     shop: [],
     ranks: ['Cadet', 'Race pilot', 'Air master'],
+  },
+  // A race of motorbikes on a road. Tricks, dirt and traffic are the business of the racer.
+  bikerace: {
+    near: ['racer', 'motorsport', 'boatrace'],
+    has: ['racer', 'motorsport'],
+    does: [
+      [`(?:realistic |real |fast |eight |heavy )*${MOTO} (?:road )?${RACE}(?: (?:games?|sims?|simulators?))?`, `${RACE} (?:game )?(?:(?:with|in|of|on|between|against|the|your|my|fast|big|heavy|other|real|realistic|eight) ){0,4}${MOTO}`, `(?:realistic|real) (?:\\w+ )?bikes? ${RACE}(?: games?)?`, `realistic ${RACE} (?:game )?(?:with |on |of )?(?:fast )?bikes`, 'knees? (?:down|on the (?:ground|road|asphalt|tarmac))', 'road rac(?:e|ing) on (?:two wheels|bikes)'],
+      [`${MOTO} (?:\\w+ ){0,3}(?:cliff|coast|coastal|ocean|seaside) roads?`, 'lean(?:s|ing)? (?:in ?to|through|into) (?:the |every |each )*(?:corners?|bends?|curves?|turns)', 'tuck(?:s|ed|ing)? (?:in |down )?behind the (?:screen|windshield|windscreen)', `rid(?:e|es|ing) (?:(?:a|an|the|your|fast|big|powerful) )*${MOTO}`],
+    ],
+    abroad: ['carreras? de (?:super ?)?motos', '(?:realistisches? )?motorradrennen', 'corridas? de motos?', 'courses? de motos?', 'gar[ae] di moto', 'гонк[^ ]+ на мотоцикл[^ ]+'],
+    about: [[1, 'riders?', 'leathers?'], [1, 'wheelies?', 'handlebars?'], [1, 'slip ?streams?']],
+    famous: [['plain', 'moto\\W?gp(?: \\d+)?', 'world superbikes?', '(?:tt )?isle of man(?: tt)?', 'tourist trophy']],
+    // Like the race of cars: every bike rides the same. See sellsNothing() in base-limits.ts.
+    shop: [],
+    ranks: ['Test rider', 'Works rider', 'Road champion'],
   },
   carball: {
     near: ['racer', 'football', 'runner'],

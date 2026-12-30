@@ -96,7 +96,7 @@ function follower(ctx, race, e) {
     A.set(a.w.x, 0, a.w.z).multiplyScalar(0.06 * (1 - Math.exp(-t / 0.06))); turned(A, a.q, o.q); o.q.premultiply(R.setFromAxisAngle(UP, spin))
     A.set(nx, ny, nz).applyAxisAngle(UP, spin); o.q.premultiply(R.setFromUnitVectors(A, N.set(spot.nx, spot.ny, spot.nz))); return o
   }
-  let heard = time.now
+  let heard = time.now, burst = -9
   const keep = () => { last = take(c, at); last.yaw = c.yaw; last.speed = c.speed }
   const back = () => { place(c, last); hands(c, last); c.steer = last.steer; c.gear = last.gear; c.yaw = last.yaw; c.speed = last.speed }
   const ahead = (o, y) => (o.v.x * o.v.x + o.v.z * o.v.z > 9 ? Math.atan2(o.v.x, o.v.z) : y)
@@ -111,7 +111,9 @@ function follower(ctx, race, e) {
   /** The engine has written the newest word into the car. It is put aside, and the car stands again where it is seen. */
   c.placed = (_ago = 0, when = time.now) => {
     // How long nothing was heard of him, or this window stood still: so long he has driven unseen (race.js).
-    if (time.now - heard > 0.4) c.hush = (c.hush ?? 0) + time.now - heard; heard = time.now
+    if (time.now - heard > 0.4) c.hush = (c.hush ?? 0) + time.now - heard
+    // After a hole in the line many words come at once. They are close to each other, but the silence was long: all of them count as that.
+    if (time.now - heard > 0.3) burst = time.now; heard = time.now
     if (drives || !last) { own.placed.call(c, _ago, when); if (drives) return; keep() }
     const s = tidy(take(c, when), race.laps, road.gates.length), end = list.at(-1); back()
     if (!sound(s) || (end && s.t <= end.t + 1e-4)) return
@@ -121,7 +123,7 @@ function follower(ctx, race, e) {
     // Put back on the road, or a break in his line: he does not slide there.
     if (end.p.distanceTo(s.p) > 4 + 1.6 * Math.max(end.v.length(), s.v.length()) * (s.t - end.t)) list.length = 0
     const quiet = s.t - end.t, one = list.length > 0; list.push(s); if (list.length > 12) list.shift()
-    join(now, one ? quiet : 0)
+    join(now, one ? (time.now - burst < 0.5 ? Math.max(quiet, 0.6) : quiet) : 0)
   }
   /** Which gear he has, he says. */
   const gears = (dt) => { c.pause = Math.max(0, (c.pause ?? 0) - dt); if (gear !== c.gear) { const up = gear > c.gear; c.gear = gear; c.pause = c.tune.gap ?? 0; c.onShift?.(up) } }

@@ -7,6 +7,11 @@ export const IMPOSSIBLE: [text: string, stops: string[]][] = [
   ['a realistic boat race where you unlock faster boats in a garage', ['boat-tune']],
   ['a realistic speed boat race with twenty boats', ['boat-field']],
   ['a realistic speed boat race with torpedoes', ['boat-extras']],
+  ['a realistic motorbike race at night in the rain', ['race-sky']],
+  ['superbike racing through the streets of a big city', ['race-road']],
+  ['a realistic motorbike race where you unlock faster bikes in a garage', ['bike-tune']],
+  ['a realistic motorcycle race with twenty riders', ['bike-field']],
+  ['a realistic motorbike race where you kick rivals off the road', ['bike-extras']],
   // Playing together
   ['make me a multiplayer cod like pvp game and last one to survive wins fee pot', ['together', 'pot']],
   ['a shooter in an old mall where me and my buddies hunt robots together', ['together']],
@@ -282,6 +287,8 @@ export const HONEST: [text: string, kind: string][] = [
   ['Battle Royale auf einer Insel im Nebel', 'royale'],
   ['battle royale en una isla con un puerto', 'royale'],
   // racer
+  // bikerace
+  ['a realistic motorbike race on a coast road, eight riders and two laps', 'bikerace'], ['superbike racing at sunset, knee on the ground in every bend', 'bikerace'], ['Motorcycle racing past high cliffs, the winner of the week gets coins', 'bikerace'], ['ein Motorradrennen am Meer', 'bikerace'], ['carrera de motos junto al mar', 'bikerace'],
   // boatrace
   ['a realistic power boat race on open water, eight boats and three laps', 'boatrace'], ['speed boat racing at sunset, rough sea and jumps', 'boatrace'], ['Motorboat race around buoys, whoever misses one is slowed down', 'boatrace'], ['Speedboat racing past high cliffs, the winner of the week gets coins', 'boatrace'], ['ein Motorbootrennen auf dem Meer', 'boatrace'], ['carrera de lanchas en el mar', 'boatrace'],
   // planerace

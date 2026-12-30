@@ -43,7 +43,7 @@ const TEXTS = [
 describe('which wishes have to be settled', () => {
   test('every entry of can.ts says whether it stops a launch, and why', () => {
     const by = (stops: string | null) => CAN_IDS.filter((id) => LOCKS[id].stops === stops).toSorted()
-    expect(by('game')).toEqual(['adult', 'armed-extras', 'armed-gun', 'armed-out', 'boat-extras', 'boat-field', 'boat-ride', 'boat-sea', 'boat-sky', 'boat-tune', 'chat', 'common', 'device', 'format', 'internet', 'making', 'people', 'plane-extras', 'plane-field', 'plane-land', 'plane-ride', 'plane-sky', 'plane-tune', 'platform', 'price', 'race-arms', 'race-damage', 'race-field', 'race-ride', 'race-road', 'race-sky', 'race-tune', 'saves', 'together', 'trade', 'write'])
+    expect(by('game')).toEqual(['adult', 'armed-extras', 'armed-gun', 'armed-out', 'bike-extras', 'bike-field', 'bike-ride', 'bike-tune', 'boat-extras', 'boat-field', 'boat-ride', 'boat-sea', 'boat-sky', 'boat-tune', 'chat', 'common', 'device', 'format', 'internet', 'making', 'people', 'plane-extras', 'plane-field', 'plane-land', 'plane-ride', 'plane-sky', 'plane-tune', 'platform', 'price', 'race-arms', 'race-damage', 'race-field', 'race-ride', 'race-road', 'race-sky', 'race-tune', 'saves', 'together', 'trade', 'write'])
     expect(by('money')).toEqual(['entry', 'first', 'holders', 'invites', 'luck', 'othermoney', 'pot', 'self'])
     expect(by(null)).toEqual(['admin', 'brands', 'files', 'flat', 'look', 'paying'])
     for (const id of CAN_IDS) expect(LOCKS[id].why.length, id).toBeGreaterThan(20)

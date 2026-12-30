@@ -57,6 +57,14 @@ const IDEAS: Record<TemplateId, readonly string[]> = {
     'A plane race over cliffs and mountains with a very relaxed captain',
     'Air racing game with free flight for people who just want to look around',
   ],
+  bikerace: [
+    'Realistic motorbike racing on a road above the sea',
+    'Superbike race at dusk, eight riders and two laps along the cliffs',
+    'Motorcycle racing past a lighthouse, knee on the ground in every bend',
+    'A motorbike race where the last one to brake wins',
+    'Fast motorbikes race over a bridge and through a tunnel, side by side',
+    'A motorbike racing game with seven rude rivals and one polite one',
+  ],
   gunrace: [
     'A realistic race with machine guns on the bonnets, high above the sea',
     'Armed car racing at dusk, two laps, and nobody drives in peace',

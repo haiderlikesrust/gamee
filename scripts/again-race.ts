@@ -7,7 +7,7 @@ import { mostFor, playAgain } from '../src/lib/server/ai/again'
 import { bundle, writeBundle } from '../src/lib/server/ai/policy'
 import { filmVisit, type Filmed } from '../src/lib/server/fair/film'
 
-// Drives a whole race of the template motorsport, boatrace or planerace in a real browser, with keys, and plays the tape again: the same points, and in which
+// Drives a whole race of the template motorsport, boatrace, planerace or bikerace in a real browser, with keys, and plays the tape again: the same points, and in which
 // time. again-check.ts presses anything, and with that nobody comes around the coast. No wallet, no database, no network.
 //   npx tsx scripts/again-race.ts game=motorsport laps=1 pictures=60 trouble=0 runs=1 [keep=file | tape=file]
 // trouble=1: the window loses the keyboard twice, somebody opens the menu, the picture freezes, Back is pressed.

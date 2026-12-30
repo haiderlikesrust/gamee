@@ -85,6 +85,13 @@ export const KINDS: Record<KindId, Kind> = {
     must: ['How good are the other pilots?', ['Easy to beat', 'The other pilots are easy to beat.'], ['About as good as most people', 'The other pilots are about as good as most people.'], ['Very hard to beat', 'The other pilots are very hard to beat.']],
     place: ['How is the air?', ['Calm', 'The air is calm.'], ['A little rough', 'The air is a little rough.'], ['Rough, the planes shake', 'The air is rough and the planes shake.']],
   },
+  bikerace: {
+    noun: 'A motorbike race', best: 'The fastest riders', rivals: 'riders',
+    play: ['What is a race about?', ['Late braking and deep leans', 'A race is about late braking and deep leans.'], ['Close racing in every bend', 'A race is about close racing in every bend.'], ['One perfect lap', 'A race is about one perfect lap.']],
+    end: ['How long is a race?', ['Two laps', 'A race has two laps, and the place at the finish counts.'], ['One quick lap', 'A race has one lap, and the place at the finish counts.'], ['Four long laps', 'A race has four laps, and the place at the finish counts.']],
+    must: ['How good are the other riders?', ['Easy to beat', 'The other riders are easy to beat.'], ['About as good as most people', 'The other riders are about as good as most people.'], ['Very hard to beat', 'The other riders are very hard to beat.']],
+    place: ['What do the bikes look like?', ['Black and yellow', 'The bike of the player is black and yellow.'], ['White with one stripe', 'The bike of the player is white with one stripe.'], ['Every bike another colour', 'Every bike has another colour.']],
+  },
   runner: {
     noun: 'A jumping game', best: 'The best climbers', rivals: 'runners',
     play: ['What does the player do most of the time?', ['Climb higher and higher', 'The player climbs higher and higher.'], ['Jump from island to island', 'The player jumps from one island to the next.'], ['Run away from something', 'Something chases the player, so stopping is no choice.']],

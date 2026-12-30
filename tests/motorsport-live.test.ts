@@ -20,5 +20,6 @@ describe('the realistic race', () => {
   test.each(['a super realistic racing game with supercars', 'realistic racer', 'racing simulator', 'supercar racing', 'race game with real cars', 'race supercars along a cliff road'])('"%s" gets it', (text) => { expect(templateFromWords(text)).toMatchObject({ template: 'motorsport' }) })
   test.each(['a realistic boat race', 'boat race on a river', 'speedboats racing between buoys'])('"%s" gets the boats', (text) => { expect(templateFromWords(text)).toMatchObject({ template: 'boatrace' }) })
   test.each(['a realistic plane race', 'air race between pylons', 'race planes over the sea'])('"%s" gets the planes', (text) => { expect(templateFromWords(text)).toMatchObject({ template: 'planerace' }) })
+  test.each(['a realistic motorbike race', 'superbike racing on a coast road', 'fast motorcycles racing with start lights'])('"%s" gets the motorbikes', (text) => { expect(templateFromWords(text)).toMatchObject({ template: 'bikerace' }) })
   test.each(['a kart race with cats', 'racing game', 'go karts on ice', 'realistic kart race', 'Race karts along a cliff road at sunset'])('"%s" stays with the karts', (text) => { expect(templateFromWords(text)).toMatchObject({ template: 'racer' }) })
 })

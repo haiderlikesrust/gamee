@@ -42,7 +42,7 @@ function readLeftOver(prompt: string, base: TemplateId, second?: TemplateId, out
 
 /** How the finished games are seen. A game that is not in here says nothing about it. */
 export const SEEN_FROM: Partial<Record<TemplateId, 'eyes' | 'behind' | 'above' | 'side'>> = {
-  fps: 'eyes', royale: 'eyes', blocks: 'eyes', slasher: 'behind', runner: 'behind', dash: 'behind', racer: 'behind', motorsport: 'behind', gunrace: 'behind', boatrace: 'behind', planerace: 'behind', carball: 'behind', football: 'side', towers: 'above', cards: 'above', puzzle: 'above',
+  fps: 'eyes', royale: 'eyes', blocks: 'eyes', slasher: 'behind', runner: 'behind', dash: 'behind', racer: 'behind', motorsport: 'behind', gunrace: 'behind', boatrace: 'behind', planerace: 'behind', bikerace: 'behind', carball: 'behind', football: 'side', towers: 'above', cards: 'above', puzzle: 'above',
 }
 
 /** Wishes about the coin that no rule, contest or lock knows. A sentence each, and no launch waits for them. */

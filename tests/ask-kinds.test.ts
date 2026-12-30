@@ -18,7 +18,7 @@ const { checkRulesFit } = await import('../src/lib/server/creator')
 
 const READY: [TemplateId, string][] = [
   ['fps', 'a first person shooter'], ['royale', 'a battle royale on an island'], ['slasher', 'a viking hack and slash game'], ['racer', 'a drift racing game'], ['motorsport', 'a realistic car race with rivals who brake late'], ['gunrace', 'a realistic race with guns on the cars'], ['runner', 'a jump and run game'], ['towers', 'a tower defense game'],
-  ['boatrace', 'a realistic boat race around buoys'], ['planerace', 'a realistic plane race through gates'], ['cards', 'a card battle game'], ['puzzle', 'a match three puzzle'], ['dash', 'an endless runner'], ['blocks', 'a mining and crafting game with voxels'], ['carball', 'a car soccer game'], ['football', 'a football game, five against five'],
+  ['boatrace', 'a realistic boat race around buoys'], ['planerace', 'a realistic plane race through gates'], ['bikerace', 'a realistic motorbike race'], ['cards', 'a card battle game'], ['puzzle', 'a match three puzzle'], ['dash', 'an endless runner'], ['blocks', 'a mining and crafting game with voxels'], ['carball', 'a car soccer game'], ['football', 'a football game, five against five'],
 ]
 /** A line that needs one of these means something a game without it does not have. */
 const NEEDS: Record<Without, RegExp> = {

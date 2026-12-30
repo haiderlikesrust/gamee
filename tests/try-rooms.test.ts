@@ -50,7 +50,7 @@ const inside = (...ps: ReturnType<typeof page>[]) => W.pass(5000, () => ps.every
 beforeEach(async () => { W.restart(); W.down(false); await W.pass(2500); await H.lookAround(0) })
 
 describe('the ways of every base game', () => {
-  const COUNT: Record<string, number> = { blocks: 5, boatrace: 1, carball: 5, cards: 1, dash: 3, football: 5, fps: 5, motorsport: 1, planerace: 1, puzzle: 1, racer: 1, royale: 3, runner: 3, slasher: 5, towers: 1 }
+  const COUNT: Record<string, number> = { bikerace: 1, blocks: 5, boatrace: 1, carball: 5, cards: 1, dash: 3, football: 5, fps: 5, motorsport: 1, planerace: 1, puzzle: 1, racer: 1, royale: 3, runner: 3, slasher: 5, towers: 1 }
   test('all but the armed race can be played together, and all of theirs work in the game that is there now', async () => {
     // It is for one player only, and its page offers nothing else.
     expect((await tryGame('gunrace'))!.together).toBeNull()

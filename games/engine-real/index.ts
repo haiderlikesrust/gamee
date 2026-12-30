@@ -79,3 +79,8 @@ export { BoatMove, boatPilot, BOAT, BOAT_STEP, SLICES, type BoatTune, type HullL
 export { surfaceAt, seaWaves, seaPhases } from './race/wakewaves'
 export { WakeField } from './race/wake'
 export { Spray } from './race/spray'
+export { loadBike, bike, RaceBike, PLOOT_BIKE, type BikeState } from './race/bike'
+export { loadRider, rider, RaceRider, PLOOT_RIDER, type RiderState } from './race/rider'
+export { BikeMove, bikePlan, bikePilot, BIKE, BIKE_STEP, type BikeTune, type BikeHands, type BikePlan } from './race/bikemove'
+export { BikeRide } from './race/bikeride'
+export { BikeAir } from './race/bikeair'

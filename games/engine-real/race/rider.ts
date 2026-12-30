@@ -104,6 +104,8 @@ const SPINE = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5]] as const
 const SIDE = { shoulder: 6, upper: 7, fore: 8, hand: 9, fingers: 10, thigh: 11, shin: 12, foot: 13, tips: 14 } as const
 
 export class RaceRider {
+  /** Set while the camera is at his eyes: pose() then leaves out his head. */ bare = false
+  private readonly seen = new THREE.Vector3()
   readonly object = new THREE.Group(); readonly mesh: THREE.Mesh; readonly caster: THREE.Mesh; readonly half = new THREE.Vector3(0.42, 0.5, 0.52); readonly middle = new THREE.Vector3(0, 0.92, -0.04); readonly skins: RiderSkins; readonly rig = riderRig()
   /** Where each joint is and how it is turned, in the axes of the bike. */ readonly at: THREE.Vector3[]; readonly turn: THREE.Quaternion[]
   private readonly rest: THREE.Vector3[]; private readonly shadow; private job: PaintJob | null = null; private now = -1; private chosen: number | null = null; private readonly lists = new Map<THREE.BufferGeometry, THREE.Material[]>(); private readonly pos: Float32Array
@@ -195,6 +197,8 @@ export class RaceRider {
     const m = this.rig.bones.value; for (let i = 0; i < RIDER_BONES; i++) m[i]!.compose(at[i]!, turn[i]!, ONE).multiply(M1.makeTranslation(-rest[i]!.x, -rest[i]!.y, -rest[i]!.z))
     this.middle.set(inwards * 0.15, 0.92 - 0.06 * side + 0.06 * sit, -0.04); this.half.set(0.42 + 0.12 * side, 0.5 + 0.03 * side, 0.52)
     this.rig.wear.value.set(clamp(s.dirt), clamp(s.wet)); this.wind(dt, v * (1 - 0.35 * tuck)); this.cast(); this.fresh = false
+    // Seen with his own eyes: his head shrinks into a point in his chest, only in the picture. His shadow keeps it.
+    this.seen.set(...this.data.head.places.eye).applyMatrix4(m[B.head]!); if (this.bare) { const p = at[B.chest]!; m[B.head]!.makeScale(1e-4, 1e-4, 1e-4).setPosition(p.x, p.y, p.z); m[B.neck]!.copy(m[B.head]!) }
   }
   /** Air that pulls at the leather: m/s at his body. */
   private wind(dt: number, v: number) { this.rig.wind.value.set((this.rig.wind.value.x + dt * (6 + v * 0.55)) % 1e3, smooth(12, 80, v) * (0.55 + 0.5 * this.gust)) }
@@ -242,7 +246,7 @@ export class RaceRider {
   /** Middle of the outer face of a knee slider, in the axes of the bike. */
   knee(side: 'left' | 'right', out: THREE.Vector3) { const r = side === 'right'; return this.point(SIDE.shin + (r ? 9 : 0), this.data.head.places.slider, r ? -1 : 1, out) }
   /** His eyes, and the way he looks if asked for. */
-  eye(out: THREE.Vector3, way?: THREE.Vector3) { way?.set(...this.data.head.places.face).applyQuaternion(this.turn[B.head]!); return this.point(B.head, this.data.head.places.eye, 1, out) }
+  eye(out: THREE.Vector3, way?: THREE.Vector3) { way?.set(...this.data.head.places.face).applyQuaternion(this.turn[B.head]!); return this.bare ? out.copy(this.seen) : this.point(B.head, this.data.head.places.eye, 1, out) }
   dispose() { const i = this.shadow.movers.indexOf(this.caster); if (i >= 0) this.shadow.movers.splice(i, 1); this.object.removeFromParent(); this.job?.dispose(); this.skins.suit.dispose(); this.skins.shell.dispose(); this.caster.geometry.dispose(); (this.caster.material as THREE.Material).dispose() }
 }
 /** On a bike that stands. */

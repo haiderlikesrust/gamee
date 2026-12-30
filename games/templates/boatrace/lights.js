@@ -37,7 +37,7 @@ export function createArch(ctx, scene) {
   draw()
   // It stands in front of the evening sun for whoever waits below it, so a little light comes from the board itself.
   const board = new THREE.MeshStandardMaterial({ map, roughness: 0.55, emissive: '#ffffff', emissiveMap: map, emissiveIntensity: 0.16 }), long = 24, tall = long / 8
-  for (const s of [1, -1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(long, tall), board); m.position.set(mid, high - 0.06 + tall / 2, s * (T / 2 + 0.05)); m.rotation.y = s > 0 ? 0 : Math.PI; m.castShadow = s > 0; m.receiveShadow = true; m.onBeforeRender = () => { if (coin.version !== seen) draw() }; g.add(m) }
+  for (const s of [1, -1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(long, tall), board); m.position.set(mid, high - 0.06 + tall / 2, s * (T / 2 + 0.12)); m.rotation.y = s > 0 ? 0 : Math.PI; m.castShadow = s > 0; m.receiveShadow = true; m.onBeforeRender = () => { if (coin.version !== seen) draw() }; g.add(m) }
 
   // Lamps hang below it and look back at the grid.
   const box = new THREE.Mesh(new THREE.BoxGeometry(8.6, 1.6, 0.4), new THREE.MeshStandardMaterial({ color: '#0d0e10', roughness: 0.6 })); box.position.set(mid, high - 1, -0.05); box.castShadow = true; g.add(box)

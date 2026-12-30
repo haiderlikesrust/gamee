@@ -17,6 +17,7 @@ const PICKS: Partial<Record<TemplateId, readonly Wanted[]>> = {
   fps: ['own:team', 'battle-royale', 'free-for-all', 'team-deathmatch', 'squads'],
   boatrace: ['race'],
   planerace: ['race'],
+  bikerace: ['race'],
   motorsport: ['race'],
   puzzle: ['free-for-all'],
   racer: ['race'],
