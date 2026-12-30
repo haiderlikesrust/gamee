@@ -344,7 +344,7 @@ export function mixInWords(prompt: string, ready: readonly TemplateId[]): ReadMi
   if (!second) return null
   // Read as a whole it is clearly about something else, so these were only words in it.
   const said = kindSaid(prompt)
-  if (said.other || (said.alone && !ready.includes(said.template)) || (said.clear && ![main.side, second.side].includes(said.template) && !isOneGame(said.template, main.side))) return null
+  if (said.other || (said.alone && !ready.includes(said.template)) || (said.clear && ![main.side, second.side].includes(said.template) && !isOneGame(said.template, main.side) && !isOneGame(said.template, second.side))) return null
   return { main: main.side, second: second.side, words: { main: main.words, second: second.words } }
 }
 

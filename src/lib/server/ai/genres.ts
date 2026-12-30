@@ -574,7 +574,7 @@ export const GENRES: Record<TemplateId, Genre> = {
       [`${MOTO} (?:\\w+ ){0,3}(?:cliff|coast|coastal|ocean|seaside) roads?`, 'lean(?:s|ing)? (?:in ?to|through|into) (?:the |every |each )*(?:corners?|bends?|curves?|turns)', 'tuck(?:s|ed|ing)? (?:in |down )?behind the (?:screen|windshield|windscreen)', `rid(?:e|es|ing) (?:(?:a|an|the|your|fast|big|powerful) )*${MOTO}`],
     ],
     abroad: ['carreras? de (?:super ?)?motos', '(?:realistisches? )?motorradrennen', 'corridas? de motos?', 'courses? de motos?', 'gar[ae] di moto', 'гонк[^ ]+ на мотоцикл[^ ]+'],
-    about: [[1, 'riders?', 'leathers?'], [1, 'wheelies?', 'handlebars?'], [1, 'slip ?streams?']],
+    about: [[1, 'riders?', 'leathers?'], [1, 'bikes?'], [1, 'wheelies?', 'handlebars?'], [1, 'slip ?streams?']],
     famous: [['plain', 'moto\\W?gp(?: \\d+)?', 'world superbikes?', '(?:tt )?isle of man(?: tt)?', 'tourist trophy']],
     // Like the race of cars: every bike rides the same. See sellsNothing() in base-limits.ts.
     shop: [],

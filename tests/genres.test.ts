@@ -21,7 +21,7 @@ const rows = readFileSync(path.join(project, 'docs/TEMPLATES.md'), 'utf8').match
   .map(([, id, name, line, catches]) => ({ id: id!, name: name!, line: line!, catches: catches!.split(', ') }))
 
 test('the library is the list in docs/TEMPLATES.md, and every template has a cover', () => {
-  expect(rows).toHaveLength(29)
+  expect(rows).toHaveLength(30)
   expect(rows.map(({ id, name, line }) => ({ id, name, blurb: `${line}.` }))).toEqual(TEMPLATE_IDS.map((id) => ({ id, name: TEMPLATES[id].name, blurb: TEMPLATES[id].blurb })))
   for (const id of TEMPLATE_IDS) expect(existsSync(path.join(project, 'public', TEMPLATES[id].cover)), id).toBe(true)
 })
@@ -110,7 +110,7 @@ const OWNERS: [accept: string, prompt: string][] = [
 ]
 
 test('prompts as people type them get a template that fits, and a kind of game nobody made stays open', () => {
-  expect(OWNERS).toHaveLength(67)
+  expect(OWNERS).toHaveLength(68)
   expect(new Set(OWNERS.flatMap(([accept]) => accept.split(','))).size).toBe(TEMPLATE_IDS.length + 1)
   const picks = OWNERS.map(([accept, prompt]) => ({ accept, prompt, ...templateFromWords(prompt) }))
   expect(picks.filter((p) => p.accept ? !p.accept.split(',').includes(p.template) : p.clear).map((p) => `${p.prompt} (got ${p.template})`)).toEqual([])

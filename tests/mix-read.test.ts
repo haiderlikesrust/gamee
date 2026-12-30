@@ -81,7 +81,7 @@ const IN_CUBES: [string, TemplateId, TemplateId][] = [
   ...['blocky shooter game', 'A shooter that looks like Minecraft', 'A shooter in Minecraft style', 'cubic shooter', 'fps with block graphics', 'shooter in a world of cubes', 'bloky shoter', 'blocky sniper game', 'blocky deathmatch', 'blocky war game', 'blocky zombie game', 'blocky 1v1 shooter', 'roblox shooter', 'lego shooter', 'krunker.io clone',
     'cod but minecraft', 'shooter but like minecraft', 'blocky shooter with drifting cars', 'blocky shooter and tower defense', 'minecraft klon mit pistolen', 'juego de disparos con bloques', 'кубический шутер', '方块射击游戏我要玩'].map((p): [string, TemplateId, TemplateId] => [p, 'blocks', 'fps']),
   ...['battle royale in a blocky world', 'battle royale made of voxels', 'last man standing, blocky graphics', 'blocky royale', 'lego battle royale', 'fortnite but minecraft'].map((p): [string, TemplateId, TemplateId] => [p, 'blocks', 'royale']),
-  ['voxel racing game', 'blocks', 'racer'], ['voxel racing with guns', 'blocks', 'racer'], ['the whole world is blocks and you race motorbikes', 'blocks', 'racer'], ['paintball arena but the whole map is cubes', 'blocks', 'fps'], ['blocky tower defense', 'blocks', 'towers'], ['blocky platformer', 'blocks', 'runner'], ['voxel sword game', 'blocks', 'slasher'],
+  ['voxel racing game', 'blocks', 'racer'], ['voxel racing with guns', 'blocks', 'racer'], ['paintball arena but the whole map is cubes', 'blocks', 'fps'], ['blocky tower defense', 'blocks', 'towers'], ['blocky platformer', 'blocks', 'runner'], ['voxel sword game', 'blocks', 'slasher'],
 ]
 /** Cubes that are no wish for that look, or for a kind that a block world has no room for. */
 const NOT_IN_CUBES = [
@@ -124,6 +124,7 @@ describe('what is a mix', () => {
   test.each(MIXES)('%s', (prompt, main, second) => { expect(mixInWords(prompt, READY)).toMatchObject({ main, second }) })
   test.each([...IN_CUBES, ...MORE])('%s', (prompt, main, second) => { expect(mixInWords(prompt, READY)).toMatchObject({ main, second }) })
   test.each([...NOT_IN_CUBES, ...STILL_ONE])('no mix: %s', (prompt) => { expect(mixInWords(prompt, READY)).toBeNull() })
+  test('a race of motorbikes in a world of blocks takes the racer, because the bikes have only their own real road', () => { expect(mixInWords('the whole world is blocks and you race motorbikes', [...READY, 'bikerace'])).toMatchObject({ main: 'blocks', second: 'racer' }) })
   test('what leads for its look has that look, and room for the second', () => {
     for (const [prompt, main, second] of IN_CUBES) { expect(manifests[main]!.look, prompt).toBe('blocky'); expect(fitOf(main, second), prompt).not.toBe('little') }
   })
