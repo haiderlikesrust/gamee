@@ -1,11 +1,11 @@
 import type { Entry } from './can'
 import type { Lock } from './locks'
 
-// What our realistic races cannot do yet and other games can: each has one course, one evening, one car or boat and eight places.
-// motorsport is the plain one, gunrace has guns on the cars, boatrace is out at sea. Read by can.ts and locks.ts like every other entry there, and
+// What our realistic races cannot do yet and other games can: each has one course, one evening, one car, boat or bike and eight places.
+// motorsport is the plain one, gunrace has guns on the cars, boatrace is out at sea, bikerace has motorbikes on the road of the cars. Read by can.ts and locks.ts like every other entry there, and
 // found only when a game starts from the race that an entry names.
 
-export type RaceCannot = 'race-sky' | 'race-road' | 'race-ride' | 'race-damage' | 'race-field' | 'race-arms' | 'race-tune' | 'armed-gun' | 'armed-out' | 'armed-extras' | 'boat-sky' | 'boat-sea' | 'boat-ride' | 'boat-field' | 'boat-extras' | 'boat-tune'
+export type RaceCannot = 'race-sky' | 'race-road' | 'race-ride' | 'race-damage' | 'race-field' | 'race-arms' | 'race-tune' | 'armed-gun' | 'armed-out' | 'armed-extras' | 'boat-sky' | 'boat-sea' | 'boat-ride' | 'boat-field' | 'boat-extras' | 'boat-tune' | 'bike-ride' | 'bike-field' | 'bike-extras' | 'bike-tune'
 
 const MANY = '(?:9|[1-9]\\d+|nine|ten|eleven|twelve|fifteen|sixteen|twenty|thirty|forty|fifty|a hundred|hundreds of)', LAPS = '(?:[6-9]|[1-9]\\d+|six|seven|eight|nine|ten|twelve|fifteen|twenty|fifty|endless)'
 /** "The 10 fastest drivers win" is a contest. */
@@ -13,11 +13,14 @@ const DRIVERS = '(?:(?!best|fastest|quickest|top|first)\\w+ )?(?:cars?|racers?|d
 const OTHERS = '(?:boats?|speed ?boats?|ships?|planes?|air ?planes?|jets?|helicopters?|horses?|buses|vans?)', MOVES = '(?:rac(?:e|es|ing)|driv(?:e|es|ing)|rid(?:e|es|ing)|fl(?:y|ies|ying)|pilot(?:s|ing)?|steer(?:s|ing)?)'
 const PLACES = '(?:deserts?|cit(?:y|ies)|towns?|jungles?|forests?|woods|rain ?forests?|mountains?|villages?|stadiums?|space|moon|mars|ice|snow|high ?ways?|motor ?ways?|downtown|arctic|antarctica|volcano(?:es)?|castles?|streets of \\w+)'
 
-const can = false, plain = { only: 'motorsport', can } as const, armed = { only: 'gunrace', can } as const, both = { only: ['motorsport', 'gunrace'], can } as const, boat = { only: 'boatrace', can } as const
+const can = false, plain = { only: 'motorsport', can } as const, armed = { only: 'gunrace', can } as const, both = { only: ['motorsport', 'gunrace'], can } as const, boat = { only: 'boatrace', can } as const, bike = { only: 'bikerace', can } as const
+/** Cars, armed cars and motorbikes have the same road and the same evening. */
+const onRoad = { only: ['motorsport', 'gunrace', 'bikerace'], can } as const
+const BIKES = '(?:(?!best|fastest|quickest|top|first)\\w+ )?(?:(?:motor|super)? ?bikes?|motor ?cycles?|racers?|riders?|drivers?|opponents?|rivals?|computers?)'
 const BOATS = '(?:(?!best|fastest|quickest|top|first)\\w+ )?(?:boats?|racers?|skippers?|drivers?|opponents?|rivals?|computers?)'
 export const RACE_CANNOT: Record<RaceCannot, Entry> = {
   'race-sky': {
-    ...both, what: 'another time of day or other weather in this race: night, morning, rain, snow, fog',
+    ...onRoad, what: 'another time of day or other weather in this race: night, morning, rain, snow, fog',
     says: 'This race is at dusk under a clear sky. Night, rain and other weather are not possible yet.',
     build: 'The light of the race stays: dusk, a clear sky, a dry road.',
     words: [
@@ -26,7 +29,7 @@ export const RACE_CANNOT: Record<RaceCannot, Entry> = {
     ],
   },
   'race-road': {
-    ...both, what: 'another road, track, circuit or place for this race, or more than one',
+    ...onRoad, what: 'another road, track, circuit or place for this race, or more than one',
     says: 'This race has one road: 6.4 kilometres along a coast, with a bridge and a tunnel. Other tracks and places are not possible yet.',
     build: 'The road and its land stay exactly as they are.',
     words: [
@@ -98,6 +101,42 @@ export const RACE_CANNOT: Record<RaceCannot, Entry> = {
     words: [
       'tuning(?: shops?)?', 'tun(?:e|es) (?:(?:your|the|my|their|his|a|own) )*(?:boats?|engines?)', 'upgrad(?:e|es|ing|able) (?:\\w+ ){0,3}(?:boats?|engines?|speed|parts)', '(?:boat|engine|speed|performance) (?:upgrades?|parts)', 'garages?', 'unlock(?:s|ing)? (?:\\w+ ){0,2}boats?(?! (?:colou?rs?|paints?|numbers?|liver(?:y|ies)|skins?))', '(?:buy|collect|choose|pick|select)(?:s|ing)? (?:\\w+ ){0,3}boats?(?! (?:colou?rs?|paints?|numbers?|liver(?:y|ies)|skins?))', '(?:different|several|many|various|other) (?:(?:kinds|types) of )?(?:boat models|boat classes|types of boats|boats to (?:choose|pick|drive))',
       'boote? (?:aufrusten|kaufen|freischalten)', '(?:mejorar|comprar) (?:(?:el|los|un|tu|su|la|las|una) )?(?:barcos?|lanchas?)', '(?:ameliorer|acheter) (?:(?:le|son|des|un) )?bateaux?', '(?:melhorar|comprar) (?:(?:o|os|um|a) )?(?:barcos?|lanchas?)',
+    ],
+  },
+  'bike-ride': {
+    ...bike, what: 'other vehicles in this motorbike race: dirt bikes, bicycles, scooters, quads, cars, boats, planes, two people on one bike',
+    says: 'Everybody in this race rides the same fast road bike. Dirt bikes, scooters, cars and planes are not possible here.',
+    build: 'Everybody rides the bike that is there, alone on it. No other vehicle.',
+    words: [
+      'dirt ?bikes?', 'moto ?cross', 'enduros?', 'off ?road', 'bicycles?', 'mountain ?bikes?', 'bmx', 'e ?bikes?', 'scooters?', 'mopeds?', 'quad(?: ?bikes?|s)?', 'side ?cars?', 'choppers?', 'tri ?(?:kes|cycles?)', 'hover ?bikes?', 'jet ?skis?', '(?:cars?|trucks?|boats?|planes?|helicopters?|horses?) (?:too|as well|and (?:motor)?bikes?)', '(?:motor)?bikes? (?:and|against|versus|vs) (?:cars?|trucks?|boats?|planes?)', '(?:cars?|trucks?|karts?|boats?|planes?) (?:rac(?:e|es|ing))', 'police (?:chases?|cars?)', 'traffic', 'two (?:people|players|riders) on (?:one|a) (?:motor)?bike',
+      'fahrrad(?:er)?', 'mofas?', 'motorroller', 'bicicletas?', 'velos?', 'ciclomotor(?:es)?',
+    ],
+  },
+  'bike-field': {
+    ...bike, what: 'more than eight motorbikes or more than five laps in this race',
+    says: 'A race has up to eight bikes and up to five laps.',
+    build: 'Never more than eight bikes or five laps.',
+    words: [
+      `${NOT_BEST}${MANY} ${BIKES}`, `rac(?:e|es|ing) (?:\\w+ ){0,3}(?:of|with|over|has|have|for|in) ${LAPS} laps?`, `${LAPS} laps? (?:long )?(?:\\w+ )?rac(?:e|es|ing)`, `${LAPS} laps? long`, '24 (?:hours?|h) rac(?:e|es|ing)',
+      '(?:9|[1-9]\\d+|zehn|zwolf|zwanzig|dreissig) (?:motorr(?:ader|aeder)|fahrer|gegner)', '(?:9|[1-9]\\d+|diez|doce|veinte|treinta) (?:motos|pilotos|rivales)', '(?:9|[1-9]\\d+|dix|douze|vingt|trente) (?:motos|pilotes|adversaires)', '(?:9|[1-9]\\d+|dez|doze|vinte|trinta) (?:motos|pilotos|adversarios)',
+    ],
+  },
+  'bike-extras': {
+    ...bike, what: 'weapons, kicking rivals, nitro, boosts, things to pick up, points for wheelies or tricks, damage, injuries, fuel or pit stops in this motorbike race',
+    says: 'Only the riding decides this race. Weapons, kicks, nitro, things to pick up, damage, fuel and points for wheelies or tricks are not possible.',
+    build: 'No weapons, no kicks, no nitro, nothing to pick up, no damage, no injuries and no fuel. Whoever falls is back on the road after a moment. Points come from points.js alone.',
+    words: [
+      'nitro\\w*', 'turbo boosts?', '(?:speed )?boost(?:ers?| pads?| buttons?)', 'speed boosts?', 'weapons?', '(?:machine )?guns?', 'missiles?', 'rockets?', 'chains?', 'baseball bats?', '(?:kick|punch)(?:s|es|ing)? (?:\\w+ ){0,3}(?:rivals?|riders?|bikes?|off|others?)', 'shoot(?:s|ing)?(?! stars?)', 'power ?ups?', '(?:ammo |health )?pick ?ups?', 'gadgets?', 'oil slicks?', 'stunts?', '(?:tricks?|flips?|loopings?)', 'ramps?', '(?:points?|scores?) for (?:\\w+ )?(?:jumps?|jumping|wheelies?|drift(?:s|ing)?)', 'wheelies? (?:for|gives?|earns?|brings?) (?:\\w+ ){0,2}points?',
+      '(?:(?:realistic|crash|bike|full|heavy) )*damages?', 'wreck(?:s|ed|ing)', 'explosions?', 'injur(?:y|ies|ed)', 'blood', 'pit ?(?:stops?|lanes?|crews?)', '(?:running out of |low on )?fuel(?: (?:tanks?|consumption|use))?', 'refuel\\w*', '(?:tyre|tire) (?:wear|changes?)', 'waffen', 'raketen', 'schiessen', 'armas?', 'disparar', 'misiles', 'armes?', 'tirer', 'atirar', 'schaden', 'danos', 'degats',
+    ],
+  },
+  'bike-tune': {
+    ...bike, what: 'tuning, upgrades that make a bike faster, other bike models, a garage in this race',
+    says: 'Every bike in this race rides the same, so nobody can buy or tune a faster one. Colours and logos can be your own.',
+    build: 'No tuning, no upgrades and no second bike model. Nothing may change how a bike rides for one player only.',
+    words: [
+      'tuning(?: shops?)?', 'tun(?:e|es) (?:(?:your|the|my|their|his|a|own) )*(?:(?:motor)?bikes?|engines?)', 'upgrad(?:e|es|ing|able) (?:\\w+ ){0,3}(?:(?:motor)?bikes?|engines?|speed|parts|tyres|tires)', '(?:bike|engine|speed|performance) (?:upgrades?|parts)', 'garages?', 'unlock(?:s|ing)? (?:\\w+ ){0,2}(?:motor)?bikes?(?! (?:colou?rs?|paints?|numbers?|liver(?:y|ies)|skins?))', '(?:buy|collect|choose|pick|select)(?:s|ing)? (?:\\w+ ){0,3}(?:motor)?bikes?(?! (?:colou?rs?|paints?|numbers?|liver(?:y|ies)|skins?))', '(?:different|several|many|various|other) (?:(?:kinds|types) of )?(?:bike models|bike classes|types of (?:motor)?bikes|(?:motor)?bikes to (?:choose|pick|ride))',
+      'motorr(?:ad|ader|aeder) (?:aufrusten|kaufen|freischalten)', '(?:mejorar|comprar) (?:(?:el|los|un|tu|su|la|las|una) )?motos?', '(?:ameliorer|acheter) (?:(?:la|sa|des|une) )?motos?', '(?:melhorar|comprar) (?:(?:a|as|uma) )?motos?',
     ],
   },
   'race-damage': {
@@ -181,6 +220,10 @@ export const RACE_LOCKS: Record<RaceCannot, Lock & { stops: 'game' }> = {
   'boat-field': { stops, why: 'The size of a race is said to players.', ask: 'Are eight boats and up to six laps enough?', ways: [['Yes, eight boats', 'Eight boats are in a race.'], ['Yes, six laps', 'A race has six laps.']] },
   'boat-extras': { stops, why: 'A race with weapons is another game than one of driving.', ask: 'Shall only the driving count?', ways: [['Yes, only the driving', 'Only good driving decides the race.']] },
   'boat-tune': { stops, why: 'Nobody may be sold a faster boat than the others have.', ask: 'Are your own colours and logo enough?', ways: [['Yes, colours and a logo', 'The boats differ in colours and logos and all drive the same.']] },
+  'bike-ride': { stops, why: 'A race of dirt bikes or scooters is another game than one of fast road bikes.', ask: 'Is a race of fast road bikes fine?', ways: [['Yes, fast road bikes', 'Everybody rides a fast road bike.']] },
+  'bike-field': { stops, why: 'The size of a race is said to players.', ask: 'Are eight bikes and up to five laps enough?', ways: [['Yes, eight bikes', 'Eight bikes are in a race.'], ['Yes, five laps', 'A race has five laps.']] },
+  'bike-extras': { stops, why: 'A race with weapons or tricks is another game than one of riding.', ask: 'Shall only the riding count?', ways: [['Yes, only the riding', 'Only good riding decides the race.']] },
+  'bike-tune': { stops, why: 'Nobody may be sold a faster bike than the others have.', ask: 'Are your own colours and logo enough?', ways: [['Yes, colours and a logo', 'The bikes differ in colours and logos and all ride the same.']] },
   'race-damage': { stops, why: 'Whoever plans around pit stops gets a race without them.', ask: 'Is it fine when a crash only costs time?', ways: [['Yes, a crash only costs time', 'A crash costs time and nothing else.']] },
   'race-field': { stops, why: 'The size of a race is said to players.', ask: 'Are eight cars and up to five laps enough?', ways: [['Yes, eight cars', 'Eight cars are in a race.'], ['Yes, five laps', 'A race has five laps.']] },
   'race-arms': { stops, why: 'A race with weapons is another game than one of driving.', ask: 'Shall only the driving count?', ways: [['Yes, only the driving', 'Only good driving decides a race.']] },

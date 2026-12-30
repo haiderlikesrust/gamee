@@ -15,6 +15,17 @@ const DOORS: Record<string, Door> = {
     alone: 'Race alone', others: 'Find a race', friends: 'Race with friends',
     about: { alone: 'Against seven computers', others: 'Meet whoever is here', friends: 'Send a link, up to 8 boats' },
   },
+  bikerace: {
+    line: 'Eight superbikes, one coast road, two laps. The first over the line wins.',
+    how: 'How to ride',
+    keys: [
+      { keys: ['W', '↑'], does: 'Gas' }, { keys: ['S', '↓'], does: 'Brake' }, { keys: ['A', 'D', '←', '→'], does: 'Lean and steer' },
+      { keys: ['Space'], does: 'Lift the front wheel' }, { keys: ['R'], does: 'Back on the road' }, { keys: ['C'], does: 'Change the camera' },
+    ],
+    touch: [{ keys: ['Left thumb'], does: 'Lean and steer' }, { keys: ['Brake'], does: 'Slow down before a bend' }, { keys: ['Lift'], does: 'Lift the front wheel' }, { keys: ['View'], does: 'Change the camera' }],
+    alone: 'Race alone', others: 'Find a race', friends: 'Race with friends',
+    about: { alone: 'Against seven computers', others: 'Meet whoever is here', friends: 'Send a link, up to 8 riders' },
+  },
   motorsport: {
     line: 'Eight fast cars, one coast road, two laps. The first over the line wins.',
     how: 'How to drive',

@@ -24,7 +24,7 @@ What every template must have: `manifest.json`, `main.js` plus small modules, `T
 
 | Look | What it means | Bases |
 |---|---|---|
-| `real` | Photo-like materials, real human proportions, cinematic light, worn and dirty surfaces, muted colours | fps, royale, carball, football, motorsport, gunrace, boatrace. Planned: survivors, skies, tanks, fighter, dungeon, horror, tactics, city |
+| `real` | Photo-like materials, real human proportions, cinematic light, worn and dirty surfaces, muted colours | fps, royale, carball, football, motorsport, gunrace, boatrace, bikerace. Planned: survivors, skies, tanks, fighter, dungeon, horror, tactics, city |
 | `blocky` | One metre blocks, 16 by 16 pixel textures without smoothing, box people and animals, square sun and clouds | blocks |
 | `soft` | Rounded clay forms and bright theme colours | slasher, racer, runner, dash, towers, puzzle, cards. Planned: farm, tycoon, golf, party, rhythm |
 
@@ -56,6 +56,7 @@ Original designs in all three: no real weapon or car brands, no uniforms, maps, 
 | motorsport | Coast Lap | Eight fast cars, one road along the coast, two laps | realistic car racing, realistic racing game, racing simulator, supercar racing |
 | gunrace | Armed race | The coast road with a gun on the bonnet | realistic race with guns, armed supercar racing, racing simulator with weapons |
 | boatrace | Harbour Run | Eight power boats around the buoys below the cliffs, three laps | boat race, power boat racing, speedboat racing, racing around buoys |
+| bikerace | Knee Down | Eight superbikes on one coast road, two laps, knee on the ground | motorbike race, motorcycle racing, superbike racing |
 | golf | Tiny golf | Nine odd holes, as few strokes as you can | golf, mini golf, bowling, billiards, marble |
 | puzzle | Gem trays | Match, chain and beat the goal | candy crush, match three, tetris, puzzle, brain |
 | party | Wobble run | Thirty racers, one obstacle course, few qualify | fall guys, party, obstacle course, battle of friends |

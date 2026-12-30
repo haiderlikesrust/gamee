@@ -141,6 +141,18 @@ const KINDS: Record<TemplateId, Kind> = {
     ],
     mind: 'The boats are designs of their own, with no numbers, flags, badges or stickers. The buoys carry no writing.',
   },
+  bikerace: {
+    name: 'realistic motorbike racing game', from: ['low', 'front', 'side', 'above'],
+    plays: 'a race of fast motorbikes on a narrow road between cliffs and the sea, riders in leather leaning deep into the bends',
+    moments: [
+      'two riders side by side in a bend above the sea, knees on the asphalt, small sparks behind them',
+      'the leader comes out of a tunnel into low evening sun, flat on the tank, the others right behind',
+      'the whole field leaps off the grid when the red lights go out, one front wheel in the air',
+      'a rider leans past the red and white kerb, waves far below behind the rail',
+      'the last straight, the bike behind pulls out of the slipstream',
+    ],
+    mind: 'The bikes, helmets and suits are designs of their own, with no numbers, badges or stickers. Every rider sits on his bike with both hands on the bar and both feet on the pegs.',
+  },
   runner: {
     name: 'jumping game', from: ['low', 'side', 'above', 'wide', 'front'],
     plays: 'a jumping game high above the ground, from one floating or narrow piece of land to the next, picking things up on the way',

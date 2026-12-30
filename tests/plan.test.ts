@@ -63,10 +63,11 @@ const PROMPTS: Record<TemplateId | 'none', string[]> = {
     'dirt bike rally with crazy ramps', 'monster trucks crushing monsters', 'speed through the streets of paris in a tiny red car', 'tuk tuk racing in bangkok', 'kart racing without weapons', 'shopping carts racing down a hill',
     'futuristic antigravity racing league', 'grandpa on a lawnmower grand prix', 'drift king of osaka', 'tiny rc cars racing on a kitchen table', 'rainbow road racing with frogs', 'snail race but dramatic',
     'formula 1 with clown cars', 'hovercraft time trial over the sea', 'kart racing with weapons and boosts', 'speedway with lawn chairs', 'fast cars, neon highways, nitro', 'mario kart but with shopping mascots',
-    'street racing at midnight with nitro', 'hover bikes race through a canyon', 'be the fastest lap on a mountain pass, handbrake drifts', 'chocobo style bird racing', 'motogp for toasters',
+    'street racing at midnight with nitro', 'hover bikes race through a canyon', 'be the fastest lap on a mountain pass, handbrake drifts', 'chocobo style bird racing',
   ],
   gunrace: ['a realistic race with guns', 'armed supercar racing on a coast road'],
   boatrace: ['power boat racing between buoys below cliffs', 'a realistic boat race with friends', 'speedboat racing on a rough sea', 'Motorbootrennen um Bojen'],
+  bikerace: ['motorbike racing along the sea', 'a realistic motorcycle race with friends', 'superbike racing, knee down in every bend', 'Motorradrennen an der Kueste', 'motogp for toasters'],
   motorsport: [
     'a realistic racing game with supercars', 'super realistic car racing at sunset', 'racing simulator where the tyres matter', 'realistic racing on a road above the sea', 'supercar racing against 7 others',
     'cliff road racing, brake late and use the slipstream', 'a racing game that looks realistic', 'realistisches Rennspiel an der Steilküste', 'motorsport with real physics',

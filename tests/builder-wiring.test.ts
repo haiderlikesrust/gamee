@@ -57,7 +57,7 @@ describe('what the manifest says has to be in the code', () => {
       const code = (await Promise.all(listFiles(dir).filter((f) => f.path.endsWith('.js')).map((f) => W.plainCode(readFileSync(path.join(dir, f.path), 'utf8'))))).join('\n')
       expect(W.unwired(m, code), id).toEqual([])
       // The race has three for now: its road, its cars and its points are the same for everybody, and more dials come later. The armed race adds three for its guns.
-      expect([m.dials.length >= (id === 'motorsport' ? 3 : id === 'boatrace' ? 4 : id === 'gunrace' ? 6 : 8) && m.dials.length <= 14, m.moments.length >= 6 && m.moments.length <= 20], id).toEqual([true, true])
+      expect([m.dials.length >= (id === 'motorsport' || id === 'bikerace' ? 3 : id === 'boatrace' ? 4 : id === 'gunrace' ? 6 : 8) && m.dials.length <= 14, m.moments.length >= 6 && m.moments.length <= 20], id).toEqual([true, true])
       for (const d of m.dials) expect(d.label, `${id} ${d.key}`).not.toMatch(/[A-Z][a-z]+[A-Z]|_|\bfov\b|hitbox|spawn/)
       seen++
     }
