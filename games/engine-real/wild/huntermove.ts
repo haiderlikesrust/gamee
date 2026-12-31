@@ -19,7 +19,7 @@ const G = (v: number, cad: number, duty: number, drop: number, amp: number, low:
 export const GAITS = {
   stalk: G(0.5, 1.02, 0.74, 0.135, 0.013, 0.2, 0.043, 0.045, 0.07, 0.27, 0.12, 0.6, 0.05, 0.035, 0.09, 0.4),
   slow: G(0.9, 1.5, 0.66, 0.034, 0.015, 0.14, 0.03, 0.065, 0.085, 0.07, -0.28, 0.85, 0.02, 0.01, 0.075, 0.13),
-  walk: G(1.4, 1.9, 0.62, 0.031, 0.021, 0.13, 0.021, 0.08, 0.11, 0.065, -0.36, 1.0, 0.018, 0.015, 0.068, 0.07),
+  walk: G(1.4, 1.9, 0.62, 0.034, 0.015, 0.13, 0.021, 0.08, 0.11, 0.065, -0.36, 1.0, 0.018, 0.015, 0.068, 0.07),
   run: G(3.4, 2.75, 0.33, 0.085, 0.034, 0.34, 0.008, 0.06, 0.15, 0.31, -0.06, 1.05, 0.03, 0.24, 0.045, 0.02),
   /** With a heavy animal on his shoulders: short steps, flat feet, wide, bent forward, over each foot with all the weight. */
   haul: G(1.15, 1.72, 0.67, 0.07, 0.024, 0.17, 0.045, 0.045, 0.05, 0.5, -0.16, 0.72, 0.022, 0.012, 0.1, 0.14),
@@ -79,6 +79,8 @@ export class Mover {
   private home(f: Step, out: THREE.Vector3, wide: number, ahead: number) { const s = Math.sin(this.face), c = Math.cos(this.face); out.set(this.root.x + c * wide * f.side + s * ahead, 0, this.root.z - s * wide * f.side + c * ahead); out.y = this.ground(out.x, out.z) + SOLE.up; return out }
   /** Height and slope of the ground under a planted foot. */
   private floor(f: Step) { const s = Math.sin(f.yaw), c = Math.cos(f.yaw), a = this.ground(f.plant.x + s * SOLE.heel, f.plant.z + c * SOLE.heel), b = this.ground(f.plant.x + s * SOLE.ball, f.plant.z + c * SOLE.ball); f.slope = clamp(-Math.atan2(b - a, SOLE.ball - SOLE.heel), -0.5, 0.5); f.plant.y = Math.max(this.ground(f.plant.x, f.plant.z), a + ((b - a) * -SOLE.heel) / (SOLE.ball - SOLE.heel)) + SOLE.up }
+  /** The ground under a whole stride: small bumps are for the feet, not for the body. */
+  private stride() { const s = Math.sin(this.way), c = Math.cos(this.way); let h = 0; for (let i = -3; i <= 3; i++) h += this.ground(this.root.x + s * i * 0.2, this.root.z + c * i * 0.2) * (4 - Math.abs(i)); return h / 16 }
   private lift(f: Step) { f.stands = false; f.u = 0; f.fresh = true; f.from.at.copy(f.at); f.from.yaw = f.yaw; f.from.pitch = f.pitch; f.from.toe = f.toe }
   /** Called when a foot comes down. */ onStep: ((x: number, z: number, speed: number, side: 1 | -1) => void) | null = null
   private land(f: Step) { f.stands = true; f.u = 0; f.long = 0; f.plant.set(f.goal.x, 0, f.goal.z); f.yaw = f.goalYaw; this.floor(f); this.onStep?.(f.plant.x, f.plant.z, this.v, f.side) }
@@ -174,7 +176,7 @@ export class Mover {
     // ---- Pelvis: carried by the legs ----
     const go = clamp(this.v / g.v) * (this.moving ? 1 : 0), idle = 1 - go, wave = Math.cos(TAU * (s2 - g.low)), breath = Math.sin(t * 1.55 + 0.4) * 0.5 + 0.5 * Math.sin(t * 1.55 * 0.5) * 0.15, crouch = Math.max(g.drop * (this.keep && w.style === 'crouch' ? lerp(1.38, 1, go) : clamp((this.keep ? 0.9 : 0.35) + 0.65 * go)) * (w.style === 'stalk' || w.style === 'crouch' ? 1 : go), 0.011)
     const sit = (this.sit = this.sitting.to(w.stance === 'kneel' && w.aim && this.kneel > 0.9 ? 1 : 0, dt) * k), drop = this.low.to(lerp(crouch, 0.505, this.kneel), dt) + 0.135 * sit, over = Math.cos(TAU * (this.phase - g.duty / 2)), shift = this.across.to(idle * (1 - k) * 0.018 * wander(t * 0.5, 2) + this.lead * (this.phase % 1 > 0.5 ? 0 : 0), dt) + go * g.side * over + this.lead * 0.05 * (this.leadSide() > 0 ? 1 : -1) * bump(this.lead * 0.9)
-    const under = (L.stands ? L.plant.y : L.goal.y) * 0.5 + (S.stands ? S.plant.y : S.goal.y) * 0.5 - SOLE.up; this.h = this.was.started ? lerp(this.h, under, 1 - Math.exp(-dt * 7)) : under
+    let under = (L.stands ? L.plant.y : L.goal.y) * 0.5 + (S.stands ? S.plant.y : S.goal.y) * 0.5 - SOLE.up; if (go > 0) under = lerp(under, this.stride(), smooth(go)); this.h = this.was.started ? lerp(this.h, under, 1 - Math.exp(-dt * 7)) : under
     let y = this.h + 0.965 - drop - go * g.amp * wave; const thud = this.bounce.to(0, dt)
     const ahead = this.ahead.to(k ? 0 : go * 0.02 * clamp(g.lean * 4), dt) - 0.155 * sit; this.root.y = this.h; const pel = p.hips.at.set(this.root.x + cosF * shift + sinF * ahead, y + thud * (1 - k * 0.3), this.root.z - sinF * shift + cosF * ahead)
     const hy = this.hipsYaw.to(-0.22 * aim * (1 - 0.2 * k) - 0.1 * k, dt), ly = go * g.list * Math.cos(TAU * (this.phase - 0.2)), ty = -go * g.twist * Math.cos(TAU * this.phase), leanTo = lerp(lerp(0.015, Math.min(g.lean, lerp(1.2, 0.5, aim)), w.style === 'stalk' || w.style === 'crouch' ? Math.max(this.keep ? 0.85 : 0.5, go) : go), w.stance === 'beside' ? 0.5 : lerp(0.16, 0.27, aim) + 0.4 * sit, k) + aim * (1 - k) * 0.05 + this.bow.x + bears * lerp(lerp(0.34, 0.02, go), 0.08, k), lean = this.lean.to(leanTo, dt)
@@ -183,7 +185,9 @@ export class Mover {
     // A leg is only so long. A foot in front holds the pelvis down, a foot behind has to come up on its ball.
     const most = this.body.body.upper + this.body.body.lower - 0.007; let over1 = 0
     for (const i of [0, 1] as const) { const f = this.feet[i]; if (!f.stands || f.u > 0.45 || k > 0.02) continue; f.roll(this.rolling(f, g, k)); const h = this.body.body.hip(i, p, A), q = Math.hypot(h.x - f.at.x, h.z - f.at.z), top = f.at.y + Math.sqrt(Math.max(0.05, most * most - q * q)); if (h.y > top) over1 = Math.max(over1, h.y - top) }
-    this.held += (over1 - this.held) * (1 - Math.exp(-dt * (over1 > this.held ? 55 : 14))); pel.y -= this.held
+    // Where the ground falls away he sinks while the foot is still in the air, not when it touches: what the leg will lack then is given up bit by bit.
+    let soon = 0; if (go > 0 && k < 0.02) for (const i of [0, 1] as const) { const f = this.feet[i]; if (f.stands || f.long || f.fresh) continue; const left = ((1 - f.u) * (1 - g.duty)) / (cad / 2), h = this.body.body.hip(i, p, A), q = Math.hypot(h.x + Math.sin(this.way) * this.v * left - f.goal.x, h.z + Math.cos(this.way) * this.v * left - f.goal.z), y1 = h.y + go * g.amp * (wave - Math.cos(TAU * g.low)), top = f.goal.y + 0.03 + Math.sqrt(Math.max(0.05, most * most - q * q)); if (y1 > top) soon = Math.max(soon, (y1 - top) * smooth(clamp((f.u - 0.05) / 0.85))) }
+    const give = Math.max(over1, soon); this.held += (give - this.held) * (1 - Math.exp(-dt * (over1 > this.held ? 55 : give > this.held ? 24 : 5))); pel.y -= this.held
     // ---- Feet ----
     for (const i of [0, 1] as const) {
       const f = this.feet[i]
