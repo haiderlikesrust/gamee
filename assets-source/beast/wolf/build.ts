@@ -45,13 +45,13 @@ if (src) {
     card: (p, n, bone) => {
       const [x, y, z] = p.map((v) => v / SIZE)
       if (/^tail/.test(bone)) { const q = along([x, y, z]); return { chance: q.t < 0.1 ? 0.5 : 0.9, long: 0.14 + 0.06 * soft(0.2, 0.7, q.t), wide: 0.07, way: [0, q.way[0], q.way[1]], rise: 0.32 } }
-      if (/^(ear|eye|lid|hoof|pastern|cannon|forearm|shin|jaw)/.test(bone)) return null
+      if (/^(ear|eye|lid|hoof|pastern|cannon|forearm|arm|shin|jaw)/.test(bone)) return null // hair cards on an arm would swing out with the leg
       if (z > 0.5 && z < 0.585 && x > 0.06 && y < 0.875) return { chance: 0.8, long: 0.07, wide: 0.045, way: [0.35, -0.6, -1], rise: 0.42 }
       if (z > 0.24 && z <= 0.52 && y > 0.52) return { chance: 0.85, long: 0.088, wide: 0.05, way: n[1] < 0.1 ? [0, -1, -0.75] : [0, -0.45, -1], rise: 0.42 }
       if (z > 0.1 && z <= 0.24 && n[1] > 0) return { chance: 0.5, long: 0.09, wide: 0.055, way: [0, -0.35, -1], rise: 0.36 }
       if (z < -0.36 && y < 0.6 && y > 0.36 && n[2] < -0.4) return { chance: 0.45, long: 0.11, wide: 0.06, way: [0, -1, -0.3], rise: 0.36 }
       if (n[1] > 0.5 && z < 0.24) return { chance: 0.42, long: 0.085, wide: 0.055, way: [0, 0.05, -1], rise: 0.33 }
-      if (n[1] < -0.5 && z < 0.2 && y > 0.36) return { chance: 0.4, long: 0.1, wide: 0.06, way: [0, -0.3, -1], rise: 0.42 }
+      if (n[1] < -0.5 && z < 0.02 && y > 0.36) return { chance: 0.4, long: 0.1, wide: 0.06, way: [0, -0.3, -1], rise: 0.42 }
       return null
     },
   })
