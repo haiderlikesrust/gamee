@@ -187,7 +187,11 @@ export class Mover {
     for (const i of [0, 1] as const) { const f = this.feet[i]; if (!f.stands || f.u > 0.45 || k > 0.02) continue; f.roll(this.rolling(f, g, k)); const h = this.body.body.hip(i, p, A), q = Math.hypot(h.x - f.at.x, h.z - f.at.z), top = f.at.y + Math.sqrt(Math.max(0.05, most * most - q * q)); if (h.y > top) over1 = Math.max(over1, h.y - top) }
     // Where the ground falls away he sinks while the foot is still in the air, not when it touches: what the leg will lack then is given up bit by bit, and downhill his knees stay bent from step to step.
     let soon = 0; if (go > 0 && k < 0.02) for (const i of [0, 1] as const) { const f = this.feet[i]; if (f.stands || f.long || f.fresh) continue; const left = ((1 - f.u) * (1 - g.duty)) / (cad / 2), h = this.body.body.hip(i, p, A), q = Math.hypot(h.x + Math.sin(this.way) * this.v * left - f.goal.x, h.z + Math.cos(this.way) * this.v * left - f.goal.z), y1 = h.y + go * g.amp * (wave - Math.cos(TAU * g.low)), top = f.goal.y + 0.03 + Math.sqrt(Math.max(0.05, most * most - q * q)); if (y1 > top) soon = Math.max(soon, (y1 - top) * smooth(clamp((f.u - 0.05) / 0.85))) }
-    const give = Math.max(over1, soon); this.held += (give - this.held) * (1 - Math.exp(-dt * (over1 > this.held ? 55 : give > this.held ? 14 : this.moving && k < 0.02 ? 0.7 : 5))); pel.y -= this.held
+    const give = Math.max(over1, soon), was = this.held
+    // Running he lands on a bent knee that gives over several hundredths of a second. Without that the landing stopped him from one picture to the next.
+    if (g.duty < 0.5 && go > 0.5 && give > was) { const K = 34; this.gives += ((give + 0.004 - was) * K * K - 2 * K * this.gives) * dt; this.held += Math.max(0, this.gives) * dt }
+    else { this.held += (give - was) * (1 - Math.exp(-dt * (over1 > was ? 55 : give > was ? 14 : this.moving && k < 0.02 ? 0.7 : 5))); this.gives = dt > 0 ? (this.held - was) / dt : 0 }
+    pel.y -= this.held
     // ---- Feet ----
     for (const i of [0, 1] as const) {
       const f = this.feet[i]
@@ -216,7 +220,7 @@ export class Mover {
     if (bears > 0.001) { p.pack.y -= 0.2 * bears; p.pack.z -= 0.035 * bears }
     this.arms(dt, t, breath, { arm, back, rise, ly: ls, ty: ts, k, go, jolt })
   }
-  private held = 0; private sit = 0
+  private held = 0; private gives = 0; private sit = 0
   private leadSide() { const a = (this.phase + 0) % 1; return a < this.gait.duty && a > this.gait.duty - 0.35 ? -1 : 1 }
   private close(f: Step) { this.home(f, C, 0.115, 0); return Math.hypot(C.x - f.plant.x, C.z - f.plant.z) < 0.17 }
   /** How far the heel is up in a part of the time a foot stands. Below 0: it stands on the heel. */
