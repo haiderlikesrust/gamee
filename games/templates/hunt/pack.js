@@ -21,6 +21,26 @@ export function drive(m, x, z, top, dt, { land = null, end = NaN, turn = WOLF.tu
   s.way += s.speed * dt; s.fear = s.speed > 4 ? 0.7 : fear > 0.5 ? 0.5 : 0; s.look = NaN; act(m, creep && s.speed < 1.4 ? 'stalk' : s.speed > 4.2 ? 'run' : s.speed > 1.65 ? 'trot' : s.speed > 0.12 ? 'walk' : 'still'); return d
 }
 
+/** The pack on its way: the first goes to a place, every other one in the track of the one before it. gap: metres from one to the next. */
+export function inLine(wolves, x, z, top, dt, { land = null, gap = 2.5, creep = false, fear = 0 } = {}) {
+  const [a] = wolves, left = drive(a, x, z, top, dt, { land, creep, fear, push: 2.5, turn: 1.6 }), way = (a.track ??= [])
+  if (!way.length) for (const m of [...wolves].reverse()) way.push({ x: m.at.x, z: m.at.z })
+  const l = way.at(-1); if (Math.hypot(a.at.x - l.x, a.at.z - l.z) > 0.35) way.push({ x: a.at.x, z: a.at.z }); if (way.length > 90) way.shift()
+  for (let i = 1; i < wolves.length; i++) {
+    const m = wolves[i], before = wolves[i - 1].at, s = m.at, room = Math.hypot(before.x - s.x, before.z - s.z), want = gap * (m.gap ?? 1); let best = 0, d = Infinity; for (let k = 0; k < way.length; k++) { const q = Math.hypot(way[k].x - s.x, way[k].z - s.z); if (q < d) { d = q; best = k } }
+    const to = way[Math.min(way.length - 1, best + 4)]; drive(m, to.x, to.z, clamp(before.speed + (room - want) * 0.9, 0, top * 1.25), dt, { land, creep, fear, push: 2.5, turn: 1.6, keep: before.speed })
+  }
+  return left
+}
+/** Behind a deer that runs: they fan out, two on each side, and come nearer by close metres a second. since: seconds from the start of the chase. */
+export function fan(wolves, deer, dt, since, { land = null, close = 0.5, side = 1 } = {}) {
+  const d = deer.at, s = Math.sin(d.yaw), c = Math.cos(d.yaw)
+  for (const [i, m] of wolves.entries()) {
+    const [x, z] = B.fan[i % B.fan.length], w = m.at, near = Math.max(0.35, 1 - (since * close) / 6), wide = side * x * Math.min(1, 0.35 + since * 0.3), ax = d.x + c * wide + s * z * near, az = d.z - s * wide + c * z * near, ahead = (ax - w.x) * s + (az - w.z) * c
+    drive(m, ax + s * 3, az + c * 3, clamp(d.speed + ahead * 0.9, 1, WOLF.run), dt, { land, keep: d.speed, fear: 0.7, push: 7 })
+  }
+}
+
 /** deer: a running member of a herd. wolves: the pack, the first bites first, the second takes the neck, the others circle. side: 1 the first comes on the left of the deer. steer(t): how the deer turns before it is held, radians a second. */
 export function takedown({ land, deer, wolves, side = 1, steer = () => 0, say = (..._) => {} }) {
   const d = deer.at, size = deer.size ?? KIND[deer.kind].size, start = d.speed; let t = 0, on = -1, falls = -1, bent = 0
@@ -61,13 +81,13 @@ export function takedown({ land, deer, wolves, side = 1, steer = () => 0, say = 
       w.speed += clamp(v - w.speed, -dt * 7, dt * 6); const go = d.yaw + Math.atan2(across, Math.max(3, w.speed)) * (1 - smooth((0.5 - far) / 0.4)); w.yaw += clamp(angleDelta(w.yaw, go) * 6, -2.4, 2.4) * dt; const q = { x: w.x + (s * w.speed + c * across) * dt, z: w.z + (c * w.speed - s * across) * dt }; outOf(land, q, 0.3, near, 0.1); w.x = q.x; w.z = q.z; w.way += w.speed * dt; act(p.m, w.speed > 4 ? 'run' : 'trot'); w.fear = 0.7; w.look = NaN
       if (far < 0.32 || p.g.k > 0) { const hit = snap(p, dt), e = Math.min(1, dt * 14) * p.g.k * p.g.k; p.g.way = way; w.grip = p.g; w.x += dx * e; w.z += dz * e; if (hit) { on = t; me.phase = 'holds on'; say('grips', p.m, deer) } } return
     }
-    hangs(p, way, yaw, dt, 0.05 * down); w.brace = fall < 0 ? smooth((held - 0.12) / 0.35) * (0.75 + 0.25 * slow) : Math.max(0.45 * (1 - smooth((fall - 1) / 0.6)), 0); act(p.m, w.brace > 0.35 || w.speed < 0.4 ? 'tug' : w.speed > 1.6 ? 'trot' : 'walk'); p.g.shake = fall < 0 ? 0 : Math.max(...B.shakes.map(([a, b]) => smooth((fall - a) / 0.2) * (1 - smooth((fall - b) / 0.3))))
+    hangs(p, way, yaw, dt, 0.05 * down); w.gore = Math.min(0.3, (w.gore ?? 0) + dt * 0.12); w.brace = fall < 0 ? smooth((held - 0.12) / 0.35) * (0.75 + 0.25 * slow) : Math.max(0.45 * (1 - smooth((fall - 1) / 0.6)), 0); act(p.m, w.brace > 0.35 || w.speed < 0.4 ? 'tug' : w.speed > 1.6 ? 'trot' : 'walk'); p.g.shake = fall < 0 ? 0 : Math.max(...B.shakes.map(([a, b]) => smooth((fall - a) / 0.2) * (1 - smooth((fall - b) / 0.3))))
   }
   /** The second: level with the shoulder on the other side, and at the neck as soon as the deer is slow. When it falls it goes round before its head. */
   function neck(p, dt, held, fall, down) {
     const w = p.m.at, sd = p.side, way = d.yaw - sd * lerp(1.25, 2.35, down), yaw = d.yaw - sd * lerp(0.75, 2.1, down)
     if (held < B.neckAt) { const a = local(sd * lerp(1.9, 1.15, smooth((held + 0.3) / 1.4)), lerp(-1.4, 0.5, smooth(held / 1.4)) + (held < 0 ? -0.6 * smooth(1 - t) : 0)); return drive(p.m, a.x + Math.sin(d.yaw) * 1.2, a.z + Math.cos(d.yaw) * 1.2, clamp(d.speed + ((a.x - w.x) * Math.sin(d.yaw) + (a.z - w.z) * Math.cos(d.yaw)) * 2, 1, WOLF.run), dt, { land, keep: d.speed, fear: 0.7, push: 8 }) }
-    if (!p.in && snap(p, dt)) say('grips', p.m, deer); hangs(p, way, yaw, dt, 0); w.brace = p.in && fall < 0.9 ? 0.75 : 0; act(p.m, w.brace > 0.35 || w.speed < 0.4 ? 'tug' : w.speed > 1.6 ? 'trot' : 'walk'); p.g.shake = fall < 0 ? 0 : 0.7 * smooth((fall - 1.7) / 0.2) * (1 - smooth((fall - 2.5) / 0.3))
+    if (!p.in && snap(p, dt)) say('grips', p.m, deer); hangs(p, way, yaw, dt, 0); if (p.in) w.gore = Math.min(0.3, (w.gore ?? 0) + dt * 0.12); w.brace = p.in && fall < 0.9 ? 0.75 : 0; act(p.m, w.brace > 0.35 || w.speed < 0.4 ? 'tug' : w.speed > 1.6 ? 'trot' : 'walk'); p.g.shake = fall < 0 ? 0 : 0.7 * smooth((fall - 1.7) / 0.2) * (1 - smooth((fall - 2.5) / 0.3))
   }
   /** The others: beside it at a little distance. One of them comes too near to the hoofs and jumps back. */
   function rounds(p, dt, held, fall) {

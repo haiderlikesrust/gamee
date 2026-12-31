@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import type { BeastFile, CoatDials, Pose, Step, V3 } from './types'
 import { share } from '../light'
 import { BENT, FINE, WIDE, type Sheet } from './flesh'
+import { MEAT } from './remains'
 
 // The coat of an animal: skin, layers of fur, hair cards and the shadow it throws, all bent by one pose.
 //
@@ -171,7 +172,25 @@ mat2x4 beastBend(){
   return mat2x4(q, beastMul(vec4((to - beastTurn(q, position)) * .5, 0.), q));
 }
 `
-const VERTEX = /* glsl */ `
+/** Blood in the hair (x) and what is gone (y), by the place in the stand, so it stays where it is however the body lies. Under 0: nothing there. */
+const GORE = /* glsl */ `
+uniform vec4 uWound[6], uGone[3]; uniform vec2 uGore; varying vec2 vGore;
+vec2 goreAt(vec3 p){
+  vec2 g = vec2(-1.);
+  if (uGore.x > .5) for (int i = 0; i < 6; i++) { vec4 w = uWound[i]; if (w.w <= 0.) continue; vec3 d = p - w.xyz; float low = max(0., -d.y) / w.w; d.y *= d.y < 0. ? mix(.62, .42, step(low, 1.6)) : 1.3; float run = sin(p.z * 95. + p.x * 40.) * .5 + sin(p.z * 57. + 2.) * .5; d.xz *= 1. + low * low * (.55 - .4 * run); g.x = max(g.x, 1. - length(d) / w.w + .16 * sin(p.z * 43. + p.y * 21.) * sin(p.y * 39. - p.z * 13.)); }
+  if (uGore.y > .5) for (int i = 0; i < 3; i++) { vec4 w = uGone[i]; if (w.w > 0.) g.y = max(g.y, 1. - length((p - w.xyz) * vec3(.62, 1.05, .82)) / w.w); }
+  return g;
+}
+`
+/** In the colour: n is how the tufts there stand, dim their shade. */
+const BLOODY = (n: string, dim: string) => /* glsl */ `
+  if (vGore.x > -.9 || vGore.y > -.9) {
+    float n = ${n}; if (vGore.y + n * .22 > 0.) discard;
+    furGore = max(smoothstep(.02, .5, vGore.x + n * .75), smoothstep(-.42, -.06, vGore.y + n * .35) * .96);
+    diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.066, .0046, .0034), vec3(.020, .0018, .0017), smoothstep(.2, .9, furGore + n * .5)) * (.35 + .9 * ${dim}), furGore * .95);
+  }
+`
+const VERTEX = GORE + /* glsl */ `
 attribute vec4 aU, aWay; attribute vec2 aSwell, aShade;
 #ifdef USE_INSTANCING
 #define OWN(v) (mat3(instanceMatrix) * (v))
@@ -200,10 +219,10 @@ if (hairL < .0018) skin = vec3(0. / 0.);
 #ifndef FUR
 skin -= skinN * mix(min(hairL * .24 + max(0., hairL - .012) * .4, .011), min(hairL * .5, .0125), uWet.y) * (1. - uFur.w);
 #endif
-vAt = uv; vWay = way * hairL / aU.w; vHair = vec4(k, hairL, cb.a, aU.w); vOpen = aShade.x; vSeam = aShade.y; vHead = aU.w;
+vAt = uv; vWay = way * hairL / aU.w; vHair = vec4(k, hairL, cb.a, aU.w); vOpen = aShade.x; vSeam = aShade.y; vHead = aU.w; vGore = goreAt(position);
 `
 const PIECE = /* glsl */ `
-varying vec2 vAt, vWay; varying vec4 vHair; varying vec3 vT; varying float vOpen, vHead, vSeam;
+varying vec2 vAt, vWay; varying vec4 vHair; varying vec3 vT; varying float vOpen, vHead, vSeam; varying vec2 vGore; float furGore = 0.;
 uniform sampler2D tCoat, tStrand; uniform vec4 uFur, uLook; uniform vec3 uTone; uniform float uMean[9]; uniform vec2 uWet;
 float furBare = 0., furK = 0., furEdge = 0., furOpen = 1.; vec3 furT = vec3(0., 0., 1.); vec2 furTilt = vec2(0.);
 /** Small cushions with creases between them: slope and height. */
@@ -235,6 +254,7 @@ const COLOUR = /* glsl */ `
   float soften = mix(.35, 1., smoothstep(.004, .022, vHair.y)); furTilt = vec2(t2 * 1.6 + tone * .5, tone * .55 + (tuft - .5) * .35) * (1. - furBare) * mix(.6, 1., soften); furK = k;
   // Short hair has no depth of its own to drink the light.
   vec3 c = co.rgb * uTone; c /= 1. + .55 * c; c *= mix(mix(.86, 1., furBare), 1., smoothstep(.004, .02, vHair.y));  c *= mix(vec3(1.), mix(vec3(.42, .38, .36), vec3(1.62, 1.55, 1.42), smoothstep(-.42, .46, s.b - .5)), mix(.28, .5, soften) * (1. - far)); float dim = root * (1. + tone * .75) * (1. + streak * mix(.25, .75, soften)) * mix(1., mix(.78, 1.18, tuft), soften); diffuseColor.rgb = mix(c * dim, c * (.85 + .3 * tuft), furBare) * mix(1., .5, uWet.x * (1. - furBare));
+  ${BLOODY('(tuft - .5) * .6 + streak * .5 + tone * .3', 'dim')}
   furOpen = mix(.38, 1.05, vOpen) * mix(1., mix(.80, 1.08, tuft) * mix(.85, 1.05, k), 1. - furBare);
 }
 `
@@ -256,7 +276,7 @@ void RE_Direct_Fur(const in IncidentLight l, const in vec3 at, const in vec3 n, 
   vec3 t = normalize(furT + n * furTilt.y * .5), w = l.color * wrap; float tl = dot(t, l.direction), tv = dot(t, v), sl = sqrt(max(0., 1. - tl * tl)), sv = sqrt(max(0., 1. - tv * tv)), c = clamp(sl * sv - tl * tv, 0., 1.), c2 = clamp(sl * sv - tl * tv + .18 * (tl + tv), 0., 1.);
   // Hair drinks light: what it gives back is deeper in colour than the hair itself.
   r.directDiffuse += w * BRDF_Lambert(pow(m.diffuseContribution, vec3(1.16)) * .56 / (1. + 1.2 * m.diffuseContribution)) * mix(1., 1.18 * sl, .5);
-  r.directSpecular += w * (vec3(1., .95, .88) * pow(c, mix(26., 44., uWet.x)) * uLook.z * mix(1., 1.5 * smoothstep(.35, .8, furTilt.y + .5), uWet.x) + m.diffuseContribution * pow(c2, 9.) * uLook.z * 2.2) * (.3 + .7 * furK);
+  r.directSpecular += w * (vec3(1., .95, .88) * pow(c, mix(26., 44., max(uWet.x, furGore))) * uLook.z * (1. + 2.2 * furGore) * mix(1., 1.5 * smoothstep(.35, .8, furTilt.y + .5), uWet.x) + m.diffuseContribution * pow(c2, 9.) * uLook.z * 2.2) * (.3 + .7 * furK);
   float back = pow(clamp(dot(-v, l.direction), 0., 1.), 2.5), rim = pow(1. - abs(dot(normalize(vNormal), v)), 2.2);
   r.directDiffuse += l.color * pow(m.diffuseContribution, vec3(.55)) * vec3(1., .82, .6) * back * rim * furEdge * uLook.w * smoothstep(-.55, .25, nl);
 }
@@ -305,6 +325,7 @@ export class Coat {
       /** Layers, length, strands across the atlas. */ uFur: { value: new THREE.Vector4(dials.layers[o.step ?? 2], o.long ?? 1, 19 * dials.density, 0) }, /** Tufts, darkness at the root, shine, glow. */ uLook: { value: new THREE.Vector4(dials.clump, 0.55, 0.006 * dials.sheen, 1.5 * dials.glow) },
       uTone: { value: new THREE.Vector3(...(o.tone ?? [1.25, 1.25, 1.25])) }, uWet: { value: new THREE.Vector2(0, 0) },
       tFlesh: { value: NONE as THREE.DataTexture }, uFlesh: { value: 0 },
+      /** Places in the stand and how far around them. */ uWound: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 0)) }, uGone: { value: Array.from({ length: 3 }, () => new THREE.Vector4(0, 0, 0, 0)) }, /** 1: there is any. */ uGore: { value: new THREE.Vector2() },
     }
     if (o.bend) Object.assign(this.uniforms, o.bend.uniforms)
     this.skin = new THREE.Mesh(o.bend?.skin ?? file.levels[o.level ?? 0]!, this.material('SKIN')); this.skin.receiveShadow = true
@@ -323,6 +344,18 @@ export class Coat {
   set layers(n: number) { this.fur.visible = n > 0; this.strips.visible = n > 3; this.shells.instanceCount = Math.max(1, n); this.uniforms.uFur.value.x = Math.max(1, n); this.uniforms.uFur.value.w = n ? 0 : 1 }
   /** 0 dry .. 1 out of the rain or the river. */
   set wet(x: number) { this.uniforms.uWet.value.x = x; this.uniforms.uFur.value.y = 1 - 0.35 * x; this.uniforms.uLook.value.x = 1 + 2.5 * x }
+  /** Blood in the coat: number i (0 to 5) at a place of the stand, so many metres around it. */
+  wound(i: number, x: number, y: number, z: number, r: number) { this.uniforms.uWound.value[i]!.set(x, y, z, r); this.uniforms.uGore.value.x = this.uniforms.uWound.value.some((w) => w.w > 0) ? 1 : 0 }
+  private under: THREE.Mesh | null = null
+  /** Eaten from, 0 to 1, on the side that lies on top (1 left). shape: remains.ts, made when it is needed for the first time. */
+  eaten(k: number, side: number, shape: () => THREE.BufferGeometry) {
+    const g = this.uniforms.uGone.value, on = k > 0.02; this.uniforms.uGore.value.y = on ? 1 : 0; if (this.under) this.under.visible = on; if (!on) return
+    if (!this.under) {
+      const m = new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0, side: THREE.DoubleSide, envMapIntensity: 0.5 }); this.hook(m, 'UNDER', (s) => { s.uniforms.uFlesh = { value: 0 }; s.vertexShader = swap(swap(`${this.own?.glsl ?? BEND}attribute float aKind; varying float vKind; varying vec3 vRest;\n${s.vertexShader}`, '#include <beginnormal_vertex>', 'mat2x4 bend = beastBend(); vec3 objectNormal = normalize(beastTurn(bend[0], normal));'), '#include <begin_vertex>', 'vec3 transformed = beastAt(bend, position); vKind = aKind; vRest = position;'); s.fragmentShader = swap(swap(s.fragmentShader, '#include <common>', '#include <common>\nvarying float vKind; varying vec3 vRest; uniform sampler2D tStrand;'), '#include <color_fragment>', `#include <color_fragment>\n${MEAT}`) })
+      this.under = new THREE.Mesh(shape(), m); this.under.receiveShadow = true; this.object.add(this.under)
+    }
+    const s = side, part = (a: number, b: number) => Math.min(1, Math.max(0, (k - a) / (b - a))); g[0]!.set(s * 0.15, 0.80, -0.13, 0.09 + 0.17 * part(0, 0.8)); g[1]!.set(s * 0.17, 0.90, 0.07, k > 0.35 ? 0.11 + 0.15 * part(0.35, 1) : 0); g[2]!.set(s * 0.17, 0.92, -0.50, k > 0.2 ? 0.05 + 0.08 * part(0.2, 1) : 0)
+  }
   /** Something rigid that follows a bone, built in the places of the stand. */
   hold(bone: string, object: THREE.Object3D) { const i = this.number.get(bone); if (i === undefined) throw new Error(`no bone "${bone}"`); object.matrixAutoUpdate = true; this.held.push({ bone: i, object }); return object }
 
@@ -364,7 +397,7 @@ vSunShadowWorldPosition.xyz = (modelMatrix * OWNP(vec4(beastAt(bend, rest) + ski
   private lit(s: THREE.WebGLProgramParametersWithUniforms, colour: string, normal: string) {
     let f = swap(s.fragmentShader, '#include <common>', `#include <common>\n${PIECE}`)
     f = swap(f, '#include <color_fragment>', `#include <color_fragment>\n${colour}`)
-    f = swap(f, '#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(.78, .52, uWet.x), .40, furBare);')
+    f = swap(f, '#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(.78, .52, max(uWet.x, furGore)), .40, furBare);')
     f = swap(f, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${normal}`)
     f = swap(f, '#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>\n${DIRECT}`)
     f = swap(f, '#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${SHADOW}`)
@@ -375,15 +408,15 @@ vSunShadowWorldPosition.xyz = (modelMatrix * OWNP(vec4(beastAt(bend, rest) + ski
   private cards() {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.74, side: THREE.DoubleSide }); m.alphaToCoverage = true
     this.hook(m, 'STRIPS', (s) => {
-      s.vertexShader = `attribute float aNear;\n#define FLESH_ID int(aNear + .5)\n${BEND}attribute vec3 aV; attribute vec2 aCard; uniform vec4 uFur; varying vec2 vAt, vWay, vCard; flat varying float vId; varying vec4 vHair; varying vec3 vT; varying float vOpen, vHead, vSeam;\n${s.vertexShader}`
+      s.vertexShader = `attribute float aNear;\n#define FLESH_ID int(aNear + .5)\n${BEND}${GORE}attribute vec3 aV; attribute vec2 aCard; uniform vec4 uFur; varying vec2 vAt, vWay, vCard; flat varying float vId; varying vec4 vHair; varying vec3 vT; varying float vOpen, vHead, vSeam;\n${s.vertexShader}`
       s.vertexShader = swap(s.vertexShader, '#include <beginnormal_vertex>', 'mat2x4 bend = beastBend(); vec3 skinN = normalize(beastTurn(bend[0], normal)), along = beastTurn(bend[0], aV); vec3 objectNormal = skinN;')
-      s.vertexShader = swap(s.vertexShader, '#include <begin_vertex>', 'vec3 transformed = beastAt(bend, position); vT = normalize(normalMatrix * along); vAt = uv; vWay = vec2(0.); vCard = aCard; vId = fract(float(gl_VertexID / 6) * .61803); vHair = vec4(aCard.y, .05, 1., 1.); vOpen = 1.; vHead = 1.; vSeam = 0.;')
+      s.vertexShader = swap(s.vertexShader, '#include <begin_vertex>', 'vec3 transformed = beastAt(bend, position); vT = normalize(normalMatrix * along); vAt = uv; vWay = vec2(0.); vCard = aCard; vId = fract(float(gl_VertexID / 6) * .61803); vHair = vec4(aCard.y, .05, 1., 1.); vOpen = 1.; vHead = 1.; vSeam = 0.; vGore = goreAt(position); if (vGore.y > -.12) transformed = vec3(0. / 0.);')
       s.fragmentShader = `varying vec2 vCard; flat varying float vId;\n${s.fragmentShader}`; this.lit(s, /* glsl */ `
 {
   vec4 co = texture2D(tCoat, vAt, 3.5); float id = vId; vec2 q = vec2(vCard.x * .16 + id, vCard.y * .012 + id * 3.7); vec4 s = texture2D(tStrand, q);
   float x = abs(vCard.x - .5) * 2., ends = 1. - smoothstep(.5, 1., vCard.y + x * x * .35), px = length(fwidth(q)) * ${CELLS}., far = smoothstep(.5, 1.5, px); float cover = clamp((s.r * ends * 1.25 - .20 - .5 * vCard.y * vCard.y) / clamp(px * .4, .06, .5) + .5, 0., 1.);
   diffuseColor.a = mix(cover, ends * (1. - vCard.y) * .45, far) * smoothstep(0., .15, vCard.y); if (diffuseColor.a < .05) discard; furK = vCard.y; furEdge = vCard.y; furTilt = vec2((s.g - .5) * .5, (s.b - .5) * .6);
-  diffuseColor.rgb = co.rgb * uTone * mix(uLook.y + .15, 1.12, vCard.y) * (1. + (s.g - .5) * .6); furOpen = mix(.5, .95, vCard.y);
+  diffuseColor.rgb = co.rgb * uTone * mix(uLook.y + .15, 1.12, vCard.y) * (1. + (s.g - .5) * .6); ${BLOODY('(s.b - .5) * .5', '1.')} furOpen = mix(.5, .95, vCard.y);
 }`, 'if (!gl_FrontFacing) normal = -normal; furT = normalize(vT); normal = normalize(normal + furT * furTilt.y * .6);')
     })
     share(m, 0.45); return m
@@ -405,5 +438,5 @@ void main(){ vec3 p = position + normal * aWay.w * .55; vNow = uNow * modelMatri
     this.trails = list; return list
   }
   private trails: THREE.Mesh[] = []
-  dispose() { for (const m of this.trails) (m.material as THREE.Material).dispose(); if (this.uniforms.tFlesh.value !== NONE) this.uniforms.tFlesh.value.dispose(); for (const m of [this.skin, this.fur, this.strips]) (m.material as THREE.Material).dispose(); this.shells.dispose(); this.caster.traverse((o) => { const x = o as THREE.Mesh; if (x.isMesh) { (x.material as THREE.Material).dispose(); x.customDepthMaterial?.dispose() } }) }
+  dispose() { for (const m of this.trails) (m.material as THREE.Material).dispose(); if (this.uniforms.tFlesh.value !== NONE) this.uniforms.tFlesh.value.dispose(); for (const m of [this.skin, this.fur, this.strips, ...(this.under ? [this.under] : [])]) (m.material as THREE.Material).dispose(); this.shells.dispose(); this.caster.traverse((o) => { const x = o as THREE.Mesh; if (x.isMesh) { (x.material as THREE.Material).dispose(); x.customDepthMaterial?.dispose() } }) }
 }

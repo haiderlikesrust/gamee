@@ -30,7 +30,7 @@ export function createRun(ctx, { land, places, level, minutes, tags, rounds, shy
   const run = { air, herds, man, points, level, tags, rounds, all: rounds, time: 0, long: minutes * 60, state: 'hunt', chain: 0, best: 0, taken: [], /** What lies in the camp. */ home: [], /** Seconds he rests after the last tag. */ rests: 0, near: null, noticed: 0, on(what, f) { (heard[what] ??= []).push(f); return run } }
   const shots = createShots({
     land, herds,
-    hit(m, zone, far, at, dir, from) { const alarm = run.calmAt; if (m.hit?.anger) { if (herds.stop(m, zone)) { points.stopped(m); run.chain++; tell('stopped', m, far, at) } else tell('grazed', m, far, at); return } if (m.hit) { tell('miss', 'ground', at, dir); return } if (run.tags - run.pending <= 0) { herds.flee(m.herd, from.x, from.z, 'shot', m); return } herds.strike(m, zone, from.x, from.z); const w = points.hit(m, far, alarm, run.chain); run.chain++; run.best = Math.max(run.best, far); tell('hit', m, zone, far, at, dir, w) },
+    hit(m, zone, far, at, dir, from) { const alarm = run.calmAt; if (m.hit?.anger) { if (herds.stop(m, zone)) { points.stopped(m); run.chain++; tell('stopped', m, far, at, dir) } else tell('grazed', m, far, at, dir); return } if (m.hit) { tell('miss', 'ground', at, dir); return } if (run.tags - run.pending <= 0) { herds.flee(m.herd, from.x, from.z, 'shot', m); return } herds.strike(m, zone, from.x, from.z); const w = points.hit(m, far, alarm, run.chain); run.chain++; run.best = Math.max(run.best, far); tell('hit', m, zone, far, at, dir, w) },
     miss(what, at, dir) { run.chain = 0; tell('miss', what, at, dir) },
   })
   /** Struck animals that have not been counted yet. */

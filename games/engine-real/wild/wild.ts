@@ -5,7 +5,8 @@ import { antlers, hornMaterial } from './antlers'
 import { Flock, table, type Table } from './bake'
 import { bone, NOSE, RED, sizes, SKELETON } from './bones'
 import { Flesh, type Sheet } from './flesh'
-import { beastFile, Coat, coatMaps, HIND_COAT, openBeast, RED_COAT, rut, type CoatMaps, type RawBeast } from './coat'
+import { inside, oldBoneMaterial, oldBones, skullAt } from './remains'
+import { beastFile, Coat, coatMaps, HIND_COAT, openBeast, RED_COAT, rut, strands, type CoatMaps, type RawBeast } from './coat'
 import { Eyes, RED_EYE } from './eyes'
 import type { RealRenderer } from '../lens'
 import type { Hold } from './carried'
@@ -36,7 +37,7 @@ export const KINDS: Partial<Record<Kind, Species>> = {
 /** Heights on the screen in dots, from the ground to the withers, at which the next better version begins. */
 const sizeOf = (s: Species, a: Animal) => (s.scale ?? 1) * (a.giant ? 1.21 : 0.94 + 0.12 * a.q)
 const HERO = 120, NEAR = 30, MIDDLE = 12
-interface Den { species: Species; raw: RawBeast; file: Omit<BeastFile, 'coat'>; maps: CoatMaps; table: Table; flesh: Flesh; flocks: [Flock, Flock]; /** Points of the skin where others bite. */ spots: Map<string, number> }
+interface Den { species: Species; raw: RawBeast; file: Omit<BeastFile, 'coat'>; maps: CoatMaps; table: Table; flesh: Flesh; flocks: [Flock, Flock]; /** Points of the skin where others bite. */ spots: Map<string, number>; /** What is under the coat of a carcass. */ inside?: THREE.BufferGeometry }
 
 /** The walker counts in metres of its own body, the logs lie in metres of the wood. */
 export const barsFor = (bars: Walker['bars'], k: number): Walker['bars'] => bars && ((x, z, dx, dz, far) => { const b = bars(x * k, z * k, dx, dz, far * k); return b && { far: b.far / k, top: b.top / k, half: b.half / k } })
@@ -55,7 +56,7 @@ export function lying(land: Land): Walker['bars'] {
   }
 }
 
-const V = new THREE.Vector3(), W = new THREE.Vector3(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), HEAD = bone('head'), HOOFS = [0, 1, 2, 3], BED = ['head', 'neck3', 'neck1', 'belly', 'chest2', 'pelvis', 'pasternHL', 'pasternHR', 'pasternFL', 'pasternFR'].map(bone)
+const V = new THREE.Vector3(), W = new THREE.Vector3(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), HEAD = bone('head'), LOIN = bone('loin1'), HOOFS = [0, 1, 2, 3], BED = ['head', 'neck3', 'neck1', 'belly', 'chest2', 'pelvis', 'pasternHL', 'pasternHR', 'pasternFL', 'pasternFR'].map(bone)
 /** An animal with legs of its own. */
 class Body implements Beast {
   readonly object = new THREE.Group(); readonly caster: THREE.Object3D; readonly coat: Coat; readonly eyes: Eyes; walker: Walker; level: Beast['level'] = 'hero'
@@ -80,9 +81,18 @@ class Body implements Beast {
     const k = this.tone * (1 + 0.047 * clamp((12 - n) / 9)); c.uniforms.uTone.value.setScalar(k); this.level = hero ? 'hero' : 'near'; c.flesh = dots > (c.flesh ? 60 : 80) * (this.w.ctx.renderer.quality ? 1 : 1.7) ? (this.sheet ??= this.den.flesh.own()) : null
   }
   step(dt: number) {
-    const s = this.size, a = this.at, o = this.own, h = this.w.land, tempo = this.tempo; o.x = a.x / s; o.z = a.z / s; o.yaw = a.yaw; o.speed = a.speed / s / tempo; o.way = a.way / s; o.act = a.act; o.since = a.since * tempo; o.fear = a.fear; o.look = a.look; o.pulled = a.pulled; o.side = a.side; o.kick = a.kick; o.brace = a.brace; if (this.fresh) { this.fresh = false; this.walker.start(o) }
+    const s = this.size, a = this.at, o = this.own, h = this.w.land, tempo = this.tempo; o.x = a.x / s; o.z = a.z / s; o.yaw = a.yaw; o.speed = a.speed / s / tempo; o.way = a.way / s; o.act = a.act; o.since = a.since * tempo; o.fear = a.fear; o.look = a.look; o.pulled = a.pulled; o.side = a.side; o.kick = a.kick; o.brace = a.brace; this.bleed(a); if (this.fresh) { this.fresh = false; this.walker.start(o) }
     const p = (this.pose = this.walker.step(dt * tempo, o, (x, z) => h.height(x * s, z * s) / s)); this.object.position.set(a.x, h.height(a.x, a.z), a.z); this.object.rotation.y = a.yaw; this.caster.position.copy(this.object.position); this.caster.rotation.y = a.yaw; const m = this.walker.life, gone = this.at.act === 'fall' ? Math.min(1, Math.max(0, (this.at.since - 0.6) / 1.5)) : 0; this.coat.pose(p, this.at.act === 'fall' ? 0.04 * gone : m.breath * (0.006 + 0.014 * m.effort), this.at.act === 'fall' ? -0.03 * gone : 0.1 * Math.min(1, Math.max(0, (this.at.speed - 3) / 5))); this.eyes.pose(p)
   }
+  private readonly spotted = new Map<object, number>(); private bloody = false
+  /** Its wounds spread through the coat, a muzzle in the prey gets red, and what is eaten is gone. */
+  private bleed(a: Stand) {
+    const k = this.w.blood, c = this.coat, all = k ? (a.wounds ?? null) : null, gore = k ? (a.gore ?? 0) : 0, eaten = k ? (a.eaten ?? 0) : 0; if (!all?.length && !gore && !eaten && !this.bloody) return; this.bloody = !!(all?.length || gore || eaten); const p = this.den.raw.p, much = k > 1 ? 1.4 : 1
+    for (let i = 0; i < 5; i++) { const w = all?.[Math.max(0, all.length - 5) + i]; if (!w) { c.wound(i, 0, 0, 0, 0); continue } let v = this.spotted.get(w); if (v === undefined) this.spotted.set(w, (v = spotOf(this.den.raw, [w.x, w.y, w.z], 1) * 3)); c.wound(i, p[v]!, p[v + 1]!, p[v + 2]!, w.r * much * (0.3 + 0.7 * (1 - Math.exp(-w.age / 9)))) }
+    const m = this.den.species.gait.build?.mouth, h = this.den.file.bones[HEAD]!.at; if (m) c.wound(5, 0, h[1] + m[1] - 0.01, h[2] + m[2], gore > 0.02 ? (0.05 + 0.12 * gore) * much : 0)
+    if (eaten > 0 && this.pose) { const b = this.pose.bones, n = LOIN * 7; Q.set(b[n]!, b[n + 1]!, b[n + 2]!, b[n + 3]!); this.top ||= V.set(1, 0, 0).applyQuaternion(Q).y > 0 ? 1 : -1; c.eaten(eaten, this.top, () => (this.den.inside ??= inside(this.den.raw))) } else c.eaten(0, 1, () => this.den.inside!)
+  }
+  private top = 0
   /** Out of the nostrils while it breathes out. */
   breathe(dt: number, stir: Stir) {
     const m = this.walker.life; if (m.puff) { this.blows = this.at.speed > 5 ? 0.12 : 0.75; this.next = 0 } if (this.blows <= 0) return; this.blows -= dt
@@ -116,6 +126,7 @@ interface Seen { herd: number; i: number; den: Den; dots: number; far: number; a
 const BUDGETS = [{ triangles: 70e3, hero: 1, near: 3, layers: 6 }, { triangles: 150e3, hero: 1, near: 4, layers: 12 }, { triangles: 250e3, hero: 2, near: 6, layers: 24 }] as const
 export class Wilds implements Wild {
   budget: Wild['budget']; onStep?: Wild['onStep']; readonly stir: Stir; readonly bars: Walker['bars']; readonly object = new THREE.Group()
+  /** Blood: 0 none, 1 as it is, 2 more of it. Only what is drawn, nothing else depends on it. */ blood = 1
   /** Bodies with legs only from this height on the screen. For measuring. */ least = NEAR
   private readonly dens = new Map<Kind, Den>(); private readonly seen = new Map<number, Seen>(); private readonly ids: number[] = []; private readonly rank: Seen[] = []; private round = 0
   constructor(readonly ctx: Ctx, readonly land: Land, readonly herds: Herds, o: { leaves?: number; floating?: number } = {}) { this.budget = { ...BUDGETS[ctx.renderer.quality as 0 | 1 | 2] }; this.stir = new Stir(ctx, land, o); this.bars = lying(land); this.object.name = 'wild'; ctx.scene.add(this.object) }
@@ -129,6 +140,12 @@ export class Wilds implements Wild {
       const flock = (level: 2 | 3, max: number) => { const f = new Flock(file, maps, species.coat, t, species.antlers ? { shape: antlers(species.antlers, 0.6, 5, level === 2 ? 1 : 2, raw.extra.antler), material: hornMaterial(), bone: HEAD } : null, level, max); this.object.add(f.object); return f }
       this.dens.set(k, { spots: new Map(), species, raw, file, maps, table: t, flesh: new Flesh(raw, [file.levels[1]!.index!.array, file.shell.index!.array, file.strips.attributes.aNear!.array]), flocks: [flock(2, 40), flock(3, 60)] }); progress?.(++done / kinds.length)
     }
+  }
+  /** Old bones of one of them on the ground. antlers: 0 none, else how strong. For the picture only: nobody runs into them. */
+  rests(kind: Kind, x: number, z: number, yaw: number, seed = 1, horns = 0) {
+    const den = this.dens.get(kind)!, g = new THREE.Group(), size = den.species.scale ?? 1, mesh = new THREE.Mesh(oldBones(den.raw, seed), oldBoneMaterial(strands().map)), h = (a: number, b: number) => this.land.height(x + a, z + b), n = new THREE.Vector3(h(-0.5, 0) - h(0.5, 0), 1, h(0, -0.5) - h(0, 0.5)).normalize()
+    mesh.castShadow = mesh.receiveShadow = true; g.add(mesh); if (horns && den.species.antlers) { const a = new THREE.Mesh(antlers(den.species.antlers, horns, seed, 1, den.raw.extra.antler), hornMaterial()), at = this.dens.get(kind)!.file.bones[HEAD]!.at; a.castShadow = a.receiveShadow = true; a.applyMatrix4(skullAt().multiply(new THREE.Matrix4().makeTranslation(-at[0], -at[1], -at[2]))); g.add(a) }
+    g.position.set(x, this.land.height(x, z) - 0.015, z); g.quaternion.setFromUnitVectors(Y, n).multiply(Q.setFromAxisAngle(Y, yaw)); g.scale.setScalar(size); g.traverse((o) => { o.userData.noBounce = true }); g.name = 'old bones'; this.object.add(g); return g
   }
   others() { const out: Body[] = []; for (const s of this.seen.values()) if (s.body) out.push(s.body); return out }
   beast(herd: number, i: number): Body | null { return this.seen.get(herd * 1000 + i)?.body ?? null }

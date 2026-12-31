@@ -54,6 +54,10 @@ export class Stir {
     }
     const p = this.fx.sprites.next('wisp'); p.x = x; p.y = y + 0.04; p.z = z; p.vx = s * speed * 0.4; p.vy = 0.12; p.vz = c * speed * 0.4; p.size = 0.22; p.grow = 1.9; p.life = 0.7; p.alpha = 0.02; p.drag = 3; p.color('#5b4632', 0.15); p.soft = 0.2; p.floor = y; this.fx.sprites.put()
   }
+  /** Where a bullet goes in: a small dark puff that is gone at once. */
+  spray(at: THREE.Vector3, way: THREE.Vector3) {
+    for (let i = 0; i < 3; i++) { const p = this.fx.sprites.next('wisp'), v = i ? 1.6 : 0.5; p.x = at.x; p.y = at.y; p.z = at.z; p.vx = -way.x * v + this.r.range(-0.5, 0.5); p.vy = this.r.range(0.1, 0.9); p.vz = -way.z * v + this.r.range(-0.5, 0.5); p.size = 0.07 + 0.05 * i; p.grow = 1.3; p.life = 0.32 + 0.1 * i; p.alpha = 0.34 - 0.08 * i; p.drag = 5; p.color('#3a0806', 0.12); p.soft = 0.15; p.floor = at.y - 2; this.fx.sprites.put() }
+  }
   /** One small cloud out of a nostril. share: how hard it breathes. */
   breath(at: THREE.Vector3, way: THREE.Vector3, share: number, speed = 0) {
     if (this.cold <= 0.02) return; const r = this.r, p = this.fx.sprites.next('smoke'), v = 0.55 + 0.7 * share
