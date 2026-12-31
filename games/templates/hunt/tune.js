@@ -47,6 +47,7 @@ export const KIND = {
   boar: { size: 1 / 1.75, load: 1.3, see: 0.55, hear: 1.1, smell: 1.15, legs: [0.36, -0.98, 0.16] },
   fox: { size: 1 / 3.2, load: 1.6, see: 0.95, hear: 1.3, smell: 1.25, legs: [0.4, -0.9, 0.11], hand: true },
   wolf: { size: 1 / 1.64, load: 1.36, see: 1.05, hear: 1.35, smell: 1.35, legs: [0.46, -0.8, 0.13] },
+  /** heavy: nobody can carry it. */ bear: { size: 1 / 1.5, see: 0.58, hear: 1.05, smell: 1.5, legs: [0.62, -0.7, 0.19], heavy: true },
 }
 /** A wild boar that is hit and does not fall may turn on him. It says so long before it comes, comes in a line one can step out of, and once only. */
 export const BOAR = {
@@ -66,6 +67,18 @@ export const DEER = {
 export const HOG = { ...DEER, walk: 0.95, wander: 0.75, trot: 2.8, run: 7.2, turn: 1.4, turnRun: 2, far: [60, 105], gallop: 5, wary: 9 }
 /** A fox: always on its way from one place to the next in a light trot, gone in a few leaps, and long on its guard. */
 export const VIX = { ...DEER, walk: 2.5, wander: 2.3, trot: 3, run: 8.4, turn: 2.2, turnRun: 3, far: [70, 120], gallop: 6, wary: 16 }
+/** A brown bear: an easy, heavy walk, and a gallop nobody outruns. push: how fast it gets going, it has much to move. */
+export const BRUIN = { ...DEER, walk: 1.3, wander: 1.1, trot: 2.3, run: 12.1, turn: 0.95, turnRun: 1.6, far: [80, 125], gallop: 6, wary: 11, push: 4.8 }
+/** A bear and the hunter. It says so three times before it comes, comes in a line one can step out of, and does no more than knock him down. */
+export const BEAR = {
+  /** So near it stands its ground when it notices him: the first time, and after it has given way once. How often in a hunt, and seconds of quiet after each time. */ ground: [21, 30], most: 2, rests: [45, 65],
+  /** Up on its hind legs and down, in parts of the way a second, and seconds it looks at him from up there. */ up: 0.62, down: 1, looks: 1.7,
+  /** The false charge: metres a second, how hard it gets going and brakes, and metres before him at which it stops. */ bluff: 7.6, push: 4.6, brake: 6, stops: 6,
+  /** Seconds it stamps and huffs there before it comes, and metres he has to go back so that it lets him. */ warns: 3.4, lets: 2.5,
+  /** The real one: metres a second, from so near it hardly bends any more, metres beside its line in which it catches him, seconds it runs on. */ fast: 8, sure: 5.4, bend: 0.04, wide: 0.55, past: 1,
+  /** What it is worth when a shot stops it, once it has stood up: as if hit from so many metres in a herd that knew, and this share of it. */ counts: 60, stopped: 0.4,
+  /** Seconds of one pull at a log, and metres from it. */ pull: 2.6, reach: 0.72, /** Metres it keeps from the camp, from his way in, and from wolves. */ camp: 52, start: 74, wolves: 27,
+}
 /** Wolves. Metres a second, and the bite: where it holds a deer (metres beside and ahead of its middle, before size), from the root of its neck to its teeth and from its middle to the root of its neck (metres of the drawn body),
  *  the angle at which its head comes in and by how much it goes round behind her when she lies, seconds of the last snap, how fast the deer loses its speed under the weight, seconds until it goes down, and when the wolf shakes it after that. */
 export const WOLF = { ...DEER, walk: 1.15, wander: 1.1, trot: 2.6, run: 10.2, turn: 1.9, turnRun: 2.6, bite: { fan: [[1.1, -3.4], [-1.9, -4.3], [2.7, -6.2], [-3.1, -7.4], [1.2, -8.9], [-1.4, -10.2]], /** Where those stand that hold nothing: beside and ahead of her as long as she runs, stands, and lies. */ waits: { 1: [1.6, 0.2, 1.5, 0.8, 1.3, 1.5], 2: [1.9, -4, 1.7, -3.2, 2.3, -1], 3: [2.1, -3, 1.9, -1.7, 1.7, 0.4], 4: [3, -5.4, 3.4, -2.2, 3.9, 0.3], 5: [2.9, -5.8, 2.6, -4.1, 3.3, -1.9] }, skin: { leg: [0.115, 0.58, -0.56], neck: [0.05, 1.36, 0.66] }, spots: { leg: [0.16, -0.53], neck: [0.06, 0.71] }, lies: { leg: [0.38, 0.29], neck: [0.07, 1.31], belly: [0.33, 0.72], flank: [0.28, 0.79], breast: [0.37, 1.06], ham: [0.2, 0.44] }, neck: 0.95, root: 0.42, from: 0.5, round: 0.35, snap: 0.22, falls: 2.9, neckAt: 1.75, kicks: [0.72, 1.6], shakes: [[1.4, 2.1]], eat: [4.2, 3.6, 2.4, 2.9], meal: [['ham', 0.4, 0.1], ['breast', 2.65, -0.2], ['belly', -1.57, 0], ['flank', 1.45, 0]] } }
@@ -97,7 +110,7 @@ export const BAY = {
 }
 /** Points. Base times what the hit, the way there and the rest were worth. */
 export const PAY = {
-  base: 1000, fall: 0.6, hit: { lungs: 1.5, neck: 1.1, body: 0.9, leg: 0.5 }, /** What a strong stag is worth more. */ trophy: [0.88, 0.34], /** A hind, beside a stag. A young one is worth nothing and takes a tag all the same. */ hind: 0.6, /** A wild boar, by its strength. */ boar: [0.78, 0.3], /** A fox: small and shy, hard to come near and hard to hit. */ fox: [0.85, 0.15], /** A wolf: between a hind and a stag. */ wolf: [0.76, 0.12],
+  base: 1000, fall: 0.6, hit: { lungs: 1.5, neck: 1.1, body: 0.9, leg: 0.5 }, /** What a strong stag is worth more. */ trophy: [0.88, 0.34], /** A hind, beside a stag. A young one is worth nothing and takes a tag all the same. */ hind: 0.6, /** A wild boar, by its strength. */ boar: [0.78, 0.3], /** A fox: small and shy, hard to come near and hard to hit. */ fox: [0.85, 0.15], /** A wolf: between a hind and a stag. */ wolf: [0.76, 0.12], /** A brown bear: one in the wood, keen and dangerous. Nobody can carry it, so all of it is paid where it lies. */ bear: [1.3, 0.3],
   /** Brought to the camp: this share of what it was worth, on top. */ home: 0.5,
   near: [[20, 1.35, 'Very close'], [35, 1.15, 'Close']], long: [80, 1.25, 'Long shot'], unseen: 1.3, chain: 0.1, level: [0.8, 1, 1.25],
 }

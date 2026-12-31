@@ -1,12 +1,13 @@
 import { angleDelta, clamp } from '@ploot/engine'
-import { BOAR, DEER, HOG, KIND, LAND, SENSE, VIX, WOLF } from './tune.js'
+import { BEAR, BOAR, BRUIN, DEER, HOG, KIND, LAND, SENSE, VIX, WOLF } from './tune.js'
+import { CAMP } from './camp.js'
 import { outOf } from './places.js'
 import { alarmed, sense } from './senses.js'
 
 // The deer. Stags in small groups, and families: hinds, this year's young and in the rut a stag with them. They graze, look up, wander on, change
 // their place, notice a man, freeze and flee over ground they can really cross. An old hind leads a family: she looks up most, is the first to
 // notice something and the first to leave, the others follow her, a young one stays beside its mother and the stag comes last. Wild boars root in
-// the thicket by themselves or in twos; one that is hit may turn on the hunter. A fox trots about alone, puts its nose down here and there and is seldom long in one place. Everything is worked out in fixed steps out of the land, the run's own chance and the hunter, so the same run comes out again on
+// the thicket by themselves or in twos; one that is hit may turn on the hunter. A fox trots about alone, puts its nose down here and there and is seldom long in one place. A brown bear lives by itself (bear.js). Everything is worked out in fixed steps out of the land, the run's own chance and the hunter, so the same run comes out again on
 // our server. wild() of the engine draws them: it asks one() for the place of each.
 
 /** Metres from the middle of the land that a struck animal stays within: everywhere there he can go to it. */
@@ -16,7 +17,7 @@ let ids = 0
 /** Who belongs to a family of so many grown deer, the leading hind first. */
 export const family = (n) => ['hind', ...Array(Math.max(0, n - 1)).fill('hind'), ...Array(Math.max(1, Math.round(n / 3))).fill('calf'), 'red']
 /** How this one goes. */
-const gait = (m) => GAITS[m.kind] ?? DEER, GAITS = { boar: HOG, fox: VIX, wolf: WOLF }
+const gait = (m) => GAITS[m.kind] ?? DEER, GAITS = { boar: HOG, fox: VIX, wolf: WOLF, bear: BRUIN }
 const stand = () => ({ x: 0, z: 0, yaw: 0, speed: 0, way: 0, act: 'still', since: 0, fear: 0, look: NaN })
 
 /** o: land, places, rng, shy (how fast they notice), groups: how many stags, or a list of kinds with the leader first, where: spots to begin at. say(what, member, more) */
@@ -49,7 +50,7 @@ export function createHerds({ land, places, rng, shy = 1, groups = [3, 2, 3], wh
         for (const o of m.herd.members) if (o !== m && !o.hit) { const ox = o.at.x - s.x, oz = o.at.z - s.z, q = Math.hypot(ox, oz); if (q < 2.6 && (ox * Math.sin(s.yaw) + oz * Math.cos(s.yaw)) / (q || 1) > 0.55) want *= clamp((q - 0.9) / 1.7, 0.35, 1) }
       }
     }
-    const e = wild ? 6.5 : 2.2, a = clamp((want - s.speed) / 0.25, -(wild ? 5 : 2.4), e); m.acc += clamp(a - m.acc, -dt * e * 8, dt * e * 8); s.speed = Math.max(0, s.speed + m.acc * dt); if (!want && s.speed < 0.04) { s.speed = 0; m.acc = 0 }
+    const e = wild ? gait(m).push ?? 6.5 : 2.2, a = clamp((want - s.speed) / 0.25, -(wild ? 5 : 2.4), e); m.acc += clamp(a - m.acc, -dt * e * 8, dt * e * 8); s.speed = Math.max(0, s.speed + m.acc * dt); if (!want && s.speed < 0.04) { s.speed = 0; m.acc = 0 }
     if (s.speed < 0.2 && !m.path) w = 0; m.turn += clamp(w - m.turn, -dt * (wild ? 14 : 5), dt * (wild ? 14 : 5)); s.yaw += m.turn * dt
     if (s.speed > 0) { const p = { x: s.x + Math.sin(s.yaw) * s.speed * dt, z: s.z + Math.cos(s.yaw) * s.speed * dt }; outOf(land, p, 0.36, near, Math.max(0.03, s.speed * dt * 0.6)); s.x = p.x; s.z = p.z; s.way += s.speed * dt }
   }
@@ -68,15 +69,15 @@ export function createHerds({ land, places, rng, shy = 1, groups = [3, 2, 3], wh
   const grazes = (m) => (m.kind === 'fox' || m.kind === 'wolf' ? rng.range(1.6, 4.2) : m.leads ? rng.range(3, 7) : m.kind === 'hind' ? rng.range(8, 16) : rng.range(7, 16))
   /** The whole group leaves. x, z: what it runs from. */
   function flee(herd, x, z, why, from = null) {
-    if (herd.runs > 0) return; herd.pack?.breaks(); herd.runs = 16; herd.why = why; const away = Math.atan2(herd.x - x, herd.z - z); let best = null, most = -1e9
-    for (const p of places.spots) { const d = Math.hypot(p.x - herd.x, p.z - herd.z); if (d < DEER.far[0] * 0.6 || d > DEER.far[1] * 1.25) continue; const clearOf = Math.hypot(p.x - x, p.z - z), k = Math.cos(angleDelta(away, Math.atan2(p.x - herd.x, p.z - herd.z))) * 60 + Math.min(100, clearOf) * 0.6 + rng.range(0, 22) - (list.some((o) => o !== herd && Math.hypot(o.x - p.x, o.z - p.z) < 26) ? 45 : 0); if (k > most) { most = k; best = p } }
+    if (herd.runs > 0 || herd.pack?.firm) return; herd.pack?.breaks(); herd.runs = 16; herd.why = why; const away = Math.atan2(herd.x - x, herd.z - z); let best = null, most = -1e9
+    for (const p of places.spots) { const d = Math.hypot(p.x - herd.x, p.z - herd.z); if (d < DEER.far[0] * 0.6 || d > DEER.far[1] * 1.25) continue; const clearOf = Math.hypot(p.x - x, p.z - z), k = Math.cos(angleDelta(away, Math.atan2(p.x - herd.x, p.z - herd.z))) * 60 + Math.min(100, clearOf) * 0.6 + rng.range(0, 22) - (list.some((o) => o !== herd && Math.hypot(o.x - p.x, o.z - p.z) < 26) ? 45 : 0) - (herd.kind === 'bear' && Math.hypot(p.x - CAMP.x, p.z - CAMP.z) < BEAR.camp ? 60 : 0); if (k > most) { most = k; best = p } }
     best ??= places.spot(herd.x + Math.sin(away) * 70, herd.z + Math.cos(away) * 70); herd.x = best.x; herd.z = best.z; herd.next = rng.range(60, 90)
     for (const m of herd.members) if (!m.hit) { m.state = 'startled'; m.to = null; m.wait = m.leads ? 0.05 : m === from && m.kind === 'red' ? 0.05 : rng.range(0.12, 0.6) + (m.kind === 'red' && herd.members[0].kind === 'hind' ? 0.35 : 0); m.alarm = 1.05; m.why = why; m.at.look = Math.atan2(x - m.at.x, z - m.at.z) }
     say('flee', from ?? herd.members.find((m) => !m.hit), why)
   }
   function runs(m, dt) {
     const s = m.at
-    if (m.state === 'startled') { act(m, 'alert'); m.wait -= dt; if (s.speed > 0.05) move(m, dt, false); if (m.wait > 0) return; m.state = 'runs'; m.ran = 0; const p = beside(m.herd, m.i); go(m, p.x, p.z, gait(m).run) }
+    if (m.state === 'startled') { act(m, 'alert'); m.wait -= dt; if (s.tall) s.tall = Math.max(0, s.tall - dt * 1.4); if (s.speed > 0.05) move(m, dt, false); if (m.wait > 0 || s.tall > 0) return; m.state = 'runs'; m.ran = 0; const p = beside(m.herd, m.i); go(m, p.x, p.z, gait(m).run) }
     m.ran += dt; const G = gait(m), fast = m.ran < G.gallop; m.top = fast ? G.run * (0.93 + 0.1 * m.q) : G.trot; s.fear = fast ? 0.95 : 0.5; s.look = NaN; act(m, s.speed > 4.6 || fast ? 'run' : s.speed > 1.7 ? 'trot' : 'walk'); move(m, dt, true)
     if (!m.path && s.speed < 0.1) { m.state = 'wary'; m.left = G.wary * rng.range(0.7, 1.3); m.alarm = 0.6; s.fear = 0.3; s.look = s.yaw + rng.range(1.6, 2.6) * rng.sign() }
   }
@@ -100,7 +101,7 @@ export function createHerds({ land, places, rng, shy = 1, groups = [3, 2, 3], wh
   }
   /** Struck: it runs with the last of its strength, or not at all, and lies down. */
   function wounded(m, dt, man) {
-    const s = m.at, h = m.hit; h.t += dt; if (h.t < h.stand) { act(m, 'hurt'); m.path = null; move(m, dt, true); return }
+    const s = m.at, h = m.hit; h.t += dt; if (s.tall) s.tall = Math.max(0, s.tall - dt * 1.4); if (h.t < h.stand) { act(m, 'hurt'); m.path = null; move(m, dt, true); return }
     if (h.lies) { s.speed = 0; return }
     // It bounces off him to the side: it never runs through him.
     if (h.veer) { const v = h.veer, by = Math.min(v.left, dt * 2.6), p = { x: s.x + Math.cos(s.yaw) * v.to * by, z: s.z - Math.sin(s.yaw) * v.to * by }; outOf(land, p, 0.34, near, 0.05); s.x = p.x; s.z = p.z; if ((v.left -= by) <= 0.001) h.veer = null }
@@ -129,13 +130,14 @@ export function createHerds({ land, places, rng, shy = 1, groups = [3, 2, 3], wh
         const s = m.at; Object.assign(m.old, s); s.since += dt; if (!m.leads && m.kind === 'hind' && m === m.herd.lead) m.leads = true; if (m.hit) { wounded(m, dt, man); continue }
         if (man && n % 12 === k % 12 && m.state !== 'runs' && m.state !== 'startled') {
           const e = sense(land, { x: s.x, z: s.z, yaw: s.yaw, down: s.act === 'graze' && s.since > 0.6, keen: KIND[m.kind] }, man, air, found); m.alarm = alarmed(m.alarm, e.all, 0.2, shy * (m.herd.members[0].kind !== 'hind' ? 1 : m.leads ? 1.15 : 0.8)); if (e.all > 0.05) m.why = e.why
-          if (m.alarm >= SENSE.flee) flee(m.herd, man.x, man.z, m.why, m)
+          if (m.alarm >= SENSE.flee) { if (!m.herd.pack?.meets?.(man)) flee(m.herd, man.x, man.z, m.why, m) }
           // The others see that one of them stands stiff.
           else if (m.alarm > SENSE.stiff) for (const o of m.herd.members) if (o !== m && !o.hit && o.alarm < 0.4) { o.alarm = 0.4; o.why = m.why; o.toward = Math.atan2(man.x - o.at.x, man.z - o.at.z) }
           if (e.all > 0.05 && m.alarm > SENSE.up) m.toward = Math.atan2(man.x - s.x, man.z - s.z)
         }
         m.herd.alarm = Math.max(m.herd.alarm, m.alarm)
         if (m.state === 'runs' || m.state === 'startled') { runs(m, dt); continue }
+        if (m.herd.led) continue; if (m.herd.pack?.lives) { m.herd.pack.lives(dt); if (!s.tall) move(m, dt, false); continue }
         s.fear = Math.max(0, s.fear - dt * 0.2)
         if (m.alarm > SENSE.up) { m.path = null; act(m, m.alarm > SENSE.stiff ? 'warn' : 'alert'); s.fear = Math.max(s.fear, (m.alarm - 0.3) * 0.7); if (m.toward !== undefined) { s.look = m.toward; const off = angleDelta(s.yaw, m.toward); if (Math.abs(off) > 1.15 && m.alarm > 0.5) s.yaw += clamp(off, -1, 1) * dt * 0.5 } m.plan = 'look'; m.left = Math.max(m.left, 1.5); move(m, dt, false); continue }
         if (m.state === 'wary') { act(m, 'alert'); m.left -= dt; move(m, dt, false); if (m.left < 0) { m.state = 'calm'; m.plan = 'graze'; m.left = rng.range(6, 12) } continue }
@@ -143,23 +145,24 @@ export function createHerds({ land, places, rng, shy = 1, groups = [3, 2, 3], wh
       }
       for (const h of list) h.pack?.step(dt, man, air)
       // From time to time a quiet herd walks to another place, one behind the other.
-      for (const h of list) if ((h.next -= dt) < 0) { h.next = h.kind === 'fox' ? rng.range(28, 50) : rng.range(70, 110); if (h.alarm > 0.2 || h.runs > 0 || !h.members.some((m) => !m.hit)) continue; const p = rng.pick(places.spots.filter((q) => { const d = Math.hypot(q.x - h.x, q.z - h.z); return d > 18 && d < 62 && !list.some((o) => o !== h && Math.hypot(o.x - q.x, o.z - q.z) < 22) }).concat({ x: h.x, z: h.z })); h.x = p.x; h.z = p.z; let k = 0; for (const m of h.members) if (!m.hit) { const q = beside(h, m.i); if (h.members[0].kind === 'hind') { m.to = q; m.later = m.leads ? 0.05 : m.mother ? 1.2 : 1.2 + 1.5 * ++k; continue } m.plan = 'walk'; m.at.look = NaN; go(m, q.x, q.z, gait(m).walk) } }
+      for (const h of list) if ((h.next -= dt) < 0) { h.next = h.kind === 'fox' ? rng.range(28, 50) : rng.range(70, 110); if (h.alarm > 0.2 || h.runs > 0 || !h.members.some((m) => !m.hit)) continue; const p = rng.pick(places.spots.filter((q) => { const d = Math.hypot(q.x - h.x, q.z - h.z); return d > 18 && d < 62 && !(h.kind === 'bear' && Math.hypot(q.x - CAMP.x, q.z - CAMP.z) < BEAR.camp) && !list.some((o) => o !== h && Math.hypot(o.x - q.x, o.z - q.z) < 22) }).concat({ x: h.x, z: h.z })); h.x = p.x; h.z = p.z; let k = 0; for (const m of h.members) if (!m.hit) { const q = beside(h, m.i); if (h.members[0].kind === 'hind') { m.to = q; m.later = m.leads ? 0.05 : m.mother ? 1.2 : 1.2 + 1.5 * ++k; continue } m.plan = 'walk'; m.at.look = NaN; go(m, q.x, q.z, gait(m).walk) } }
     },
     flee,
+    /** It walks there. */ walks(m, x, z, speed) { m.plan = 'walk'; go(m, x, z, speed) },
     /** It runs, and to this place. */
     sends(m, x, z) { m.state = 'runs'; m.ran = 0; m.to = null; m.alarm = 0; go(m, x, z, gait(m).run) },
     /** A shot is heard: who is near runs, who is far lifts his head. */
     shot(x, z) { for (const h of list) { const d = Math.hypot(h.x - x, h.z - z); if (d < SENSE.shot) flee(h, x, z, 'shot'); else if (d < SENSE.far) for (const m of h.members) if (!m.hit) { m.alarm = Math.max(m.alarm, 0.5); m.why = 'shot'; m.toward = Math.atan2(x - m.at.x, z - m.at.z) } } },
     /** A bullet has struck it. from: where the hunter stood. */
-    strike(m, zone, x, z) { if (m.led) m.led.frees(m); m.herd.pack?.drops(m); const far = m.kind === 'fox' ? (zone === 'neck' || zone === 'lungs' ? 0 : zone === 'body' ? rng.range(12, 30) : rng.range(35, 55)) : zone === 'neck' ? 0 : zone === 'lungs' ? (rng.chance(0.45) ? 0 : rng.range(16, 38)) : zone === 'body' ? rng.range(55, 95) : rng.range(90, 130); m.hit = { zone, x, z, t: 0, ran: 0, far, stand: zone === 'neck' ? 0.05 : zone === 'lungs' ? 0.75 : 0.35, lies: false, trail: [], at: { x: m.at.x, z: m.at.z, yaw: m.at.yaw }, anger: null }; m.at.fear = 0.95; m.alarm = 0
-      if (m.herd.pack) flee(m.herd, x, z, 'shot')
+    strike(m, zone, x, z) { const came = m.kind === 'bear' && !!m.rage?.comes; if (m.led) m.led.frees(m); m.herd.pack?.drops(m); const far = came && zone !== 'leg' ? 0 : m.kind === 'fox' ? (zone === 'neck' || zone === 'lungs' ? 0 : zone === 'body' ? rng.range(12, 30) : rng.range(35, 55)) : zone === 'neck' ? 0 : zone === 'lungs' ? (rng.chance(0.45) ? 0 : rng.range(16, 38)) : zone === 'body' ? rng.range(55, 95) : rng.range(90, 130); m.hit = { zone, x, z, t: 0, ran: 0, far, stand: Math.max(came ? 0.1 : zone === 'neck' ? 0.05 : zone === 'lungs' ? 0.75 : 0.35, (m.at.tall ?? 0) * 0.8), lies: false, trail: [], at: { x: m.at.x, z: m.at.z, yaw: m.at.yaw }, anger: null }; m.at.fear = 0.95; m.alarm = 0
+      if (m.herd.pack && m.kind !== 'bear') flee(m.herd, x, z, 'shot')
       if (m.kind === 'boar' && far && Math.hypot(m.at.x - x, m.at.z - z) < BOAR.from && rng.chance(BOAR.turns[zone] ?? 0)) m.hit.anger = { t: 0, comes: false } },
     /** Another bullet into one that comes at him: it goes down where it is. Into the leg it only gets slower. */
     stop(m, zone) { const a = m.hit?.anger; if (!a) return false; if (zone === 'leg') { a.slow = 0.72; return false } m.hit.anger = null; m.hit.zone = zone; m.hit.far = 0; m.at.look = NaN; return true },
     alive: () => all.filter((m) => !m.hit),
     // ---- What wild() asks, between the last two steps ----
     alpha: 1,
-    one(id, i, _time, out) { const m = list.find((h) => h.id === id).members[i], a = m.old, b = m.at, k = herds.alpha; out.x = a.x + (b.x - a.x) * k; out.z = a.z + (b.z - a.z) * k; out.yaw = a.yaw + (b.yaw - a.yaw) * k; out.speed = b.speed; out.way = a.way + (b.way - a.way) * k; out.act = b.act; out.since = b.since; out.fear = b.fear; out.look = b.look; out.side = b.side ?? 0; out.grip = b.grip ?? null; out.pulled = b.pulled ?? 0; out.kick = b.kick ?? 9; out.brace = b.brace ?? 0; out.gore = b.gore ?? 0; out.eaten = b.eaten ?? 0; out.wounds = b.wounds ?? null; return out },
+    one(id, i, _time, out) { const m = list.find((h) => h.id === id).members[i], a = m.old, b = m.at, k = herds.alpha; out.x = a.x + (b.x - a.x) * k; out.z = a.z + (b.z - a.z) * k; out.yaw = a.yaw + (b.yaw - a.yaw) * k; out.speed = b.speed; out.way = a.way + (b.way - a.way) * k; out.act = b.act; out.since = b.since; out.fear = b.fear; out.look = b.look; out.side = b.side ?? 0; out.tall = (a.tall ?? 0) + ((b.tall ?? 0) - (a.tall ?? 0)) * k; out.grip = b.grip ?? null; out.pulled = b.pulled ?? 0; out.kick = b.kick ?? 9; out.brace = b.brace ?? 0; out.gore = b.gore ?? 0; out.eaten = b.eaten ?? 0; out.wounds = b.wounds ?? null; return out },
     about(id, i) { const m = list.find((h) => h.id === id).members[i]; return { herd: id, i, kind: m.kind, q: m.q, sex: m.kind === 'red' || GAITS[m.kind] ? 'male' : m.kind === 'hind' ? 'female' : 'young', seed: m.seed, giant: false } },
     near(x, z, r, out) { out.length = 0; for (const h of list) if (h.members.some((m) => Math.hypot(m.at.x - x, m.at.z - z) < r)) out.push(h.id); return out },
   }
