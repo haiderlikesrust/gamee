@@ -21,8 +21,8 @@ export interface Touch { /** Middle of the fist, in the world. */ at: THREE.Vect
 const touch = (): Touch => ({ at: new THREE.Vector3(), turn: new THREE.Quaternion(), grip: 0.3 }), E = new THREE.Euler(), A = new THREE.Vector3(), B = new THREE.Vector3(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), M = new THREE.Matrix4()
 /** Middle of the fist, and the way the knife points in it, seen from the hand. */
 export const PALM = new THREE.Vector3(0, -0.034, 0.088); const BLADE = new THREE.Vector3(0.36, -0.22, 0.9).normalize(), TIP = 0.135
-/** On his pack: on the bedroll, below it, above. As the pack lies when he stands at rest. */
-const SLOTS = [[0, 1.17, -0.37], [0, 0.89, -0.31], [0, 1.35, -0.33]] as const
+/** On his pack: on the bedroll, above that one, and in the notch behind both. How far it lies askew, radians. As the pack lies when he stands at rest. */
+const SLOTS = [[0, 1.165, -0.355, 0.03], [0.015, 1.33, -0.325, -0.05], [-0.02, 1.235, -0.49, 0.07]] as const
 interface Kept { pelt: Pelt; /** Where on the pack, -1 nowhere. */ slot: number; held: number; home: boolean; /** What the points were worked out for. */ was: number }
 
 export class Hides implements Handling {
@@ -83,7 +83,7 @@ export class Hides implements Handling {
   private readonly at = new THREE.Vector3(); private readonly turn = new THREE.Quaternion()
   /** The tip of the knife is there. */
   private tip(o: Touch, p: THREE.Vector3, k: number) { const f = this.move.face; Q.setFromEuler(E.set(0.42, f + 0.35, -0.35, 'YXZ')); o.turn.slerp(Q, k); A.copy(BLADE).applyQuaternion(o.turn).multiplyScalar(-TIP).add(p); o.at.lerp(A, k) }
-  private slot(i: number, at: THREE.Vector3, turn: THREE.Quaternion) { const b = this.body.body, s = SLOTS[i]!; b.on('pack', A.set(s[0], s[1], s[2]), at); return turn.setFromRotationMatrix(M.extractRotation(b.now[b.names.pack!]!)) }
+  private slot(i: number, at: THREE.Vector3, turn: THREE.Quaternion) { const b = this.body.body, s = SLOTS[i]!; b.on('pack', A.set(s[0], s[1], s[2]), at); return turn.setFromRotationMatrix(M.extractRotation(b.now[b.names.pack!]!)).multiply(TILT.setFromAxisAngle(FORE, s[3])) }
   /** After his body stands: what hangs on him, and the knife in his hand. */
   after(home: readonly { key: object; to: { x: number; z: number } }[]) {
     const busy = this.now && (this.now.job === 'hang' || this.now.c >= this.times.rolled) ? this.now.key : null
@@ -93,7 +93,7 @@ export class Hides implements Handling {
   }
   dispose() { this.begin(); this.knife.removeFromParent(); this.knife.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose() } }) }
 }
-const HALF = new THREE.Quaternion(0, 1, 0, 0), HOLD = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), BLADE)
+const TILT = new THREE.Quaternion(), FORE = new THREE.Vector3(0, 0, 1), HALF = new THREE.Quaternion(0, 1, 0, 0), HOLD = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), BLADE)
 const bump = (t: number) => 16 * t * t * (1 - t) * (1 - t)
 /** Whole turns between two angles. */
 const wrap = (a: number, b: number) => Math.PI * 2 * Math.round((b - a) / (Math.PI * 2))
