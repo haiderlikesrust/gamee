@@ -162,7 +162,7 @@ export function checkAnswer(answer: unknown, d: Desk, wishes: string[], open: To
   const notes = [...d.notes.filter((n) => n !== rule), ...ruleNote([...waits, ...left.filter((w) => !waits.some((o) => overlaps(o, w)))]), ...played.not.slice(0, 1).map((n) => ({ wish: n.said.slice(0, BRIEF_LIMITS.line), says: n.text ?? CAN.format.says, id: 'format' })), ...also.filter((w, i) => w !== late && !(w.id === 'format' && played.not.length) && also.findIndex((x) => x.id === w.id) === i).map((w) => ({ wish: wishes[w.n - 1]!.slice(0, BRIEF_LIMITS.line), says: CAN[w.id as CanId].says, id: w.id }))].slice(0, BRIEF_LIMITS.not)
   // Who earns is not asked when the description says it.
   const ours = earned.said.length + earned.open.length ? d.ours.filter((q) => q.topic !== 'coins' || q.says) : d.ours, goal = ours.some((q) => q.id === 'coins') ? ours : ours.filter((q) => q.topic !== 'coins')
-  const desk = { ...d, ours: late ? [togetherQuestion(d.about, wishes[late.n - 1]!, d.prompt), ...goal] : goal }
+  const desk = { ...d, ours: late ? [togetherQuestion(d.about, wishes[late.n - 1]!, d.prompt, d.made.template), ...goal] : goal }
   const all = together(desk, questions)
   const room = roomFor(all)
   // What the page asks about is no line before it is answered.

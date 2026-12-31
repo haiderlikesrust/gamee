@@ -24,7 +24,7 @@ What every template must have: `manifest.json`, `main.js` plus small modules, `T
 
 | Look | What it means | Bases |
 |---|---|---|
-| `real` | Photo-like materials, real human proportions, cinematic light, worn and dirty surfaces, muted colours | fps, royale, carball, football, motorsport, gunrace, boatrace, planerace, bikerace. Planned: survivors, skies, tanks, fighter, dungeon, horror, tactics, city |
+| `real` | Photo-like materials, real human proportions, cinematic light, worn and dirty surfaces, muted colours | fps, royale, carball, football, motorsport, gunrace, boatrace, planerace, bikerace, hunt. Planned: survivors, skies, tanks, fighter, dungeon, horror, tactics, city |
 | `blocky` | One metre blocks, 16 by 16 pixel textures without smoothing, box people and animals, square sun and clouds | blocks |
 | `soft` | Rounded clay forms and bright theme colours | slasher, racer, runner, dash, towers, puzzle, cards. Planned: farm, tycoon, golf, party, rhythm |
 
@@ -58,6 +58,7 @@ Original designs in all three: no real weapon or car brands, no uniforms, maps, 
 | boatrace | Harbour Run | Eight power boats around the buoys below the cliffs, three laps | boat race, power boat racing, speedboat racing, racing around buoys |
 | planerace | Cape Race | Eight race planes low through eighteen gates, or free flight over the whole coast | plane race, air race, race planes, free flight |
 | bikerace | Knee Down | Eight superbikes on one coast road, two laps, knee on the ground | motorbike race, motorcycle racing, superbike racing |
+| hunt | Quiet Wood | Stalk deer and wild boars through an old forest at sunrise, one good shot at a time | hunting game, deer hunt, deer stalking, the hunter call of the wild |
 | golf | Tiny golf | Nine odd holes, as few strokes as you can | golf, mini golf, bowling, billiards, marble |
 | puzzle | Gem trays | Match, chain and beat the goal | candy crush, match three, tetris, puzzle, brain |
 | party | Wobble run | Thirty racers, one obstacle course, few qualify | fall guys, party, obstacle course, battle of friends |

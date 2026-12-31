@@ -92,6 +92,13 @@ export const KINDS: Record<KindId, Kind> = {
     must: ['How good are the other riders?', ['Easy to beat', 'The other riders are easy to beat.'], ['About as good as most people', 'The other riders are about as good as most people.'], ['Very hard to beat', 'The other riders are very hard to beat.']],
     place: ['What do the bikes look like?', ['Black and yellow', 'The bike of the player is black and yellow.'], ['White with one stripe', 'The bike of the player is white with one stripe.'], ['Every bike another colour', 'Every bike has another colour.']],
   },
+  hunt: {
+    noun: 'A hunt', best: 'The best hunters', rivals: 'hunters',
+    play: ['What is a hunt about?', ['Getting close without a sound', 'A hunt is about getting close without a sound.'], ['One long and clean shot', 'A hunt is about one long and clean shot.'], ['Seeing them before they see you', 'A hunt is about seeing them before they see you.']],
+    end: ['How long is a hunt?', ['Five minutes', 'A hunt takes five minutes.'], ['Three quick minutes', 'A hunt takes three minutes.'], ['Ten long minutes', 'A hunt takes ten minutes.']],
+    must: ['How careful are the deer?', ['Easy to get close to', 'The deer are easy to get close to.'], ['About as careful as real ones', 'The deer are about as careful as real ones.'], ['Very hard to surprise', 'The deer are very hard to surprise.']],
+    place: ['How do the deer live?', ['Alone or in pairs', 'The deer live alone or in pairs.'], ['Three in a herd', 'Three deer live in a herd.'], ['Five in a herd', 'Five deer live in a herd.']],
+  },
   runner: {
     noun: 'A jumping game', best: 'The best climbers', rivals: 'runners',
     play: ['What does the player do most of the time?', ['Climb higher and higher', 'The player climbs higher and higher.'], ['Jump from island to island', 'The player jumps from one island to the next.'], ['Run away from something', 'Something chases the player, so stopping is no choice.']],

@@ -5,6 +5,7 @@ import { CAN, canHere, cannotIn, isMoney, saysOf, type CanId, type Made, type Mo
 import { MOST_SHARE, saidTogether } from '../plan-together'
 import { contest, PRIZES } from './coins'
 import { paidIn } from '../read/prompt'
+import { HUNT_LOCKS, HUNT_TOGETHER } from './cannot-hunt'
 import { RACE_LOCKS } from './cannot-race'
 import type { SaidPart } from '../../../rooms'
 import { overlaps, saysNoMore, within } from './wishes'
@@ -88,6 +89,7 @@ export const LOCKS: { [K in CanId]: Lock & { stops: K extends MoneyId ? 'money' 
   invites: { stops: 'money', why: 'It promises pay for bringing people, which never comes.' },
   // ---- Only one of our games cannot do these
   ...RACE_LOCKS,
+  ...HUNT_LOCKS,
   // ---- Nobody has to say anything
   paying: { stops: null, why: 'It is possible, only not in the game itself. It becomes a rule or a contest in the next step.' },
   look: { stops: null, why: 'It is the same game to play, drawn in the way of the base. The sentence says so, and every launch would stop at the word "realistic" otherwise.' },
@@ -176,8 +178,8 @@ const INSTEAD = 'What should happen instead?'
 const MATCH: Answer = { id: 'match', text: `Whoever wins a match gets up to ${MOST_SHARE}% of it`, line: '', offers: [], match: true }
 /** What the game can do of a match it cannot do as it was asked for. The page sets it when it is picked. */
 const nearOne = (f: MatchFormat): Answer => ({ id: 'near', text: `The closest: ${linesOf(f).slice(0, 2).join(' ')}`.slice(0, 160), line: '', offers: [], near: true })
-function questionFor(w: Wish, match = false, near?: MatchFormat): Question {
-  const { ask, ways = [] } = LOCKS[w.id as CanId]
+function questionFor(w: Wish, match = false, near?: MatchFormat, template?: string): Question {
+  const { ask, ways = [] } = template === 'hunt' && w.id === 'together' ? HUNT_TOGETHER : LOCKS[w.id as CanId]
   const answers = [...(match && w.id === 'pot' ? [MATCH] : []), ...(near && w.id === 'format' ? [nearOne(near)] : []), ...ways.map(([text, line, offer], i): Answer => ({ id: `a${i + 1}`, text, line, offers: offer ? [offer] : [] }))].slice(0, 3)
   return {
     id: `no-${w.id}`, topic: 'cannot', says: w.says, cannot: w.id, quote: wishText(w.quotes), ...(w.where && { where: whereLine(w) }), text: answers.length ? ask ?? INSTEAD : 'Can it be left out?',
@@ -207,7 +209,7 @@ export function withLocks(ask: Ask, prompt: string, { asks = [], about, made, pa
   }
   const all = [
     ...ask.questions.map((q): Question => (q.cannot && by.has(q.cannot) ? { ...q, quote: wishText(by.get(q.cannot)!.quotes), ...placed(q), ...(q === coins && prizes.length > 0 && { also: prizes.map(note) }) } : q)),
-    ...wishes.filter((w) => !asked.has(w.id)).map((w) => questionFor(w, match, near?.take === 'format' ? near.format : undefined)),
+    ...wishes.filter((w) => !asked.has(w.id)).map((w) => questionFor(w, match, near?.take === 'format' ? near.format : undefined, made?.template)),
   ]
   const order = (q: Question) => (q.cannot ? TOPICS.indexOf(q.topic) : 100)
   // An entry fee that has a question already is not said back as well.

@@ -65,6 +65,7 @@ const SPECIAL: Record<TemplateId, RegExp> = {
   motorsport: any('(?:super|sports?|race|racing|gt) ?cars?', 'cars?', 'coches', 'autos?', 'voitures?', 'carros?'),
   gunrace: any('(?:machine ?)?guns?', 'weapons?', 'armou?r', 'waffen', 'armas', 'armes', '(?:super|sports?|race|racing|gt) ?cars?', 'cars?', 'coches', 'autos?', 'voitures?', 'carros?'),
   boatrace: any('(?:power|speed|motor|race|racing)? ?boats?', 'ships?', 'lanchas?', 'barcos?', 'bateaux?', '\\w*boote?', 'buoys?'),
+  hunt: any('hunts?', 'hunting', 'hunters?', 'deers?', 'stags?', 'caza', 'chasse', 'jagd'),
   planerace: any('(?:race|racing|stunt|propeller)? ?(?:air ?|aero)?planes?', 'aircrafts?', 'aviones', 'avions?', 'avioes', 'flugzeuge?', 'pylons?'),
   bikerace: any('(?:motor|super|sports?|race|racing)? ?bikes?', 'motor ?cycles?', 'motos?', 'motocicletas?', 'motorr(?:ad|ader|aeder)'),
   racer: any('karts?', 'bikes?', 'motor ?\\w*', 'trucks?', 'cars?', 'coches', 'hover\\w*', 'carts?', 'boats?', 'horses?', 'snails?', 'motos?', 'traktor\\w*', 'tuk tuk', 'lawn ?mowers?', 'weapons', 'boosts?', 'nitro', 'ghosts?', 'autos?', 'voitures?', 'carros?'),

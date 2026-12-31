@@ -108,6 +108,7 @@ export const PROMPTS: readonly GameExample[] = [
   { id: 'slasher', prompt: 'A knight with a sword climbs a sleeping stone giant. Each blow wakes another part of it. Parry its hands, break the crystals, and finish it at the heart.' },
   { id: 'motorsport', prompt: 'A realistic car race above the sea with eight fast cars, two laps. The rivals brake late and leave no room. Your car is white with one gold stripe, and fans cheer behind the walls.' },
   { id: 'boatrace', prompt: 'A realistic power boat race around buoys below high cliffs, three laps. The sea is rough, the boats jump off the waves, and a crowd cheers from the harbour wall.' },
+  { id: 'hunt', prompt: 'A realistic hunt for deer and wild boars in an old forest at sunrise. Read the wind, stay low, one good shot, then carry it to the camp for more points.' },
   { id: 'planerace', prompt: 'A realistic plane race through tall striped gates, low over the sea and along the mountains, three laps. In free flight everybody can take off and fly wherever they want.' },
   { id: 'bikerace', prompt: 'A realistic motorbike race on a road above the sea, eight riders and two laps. They lean until their knees touch the ground, and the last bend decides who wins. Your bike is black and yellow.' },
   { id: 'gunrace', prompt: 'Armed sports cars race over a coast road above the sea at dusk. Machine guns on every bonnet knock rivals out for a moment, and gates on the road fill the guns. Two laps, first over the line wins.' },

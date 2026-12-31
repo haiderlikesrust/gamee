@@ -184,6 +184,8 @@ export class RealSky {
   private flat: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>
   private env: THREE.WebGLRenderTarget | null = null
   private airs: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>[] = []
+  /** Air of the light before: a program that is thrown away while the graphics card still builds it is an error, so it stays for 600 more pictures. */
+  private past: { m: THREE.ShaderMaterial; left: number }[] = []
   private airU = { uRlSun: { value: this.sunDirection }, uSunC: { value: new THREE.Color() }, uShade: { value: new THREE.Color() }, tSun: { value: null as THREE.Texture | null }, uSunM: { value: Array.from({ length: CASCADES }, () => new THREE.Matrix4()) }, uSunK: { value: Array.from({ length: CASCADES }, () => new THREE.Vector4()) }, uCam: { value: new THREE.Vector3() }, uTime: shared.time }
   private picture: THREE.Texture | null = null
   /** Everything the game has asked for so far, and the light that made. */
@@ -311,7 +313,7 @@ export class RealSky {
   }
 
   private makeAir() {
-    for (const a of this.airs) { this.scene.remove(a); a.geometry.dispose(); a.material.dispose() }
+    for (const a of this.airs) { this.scene.remove(a); a.geometry.dispose(); this.past.push({ m: a.material, left: 600 }) }
     this.airs.length = 0
     const add = (k: AirKind) => {
       const g = new THREE.InstancedBufferGeometry(), rng = new Rng(5), n = plain.on ? k.n >> 3 : k.n, seeds = new Float32Array(n * 3)
@@ -332,6 +334,7 @@ export class RealSky {
 
   frame(camera: THREE.Camera) {
     if (this.wait) this.show()
+    if (this.past.length) this.past = this.past.filter((p) => --p.left > 0 || p.m.dispose())
     // The picture arrives after setup, so light the level again once it is there.
     if (!this.u.uHas!.value && this.picture?.image) this.bake()
     this.airU.uCam.value.setFromMatrixPosition(camera.matrixWorld)
@@ -345,6 +348,7 @@ export class RealSky {
   dispose() {
     this.scene.remove(this.dome, this.sun); this.dome.geometry.dispose(); this.dome.material.dispose(); this.flat.geometry.dispose(); this.flat.material.dispose()
     for (const a of this.airs) { this.scene.remove(a); a.geometry.dispose(); a.material.dispose() }
+    for (const p of this.past) p.m.dispose()
     this.env?.dispose(); this.small.dispose(); this.sun.dispose()
   }
 }

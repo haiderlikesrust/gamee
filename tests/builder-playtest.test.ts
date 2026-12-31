@@ -19,7 +19,7 @@ export async function boot(load) {
   let game
   try { game = (await load()).default } catch (e) { post({ t: 'error', message: e.message, stack: String(e.stack), phase: 'load' }); throw e }
   const canvas = document.body.appendChild(document.createElement('canvas'))
-  canvas.width = innerWidth; canvas.height = innerHeight
+  canvas.className = 'cg-canvas'; canvas.width = innerWidth; canvas.height = innerHeight
   const ctx = canvas.getContext('2d')
   if (game.silent) return
   let player
@@ -78,6 +78,11 @@ const game = (fields: string) => `import { defineGame, buy, pack } from '@ploot/
 test.concurrent('a picture that is drawn after everybody else had their frame is seen', async () => {
   const { report } = await play('early', game(`early: true, ${PAINT}`))
   expect(report.reasons).toEqual([])
+}, 120_000)
+
+test.concurrent('a larger canvas of the game itself, like the dark tube of a rifle\'s glass, is not taken for the picture', async () => {
+  const { report } = await play('glass', game(`draw(c, v, t) { if (!this.tube) { const x = this.tube = document.createElement('canvas'); x.width = v.width * 1.5; x.height = v.height * 1.5; x.style.display = 'none'; x.getContext('2d').fillRect(0, 0, x.width, x.height); document.body.append(x) } for (let i = 0; i < 40; i++) { c.fillStyle = 'hsl(' + (i * 40) + ' 70% 50%)'; c.fillRect((i % 8) * v.width / 8, Math.floor(i / 8) * v.height / 5, v.width / 8, v.height / 5) } }`))
+  expect(report.reasons).toEqual([]); expect(report.blank).toBe(false)
 }, 120_000)
 
 test.concurrent('a working game passes, with frame rate, a run and a screenshot', async () => {

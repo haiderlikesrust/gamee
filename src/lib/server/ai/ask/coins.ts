@@ -22,6 +22,7 @@ const GOALS: Partial<Record<TemplateId, string[]>> = {
   racer: ['race-won', 'podium', 'clean-lap'],
   motorsport: ['race-won', 'podium', 'race-finished'],
   boatrace: ['race-won', 'podium', 'race-finished'],
+  hunt: ['animal-taken', 'clean-shot', 'unseen-shot'],
   planerace: ['race-won', 'podium', 'race-finished'],
   bikerace: ['race-won', 'podium', 'race-finished'],
   gunrace: ['race-won', 'enemy-beaten', 'race-finished'],

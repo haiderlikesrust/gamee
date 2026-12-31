@@ -565,6 +565,21 @@ export const GENRES: Record<TemplateId, Genre> = {
     shop: [],
     ranks: ['Cadet', 'Race pilot', 'Air master'],
   },
+  // Stalking animals in a forest. Hunting people, monsters or treasure stays with the others.
+  hunt: {
+    near: ['fps', 'royale', 'slasher'],
+    has: ['fps'],
+    does: [
+      ['(?:realistic |real |quiet )*(?:deer|stag|elk|moose|boar|game|animal|wildlife|forest|big game) ?(?:hunt|hunts|hunting|hunter|hunters|stalking)(?: (?:games?|sims?|simulators?))?', '(?:hunt|hunts|hunting|stalk|stalks|stalking|track|tracking) (?:\\w+ ){0,3}(?:deers?|stags?|elks?|moose|boars?|wild animals?|wildlife|animals)', 'hunting (?:games?|sims?|simulators?|trips?)'],
+      ['(?:read|follow|find)(?:s|ing)? (?:\\w+ ){0,2}(?:hoof ?prints?|animal tracks?)', '(?:down|up|against the) wind', 'hunting rifles?', 'antlers?', 'deer calls?'],
+    ],
+    abroad: ['juegos? de (?:caza|caceria)', 'caza de (?:ciervos?|venados?)', 'jagd(?:spiel|simulator)', 'hirsch ?jagd', 'jeux? de chasse', 'chasse au cerf', 'jogos? de caca', 'gioco di caccia', 'охот[^ ]+ на олен[^ ]+'],
+    about: [[1, 'deers?', 'stags?', 'elks?'], [1, 'antlers?', 'herds?'], [1, 'forests?', 'woods', 'wilderness']],
+    famous: [['plain', 'thehunter(?: call of the wild)?', 'the hunter call of the wild', 'deer hunter(?: \\d+)?', 'hunting simulator(?: \\d)?', 'way of the hunter', 'big buck hunter']],
+    // Every hunter has the same rifle and the same coat. See sellsNothing() in base-limits.ts.
+    shop: [],
+    ranks: ['Beater', 'Stalker', 'Head ranger'],
+  },
   // A race of motorbikes on a road. Tricks, dirt and traffic are the business of the racer.
   bikerace: {
     near: ['racer', 'motorsport', 'boatrace'],

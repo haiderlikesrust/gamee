@@ -132,6 +132,7 @@ const KINDS: Partial<Record<TemplateId, string>> = {
   racer: 'A part is a new stretch or place beside the track: a detour that is not faster, a jump, something to discover next to the road. The laps, the track people know and the times they drive stay comparable.',
   motorsport: 'A part is something new to see beside the road or out at sea. The road, the cars, the laps and the times people drive stay exactly as they are.',
   boatrace: 'A part is something new to see on the shore or out at sea, away from the buoys. The course, the waves, the boats, the laps and the times people drive stay exactly as they are.',
+  hunt: 'A part is something new to see between the trees, never in the way of the deer or the hunter. The wood, the herds, the rifle and what a shot is worth stay exactly as they are.',
   planerace: 'A part is something new to see on the land or out at sea, never in the way of the planes. The course, the gates, the planes, the laps and the times people fly stay exactly as they are.',
   bikerace: 'A part is something new to see beside the road or out at sea. The road, the bikes, the laps and the times people ride stay exactly as they are.',
   gunrace: 'A part is something new to see beside the road or out at sea. The road, the cars, their guns and armour, the laps and the points stay exactly as they are.',

@@ -10,6 +10,9 @@ import { templatesOnDisk } from '../src/lib/server/ai/templates'
 import { BETTER, BUYBACKS, buybackSaid, CONTESTS, contestSaid, EXAMPLE, PROMPTS, recipes, RULES, ruleSaid, STUDIO, studioSaid } from '../src/lib/server/docs-examples'
 import { SAID_TOGETHER } from '../src/lib/server/docs-facts'
 
+// The whole library, also the games that a server only shows when it is told to.
+process.env.PLOOT_TEST_GAMES = 'hunt'
+
 // Somebody copies an example from /docs into the site. Then it has to do what the page says.
 
 const pageOf = (slug: string) => readFileSync(`src/app/docs/${slug && `${slug}/`}page.tsx`, 'utf8')

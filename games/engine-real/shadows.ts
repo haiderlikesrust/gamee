@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { DICE, TICK } from './steady'
 import { SunLight } from 'three/addons/lights/SunLight.js'
 
 // Sun shadows in three cascades. Each cascade is a ball of fixed size in front of
@@ -15,7 +16,11 @@ export type Reach = [number, number, number]
 /** Metres from the camera each cascade covers, from the weakest quality to the strongest. */
 const REACH: readonly Reach[] = [[8, 30, 60], [8, 30, 85], [8, 30, 115]]
 /** Lowest height, in metres, that sees the sun, for a square of land around the origin. map: one number per corner of the land, row by row, z then x, see sunMap(). size: metres a side. */
-export interface SunMap { map: THREE.Texture; size: number }
+export interface SunMap {
+  map: THREE.Texture; size: number
+  /** Metres from the eye at which the table takes over. Default 0: everywhere. For a table with the crowns of a wood in it, which is far too coarse to look at from near. */ from?: number
+  /** Share of the sun that still comes through where the table says shade. Default 0. Crowns let some through. */ through?: number
+}
 
 /**
  * Things that only some games ask for. Each adds a line in front of every shader and a letter to its key,
@@ -23,7 +28,7 @@ export interface SunMap { map: THREE.Texture; size: number }
  */
 export const extras = {
   head: '', key: '', /** Counts the changes. */ change: 0,
-  uniforms: { tRlLand: { value: null as THREE.Texture | null }, /** Half a side, corners per metre, corners a side, half the soft edge in metres. */ uRlLand: { value: new THREE.Vector4(0, 1, 1, 0.45) }, uRlGlint: { value: 1e9 } },
+  uniforms: { tRlLand: { value: null as THREE.Texture | null }, /** Half a side, corners per metre, corners a side, half the soft edge in metres. */ uRlLand: { value: new THREE.Vector4(0, 1, 1, 0.45) }, uRlGlint: { value: 1e9 }, /** Where the table takes over in metres, and what comes through. */ uRlDeep: { value: new THREE.Vector2(0, 0) } },
   /** Whether a material has a place for them. A pass over the whole picture has no light, and is not built again for it. */
   in(m: THREE.Material) { const s = m as THREE.ShaderMaterial & THREE.RawShaderMaterial; return !s.isRawShaderMaterial && (!s.isShaderMaterial || /RL_|<lights|<shadow|getSunShadow/.test(s.fragmentShader)) },
   /** Asks for a part or gives it up. True when the shaders have to be built again. */
@@ -37,7 +42,9 @@ export const extras = {
 /** How far toward the sun things still cast into the picture. */
 const BACK = 150
 
-const M = new THREE.Matrix4(), RIGHT = new THREE.Vector3(), UP = new THREE.Vector3(), DIR = new THREE.Vector3(), C = new THREE.Vector3(), F = new THREE.Vector3(), ZERO = new THREE.Vector3(), Q = new THREE.Quaternion()
+const M = new THREE.Matrix4(), RIGHT = new THREE.Vector3(), UP = new THREE.Vector3(), DIR = new THREE.Vector3(), C = new THREE.Vector3(), F = new THREE.Vector3(), ZERO = new THREE.Vector3(), Q = new THREE.Quaternion(), EYE = new THREE.Vector3()
+/** One size of the middle map to the next while somebody looks through a glass. */
+const STEP = 1.25
 
 /** Column of a cascade in the shader. */
 const GLSL_COLUMN = 'float rlColumn(int i){ return i == 0 ? 1. : i == 1 ? 0. : 2.; }'
@@ -72,7 +79,7 @@ export class CascadeShadow extends THREE.LightShadow<THREE.OrthographicCamera> {
     // Games with such a land ask for the limit too, but later, and then every shader would be built twice. Without a number it limits nothing.
     this.land = m; extras.ask('RL_SUNMAP', !!m); if (m) extras.ask('RL_GLINT', true)
     if (!m) return
-    const n = (m.map.image as { width: number }).width, u = extras.uniforms; u.tRlLand.value = m.map; u.uRlLand.value.set(m.size / 2, cornersOf(n) / m.size, n, 0.45)
+    const n = (m.map.image as { width: number }).width, u = extras.uniforms; u.uRlDeep.value.set(m.from ?? 0, m.through ?? 0); u.tRlLand.value = m.map; u.uRlLand.value.set(m.size / 2, cornersOf(n) / m.size, n, 0.45)
   }
   private land: SunMap | null = null
   /**
@@ -81,6 +88,11 @@ export class CascadeShadow extends THREE.LightShadow<THREE.OrthographicCamera> {
    * to take it away, remove it from the list or hide what it hangs on. They do not cast a second time with the world.
    */
   readonly movers: THREE.Object3D[] = []
+  /**
+   * For somebody who looks through a glass: the finest map lies round this ball instead of in front of the eye, and the middle one
+   * covers everything on the way to it. Move `at` with the animal, keep the radius. null, as always: at the camera. Up to 180 m away.
+   */
+  focus: { at: THREE.Vector3; radius: number } | null = null
   /** The maps hold something old: all of them are drawn again. */ stale = false
   /** Keeps the cascades where they are while the movers are drawn. */ hold = false
   private cams: THREE.OrthographicCamera[] = []
@@ -89,7 +101,7 @@ export class CascadeShadow extends THREE.LightShadow<THREE.OrthographicCamera> {
   /** Read by three.js and the shader: depth per metre, map share per metre, softness, metres per texel. */
   readonly _cascadeData: THREE.Vector4[] = []
 
-  private readonly centres: THREE.Vector3[] = []; private readonly sun = new THREE.Vector3(); private turn = 0; private size = 0
+  private readonly sizes: number[] = []; private readonly centres: THREE.Vector3[] = []; private readonly sun = new THREE.Vector3(); private turn = 0; private size = 0
   /** Weak machines draw the wide cascades less often. */ slow = false
   private faces: readonly number[] = ALL; private planned = false
   /** Maps that were drawn last. */ get last() { return this.faces }
@@ -102,6 +114,15 @@ export class CascadeShadow extends THREE.LightShadow<THREE.OrthographicCamera> {
 
   /** The fitting of a cascade: middle, reach and size. */
   private fit(i: number, near: number) { const far = this.reach[i]!, k = this.wide, mid = Math.min(far, ((near + far) / 2) * (1 + k * k)); return { far, mid, r: Math.max(Math.hypot(far - mid, far * k), Math.hypot(mid - near, near * k)) } }
+  /** Puts the middle of a map into `to` and says how big it is. F is where the view goes. */
+  private lay(i: number, near: number, view: THREE.Camera, to: THREE.Vector3) {
+    const { far, mid, r } = this.fit(i, near), ball = i < 2 ? this.focus : null; to.setFromMatrixPosition(view.matrixWorld)
+    if (!ball) { to.addScaledVector(F, mid); return { far, r } }
+    if (!i) { to.copy(ball.at); return { far, r: ball.radius } }
+    // From the eye to the far side of the ball, as wide as the glass shows it. Its size goes in steps, or its shadows would crawl while the glass comes up.
+    const e = view.projectionMatrix.elements, k = Math.hypot(1 / e[0]!, 1 / e[5]!), end = EYE.copy(ball.at).sub(to).dot(F) + ball.radius, m = Math.min(end, (end / 2) * (1 + k * k)); to.addScaledVector(F, m)
+    return { far, r: STEP ** Math.ceil(Math.log(Math.max(m, Math.hypot(end - m, end * k), to.distanceTo(ball.at) + ball.radius * 1.15 + 0.5)) / Math.log(STEP)) }
+  }
 
   constructor() {
     super(new THREE.OrthographicCamera(-5, 5, 5, -5, 0.5, 500))
@@ -129,7 +150,7 @@ export class CascadeShadow extends THREE.LightShadow<THREE.OrthographicCamera> {
     if (grown || this.stale || !this.map || this.size !== this.mapSize.x || DIR.distanceToSquared(this.sun) > 1e-8) { this.faces = ALL; return }
     // Only one of the wide ones is drawn in a picture, or that picture takes much longer than the others. The one the view has left furthest goes first.
     let near = 0, worst = 0.1, next = 0
-    for (let i = 0; i < CASCADES; i++) { const { far, mid, r } = this.fit(i, near), off = C.setFromMatrixPosition(view.matrixWorld).addScaledVector(F, mid).distanceTo(this.centres[i]!) / r; if (i && off > worst) { worst = off; next = i } near = far * 0.9 }
+    for (let i = 0; i < CASCADES; i++) { const { far, r } = this.lay(i, near, view, C); let off = C.distanceTo(this.centres[i]!) / r; if (i === 1 && r !== this.sizes[i]) off = Math.max(off, 0.5); if (i && off > worst) { worst = off; next = i } near = far * 0.9 }
     // Somewhere else altogether, or turned round at once: nothing of the old maps is of use.
     if (worst > 0.55) this.faces = ALL; else if (next && !this.faces.includes(next)) this.faces = [0, next]
   }
@@ -148,10 +169,10 @@ export class CascadeShadow extends THREE.LightShadow<THREE.OrthographicCamera> {
     F.set(0, 0, -1).transformDirection(view.matrixWorld)
     let near = 0
     for (let i = 0; i < CASCADES; i++) {
-      const { far, mid, r } = this.fit(i, near); near = far * 0.9
+      const { far, r } = this.lay(i, near, view, C); near = far * 0.9
       if (!this.faces.includes(i)) continue
       const texel = (2 * r) / this.mapSize.x, cam = this.cams[i]!
-      this.centres[i]!.copy(C.setFromMatrixPosition(view.matrixWorld).addScaledVector(F, mid))
+      this.centres[i]!.copy(C); this.sizes[i] = r
       const x = Math.round(C.dot(RIGHT) / texel) * texel, y = Math.round(C.dot(UP) / texel) * texel, z = C.dot(DIR) + BACK + r
       cam.position.set(0, 0, 0).addScaledVector(RIGHT, x).addScaledVector(UP, y).addScaledVector(DIR, z)
       cam.quaternion.copy(Q)
@@ -194,14 +215,21 @@ const cornersOf = (n: number) => n - (n & 1)
 /** The ground never shades itself, but everything this far below it lies in the dark: a tunnel, a cellar. */
 const UNDER = 1.6
 
-/** Shade of the land for a shader. 1 is sun. */
+/** Shade of the land for a shader. 1 is sun. RL_EYE: where the eye is, RL_LAND_AT(p): the place to ask for the point p. */
 export const LAND_SUN = /* glsl */ `
-uniform highp sampler2D tRlLand; uniform vec4 uRlLand;
+#ifndef RL_EYE
+#define RL_EYE cameraPosition
+#endif
+#ifndef RL_LAND_AT
+#define RL_LAND_AT(p) p
+#endif
+uniform highp sampler2D tRlLand; uniform vec4 uRlLand; uniform vec2 uRlDeep;
 float rlLandSun(vec3 p){
   vec2 g = (p.xz + uRlLand.x) * uRlLand.y; float n = uRlLand.z - 1.; if (min(g.x, g.y) < 0. || max(g.x, g.y) > n) return 1.;
   ivec2 a = ivec2(g), b = min(a + 1, ivec2(n)); vec2 f = g - vec2(a);
   float low = mix(mix(texelFetch(tRlLand, a, 0).r, texelFetch(tRlLand, ivec2(b.x, a.y), 0).r, f.x), mix(texelFetch(tRlLand, ivec2(a.x, b.y), 0).r, texelFetch(tRlLand, b, 0).r, f.x), f.y);
-  return smoothstep(-uRlLand.w, uRlLand.w, p.y - low);
+  float sun = smoothstep(-uRlLand.w, uRlLand.w, p.y - low);
+  return uRlDeep.x > 0. ? mix(1., max(sun, uRlDeep.y), smoothstep(uRlDeep.x * .8, uRlDeep.x, distance(p, RL_EYE))) : max(sun, uRlDeep.y);
 }`
 
 const RECTS = 64
@@ -275,6 +303,8 @@ export class MoverShadows {
   private ball(o: THREE.Object3D) {
     let b = this.balls.get(o)
     if (!b) {
+      // An animal stretches far beyond the box it was built in, so it may bring its own: userData.ball, in its own axes.
+      const own = o.userData.ball as THREE.Sphere | undefined; if (own) { this.balls.set(o, own); return SPOT.copy(own).applyMatrix4(o.matrixWorld) }
       const box = new THREE.Box3(), back = new THREE.Matrix4().copy(o.matrixWorld).invert(), m = new THREE.Matrix4(), one = new THREE.Box3()
       o.traverse((c) => { const g = (c as THREE.Mesh).geometry; if (!g || !c.castShadow) return; if (!g.boundingBox) g.computeBoundingBox(); box.union(one.copy(g.boundingBox!).applyMatrix4(m.multiplyMatrices(back, c.matrixWorld))) })
       if (box.isEmpty()) return new THREE.Sphere(new THREE.Vector3().setFromMatrixPosition(o.matrixWorld), 0)
@@ -303,7 +333,12 @@ export function realSun() {
  */
 export const SHADOW_FUNCTIONS = /* glsl */ `
 ${GLSL_COLUMN}
+${DICE}
+#ifdef RL_DICE
+float rlNoise(vec2 p){ return fract(52.9829189 * fract(dot(p + ${TICK}, vec2(.06711056, .00583715)))); }
+#else
 float rlNoise(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
+#endif
 vec2 rlDisc(int i, float n, float phi){ float a = float(i) * 2.399963 + phi; return vec2(cos(a), sin(a)) * sqrt((float(i) + .5) / n); }
 // Place in the map, and how the depth of the surface changes per metre under a wide filter.
 void rlPlace(mat4 m, vec4 k, vec3 p, vec3 n, out vec3 c, out vec2 slope){
@@ -366,7 +401,7 @@ float getSunShadow(sampler2DShadow shadowMap, SunLightShadow sunLightShadow, int
   float edge = .02 + .05 * rlNoise(gl_FragCoord.yx + 31.7); int j = -1;
   for (int i = SUN_LIGHT_CASCADES - 1; i >= 0; i--) { int k = shadowIndex * SUN_LIGHT_CASCADES + i; if (rlEdge((sunShadowMatrix[k] * vec4(p, 1.)).xyz, i) > edge) j = k; }
 #ifdef RL_SUNMAP
-  float land = rlLandSun(p); if (land <= 0. || j < 0) return mix(1., land, sunLightShadow.shadowIntensity);
+  float land = rlLandSun(RL_LAND_AT(p)); if (land <= 0. || j < 0) return mix(1., land, sunLightShadow.shadowIntensity);
   return mix(1., min(land, rlCascade(shadowMap, j, shadowIndex * SUN_LIGHT_CASCADES + SUN_LIGHT_CASCADES - 1, p, n, rlNoise(gl_FragCoord.xy) * 6.2831853, uRlTaps)), sunLightShadow.shadowIntensity);
 #endif
   if (j < 0) return 1.;

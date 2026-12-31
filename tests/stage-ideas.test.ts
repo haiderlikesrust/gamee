@@ -8,7 +8,7 @@ import { sandbox } from './builder-helpers'
 // Every pair of a hero, a place and a twist is always tried. STAGE_ALL=1 tries all 20,736 ideas, which takes minutes.
 
 const HOME = process.cwd()
-const root = sandbox({ AI_MODE: 'demo' })
+const root = sandbox({ AI_MODE: 'demo', PLOOT_TEST_GAMES: 'hunt' })
 rmSync(path.join(root, 'games/templates'), { recursive: true, force: true })
 cpSync(path.join(HOME, 'games/templates'), path.join(root, 'games/templates'), { recursive: true })
 // Nothing is played here, so empty files are enough for the two other looks.

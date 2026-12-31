@@ -587,7 +587,7 @@ class Tester {
   }
 }
 
-/** Copies the largest canvas right after the game drew it, so overlays do not count as a picture. Null when it could not be read in time, 0 without a canvas. */
+/** Copies the canvas of the engine, or else the largest one, right after the game drew it, so overlays do not count as a picture. A game may keep a larger one of its own, like the tube of a rifle's glass. Null when it could not be read in time, 0 without a canvas. */
 async function canvasVariance(frame: Frame, ms: number): Promise<number | null> {
   const png = await Promise.race([
     // No named functions in here: tsx marks them with a helper that the page does not have.
@@ -595,7 +595,7 @@ async function canvasVariance(frame: Frame, ms: number): Promise<number | null> 
       for (let left = 30; ; left--) {
         // Taken before the game began, because one that has broken this clock would never answer here.
         await new Promise((r) => ((window as Window & { __plootSeen?: { raf: typeof requestAnimationFrame } }).__plootSeen?.raf ?? requestAnimationFrame)(r))
-        const from = [...document.querySelectorAll('canvas')].sort((a, b) => b.width * b.height - a.width * a.height)[0]
+        const from = document.querySelector<HTMLCanvasElement>('canvas.cg-canvas') ?? [...document.querySelectorAll('canvas')].sort((a, b) => b.width * b.height - a.width * a.height)[0]
         if (!from || !from.width || !from.height) return 'none'
         const to = document.createElement('canvas')
         to.width = 96

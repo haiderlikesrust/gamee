@@ -41,6 +41,7 @@ const FITS: Partial<Record<TemplateId, [well: TemplateId[], some: TemplateId[]]>
   boatrace: [[], ['racer', 'motorsport', 'carball']],
   planerace: [[], ['racer', 'motorsport', 'boatrace']],
   bikerace: [[], ['racer', 'motorsport', 'carball']],
+  hunt: [[], ['fps', 'slasher', 'royale']],
   runner: [['fps', 'slasher', 'dash', 'puzzle'], ['racer', 'royale', 'towers', 'blocks', 'cards']],
   royale: [['fps'], ['slasher', 'racer', 'runner', 'towers', 'blocks', 'cards']],
   dash: [['runner'], ['fps', 'slasher', 'racer', 'puzzle', 'football', 'cards']],
@@ -58,7 +59,7 @@ export function fitOf(main: TemplateId, second: TemplateId): MixFit {
 }
 
 /** How they are drawn, where that is not the soft look. A test holds it against the manifests. */
-const LOOKS: Partial<Record<TemplateId, 'real' | 'blocky'>> = { fps: 'real', royale: 'real', carball: 'real', football: 'real', motorsport: 'real', gunrace: 'real', boatrace: 'real', planerace: 'real', bikerace: 'real', blocks: 'blocky' }
+const LOOKS: Partial<Record<TemplateId, 'real' | 'blocky'>> = { fps: 'real', royale: 'real', carball: 'real', football: 'real', motorsport: 'real', gunrace: 'real', boatrace: 'real', planerace: 'real', bikerace: 'real', hunt: 'real', blocks: 'blocky' }
 /** A game has one look, and that is the one of the game that leads. */
 export const looksDiffer = (a: TemplateId, b: TemplateId) => LOOKS[a] !== LOOKS[b]
 
@@ -77,6 +78,7 @@ const NAMES: Partial<Record<TemplateId, { lead: string; part: string }>> = {
   boatrace: { lead: 'Boat race', part: 'the boat race' },
   planerace: { lead: 'Plane race', part: 'the plane race' },
   bikerace: { lead: 'Motorbike race', part: 'the motorbike race' },
+  hunt: { lead: 'Hunting game', part: 'the hunt' },
   runner: { lead: 'Jumping game', part: 'the jumping game' },
   royale: { lead: 'Battle royale', part: 'the battle royale' },
   dash: { lead: 'Endless runner', part: 'the endless runner' },

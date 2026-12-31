@@ -178,7 +178,9 @@ const RECORDER = String.raw`function recorder(CLIP, CODEC) {
       if (!canvas?.isConnected) {
         canvas = null;
         for (const c of document.querySelectorAll('canvas'))
-          if (!canvas || c.clientWidth * c.clientHeight > canvas.clientWidth * canvas.clientHeight)
+          // The one of the engine. Others lie over it, like the glass of a rifle.
+          if (c.className === 'cg-canvas') { canvas = c; break }
+          else if (!canvas || c.clientWidth * c.clientHeight > canvas.clientWidth * canvas.clientHeight)
             canvas = c;
       }
       if (!canvas || canvas.width < 64 || canvas.height < 64)

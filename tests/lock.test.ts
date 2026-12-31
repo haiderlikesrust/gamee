@@ -43,7 +43,7 @@ const TEXTS = [
 describe('which wishes have to be settled', () => {
   test('every entry of can.ts says whether it stops a launch, and why', () => {
     const by = (stops: string | null) => CAN_IDS.filter((id) => LOCKS[id].stops === stops).toSorted()
-    expect(by('game')).toEqual(['adult', 'armed-extras', 'armed-gun', 'armed-out', 'bike-extras', 'bike-field', 'bike-ride', 'bike-tune', 'boat-extras', 'boat-field', 'boat-ride', 'boat-sea', 'boat-sky', 'boat-tune', 'chat', 'common', 'device', 'format', 'internet', 'making', 'people', 'plane-extras', 'plane-field', 'plane-land', 'plane-ride', 'plane-sky', 'plane-tune', 'platform', 'price', 'race-arms', 'race-damage', 'race-field', 'race-ride', 'race-road', 'race-sky', 'race-tune', 'saves', 'together', 'trade', 'write'])
+    expect(by('game')).toEqual(['adult', 'armed-extras', 'armed-gun', 'armed-out', 'bike-extras', 'bike-field', 'bike-ride', 'bike-tune', 'boat-extras', 'boat-field', 'boat-ride', 'boat-sea', 'boat-sky', 'boat-tune', 'chat', 'common', 'device', 'format', 'hunt-arms', 'hunt-extras', 'hunt-land', 'hunt-prey', 'hunt-rivals', 'hunt-size', 'hunt-sky', 'internet', 'making', 'people', 'plane-extras', 'plane-field', 'plane-land', 'plane-ride', 'plane-sky', 'plane-tune', 'platform', 'price', 'race-arms', 'race-damage', 'race-field', 'race-ride', 'race-road', 'race-sky', 'race-tune', 'saves', 'together', 'trade', 'write'])
     expect(by('money')).toEqual(['entry', 'first', 'holders', 'invites', 'luck', 'othermoney', 'pot', 'self'])
     expect(by(null)).toEqual(['admin', 'brands', 'files', 'flat', 'look', 'paying'])
     for (const id of CAN_IDS) expect(LOCKS[id].why.length, id).toBeGreaterThan(20)
@@ -116,7 +116,7 @@ test('nothing the site suggests itself runs into the lock', async () => {
   const own = [...readFileSync('src/app/create/game-step.tsx', 'utf8').matchAll(/ prompt: '((?:\\.|[^'])+)'/g)].map((m) => m[1]!.replace(/\\(.)/g, '$1'))
   expect(own.length).toBeGreaterThanOrEqual(4)
   for (const text of [...ideas(templatesOnDisk()).map((i) => i.text), ...GAMES.map((g) => g.prompt), ...own]) expect([text, openIn(await read(text), {})]).toEqual([text, []])
-})
+}, 120_000)
 
 describe('on the server', () => {
   let logo = ''

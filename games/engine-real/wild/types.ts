@@ -1,0 +1,131 @@
+/**
+ * What the parts of the hunting game agree on. Written once by the lead, then frozen: whoever needs a change asks.
+ * Goes to games/engine-real/wild/types.ts. Plan: hunt-work/PLAN.md.
+ */
+import type { BufferGeometry, Camera, Object3D, Texture, Vector3 } from 'three'
+// World: x east, y up, z south, metres, seconds, radians. yaw = atan2(dx, dz). Local: x LEFT, y up, z forward. Legs: 0 left hind, 1 right hind, 2 left fore, 3 right fore.
+// "Same everywhere" marks what decides something: it may use place, time and seed only, never quality, picture, sound or page time.
+
+export type Kind = 'red' | 'hind' | 'calf' | 'roe' | 'boar' | 'moose' | 'hare' | 'fox' | 'wolf' | 'bear' | 'grouse'
+export type Plan = 'hoof' | 'paw' | 'wing'
+export type Act = 'graze' | 'drink' | 'lie' | 'alert' | 'walk' | 'trot' | 'run' | 'warn' | 'charge' | 'hurt' | 'fall' | 'still'
+export type Zone = 'lungs' | 'neck' | 'body' | 'leg'
+export type Step = 0 | 1 | 2 // quality: phone, laptop, strong PC
+
+// ---- Land and places (E draws it, G and the rules ask it) ----
+export interface Place { i: number; x: number; z: number; region: 0 | 1 | 2 | 3 | 4; kind: 'feed' | 'water' | 'bed' | 'pass'; cover: number; radius: number; to: readonly number[] } // radius: free of trunks
+export interface Stage { place: number; sunYaw: number; hour: number; from: Vector3; far: boolean } // where the trail comes in; far: seen over 25 m against a light gap, else against dark wood
+export interface Land { // same everywhere, runs in Node
+  size: 1536; cells: 1024; edge: 700
+  places: readonly Place[]; stages: readonly Stage[]; camps: readonly { x: number; z: number; yaw: number }[] // 0..3 alone, 0..7 in a match
+  height(x: number, z: number): number // bilinear from the table, the same number for feet, bullets and people
+  region(x: number, z: number): 0 | 1 | 2 | 3 | 4
+  cover(x: number, z: number): number // share of view lost per metre
+  floor(x: number, z: number): 'grass' | 'leaves' | 'needles' | 'wet' | 'rock' | 'thicket'
+  trunk(from: Vector3, to: Vector3): number // way to the first trunk or rock, Infinity when free
+}
+
+// ---- One animal in the world (G writes, everybody reads) ----
+export interface Stand { // written into, never allocated while playing
+  x: number; z: number; yaw: number; speed: number
+  way: number // metres walked since the leg began: phase of far bodies
+  act: Act; since: number // seconds in this act
+  fear: number // 0 calm .. 1 flight
+  look: number // where head and ears turn, yaw in the world; NaN: nothing special
+  side?: 1 | -1 | 0 // falling: it comes to lie on its left (1) or right side, its back on that side of it. 0 or nothing: the body decides
+}
+export interface Animal { herd: number; i: number; kind: Kind; q: number; sex: 'male' | 'female' | 'young'; seed: number; giant: boolean } // q: trophy 0..1, same everywhere
+export interface Herd { id: number; kind: Kind; size: number; gone: ReadonlySet<number>; rest: boolean; alarm: number }
+export type Word = // everything that travels
+  | { t: 'dice'; slot: number; n: number }
+  | { t: 'startle'; herd: number; at: number; x: number; z: number; why: 'sense' | 'wolves' | 'call' }
+  | { t: 'shot'; at: number; eye: [number, number, number]; dir: [number, number]; arm: 0 | 1; herd: number; i: number; hit: number; zone: Zone } // hit: time of impact
+  | { t: 'hunt'; pack: number; herd: number; at: number }
+export interface Herds {
+  list: readonly Herd[]
+  step(time: number): void // same everywhere, catches up by itself
+  tell(w: Word, by: number): void // also words up to 0.5 s old
+  one(herd: number, i: number, time: number, out: Stand): Stand
+  about(herd: number, i: number): Animal
+  near(x: number, z: number, radius: number, out: number[]): number[] // herd ids
+  save(): Uint8Array; load(b: Uint8Array): void
+}
+
+// ---- Senses and shots (G and H) ----
+export interface Hunter { x: number; y: number; z: number; pace: 0 | 1 | 2 | 3; low: 0 | 1 | 2; seat: number }
+export interface Air { wx: number; wz: number; wind: number; rain: number; fog: number; light: number; hour: number } // wx, wz: where the wind blows to
+export interface Sensed { sight: number; hear: number; smell: number; all: number }
+export interface Body { heart: Vector3; half: [number, number, number]; neck: [Vector3, Vector3, number]; trunk: [Vector3, Vector3, number]; legs: number } // the short form: from Stand and Land alone, same everywhere
+export interface Verdict { ok: boolean; zone: Zone; share: number; first: number } // share: 1, or 0.5 for two at once. first: seat
+
+// ---- Bodies (A, B, C, D) ----
+export interface LegSizes { hip: V3; femur: number; tibia: number; meta: number; blade: V3; scap: number; scapRest: number; humer: number; radius: number; cannon: number; past: number; h: number }
+export interface GaitDials { spring: number; stride: number; bounce: number; walk: number; trot: number; run: number; order: 'deer' | 'heavy' | 'wolf' | 'bound' | 'roll'; /** false: a dead head has nothing to rest on but its cheek. */ horns?: boolean; /** For bodies that are no deer. */ build?: Build } // speeds in m/s
+/** Measures of a body that is no deer, in metres of the drawn body (as tall as a deer; `scale` in Species makes it small). */
+export interface Build {
+  /** Tip of the nose from the joint of the head, and its angle over the horizon in the stand. */ nose: V3; face: number
+  /** How it carries its head, out of what a deer would do: height angle of the neck = [0] + [1] * deer, nose = stand + [2] * (deer + 0.42) + [3], and how far it turns its head. */ carry: readonly [number, number, number, number]; side: number
+  /** For the fall: places and thickness of the points of trunk and head (order and names as in fall.ts), thickness of the joints of hind and fore legs. */ points: readonly (readonly [x: number, y: number, z: number, thick: number])[]; hind: readonly number[]; fore: readonly number[]
+  /** How far a carried trunk bends over his shoulders, beside a deer. */ sag: number
+  /** A light body: its own legs do not spin it round while it falls. */ light?: boolean
+  /** How much higher it carries its tail than a deer: standing and walking, in trot and gallop. */ tail?: readonly [number, number]
+}
+export type V3 = readonly [number, number, number]
+export interface CoatDials { layers: readonly [number, number, number]; density: number; clump: number; sheen: number; glow: number; maps: { colour: string; comb: string } } // colour: rgb + length; comb: direction, clump, wetness
+export interface Species { kind: Kind; plan: Plan; file: string; withers: number; legs: LegSizes; gait: GaitDials; coat: CoatDials; antlers?: 'red' | 'roe' | 'moose'; /** How large it is beside the size its body is drawn in. */ scale?: number; /** Without mane and heavy neck. */ plain?: boolean; /** Made out of the grown body in the same file. */ young?: boolean; /** Small animals move quicker: time in its body runs so much faster (1 / root of scale). */ tempo?: number; eye?: { iris: readonly [string, string]; pupil: readonly [wide: number, high: number]; radius: number; lashes: number }; /** Where it can be hit, metres of the drawn body, when it is no deer. */ zones?: { heart: V3; half: V3; trunk: readonly [V3, V3, number]; neck: readonly [V3, V3, number]; /** End of the neck zone with the nose on the ground. */ low: V3; /** How far all of it sinks when it lies. */ lies: number; legs: number } }
+/** Local to the animal, y from the ground. One array of numbers per bone: quaternion and place. */
+export interface Pose { bones: Float32Array; hoofs: Float32Array; down: number } // hoofs: 4 x (x, y, z, 1 = on the ground), world. down: bits of feet that landed in this step
+export interface Gait { // C. For bodies near the eye only: decides nothing
+  start(at: Stand): void
+  step(dt: number, at: Stand, ground: (x: number, z: number) => number): Pose
+  sample(at: Stand, out: Pose): Pose // no memory: for baking and for far bodies
+}
+export interface BeastFile { levels: readonly BufferGeometry[]; shell: BufferGeometry; strips: BufferGeometry; shadow: BufferGeometry; bones: readonly { name: string; parent: number; at: V3 }[]; coat: { colour: Texture; comb: Texture } } // levels: 12,000 / 6,000 / 1,500 / 350 triangles
+export interface Beast { // D
+  object: Object3D; caster: Object3D // caster goes into renderer.shadow.movers
+  level: 'hero' | 'near' | 'middle' | 'far' | 'dot'
+  struck(zone: Zone, from: Vector3): void // flinch, uneven run, quiet fall
+}
+export interface Wild { // D. Draws everybody, is asked by nobody who decides
+  load(kinds: readonly Kind[], progress?: (share: number) => void): Promise<void>
+  frame(dt: number, time: number, eye: Camera): void // chooses versions by height on the screen
+  beast(herd: number, i: number): Beast | null // null when nobody draws it
+  budget: { triangles: number; hero: number; near: number; layers: number } // set by quality, then obeyed
+  onStep?: (kind: Kind, x: number, z: number, speed: number) => void // twigs, hoofs, splashes
+  dispose(): void
+}
+
+// ---- Forest (E) ----
+export interface Grove {
+  object: Object3D
+  frame(eye: Camera): void
+  fade: Vector3 | null // leaves nearer than 0.6 m to this eye vanish
+  hour(h: number): void; season(s: 'autumn' | 'winter' | 'spring' | 'summer'): void
+  dispose(): void
+}
+export interface Track { x: number; z: number; yaw: number; kind: Kind; age: number; depth: number }
+
+// ---- Small hooks in shared engine files (F alone). Without them the other games look as before. ----
+export interface EngineHooks {
+  /** trees.ts, option of forest() and plant(): near and middle trees only when they or their shadow are in the picture; own ranges per step. */
+  trees: { inView?: boolean; ranges?: readonly [near: number, middle: number][] }
+  /** lens.ts and light.ts: cut-out leaves and fur write a fixed share of sunlight, so that the contact shade leaves no black dots. */
+  share: (m: object, value?: number) => void
+  /** lens.ts: how clear the air is, 0 today .. 1 clear. Goes up while somebody looks through a glass. */
+  post: { glass: number }
+  /** shadows.ts: the finest map lies round this ball instead of at the camera. For a glass. */
+  shadow: { focus: { at: Vector3; radius: number } | null }
+}
+
+// ---- Exports of games/engine-real/wild ----
+export interface WildParts {
+  loadLand(o: { url: string }): Promise<Land>
+  grove(ctx: unknown, land: Land, o: { season: 'autumn' | 'winter' | 'spring' | 'summer' }): Grove
+  wild(ctx: unknown, land: Land, herds: Herds): Wild
+  gait(s: Species): Gait
+  shortBody(s: Species, at: Stand, land: Pick<Land, 'height'>, out: Body): Body
+  antlers(kind: 'red' | 'roe' | 'moose', q: number, seed: number, level: 0 | 1 | 2): BufferGeometry
+  tracks(ctx: unknown, land: Land): { show(list: readonly Track[]): void }
+  rifle(ctx: unknown): { object: Object3D; bolt(share: number): void; kick(): void }
+  bow(ctx: unknown): { object: Object3D; draw(share: number): void; loose(): void }
+}

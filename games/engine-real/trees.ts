@@ -6,6 +6,8 @@ import { hint, plain } from '../engine/plain'
 import type { Collider } from '../engine/physics'
 import { Sculpt } from '../engine/sculpt'
 import type { Ctx } from '../engine/types'
+import { share } from './light'
+import { extras, sunMap, type CascadeShadow, type SunMap } from './shadows'
 import { surface } from './surface'
 import { Hook, type LandLook, type Terrain, type XZ } from './terrain'
 
@@ -22,7 +24,15 @@ export const TREE_SIZE: Record<TreeKind, { height: number; trunk: number; spread
 }
 export interface TreeOptions { seed?: number; /** 1 is a grown tree. */ size?: number; /** Colour the leaves lean to. */ tint?: ColorLike }
 export interface Plant { kind: TreeKind; x: number; z: number; /** Default: the ground there. */ y?: number; turn?: number; size?: number; tint?: ColorLike }
-export interface ForestOptions {
+/** For a deep wood that somebody looks into from near and through a glass. Without any of it a wood is drawn as always. DEEP_WOOD has settings that were tried. */
+export interface WoodsView {
+  /** What is drawn follows the glass: only trees in the view of this moment, not in the widest one so far. For a scope, behind which there are few. */ inView?: boolean
+  /** Metres where the finest and the middle version end, for quality 0, 1 and 2, or worked out from the quality and the height of the view in degrees. Default: [8, 32], [14, 55], [24, 68]. */ ranges?: readonly (readonly [near: number, middle: number])[] | ((quality: 0 | 1 | 2, angle: number) => readonly [near: number, middle: number])
+  /** Metres that a shadow may reach from beside the picture into it, or worked out from the height of the view in degrees. Default: as far as it goes. */ shadowReach?: number | ((angle: number) => number)
+  /** No black dots on leaves, see share(). true is 0.45. */ share?: boolean | number
+  /** Where the models end, no tree throws a shadow any more and the wood turns pale. true works the shade of all crowns out once and lays it on everything beyond. Or give a table that was made before, see crowns(). One wood of a level may have it. */ shade?: boolean | SunMap
+}
+export interface ForestOptions extends WoodsView {
   terrain?: Terrain
   /** Kinds and how common each is. Default: what grows in the look of the terrain, else { oak: 3, birch: 2, pine: 2, bush: 3 }. */ kinds?: Partial<Record<TreeKind, number>>
   /** How many plants. Default 4500 on a terrain (600 in a desert), 260 elsewhere. */ count?: number
@@ -338,10 +348,10 @@ const DOWN = 0.82
 /** Albedo and normals of up to eight tree variants: a row of eight sides for each, and one last row with each of them from above. */
 class Pictures {
   readonly color: THREE.WebGLRenderTarget; readonly normal: THREE.WebGLRenderTarget; readonly rows: { kind: TreeKind; variant: number }[] = []; readonly frames = Array.from({ length: ROWS }, () => new THREE.Vector4(1, 1, 0, 0)); ready = false
-  /** Rows in use, the one from above with them. */ readonly high = { value: 1 }
+  /** Rows in use, the one from above with them. */ readonly high = { value: 1 }; /** How far a crown reaches from its trunk, in metres. */ readonly crown = Array.from({ length: ROWS }, () => 1)
   /** Dots a side: small where the processor has to paint them. */ private readonly px = plain.on ? 64 : PX
   constructor() { const make = (srgb: boolean) => new THREE.WebGLRenderTarget(VIEWS * this.px, this.px, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, colorSpace: srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace, samples: plain.on ? 0 : 4 }); this.color = make(true); this.normal = make(false) }
-  row(kind: TreeKind, variant: number) { let i = this.rows.findIndex((r) => r.kind === kind && r.variant === variant); if (i < 0) { if (this.rows.length >= ROWS) return this.rows.findIndex((r) => r.kind === kind); i = this.rows.push({ kind, variant }) - 1; const s = TREE_SIZE[kind], half = Math.max(s.height / 2, s.spread) * 1.08; this.frames[i]!.set(half, s.height / 2, KINDS[kind].glow, 0); this.ready = false } return i }
+  row(kind: TreeKind, variant: number) { let i = this.rows.findIndex((r) => r.kind === kind && r.variant === variant); if (i < 0) { if (this.rows.length >= ROWS) return this.rows.findIndex((r) => r.kind === kind); i = this.rows.push({ kind, variant }) - 1; const s = TREE_SIZE[kind], half = Math.max(s.height / 2, s.spread) * 1.08; this.frames[i]!.set(half, s.height / 2, KINDS[kind].glow, 0); this.crown[i] = s.spread; this.ready = false } return i }
   shoot(r: THREE.WebGLRenderer) {
     const maps = [...new Set(this.rows.flatMap((q) => [`/game-assets/real/nature/${KINDS[q.kind].atlas}.webp`, `/game-assets/real/nature/bark-${KINDS[q.kind].bark}.webp`]))].map((p) => loadTexture(p, p.includes('bark') ? undefined : { repeat: false }))
     if (maps.some((t) => !t.image)) return
@@ -383,7 +393,9 @@ void main(){
 /** Without a graphics card, see engine/plain.ts. */
 const PLAIN_PICTURE = /*@__PURE__*/ hint(`${FADE}
 vec4 pic = texture2D(tPic, vTop.z > .5 ? vTop.xy : vPic.xy); diffuseColor *= vec4(pic.rgb / max(pic.a, .05), pic.a);`)
-function pictureMaterial(p: Pictures, fade: THREE.Vector4, wide = false) {
+/** A picture is flat, so it asks for the shade at the place where the crown bulges out to. */
+const BULGE = 'vec3 rlCrown = vec3(0.); varying float vCrown;\n#define RL_LAND_AT(p) (p + rlCrown)'
+function pictureMaterial(p: Pictures, fade: THREE.Vector4, wide = false, shade = false) {
   const m = new THREE.MeshStandardMaterial({ roughness: 1, alphaTest: 0.4, alphaToCoverage: true })
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, { uEye: eye, uFrost: frost, uFade: { value: fade }, tPic: { value: p.color.texture }, tNor: { value: p.normal.texture }, uFrame: { value: p.frames }, uRows: p.high, uGlow: { value: 0.35 } })
@@ -401,8 +413,12 @@ function pictureMaterial(p: Pictures, fade: THREE.Vector4, wide = false) {
       .replace('#include <map_fragment>', `${FADE}\nfloat pickB = step(fract(52.9829189 * fract(dot(gl_FragCoord.yx, vec2(.06711056, .00583715)))), smoothstep(.2, .8, vMix)); float above = vTop.z; vec2 pu = mix(vPic.xy, vPic.zy, pickB), pd = fwidth(vPic.xy) * vec2(${VIEWS * PX}., uRows * ${PX}.); float lod = clamp(log2(max(pd.x, pd.y)), 0., 3.);\nvec4 pic = textureLod(tPic, pu, lod); if (above > .01) pic = mix(pic, textureLod(tPic, vTop.xy, lod), above); pic.rgb /= max(pic.a, .05); diffuseColor.rgb *= pic.rgb; diffuseColor.a *= pic.a * (1. + lod * .08);${PLAIN_PICTURE}`)
       .replace('#include <normal_fragment_begin>', 'vec4 pn = textureLod(tNor, pu, lod); vec3 ln = pn.xyz / max(pn.a, .05) * 2. - 1.; vec3 wn = vec3(ln.x * vTurn.x - ln.z * vTurn.y, ln.y, ln.x * vTurn.y + ln.z * vTurn.x); if (above > .01) { vec4 tn = textureLod(tNor, vTop.xy, lod); vec3 tl = tn.xyz / max(tn.a, .05) * 2. - 1.; wn = mix(wn, vec3(tl.x * vOver.x + tl.z * vOver.z, tl.y, tl.x * vOver.y + tl.z * vOver.w), above); } vec3 normal = normalize((viewMatrix * vec4(wn, 0.)).xyz); vec3 nonPerturbedNormal = normal;')
       .replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>\n${LEAF_LIGHT}`).replace('#include <aomap_fragment>', 'reflectedLight.indirectSpecular *= .12; reflectedLight.indirectDiffuse *= .95;')
+    if (!shade) return
+    s.uniforms.uCrown = { value: p.crown }
+    s.vertexShader = s.vertexShader.replace('attribute float iRow;', `attribute float iRow; uniform float uCrown[${ROWS}]; varying float vCrown;`).replace('vTurn = vec2(ax.x, ax.y);', 'vTurn = vec2(ax.x, ax.y); vCrown = uCrown[int(iRow + .5)] * sx;')
+    s.fragmentShader = s.fragmentShader.replace('varying float vFar, vMix;', `${BULGE}\nvarying float vFar, vMix;`).replace('vec3 nonPerturbedNormal = normal;', 'vec3 nonPerturbedNormal = normal; rlCrown = wn * vCrown;')
   }
-  m.customProgramCacheKey = () => `treepicture${wide ? 'wide' : ''}`
+  m.customProgramCacheKey = () => `treepicture${wide ? 'wide' : ''}${shade ? 'shade' : ''}`
   whenOpen(() => cutaway(m))
   return m
 }
@@ -425,6 +441,27 @@ function footMaterial(fade: THREE.Vector4, sun: { value: THREE.Vector3 }) {
 }
 
 // ---- Many -------------------------------------------------------------------
+
+/** Kinds with a crown that is a cone. */
+const CONES: Partial<Record<TreeKind, 1>> = { pine: 1, timber: 1, cypress: 1 }
+/** Heights of the ground with the crowns of all trees on it, for sunMap(): n x n in metres, row by row, z then x, size metres a side around the origin. Give an even n. Bare trees and bushes throw no shade worth it. */
+export function crowns(list: readonly Plant[], o: { n: number; size: number; ground: (x: number, z: number) => number }): Float32Array {
+  const { n, size, ground } = o, cell = size / n, out = new Float32Array(n * n)
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const y = ground(i * cell - size / 2, j * cell - size / 2); out[j * n + i] = Number.isFinite(y) ? y : 0 }
+  for (const p of list) {
+    const t = TREE_SIZE[p.kind], k = p.size ?? 1; if (!t.trunk || p.kind === 'dead') continue
+    const R = t.spread * k, H = t.height * k, x = (p.x + size / 2) / cell, z = (p.z + size / 2) / cell, r = R / cell, y = p.y ?? ground(p.x, p.z), cone = CONES[p.kind]
+    for (let j = Math.max(0, Math.ceil(z - r)); j <= Math.min(n - 1, z + r); j++) for (let i = Math.max(0, Math.ceil(x - r)); i <= Math.min(n - 1, x + r); i++) { const d = Math.hypot(i - x, j - z) / r; if (d > 1) continue; const h = y + H * (cone ? 1 - 0.72 * d : 0.45 + 0.55 * Math.sqrt(1 - d * d)), q = j * n + i; if (h > out[q]!) out[q] = h }
+  }
+  return out
+}
+/** Ranges, shadows and leaves of a deep wood as they were tried for hunting: 45 m of models for the open view, 95 m through a glass, where only few trees are left in the picture. */
+export const DEEP_WOOD: WoodsView = { inView: true, share: true, shade: true, ranges: (q, angle) => [[6, 9, 12][q]!, angle < GLASS ? 95 : [22, 32, 45][q]!], shadowReach: 30 }
+/** A view lower than this many degrees is one through a glass. */
+const GLASS = 20
+/** Share of the sun that crowns let through. */
+const THROUGH = 0.16
+const DEG = 180 / Math.PI
 
 /** Side of an area that plants are looked through by, in metres. */
 const AREA = 96
@@ -450,8 +487,10 @@ export class Woods {
   /** Shadows of trees near enough for one, by kind and variant, sorted so that each shadow map needs only the first ones. */
   private readonly darks: Batch[] = []; private readonly close: number[] = []; private readonly key: Float32Array; private readonly ahead = new THREE.Vector3(); private readonly view = [0, 0]; private readonly sunny = { value: new THREE.Vector3(0, 0, 0.4) }
   private readonly fades: { at: THREE.Vector4; small: number; full: number; fine: boolean }[] = []; private readonly flatFade = new THREE.Vector4()
-  constructor(readonly ctx: Ctx, readonly plants: readonly Plant[], o: { solid?: boolean; ground?: (x: number, z: number) => number; /** For many thousands over kilometres: only the areas around the eye are looked through, all pictures for far away stay where they are, and bushes have some too. */ wide?: boolean } = {}) {
-    this.wide = !!o.wide; const n = (this.count = plants.length); this.few = n <= 40
+  private readonly o: WoodsView; private readonly ground: (x: number, z: number) => number
+  /** The shade of the crowns, and the sun it was worked out for. */ private night: { heights: Float32Array; map: SunMap; out: Float32Array; sun: THREE.Vector3 } | null = null
+  constructor(readonly ctx: Ctx, readonly plants: readonly Plant[], o: { solid?: boolean; ground?: (x: number, z: number) => number; /** For many thousands over kilometres: only the areas around the eye are looked through, all pictures for far away stay where they are, and bushes have some too. */ wide?: boolean } & WoodsView = {}) {
+    this.wide = !!o.wide; this.o = o; this.ground = o.ground ?? ((x: number, z: number) => floorAt(ctx, x, z)); const n = (this.count = plants.length); this.few = n <= 40
     const ground = o.ground ?? ((x: number, z: number) => floorAt(ctx, x, z)), rng = new Rng(n + 5)
     this.m = new Float32Array(n * 16); this.tint = new Float32Array(n * 3); this.slot = new Uint8Array(n); this.key = new Float32Array(n); this.feet = new Float32Array(o.wide ? 0 : n * 4)
     const slots: { kind: TreeKind; variant: number; n: number }[] = []
@@ -490,13 +529,33 @@ export class Woods {
     if (this.wide) this.gather()
     if (!this.few && this.wide) this.spread(slots)
     else if (!this.few) {
-      const card = new THREE.PlaneGeometry(2, 2), flat = (this.flat = new THREE.InstancedMesh(card, pictureMaterial(this.pics, this.flatFade), n)); card.setAttribute('iRow', this.rows)
+      const card = new THREE.PlaneGeometry(2, 2), flat = (this.flat = new THREE.InstancedMesh(card, pictureMaterial(this.pics, this.flatFade, false, !!o.shade), n)); card.setAttribute('iRow', this.rows)
       flat.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3); flat.frustumCulled = false; flat.receiveShadow = true; flat.renderOrder = 0.3; flat.count = 0; flat.userData.noBounce = true
       const spot = card.clone(), foot = (this.foot = new THREE.InstancedMesh(spot, footMaterial(this.flatFade, this.sunny), n)); spot.setAttribute('iFoot', new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4)); spot.deleteAttribute('iRow'); foot.instanceMatrix = flat.instanceMatrix; foot.frustumCulled = false; foot.count = 0; foot.renderOrder = 0.4; foot.userData.noBounce = true
       this.trash.push(flat, card, flat.material as THREE.Material, foot, spot, foot.material as THREE.Material); this.object.add(flat, foot)
     }
     this.trash.push(this.pics); this.object.add(new Hook(() => this.frame())); this.object.name = 'woods'; ctx.scene.add(this.object); this.reach()
+    if (o.share && !plain.on) share(this.object, o.share === true ? undefined : o.share)
+    this.overcast()
   }
+  /** The shadow of the sun, when the lens is the realistic one. */
+  private get shadow() { return plain.on ? undefined : (this.ctx.renderer as unknown as { shadow?: CascadeShadow }).shadow }
+  /** Works out the shade of the crowns when there is none yet or the sun has moved. */
+  private overcast() {
+    const { o } = this; if (!o.shade) return
+    const shadow = this.shadow; if (!shadow) return
+    if (o.shade !== true) { if (shadow.sunMap !== o.shade) { shadow.sunMap = o.shade; extras.uniforms.uRlDeep.value.x = this.mid } return }
+    const sun = this.ctx.sky.sunDirection; let d = this.night
+    if (d && d.sun.distanceToSquared(sun) < 1e-6) return
+    if (!d) {
+      let R = 40; for (const p of this.plants) R = Math.max(R, Math.abs(p.x) + 24, Math.abs(p.z) + 24)
+      const n = Math.min(1024, Math.ceil(R / 1.5) * 2), size = n === 1024 ? R * 2 : n * 1.5, out = new Float32Array(n * n), map = new THREE.DataTexture(out, n, n, THREE.RedFormat, THREE.FloatType)
+      d = this.night = { heights: crowns(this.plants, { n, size, ground: this.ground }), map: { map, size, from: this.mid, through: THROUGH }, out, sun: new THREE.Vector3() }; this.trash.push(map)
+    }
+    const n = (d.map.map.image as { width: number }).width; sunMap(d.heights, { n, size: d.map.size, to: sun, out: d.out }); d.sun.copy(sun); d.map.map.needsUpdate = true; d.map.from = this.mid; shadow.sunMap = d.map
+  }
+  /** Height of the view in degrees. */
+  private get angle() { return 2 * Math.atan(1 / this.ctx.camera.projectionMatrix.elements[5]!) * DEG }
   private gather() {
     const by = new Map<string, number[]>(), m = this.m
     for (let i = 0; i < this.count; i++) { const k = `${Math.floor(m[i * 16 + 12]! / AREA)},${Math.floor(m[i * 16 + 14]! / AREA)}`, l = by.get(k); if (l) l.push(i); else by.set(k, [i]) }
@@ -505,7 +564,7 @@ export class Woods {
   }
   /** Cards for far away, once and for all, in pieces of the land that the camera can leave out. Near ones shrink to nothing on the graphics card. */
   private spread(slots: readonly { kind: TreeKind }[]) {
-    const pieces = new Map<string, number[]>(), look = pictureMaterial(this.pics, this.flatFade, true), m = this.m
+    const pieces = new Map<string, number[]>(), look = pictureMaterial(this.pics, this.flatFade, true, !!this.o.shade), m = this.m
     for (const a of this.areas) { const i = a.list[0]!, k = `${Math.floor(m[i * 16 + 12]! / (AREA * 8))},${Math.floor(m[i * 16 + 14]! / (AREA * 8))}`, l = pieces.get(k); if (l) l.push(...a.list); else pieces.set(k, [...a.list]) }
     for (const list of pieces.values()) {
       const card = new THREE.PlaneGeometry(2, 2), x = new THREE.InstancedMesh(card, look, list.length), rows = new Float32Array(list.length); let high = 0
@@ -533,17 +592,24 @@ export class Woods {
   }
   /** Weaker machines see the simple versions sooner. */
   private reach() {
-    const q = this.ctx.renderer.quality; weak.value = q ? 0 : 1
-    if (q === this.level) return
-    this.level = q; this.ahead.set(0, 0, 0); this.near = [8, 14, 24][q]!; this.mid = [32, 55, 68][q]!; this.wait = 0
+    const q = this.ctx.renderer.quality as 0 | 1 | 2, own = this.o.ranges
+    weak.value = q ? 0 : 1
+    if (q === this.level && typeof own !== 'function') return
+    const [near, mid] = !own ? [[8, 14, 24][q]!, [32, 55, 68][q]!] : typeof own === 'function' ? own(q, this.angle) : own[q]!
+    if (q === this.level && near === this.near && mid === this.mid) return
+    this.level = q; this.ahead.set(0, 0, 0); this.near = near; this.mid = mid; this.wait = 0
+    if (this.o.shade && this.shadow?.sunMap === (this.night?.map ?? this.o.shade)) extras.uniforms.uRlDeep.value.x = mid
     for (const { at, small, full, fine } of this.fades) { const a = this.near * full, b = this.mid * small; if (fine) at.set(-2, -1, a * 0.88, a); else if (this.few) at.set(a * 0.88, a, 1e8, 2e8); else at.set(a * 0.88, a, b * 0.9, b) }
     this.flatFade.set(this.mid * 0.9, this.mid, 1e8, 2e8)
   }
   private frame() {
-    this.reach(); eye.value.setFromMatrixPosition(this.ctx.camera.matrixWorld)
+    // The camera has its new place only after the scene, one picture too late for a glass that jumps to the eye.
+    if (this.o.inView && !this.ctx.camera.parent) this.ctx.camera.updateMatrixWorld()
+    this.reach(); this.overcast(); eye.value.setFromMatrixPosition(this.ctx.camera.matrixWorld)
     if ((this.flat || this.cards.length) && !this.pics.ready) this.pics.shoot(this.ctx.renderer.three)
     const cam = this.ctx.camera, v = cam.matrixWorld.elements, p = cam.projectionMatrix.elements, view = this.view, [w0, w1] = view; AHEAD.set(-v[8]!, -v[9]!, -v[10]!).normalize()
-    // It only grows, so aiming down sights and back again changes nothing.
+    // It only grows, so aiming down sights and back again changes nothing. A deep wood follows its glass, in steps.
+    if (this.o.inView && (Math.atan((1 + Math.abs(p[8]!)) / p[0]!) < w0! * 0.7 || Math.atan((1 + Math.abs(p[9]!)) / p[5]!) < w1! * 0.7)) view[0] = view[1] = 0
     view[0] = Math.max(w0!, Math.atan((1 + Math.abs(p[8]!)) / p[0]!)); view[1] = Math.max(w1!, Math.atan((1 + Math.abs(p[9]!)) / p[5]!))
     const moved = --this.wait <= 0 || eye.value.distanceToSquared(this.last) >= 2.2
     if (!moved && AHEAD.dot(this.ahead) > TURN && view[0] === w0 && view[1] === w1) return
@@ -576,6 +642,7 @@ export class Woods {
     for (const [a, b] of this.batches) a.n = b.n = 0
     for (const d of this.darks) d.n = 0
     RIGHT.set(v[0]!, v[1]!, v[2]!).normalize(); TOP.set(v[4]!, v[5]!, v[6]!).normalize(); SUN.copy(this.ctx.sky.sunDirection); if (SUN.y < 0.05) SUN.set(0, 1, 0)
+    const { shadowReach } = this.o, far = shadowReach === undefined ? Infinity : typeof shadowReach === 'function' ? shadowReach(this.angle) : shadowReach
     const planes = [SEEN, thrown].map((more) => [Math.cos(Math.min(1.5, this.view[0]! + more)), Math.sin(Math.min(1.5, this.view[0]! + more)), Math.cos(Math.min(1.5, this.view[1]! + more)), Math.sin(Math.min(1.5, this.view[1]! + more))])
     /** Whether a ball around C, counted from the eye, is in the widened picture. */
     const inside = (q: number[], r: number) => { const z = C.dot(AHEAD); return Math.abs(C.dot(RIGHT)) * q[0]! - z * q[1]! < r && Math.abs(C.dot(TOP)) * q[2]! - z * q[3]! < r }
@@ -590,7 +657,7 @@ export class Woods {
         if (d > a * 0.88 - 2 && B0.meshes[0] && B0.n < B0.meshes[0].instanceMatrix.count) { for (const q of B0.meshes) this.put(q, B0.n, i); B0.n++ }
       }
       // The shadow runs from the tree down to the ground, and a little further where the land falls.
-      const long = (half * 2 + 3) / SUN.y, steps = Math.ceil(long / r); let hits = false
+      const long = Math.min((half * 2 + 3) / SUN.y, far / Math.max(0.02, Math.hypot(SUN.x, SUN.z))), steps = Math.ceil(long / r); let hits = false
       for (let k = 0; k <= steps && !hits; k++) { const l = (k / steps) * long; C.set(x - SUN.x * l, y - SUN.y * l, z - SUN.z * l); hits = inside(planes[1]!, r) }
       if (!hits) continue
       // Every map is a square around a point ahead, wider the further ahead it lies. The key says from how far on this tree is in it.
@@ -601,10 +668,10 @@ export class Woods {
   }
   /** These go when the woods go. */
   keep(...things: { dispose(): void }[]) { this.trash.push(...things) }
-  dispose() { this.object.removeFromParent(); for (const c of this.colliders) c.remove(); for (const t of this.trash) t.dispose() }
+  dispose() { const s = this.o.shade ? this.shadow : undefined; if (s && s.sunMap === (this.night?.map ?? this.o.shade)) s.sunMap = null; this.object.removeFromParent(); for (const c of this.colliders) c.remove(); for (const t of this.trash) t.dispose() }
 }
 /** Plants exactly what you list: an avenue, a hedge around a garden, a palm at every corner. */
-export const plant = (ctx: Ctx, list: readonly Plant[], o?: { solid?: boolean; ground?: (x: number, z: number) => number; /** For many thousands of plants over kilometres that somebody drives or flies past. */ wide?: boolean }) => new Woods(ctx, list, o)
+export const plant = (ctx: Ctx, list: readonly Plant[], o?: { solid?: boolean; ground?: (x: number, z: number) => number; /** For many thousands of plants over kilometres that somebody drives or flies past. */ wide?: boolean } & WoodsView) => new Woods(ctx, list, o)
 
 const GROWS: Record<LandLook, { kinds: Partial<Record<TreeKind, number>>; count: number; tint?: ColorLike }> = {
   temperate: { kinds: { oak: 3, birch: 2, pine: 2, bush: 3 }, count: 4500 }, dry: { kinds: { oak: 2, cypress: 1.5, pine: 1, bush: 4, dead: 0.4 }, count: 3200, tint: '#8f8a5c' },
@@ -629,7 +696,7 @@ export function forest(ctx: Ctx, o: ForestOptions = {}): Woods {
   }
   const g = t ? (x: number, z: number) => t.height(x, z) - t.slope(x, z) * 0.2 : undefined
   t?.shade(list.map((p) => ({ x: p.x, z: p.z, radius: TREE_SIZE[p.kind].spread * (p.size ?? 1) * 0.95, dark: TREE_SIZE[p.kind].trunk ? 0.55 : 0.4 })))
-  const woods = new Woods(ctx, list, { solid: o.solid, ground: g, wide: o.wide })
+  const woods = new Woods(ctx, list, { solid: o.solid, ground: g, wide: o.wide, inView: o.inView, ranges: o.ranges, shadowReach: o.shadowReach, share: o.share, shade: o.shade })
   if (t && o.litter) litter(ctx, woods, t, list, seed, typeof o.litter === 'object' ? o.litter.avoid : undefined)
   return woods
 }

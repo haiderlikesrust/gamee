@@ -141,6 +141,17 @@ const KINDS: Record<TemplateId, Kind> = {
     ],
     mind: 'The boats are designs of their own, with no numbers, flags, badges or stickers. The buoys carry no writing.',
   },
+  hunt: {
+    name: 'realistic hunting game', from: ['low', 'side', 'shoulder'], grown: true,
+    plays: 'a quiet stalk through an old autumn forest at sunrise, one hunter in a long coat and a small group of red deer',
+    moments: [
+      'a stag with wide antlers lifts his head in a clearing, low golden sun behind him, his breath in the cold air',
+      'the hunter crouches between tall ferns, a wooden rifle across his arm, deer grazing far away between the trunks',
+      'three stags cross a mossy hollow in single file while the mist still lies on the ground',
+      'the hunter stands beside a huge old oak and listens, leaves drifting down around him',
+    ],
+    mind: 'The animals are alive and unhurt, and no weapon points at the viewer. No blood. The coat, the hat and the rifle are designs of their own, with no badges or writing.',
+  },
   planerace: {
     name: 'realistic air racing game', from: ['low', 'front', 'side', 'above'],
     plays: 'a race of small fast propeller planes between tall striped cones of cloth, low over the sea and along a mountain coast',

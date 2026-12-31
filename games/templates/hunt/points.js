@@ -1,0 +1,26 @@
+import { BOAR, PAY } from './tune.js'
+
+// What an animal is worth: a stag most, a wild boar and a fox a little less, a hind six tenths of an ordinary stag, a young one nothing. No picture and no chance in here: the same hunt gives the same points, also when our server plays it again.
+// Six tenths are paid when it lies, the rest when the hunter has gone to it. Carrying it to the camp pays half of it again: his time against
+// more points. Walking around, waiting and shooting at trees pay nothing.
+
+/** o: kind, zone, far (metres), q (how strong it is), alarm (of its herd when the shot fell), chain (hits in a row before), level. Gives { worth, words }. */
+export function worthOf({ kind = 'red', zone, far, q, alarm, chain, level }) {
+  if (kind === 'calf') return { worth: 0, words: ['Too young to be taken'] }
+  const words = []; let k = kind === 'hind' ? PAY.hind : kind === 'boar' || kind === 'fox' ? PAY[kind][0] + PAY[kind][1] * q : PAY.trophy[0] + PAY.trophy[1] * q
+  k *= PAY.hit[zone] ?? PAY.hit.body; if (zone === 'lungs') words.push('Clean shot')
+  const close = PAY.near.find(([m]) => far <= m); if (close) { k *= close[1]; words.push(close[2]) } else if (far >= PAY.long[0]) { k *= PAY.long[1]; words.push(PAY.long[2]) }
+  if (alarm < 0.35) { k *= PAY.unseen; words.push('Unnoticed') }
+  if (chain > 0) { k *= 1 + PAY.chain * Math.min(3, chain); words.push(`${chain + 1} in a row`) }
+  return { worth: Math.round(PAY.base * k * PAY.level[level]), words }
+}
+export function createPoints(ctx, { level }) {
+  const pay = (n) => ctx.run.add(Math.round(n))
+  return {
+    /** Struck. What is paid later is known now. */ hit(m, far, alarm, chain) { m.worth = worthOf({ kind: m.kind, zone: m.hit.zone, far, q: m.q, alarm, chain, level }); m.worth.far = far; return m.worth },
+    /** A boar that comes at him is stopped by another shot. */ stopped(m) { if (!m.worth) return; m.worth.worth = Math.round(m.worth.worth * BOAR.stopped); m.worth.words.push('Stopped its charge') },
+    /** It lies. */ lies(m) { if (!m.worth || m.paid) return 0; m.paid = 1; return pay(m.worth.worth * PAY.fall) },
+    /** He is beside it. */ taken(m) { if (!m.worth || m.paid !== 1) return 0; m.paid = 2; return pay(m.worth.worth * (1 - PAY.fall)) },
+    /** He has carried it to the camp. */ home(m) { if (!m.worth || m.paid !== 2) return 0; m.paid = 3; return pay(m.worth.worth * PAY.home) },
+  }
+}

@@ -49,6 +49,14 @@ const IDEAS: Record<TemplateId, readonly string[]> = {
     'Power boat race past a lighthouse, side by side around every buoy',
     'A boat racing game with loud engines and a very calm captain',
   ],
+  hunt: [
+    'Realistic deer hunting in a misty forest at sunrise',
+    'Stalk one old stag through the woods, with the wind as your worst enemy',
+    'A quiet hunting game where patience is worth more than aim',
+    'Deer hunting with three tags and ten cartridges, every clean shot counts',
+    'Deer hunt in an autumn forest with a very sleepy ranger',
+    'Follow hoof prints through the ferns to the biggest antlers in the wood',
+  ],
   planerace: [
     'Realistic plane race through striped gates along a mountain coast',
     'Air race at dusk, eight propeller planes and three laps low over the sea',

@@ -180,7 +180,7 @@ describe('what cannot be done', () => {
   test('one list, and one switch in it', () => {
     // What only one of our games cannot do is missing there and nowhere else.
     expect(missing()).toEqual(CAN_IDS.filter((id) => !CAN[id].only))
-    for (const template of ['motorsport', 'gunrace', 'boatrace', 'planerace', 'bikerace']) expect(missing({ template })).toEqual(CAN_IDS.filter((id) => !CAN[id].only || [CAN[id].only].flat().some((t) => t === template)))
+    for (const template of ['motorsport', 'gunrace', 'boatrace', 'planerace', 'bikerace', 'hunt']) expect(missing({ template })).toEqual(CAN_IDS.filter((id) => !CAN[id].only || [CAN[id].only].flat().some((t) => t === template)))
     for (const id of CAN_IDS) { expect(CAN[id].says).toMatch(/^[A-Z].*\.$/); expect(CAN[id].says.length).toBeLessThan(230) }
   })
 })

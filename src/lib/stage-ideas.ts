@@ -31,6 +31,13 @@ export const GAMES: Partial<Record<TemplateId, Game>> = {
     places: ['past|a lighthouse that needs glasses', 'through|an arch of rock with a grumpy echo', 'past|a whale with a front row seat', 'past|a harbour wall full of cheering cousins', 'below|cliffs full of nosy seagulls', 'past|a yacht that is always in the way', 'past|a beach for exactly one person', 'around|buoys that ring when you touch them', 'below|a bridge where everybody waves', 'past|a village that holds its breath', 'past|a rubber duck the size of a church', 'over|the deepest blue in the country'],
     twists: ['Every rival has a silly name and dry socks', 'The rival with the pink towel is the one to fear', 'Second place has to swim home', 'One rival always waves at the camera', 'The loser scrubs every deck', 'The harbour master holds the lap record', 'The gulls have already picked a winner', 'The last buoy decides everything', 'Your boat is striped like a wasp', 'A dolphin swims along with the leader', 'Everybody gets wet and only one gets a towel', 'Your captain only talks in knots'],
   },
+  // One wood, one morning and one hunter.
+  hunt: {
+    say: (h, p) => `A realistic deer hunt ${p}. You are ${h}.`,
+    heroes: ['a librarian who is good at being quiet', 'a butler on his morning off', 'a violinist with very soft shoes', 'a postwoman who knows every path', 'a retired mime', 'a watchmaker with a lot of patience', 'a grandpa who hears everything', 'a tea maker who never hurries', 'a night guard who loves mornings', 'a painter looking for the right brown', 'a yoga teacher who can kneel for hours', 'a cook who only wanted mushrooms'],
+    places: ['in|a wood that is older than the king', 'between|ferns as tall as a child', 'beside|an oak with a bad temper', 'in|a mist that smells of apples', 'around|a clearing where nobody speaks', 'below|branches full of gossiping birds', 'past|a boulder that looks like an aunt', 'in|a forest that holds its breath', 'along|a path that forgot where it goes', 'in|the first light of the year', 'past|a signpost with no opinion', 'between|trees that have seen it all'],
+    twists: ['The oldest stag has never been seen twice', 'The wind always takes the side of the deer', 'One twig can spoil the whole morning', 'The biggest antlers belong to the shyest stag', 'The ranger counts every cartridge', 'The deer have a lookout and he is very good', 'Whoever waits longest wins', 'The birds tell on you', 'Your boots squeak a little', 'The best shot is the one nobody hears coming', 'The sun is up in five minutes', 'A fox is watching you'],
+  },
   // One coast, one evening and one plane. The places are what lies under the course.
   planerace: {
     say: (h, p) => `A realistic plane race ${p}. You are ${h}.`,
@@ -193,6 +200,13 @@ const TURNS: Partial<Record<TemplateId, Turn[]>> = {
     turn('wasp', 'Black and yellow', 'Your boat is black and yellow.', /\b(?:black|yellow|wasp)\b/i), turn('whale', 'Add a whale', 'A whale jumps out of the sea.', /\bwhales?\b/i),
     turn('balloons', 'Add balloons', 'Hot air balloons float over the sea.', /balloons?/i), turn('names', 'Name the rivals', 'Every rival has a name and a number.', /\bnames?\b/i),
   ],
+  hunt: [
+    turn('shy', 'Shyer deer', 'The deer are very hard to surprise.', /hard|easy|shy/i), turn('easy', 'Trusting deer', 'The deer are easy to get close to.', /hard|easy|shy/i),
+    turn('one', 'One cartridge', 'There is only one cartridge.', /cartridges?|bullets?/i), turn('long', 'A longer hunt', 'A hunt takes ten minutes.', /\bminutes?\b/i),
+    turn('noprints', 'No prints', 'A stag that runs on leaves no prints.', /\bprints?\b/i), turn('quick', 'A quick hunt', 'A hunt takes three minutes.', /\bminutes?\b/i),
+    turn('big', 'Bigger herds', 'The herds are bigger.', /\bherds?\b/i), turn('names', 'Name the stags', 'Every stag has a name.', /\bnames?\b/i),
+    turn('boars', 'More wild boars', 'More wild boars live in the wood.', /\bboars?\b/i),
+  ],
   planerace: [
     turn('champion', 'Add a champion', 'The champion starts right beside you.', BOSS), turn('rough', 'Rough air', 'The air is rough and the planes shake.', /rough|\bgusts?\b|\bwind/i),
     turn('calm', 'Calm air', 'The air is calm.', /\bcalm\b/i), turn('short', 'Just one lap', 'A race has one lap.', /\blaps?\b/i),
@@ -297,7 +311,7 @@ const TURNS: Partial<Record<TemplateId, Turn[]>> = {
     turn('secret', 'Hide a card', 'Every rival hides one secret card.', /secret|hides?\b/i), turn('traps', 'Add trap cards', 'Some creatures lie in wait and jump out.', /\btraps?\b|in wait/i),
   ],
 }
-const SKY: Partial<Record<TemplateId, Turn[]>> = { cards: [], puzzle: [], motorsport: [], gunrace: [], boatrace: [], planerace: [], bikerace: [] }
+const SKY: Partial<Record<TemplateId, Turn[]>> = { cards: [], puzzle: [], motorsport: [], gunrace: [], boatrace: [], planerace: [], bikerace: [], hunt: [] }
 /** Everything a game can offer, for the test and for finding a sentence again. */
 export const turnsOf = (template: TemplateId): Turn[] => {
   const own = TURNS[template] ?? [], sky = SKY[template] ?? [NIGHT, SNOW, FOG, RAIN]

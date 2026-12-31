@@ -19,6 +19,7 @@ import { saidTogether } from '../plan-together'
 import { templatesOnDisk } from '../templates'
 import { build, HARD, kindFor, KINDS, LENGTH, moodFor, NEVER, NEVER_CALM, type Kind as About } from './bank'
 import { CAN, CAN_IDS, canHere, cannotIn, isMoney, madeHere, PLAIN, saysOf, viewIn, withoutLook, type Found, type Made } from './can'
+import { HUNT_TOGETHER } from './cannot-hunt'
 import { coinQuestions, contestsIn, heldToLimits, payFor, PRIZES } from './coins'
 import { isPaidOut } from './locks'
 import { questionsFromModel } from './model'
@@ -66,15 +67,15 @@ export interface Desk {
 
 /** Other people as somebody to beat, or as somebody to play with. */
 const AS_FRIENDS = /co ?-?op|together|friends?|amigos|amis|freund|team ?up|squad/i
-export function togetherQuestion({ rivals }: Pick<About, 'rivals'>, quote: string, prompt: string): Question {
+export function togetherQuestion({ rivals }: Pick<About, 'rivals'>, quote: string, prompt: string, /** The game it starts from. */ template?: string): Question {
   const helpers = AS_FRIENDS.test(quote) && !/(?:against|versus|vs|beat|fight|contra|contre|gegen)/i.test(quote)
   const against: [string, string] = ['Yes, against the computer', `The player is up against ${rivals} run by the computer.`]
   const beside: [string, string] = ['Yes, with helpers run by the computer', 'Helpers run by the computer are at the side of the player.']
   const alone: [string, string] = ['No, the player is alone', 'The player is on their own.']
-  const q = helpers
-    ? build('together', 'together', ['Shall the computer take the part of the others for now?', beside, against, alone])
+  const q = template === 'hunt' ? build('together', 'together', [HUNT_TOGETHER.ask!, ...HUNT_TOGETHER.ways!.map(([text, line]) => [text, line] as [string, string])])
+    : helpers ? build('together', 'together', ['Shall the computer take the part of the others for now?', beside, against, alone])
     : build('together', 'together', ['Shall it be against computer opponents for now?', against, ...(/team|squad|\d ?(?:v|vs) ?\d/i.test(prompt) ? [['Yes, team against team', `The player is in a team run by the computer, against another team of ${rivals}.`] as [string, string]] : []), alone])
-  return { ...q, says: CAN.together.says, cannot: 'together', quote: quote.slice(0, 120), step: 'core' }
+  return { ...q, says: saysOf('together', undefined, template), cannot: 'together', quote: quote.slice(0, 120), step: 'core' }
 }
 
 /** The description says itself whether people play alone, as a team or against each other. */
@@ -131,7 +132,7 @@ export function deskFor(typed: string, start: Start, moments: Moment[], made: Ma
   // Against whom they play is what happens minute by minute. How it ends has to be asked again when nobody else is there.
   const meet = read.cannot.find((f) => f.id === 'together')
   if (meet && !AS_FRIENDS.test(meet.quote)) read.said.add('play')
-  const others = together && togetherQuestion(about, together.quote, prompt)
+  const others = together && togetherQuestion(about, together.quote, prompt, made.template)
   const alone: Question[] = others && read.said.has('end') ? [{ ...build('alone', 'end', about.end), step: 'core', after: { question: others.id, answers: [others.answers.at(-1)!.id] } }] : []
   const ours = [...(others ? [others] : []), ...clashes(read), ...alone, ...coins]
   // Somebody said who earns coins, and neither the plan nor we could make an offer for step 3 from it.
@@ -143,7 +144,7 @@ export function deskFor(typed: string, start: Start, moments: Moment[], made: Ma
   // Neither of them stops anything, and the builder reads the words themselves.
   const view = !start.close ? null : viewIn(prompt, [SEEN_FROM[base], start.second && SEEN_FROM[start.second]])
   const beside: Note[] = [...(start.close && !start.chosen ? leftOver(prompt, base, start.second, start.leftOut) : []), ...(view ? [{ wish: view.quote, says: view.says, id: 'view' }] : [])]
-  return { prompt, kind, about, base, ...(start.second && { second: start.second }), ...(start.leftOut && { leftOut: start.leftOut }), moments, made, read, ours, notes: [...beside, ...notesFor(each.filter((f) => f !== together && f !== prize), made.look).slice(0, BRIEF_LIMITS.not - rule.length - beside.length), ...rule], offered, shaped, loose }
+  return { prompt, kind, about, base, ...(start.second && { second: start.second }), ...(start.leftOut && { leftOut: start.leftOut }), moments, made, read, ours, notes: [...beside, ...notesFor(each.filter((f) => f !== together && f !== prize), made.look, made.template).slice(0, BRIEF_LIMITS.not - rule.length - beside.length), ...rule], offered, shaped, loose }
 }
 
 /** A payment we could not make a rule of, with its number when there is only one. */
@@ -192,9 +193,9 @@ export const ruleNote = (wishes: string[]): Note[] => (wishes.length ? [{ wish: 
 const sentenceWith = (prompt: string, quote: string) => prompt.split(/(?<=[.!?;])\s+|\n+/).find((s) => s.includes(quote)) ?? quote
 
 /** One sentence is said once, about every wish it belongs to. */
-function notesFor(found: Found[], look: Made['look']): Note[] {
+function notesFor(found: Found[], look: Made['look'], template?: string): Note[] {
   const ids = [...new Set(found.map((f) => f.id))]
-  return ids.map((id) => ({ wish: found.filter((f) => f.id === id).map((f) => f.quote).join(', ').slice(0, BRIEF_LIMITS.line), says: saysOf(id, look), id })).slice(0, BRIEF_LIMITS.not)
+  return ids.map((id) => ({ wish: found.filter((f) => f.id === id).map((f) => f.quote).join(', ').slice(0, BRIEF_LIMITS.line), says: saysOf(id, look, template), id })).slice(0, BRIEF_LIMITS.not)
 }
 
 /** What makes a game. Once all of it is said, nothing is asked. */

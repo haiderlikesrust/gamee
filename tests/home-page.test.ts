@@ -73,25 +73,15 @@ describe('the first screen', () => {
 })
 
 describe('the three stars', () => {
-  test('a game that is not there yet has no way to play it, one small pill and nothing more', async () => {
+  test('all three can be played, and nothing says that it is still being made', async () => {
     const html = await page()
-    for (const id of ['hunting'] as const) {
-      expect(starters().some((s) => (s.id as string) === KINDS[id])).toBe(false)
-      const star = stars().find((s) => s.id === id)!
-      expect([star.game, star.making]).toEqual([null, true])
-      expect(html).not.toContain(`/try/${KINDS[id]}`)
-      expect(html).not.toContain(`start=${KINDS[id]}`)
-    }
-    // On the first screen and further down.
-    expect(html.match(/In the making/g)).toHaveLength(2)
-    expect(words(html)).not.toMatch(/coming soon|next on ploot|play (racing|hunting)|playable soon/i)
+    for (const star of stars()) { expect(star.making).toBe(false); expect(star.game).not.toBeNull(); expect(html).toContain(`href="${star.game!.tryPath}"`) }
+    expect(html).not.toMatch(/In the making/); expect(words(html)).not.toMatch(/coming soon|next on ploot|playable soon/i)
     const scenes = section(html, 'stars').match(/<li .*?<\/li>/gs)!
-    expect(scenes).toHaveLength(3)
-    expect(scenes.map((s) => /<a |<button/.test(s))).toEqual([true, true, false])
+    expect(scenes.map((s) => /<a |<button/.test(s))).toEqual([true, true, true])
   })
   test('the same window gets its Play button as soon as the game is on the list, and only then', () => {
-    // The car race is finished, so only the hunting can be in the making.
-    for (const [id, left] of [['car', 1], ['hunting', 0]] as const) {
+    for (const [id, left] of [['car', 0], ['hunting', 0]] as const) {
       const now = stars([...ready.filter((s) => !(Object.values(KINDS) as string[]).includes(s.id)), added(KINDS[id])]), star = now.find((s) => s.id === id)!
       expect(star).toMatchObject({ name: `The ${KINDS[id]}`, making: false, game: { tryPath: `/try/${KINDS[id]}`, createPath: `/create?start=${KINDS[id]}` } })
       expect(now.filter((s) => s.making)).toHaveLength(left)

@@ -59,6 +59,19 @@ function hookMaterials() {
   })
 }
 
+/**
+ * Cut-out leaves and fur tell the lens a fixed share of sunlight. Without it the lens takes how much of a dot they cover for that share,
+ * so every edge gets a black outline and the inside no contact shade. Give a material, or an object to do all cut-out materials on it.
+ */
+export function share(m: THREE.Material | THREE.Object3D, value = 0.45) {
+  if ((m as THREE.Object3D).isObject3D) {
+    (m as THREE.Object3D).traverse((o) => { const x = (o as THREE.Mesh).material; for (const k of Array.isArray(x) ? x : x ? [x] : []) if (k.alphaToCoverage && k.blending === THREE.NormalBlending && !k.transparent) share(k, value) })
+    return
+  }
+  const k = m as THREE.Material; if (!k.alphaToCoverage && k.blending !== THREE.CustomBlending) k.needsUpdate = true
+  k.blending = THREE.CustomBlending; k.blendSrc = THREE.OneFactor; k.blendDst = THREE.ZeroFactor; k.blendSrcAlpha = THREE.ConstantAlphaFactor; k.blendDstAlpha = THREE.ZeroFactor; k.blendAlpha = value
+}
+
 // ---- Shader parts -----------------------------------------------------------
 
 function swap(name: string, changes: [RegExp | string, string][]) {
@@ -267,7 +280,7 @@ export function realLight(ctx: Ctx, o: RealLightOptions = {}): RealLight {
     // What the creator chose for the light was handed to the sky of the core.
     sky = realSky(ctx.scene, renderer, ctx.theme, skyOptions(o), oldSky['picked'])
     renderer.onLost = onLost; renderer.onRestored = onRestored
-    stepInFor(old, renderer, ['render', 'resize', 'adapt', 'setQuality', 'sample', 'compile', 'begin', 'allocate', 'cutTo'], ['post', 'shadow', 'quality', 'scale', 'width', 'height', 'drawCalls', 'triangles', 'onQuality', 'onLost', 'onRestored'])
+    stepInFor(old, renderer, ['render', 'resize', 'adapt', 'setQuality', 'sample', 'compile', 'begin', 'allocate', 'cutTo'], ['post', 'shadow', 'trails', 'quality', 'scale', 'width', 'height', 'drawCalls', 'triangles', 'onQuality', 'onLost', 'onRestored'])
     stepInFor(oldSky, sky, ['set', 'look', 'bake', 'frame'], ['sun', 'hemi', 'fog', 'sunDirection', 'time', 'weather', 'mood', 'fixed', 'onChange'])
   }
   renderer.aiming = () => (ctx.player as { aim?: number } | null)?.aim ?? 0

@@ -10,6 +10,7 @@ import { negatedIn } from '../genres'
 import { buybackInPrompt } from '../read/buyback'
 import { canPay } from '../read/times'
 import { flat } from '../read/words'
+import { HUNT_ALONE, HUNT_CANNOT, type HuntCannot } from './cannot-hunt'
 import { RACE_CANNOT, saidIn, type RaceCannot } from './cannot-race'
 import { lookSays, looksIn, viewWished, type View } from './looks'
 import { ABROAD, FINE, MORE } from './more-words'
@@ -18,7 +19,7 @@ import { ABROAD, FINE, MORE } from './more-words'
 // read it, so nothing is promised in one place and refused in another. When something becomes possible, set `can` to
 // true here: its sentence is gone, the question that waited for it is asked, and a wish that was put aside can be added.
 
-export type CanId = 'together' | 'format' | 'pot' | 'paying' | 'entry' | 'luck' | 'first' | 'self' | 'holders' | 'price' | 'othermoney' | 'invites' | 'look' | 'flat' | 'files' | 'common' | 'trade' | 'admin' | 'brands' | 'people' | 'chat' | 'write' | 'saves' | 'making' | 'internet' | 'platform' | 'device' | 'adult' | RaceCannot
+export type CanId = 'together' | 'format' | 'pot' | 'paying' | 'entry' | 'luck' | 'first' | 'self' | 'holders' | 'price' | 'othermoney' | 'invites' | 'look' | 'flat' | 'files' | 'common' | 'trade' | 'admin' | 'brands' | 'people' | 'chat' | 'write' | 'saves' | 'making' | 'internet' | 'platform' | 'device' | 'adult' | RaceCannot | HuntCannot
 
 export interface Entry {
   /** Only games that start from this one, or from one of these, cannot do it. */
@@ -277,6 +278,7 @@ export const CAN: Record<CanId, Entry> = {
   },
   // ---- Only one of our games cannot do these
   ...RACE_CANNOT,
+  ...HUNT_CANNOT,
 }
 export const CAN_IDS = Object.keys(CAN) as CanId[]
 /** It is about some of our games, and this is none of them. */
@@ -424,6 +426,6 @@ export function cannotSay(text: string, look?: GameLook, rooms?: Made['rooms'], 
   return first ? { id: first.id, says: saysOf(first.id, look, template), quote: first.quote } : null
 }
 /** The sentence of an entry. look: how this game is drawn, so the one about another look says what it does look like. template: the game it starts from. */
-export const saysOf = (id: CanId, look?: GameLook, template?: string) => saidIn(id, template) ?? (id === 'look' && look ? lookSays(look) : CAN[id].says)
+export const saysOf = (id: CanId, look?: GameLook, template?: string) => saidIn(id, template) ?? (id === 'together' && template === 'hunt' ? HUNT_ALONE : null) ?? (id === 'look' && look ? lookSays(look) : CAN[id].says)
 /** What is told about a wish that was put aside, by its id. Null when the list does not know it. */
 export const entryOf = (id: string) => (Object.hasOwn(CAN, id) ? CAN[id as CanId] : null)

@@ -1,0 +1,77 @@
+// Every number that decides something and is no dial. Metres, seconds, radians.
+
+export const LAND = {
+  /** Land that one can walk on, from its middle. The last metres slow him down until he stands. */ radius: 112, soft: 7,
+  /** Where he comes in. */ start: { x: 6, z: -52, yaw: 0 },
+}
+export const WALK = {
+  /** Metres a second: crouched, walking, running, and while the rifle is at the shoulder. */ low: 0.85, walk: 1.55, run: 3.9, aim: 0.55,
+  /** With an animal on his shoulders, and how fast he gets going with it. He keeps this much more from every trunk. */ load: 1.28, loadStart: 1.1, loadTurn: 1.5, loadKeep: 0.3,
+  /** How fast he gets going and stops, metres a second each second. */ start: 2.4, hurry: 3.4, stop: 4.2,
+  /** How fast he turns on his way, radians a second: standing and running. */ turn: 3.1, turnRun: 2.1,
+  /** Half his width: nearer to a trunk he never comes. */ wide: 0.3, /** What he keeps from the bark of a standing tree and of low things, so that shoulder, elbow and rifle have room. */ keep: 0.52, keepLow: 0.36, /** Metres he comes forward when he kneels, and when he gets up. */ down: 0.33, rise: 0.25,
+}
+/** Lifting an animal and laying it down. Seconds since he kneels beside it. */
+export const LIFT = {
+  /** First he kneels down. */ first: 0.85, /** It lies on his shoulders. He gets up. He stands. */ on: 2.3, rise: 2.65, up: 4.6, /** Seconds of the knee under the weight: up and down. */ slowUp: 1.45, slowDown: 1.15,
+  /** Laying down: it leaves his shoulders, lies, he gets up. */ off: 1.2, lies: 2.15, done: 2.5, /** Metres before him where it lies then: on his knee he is 0.65 further on. */ ahead: 1.3,
+}
+/** A small animal in one hand: quicker, and nearer to him. */
+export const HAND = { first: 0.7, on: 1, rise: 1.15, up: 2.2, slowUp: 0.85, slowDown: 0.9, off: 0.5, lies: 1.45, done: 1.65, ahead: 1.15 }
+/** How this one is lifted and laid down. */
+export const liftOf = (m) => (KIND[m?.kind]?.hand ? HAND : LIFT)
+/** All tags used and an animal still out there: seconds he has to stand still before the hunt ends. */
+export const RESTS = 10
+export const EYE = { stand: 1.62, low: 1.14, knee: 1.06 }
+export const RIFLE = {
+  /** Metres a second out of the barrel. */ speed: 820, /** Sighted in at this distance. */ zero: 50, gravity: 9.81, /** Nothing is hit beyond. */ far: 320,
+  /** Seconds until the rifle is at the shoulder, and until it is down again. */ up: 0.62, down: 0.34, /** Seconds to kneel. */ knee: 0.85,
+  /** Seconds from the shot to the bolt, and the bolt itself. */ wait: 0.5, bolt: 1.75,
+  /** Unrest of the sight in radians: standing, crouched, on the knee. */ sway: [0.0034, 0.0022, 0.0011], /** Moving, out of breath, breath held. */ moving: 2.4, tired: 1.6, held: 0.22,
+  /** Room the rifle needs before him, and beside its barrel. When a trunk is in it he takes a step aside or back first. */ long: 1.3, slim: 0.13, /** Seconds he tries that each way before he aims all the same. */ tries: 1.3,
+  /** Seconds one can hold the breath, and seconds to get it back. */ breath: 4, back: 5,
+  /** Blow of the shot, radians, and how fast the sight comes back. */ kick: 0.026, settle: 3.4,
+  /** Width of the view through the glass, radians, at each setting. */ glass: [0.226, 0.15, 0.1],
+}
+/** What one animal can notice. Distances in metres for a red deer that stands in the open on a clear day. */
+export const SENSE = {
+  see: 72, hear: 65, smell: 125,
+  /** By pace: still, crouched, walking, running. */ shows: [0.35, 0.55, 1, 1.5], sounds: [0, 0.2, 0.55, 1.15], /** Standing, crouched, on the knee. */ low: [1, 0.62, 0.4],
+  /** A head that is down in the grass sees less. */ grazing: 0.42,
+  /** Alarm: head up, stiff, flight. */ up: 0.35, stiff: 0.7, flee: 1, /** How fast it calms down, in a second. */ calm: 0.14, calmStiff: 0.07,
+  /** A shot drives off what is this near, and lifts heads further away. */ shot: 95, far: 210,
+}
+/** Size of the drawn body, metres a second he walks with one on his shoulders, how well it sees, hears and smells beside a deer, and where its legs stand (metres ahead, behind, to the side, before size). */
+export const KIND = {
+  red: { size: 1, load: 1.28 }, hind: { size: 0.87, load: 1.42 }, calf: { size: 0.66, load: 1.52 },
+  boar: { size: 1 / 1.75, load: 1.3, see: 0.55, hear: 1.1, smell: 1.15, legs: [0.36, -0.98, 0.16] },
+  fox: { size: 1 / 3.2, load: 1.6, see: 0.95, hear: 1.3, smell: 1.25, legs: [0.4, -0.9, 0.11], hand: true },
+}
+/** A wild boar that is hit and does not fall may turn on him. It says so long before it comes, comes in a line one can step out of, and once only. */
+export const BOAR = {
+  /** Chance by the place of the hit, and how near he has to be. */ turns: { lungs: 0.4, body: 0.75, leg: 0.85 }, from: 48,
+  /** Seconds it stands, faces him and stamps before it comes. Longer when he is nearer than `near`. */ warns: 2.4, close: 3.1, near: 15,
+  /** Metres a second, radians a second it can turn on its way, and from `sure` metres on it hardly bends any more. */ fast: 7, turn: 1.7, sure: 8.5, bend: 0.2,
+  /** Metres beside its line in which it catches him. */ wide: 0.55, /** What a hit that stops it is worth more. */ stopped: 1.25,
+}
+/** Knocked down: seconds until he sits, starts to get up and stands. Metres a second he is thrown. */
+export const FALL = { sits: 0.55, rise: 1.7, up: 3.7, thrown: 2.6 }
+export const DEER = {
+  walk: 1.05, wander: 0.85, trot: 3.6, run: 9.2, /** Radians a second it can turn: calm and in flight. */ turn: 1.15, turnRun: 1.75,
+  /** Metres of a flight, and seconds of gallop before it trots. */ far: [75, 125], gallop: 6.5, /** Seconds until they graze again. */ wary: 14,
+  /** Room it needs beside a trunk. */ wide: 0.55,
+}
+/** A wild boar: a quick short trot, a short gallop, soon at its roots again. */
+export const HOG = { ...DEER, walk: 0.95, wander: 0.75, trot: 2.8, run: 7.2, turn: 1.4, turnRun: 2, far: [60, 105], gallop: 5, wary: 9 }
+/** A fox: always on its way from one place to the next in a light trot, gone in a few leaps, and long on its guard. */
+export const VIX = { ...DEER, walk: 2.5, wander: 2.3, trot: 3, run: 8.4, turn: 2.2, turnRun: 3, far: [70, 120], gallop: 6, wary: 16 }
+/** Points. Base times what the hit, the way there and the rest were worth. */
+export const PAY = {
+  base: 1000, fall: 0.6, hit: { lungs: 1.5, neck: 1.1, body: 0.9, leg: 0.5 }, /** What a strong stag is worth more. */ trophy: [0.88, 0.34], /** A hind, beside a stag. A young one is worth nothing and takes a tag all the same. */ hind: 0.6, /** A wild boar, by its strength. */ boar: [0.78, 0.3], /** A fox: small and shy, hard to come near and hard to hit. */ fox: [0.85, 0.15],
+  /** Brought to the camp: this share of what it was worth, on top. */ home: 0.5,
+  near: [[20, 1.35, 'Very close'], [35, 1.15, 'Close']], long: [80, 1.25, 'Long shot'], unseen: 1.3, chain: 0.1, level: [0.8, 1, 1.25],
+}
+/** Easy, normal, hard: how fast they notice something, and how much the sight moves. */
+export const LEVEL = { shy: [0.62, 1, 1.35], sway: [0.6, 1, 1.25] }
+/** Loudness of the ground under his feet. */
+export const LOUD = { grass: 0.75, needles: 0.7, leaves: 1.15, wet: 0.9, thicket: 1.1, rock: 0.8 }
