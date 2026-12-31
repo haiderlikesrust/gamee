@@ -132,7 +132,7 @@ const BOW = [0, 1, 0.97, 0.48, 0]
 export class Rig {
   readonly k: LegSizes
   /** Longest legs: stifle and hock never open beyond 163 degrees, the elbow never beyond 158. */
-  readonly hind: number; readonly fore: number
+  readonly hind: number; readonly fore: number; /** How far the knee of a fore leg folds at most, radians. A paw stands on a short cannon bone: there the elbow folds instead. */ wrist = 9
   readonly inv: THREE.Quaternion[] = []; readonly at: THREE.Vector3[]; private readonly seg: number[]; private readonly bowRest: number
   private readonly fan: number; private readonly chord: number; private readonly past: number; private readonly slope: number
   private readonly qp = Q(); private readonly qc = Q(); private readonly qh = Q(); private readonly ql = Q(); private readonly qa = Q(); private readonly qb = Q(); private readonly qf = Q()
@@ -233,7 +233,8 @@ export class Rig {
     } else {
       // The knee is locked while the leg carries. In the air the elbow follows its own curve and the knee folds as much as is left over.
       const rod0 = k.radius + k.cannon; let rod = rod0
-      if (air) { const near = lerp(0.3, 0.12, w.key), g = smooth(Math.min(w.s / near, (1 - w.s) / near)), e = lerp(Math.min(lerp(2.45, lerp(2.36, 1.38, clamp(w.fold) ** 0.75), Math.sin(Math.PI * clamp(w.s * 1.08) ** 0.85)), lerp(1.35, 2.45, clamp((d - 0.51) / 0.42))), w.elbow, w.key), x = d * d - (k.humer * Math.sin(e)) ** 2; rod = lerp(rod0, clamp(k.humer * Math.cos(e) + Math.sqrt(Math.max(x, 0)), 0.2, rod0), g) }
+      if (air) { const near = lerp(0.3, 0.12, w.key), g = smooth(Math.min(w.s / near, (1 - w.s) / near)), e = lerp(Math.min(lerp(2.45, lerp(2.36, 1.38, clamp(w.fold) ** 0.75), Math.sin(Math.PI * clamp(w.s * 1.08) ** 0.85)), lerp(1.35, 2.45, clamp((d - 0.51) / 0.42))), w.elbow, w.key), x = d * d - (k.humer * Math.sin(e)) ** 2, to = clamp(k.humer * Math.cos(e) + Math.sqrt(Math.max(x, 0)), 0.2, rod0)
+        if (this.wrist > 3) rod = lerp(rod0, to, g); else { const bend = Math.min(this.wrist, Math.acos(clamp((to * to - k.radius ** 2 - k.cannon ** 2) / (2 * k.radius * k.cannon), -1, 1))) * g; rod = Math.sqrt(k.radius ** 2 + k.cannon ** 2 + 2 * k.radius * k.cannon * Math.cos(bend)) } }
       const D = clamp(d, Math.abs(rod - k.humer) + 0.004, Math.min(ext, (k.humer + rod) * 0.9995)); w.miss = Math.abs(d - D)
       const th = -Math.acos(clamp((k.humer ** 2 + D * D - rod * rod) / (2 * k.humer * D), -1, 1)), rb = Math.atan2(-k.humer * Math.sin(th), D - k.humer * Math.cos(th)), c = Math.acos(clamp((k.radius ** 2 + rod * rod - k.cannon ** 2) / (2 * k.radius * rod), -1, 1)), c2 = Math.acos(clamp((k.cannon ** 2 + rod * rod - k.radius ** 2) / (2 * k.cannon * rod), -1, 1))
       p[0]!.copy(P); set(p[1]!, p[0]!, th, k.humer); set(p[2]!, p[1]!, rb + c, k.radius); set(p[3]!, p[2]!, rb - c2, k.cannon)

@@ -7,7 +7,7 @@ import type { GaitDials, Species, V3 } from './types'
 
 const D = 1.64, m = (x: number, y: number, z: number): V3 => [x * D, y * D, z * D]
 const ENDLESS: GaitDials = {
-  spring: 240, stride: 1, bounce: 0.3, walk: 1.3, trot: 2, run: 6.2, order: 'wolf', horns: false, steps: [0.86, 1.08, 1.12], track: 0.52, prints: true, flex: 1.45, hop: 0.4,
+  spring: 240, stride: 1, bounce: 0.3, walk: 1.3, trot: 2, run: 6.2, order: 'wolf', horns: false, steps: [0.86, 1.08, 1.12], track: 0.52, prints: true, flex: 1.45, hop: 0.4, curl: [0.5, 0.45], wrist: 1.05,
   build: {
     nose: m(0, -0.0955, 0.24), face: -0.387, carry: [0, 0.7, 0.5, 0], side: 1.3, sag: 0.75, tail: [-0.04, 0.3], prey: true,
     heads: { still: [0.5, -0.38], walk: [0.05, -0.42], trot: [0.0, -0.4], run: [0.16, -0.3], alert: [0.78, -0.33], warn: [-0.12, -0.36], charge: [0.05, -0.28], stalk: [-0.3, -0.24], howl: [0.98, 0.62], hurt: [0.1, -0.5] },
