@@ -205,7 +205,7 @@ const TURNS: Partial<Record<TemplateId, Turn[]>> = {
     turn('one', 'One cartridge', 'There is only one cartridge.', /cartridges?|bullets?/i), turn('long', 'A longer hunt', 'A hunt takes ten minutes.', /\bminutes?\b/i),
     turn('noprints', 'No prints', 'A stag that runs on leaves no prints.', /\bprints?\b/i), turn('quick', 'A quick hunt', 'A hunt takes three minutes.', /\bminutes?\b/i),
     turn('big', 'Bigger herds', 'The herds are bigger.', /\bherds?\b/i), turn('names', 'Name the stags', 'Every stag has a name.', /\bnames?\b/i),
-    turn('boars', 'More wild boars', 'More wild boars live in the wood.', /\bboars?\b/i), turn('pack', 'A bigger pack', 'Six wolves hunt in the wood.', /\b(?:wolf|wolves)\b/i),
+    turn('boars', 'More wild boars', 'More wild boars live in the wood.', /\bboars?\b/i), turn('pack', 'A bigger pack', 'Six wolves hunt in the wood.', /\b(?:wolf|wolves)\b/i), turn('bears', 'Two bears', 'Two brown bears live in the wood.', /\bbears?\b/i),
     turn('noblood', 'No blood', 'There is no blood in this hunt.', /\bblood\b/i), turn('shywolves', 'Shy wolves', 'The wolves never turn on the hunter.', /\b(?:wolf|wolves)\b/i),
   ],
   planerace: [
