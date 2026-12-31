@@ -1,8 +1,10 @@
 import * as THREE from 'three'
+import { Ahead } from './ahead'
 import { clamp } from './math'
 import { setAnisotropy } from './materials'
 import { Pace } from './pace'
 import { drawsAlone, plain, plainPrint, usePlain } from './plain'
+import { paceOf, startPicture } from './start'
 
 // Draws the scene in HDR, then: ambient occlusion, bloom, ACES tone mapping,
 // colour grade, vignette. Resolution and quality follow the frame rate.
@@ -176,8 +178,8 @@ export class Renderer {
     setAnisotropy(Math.min(8, r.capabilities.getMaxAnisotropy()))
     this.touch = matchMedia('(pointer: coarse)').matches
     // Drawing in software: half the pixels each way for the whole picture, and the plain look on top.
-    if (drawsAlone(r.getContext())) { this.software = true; this.quality = 0; this.scale = 0.5; if (usePlain(r)) { this.scale = 1; this.short = plainPrint(this.post.tint) } } else if (this.touch) this.quality = 1
-    this.pace = new Pace({ scale: this.scale, quality: this.quality })
+    if (drawsAlone(r.getContext())) { this.software = true; this.quality = 0; this.scale = 0.5; if (usePlain(r)) { this.scale = 1; this.short = plainPrint(this.post.tint) } } else { const p = startPicture(r.getContext(), this.touch); this.quality = p.quality; this.scale = p.scale }
+    this.pace = paceOf(this)
 
     this.mAO = pass(AO, { tDepth: { value: null }, uTan: { value: new THREE.Vector2() }, uNF: { value: new THREE.Vector2() }, uPx: { value: new THREE.Vector2() }, uRadius: { value: 0.75 } })
     this.mBlur = pass(AO_BLUR, { tAO: { value: null }, uDir: { value: new THREE.Vector2() } })
@@ -198,12 +200,15 @@ export class Renderer {
 
   resize() {
     this.width = Math.max(1, innerWidth); this.height = Math.max(1, innerHeight)
-    this.three.setPixelRatio(plain.on ? 0.5 : Math.min(devicePixelRatio || 1, this.touch ? 1.5 : 2))
     this.three.setSize(this.width, this.height)
     this.allocate()
   }
 
+  /** Dots of the screen for every dot of the page. A sharp laptop screen has four times the pixels, and the lowest quality cannot pay for them. Phones keep theirs: their screens are small. */
+  private get dots() { return plain.on ? 0.5 : Math.min(devicePixelRatio || 1, this.touch ? 1.5 : [1, 1.5, 2][this.quality] ?? 2) }
+
   private allocate() {
+    if (this.three.getPixelRatio() !== this.dots) this.three.setPixelRatio(this.dots)
     for (const t of [this.main, this.aoA, this.aoB, ...this.chain]) t?.dispose()
     const pr = this.three.getPixelRatio() * this.scale
     const w = Math.max(2, Math.round(this.width * pr)), h = Math.max(2, Math.round(this.height * pr))
@@ -226,7 +231,8 @@ export class Renderer {
   compile(scene: THREE.Scene, camera: THREE.Camera) { const r = this.three; r.setRenderTarget(this.main); r.compile(scene, camera); r.setRenderTarget(null) }
 
   /** The same ahead of time, for what is in the level so far. The graphics card builds on the side while the rest is made. */
-  begin(scene: THREE.Scene, camera: THREE.Camera) { const r = this.three; r.setRenderTarget(this.main); r.compile(scene, camera); r.setRenderTarget(null) }
+  begin(scene: THREE.Scene, camera: THREE.Camera) { const r = this.three; r.setRenderTarget(this.main); this.ahead.go(r, scene, camera); r.setRenderTarget(null) }
+  private ahead = new Ahead()
 
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, time: number) {
     const r = this.three, p = this.post
@@ -286,12 +292,17 @@ export class Renderer {
   }
 
   /** Called once per frame with the real frame time and the time spent in scripts, in milliseconds. */
-  adapt(frame: number, script: number) {
-    const p = this.pace, what = p.step(frame, script)
+  adapt(frame: number, script: number, calm = true) {
+    const p = this.pace, what = p.step(frame, script, calm)
     if (!what) return
     this.scale = p.scale
     if (what === 'quality') this.setQuality(p.quality); else this.allocate()
   }
+
+  /** The player picks the quality. Null leaves it to the computer again. */
+  choose(q: number | null) { this.pace.hold(q); if (q !== null) { this.scale = this.pace.scale = 1; this.setQuality(q) } }
+  /** What to start with next time. */
+  get picture() { const p = this.pace; return { quality: this.quality, scale: this.scale, ...(p.most < 2 && { most: p.most }), ...(p.held && { chosen: true }) } }
 
   setQuality(q: number) {
     this.quality = this.pace.quality = clamp(Math.round(q), 0, 2)

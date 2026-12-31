@@ -18,6 +18,8 @@ export function frame(c: RoadCourse, s: number): Frame { c.point(s, 0, P); const
 /** Height of the ground beside the road, over the middle of the road. */
 const groundAt = (c: RoadCourse, f: Frame, side: number) => c.point(f.s, side, P).y - f.y
 
+/** Fractions as whole numbers. The same as from() with a function, which takes five times as long. */
+function packed<T extends Int8Array | Uint8Array>(Kind: new (n: number) => T, l: number[], by: 127 | 255): T { const o = new Kind(l.length); if (by === 127) for (let i = 0; i < l.length; i++) o[i] = Math.round(l[i]! * 127); else for (let i = 0; i < l.length; i++) o[i] = l[i]! * 255; return o }
 /** A long shape. Corners are given in metres left, metres over the middle of the road, metres along. */
 export class Long {
   pos: number[] = []; nor: number[] = []; col: number[] = []; dim: number[] = []; /** The same place and normal in the axes of the road: left, up, metres along. */ private own: number[] = []; private face: number[] = []; private tris: number[][] = Array.from({ length: PIECES }, () => []); private r = 1; private g = 1; private b = 1
@@ -62,10 +64,10 @@ export class Long {
   build(colors = false): { g: THREE.BufferGeometry; starts: Int32Array } {
     const starts = new Int32Array(PIECES * 2 + 1), all = this.size * 3, idx = this.pos.length / 3 > 65535 ? new Uint32Array(all * 2) : new Uint16Array(all * 2); let o = 0
     for (let k = 0; k < PIECES * 2; k++) { starts[k] = o; const t = this.tris[k % PIECES]!; idx.set(t, o); o += t.length } starts[PIECES * 2] = o
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(Int8Array.from(this.nor, (v) => Math.round(v * 127)), 3, true)); g.setAttribute('aDim', new THREE.BufferAttribute(Uint8Array.from(this.dim, (v) => v * 255), 1, true))
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(packed(Int8Array, this.nor, 127), 3, true)); g.setAttribute('aDim', new THREE.BufferAttribute(packed(Uint8Array, this.dim, 255), 1, true))
     g.setAttribute('aOwn', new THREE.Float32BufferAttribute(this.own, 3)); // A face that leans a little along the road counts as parallel to it. Thousands of metres along would shear the photo.
     for (let i = 0; i < this.face.length; i += 3) { const x = this.face[i]!, y = this.face[i + 1]!, z = this.face[i + 2]!; if (Math.abs(z) > 0.9) { this.face[i] = this.face[i + 1] = 0; this.face[i + 2] = Math.sign(z) } else if (Math.abs(z) < 0.5) { const l = 1 / Math.hypot(x, y); this.face[i] = x * l; this.face[i + 1] = y * l; this.face[i + 2] = 0 } }
-    g.setAttribute('aFace', new THREE.BufferAttribute(Int8Array.from(this.face, (v) => Math.round(v * 127)), 3, true))
+    g.setAttribute('aFace', new THREE.BufferAttribute(packed(Int8Array, this.face, 127), 3, true))
     if (colors) g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1)); this.pos = []; this.nor = []; this.col = []; this.dim = []; this.own = []; this.face = []; this.tris = []; return { g, starts }
   }
 }

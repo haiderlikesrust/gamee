@@ -65,7 +65,7 @@ function mountShapes() {
 // ---- Everything together -------------------------------------------------------
 
 export function createSight(ctx, scene, cars, camera) {
-  const fx = effects(ctx), S = fx.sprites, shapes = mountShapes(), metal = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.72, roughness: 0.42 }), lacquer = new THREE.MeshStandardMaterial({ metalness: 0.15, roughness: 0.3 })
+  const fx = effects(ctx, { lamps: 3 }), S = fx.sprites, shapes = mountShapes(), metal = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.72, roughness: 0.42 }), lacquer = new THREE.MeshStandardMaterial({ metalness: 0.15, roughness: 0.3 })
   const many = (g, m, n) => { const o = new THREE.InstancedMesh(g, m, n); o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); o.frustumCulled = false; o.receiveShadow = true; o.castShadow = false; o.userData.noBounce = true; o.name = 'guns'; for (let i = 0; i < n; i++) o.setMatrixAt(i, NONE); ctx.scene.add(o); return o }
   const barrels = many(gunShape(), metal, 16), mounts = many(shapes.steel, metal, 8), houses = many(shapes.paint, lacquer, 8), tint = new THREE.Color(); houses.setColorAt(0, tint)
   shadow(ctx, cars)

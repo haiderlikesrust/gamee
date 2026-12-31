@@ -11,7 +11,7 @@ const step = (a, b, x) => smooth(clamp((x - a) / (b - a)))
 export const kick = (craft) => (craft.enabled ? step(0.35, 0.9, craft.throttle) * (1 - step(4, 15, craft.speed)) : step(0.25, 0.8, craft.throttle) * 0.6)
 
 export function createEffects(ctx, scene, boats) {
-  const fx = effects(ctx, { wind: [1.6, 0, 1] }), S = fx.sprites, { wake } = scene, spray = new Spray(ctx, wake.uniforms.tFoam.value, 8); spray.wind.set(1.6, 0, 1)
+  const fx = effects(ctx, { wind: [1.6, 0, 1], lamps: 0 }), S = fx.sprites, { wake } = scene, spray = new Spray(ctx, wake.uniforms.tFoam.value, 8); spray.wind.set(1.6, 0, 1)
   let list = []
   const api = {
     spray,

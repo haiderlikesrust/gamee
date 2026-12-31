@@ -28,6 +28,7 @@ import { Saves } from './save'
 import { SignShop, signCalls } from './signs'
 import { Sky } from './sky'
 import { Spots } from './spots'
+import { openWith } from './start'
 import { goBlind } from './blind'
 import { tape } from './tape'
 import { Hands } from './played'
@@ -126,6 +127,7 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
   const root = document.body
   const hud = new Hud(root, manifest, coin, act)
   hud.further = () => saves.further
+  openWith(given.picture, manifest.look)
   let renderer: Renderer
   try { renderer = new Renderer(hud.root) } catch (e) { report(e, 'setup'); hud.loaded(); failScreen((e as Error).message); throw e }
   hud.root.prepend(renderer.canvas)
@@ -422,7 +424,8 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
   const talk = room.together ? new Talk(input, (m) => coin.send(m), () => { focusOn(renderer.canvas); catchMouse() }) : null
   input.onPause = () => { if (talk?.busy) return; if (state === 'playing') pause(); else if (hud.back()) return; else if (state === 'paused') resume() }
   hud.pauseTap = () => pause()
-  hud.onSettings = (s) => { audio.volume = s.volume; audio.musicVolume = s.music; audio.applyVolume(); input.sensitivity = 0.0023 * Math.max(0.1, s.look); input.invertY = s.invert; fx.shakeScale = s.shake ? 1 : 0 }
+  let choice = (hud.settings.picture = renderer.picture.chosen ? renderer.quality : -1), pictureIn = 0
+  hud.onSettings = (s) => { audio.volume = s.volume; audio.musicVolume = s.music; audio.applyVolume(); input.sensitivity = 0.0023 * Math.max(0.1, s.look); input.invertY = s.invert; fx.shakeScale = s.shake ? 1 : 0; if (s.picture !== choice) { choice = s.picture; const { quality, scale } = renderer; renderer.choose(choice < 0 ? null : choice); if (quality !== renderer.quality || scale !== renderer.scale) tape.picture(renderer.quality, renderer.scale); pictureIn = 1 } }
   document.addEventListener('visibilitychange', () => { if (document.hidden) { if (!botOn && room.solo) pause(); saves.flush(); audio.suspend(true) } else if (state !== 'paused') audio.suspend(false); last = performance.now() })
   let first = true
   coin.onMessage = (m) => {
@@ -562,13 +565,17 @@ export async function boot(source: Game | (() => Promise<Game | { default: Game 
     })
     if (again) return
     const { quality, scale } = renderer
-    renderer.adapt(ms, tape.real() - begin)
-    if (quality !== renderer.quality || scale !== renderer.scale) tape.picture(renderer.quality, renderer.scale)
+    renderer.adapt(ms, tape.real() - begin, state !== 'playing')
+    if (quality !== renderer.quality || scale !== renderer.scale) { tape.picture(renderer.quality, renderer.scale); pictureIn = 4000 }
+    // What held for a while is where the next visit starts.
+    if (pictureIn > 0 && !document.hidden && (pictureIn -= ms) <= 0) coin.send({ t: 'picture', real: manifest.look === 'real', ...renderer.picture })
     // Menus and loading say nothing about how the game runs.
     if (simulate && !document.hidden) { frames++; windowT += ms; worst = Math.max(worst, ms) }
     if (windowT > 5000) { coin.send({ t: 'perf', fps: Math.round((frames / windowT) * 1000), low: Math.round(1000 / worst), drawCalls: renderer.drawCalls, triangles: renderer.triangles }); frames = windowT = worst = 0 }
   }
   const shakeQ = new THREE.Quaternion()
+  // For scripts/weak-check.ts: holds one step of quality, so its cost can be measured.
+  if (botOn) Object.assign(window, { plootPicture: (q: number, scale: number) => { renderer.adapt = () => {}; renderer.scale = scale; renderer.setQuality(q); return { calls: renderer.drawCalls, triangles: renderer.triangles } } })
   if (botOn && plain.on) Object.assign(window, { plootShaders: () => tryShaders(renderer.three, scene, camera) })
 
   // ---- Setup ------------------------------------------------------------------

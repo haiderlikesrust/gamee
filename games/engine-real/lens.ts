@@ -1,8 +1,10 @@
 import * as THREE from 'three'
+import { Ahead } from '../engine/ahead'
 import { setAnisotropy } from '../engine/materials'
 import { clamp } from '../engine/math'
 import { Pace } from '../engine/pace'
 import { drawsAlone, plain, plainPrint, usePlain } from '../engine/plain'
+import { paceOf, startPicture } from '../engine/start'
 import type { Post, Renderer } from '../engine/render'
 import { PROBE_READ, Probes, type BounceOptions } from './probes'
 import { CASCADES, extras, LAND_SUN, MoverShadows, SHADOW_AIR } from './shadows'
@@ -358,7 +360,7 @@ export class RealRenderer {
       this.canvas = document.createElement('canvas'); this.canvas.className = 'cg-canvas'; this.canvas.tabIndex = -1; (from as HTMLElement).appendChild(this.canvas)
       try { this.three = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: false }) } catch { throw new Error('This browser could not start 3D graphics (WebGL 2). Turn on hardware acceleration or try another browser.') }
       this.touch = matchMedia('(pointer: coarse)').matches
-      if (drawsAlone(this.three.getContext())) { this.software = true; this.quality = 0; this.scale = usePlain(this.three) ? 1 : 0.5 } else if (this.touch) this.quality = 1
+      if (drawsAlone(this.three.getContext())) { this.software = true; this.quality = 0; this.scale = usePlain(this.three) ? 1 : 0.5 } else { const p = startPicture(this.three.getContext(), this.touch); this.quality = p.quality; this.scale = p.scale }
     }
     if (plain.on) this.short = plainPrint(this.post.tint)
     const r = this.three, v = <T>(value: T) => ({ value })
@@ -384,7 +386,7 @@ export class RealRenderer {
     }
     this.canvas.addEventListener('webglcontextrestored', () => { this.probes.dispose(); this.lit = false; this.allocate(); if (!old) this.onRestored?.() }, { signal })
     // Below seven tenths this look falls apart faster than it does without contact shading, so quality goes first.
-    this.pace = new Pace({ scale: this.scale, quality: this.quality, least: 0.7 })
+    this.pace = paceOf(this, 0.7)
     this.resize()
   }
 
@@ -408,11 +410,15 @@ export class RealRenderer {
 
   resize() {
     this.width = Math.max(1, innerWidth); this.height = Math.max(1, innerHeight)
-    this.three.setPixelRatio(this.short ? 0.5 : Math.min(devicePixelRatio || 1, this.touch ? 1.5 : 2)); this.three.setSize(this.width, this.height)
+    this.three.setSize(this.width, this.height)
     this.allocate()
   }
 
+  /** Dots of the screen for every dot of the page. A sharp laptop screen has four times the pixels, and the lowest quality cannot pay for them. Phones keep theirs: their screens are small. */
+  private get dots() { return this.short ? 0.5 : Math.min(devicePixelRatio || 1, this.touch ? 1.5 : [1, 1.5, 2][this.quality] ?? 2) }
+
   private allocate() {
+    if (this.three.getPixelRatio() !== this.dots) this.three.setPixelRatio(this.dots)
     if (this.streaks) { this.streaks.map?.dispose(); this.streaks.map = null }
     for (const t of [this.main, this.ldr, ...this.half, ...this.air, ...this.hdr, ...this.chain]) t?.dispose()
     // Most of the cost is in the pixels, so the lower levels also draw fewer of them. The text on top stays sharp.
@@ -437,7 +443,7 @@ export class RealRenderer {
 
   /** Shaders are built again when a game asks for the shade of the land or a limit for highlights, or gives it up. */
   private ask(scene: THREE.Scene) {
-    extras.uniforms.uRlGlint.value = this.post.glint || 1e9; extras.ask('RL_GLINT', this.post.glint > 0)
+    extras.uniforms.uRlGlint.value = this.post.glint || 1e9; extras.ask('RL_GLINT', this.post.glint > 0 || extras.head.includes('RL_SUNMAP'))
     if (extras.change === this.asked) return
     this.asked = extras.change
     const done = new Set<THREE.Material>(), again = (m?: THREE.Material | THREE.Material[]) => { for (const x of Array.isArray(m) ? m : m ? [m] : []) if (!done.has(x)) { done.add(x); x.needsUpdate = true } }
@@ -457,7 +463,8 @@ export class RealRenderer {
     this.draw(this.m.focus, this.hdr[1]!); if (this.post.boxes.length && this.quality > 0) this.streak(this.hdr[0]!, camera as THREE.PerspectiveCamera, 0); r.setRenderTarget(null)
   }
   /** The same ahead of time, for what is in the level so far. */
-  begin(scene: THREE.Scene, camera: THREE.Camera) { const r = this.three; if (!this.short) this.ask(scene); r.setRenderTarget(this.main); r.compile(scene, camera); r.setRenderTarget(null) }
+  begin(scene: THREE.Scene, camera: THREE.Camera) { const r = this.three; if (!this.short) this.ask(scene); r.setRenderTarget(this.main); this.ahead.go(r, scene, camera); r.setRenderTarget(null) }
+  private ahead = new Ahead()
   /** One picture of everything, however hidden or far away. Pictures and shapes reach the graphics card while the game loads, not in the first second of a run. */
   private rehearse(scene: THREE.Scene, camera: THREE.Camera) {
     const r = this.three, back: (() => void)[] = [], lit = new Set<THREE.Object3D>()
@@ -471,7 +478,9 @@ export class RealRenderer {
       if (lod.isLOD && lod.autoUpdate) { lod.autoUpdate = false; back.push(() => { lod.autoUpdate = true }) }
     })
     r.shadowMap.autoUpdate = true; r.shadowMap.needsUpdate = true
-    try { r.render(scene, camera) } finally { for (const f of back) f() }
+    // A stamp is enough for that. In full size this one picture takes a weak graphics card seconds.
+    const t = this.main, w = t.width, h = t.height; t.viewport.set(0, 0, 64, 36); r.setRenderTarget(t)
+    try { r.render(scene, camera) } finally { t.viewport.set(0, 0, w, h); r.setRenderTarget(t); for (const f of back) f() }
   }
   private ensureLight(scene: THREE.Scene, camera: THREE.Camera) {
     if (this.lit || !this.sky) return
@@ -615,12 +624,17 @@ export class RealRenderer {
   }
 
   /** Called once per frame with the real frame time and the time spent in scripts, in milliseconds. */
-  adapt(frame: number, script: number) {
-    const p = this.pace, what = p.step(frame, script)
+  adapt(frame: number, script: number, calm = true) {
+    const p = this.pace, what = p.step(frame, script, calm)
     if (!what) return
     this.scale = p.scale
     if (what === 'quality') this.setQuality(p.quality); else this.allocate()
   }
+
+  /** The player picks the quality. Null leaves it to the computer again. */
+  choose(q: number | null) { this.pace.hold(q); if (q !== null) { this.scale = this.pace.scale = 1; this.setQuality(q) } }
+  /** What to start with next time. */
+  get picture() { const p = this.pace; return { quality: this.quality, scale: this.scale, ...(p.most < 2 && { most: p.most }), ...(p.held && { chosen: true }) } }
 
   setQuality(q: number) { this.quality = this.pace.quality = clamp(Math.round(q), 0, 2); this.shadowIn = 0; this.onQuality?.(this.quality); this.allocate() }
 

@@ -57,6 +57,7 @@ position:fixed;inset:0;overflow:hidden;color:var(--ink);font:500 16px/1.45 Figtr
 .cg-item{grid-template-columns:minmax(0,1fr)}.cg-item>button{flex-wrap:wrap;gap:0 8px;padding:5px 12px}
 .cg-top{max-width:calc(100% - 44px)}.cg-top>button,.cg-coin{flex:none}.cg-top .cg-pill{min-width:0}.cg-top .cg-pill small{overflow:hidden;text-overflow:ellipsis}
 .cg-set{display:grid;gap:20px}.cg-set label{display:grid;gap:9px;font-weight:600;font-size:15px}.cg-set label.sw{display:flex;justify-content:space-between;align-items:center}
+.cg-set select{font:inherit;color:inherit;background:var(--sunk2);border:0;border-radius:12px;padding:11px 14px;width:100%;cursor:pointer}.cg-set select option{color:#17191f;background:#fff}
 .cg-set input[type=range]{appearance:none;-webkit-appearance:none;width:100%;height:10px;border-radius:5px;background:linear-gradient(to right,var(--a) var(--v,50%),var(--sunk2) var(--v,50%));cursor:pointer;touch-action:pan-x}
 .cg-set input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2),0 3px 10px rgba(0,0,0,.2)}
 .cg-set input[type=range]::-moz-range-thumb{width:26px;height:26px;border:0;border-radius:50%;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.3)}

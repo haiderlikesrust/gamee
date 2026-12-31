@@ -16,5 +16,8 @@ const BEDS = /* @__PURE__ */ (() => {
   while (v < PILE) { const h = hardAt(v + 0.8), t = h > 0.45 ? 0.9 + 6.4 * hash(k, 1, 5) ** 2.3 : 0.4 + 1.1 * hash(k, 2, 5) ** 1.4; list.push({ from: v, to: Math.min(PILE, v + t), hard: h }); v += t; k++ }
   return list
 })()
-export const bedAt = (v: number) => { const w = ((v % PILE) + PILE) % PILE; let a = 0, b = BEDS.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (BEDS[m]!.from <= w) a = m; else b = m - 1 } return a + Math.floor(v / PILE) * BEDS.length }
+const FROM = /* @__PURE__ */ Float64Array.from(BEDS, (b) => b.from)
+/** For every eighth of a metre the last bed that begins at or under it. From there it is at most a step or two. */
+const FIRST = /* @__PURE__ */ (() => { const t = new Int32Array(PILE * 8 + 1); let a = 0; for (let i = 0; i < t.length; i++) { while (a < FROM.length - 1 && FROM[a + 1]! <= i / 8) a++; t[i] = a } return t })()
+export const bedAt = (v: number) => { const w = ((v % PILE) + PILE) % PILE, n = FROM.length - 1; let a = FIRST[Math.floor(w * 8)]!; while (a < n && FROM[a + 1]! <= w) a++; return a + Math.floor(v / PILE) * BEDS.length }
 export const bed = (k: number) => { const n = BEDS.length, i = ((k % n) + n) % n, up = Math.floor(k / n) * PILE, b = BEDS[i]!; return { from: b.from + up, to: b.to + up, hard: b.hard } }

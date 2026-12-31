@@ -6,7 +6,7 @@ import { effects, PlaneAir, Rng } from '@ploot/engine'
 const own = new Rng(1), r = () => own.next()
 
 export function createEffects(ctx, scene, planes) {
-  const air = new PlaneAir(ctx, planes.pool.map((c) => c.hero), 8), fx = effects(ctx, { wind: [1.6, 0, 1] }), S = fx.sprites
+  const air = new PlaneAir(ctx, planes.pool.map((c) => c.hero), 8), fx = effects(ctx, { wind: [1.6, 0, 1], lamps: 0 }), S = fx.sprites
   const puff = (at, n, colour, wide, up, v) => { const sun = 0.8; for (let k = 0; k < n; k++) { const s = S.next('smoke'), a = r() * 6.283, q = r() * wide; s.x = at.x + Math.cos(a) * q; s.y = at.y + (r() - 0.3) * wide; s.z = at.z + Math.sin(a) * q; s.vx = v.x + Math.cos(a) * 5; s.vz = v.z + Math.sin(a) * 5; s.vy = up * r(); s.size = 0.8 + r() * 1.3; s.grow = 6 + r() * 5; s.life = 1.2 + r() * 1.5; s.alpha = 0.4; s.drag = 1.8; s.lift = 0.2; s.wind = 0.8; s.shade = sun; s.soft = 0.8; s.color(colour, 0.08); S.put() } }
   return {
     air,

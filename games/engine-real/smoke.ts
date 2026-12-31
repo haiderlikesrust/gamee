@@ -316,17 +316,26 @@ export class RealFx {
   readonly light: Light = { sun: new THREE.Color(), sky: new THREE.Color(), ground: new THREE.Color(), dir: new THREE.Vector3(0, 1, 0) }
   readonly eye = new THREE.Vector3()
   private lamps: Lamp[] = []; private ticks = new Set<(dt: number) => void>(); private ends = new Set<() => void>()
-  private clock = 0; private runAt = 0; private look = 0; private root = new THREE.Object3D()
+  private clock = 0; private runAt = 0; private look = 0; private weak: boolean; private root = new THREE.Object3D()
 
-  constructor(readonly ctx: Ctx) {
+  constructor(readonly ctx: Ctx, lamps = 3) {
     const small = ctx.renderer.touch || ctx.renderer.software
+    this.weak = small || ctx.renderer.quality === 0
+    if (this.weak) ctx.fx.unlit()
     this.sprites = new Sprites(ctx, small ? 700 : 1500)
-    for (let i = 0; i < (small ? 1 : 3); i++) { const l = new THREE.PointLight('#ffffff', 0, 26, 2); this.lamps.push({ light: l, at: l.position, color: l.color, now: 0, power: 0, left: 0, total: 1, hold: 0 }); ctx.scene.add(l) }
+    this.lampsFor(lamps)
     this.root.name = 'real-effects'; ctx.scene.add(this.root, this.sprites.mesh, this.sprites.solid)
     this.clock = shared.time.value
     // The scene updates its matrices once per picture, before anything is sorted for drawing.
     this.root.updateMatrixWorld = () => this.frame()
     this.readLight()
+  }
+  /**
+   * At least so many lamps, to be asked for while the game loads. Every lamp is worked out in every shader, also while it is dark,
+   * so a game has as many as its files ask for, and weak machines get by with one.
+   */
+  lampsFor(n: number) {
+    while (this.lamps.length < Math.min(n, this.weak ? 1 : 3)) { const l = new THREE.PointLight('#ffffff', 0, 26, 2); this.lamps.push({ light: l, at: l.position, color: l.color, now: 0, power: 0, left: 0, total: 1, hold: 0 }); this.ctx.scene.add(l) }
   }
   /** Runs before every picture until the returned function is called. */
   tick(fn: (dt: number) => void) { this.ticks.add(fn); return () => { this.ticks.delete(fn) } }
@@ -424,9 +433,9 @@ const made = new WeakMap<Ctx, RealFx>(), alsoReady: ((ctx: Ctx, guns: boolean) =
 /** The other effect files get their meshes and sounds ready together with this one. */
 export function onEffects(fn: (ctx: Ctx, guns: boolean) => void) { alsoReady.push(fn) }
 /** Gets the effects ready. Call it once in setup, so nothing has to load or compile in the middle of a fight. guns: false in the first call: a game without fights does not work out their sounds. */
-export function effects(ctx: Ctx, o: { wind?: Vec3; guns?: boolean } = {}): RealFx {
+export function effects(ctx: Ctx, o: { wind?: Vec3; guns?: boolean; /** Lamps for shots, blasts and fires, 0 to 3. A game without them says 0 in its first call, and every picture gets cheaper. A later call can ask for more, while the game loads. */ lamps?: number } = {}): RealFx {
   let f = made.get(ctx)
-  if (!f) { f = new RealFx(ctx); made.set(ctx, f); for (const fn of alsoReady) fn(ctx, o.guns !== false) } else f.sync()
+  if (!f) { f = new RealFx(ctx, o.lamps); made.set(ctx, f); for (const fn of alsoReady) fn(ctx, o.guns !== false) } else { f.sync(); if (o.lamps) f.lampsFor(o.lamps) }
   if (o.wind) { f.sprites.wind.set(...o.wind); veil(ctx).wind.set(...o.wind) }
   return f
 }

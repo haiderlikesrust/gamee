@@ -1086,7 +1086,7 @@ export type RoomFromGame =
  * All a frame for a room may say. The page drops everything else from it: no purchase, no item used up, no pack, no end of a
  * run. "rule" is in it: the page reports a moment like in a run alone, and it waits for the receipt.
  */
-export const ROOM_FRAME_SAYS: ReadonlySet<string> = /* @__PURE__ */ new Set(['hello', 'loading', 'ready', 'error', 'perf', 'muted', 'net', 'start', 'leave', 'slow', 'done', 'over', 'score', 'result', 'rule', 'deal', 'proof', 'chat'])
+export const ROOM_FRAME_SAYS: ReadonlySet<string> = /* @__PURE__ */ new Set(['hello', 'loading', 'ready', 'error', 'perf', 'picture', 'muted', 'net', 'start', 'leave', 'slow', 'done', 'over', 'score', 'result', 'rule', 'deal', 'proof', 'chat'])
 
 const whole = (v: unknown, least: number, most: number): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= least && v <= most ? v : null)
 const wayOf = (v: unknown): RoomWay | null => (v === 'team' || v === 'versus' ? v : null)

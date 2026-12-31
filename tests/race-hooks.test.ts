@@ -51,7 +51,8 @@ describe('shadow of the sun', () => {
     expect(extras.key).toBe('')
     const s = make(), map = new THREE.DataTexture(new Float32Array(16), 4, 4, THREE.RedFormat, THREE.FloatType), was = extras.change
     s.sunMap = { map, size: 100 }; expect(extras.key).not.toBe(''); expect(extras.change).toBeGreaterThan(was)
-    s.sunMap = null; expect(extras.key).toBe('')
+    // The limit on highlights came with it. The lens gives it back with its next picture, unless the game asks for one itself (lens.ts).
+    s.sunMap = null; expect(extras.head).not.toContain('RL_SUNMAP'); extras.ask('RL_GLINT', false); expect(extras.key).toBe('')
   })
 })
 

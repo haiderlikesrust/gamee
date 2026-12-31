@@ -5,6 +5,7 @@ import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Rea
 import { CoverMessage, NO_ENGINE, UNREACHED, useCrashes, useMuted, type Dock } from '@/components/game/game-host'
 import { Loaded } from '@/components/game/bits'
 import { describeHit } from '@/components/game/run-host'
+import { keepPicture, keptPictures } from '@/components/game/picture-memory'
 import { useSigns } from '@/components/game/sign-wire'
 import type { PlayerAccount } from '@/components/game/use-player'
 import { cx, Spinner } from '@/components/ui'
@@ -129,7 +130,7 @@ export function RoomFrame({ game, account, link, view, paused, docked, onNote, o
       const m = parseGameMessage(e.data), s = live.current
       if (!m || !s.key) return
       switch (m.t) {
-        case 'hello': if (s.frame) post({ t: 'setup', ...s.frame.facts.settings, room: s.frame.start, signs: signs() }); break
+        case 'hello': if (s.frame) post({ t: 'setup', ...s.frame.facts.settings, room: s.frame.start, signs: signs(), picture: keptPictures() }); break
         case 'loading': setLoaded({ of: s.key, share: m.share }); break
         case 'ready':
           wasPaused.current = false
@@ -148,6 +149,7 @@ export function RoomFrame({ game, account, link, view, paused, docked, onNote, o
           if (m.phase === 'load' && UNREACHED.test(m.message)) { setPhase({ of: s.key, is: 'unreached' }); if (!navigator.onLine) break } else if (m.phase === 'load' || m.phase === 'setup') setPhase({ of: s.key, is: 'crashed' })
           if (!s.game.free) report(m)
           break
+        case 'picture': keepPicture(m.real, m); break
         case 'perf': fps.current = m.fps; break
         default: link.fromFrame(m as RoomFromGame)
       }

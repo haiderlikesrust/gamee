@@ -11,11 +11,13 @@ import { filmVisit, type Filmed } from '../src/lib/server/fair/film'
 // time. again-check.ts presses anything, and with that nobody comes around the coast. No wallet, no database, no network.
 //   npx tsx scripts/again-race.ts game=motorsport laps=1 pictures=60 trouble=0 runs=1 [keep=file | tape=file]
 // trouble=1: the window loses the keyboard twice, somebody opens the menu, the picture freezes, Back is pressed.
+// picture=0,0.7: starts with that quality and sharpness, as on a weak computer that was here before.
 // keep writes the visit down and does not play it again; tape plays one that was kept, as often as copies says, in one browser.
 
 const o = Object.fromEntries(process.argv.slice(2).map((a) => a.split('=') as [string, string])), num = (k: string, d: number) => Number(o[k] ?? d)
 const laps = num('laps', 1), pictures = num('pictures', 60), trouble = num('trouble', 0) === 1, runs = num('runs', 1), quit = num('quit', 0)
 const root = path.resolve(import.meta.dirname, `../games/templates/${o.game ?? 'motorsport'}`), dir = mkdtempSync(path.join(tmpdir(), 'ploot-race-')), src = path.join(dir, 'src')
+const look = o.picture ? { quality: Number(o.picture.split(',')[0]), scale: Number(o.picture.split(',')[1] ?? 1) } : null
 const say = (...a: unknown[]) => console.log(`[laps ${laps}, ${pictures} pictures${trouble ? ', trouble' : ''}]`, ...a)
 
 /** Which keys somebody holds who sees the road: gas, brake, left, right. Read in the page, pressed by the browser. */
@@ -70,9 +72,11 @@ try {
   cpSync(path.join(root, 'manifest.json'), path.join(dir, 'manifest.json'))
   let film: Pick<Filmed, 'tape' | 'setup'> & Partial<Filmed>
   if (o.tape) { const k = JSON.parse(readFileSync(o.tape, 'utf8')); film = { ...k, tape: new Uint8Array(Buffer.from(k.tape, 'base64')) } } else {
-    const made = await filmVisit('race', dir, { seconds: laps * 180, runs, n: num('n', 0), setup: { dials: { laps }, minutes: 0 }, hands: hands(), most: runs * (laps * 200_000 + 60_000) + 120_000 })
+    const made = await filmVisit('race', dir, { seconds: laps * 180, runs, n: num('n', 0), setup: { dials: { laps }, minutes: 0, ...(look && { picture: { real: look, light: look } }) }, hands: hands(), most: runs * (laps * 200_000 + 60_000) + 120_000 })
     if (!made) throw new Error('no race came to its end')
     film = made
+    // Our server never hears what the page remembered about the computer. The tape has to say it.
+    delete (film.setup as { picture?: unknown }).picture
     const lie = tapeLie(film.told!, film.truth!); say(lie ? `THE TAPE DOES NOT FIT: ${lie}` : 'the tape fits', 'scores', film.truth!.runs.map((r) => r?.score).join(' '), 'seconds', film.told!.runs.map((r) => Math.round(r.seconds)).join(' '), 'tape', `${Math.round(film.tape.length / 1024)} KB`)
     if (o.keep) writeFileSync(o.keep, JSON.stringify({ setup: film.setup, told: { runs: film.told!.runs.map((r) => ({ score: r.score, seconds: r.seconds })) }, tape: Buffer.from(film.tape).toString('base64') }))
   }

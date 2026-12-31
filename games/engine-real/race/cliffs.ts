@@ -24,6 +24,14 @@ export interface Ledge { x: number; y: number; z: number; /** Metres from the ed
 export interface Stone { x: number; y: number; z: number; size: number }
 export interface Cliffs { object: THREE.Object3D; /** Places for grass and bushes. */ ledges: Ledge[]; stones: Stone[]; update(s: number): void; relight(): void; /** Metres of rock over the land at a place beside the road, for whoever plants there. */ covered(x: number, z: number): boolean; /** Height of the rock at a place, null where there is only land, NaN where it is too steep to stand. */ top(x: number, z: number, steep?: number): number | null; /** Height of what is really drawn there, rock or the land that was lowered under it. NaN on the very edge of a block. */ stand(x: number, z: number): number; /** Where the swell breaks, for water.ts. */ surf: { map: THREE.Texture; area: { x: number; z: number; size: number } }; material: THREE.Material; stats: Record<string, number>; dispose(): void }
 
+/** Squares of a metre that are taken, one bit each. A Set of numbers holds the same and is asked ten times as slowly. */
+class Cells {
+  constructor(private bits = new Uint8Array(4000 * 4000 / 8)) {}
+  add(c: number) { this.bits[c >> 3]! |= 1 << (c & 7) }
+  has(c: number) { return ((this.bits[c >> 3]! >> (c & 7)) & 1) === 1 }
+  copy() { return new Cells(this.bits.slice()) }
+}
+
 // ---- Rays up the slope ------------------------------------------------------
 
 const STEP = 0.5
@@ -296,7 +304,7 @@ export function cliffs(ctx: Ctx, course: RoadCourse, land: CoastLand, mirror: Li
   // Shapes in three grades. The finest grows when the camera comes near, a few milliseconds in every picture, and is given back far away.
   interface Part { kind: 'wall' | 'crust' | 'isle'; at: THREE.Vector3; radius: number; mesh: (THREE.Mesh | null)[]; /** Metres up to which the finest and the middle shape are shown. */ close: number; fine: number; grow: (() => Generator<undefined, THREE.BufferGeometry | null>) | null }
   const parts: Part[] = [], silent: THREE.BufferGeometry[] = [], lone = skin(ctx, true), add = (g: THREE.BufferGeometry, m0: THREE.Material = mat) => { const m = new THREE.Mesh(g, m0); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; if (g.userData.place) { m.matrix.copy(g.userData.place as THREE.Matrix4); m.matrixWorldNeedsUpdate = true } m.visible = false; object.add(m); return m }, tris = (g: THREE.BufferGeometry) => g.getIndex()!.count / 3
-  const hidden = new Set<number>(), cell = (x: number, z: number) => (Math.floor(z) + 2000) * 4000 + Math.floor(x) + 2000; hides = (x, z) => { const c = cell(x, z); for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) hidden.add(c + b * 4000 + a) }
+  const hidden = new Cells(), cell = (x: number, z: number) => (Math.floor(z) + 2000) * 4000 + Math.floor(x) + 2000; hides = (x, z) => { const c = cell(x, z); for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) hidden.add(c + b * 4000 + a) }
   for (const run of runs) { const end = run.rays[run.rays.length - 1]!.u, n = end < CHUNK * 1.4 ? 1 : Math.round(end / CHUNK); for (let i = 0; i < n; i++) {
     const a = (end * i) / n, b = (end * (i + 1)) / n + (i === n - 1 ? 0.01 : 0), s1 = rock(run, a, b, 1, ledges), s2 = rock(run, a, b, 2, null); if (!s1.triangles) continue; const g = s1.build(), l = s2.triangles ? s2.build() : null; stats.middle! += s1.triangles; stats.far! += s2.triangles
     parts.push({ kind: 'wall', at: g.boundingSphere!.center.clone(), radius: g.boundingSphere!.radius, mesh: [null, add(g), l && add(l)], close: 26 * keen, fine: 105 * half(keen), *grow() { const q = Math.max(1, Math.round((b - a) / 3)), s = new Shape(); for (let k = 0; k < q; k++) { rock(run, a + ((b - a) * k) / q, a + ((b - a) * (k + 1)) / q, 0, null, s); yield } return s.build() } })
@@ -305,8 +313,8 @@ export function cliffs(ctx: Ctx, course: RoadCourse, land: CoastLand, mirror: Li
   // Cliffs over the sea and ribs on the hills.
   // At a bridge there is no strip, and the land runs up to the ends of the deck: nothing may stand there higher than well below the road.
   const decks: [number, number, number][] = []; for (const [a, b] of BRIDGES) for (let s = a - 14; s <= b + 14; s += 2) { course.point(s, 0, v); if (v.x > sx0 - 300 && v.x < sx1 + 60) decks.push([v.x, v.z, v.y]) }
-  const clear = (x: number, z: number) => { let k = 1; for (const [a, b, y] of decks) { const d = Math.hypot(x - a, z - b); if (d < 13) k = Math.min(k, Math.max(smooth((d - 9.5) / 3), smooth((y - 3.4 - H(x, z)) / 2.5))) } return k }
-  const walls = new Set(hidden), ground: Ground = { height: H, foot: (x, z) => smooth((6.5 + land.strip(x, z)) / 2) * smooth((slope(x, z)[2] - 0.7) / 0.4), free: (x, z, steep) => { const far = smooth(steep > 0.9 ? (-0.1 - land.strip(x, z)) / 0.8 : (-0.7 - land.strip(x, z)) / 2.2) * clear(x, z); if (!far) return 0; let n = 0; for (let k = 0; k < 5; k++) if (walls.has(cell(x + (k === 1 ? 1.6 : k === 2 ? -1.6 : 0), z + (k === 3 ? 1.6 : k === 4 ? -1.6 : 0)))) n++; return far * (1 - n / 5) } }, run = (g: Generator<undefined, Skin | null>) => { for (;;) { const r = g.next(); if (r.done) return r.value } }
+  const clear = (x: number, z: number) => { let k = 1; for (const [a, b, y] of decks) { const p = x - a, q = z - b; if (p * p + q * q > 170) continue; const d = Math.hypot(p, q); if (d < 13) k = Math.min(k, Math.max(smooth((d - 9.5) / 3), smooth((y - 3.4 - H(x, z)) / 2.5))) } return k }
+  const walls = hidden.copy(), ground: Ground = { height: H, foot: (x, z) => smooth((6.5 + land.strip(x, z)) / 2) * smooth((slope(x, z)[2] - 0.7) / 0.4), free: (x, z, steep) => { const far = smooth(steep > 0.9 ? (-0.1 - land.strip(x, z)) / 0.8 : (-0.7 - land.strip(x, z)) / 2.2) * clear(x, z); if (!far) return 0; let n = 0; for (let k = 0; k < 5; k++) if (walls.has(cell(x + (k === 1 ? 1.6 : k === 2 ? -1.6 : 0), z + (k === 3 ? 1.6 : k === 4 ? -1.6 : 0)))) n++; return far * (1 - n / 5) } }, run = (g: Generator<undefined, Skin | null>) => { for (;;) { const r = g.next(); if (r.done) return r.value } }
   { const keys = new Map<string, [number, number]>(); for (let s = o.from; s <= o.to; s += 12) for (let d = -270; d <= 170; d += 14) { course.point(s, d, v); const i = Math.floor(v.x / TILE), j = Math.floor(v.z / TILE); keys.set(`${i},${j}`, [i * TILE, j * TILE]) }
     for (const [x0, z0] of keys.values()) {
       const k1 = run(crust(ground, x0, z0, 1.6)); if (!k1) continue; const k2 = run(crust(ground, x0, z0, 3.5)), g = skinShape(k1), l = k2 ? skinShape(k2) : null, N = g.getAttribute('normal'), p = k1.pos; stats.middle! += tris(g); stats.far! += l ? tris(l) : 0
@@ -323,7 +331,7 @@ export function cliffs(ctx: Ctx, course: RoadCourse, land: CoastLand, mirror: Li
   const whole = new Map<Part, { on: boolean }>(); for (const b of blocks) for (const p of b.list) whole.set(p, b)
   // The land goes down where rock stands on it, or it would look out through the joints.
   land.sink((x, z) => { const c = cell(x, z), deep = walls.has(c) ? 1.5 : 2.6 * clamp(slope(x, z)[2], 1, 2.2); for (let b = -3; b < 4; b++) for (let a = -3; a < 4; a++) if (a * a + b * b < 11 && !hidden.has(c + b * 4000 + a)) return 0; return Math.min(deep, Math.max(0, H(x, z) - 0.9)) /* Never down to the sea: it would shine under the rock. */ }, sx0 - 200, sz0, sx1 + 60, sz1)
-  { const near = new Set<number>(); for (const r of runs) for (const q of r.rays) for (let i = 0; i < q.c.length; i++) near.add(cell(q.x + q.dx * i * STEP, q.z + q.dz * i * STEP))
+  { const near = new Cells(); for (const r of runs) for (const q of r.rays) for (let i = 0; i < q.c.length; i++) near.add(cell(q.x + q.dx * i * STEP, q.z + q.dz * i * STEP))
     land.yield((x, z) => { const k = smooth((slope(x, z)[2] - 0.55) / 0.5); if (!k) return 0; const c = cell(x, z); for (let b = -3; b < 4; b++) for (let a = -3; a < 4; a++) { const o = c + b * 4000 + a; if (near.has(o) || hidden.has(o)) return 1.7 * k } return 0 }, sx0 - 200, sz0, sx1 + 60, sz1) }
   // The height one would stand on, over all that was built. Whatever grows or lies on the rock asks here, or it would hang in the air.
   const TC = 0.6, tx0 = sx0 - 260, tz0 = sz0 - 60, tw = Math.ceil((sx1 + 160 - tx0) / TC), th = Math.ceil((sz1 + 60 - tz0) / TC), tops = new Float32Array(tw * th).fill(-1e9)

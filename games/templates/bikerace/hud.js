@@ -57,7 +57,8 @@ export function createHud(ctx, scene) {
   const el = {}; for (const e of root.querySelectorAll('[data-e]')) el[e.dataset.e] = e
   const said = {}, put = (k, v) => { if (said[k] !== v) { said[k] = v; el[k].textContent = v } }, segs = [...el.revs.children], lampsIn = [...el.lamps.children]
   let race = null, paint = null, paid = 0, news = 0, slow = 0, edge = 0, foot = 0, mapT = 0, lit = -1, lamps = -1, gone = 0, big = 0, long = 1, hint = '', black = -1
-  const map = chart(el.map, scene.course)
+  // Asked for in every picture, sizes make the browser lay the whole page out again each time. So they are read only when one has changed.
+  let W = 0, H = 0; const map = chart(el.map, scene.course), sizes = new ResizeObserver(() => { W = root.clientWidth; H = root.clientHeight; map.wide(el.map.clientWidth); const box = el.list.getBoundingClientRect(), top = root.getBoundingClientRect(); edge = box.right - top.left; foot = box.bottom - top.top }); for (const e of [root, el.map, el.list, el.list.parentElement]) sizes.observe(e)
 
   const api = {
     root,
@@ -95,18 +96,17 @@ export function createHud(ctx, scene) {
     if (ctx.input.touch) { const i = list.indexOf(me), a = list[i - 1], b = list[i + 1]; put('near', race.t < 2 ? '' : a ? `${a.name} ${me.gap.toFixed(1)} s ahead` : b ? `${b.name} ${b.gap.toFixed(1)} s behind` : ''); return }
     let html = ''; for (const e of shown(list, me)) { const say = race.t < 1 ? '' : e.time ? clock(e.time) : e === me ? '' : e.place < me.place ? `-${apart(e, me, list).toFixed(1)}` : gap(apart(me, e, list)); html += `<div class="${e === me ? 'me' : ''}" style="--c:${paint(e)}"><s>${e.place}</s><u></u><span>${esc(e.name)}</span><em>${say}</em></div>` }
     if (said.html !== html) { said.html = html; el.list.innerHTML = html }
-    const box = el.list.getBoundingClientRect(), top = root.getBoundingClientRect(); edge = box.right - top.left; foot = box.bottom - top.top
   }
   /** Where the window is low the list is short: the first one, and who is beside the player. */
   function shown(list, me) {
-    if (root.clientHeight >= 840 || list.length < 5) return list
+    if (H >= 840 || list.length < 5) return list
     const from = clamp(list.indexOf(me) - 1, 0, list.length - 3), near = list.slice(from, from + 3); if (from) near.unshift(list[0]); else near.push(list[3]); return near
   }
   /** Seconds between two bikes, added up from one to the next. */
   function apart(a, b, list) { let s = 0; for (let i = list.indexOf(a) + 1; i <= list.indexOf(b); i++) s += list[i].gap || 0; return s }
   /** Names stand over the nearest bikes in front, where they are drawn. */
   function names(dt, camera, bikes, me) {
-    const near = bikes.on.filter((c) => !c.own && c.craft && c.far < 95 && c.far > 7).sort((a, b) => a.far - b.far), W = root.clientWidth, H = root.clientHeight, wanted = []
+    const near = bikes.on.filter((c) => !c.own && c.craft && c.far < 95 && c.far > 7).sort((a, b) => a.far - b.far), wanted = []
     for (const c of near) { if (wanted.length === TAGS) break; P.copy(c.hero.object.position); P.y += 1.72; P.project(camera); if (P.z > 1 || Math.abs(P.x) > 0.94 || Math.abs(P.y) > 0.8) continue; const x = ((P.x + 1) / 2) * W; if (wanted.some((w) => Math.abs(w[1] - x) < Math.max(128, W * 0.09)) || (x < edge + 70 && ((1 - P.y) / 2) * H < foot + 30)) continue; wanted.push([c, x, ((1 - P.y) / 2) * H]) }
     for (const t of tags) if (t.who && !wanted.some((w) => w[0] === t.who)) { t.a = Math.max(0, t.a - dt * 6); if (!t.a) t.who = null }
     for (const w of wanted) { let t = tags.find((q) => q.who === w[0]); if (!t) { t = tags.find((q) => !q.who); if (!t) continue; t.who = w[0]; const e = race.cars.find((q) => q.craft === w[0].craft); t.e.textContent = e?.name ?? ''; t.e.style.setProperty('--c', e ? paint(e) : '#fff'); t.w = t.e.offsetWidth; t.h = t.e.offsetHeight } t.a = Math.min(1, t.a + dt * 5); t.e.style.transform = `translate(${(w[1] - t.w / 2).toFixed(1)}px,${(w[2] - t.h).toFixed(1)}px)` }
@@ -119,15 +119,15 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
 /** The whole lap from above, north up. The road is drawn once, the dots go over it. */
 function chart(canvas, course) {
   const { xs, zs, count } = course; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let i = 0; i < count; i++) { x0 = Math.min(x0, xs[i]); x1 = Math.max(x1, xs[i]); z0 = Math.min(z0, zs[i]); z1 = Math.max(z1, zs[i]) }
-  const back = document.createElement('canvas'), g = canvas.getContext('2d'), b = back.getContext('2d'); let size = 0, k = 1, X = (v) => v, Z = X
+  const back = document.createElement('canvas'), g = canvas.getContext('2d'), b = back.getContext('2d'); let size = 0, wide = 0, k = 1, X = (v) => v, Z = X
   const fit = () => {
-    const n = Math.round(canvas.clientWidth * Math.min(2, devicePixelRatio || 1)); if (!n || n === size) return size > 0; size = canvas.width = canvas.height = back.width = back.height = n
+    const n = Math.round(wide * Math.min(2, devicePixelRatio || 1)); if (!n || n === size) return size > 0; size = canvas.width = canvas.height = back.width = back.height = n
     const pad = n * 0.07; k = (n - 2 * pad) / Math.max(x1 - x0, z1 - z0); const ox = (n - (x1 - x0) * k) / 2, oz = (n - (z1 - z0) * k) / 2; X = (x) => ox + (x - x0) * k; Z = (z) => oz + (z - z0) * k
     b.lineJoin = 'round'; b.beginPath(); for (let i = 0; i < count; i += 4) b[i ? 'lineTo' : 'moveTo'](X(xs[i]), Z(zs[i])); b.closePath(); b.strokeStyle = 'rgba(12,14,18,.55)'; b.lineWidth = n * 0.045; b.stroke(); b.strokeStyle = 'rgba(255,255,255,.95)'; b.lineWidth = n * 0.02; b.stroke()
     const y = course.yaws[0], l = n * 0.035; b.beginPath(); b.moveTo(X(xs[0]) + Math.cos(y) * l, Z(zs[0]) - Math.sin(y) * l); b.lineTo(X(xs[0]) - Math.cos(y) * l, Z(zs[0]) + Math.sin(y) * l); b.lineWidth = n * 0.02; b.strokeStyle = '#ffcf4a'; b.stroke(); return true
   }
   const dot = (e, r, c) => { const p = e.craft.model.object.position; g.beginPath(); g.arc(X(p.x), Z(p.z), r, 0, 7); g.fillStyle = c; g.fill(); g.lineWidth = size * 0.009; g.strokeStyle = 'rgba(12,14,18,.85)'; g.stroke() }
-  return { draw(race, paint) { if (!fit()) return; g.clearRect(0, 0, size, size); g.drawImage(back, 0, 0); for (const e of race.order()) if (!e.me) dot(e, size * 0.026, paint(e)); if (race.own) dot(race.own, size * 0.04, paint(race.own)) } }
+  return { wide(n) { wide = n }, draw(race, paint) { if (!fit()) return; g.clearRect(0, 0, size, size); g.drawImage(back, 0, 0); for (const e of race.order()) if (!e.me) dot(e, size * 0.026, paint(e)); if (race.own) dot(race.own, size * 0.04, paint(race.own)) } }
 }
 
 /** After the race the card of the engine shows who came when, and its button says what it does. */

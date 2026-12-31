@@ -320,6 +320,8 @@ export class Effects {
     const d = this.camera.position.distanceTo(at); this.shake((o.shake ?? 0.5) * k * clamp(1.3 - d / 26))
   }
   /** Quick light at a point. */
+  /** No light around shots and blasts, for machines that cannot afford the lamp. Only while the game loads: later every shader would be built again. */
+  unlit() { this.light.visible = false }
   flashLight(at: THREE.Vector3, color: ColorLike, power = 20, seconds = 0.1) { this.light.position.copy(at); toColor(color, this.light.color); this.lightPower = power; this.lightLeft = this.lightFor = seconds }
   pickup(at: THREE.Vector3, color: ColorLike = '#ffcf4a') { this.burst({ at, count: 12, color, color2: '#ffffff', speed: 3.4, size: 0.07, shape: 'star', glow: 2.4, life: 0.55, gravity: -2, drag: 3 }); this.ring(at, { color, radius: 1.2, life: 0.35 }) }
   heal(at: THREE.Vector3) { this.burst({ at, count: 16, color: '#7dffb0', color2: '#d9ffe8', speed: 1.4, dir: UP, spread: 0.6, size: 0.06, glow: 2, life: 0.9, gravity: -2.5, radius: 0.6 }) }

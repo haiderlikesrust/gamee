@@ -23,7 +23,9 @@ export interface SunMap { map: THREE.Texture; size: number }
  */
 export const extras = {
   head: '', key: '', /** Counts the changes. */ change: 0,
-  uniforms: { tRlLand: { value: null as THREE.Texture | null }, /** Half a side, corners per metre, corners a side, half the soft edge in metres. */ uRlLand: { value: new THREE.Vector4(0, 1, 1, 0.45) }, uRlGlint: { value: 24 } },
+  uniforms: { tRlLand: { value: null as THREE.Texture | null }, /** Half a side, corners per metre, corners a side, half the soft edge in metres. */ uRlLand: { value: new THREE.Vector4(0, 1, 1, 0.45) }, uRlGlint: { value: 1e9 } },
+  /** Whether a material has a place for them. A pass over the whole picture has no light, and is not built again for it. */
+  in(m: THREE.Material) { const s = m as THREE.ShaderMaterial & THREE.RawShaderMaterial; return !s.isRawShaderMaterial && (!s.isShaderMaterial || /RL_|<lights|<shadow|getSunShadow/.test(s.fragmentShader)) },
   /** Asks for a part or gives it up. True when the shaders have to be built again. */
   ask(name: 'RL_SUNMAP' | 'RL_GLINT', on: boolean) {
     const line = `#define ${name}\n`
@@ -67,7 +69,8 @@ export class CascadeShadow extends THREE.LightShadow<THREE.OrthographicCamera> {
   /** Shade of the land itself, for everything beyond the last cascade and for hills outside of it. */
   get sunMap(): SunMap | null { return this.land }
   set sunMap(m: SunMap | null) {
-    this.land = m; extras.ask('RL_SUNMAP', !!m)
+    // Games with such a land ask for the limit too, but later, and then every shader would be built twice. Without a number it limits nothing.
+    this.land = m; extras.ask('RL_SUNMAP', !!m); if (m) extras.ask('RL_GLINT', true)
     if (!m) return
     const n = (m.map.image as { width: number }).width, u = extras.uniforms; u.tRlLand.value = m.map; u.uRlLand.value.set(m.size / 2, cornersOf(n) / m.size, n, 0.45)
   }

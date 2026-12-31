@@ -8,7 +8,7 @@ const AT = new THREE.Vector3(), D = new THREE.Vector3()
 const own = new Rng(1), r = () => own.next()
 
 export function createEffects(ctx, scene) {
-  const fx = effects(ctx, { wind: [0.9, 0, 0.5] }), S = fx.sprites
+  const fx = effects(ctx, { wind: [0.9, 0, 0.5], lamps: 0 }), S = fx.sprites
   const light = (s, x, y, z) => scene.sunny(x, y, z) * (scene.course.dim(s) < 0.5 ? 0.1 : 1)
   return {
     begin() { fx.sync() },

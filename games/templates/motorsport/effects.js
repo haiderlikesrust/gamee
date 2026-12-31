@@ -12,7 +12,7 @@ const own = new Rng(1), r = () => own.next()
 export const kick = (craft) => (craft.enabled && craft.gear === 1 && craft.speed > 0.05 ? step(0.35, 0.9, craft.throttle) * (1 - step(1.6, 7, craft.speed)) * (craft.launch > 0 ? 1 : 0.8) : 0)
 
 export function createEffects(ctx, scene, cars) {
-  const fx = effects(ctx, { wind: [0.9, 0, 0.5] }), S = fx.sprites, marks = new Marks(ctx)
+  const fx = effects(ctx, { wind: [0.9, 0, 0.5], lamps: 0 }), S = fx.sprites, marks = new Marks(ctx)
   /** For each car: where its wheels stood a picture ago, what is still owed, and how hot its pipes are. */
   let list = []
   const fresh = (c) => ({ c, last: [V3(), V3(), V3(), V3()], first: true, owed: [0, 0, 0, 0], dust: [0, 0, 0, 0], pop: 0, hot: 0, gas: 0, flame: [0, 0], next: 0, sun: 1 })

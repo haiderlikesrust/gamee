@@ -31,7 +31,7 @@ const hooks = new WeakMap<THREE.Material, { own: Hook; full: Hook }>()
 function hookMaterials() {
   const plain: Hook = () => {}
   const wrap = (own: Hook): { own: Hook; full: Hook } => {
-    const full: Hook = function (this: THREE.Material, s, r) { own.call(this, s, r); if (on && !(this as THREE.RawShaderMaterial).isRawShaderMaterial) for (const k in common) s.uniforms[k] = common[k]!; if (on && extras.head && !(this as THREE.RawShaderMaterial).isRawShaderMaterial) { Object.assign(s.uniforms, extras.uniforms); s.fragmentShader = extras.head + s.fragmentShader } }
+    const full: Hook = function (this: THREE.Material, s, r) { own.call(this, s, r); if (on && !(this as THREE.RawShaderMaterial).isRawShaderMaterial) for (const k in common) s.uniforms[k] = common[k]!; if (on && extras.head && extras.in(this)) { Object.assign(s.uniforms, extras.uniforms); s.fragmentShader = extras.head + s.fragmentShader } }
     // The default cache key is the source of the hook, so it has to stay the source of the original.
     full.toString = () => own.toString()
     return { own, full }
@@ -44,7 +44,7 @@ function hookMaterials() {
   })
   // The same for the key, so that a change of the extras builds the shaders again. The one of the prototype stays the same function: others ask for that.
   const key = THREE.Material.prototype.customProgramCacheKey, keys = new WeakMap<() => string, () => string>(), mine = new WeakMap<THREE.Material, () => string>()
-  const keyed = (own: () => string) => { let k = keys.get(own); if (!k) { k = function (this: THREE.Material) { return extras.key ? `${own.call(this)} ${extras.key}` : own.call(this) }; keys.set(own, k); keys.set(k, k) } return k }
+  const keyed = (own: () => string) => { let k = keys.get(own); if (!k) { k = function (this: THREE.Material) { return extras.key && extras.in(this) ? `${own.call(this)} ${extras.key}` : own.call(this) }; keys.set(own, k); keys.set(k, k) } return k }
   Object.defineProperty(THREE.Material.prototype, 'customProgramCacheKey', {
     configurable: true,
     get(this: THREE.Material) { return keyed(mine.get(this) ?? key) },

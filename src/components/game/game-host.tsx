@@ -5,6 +5,7 @@ import { Cover } from '@/components/cover'
 import { ClipButton } from '@/components/clip/clip-button'
 import { useClip } from '@/components/clip/use-clip'
 import { useMyName } from '@/components/profile/use-my-name'
+import { keepPicture, keptPictures } from '@/components/game/picture-memory'
 import { Button, cx, Spinner } from '@/components/ui'
 import { useWallet } from '@/components/wallet'
 import { api, ApiFailure, errorText } from '@/lib/client'
@@ -400,7 +401,7 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
         case 'hello':
           if (!s.session) break
           built.current = JSON.stringify(s.session.settings)
-          post({ t: 'setup', ...s.session.settings, ...keeper.setup(), signs: signs() })
+          post({ t: 'setup', ...s.session.settings, ...keeper.setup(), signs: signs(), picture: keptPictures() })
           break
         case 'ready':
           sentTo.current = null
@@ -482,6 +483,9 @@ export function GameHost({ game, account, paused = false, strip, docked = false,
             if (!navigator.onLine) break
           } else if (m.phase === 'load' || m.phase === 'setup') { if (keeper.broke()) without(); else setPhase('crashed') }
           reportCrash(m)
+          break
+        case 'picture':
+          keepPicture(m.real, m)
           break
         case 'perf':
           fps.current = m.fps

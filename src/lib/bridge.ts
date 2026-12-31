@@ -1,4 +1,5 @@
 import { parseRoomMessage, type RoomFromGame, type RoomSetup, type RoomToGame } from './rooms'
+import { readPicture, type Picture, type Pictures } from './picture'
 import { saveProblem } from './saves'
 import type { Signs } from './signs'
 import { SMALL } from './tape-form'
@@ -66,9 +67,10 @@ export interface Seal { n: number; t: number; steps: number; sum: string; why: (
 
 /**
  * save: what this player has saved, see saves.ts. Null when there is nothing yet. Without it nothing is kept at all, as in a match.
+ * picture: how sharp and rich the picture was here last time, see picture.ts.
  * signs: what stands on the posters and flags of the game, see signs.ts. Only looks, so it goes into no tape and no replay.
  */
-export type FirstSetup = RoomSetup & { save?: string | null; signs?: Signs | null }
+export type FirstSetup = RoomSetup & { save?: string | null; signs?: Signs | null; picture?: Pictures }
 
 export type HostToGame =
   /** The answer to "hello". */
@@ -146,6 +148,8 @@ export type GameToHost =
   | { t: 'use'; itemId: string }
   /** The player pressed the game's own sound button. */
   | { t: 'muted'; muted: boolean }
+  /** The quality this computer has settled at. */
+  | ({ t: 'picture'; real: boolean } & Picture)
   | { t: 'error'; message: string; stack: string; phase: 'load' | 'setup' | 'update' | 'event' }
   | { t: 'perf'; fps: number; low: number; drawCalls: number; triangles: number }
   | RoomFromGame
@@ -298,6 +302,10 @@ export function parseGameMessage(data: unknown): GameToHost | null {
     }
     case 'muted':
       return { t: 'muted', muted: m.muted === true }
+    case 'picture': {
+      const p = readPicture(m)
+      return p && { t: 'picture', real: m.real === true, ...p }
+    }
     case 'error': {
       const phase = m.phase === 'load' || m.phase === 'setup' || m.phase === 'event' ? m.phase : 'update'
       return { t: 'error', message: text(m.message, 300) || 'Unknown error', stack: text(m.stack, 2000), phase }

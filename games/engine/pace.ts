@@ -11,7 +11,13 @@ export class Pace {
   scale: number
   /** 2 high, 1 medium, 0 low. */
   quality: number
-  private readonly top: number
+  private top: number
+  /** The player has picked the quality. Then only the sharpness follows the computer. */
+  held = false
+  /** A quality above this one was too much here. 2 while nothing was. */
+  most = 2
+  /** Pictures that took longer than a quarter of a second, one after the other. */
+  private stuck = 0; private stuckFor = 0
   private slow = 0; private fast = 0; private mean = 16.7; private settle = 2.5; private wait = 5
   /** Time between two pictures of this screen, once it is known. */
   private beat = 0
@@ -26,15 +32,23 @@ export class Pace {
   private work = 0; private heavy = false
 
   /** `least` is how small the picture gets before shadows and depth go too. */
-  constructor(o: { scale?: number; quality?: number; least?: number } = {}) { this.scale = o.scale ?? 1; this.quality = this.top = o.quality ?? 2; this.least = o.least ?? 0.6 }
+  constructor(o: { scale?: number; quality?: number; least?: number; top?: number; most?: number } = {}) { this.scale = o.scale ?? 1; this.quality = o.quality ?? 2; this.top = Math.max(this.quality, o.top ?? this.quality); this.most = o.most ?? 2; this.least = o.least ?? 0.6 }
   private readonly least: number
 
   /** The frame time it aims at, in milliseconds. Never better than 60 a second. */
   get aim() { return Math.max(16.7, this.beat, this.accept) }
 
-  /** Once per frame: time since the last frame and time spent in scripts, in milliseconds. Tells whether scale or quality has changed. */
-  step(frame: number, script: number): 'scale' | 'quality' | null {
-    if (frame > 250) return null
+  /** Holds one quality, or lets it follow the computer again. */
+  hold(quality: number | null) { this.held = quality !== null; if (quality !== null) this.quality = quality; else this.most = 2; this.from = this.back = null; this.accept = this.slow = this.fast = 0; this.wait = 5; this.settle = 1 }
+
+  /**
+   * Once per frame: time since the last frame and time spent in scripts, in milliseconds. Tells whether scale or quality has changed.
+   * calm: nobody is playing right now. A higher quality builds shaders, and that second must not come in the middle of a run.
+   */
+  step(frame: number, script: number, calm = true): 'scale' | 'quality' | null {
+    // One long picture is a hidden tab or a level being built. Several in a row are a computer that cannot do this at all.
+    if (frame > 250) { if (frame > 4000) return null; this.stuck++; this.stuckFor += frame; return this.stuck >= 3 && this.stuckFor > 1500 ? this.fall() : null }
+    this.stuck = this.stuckFor = 0
     this.work += (Math.min(script, frame) - this.work) * 0.05
     this.learn(frame)
     if (this.settle > 0) { this.settle -= frame / 1000; this.mean = Math.min(frame, this.aim); return null }
@@ -45,32 +59,42 @@ export class Pace {
     if (this.slow > 1) return this.down()
     // Fast again: a pace that was accepted because nothing helped is over.
     if (this.accept && this.mean < this.accept * 0.8) this.accept = 0
-    if (this.fast > this.wait) return this.up()
+    if (this.fast > this.wait) return this.up(calm)
     return null
   }
 
+  /** Straight to the lightest picture. */
+  private fall() {
+    this.stuck = this.stuckFor = 0; this.back = this.from = null
+    const was = { scale: this.scale, quality: this.quality }
+    this.scale = Math.min(this.scale, 0.5); if (!this.held) this.quality = 0
+    return this.changed(was)
+  }
   private down() {
     const was = { scale: this.scale, quality: this.quality }
-    if (this.back) { this.scale = this.back.scale; this.quality = this.back.quality; this.back = null; this.wait = Math.min(120, this.wait * 2); return this.changed(was) }
+    // Twice too slow is not a matter of small steps: every one of them is a second of a game nobody can play.
+    const far = this.mean > this.aim * 1.9
+    if (this.back) { if (this.back.quality < this.quality) this.most = this.back.quality; this.scale = this.back.scale; this.quality = this.back.quality; this.back = null; this.wait = Math.min(120, this.wait * 2); return this.changed(was) }
     if (!this.from) { this.from = { mean: this.mean, ...was }; this.wait = Math.min(60, this.wait * 2) }
     // A slow processor gains nothing from fewer dots, only from fewer things to draw.
-    if (this.heavy) { if (this.quality > 0) this.quality--; else this.settled() }
-    else if (this.scale > this.least + 0.02) this.scale = Math.max(this.least, this.scale * 0.85)
-    else if (this.quality > 0) this.quality--
+    if (this.heavy) { if (this.lower) this.quality = far ? 0 : this.quality - 1; else this.settled() }
+    else if (this.scale > this.least + 0.02) { this.scale = far ? this.least : Math.max(this.least, this.scale * 0.85); if (far && this.lower) this.quality-- }
+    else if (this.lower) this.quality--
     else if (this.scale > 0.5) this.scale = 0.5
     else this.settled()
     return this.changed(was)
   }
+  private get lower() { return this.quality > 0 && !this.held }
   private settled() {
     const f = this.from!; this.from = null; this.slow = 0; this.accept = this.mean
     // The whole way down has changed nothing. Then it is not the picture, and the player gets it back.
     if (this.mean > f.mean * 0.94) { this.scale = f.scale; this.quality = f.quality }
   }
-  private up() {
+  private up(calm: boolean) {
     const was = { scale: this.scale, quality: this.quality }
     this.from = null
     if (this.scale < 1) this.scale = Math.min(1, this.scale / 0.85)
-    else if (this.quality < this.top) this.quality++
+    else if (this.quality < Math.min(this.top, this.most) && !this.held) { if (!calm) return null; this.quality++ }
     else { this.fast = 0; return null }
     this.back = { ...was, left: 12 }
     return this.changed(was)

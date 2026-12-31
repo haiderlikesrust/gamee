@@ -191,9 +191,16 @@ export const tanh = (x: number): number => { x = +x; const a = x < 0 ? -x : x; i
 export const asinh = (x: number): number => { x = +x; if (x === 0 || x - x !== 0) return x; const a = Math.abs(x), y = a > 1e9 ? log(a) + 0.6931471805599453 : log1p(a + (a * a) / (1 + Math.sqrt(a * a + 1))); return x < 0 ? -y : y }
 export const acosh = (x: number): number => { x = +x; const t = x - 1; return x < 1 ? NaN : x > 1e9 ? log(x) + 0.6931471805599453 : log1p(t + Math.sqrt(2 * t + t * t)) }
 export const atanh = (x: number): number => { x = +x; const a = Math.abs(x), y = 0.5 * log1p(2 * a + (2 * a * a) / (1 - a)); return x === 0 ? x : a > 1 ? NaN : a === 1 ? x * Infinity : x < 0 ? -y : y }
-export function hypot(...v: number[]): number {
+/** Called millions of times while a level is built. With two or three numbers it does without a list of them. */
+export function hypot(...v: number[]): number
+export function hypot(x?: number, y?: number, z?: number): number {
+  const n = arguments.length
+  if (n === 2 || n === 3) { const a = +x!, b = +y!; let s = a * a + b * b; if (n === 3) { const c = +z!; s += c * c } if (s > 1e-280 && s < 1e300) return Math.sqrt(s) }
+  return hypotOf(Array.from(arguments as unknown as ArrayLike<number>))
+}
+function hypotOf(v: number[]): number {
   let s = 0
-  if (v.length === 2) { const a = +v[0]!, b = +v[1]!; s = a * a + b * b } else for (let i = 0; i < v.length; i++) { const a = +v[i]!; s += a * a }
+  for (let i = 0; i < v.length; i++) { const a = +v[i]!; s += a * a }
   if (s > 1e-280 && s < 1e300) return Math.sqrt(s)
   // Too large, too small, zero or no number at all: rare, so here it may take longer.
   let top = 0

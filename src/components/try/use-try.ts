@@ -6,6 +6,7 @@ import { ownSeed } from '@/lib/fair-wire'
 import { NO_COIN, signsOf } from '@/lib/signs'
 import { buy, earned, firstPurse, gameRules, playerOf, PRACTICE, use, type Purse, type TryGame } from '@/lib/try'
 import { NO_ENGINE, useMuted } from '../game/game-host'
+import { keepPicture, keptPictures } from '../game/picture-memory'
 import { useSigns } from '../game/sign-wire'
 
 // The page side of src/lib/bridge.ts for a game without a coin. Everything a real game page asks the server for is
@@ -65,7 +66,10 @@ export function useTry(game: TryIn, frame: RefObject<HTMLIFrameElement | null>, 
       const focused = document.activeElement === frame.current
       switch (m.t) {
         case 'hello':
-          post({ t: 'setup', ...(game.setup ?? { dials: {}, look: {}, minutes: 0 }), signs: signs() })
+          post({ t: 'setup', ...(game.setup ?? { dials: {}, look: {}, minutes: 0 }), signs: signs(), picture: keptPictures() })
+          break
+        case 'picture':
+          keepPicture(m.real, m)
           break
         case 'loading':
           setShare(m.share)
