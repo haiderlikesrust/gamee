@@ -30,7 +30,7 @@ export function createBot({ land, places, skill = 0.8, carries = true }) {
   }
   /** The sight onto the place behind its shoulder, and the shot when it is there. */
   function aims(run, goal, dt) {
-      const { man } = run, boar = goal.kind === 'boar', fox = goal.kind === 'fox', wolf = goal.kind === 'wolf', d = Math.hypot(goal.at.x - man.x, goal.at.z - man.z); out.aim = true; const s = goal.at, k = fox ? 0.09 : boar ? 0.17 : wolf ? 0.24 : 0.4, tx = s.x + Math.sin(s.yaw) * k, tz = s.z + Math.cos(s.yaw) * k, ty = land.height(tx, tz) + (fox ? 0.3 : boar ? 0.46 : wolf ? 0.55 : 0.9), e = man.eye, l = man.line(man.t), yaw = angleDelta(l.yaw, Math.atan2(tx - e.x, tz - e.z)), pitch = Math.atan2(ty - e.y, Math.hypot(tx - e.x, tz - e.z)) - l.pitch, q = clamp(dt * (3 + 5 * skill))
+      const { man } = run, bear = goal.kind === 'bear', tall = bear ? goal.at.tall : 0, boar = goal.kind === 'boar', fox = goal.kind === 'fox', wolf = goal.kind === 'wolf', d = Math.hypot(goal.at.x - man.x, goal.at.z - man.z); out.aim = true; const s = goal.at, k = bear ? 0.3 - 0.54 * tall : fox ? 0.09 : boar ? 0.17 : wolf ? 0.24 : 0.4, tx = s.x + Math.sin(s.yaw) * k, tz = s.z + Math.cos(s.yaw) * k, ty = land.height(tx, tz) + (bear ? 0.56 + 0.86 * tall : fox ? 0.3 : boar ? 0.46 : wolf ? 0.55 : 0.9), e = man.eye, l = man.line(man.t), yaw = angleDelta(l.yaw, Math.atan2(tx - e.x, tz - e.z)), pitch = Math.atan2(ty - e.y, Math.hypot(tx - e.x, tz - e.z)) - l.pitch, q = clamp(dt * (3 + 5 * skill))
       out.yaw = yaw * q; out.pitch = pitch * q; out.hold = man.scoped && Math.hypot(yaw, pitch) < 0.012; on = man.scoped && Math.hypot(yaw, pitch) * d < 0.05 + 0.1 * (1 - skill) ? on + dt : 0; out.fire = on > 0.25; return out
   }
   /** On his way. known: it cannot flee. */
