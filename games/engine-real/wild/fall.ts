@@ -154,6 +154,15 @@ export class Fall {
     if (this.g.dragged && t < 1.6 && !this.moved) for (const i of [0, 1, 2, 3]) { const n = i * 3 + 1, up = p[n]! - o[n]!; if (up > 0) o[n]! += up * 0.9; p[n]! -= 6 * h * h }
     // Hips that are still up after the chest lies go down to the same side.
     const high = this.moved ? 0 : smooth((t - 0.8) / 0.4) * smooth((p[7]! - ground(p[6]!, p[8]!) - 0.38) / 0.2) * 5 * h * h; if (high > 0) for (const i of [0, 1, 2, 3]) { p[i * 3]! += hx * side * high; p[i * 3 + 2]! += hz * side * high; p[i * 3 + 1]! -= high * 0.6 }
+    // What pushes it over must not throw it away: as a whole it goes no faster than it came, and a little for the toppling.
+    if (!this.moved && !this.g.dragged && t < 3) {
+      let vx = 0, vz = 0; for (const i of TRUNK) { vx += (p[i * 3]! - o[i * 3]!) / 8; vz += (p[i * 3 + 2]! - o[i * 3 + 2]!) / 8 } const v = Math.hypot(vx, vz), most = (Math.min(3.2, Math.hypot(this.g.vx, this.g.vz)) + 0.6) * h
+      if (v > most) { const e = (1 - most / v) * 0.3; for (let i = 0; i < COUNT; i++) { o[i * 3]! += vx * e; o[i * 3 + 2]! += vz * e } }
+      // Nor does it spin round on the spot: the further it has turned from the way it stood, the less.
+      let mx = 0, mz = 0, spin = 0, all = 0; for (const i of TRUNK) { mx += p[i * 3]! / 8; mz += p[i * 3 + 2]! / 8 } for (const i of TRUNK) { const x = p[i * 3]! - mx, z = p[i * 3 + 2]! - mz; spin += z * (p[i * 3]! - o[i * 3]! - vx) - x * (p[i * 3 + 2]! - o[i * 3 + 2]! - vz); all += x * x + z * z } spin /= Math.max(all, 0.05)
+      const cx = p[21]! - p[6]!, cz = p[23]! - p[8]!, sn = Math.sin(this.g.yaw), cn = Math.cos(this.g.yaw), turned = Math.atan2(cx * cn - cz * sn, cx * sn + cz * cn), top = 1.5 * clamp(1 - Math.abs(turned) / 0.75) * h
+      if (Math.abs(spin) > top && spin * turned > 0) { const e = (spin - Math.sign(spin) * top) * 0.3; for (let i = 0; i < COUNT; i++) { const x = p[i * 3]! - mx, z = p[i * 3 + 2]! - mz; o[i * 3]! += z * e; o[i * 3 + 2]! -= x * e } }
+    }
     // The neck holds the head up for a while.
     const hold = 1 - smooth((t - 0.75) / 0.6); for (const [i, k] of HELD) p[i * 3 + 1]! += G * k * hold
     for (let z = 0; z < 7; z++) {
