@@ -12,12 +12,18 @@ export const act = (m, name) => { if (m.at.act !== name) { m.at.act = name; m.at
 /** One step of time for somebody: keeps where it was, for the pictures between two steps. */
 export const tick = (m, dt) => { Object.assign(m.old, m.at); m.at.since += dt }
 
+/** By how much it has to turn so that it runs past the next trunk and not into it. */
+function dodge(land, s, d) {
+  const L = Math.min(d, 1 + s.speed * 0.5), a = Math.sin(s.yaw), b = Math.cos(s.yaw); let most = 0
+  for (const k of land.near(s.x + a * L * 0.5, s.z + b * L * 0.5, L * 0.5 + 0.7, near)) { const x = land.trunks[k * 4] - s.x, z = land.trunks[k * 4 + 1] - s.z, r = land.trunks[k * 4 + 2] + 0.42, ahead = x * a + z * b, side = x * b - z * a; if (ahead < -0.1 || ahead > L + r || Math.abs(side) > r) continue; const w = ((r - Math.abs(side)) / Math.max(0.6, ahead - r * 0.5)) * (side > 0 ? -1 : 1); if (Math.abs(w) > Math.abs(most)) most = w }
+  return clamp(most * 1.3, -0.9, 0.9)
+}
 /** Runs or walks to a place with weight. end: the way it shall face there. Returns the metres that are left. */
 export function drive(m, x, z, top, dt, { land = null, end = NaN, turn = WOLF.turnRun, push = 6, fear = 0.5, creep = false, keep = 0 } = {}) {
-  const s = m.at, dx = x - s.x, dz = z - s.z, d = Math.hypot(dx, dz), close = d < 0.55 && !Number.isNaN(end), off = angleDelta(s.yaw, close ? end : Math.atan2(dx, dz)), want = Math.min(top, keep + Math.sqrt(2 * 3 * Math.max(0, d - 0.12)), Math.abs(off) > 1.2 && !close ? Math.max(0.8, top * 0.35) : top)
+  const s = m.at, dx = x - s.x, dz = z - s.z, d = Math.hypot(dx, dz), close = d < 0.55 && !Number.isNaN(end), off = angleDelta(s.yaw, close ? end : Math.atan2(dx, dz)) + (land?.trunks && s.speed > 1.5 && !close ? dodge(land, s, d) : 0), want = Math.min(top, keep + Math.sqrt(2 * 3 * Math.max(0, d - 0.12)), Math.abs(off) > 1.2 && !close ? Math.max(0.8, top * 0.35) : top)
   m.spin = (m.spin ?? 0) + clamp(clamp(off * 5, -turn, turn) - (m.spin ?? 0), -dt * 14, dt * 14); if (d > 0.08 || close) s.yaw += m.spin * dt; s.speed += clamp(want - s.speed, -dt * push * 1.2, dt * push)
   // The last half metre it takes with small steps in any direction.
-  if (close) { const v = Math.min(d / dt, 0.7); if (d > 0.01) { s.x += (dx / d) * v * dt; s.z += (dz / d) * v * dt } s.speed = d > 0.1 ? 0.3 : 0 } else { const p = { x: s.x + Math.sin(s.yaw) * s.speed * dt, z: s.z + Math.cos(s.yaw) * s.speed * dt }; if (land) outOf(land, p, 0.3, near, Math.max(0.03, s.speed * dt * 0.6)); s.x = p.x; s.z = p.z }
+  if (close) { const v = Math.min(d / dt, 0.7); if (d > 0.01) { s.x += (dx / d) * v * dt; s.z += (dz / d) * v * dt } s.speed = d > 0.1 ? 0.3 : 0 } else { const p = { x: s.x + Math.sin(s.yaw) * s.speed * dt, z: s.z + Math.cos(s.yaw) * s.speed * dt }; if (land) outOf(land, p, 0.3, near, Math.max(0.03, s.speed * dt * 0.8)); s.x = p.x; s.z = p.z }
   s.way += s.speed * dt; s.fear = s.speed > 4 ? 0.7 : fear > 0.5 ? 0.5 : 0; s.look = NaN; act(m, creep && s.speed < 1.4 ? 'stalk' : s.speed > 4.2 ? 'run' : s.speed > 1.65 ? 'trot' : s.speed > 0.12 ? 'walk' : 'still'); return d
 }
 
@@ -44,7 +50,7 @@ export function fan(wolves, deer, dt, since, { land = null, close = 0.5, side = 
 /** deer: a running member of a herd. wolves: the pack, the first bites first, the second takes the neck, the others circle. side: 1 the first comes on the left of the deer. steer(t): how the deer turns before it is held, radians a second. */
 export function takedown({ land, deer, wolves, side = 1, steer = () => 0, say = (..._) => {} }) {
   const d = deer.at, size = deer.size ?? KIND[deer.kind].size, start = d.speed; let t = 0, on = -1, falls = -1, bent = 0
-  const pack = wolves.map((m, i) => ({ m, i, side: i === 0 ? side : i === 1 ? -side : i === 2 ? side : -side, g: { herd: deer.herd.id, i: deer.i, spot: i === 0 ? 'leg' : i === 1 ? 'neck' : 'belly', side: i === 1 || i === 3 ? -side : side, way: 0, k: 0, shake: 0 }, in: false, eats: -1, back: 0, rest: 0 }))
+  const pack = wolves.map((m, i) => ({ m, i, side: i % 2 ? -side : side, g: { herd: deer.herd.id, i: deer.i, spot: i === 0 ? 'leg' : i === 1 ? 'neck' : 'belly', side: i === 1 || i === 3 ? -side : side, way: 0, k: 0, shake: 0 }, in: false, eats: -1, back: 0, rest: 0 }))
   const me = { phase: 'chase', deer, wolves, pack, get on() { return on < 0 ? -1 : t - on }, get down() { return falls < 0 ? -1 : t - falls }, step }
   const local = (x, z, o = {}) => { const s = Math.sin(d.yaw), c = Math.cos(d.yaw); o.x = d.x + x * c + z * s; o.z = d.z - x * s + z * c; return o }
   /** Where a place of the body is, metres beside (plus: left) and ahead of its middle: standing, and lying on the side away from the first wolf. */
@@ -86,14 +92,16 @@ export function takedown({ land, deer, wolves, side = 1, steer = () => 0, say = 
   /** The second: level with the shoulder on the other side, and at the neck as soon as the deer is slow. When it falls it goes round before its head. */
   function neck(p, dt, held, fall, down) {
     const w = p.m.at, sd = p.side, way = d.yaw - sd * lerp(1.25, 2.35, down), yaw = d.yaw - sd * lerp(0.75, 2.1, down)
-    if (held < B.neckAt) { const a = local(sd * lerp(1.9, 1.15, smooth((held + 0.3) / 1.4)), lerp(-1.4, 0.5, smooth(held / 1.4)) + (held < 0 ? -0.6 * smooth(1 - t) : 0)); return drive(p.m, a.x + Math.sin(d.yaw) * 1.2, a.z + Math.cos(d.yaw) * 1.2, clamp(d.speed + ((a.x - w.x) * Math.sin(d.yaw) + (a.z - w.z) * Math.cos(d.yaw)) * 2, 1, WOLF.run), dt, { land, keep: d.speed, fear: 0.7, push: 8 }) }
+    // Somebody who had to run around a trunk is still too far away: it goes on until it is beside the neck, and when the deer lies already it only comes near.
+    const to = p.in || p.g.k > 0 ? null : stand('neck', sd, way, yaw), late = to && Math.hypot(to.x - w.x, to.z - w.z) > 0.9; if (late && fall >= 0) return rounds(p, dt, held, fall)
+    if (held < B.neckAt || late) { const a = local(sd * lerp(1.9, 1.15, smooth((held + 0.3) / 1.4)), lerp(-1.4, 0.5, smooth(held / 1.4)) + (held < 0 ? -0.6 * smooth(1 - t) : 0)); return drive(p.m, a.x + Math.sin(d.yaw) * 1.2, a.z + Math.cos(d.yaw) * 1.2, clamp(d.speed + ((a.x - w.x) * Math.sin(d.yaw) + (a.z - w.z) * Math.cos(d.yaw)) * 2, 1, WOLF.run), dt, { land, keep: d.speed, fear: 0.7, push: 8 }) }
     if (!p.in && snap(p, dt)) say('grips', p.m, deer); hangs(p, way, yaw, dt, 0); if (p.in) w.gore = Math.min(0.3, (w.gore ?? 0) + dt * 0.12); w.brace = p.in && fall < 0.9 ? 0.75 : 0; act(p.m, w.brace > 0.35 || w.speed < 0.4 ? 'tug' : w.speed > 1.6 ? 'trot' : 'walk'); p.g.shake = fall < 0 ? 0 : 0.7 * smooth((fall - 1.7) / 0.2) * (1 - smooth((fall - 2.5) / 0.3))
   }
   /** The others: beside it at a little distance. One of them comes too near to the hoofs and jumps back. */
   function rounds(p, dt, held, fall) {
-    const w = p.m.at, sd = p.side, nearer = p.i === 3 && held > 0, kick = B.kicks[0] + 0.2; if (p.i === 3 && held > kick && held < kick + 0.34) { w.brace = 0; w.speed = 0; const away = Math.atan2(w.x - d.x, w.z - d.z); w.x += Math.sin(w.yaw) * -2.3 * dt + Math.sin(away) * 0.7 * dt; w.z += Math.cos(w.yaw) * -2.3 * dt + Math.cos(away) * 0.7 * dt; act(p.m, 'warn'); w.look = d.yaw; if (!p.back) { p.back = 1; say('kicked', p.m, deer) } return }
-    if (held < 0 || (nearer && held < kick)) { const a = nearer ? local(sd * 0.75, -1.75) : local(sd * (p.i === 3 ? 2.1 : 1.9), p.i === 3 ? -3 : -4); drive(p.m, a.x + Math.sin(d.yaw) * 1.2, a.z + Math.cos(d.yaw) * 1.2, clamp(d.speed + ((a.x - w.x) * Math.sin(d.yaw) + (a.z - w.z) * Math.cos(d.yaw)) * 2, 1, WOLF.run), dt, { land, keep: d.speed, fear: 0.7, push: 8 }); return }
-    const a = fall < 0 ? local(sd * (p.i === 3 ? 1.9 : 1.7), p.i === 3 ? -1.7 : -3.2) : local(sd * (p.i === 3 ? 1.7 : 2.3), p.i === 3 ? 0.4 : -1 + 0.3 * Math.sin(t)), left = drive(p.m, a.x, a.z, fall < 0 ? 5.2 : 2.2, dt, { land, end: Math.atan2(d.x - w.x, d.z - w.z), fear: 0.6, push: 7 }); if (left < 0.5) { act(p.m, 'warn'); w.look = Math.atan2(d.x - w.x, d.z - w.z) }
+    const w = p.m.at, sd = p.side, W = B.waits[p.i] ?? B.waits[5], nearer = p.i === 3 && held > 0, kick = B.kicks[0] + 0.2; if (p.i === 3 && held > kick && held < kick + 0.34) { w.brace = 0; w.speed = 0; const away = Math.atan2(w.x - d.x, w.z - d.z); w.x += Math.sin(w.yaw) * -2.3 * dt + Math.sin(away) * 0.7 * dt; w.z += Math.cos(w.yaw) * -2.3 * dt + Math.cos(away) * 0.7 * dt; act(p.m, 'warn'); w.look = d.yaw; if (!p.back) { p.back = 1; say('kicked', p.m, deer) } return }
+    if (held < 0 || (nearer && held < kick)) { const a = nearer ? local(sd * 0.75, -1.75) : local(sd * W[0], W[1]); drive(p.m, a.x + Math.sin(d.yaw) * 1.2, a.z + Math.cos(d.yaw) * 1.2, clamp(d.speed + ((a.x - w.x) * Math.sin(d.yaw) + (a.z - w.z) * Math.cos(d.yaw)) * 2, 1, WOLF.run), dt, { land, keep: d.speed, fear: 0.7, push: 8 }); return }
+    const a = fall < 0 ? local(sd * W[2], W[3]) : local(sd * W[4], W[5] + (p.i % 2 === 0 ? 0.3 * Math.sin(t) : 0)), left = drive(p.m, a.x, a.z, fall < 0 ? 5.2 : 2.2, dt, { land, end: Math.atan2(d.x - w.x, d.z - w.z), fear: 0.6, push: 7 }); if (left < 0.5) { act(p.m, p.i > 3 && fall > 6 ? 'still' : 'warn'); w.look = Math.atan2(d.x - w.x, d.z - w.z) }
   }
   /** Each at its own place of the body, pulling, and now and then with the head up. */
   function eats(p, dt) {

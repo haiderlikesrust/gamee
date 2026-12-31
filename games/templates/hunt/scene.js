@@ -24,9 +24,14 @@ export async function createScene(ctx, herds, say, { light = 0 } = {}) {
   await say('Waking the deer', 0.5); const deer = wild(ctx, land, herds); deer.stir.cold = name === 'gold' ? 0.8 : 0.35; await deer.load(['red', 'hind', 'calf', 'boar', 'fox', 'wolf'])
   ctx.camera.far = 900; ctx.camera.near = 0.1; ctx.camera.updateProjectionMatrix()
   pitch(ctx, land); const prints = trail(ctx, land), blood = stains(ctx, land)
-  return (deer.object.userData.scene = { land, wood, deer, prints, stains: blood, blood: createBlood({ land, blood, deer }), ground: footing(land) })
+  return (deer.object.userData.scene = { land, wood, deer, prints, stains: blood, blood: createBlood({ land, blood, deer }), bones: old(land, deer), ground: footing(land) })
 }
 
+/** Old bones: a hunt of the pack from years ago, at the edge of six open places on its side of the wood. Always the same ones, and nobody runs into them. */
+function old(land, deer) {
+  const dice = new Rng(44), all = []; for (const [x, z] of [[-12, 54], [-66, 64], [48, 60], [80, 54], [22, 86], [-84, 6]]) for (let i = 0; i < 30; i++) { const a = dice.range(0, 6.3), r = dice.range(5, 11), bx = x + Math.sin(a) * r, bz = z + Math.cos(a) * r; if (land.near(bx, bz, 1.3).length || land.floor(bx, bz) === 'grass') continue; all.push(deer.rests('red', bx, bz, dice.range(0, 6.3), dice.int(1, 90), dice.chance(0.6) ? dice.range(0.35, 0.8) : 0)); break }
+  return { all, /** Off with the blood. */ show(on) { for (const g of all) g.visible = on } }
+}
 /** Two small halves of a hoof, pressed into the leaves. */
 /** Blood on leaves and grass: drops, smears and pools, at most so many, the oldest go first. A pool spreads for a while. Its own dice: the run does not know about it. */
 function stains(ctx, land) {

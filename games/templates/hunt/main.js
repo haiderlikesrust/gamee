@@ -36,23 +36,23 @@ export default defineGame({
     else {
       scene = await createScene(ctx, herds, (text, share) => ctx.loading(text, share), { light: clamp(Math.round(ctx.num('light')), 0, 2) }); await ctx.loading('Lacing the boots', 0.6)
       places = createPlaces(scene.land); hunter = await createHunter(ctx, scene); camera = createCamera(ctx, scene, hunter); sound = createSound(ctx, scene); posters = hangPosters(ctx, scene)
-      hunter.onStep = (x, z, speed) => sound.step(x, z, speed, run?.man.low > 0.5); hunter.onBolt = () => sound.bolt(); scene.deer.onStep = (kind, x, z, speed) => { if (kind !== 'fox' && Math.hypot(x - ctx.camera.position.x, z - ctx.camera.position.z) < 60) sound.hoof(x, z, speed) }
+      hunter.onStep = (x, z, speed) => sound.step(x, z, speed, run?.man.low > 0.5); hunter.onBolt = () => sound.bolt(); scene.deer.onStep = (kind, x, z, speed) => { if (kind !== 'fox' && kind !== 'wolf' && Math.hypot(x - ctx.camera.position.x, z - ctx.camera.position.z) < 60) sound.hoof(x, z, speed) }
     }
     controls = createControls(ctx, { usual: usual(ctx) }); hud = createHud(ctx); grazing(ctx)
     if (!ctx.unseen) await painted(ctx)
   },
 
   startRun(ctx) {
-    title = null; bot = null; wasUp = false
-    run = createRun(ctx, { land: scene.land, places, level: levelFor(usual(ctx)), minutes: clamp(ctx.num('minutes'), 1, 15), tags: clamp(Math.round(ctx.num('tags')), 1, 8), rounds: clamp(Math.round(ctx.num('rounds')), 1, 40), shy: clamp(ctx.num('shy'), 0.2, 3), groups: Array.from({ length: clamp(Math.round(ctx.num('herds')), 1, 5) }, (_, i) => { const n = clamp(Math.round(ctx.num('size')), 1, 5); return i % 2 ? Math.max(1, n - 1) : family(n) }).concat(BOARS[clamp(Math.round(ctx.num('boars')), 0, 3)], Array.from({ length: clamp(Math.round(ctx.num('foxes')), 0, 2) }, () => ['fox'])) })
-    ctx.player = run.man; ctx.input.capture(!ctx.bot.active); herds.now = run.herds; scene.prints.clear(); scene.blood.clear(); scene.deer.blood = scene.stains.much = clamp(Math.round(ctx.num('blood')), 0, 2); controls.begin(); hunter.begin(run.man); camera.follow(run.man); hud.begin(run); sound.begin(); listen(ctx)
+    title = null; bot = null; wasUp = false; const wolves = clamp(Math.round(ctx.num('wolves')), 0, 6)
+    run = createRun(ctx, { land: scene.land, places, level: levelFor(usual(ctx)), minutes: clamp(ctx.num('minutes'), 1, 15), tags: clamp(Math.round(ctx.num('tags')), 1, 8), rounds: clamp(Math.round(ctx.num('rounds')), 1, 40), shy: clamp(ctx.num('shy'), 0.2, 3), groups: Array.from({ length: clamp(Math.round(ctx.num('herds')), 1, 5) }, (_, i) => { const n = clamp(Math.round(ctx.num('size')), 1, 5); return i % 2 ? Math.max(1, n - 1) : family(n) }).concat(BOARS[clamp(Math.round(ctx.num('boars')), 0, 3)], Array.from({ length: clamp(Math.round(ctx.num('foxes')), 0, 2) }, () => ['fox']), wolves ? [Array(wolves).fill('wolf')] : []) })
+    ctx.player = run.man; ctx.input.capture(!ctx.bot.active); herds.now = run.herds; scene.prints.clear(); scene.blood.clear(); scene.deer.blood = scene.stains.much = clamp(Math.round(ctx.num('blood')), 0, 2); scene.bones.show(scene.stains.much > 0); controls.begin(); hunter.begin(run.man); camera.follow(run.man); hud.begin(run); sound.begin(); listen(ctx)
     run.man.frame = (dt, alpha = 1) => picture(ctx, dt, alpha)
   },
 
   update(dt, ctx) {
     const { fire, use } = controls.read(run.man); if (fire) run.fire(); if (use) run.use(); run.step(dt)
     // Over the animal once it lies, and for somebody who follows it.
-    for (const m of run.herds.all) if (m.hit?.lies && !m.taken && m.at.since > 1.5) { const d = Math.hypot(m.at.x - run.man.x, m.at.z - run.man.z); if (d > 4 && !run.man.scoped) ctx.hud.marker(`stag${m.herd.id}${m.i}`, V.set(m.at.x, scene.land.height(m.at.x, m.at.z) + 1, m.at.z), { label: `Your ${nameOf(m)}, ${Math.round(d)} m`, color: '#ffc65c' }) }
+    for (const m of run.herds.all) if (m.hit?.lies && !m.wolves && !m.taken && m.at.since > 1.5) { const d = Math.hypot(m.at.x - run.man.x, m.at.z - run.man.z); if (d > 4 && !run.man.scoped) ctx.hud.marker(`stag${m.herd.id}${m.i}`, V.set(m.at.x, scene.land.height(m.at.x, m.at.z) + 1, m.at.z), { label: `Your ${nameOf(m)}, ${Math.round(d)} m`, color: '#ffc65c' }) }
     // A boar that has turned on him is never out of sight without a word.
     for (const m of run.herds.all) if (m.hit?.anger?.told) { const d = Math.hypot(m.at.x - run.man.x, m.at.z - run.man.z); ctx.hud.marker(`boar${m.herd.id}${m.i}`, V.set(m.at.x, scene.land.height(m.at.x, m.at.z) + 1.25, m.at.z), { label: m.hit.anger.comes ? 'It is coming' : `Wild boar, ${Math.round(d)} m`, color: '#ff6b45', icon: 'alert' }) }
     // What he has taken and left behind can still be fetched.
@@ -84,7 +84,8 @@ const usual = (ctx) => clamp(Math.round(ctx.num('level')), 0, 2)
 function listen(ctx) {
   const r = run, big = (m) => m.kind === 'red' && antlerPoints(m) >= 14
   r.on('shot', () => { hunter.fire(); sound.shot() }).on('empty', () => { sound.empty(); hud.say('No cartridge left') }).on('goes', () => hud.say('', 0))
-    .on('flee', (m, why) => { ctx.moment('herd-fled'); if (m && why !== 'shot') m.kind === 'boar' ? sound.grunt(m, 0) : m.kind !== 'fox' && sound.snort(m); hud.left(why, m?.kind) })
+    .on('bites', (m, { leg, side }) => scene.blood.bite(m, leg ? 'leg' : 'neck', side)).on('kills', (m) => scene.blood.lies(m, true)).on('howls', (m) => sound.howl(run.herds.list.find((h) => h === m.herd).members.filter((q) => !q.hit)))
+    .on('flee', (m, why) => { if (m?.kind === 'wolf') return; if (why === 'wolves') { if (Math.hypot(m.at.x - run.man.x, m.at.z - run.man.z) < 100) hud.left(why, m.kind); return } ctx.moment('herd-fled'); if (m && why !== 'shot') m.kind === 'boar' ? sound.grunt(m, 0) : m.kind !== 'fox' && sound.snort(m); hud.left(why, m?.kind) })
     .on('hit', (m, zone, far, at, dir, w) => { sound.hit('beast', at); scene.blood.hit(m, zone, at, dir); scene.deer.beast(m.herd.id, m.i)?.struck(zone, V.set(m.hit.x, scene.land.height(m.hit.x, m.hit.z) + 1.4, m.hit.z)); if (zone === 'lungs') ctx.moment('clean-shot', Math.round(far)); if (far <= 20) ctx.moment('close-shot', Math.round(far)); if (far >= 80) ctx.moment('long-shot', Math.round(far)); if (w.words.includes('Unnoticed')) ctx.moment('unseen-shot') })
     .on('turns', (m) => { sound.grunt(m, 1); hud.say('It turns on you. Shoot again, or step aside when it comes', 3.4); ctx.moment('boar-turned') })
     .on('charges', (m) => { sound.grunt(m, 2); hud.say('It is coming! Step aside', 2.4) })

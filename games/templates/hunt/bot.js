@@ -17,8 +17,8 @@ export function createBot({ land, places, skill = 0.8, carries = true }) {
     if (man.load) { if (can === 'home') { out.use = tap; return out } return go(run, camp, dt, true) }
     // A boar has turned on him: another shot while there is time for it, then out of its line.
     const mad = herds.all.find((m) => m.hit?.anger?.told); if (mad && !man.fall) { const s = mad.at, dx = man.x - s.x, dz = man.z - s.z, d = Math.hypot(dx, dz); goal = mad; if (mad.hit.anger.comes && d < (skill > 0.85 && on > 0 ? 6 : 9)) { on = 0; const off = Math.cos(s.yaw) * dx - Math.sin(s.yaw) * dz; out.crouch = false; out.x = off * Math.cos(s.yaw - man.yaw) > 0 ? -1 : 1; out.run = true; return out } out.crouch = false; return aims(run, mad, dt) }
-    const lying = herds.all.find((m) => m.hit && !m.taken), far = (m) => Math.hypot(m.at.x - man.x, m.at.z - man.z)
-    if (lying) goal = lying; else if (!goal || goal.hit || (plan -= dt) <= 0) { plan = 6; const cost = (m) => far(m) + (m.herd.runs > 0 ? 60 : 0) + (m.kind === 'hind' ? 12 : 0); goal = herds.alive().filter((m) => m.kind !== 'calf').sort((a, b) => cost(a) - cost(b))[0] ?? null; way = null } if (!goal) return out
+    const lying = herds.all.find((m) => m.hit && !m.wolves && !m.taken), far = (m) => Math.hypot(m.at.x - man.x, m.at.z - man.z)
+    if (lying) goal = lying; else if (!goal || goal.hit || (plan -= dt) <= 0) { plan = 6; const cost = (m) => far(m) + (m.herd.runs > 0 ? 60 : 0) + (m.kind === 'hind' ? 12 : 0); goal = herds.alive().filter((m) => m.kind !== 'calf' && m.kind !== 'wolf').sort((a, b) => cost(a) - cost(b))[0] ?? null; way = null } if (!goal) return out
     const d = far(goal), runs = goal.herd.runs > 0 && !goal.hit
     if (lying && run.near === lying) { out.crouch = false; out.use = Math.floor(t * 2) !== Math.floor((t - dt) * 2); return out }
     // Near enough, and free to see: down, aim, wait for the sight.

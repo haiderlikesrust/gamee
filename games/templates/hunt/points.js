@@ -7,7 +7,7 @@ import { BOAR, PAY } from './tune.js'
 /** o: kind, zone, far (metres), q (how strong it is), alarm (of its herd when the shot fell), chain (hits in a row before), level. Gives { worth, words }. */
 export function worthOf({ kind = 'red', zone, far, q, alarm, chain, level }) {
   if (kind === 'calf') return { worth: 0, words: ['Too young to be taken'] }
-  const words = []; let k = kind === 'hind' ? PAY.hind : kind === 'boar' || kind === 'fox' ? PAY[kind][0] + PAY[kind][1] * q : PAY.trophy[0] + PAY.trophy[1] * q
+  const words = []; let k = kind === 'hind' ? PAY.hind : PAY[kind]?.length ? PAY[kind][0] + PAY[kind][1] * q : PAY.trophy[0] + PAY.trophy[1] * q
   k *= PAY.hit[zone] ?? PAY.hit.body; if (zone === 'lungs') words.push('Clean shot')
   const close = PAY.near.find(([m]) => far <= m); if (close) { k *= close[1]; words.push(close[2]) } else if (far >= PAY.long[0]) { k *= PAY.long[1]; words.push(PAY.long[2]) }
   if (alarm < 0.35) { k *= PAY.unseen; words.push('Unnoticed') }

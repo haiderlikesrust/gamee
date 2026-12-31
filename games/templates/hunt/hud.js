@@ -34,6 +34,7 @@ const CSS = `
 const ANTLER = '<path d="M12 21v-5M12 16c-3 0-5-2-5.600-5.500M12 16c3 0 5-2 5.600-5.500M7.200 12.500C4.800 11.500 3.700 9 4 5.500M16.800 12.500c2.400-1 3.500-3.500 3.200-7M6.500 10.300C7.700 8.600 7.900 6 7.300 3.500M17.500 10.300c-1.200-1.700-1.400-4.300-.8-6.800M4.600 8.800 2.500 7M19.400 8.800 21.500 7" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round"/>', ARROW = '<path d="M12 21V4M5.500 10.500 12 3.500l6.500 7" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"/>'
 const TUSK = '<path d="M3 14.500c1.500-4.500 5-7.500 9.500-7.500 4 0 7.500 2.200 8.500 6l-2 1v3.500M7 13v4.500M3 14.500l-1 1.800M8 7.800 7 4.500l3.200 2.700M4.200 15.200c.2-1.300.9-2 1.900-2.200" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/>'
 const FOX = '<path d="M4 3.500 6 10.500 12 20l6-9.500 2-7-5 3.200a9 9 0 0 0-6 0ZM9.500 11.500v.200M14.500 11.500v.200M11 17h2" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/>'
+const WOLF = '<path d="M4.500 3 6 9.500l-2 3.500 4.500 2 1.800 5h3.400l1.800-5 4.500-2-2-3.500L19.500 3l-4.800 3.800a10 10 0 0 0-5.400 0ZM8.800 11.300l1.500.8M15.200 11.300l-1.500.8M10.800 17.500h2.400" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/>'
 const TENT = '<path d="M3.500 20 12 5l8.500 15M9 20l3-5.500L15 20M10.700 2.800 12 5l1.300-2.200" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/>'
 const svg = (d, c = '') => `<svg viewBox="0 0 24 24" class="${c}" aria-hidden="true">${d}</svg>`, mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`, num = (n) => Math.round(n).toLocaleString('en-US')
 /** How wide the band sees, and the names on it. World: +z is north, yaw grows to the left. */
@@ -41,18 +42,18 @@ const WIDE = 2.1, NAMES = [['N', 0], ['W', Math.PI / 2], ['S', Math.PI], ['E', -
 /** Points of the antlers, as hunters count them. */
 export const antlerPoints = (m) => 6 + 2 * Math.round(m.q * 5)
 /** What it is called: yours, and on its card. */
-export const nameOf = (m) => ({ hind: 'hind', calf: 'young deer', boar: 'boar', fox: 'fox' })[m.kind] ?? 'stag'
-const titleOf = (m) => ({ hind: m.leads ? 'The leading hind' : 'Hind', calf: 'Young deer', boar: m.q > 0.7 ? 'Old wild boar' : 'Wild boar', fox: 'Red fox' })[m.kind] ?? `${antlerPoints(m)} point stag`
+export const nameOf = (m) => ({ hind: 'hind', calf: 'young deer', boar: 'boar', fox: 'fox', wolf: 'wolf' })[m.kind] ?? 'stag'
+const titleOf = (m) => ({ hind: m.leads ? 'The leading hind' : 'Hind', calf: 'Young deer', boar: m.q > 0.7 ? 'Old wild boar' : 'Wild boar', fox: 'Red fox', wolf: 'Grey wolf' })[m.kind] ?? `${antlerPoints(m)} point stag`
 export const ZONES = { lungs: 'Clean shot through the lungs', neck: 'Neck shot', body: 'Body shot', leg: 'Leg shot' }
 
 export function createHud(ctx) {
   const { hud } = ctx, home = hud.root.querySelector('.cg-hud'), style = document.createElement('style'); style.textContent = CSS; document.head.append(style)
   const root = document.createElement('div'); root.className = 'hu'; root.hidden = true
   root.innerHTML = `<div class="hu-tl"><div class="hu-pts"><b data-e="sum">0</b><small>${ctx.manifest.scoring.label.toLowerCase()}</small></div><div class="hu-tags" data-e="tags"></div></div>
-<div class="hu-tc"><div class="hu-time" data-e="time"></div><div class="hu-way" data-e="way">${NAMES.map(([n]) => `<span>${n}</span>`).join('')}${'<span class="t"></span>'.repeat(8)}${svg(ANTLER, 'h').repeat(5)}${svg(TUSK, 'h').repeat(3)}${svg(FOX, 'h').repeat(2)}${svg(TENT, 'c')}</div><div class="hu-wind" data-e="wind">${svg(ARROW)}<span data-e="blows"></span></div></div>
+<div class="hu-tc"><div class="hu-time" data-e="time"></div><div class="hu-way" data-e="way">${NAMES.map(([n]) => `<span>${n}</span>`).join('')}${'<span class="t"></span>'.repeat(8)}${svg(ANTLER, 'h').repeat(5)}${svg(TUSK, 'h').repeat(3)}${svg(FOX, 'h').repeat(2)}${svg(WOLF, 'h')}${svg(TENT, 'c')}</div><div class="hu-wind" data-e="wind">${svg(ARROW)}<span data-e="blows"></span></div></div>
 <div class="hu-br"><div><b data-e="rounds"></b> <small>cartridges</small></div></div><div class="hu-herd" data-e="herd"><b data-e="mood"></b><u><i data-e="alarm"></i></u></div><div class="hu-note" data-e="note" hidden></div><div class="hu-breath" data-e="breath" hidden><u><i data-e="air"></i></u><span data-e="hold"></span></div><div class="hu-card" data-e="card"></div>`
   home.append(root); const el = {}; for (const e of root.querySelectorAll('[data-e]')) el[e.dataset.e] = e
-  const said = {}, put = (k, v) => { if (said[k] !== v) { said[k] = v; el[k].textContent = v } }, bits = [...el.way.children], names = bits.slice(0, 4), ticks = bits.slice(4, 12), herds = bits.slice(12, 22), camp = bits[22], arrow = el.wind.firstElementChild
+  const said = {}, put = (k, v) => { if (said[k] !== v) { said[k] = v; el[k].textContent = v } }, bits = [...el.way.children], names = bits.slice(0, 4), ticks = bits.slice(4, 12), herds = bits.slice(12, 22), wolf = bits[22], camp = bits[23], arrow = el.wind.firstElementChild
   let run = null, slow = 0, told = '', telling = 0, card = 0, sum = 0, show = 0, gone = 0, why = '', since = 0
   const me = { /** The animal in the glass. */ sight: null,
     begin(r) { run = r; for (const k in said) delete said[k]; root.hidden = false; told = why = ''; telling = card = gone = 0; sum = show = 0; slow = 0; el.card.classList.remove('on'); el.tags.innerHTML = '<i></i>'.repeat(r.tags) },
@@ -72,6 +73,8 @@ export function createHud(ctx) {
       names.forEach((e, i) => place(e, NAMES[i][1])); ticks.forEach((e, i) => place(e, (Math.floor(i / 2) * Math.PI) / 2 + ((i % 2 ? 1 : 2) * Math.PI) / 6))
       const of = (k) => run.herds.list.filter((h) => h.kind === k), deer = of('red'), boars = of('boar'), foxes = of('fox')
       herds.forEach((e, i) => { const h = i < 5 ? deer[i] : i < 8 ? boars[i - 5] : foxes[i - 8], at = h && mid(h), d = at ? Math.hypot(at.x - man.x, at.z - man.z) : 1e9; if (d > REACH * 1.25) { e.style.visibility = 'hidden'; return } place(e, Math.atan2(at.x - man.x, at.z - man.z)); e.style.opacity = clamp(1.25 - d / REACH, 0.25, 1).toFixed(2); e.style.color = h.runs > 0 ? '#ff8a5e' : h.alarm > 0.35 ? '#ffb84d' : '#f4f0e6' })
+      // Wolves stand on the band only while they can be heard: when they howl and when they run.
+      const pack = run.wolves?.loud ? mid(run.wolves.herd) : null; if (pack) { place(wolf, Math.atan2(pack.x - man.x, pack.z - man.z)); wolf.style.color = run.wolves.state === 'howls' ? '#cfd8dc' : '#ff8a5e' } else wolf.style.visibility = 'hidden'
       place(camp, Math.atan2(CAMP.x - man.x, CAMP.z - man.z)); camp.style.color = man.load ? '#ffc65c' : '#f4f0e6'; camp.style.opacity = man.load ? '1' : '0.7'
       arrow.style.transform = `rotate(${(yaw - air.yaw).toFixed(3)}rad)`
       if (!el.breath.hidden || scoped) { el.breath.hidden = !scoped; el.air.style.transform = `scaleX(${man.breath.toFixed(3)})`; el.air.style.background = man.gasp > 0 ? '#ff8a5e' : '#f4f0e6'; el.hold.classList.toggle('young', me.sight?.kind === 'calf'); put('hold', man.wait > 0.4 ? 'Loading' : me.sight?.kind === 'calf' ? 'A young one. Leave it, it is worth nothing' : man.gasp > 0 ? 'Out of breath' : man.held > 0.3 ? 'Holding' : ctx.input.device === 'pad' ? 'A: hold your breath' : ctx.input.device === 'touch' ? 'Hold Breath' : 'Space: hold your breath') }
@@ -85,7 +88,7 @@ export function createHud(ctx) {
     },
   }
   const mid = (h) => { let x = 0, z = 0, n = 0; for (const m of h.members) if (!m.hit) { x += m.at.x; z += m.at.z; n++ } return n ? { x: x / n, z: z / n } : null }
-  function closest() { let best = null; for (const h of run.herds.list) { const at = mid(h); if (!at) continue; const d = Math.hypot(at.x - run.man.x, at.z - run.man.z); if (!best || d < best.d) best = { h, d, a: Math.atan2(at.x - run.man.x, at.z - run.man.z) } } return best }
+  function closest() { let best = null; for (const h of run.herds.list) { const at = h.kind !== 'wolf' && mid(h); if (!at) continue; const d = Math.hypot(at.x - run.man.x, at.z - run.man.z); if (!best || d < best.d) best = { h, d, a: Math.atan2(at.x - run.man.x, at.z - run.man.z) } } return best }
   /** What to do next, for the first hunts. */
   function hint(near) {
     const { man } = run, p = presses(ctx.input.device); const can = run.can(); if (can === 'home') return `${p.use}: lay it down in the camp`; if (can === 'lift' && !man.beside && !run.rests) return `${p.use}: lift your ${nameOf(run.near ?? {})}`

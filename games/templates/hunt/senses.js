@@ -24,6 +24,6 @@ export function sense(land, beast, man, air, out = {}) {
 /** Moves an alarm of 0 to 1.05 on by dt. */
 export const alarmed = (alarm, all, dt, shy = 1) => (all > 0.05 ? Math.min(1.05, alarm + all * shy * dt) : Math.max(0, alarm - (alarm > 0.5 ? SENSE.calmStiff : SENSE.calm) * dt))
 /** What gave him away, in one line. */
-export const WHY = { smell: 'The wind carried your scent', sight: 'It saw you', hear: 'It heard your steps', shot: 'The shot scared them', herd: 'The others ran' }
+export const WHY = { smell: 'The wind carried your scent', sight: 'It saw you', hear: 'It heard your steps', shot: 'The shot scared them', herd: 'The others ran', wolves: 'Wolves are after them' }
 /** Wind that turns slowly through a run. base: its way at the start. */
 export function blow(air, base, t) { const a = base + 0.32 * Math.sin(t * 0.021 + base) + 0.1 * Math.sin(t * 0.083); air.yaw = a; air.x = Math.sin(a); air.z = Math.cos(a); air.wind = clamp(0.55 + 0.22 * Math.sin(t * 0.047 + base * 3) + 0.12 * Math.sin(t * 0.19), 0.15, 1); return air }

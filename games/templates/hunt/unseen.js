@@ -10,8 +10,8 @@ const none = () => {}
 export async function unseen(_ctx) {
   const land = await loadLand({ url: LAND_FILE })
   return {
-    scene: { land, prints: { clear: none, add: none }, stains: {}, blood: { clear: none, hit: none, drip: none, bite: none, lies: none, frame: none }, deer: { frame: none, beast: () => null } }, places: createPlaces(land),
+    scene: { land, prints: { clear: none, add: none }, stains: {}, blood: { clear: none, hit: none, drip: none, bite: none, lies: none, frame: none }, bones: { show: none }, deer: { frame: none, beast: () => null } }, places: createPlaces(land),
     hunter: { begin: none, hide: none, fire: none, frame: none, tracks: none }, camera: { scoped: false, target: null, follow: none, off: none, frame: none, cut: none, jolt: none },
-    sound: { begin: none, stop: none, frame: none, step: none, hoof: none, snort: none, grunt: none, knock: none, shot: none, bolt: none, empty: none, raise: none, lift: none, weight: none, hit: none, good: none },
+    sound: { begin: none, stop: none, frame: none, step: none, hoof: none, snort: none, howl: none, grunt: none, knock: none, shot: none, bolt: none, empty: none, raise: none, lift: none, weight: none, hit: none, good: none },
   }
 }

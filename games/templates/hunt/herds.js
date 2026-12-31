@@ -1,5 +1,5 @@
 import { angleDelta, clamp } from '@ploot/engine'
-import { BOAR, DEER, HOG, KIND, LAND, SENSE, VIX } from './tune.js'
+import { BOAR, DEER, HOG, KIND, LAND, SENSE, VIX, WOLF } from './tune.js'
 import { outOf } from './places.js'
 import { alarmed, sense } from './senses.js'
 
@@ -16,14 +16,14 @@ let ids = 0
 /** Who belongs to a family of so many grown deer, the leading hind first. */
 export const family = (n) => ['hind', ...Array(Math.max(0, n - 1)).fill('hind'), ...Array(Math.max(1, Math.round(n / 3))).fill('calf'), 'red']
 /** How this one goes. */
-const gait = (m) => (m.kind === 'boar' ? HOG : m.kind === 'fox' ? VIX : DEER)
+const gait = (m) => GAITS[m.kind] ?? DEER, GAITS = { boar: HOG, fox: VIX, wolf: WOLF }
 const stand = () => ({ x: 0, z: 0, yaw: 0, speed: 0, way: 0, act: 'still', since: 0, fear: 0, look: NaN })
 
 /** o: land, places, rng, shy (how fast they notice), groups: how many stags, or a list of kinds with the leader first, where: spots to begin at. say(what, member, more) */
 export function createHerds({ land, places, rng, shy = 1, groups = [3, 2, 3], where = [], say = () => {} }) {
   const list = [], all = [], found = {}; let t = 0, n = 0
   groups.forEach((group, g) => {
-    const kinds = Array.isArray(group) ? group : Array(group).fill('red'), size = kinds.length, at = where[g] ?? places.spots[g], herd = { id: ++ids, kind: kinds[0] === 'boar' || kinds[0] === 'fox' ? kinds[0] : 'red', size, gone: new Set(), rest: false, alarm: 0, x: at.x, z: at.z, next: rng.range(55, 85), members: [], why: '', /** Who goes first: the leading hind, and when she is gone the next one. */ get lead() { return this.members.find((m) => !m.hit) } }
+    const kinds = Array.isArray(group) ? group : Array(group).fill('red'), size = kinds.length, at = where[g] ?? places.spots[g], herd = { id: ++ids, kind: GAITS[kinds[0]] ? kinds[0] : 'red', size, gone: new Set(), rest: false, alarm: 0, x: at.x, z: at.z, next: rng.range(55, 85), members: [], why: '', /** Who goes first: the leading hind, and when she is gone the next one. */ get lead() { return this.members.find((m) => !m.hit) } }
     for (let i = 0; i < size; i++) {
       const kind = kinds[i], mother = kind === 'calf' ? herd.members[(i - kinds.indexOf('calf')) % kinds.filter((k) => k === 'hind').length] ?? null : null, p = beside(herd, i, mother), m = { herd, i, kind, mother, leads: kind === 'hind' && i === 0, later: 0, to: null, at: { ...stand(), x: p.x, z: p.z, yaw: rng.range(-3, 3), act: 'graze', since: rng.range(1, 5) }, old: stand(), q: clamp(0.25 + 0.7 * rng.next() + (i ? -0.15 : 0.1)), seed: ids * 7 + i * 3 + 1, acc: 0, turn: 0, path: null, leg: 0, top: 0, plan: 'graze', left: rng.range(5, 13), alarm: 0, why: '', state: 'calm', wait: 0, hit: null, taken: false, ran: 0 }
       m.size = KIND[kind].size * (0.94 + 0.12 * m.q); Object.assign(m.old, m.at); herd.members.push(m); all.push(m)
@@ -33,7 +33,7 @@ export function createHerds({ land, places, rng, shy = 1, groups = [3, 2, 3], wh
   /** A free place in the herd, a few metres from its middle. A young one: beside its mother, or where she is going. */
   function beside(herd, i, mother = herd.members[i]?.mother) {
     if (mother && !mother.hit) { const p = mother.to ?? mother.path?.[mother.path.length - 1], x = p ? p.x ?? p[0] : mother.at.x, z = p ? p.z ?? p[1] : mother.at.z, a = rng.range(-Math.PI, Math.PI), r = rng.range(1.7, 2.8); return places.spot(x + Math.sin(a) * r, z + Math.cos(a) * r) }
-    const a = (i / 3) * TAU + rng.range(-0.7, 0.7), r = herd.kind === 'boar' ? rng.range(2, 7) : herd.kind === 'fox' ? rng.range(6, 17) : i ? rng.range(3.2, 6) + (herd.size > 4 ? 1.2 : 0) : rng.range(0, 1.5); return places.spot(herd.x + Math.sin(a) * r, herd.z + Math.cos(a) * r) }
+    const a = (i / 3) * TAU + rng.range(-0.7, 0.7), r = herd.kind === 'boar' || herd.kind === 'wolf' ? rng.range(2, 7) : herd.kind === 'fox' ? rng.range(6, 17) : i ? rng.range(3.2, 6) + (herd.size > 4 ? 1.2 : 0) : rng.range(0, 1.5); return places.spot(herd.x + Math.sin(a) * r, herd.z + Math.cos(a) * r) }
   function act(m, name) { if (m.at.act !== name) { m.at.act = name; m.at.since = 0 } }
   function go(m, x, z, speed) { m.to = null; m.path = places.way(m.at.x, m.at.z, x, z); m.leg = 0; m.top = speed }
 
@@ -60,15 +60,15 @@ export function createHerds({ land, places, rng, shy = 1, groups = [3, 2, 3], wh
     // A young one goes after its mother.
     if (m.mother && !m.mother.hit && !m.path && !m.to && Math.hypot(m.mother.at.x - s.x, m.mother.at.z - s.z) > 4.5) { const p = beside(h, m.i); m.to = p; m.later = rng.range(0.4, 1.6) }
     if (m.path || s.speed > 0.05) { act(m, s.speed > 1.7 ? 'trot' : 'walk'); if (!m.path) { m.plan = 'graze'; m.left = grazes(m) } return }
-    if (m.plan === 'graze') { act(m, 'graze'); s.look = NaN; if (m.left > 0) return; m.plan = 'look'; m.left = m.kind === 'fox' ? rng.range(1.4, 3) : m.leads ? rng.range(3.5, 6.5) : rng.range(2, 4.2); s.look = s.yaw + rng.range(-1.4, 1.4); return }
+    if (m.plan === 'graze') { act(m, 'graze'); s.look = NaN; if (m.left > 0) return; m.plan = 'look'; m.left = m.kind === 'fox' || m.kind === 'wolf' ? rng.range(1.4, 3) : m.leads ? rng.range(3.5, 6.5) : rng.range(2, 4.2); s.look = s.yaw + rng.range(-1.4, 1.4); return }
     act(m, 'alert'); if (m.left > 0) return
     if (rng.chance(m.kind === 'fox' ? 0.95 : 0.55)) { const p = beside(h, m.i); if (Math.hypot(p.x - s.x, p.z - s.z) > 1.6) { m.plan = 'walk'; s.look = NaN; go(m, p.x, p.z, gait(m).wander) } } if (!m.path) { m.plan = 'graze'; m.left = grazes(m); s.look = NaN }
   }
   /** Seconds with the head down. She who leads looks up most. */
-  const grazes = (m) => (m.kind === 'fox' ? rng.range(1.6, 4.2) : m.leads ? rng.range(3, 7) : m.kind === 'hind' ? rng.range(8, 16) : rng.range(7, 16))
+  const grazes = (m) => (m.kind === 'fox' || m.kind === 'wolf' ? rng.range(1.6, 4.2) : m.leads ? rng.range(3, 7) : m.kind === 'hind' ? rng.range(8, 16) : rng.range(7, 16))
   /** The whole group leaves. x, z: what it runs from. */
   function flee(herd, x, z, why, from = null) {
-    if (herd.runs > 0) return; herd.runs = 16; herd.why = why; const away = Math.atan2(herd.x - x, herd.z - z); let best = null, most = -1e9
+    if (herd.runs > 0) return; herd.pack?.breaks(); herd.runs = 16; herd.why = why; const away = Math.atan2(herd.x - x, herd.z - z); let best = null, most = -1e9
     for (const p of places.spots) { const d = Math.hypot(p.x - herd.x, p.z - herd.z); if (d < DEER.far[0] * 0.6 || d > DEER.far[1] * 1.25) continue; const clearOf = Math.hypot(p.x - x, p.z - z), k = Math.cos(angleDelta(away, Math.atan2(p.x - herd.x, p.z - herd.z))) * 60 + Math.min(100, clearOf) * 0.6 + rng.range(0, 22) - (list.some((o) => o !== herd && Math.hypot(o.x - p.x, o.z - p.z) < 26) ? 45 : 0); if (k > most) { most = k; best = p } }
     best ??= places.spot(herd.x + Math.sin(away) * 70, herd.z + Math.cos(away) * 70); herd.x = best.x; herd.z = best.z; herd.next = rng.range(60, 90)
     for (const m of herd.members) if (!m.hit) { m.state = 'startled'; m.to = null; m.wait = m.leads ? 0.05 : m === from && m.kind === 'red' ? 0.05 : rng.range(0.12, 0.6) + (m.kind === 'red' && herd.members[0].kind === 'hind' ? 0.35 : 0); m.alarm = 1.05; m.why = why; m.at.look = Math.atan2(x - m.at.x, z - m.at.z) }
@@ -124,6 +124,8 @@ export function createHerds({ land, places, rng, shy = 1, groups = [3, 2, 3], wh
       t += dt; n++
       for (const h of list) { h.runs = Math.max(0, (h.runs ?? 0) - dt); h.alarm = 0 }
       for (const [k, m] of all.entries()) {
+        // Wolves on a hunt, and what they hold: wolves.js.
+        if (m.led || (m.herd.led && !m.hit)) { m.herd.alarm = Math.max(m.herd.alarm, m.led ? 0 : m.alarm); continue }
         const s = m.at; Object.assign(m.old, s); s.since += dt; if (!m.leads && m.kind === 'hind' && m === m.herd.lead) m.leads = true; if (m.hit) { wounded(m, dt, man); continue }
         if (man && n % 12 === k % 12 && m.state !== 'runs' && m.state !== 'startled') {
           const e = sense(land, { x: s.x, z: s.z, yaw: s.yaw, down: s.act === 'graze' && s.since > 0.6, keen: KIND[m.kind] }, man, air, found); m.alarm = alarmed(m.alarm, e.all, 0.2, shy * (m.herd.members[0].kind !== 'hind' ? 1 : m.leads ? 1.15 : 0.8)); if (e.all > 0.05) m.why = e.why
@@ -139,14 +141,18 @@ export function createHerds({ land, places, rng, shy = 1, groups = [3, 2, 3], wh
         if (m.state === 'wary') { act(m, 'alert'); m.left -= dt; move(m, dt, false); if (m.left < 0) { m.state = 'calm'; m.plan = 'graze'; m.left = rng.range(6, 12) } continue }
         calm(m, dt); move(m, dt, false)
       }
+      for (const h of list) h.pack?.step(dt, man, air)
       // From time to time a quiet herd walks to another place, one behind the other.
       for (const h of list) if ((h.next -= dt) < 0) { h.next = h.kind === 'fox' ? rng.range(28, 50) : rng.range(70, 110); if (h.alarm > 0.2 || h.runs > 0 || !h.members.some((m) => !m.hit)) continue; const p = rng.pick(places.spots.filter((q) => { const d = Math.hypot(q.x - h.x, q.z - h.z); return d > 18 && d < 62 && !list.some((o) => o !== h && Math.hypot(o.x - q.x, o.z - q.z) < 22) }).concat({ x: h.x, z: h.z })); h.x = p.x; h.z = p.z; let k = 0; for (const m of h.members) if (!m.hit) { const q = beside(h, m.i); if (h.members[0].kind === 'hind') { m.to = q; m.later = m.leads ? 0.05 : m.mother ? 1.2 : 1.2 + 1.5 * ++k; continue } m.plan = 'walk'; m.at.look = NaN; go(m, q.x, q.z, gait(m).walk) } }
     },
     flee,
+    /** It runs, and to this place. */
+    sends(m, x, z) { m.state = 'runs'; m.ran = 0; m.to = null; m.alarm = 0; go(m, x, z, gait(m).run) },
     /** A shot is heard: who is near runs, who is far lifts his head. */
     shot(x, z) { for (const h of list) { const d = Math.hypot(h.x - x, h.z - z); if (d < SENSE.shot) flee(h, x, z, 'shot'); else if (d < SENSE.far) for (const m of h.members) if (!m.hit) { m.alarm = Math.max(m.alarm, 0.5); m.why = 'shot'; m.toward = Math.atan2(x - m.at.x, z - m.at.z) } } },
     /** A bullet has struck it. from: where the hunter stood. */
-    strike(m, zone, x, z) { const far = m.kind === 'fox' ? (zone === 'neck' || zone === 'lungs' ? 0 : zone === 'body' ? rng.range(12, 30) : rng.range(35, 55)) : zone === 'neck' ? 0 : zone === 'lungs' ? (rng.chance(0.45) ? 0 : rng.range(16, 38)) : zone === 'body' ? rng.range(55, 95) : rng.range(90, 130); m.hit = { zone, x, z, t: 0, ran: 0, far, stand: zone === 'neck' ? 0.05 : zone === 'lungs' ? 0.75 : 0.35, lies: false, trail: [], at: { x: m.at.x, z: m.at.z, yaw: m.at.yaw }, anger: null }; m.at.fear = 0.95; m.alarm = 0
+    strike(m, zone, x, z) { if (m.led) m.led.frees(m); m.herd.pack?.drops(m); const far = m.kind === 'fox' ? (zone === 'neck' || zone === 'lungs' ? 0 : zone === 'body' ? rng.range(12, 30) : rng.range(35, 55)) : zone === 'neck' ? 0 : zone === 'lungs' ? (rng.chance(0.45) ? 0 : rng.range(16, 38)) : zone === 'body' ? rng.range(55, 95) : rng.range(90, 130); m.hit = { zone, x, z, t: 0, ran: 0, far, stand: zone === 'neck' ? 0.05 : zone === 'lungs' ? 0.75 : 0.35, lies: false, trail: [], at: { x: m.at.x, z: m.at.z, yaw: m.at.yaw }, anger: null }; m.at.fear = 0.95; m.alarm = 0
+      if (m.herd.pack) flee(m.herd, x, z, 'shot')
       if (m.kind === 'boar' && far && Math.hypot(m.at.x - x, m.at.z - z) < BOAR.from && rng.chance(BOAR.turns[zone] ?? 0)) m.hit.anger = { t: 0, comes: false } },
     /** Another bullet into one that comes at him: it goes down where it is. Into the leg it only gets slower. */
     stop(m, zone) { const a = m.hit?.anger; if (!a) return false; if (zone === 'leg') { a.slow = 0.72; return false } m.hit.anger = null; m.hit.zone = zone; m.hit.far = 0; m.at.look = NaN; return true },
@@ -154,7 +160,7 @@ export function createHerds({ land, places, rng, shy = 1, groups = [3, 2, 3], wh
     // ---- What wild() asks, between the last two steps ----
     alpha: 1,
     one(id, i, _time, out) { const m = list.find((h) => h.id === id).members[i], a = m.old, b = m.at, k = herds.alpha; out.x = a.x + (b.x - a.x) * k; out.z = a.z + (b.z - a.z) * k; out.yaw = a.yaw + (b.yaw - a.yaw) * k; out.speed = b.speed; out.way = a.way + (b.way - a.way) * k; out.act = b.act; out.since = b.since; out.fear = b.fear; out.look = b.look; out.side = b.side ?? 0; out.grip = b.grip ?? null; out.pulled = b.pulled ?? 0; out.kick = b.kick ?? 9; out.brace = b.brace ?? 0; out.gore = b.gore ?? 0; out.eaten = b.eaten ?? 0; out.wounds = b.wounds ?? null; return out },
-    about(id, i) { const m = list.find((h) => h.id === id).members[i]; return { herd: id, i, kind: m.kind, q: m.q, sex: m.kind === 'red' || m.kind === 'boar' || m.kind === 'fox' ? 'male' : m.kind === 'hind' ? 'female' : 'young', seed: m.seed, giant: false } },
+    about(id, i) { const m = list.find((h) => h.id === id).members[i]; return { herd: id, i, kind: m.kind, q: m.q, sex: m.kind === 'red' || GAITS[m.kind] ? 'male' : m.kind === 'hind' ? 'female' : 'young', seed: m.seed, giant: false } },
     near(x, z, r, out) { out.length = 0; for (const h of list) if (h.members.some((m) => Math.hypot(m.at.x - x, m.at.z - z) < r)) out.push(h.id); return out },
   }
   return herds

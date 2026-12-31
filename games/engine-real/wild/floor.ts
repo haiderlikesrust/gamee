@@ -270,7 +270,7 @@ export class Floor {
           }
         }`).replace('#include <begin_vertex>', '')
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vP; varying vec4 vPaint;\n${LEAF}`).replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif ((vec4(normal, 0.) * viewMatrix).y < 0.) { normal = -normal; nonPerturbedNormal = normal; }').replace('#include <map_fragment>', what === 0
-        ? 'float rib; { vec4 l = leaf(vP, vPaint.y, vPaint.z, vPaint.x, rib); if (l.a < .02) discard; diffuseColor = vec4(gl_FrontFacing ? l.rgb : mix(l.rgb, vec3(dot(l.rgb, vec3(.33))) * vec3(1.45, 1.2, .92), .5), l.a); diffuseColor.rgb *= vPaint.w; }'
+        ? 'float rib; { vec4 l = leaf(vP, vPaint.y, vPaint.z, vPaint.x, rib); if (l.a < .02) discard; diffuseColor = vec4(gl_FrontFacing ? l.rgb : mix(l.rgb, vec3(dot(l.rgb, vec3(.33))) * vec3(1.45, 1.2, .92), .5), l.a); diffuseColor.rgb *= vPaint.w; /* No leaf shines out of the floor. */ diffuseColor.rgb *= min(1., .085 / max(dot(diffuseColor.rgb, vec3(.3, .6, .1)), .001) * .8 + .2); }'
         : `{ float g = lfN(vP * ${what === 1 ? 'vec2(3., 24.)' : 'vec2(9., 9.)'} + vPaint.z * 50.); diffuseColor.rgb = ${what === 3 ? 'mix(vec3(.018, .030, .007), vec3(.10, .14, .022), clamp(vP.y * .8 + vPaint.z * .3, 0., 1.))' : what === 1 ? 'mix(vec3(.045, .032, .022), vec3(.15, .115, .08), vPaint.w - .5)' : 'mix(vec3(.05, .026, .014), vec3(.16, .09, .045), g)'} * (.5 + g * .9); }`)
     }
     m.customProgramCacheKey = () => `wildlitter${what}`; if (!what) share(m)

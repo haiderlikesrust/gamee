@@ -412,7 +412,7 @@ vec3 wN = normalize(vWorldN); float wR = .9, wAo = 1., wShine = abs(vMore.x - 5.
   float rise = b.a, shady = dot(wN, uShady);
   c = mix(c, c * vec3(.62, .82, .42), clamp(shady * .4 + .35 + (texture2D(tMacro, vWorld.zy / 2.3 + vWorld.x * .1).r - .5) * 1.2 - vHigh * .03, 0., 1.) * .75 * step(row, 4.5));
   float moss = mossAt(wN, vMore.y * 1.1 + vMine.y * .24 - (row == 3. ? .28 : 0.) - (row == 1. ? .06 : 0.), vHigh, rise, vWorld); wR = m.z; wAo = m.w;
-  if (moss > .01) { vec3 push; vec4 g = mossSkin(vWorld, wN, dist, push); c = mix(c, c * vec3(.7, .85, .42), min(1., moss * 2.5)); float k = smoothstep(.2, .62, moss * 1.3 + ((1. - rise) * .5 - .3 + (g.a - .7) * .5) * (1. - moss * .6)); c = mix(c, g.rgb * mix(vec3(1.), vec3(.82, .86, .7), step(.5, 1. - vMine.x)), k); bump = mix(bump, push * .9, k); wR = mix(wR, .95, k); wAo = mix(wAo, g.a, k); }
+  if (moss > .01) { vec3 push; vec4 g = mossSkin(vWorld, wN, dist, push); c = mix(c, c * vec3(.7, .85, .42), min(1., moss * 2.5)); float k = smoothstep(.2, .62, moss * 1.3 + ((1. - rise) * .5 - .3 + (g.a - .7) * .5) * (1. - moss * .6)); c = mix(c, g.rgb * mix(vec3(.60, .54, .62), vec3(.50, .47, .46), step(.5, 1. - vMine.x)), k); bump = mix(bump, push * .9, k); wR = mix(wR, .95, k); wAo = mix(wAo, g.a, k); }
   wN = normalize(wN + bump * mix(1., .6, smoothstep(6., 40., dist)));
   c *= mix(.6, 1., smoothstep(-.02, .1, vHigh)); diffuseColor.rgb = c * vMore.w * mix(.75, 1., wAo) * (.86 + .28 * vMine.z); wAo *= mix(.65, 1., smoothstep(0., .3, vHigh)) * vMore.w;
 }`
@@ -472,11 +472,14 @@ export function grovePictures(ctx: Ctx) {
 
 // ---- Materials --------------------------------------------------------------
 
+
 export interface Lit { shady: { value: THREE.Vector3 } }
 export const shady = { value: v3(0, 0, -1) }
 type Fade = THREE.Vector4
 export function woodMaterial(lies: Lies, fade: Fade, hug: number, depth = false) {
   const m = depth ? new THREE.MeshDepthMaterial() : new THREE.MeshStandardMaterial({ roughness: 0.9 })
+  // The low sun throws a tree's own boughs onto its trunk: wide and soft there, not a row of dark bands. As many looks into the shadow as before.
+  if (!depth) m.defines = { ...m.defines, RL_WIDE: '3.5' }
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, lies, barkTiles, floorTiles, { uFade: { value: fade }, uHug: { value: hug }, uShady: shady })
     s.vertexShader = s.vertexShader.replace('#include <common>', VERT).replace('#include <begin_vertex>', POS(false))

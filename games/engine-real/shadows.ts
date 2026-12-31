@@ -345,6 +345,10 @@ void rlPlace(mat4 m, vec4 k, vec3 p, vec3 n, out vec3 c, out vec2 slope){
   vec3 q = mat3(m) * n; c = (m * vec4(p + n * k.w * 1.6, 1.)).xyz;
   slope = clamp(vec2(q.x * ${CASCADES}., q.y) / k.y / max(-q.z / k.x, .12), -5., 5.) * k.x;
 }
+// How much wider than the real sun a material wants its soft edges: 1 for all but the bark of an old wood.
+#ifndef RL_WIDE
+#define RL_WIDE 1.
+#endif
 // Few samples cannot fill a wide soft edge, it would break into dots. A coarser map has texels that fill the space between them.
 int rlMap(int j, int last, float r, float texels){ int w = j; for (int i = j + 1; i <= last; i++) if (r > sunShadowCascade[i].w * texels) w = i; return w; }
 float rlCascade(sampler2DShadow map, int j, int last, vec3 p, vec3 n, float phi, vec2 taps){
@@ -354,7 +358,7 @@ float rlCascade(sampler2DShadow map, int j, int last, vec3 p, vec3 n, float phi,
   if (taps.x > 0.) {
     // Asks "is something at least this far above me?" at three distances.
     for (int h = 0; h < 3; h++) {
-      float d = h == 0 ? .5 : h == 1 ? 2.4 : 9., r = max(d * k.z, k.w * 1.5), o = 0.;
+      float d = h == 0 ? .5 : h == 1 ? 2.4 : 9., r = max(d * k.z * RL_WIDE, k.w * 1.5), o = 0.;
       if (h > 0) { k = sunShadowCascade[rlMap(j, last, r, 2.)]; uv = vec2(k.y / ${CASCADES}., k.y); rlPlace(sunShadowMatrix[rlMap(j, last, r, 2.)], k, p, n, c, slope); }
       for (int i = 0; i < 4; i++) { vec2 t = rlDisc(i, 4., phi + float(h)) * r; o += texture(map, vec3(c.xy + t * uv, c.z + dot(slope, t) - d * k.x)); }
       light = o * .25; far = mix(h == 0 ? 1.2 : h == 1 ? 4.5 : 15., far, smoothstep(.25, 1., light));
@@ -362,7 +366,7 @@ float rlCascade(sampler2DShadow map, int j, int last, vec3 p, vec3 n, float phi,
     // In plain light and deep in the shade a few samples do. The soft edges between get many, or leaves throw dots.
     count = far < .32 ? 5 : light == 0. ? 12 : 26;
   } else far = 2.5;
-  float r = max(far * k.z, sunShadowCascade[j].w * 1.1), s = 0.;
+  float r = max(far * k.z * RL_WIDE, sunShadowCascade[j].w * 1.1), s = 0.;
   if (taps.x <= 0.) r = min(r, k.w * 2.2);
   else { int w = rlMap(j, last, r, 4.); k = sunShadowCascade[w]; uv = vec2(k.y / ${CASCADES}., k.y); rlPlace(sunShadowMatrix[w], k, p, n, c, slope); }
   for (int i = 0; i < count; i++) { vec2 t = rlDisc(i, float(count), phi) * r; s += texture(map, vec3(c.xy + t * uv, c.z + dot(slope, t) - k.w * k.x * .7)); }
