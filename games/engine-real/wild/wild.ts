@@ -12,6 +12,7 @@ import type { RealRenderer } from '../lens'
 import type { Hold } from './carried'
 import { Walker, type Bar } from './gait'
 import { fenceOf, Held, onSkin, SPOTS, spotOf, type Grip } from './jaws'
+import { BEAR } from './bear'
 import { BOAR } from './boar'
 import { FOX } from './fox'
 import { WOLF } from './wolf'
@@ -32,7 +33,7 @@ export const KINDS: Partial<Record<Kind, Species>> = {
   red: { kind: 'red', plan: 'hoof', file: 'stag.beast', withers: 1.28, legs: sizes(SKELETON), gait: RED, coat: RED_COAT, antlers: 'red' },
   hind: { kind: 'hind', plan: 'hoof', file: 'hind.beast', withers: 1.28, scale: 0.87, legs: sizes(SKELETON), gait: BARE, coat: HIND_COAT, plain: true },
   calf: { kind: 'calf', plan: 'hoof', file: 'hind.beast', withers: 1.28, scale: 0.66, legs: sizes(SKELETON), gait: BARE, coat: HIND_COAT, plain: true, young: true },
-  boar: BOAR, fox: FOX, wolf: WOLF,
+  boar: BOAR, fox: FOX, wolf: WOLF, bear: BEAR,
 }
 /** Heights on the screen in dots, from the ground to the withers, at which the next better version begins. */
 const sizeOf = (s: Species, a: Animal) => (s.scale ?? 1) * (a.giant ? 1.21 : 0.94 + 0.12 * a.q)
@@ -81,7 +82,7 @@ class Body implements Beast {
     const k = this.tone * (1 + 0.047 * clamp((12 - n) / 9)); c.uniforms.uTone.value.setScalar(k); this.level = hero ? 'hero' : 'near'; c.flesh = dots > (c.flesh ? 60 : 80) * (this.w.ctx.renderer.quality ? 1 : 1.7) ? (this.sheet ??= this.den.flesh.own()) : null
   }
   step(dt: number) {
-    const s = this.size, a = this.at, o = this.own, h = this.w.land, tempo = this.tempo; o.x = a.x / s; o.z = a.z / s; o.yaw = a.yaw; o.speed = a.speed / s / tempo; o.way = a.way / s; o.act = a.act; o.since = a.since * tempo; o.fear = a.fear; o.look = a.look; o.pulled = a.pulled; o.side = a.side; o.kick = a.kick; o.brace = a.brace; this.bleed(a); if (this.fresh) { this.fresh = false; this.walker.start(o) }
+    const s = this.size, a = this.at, o = this.own, h = this.w.land, tempo = this.tempo; o.x = a.x / s; o.z = a.z / s; o.yaw = a.yaw; o.speed = a.speed / s / tempo; o.way = a.way / s; o.act = a.act; o.since = a.since * tempo; o.fear = a.fear; o.look = a.look; o.pulled = a.pulled; o.side = a.side; o.kick = a.kick; o.brace = a.brace; o.tall = a.tall; this.bleed(a); if (this.fresh) { this.fresh = false; this.walker.start(o) }
     const p = (this.pose = this.walker.step(dt * tempo, o, (x, z) => h.height(x * s, z * s) / s)); this.object.position.set(a.x, h.height(a.x, a.z), a.z); this.object.rotation.y = a.yaw; this.caster.position.copy(this.object.position); this.caster.rotation.y = a.yaw; const m = this.walker.life, gone = this.at.act === 'fall' ? Math.min(1, Math.max(0, (this.at.since - 0.6) / 1.5)) : 0; this.coat.pose(p, this.at.act === 'fall' ? 0.04 * gone : m.breath * (0.006 + 0.014 * m.effort), this.at.act === 'fall' ? -0.03 * gone : 0.1 * Math.min(1, Math.max(0, (this.at.speed - 3) / 5))); this.eyes.pose(p)
   }
   private readonly spotted = new Map<object, number>(); private bloody = false
