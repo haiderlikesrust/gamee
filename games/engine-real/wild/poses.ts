@@ -108,7 +108,7 @@ export class Mood {
     // Lying down: nose to the ground first. Getting up: the head swings forward and down, the rump comes up.
     if (moving) { const b = rising ? window(L, 0.86, 0.9, 1.02, 0.42) : window(L, 0.12, 0.3, 0.62, 0.12); up -= (rising ? 0.75 : 0.7) * b; nose -= 0.2 * b; w = 5 }
     let roll = 0, jaw = torn ? 0.1 + 0.08 * back : 0, earFlat = torn ? 0.6 : 0, extraYaw = 0; const howls = b?.prey && at.act === 'howl' ? window(this.actT % 7.2, 1.0, 4.2, 4.7, 0.35) : 0
-    if (b?.prey) { jaw += 0.3 * howls + (at.act === 'warn' ? 0.09 + 0.03 * Math.sin(this.t * 23) : at.act === 'charge' ? 0.24 : 0) + g.run * 0.12; earFlat += 0.55 * howls + (at.act === 'warn' ? 0.7 : at.act === 'stalk' ? 0.25 : 0); this.flyT = Math.max(this.flyT, 0.5) }
+    if (b?.prey) { jaw += 0.3 * howls + (at.act === 'warn' ? 0.19 + 0.035 * Math.sin(this.t * 23) : at.act === 'charge' ? 0.24 : 0) + g.run * 0.12; earFlat += 0.55 * howls + (at.act === 'warn' ? 0.7 : at.act === 'stalk' ? 0.25 : 0); this.flyT = Math.max(this.flyT, 0.5) }
     // ---- Small acts
     this.flyT -= dt * (calm ? 1 : 0); if (this.flyT < 0 && this.play === null) { const d = this.dice(); this.flyT = 7 + 13 * this.dice(); this.ask(d < 0.62 ? 'fly-ear' : d < 0.84 ? 'fly-head' : d < 0.93 && !eats ? 'fly-flank' : L > 0 ? 'fly-ear' : 'stamp'); this.swish = 0 }
     if (at.act === 'warn' && !b?.prey) { this.stampT -= dt; if (this.stampT < 0) { this.pawing++; const n = this.pawing; this.stampT = 2.1 + 1.6 * this.dice() + (n % 3 === 0 ? 3 : 0); this.ask(n % 3 === 0 ? 'scrape' : 'stamp'); this.pawing = n } }

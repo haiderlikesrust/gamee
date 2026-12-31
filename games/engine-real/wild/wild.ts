@@ -89,7 +89,7 @@ class Body implements Beast {
   }
   private stands = 0
   /** The hair on its neck stands up while it threatens, and lies down again slowly. */
-  private bristles(a: Stand, dt: number) { const h = this.den.species.coat.hackles; if (!h) return; const to = a.act === 'warn' || a.act === 'charge' || a.maul ? h : 0, was = this.stands; this.stands += (to - was) * (1 - Math.exp(-dt * (to > was ? 5 : 0.9))); if (Math.abs(this.stands - was) > 1e-4) this.coat.raise(this.stands, this.den.species.legs.hip[2] - 0.05, this.den.file.bones[HEAD]!.at[2] + 0.04) }
+  private bristles(a: Stand, dt: number) { const h = this.den.species.coat.hackles; if (!h) return; const to = a.act === 'warn' || a.act === 'charge' || a.maul ? h : a.act === 'stalk' ? h * 0.6 : 0, was = this.stands; this.stands += (to - was) * (1 - Math.exp(-dt * (to > was ? 5 : 0.9))); if (Math.abs(this.stands - was) > 1e-4) this.coat.raise(this.stands, this.den.species.legs.hip[2] - 0.05, this.den.file.bones[HEAD]!.at[2] + 0.04) }
   private readonly spotted = new Map<object, number>(); private bloody = false
   /** Its wounds spread through the coat, a muzzle in the prey gets red, and what is eaten is gone. */
   private bleed(a: Stand) {
@@ -189,7 +189,7 @@ export class Wilds implements Wild {
     for (const s of rank) {
       const den = s.den, had = s.body, want = s.dots > this.least * (had ? 0.85 : 1) && hero + near < this.budget.hero + this.budget.near, first = want && s.dots > HERO * (had?.level === 'hero' ? 0.8 : 1) && hero < this.budget.hero
       if (want) {
-        const b = (s.body ??= this.wake(den, s)); first ? hero++ : near++; Object.assign(b.at, s.at); b.object.visible = b.caster.visible = true; b.dress(s.dots, this.budget.layers, first); const prey = s.at.grip && this.beast(s.at.grip.herd, s.at.grip.i); if (prey?.pose) b.grab(dt, s.at.grip!, prey); else b.loose(); b.step(dt); if (s.far < 60 && !s.at.maul && !(s.at.grip && s.at.grip.k > 0.5)) b.breathe(dt, this.stir); if (!body && s.far < 45 && !b.aloft) body = b
+        const b = (s.body ??= this.wake(den, s)); first ? hero++ : near++; Object.assign(b.at, s.at); b.object.visible = b.caster.visible = true; b.dress(s.dots, this.budget.layers, first); const prey = s.at.grip && this.beast(s.at.grip.herd, s.at.grip.i); if (prey?.pose) b.grab(dt, s.at.grip!, prey); else b.loose(); b.step(dt); if (s.far < 60 && !s.at.maul && !(s.at.act === 'warn' && den.species.coat.hackles) && !(s.at.grip && s.at.grip.k > 0.5)) b.breathe(dt, this.stir); if (!body && s.far < 45 && !b.aloft) body = b
         s.phase = b.walker.phase; s.there = Math.max(0, s.there - dt / 0.25)
       } else if (s.dots > 0) { s.there = Math.min(1, s.there + dt / 0.25); if (had) { Object.assign(had.at, s.at); had.step(dt); s.phase = had.walker.phase; if (s.there >= 1) { this.drop(s) } } } else if (had && s.far < 60 && hero + near < this.budget.hero + this.budget.near) { /* Behind the camera: only its shadow and its steps count. */ near++; had.coat.flesh = null; Object.assign(had.at, s.at); had.step(dt) } else { if (had) this.drop(s); s.there = 1 }
       if (s.there > 0 && s.dots > 0) { const f = den.flocks[s.dots > MIDDLE * 2.5 ? 0 : 1], a = this.herds.about(s.herd, s.i), size = sizeOf(den.species, a), tempo = den.species.tempo ?? 1, v = s.at.speed / size / tempo, stride = f.stride(s.at.act, v) * size; if (!s.body && stride) s.phase = (s.phase + (s.at.speed * dt) / stride) % 1; f.add(s.at.x, this.land.height(s.at.x, s.at.z), s.at.z, s.at.yaw, size, s.at.act, v, s.phase, s.at.since * tempo, s.there, a.sex === 'male') }

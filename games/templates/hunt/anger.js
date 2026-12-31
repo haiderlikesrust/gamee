@@ -22,7 +22,12 @@ export function createAnger({ land, places, rng, say, safe = () => false }) {
   function begins(wolves, why, at = null) { pack = wolves; me.why = why; me.times++; food = at; way = null; pack[0].track = null; slots = pack.map((_, i) => (i % 2 ? 1 : -1) * Math.ceil(i / 2) * ANGER.apart); if (why === 'food') to('nears'); else { to('calls'); say('howls', pack[0]) } }
   /** Its place in the half circle around him. */
   const place = (i, man, R, base) => { const w = base + slots[i]; return { x: man.x + Math.sin(w) * R, z: man.z + Math.cos(w) * R } }
-  const nearest = (man) => { let best = pack[0]; for (const m of pack) if (far(m.at, man) < far(best.at, man)) best = m; return best }
+  /** In fern, where he would not see its teeth: how many stand within a metre and a half between it and him. */
+  const ferns = new Map(), cell = (x, z) => Math.floor(x / 4) * 4096 + Math.floor(z / 4)
+  for (const p of land.plants ?? []) if (p.kind === 'fern') { const k = cell(p.x, p.z), l = ferns.get(k); if (l) l.push(p); else ferns.set(k, [p]) }
+  function deep(m, man) { const d = far(m.at, man) || 1, x = m.at.x + ((man.x - m.at.x) / d) * 0.9, z = m.at.z + ((man.z - m.at.z) / d) * 0.9; let n = 0; for (const a of [-4, 0, 4]) for (const b of [-4, 0, 4]) for (const p of ferns.get(cell(x + a, z + b)) ?? []) if (Math.hypot(p.x - x, p.z - z) < 1.5) n++; return n > 1 }
+  /** The nearest one, rather one that stands in the open. */
+  const nearest = (man) => { const score = (m) => far(m.at, man) + (deep(m, man) ? 3 : 0); let best = pack[0]; for (const m of pack) if (score(m) < score(best)) best = m; return best }
   /** Whether nothing stands in its way to him. The net of places.js is too coarse for something as slim as a wolf. */
   function open(a, b) { const d = far(a, b), n = Math.ceil(d / 0.5); for (let i = 1; i < n; i++) if (land.near(a.x + ((b.x - a.x) * i) / n, a.z + ((b.z - a.z) * i) / n, 0.36, near).length) return false; return true }
   const busy = (man) => !!man.beside || !!man.fall
@@ -41,7 +46,9 @@ export function createAnger({ land, places, rng, say, safe = () => false }) {
   function warns(man, dt) {
     const m = me.who, a = m.rage, d = far(m.at, man); const base = Math.atan2(pack[0].at.x - man.x, pack[0].at.z - man.z)
     // The others close the half circle meanwhile, slowly.
-    for (const [i, o] of pack.entries()) if (o !== m) { const p = place(i, man, ANGER.ring, base); if (!food && i && (o.closes = Math.hypot(p.x - o.at.x, p.z - o.at.z) > (o.closes ? 0.5 : 2) && far(o.at, man) > ANGER.ring - 2.5)) drive(o, p.x, p.z, 2.1, dt, { land, push: 2.5, turn: 1.8 }); else faces(o, man, dt, 'warn') } const o = faces(m, man, dt, 'warn')
+    for (const [i, o] of pack.entries()) if (o !== m) { const p = place(i, man, ANGER.ring, base); if (!food && i && (o.closes = Math.hypot(p.x - o.at.x, p.z - o.at.z) > (o.closes ? 0.5 : 2) && far(o.at, man) > ANGER.ring - 2.5)) drive(o, p.x, p.z, 2.1, dt, { land, push: 2.5, turn: 1.8 }); else faces(o, man, dt, 'warn') }
+    // One that stands in the fern comes out of it first, slowly and low, so that he sees what he is dealing with.
+    const steps = !food && a.t < 2.2 && d > (deep(m, man) ? ANGER.shows : ANGER.ring); if (steps) drive(m, man.x, man.z, 1.5, dt, { land, push: 3, turn: 1.8, creep: true }); const o = steps ? 1 : faces(m, man, dt, 'warn')
     // He is on his knee beside an animal or on the ground: it waits. He walks away from their food, or stands in his camp: they let him.
     if (!busy(man)) a.t += dt; if (safe() || (food && far(food, man) > a.from + ANGER.lets) || d > 48 || t > 24) return ends('lets')
     if (a.t < a.warns || o > 0.35) return; if (!open(m.at, man) && t < 12) return
