@@ -37,6 +37,8 @@ const sizeOf = (s: Species, a: Animal) => (s.scale ?? 1) * (a.giant ? 1.21 : 0.9
 const HERO = 120, NEAR = 30, MIDDLE = 12
 interface Den { species: Species; raw: RawBeast; file: Omit<BeastFile, 'coat'>; maps: CoatMaps; table: Table; flesh: Flesh; flocks: [Flock, Flock] }
 
+/** The walker counts in metres of its own body, the logs lie in metres of the wood. */
+export const barsFor = (bars: Walker['bars'], k: number): Walker['bars'] => bars && ((x, z, dx, dz, far) => { const b = bars(x * k, z * k, dx, dz, far * k); return b && { far: b.far / k, top: b.top / k, half: b.half / k } })
 /** Trunks that lie across a way, for the legs: a deer leaps what is between 12 cm and 1.2 m high. */
 export function lying(land: Land): Walker['bars'] {
   const w = land as Partial<Wood>, list: { x: number; z: number; ex: number; ez: number; long: number; r0: number; r1: number; top0: number; top1: number }[] = []
@@ -59,7 +61,7 @@ class Body implements Beast {
   readonly at: Stand = { x: 0, z: 0, yaw: 0, speed: 0, way: 0, act: 'still', since: 0, fear: 0, look: NaN }; readonly own: Stand = { ...this.at }; pose!: Pose; private horn: THREE.Mesh | null = null; private blows = 0; private next = 0; private readonly spots: [number, number, number][] = Array.from({ length: 10 }, () => [0, 0, 1]); fresh = true
   private sheet: Sheet | null = null; readonly trails: THREE.Object3D[]
   constructor(private readonly w: Wilds, readonly den: Den, readonly herd: number, readonly i: number) {
-    const a = w.herds.about(herd, i), q = w.ctx.renderer.quality as 0 | 1 | 2; this.size = sizeOf(den.species, a); this.walker = new Walker(den.species.gait, den.file.bones, a.seed); const k = this.size, bars = w.bars; /* The walker counts in metres of its own body, the logs lie in metres of the wood. */ this.walker.bars = bars && ((x, z, dx, dz, far) => { const b = bars(x * k, z * k, dx, dz, far * k); return b && { far: b.far / k, top: b.top / k, half: b.half / k } })
+    const a = w.herds.about(herd, i), q = w.ctx.renderer.quality as 0 | 1 | 2; this.size = sizeOf(den.species, a); this.walker = new Walker(den.species.gait, den.file.bones, a.seed); this.walker.bars = barsFor(w.bars, this.size)
     const tone = 0.92 * (0.94 + ((a.seed * 0.618) % 1) * 0.12), coat = (this.coat = new Coat(den.file, den.maps, den.species.coat, { step: q, tone: [tone, tone, tone] })); this.tone = tone; this.eyes = new Eyes(den.raw, coat, den.species.eye ?? RED_EYE); this.tempo = den.species.tempo ?? 1; this.nose = den.species.gait.build?.nose ?? NOSE; this.caster = coat.caster; this.object.add(coat.object)
     if (den.species.antlers && a.sex === 'male') {
       const g = w.antlers(den, herd, i)!, h = (this.horn = new THREE.Mesh(g, hornMaterial())); h.receiveShadow = true; coat.head.add(h)
