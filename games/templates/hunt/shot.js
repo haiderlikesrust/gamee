@@ -20,7 +20,7 @@ const LEGS = [new THREE.Vector3(), new THREE.Vector3(), 0.09], STANDS = [0.52, -
 /** What a straight line meets of one animal: { zone, far } or null. */
 export function meets(land, m, from, dir) {
   const s = m.at; if (s.act === 'fall') return null; const [fore, hind, wide] = KIND[m.kind]?.legs ?? STANDS, k = shortBody(KIND[m.kind]?.legs ? WILD_KINDS[m.kind] : WILD_KINDS.red, s, land, body, m.size), lungs = ball(from, dir, k.heart, k.half, s.yaw), neck = capsule(from, dir, k.neck), trunk = capsule(from, dir, k.trunk); let leg = Infinity
-  for (const z of [fore, hind]) for (const x of [wide, -wide]) { const c = Math.cos(s.yaw), n = Math.sin(s.yaw), px = s.x + (x * c + z * n) * m.size, pz = s.z + (z * c - x * n) * m.size, y = land.height(px, pz); LEGS[0].set(px, y, pz); LEGS[1].set(px, y + Math.max(0.05, k.legs), pz); leg = Math.min(leg, capsule(from, dir, LEGS)) }
+  for (const z of s.tall > 0.25 ? [hind] : [fore, hind]) for (const x of [wide, -wide]) { const c = Math.cos(s.yaw), n = Math.sin(s.yaw), px = s.x + (x * c + z * n) * m.size, pz = s.z + (z * c - x * n) * m.size, y = land.height(px, pz); LEGS[0].set(px, y, pz); LEGS[1].set(px, y + Math.max(0.05, k.legs), pz); leg = Math.min(leg, capsule(from, dir, LEGS)) }
   if (lungs < Infinity) return { zone: 'lungs', far: Math.min(lungs, trunk) }
   if (neck < Infinity) return { zone: 'neck', far: neck }
   if (trunk < Infinity) return { zone: 'body', far: trunk }
