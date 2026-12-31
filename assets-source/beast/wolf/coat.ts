@@ -14,18 +14,24 @@ const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), soft = (a, b, x)
 const map = async (n, w, h) => (await sharp(`${src}/${n}.png`).removeAlpha().resize(w, h, { kernel: 'lanczos3', fit: 'fill' }).raw().toBuffer())
 
 // ---- What lies under every dot of the skin: place, normal, which bone.
-const P = new Float32Array(N * 3), M = new Float32Array(N * 3), B = new Uint8Array(N), on = new Uint8Array(N), t = u.levels[0]
+const P = new Float32Array(N * 3), M = new Float32Array(N * 3), GX = new Float32Array(N * 3), GY = new Float32Array(N * 3), B = new Uint8Array(N), on = new Uint8Array(N), t = u.levels[0]
 // First what lies inside a triangle, then its border: a border never paints over another piece. ()
 for (const e of [0.0001, 0.02]) for (let i = 0; i < t.length; i += 3) {
   const [a, b, c] = [t[i], t[i + 1], t[i + 2]]; if (u.look[a]) continue; const X = [a, b, c].map((v) => u.uv[v * 2] * S - 0.5), Y = [a, b, c].map((v) => u.uv[v * 2 + 1] * S - 0.5), d = (X[1] - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (Y[1] - Y[0]); if (Math.abs(d) < 1e-9) continue
   for (let y = Math.max(0, Math.floor(Math.min(...Y)) - 1); y <= Math.min(S - 1, Math.ceil(Math.max(...Y)) + 1); y++) for (let x = Math.max(0, Math.floor(Math.min(...X)) - 1); x <= Math.min(S - 1, Math.ceil(Math.max(...X)) + 1); x++) {
-    const v = ((x - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (y - Y[0])) / d, w = ((X[1] - X[0]) * (y - Y[0]) - (x - X[0]) * (Y[1] - Y[0])) / d, q = 1 - v - w; if (v < -e || w < -e || q < -e) continue; const o = y * S + x; if (on[o] && e > 0.01) continue; on[o] = 1; B[o] = u.bone[a * 4]; for (let k = 0; k < 3; k++) { P[o * 3 + k] = (u.p[a * 3 + k] * q + u.p[b * 3 + k] * v + u.p[c * 3 + k] * w) / SIZE; M[o * 3 + k] = u.n[a * 3 + k] * q + u.n[b * 3 + k] * v + u.n[c * 3 + k] * w }
+    const v = ((x - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (y - Y[0])) / d, w = ((X[1] - X[0]) * (y - Y[0]) - (x - X[0]) * (Y[1] - Y[0])) / d, q = 1 - v - w; if (v < -e || w < -e || q < -e) continue; const o = y * S + x; if (on[o] && e > 0.01) continue; on[o] = 1; B[o] = u.bone[a * 4]; for (let k = 0; k < 3; k++) { const e1 = u.p[b * 3 + k] - u.p[a * 3 + k], e2 = u.p[c * 3 + k] - u.p[a * 3 + k]; GX[o * 3 + k] = (e1 * (Y[2] - Y[0]) - e2 * (Y[1] - Y[0])) / d; GY[o * 3 + k] = (e2 * (X[1] - X[0]) - e1 * (X[2] - X[0])) / d; P[o * 3 + k] = (u.p[a * 3 + k] * q + u.p[b * 3 + k] * v + u.p[c * 3 + k] * w) / SIZE; M[o * 3 + k] = u.n[a * 3 + k] * q + u.n[b * 3 + k] * v + u.n[c * 3 + k] * w }
   }
 }
 // ---- The way of the hair, evened out over a few centimetres. Same piece only.
-const hair = await map('hair', S, S); let fx = new Float32Array(N), fy = new Float32Array(N), len = new Float32Array(N); for (let i = 0; i < N; i++) if (on[i]) { const x = (hair[i * 3 + 1] - 128) / 127, y = (hair[i * 3 + 2] - 128) / 127, l = Math.hypot(x, y) || 1; fx[i] = x / l; fy[i] = y / l; len[i] = hair[i * 3] / 255 * 0.1 }; const base = await map('colour', S, S)
+const hair = await map('hair', S, S); let fx = new Float32Array(N), fy = new Float32Array(N), len = new Float32Array(N); for (let i = 0; i < N; i++) if (on[i]) { const x = (hair[i * 3 + 1] - 128) / 127, y = (hair[i * 3 + 2] - 128) / 127, l = Math.hypot(x, y) || 1; fx[i] = x / l; fy[i] = y / l; len[i] = hair[i * 3] / 255 * 0.1 }; // On face and legs the way of the hair is told by the place: from the nose back over the skull, down behind the cheeks, straight down the legs. Its length there grows without a step.
+const names = u.bones.map((b) => b.name)
+for (let i = 0; i < N; i++) if (on[i]) {
+  const nm = names[B[i]], X = P[i * 3], x = Math.abs(X), y = P[i * 3 + 1], z = P[i * 3 + 2], side = X < 0 ? -1 : 1, face = /^(head|jaw|lid|eye)/.test(nm) ? soft(0.505, 0.56, z + (0.83 - y) * 0.25) * (y > 0.86 && z < 0.57 && x > 0.03 ? 0 : 1) : 0, low = /^(forearm|cannon|shin|pastern)/.test(nm) ? soft(0.44, 0.34, y) : 0, w = Math.max(face, low); if (w <= 0) continue
+  const cheek = soft(0.85, 0.79, y), way = face > low ? [side * 0.35 * soft(0, 0.05, x), mix(0.35, -0.55, cheek), -1] : [0, -1, -0.12], g = (o, k) => o[i * 3 + k], a = g(GX, 0) ** 2 + g(GX, 1) ** 2 + g(GX, 2) ** 2, b = g(GY, 0) ** 2 + g(GY, 1) ** 2 + g(GY, 2) ** 2, c = g(GX, 0) * g(GY, 0) + g(GX, 1) * g(GY, 1) + g(GX, 2) * g(GY, 2), p = way[0] * g(GX, 0) + way[1] * g(GX, 1) + way[2] * g(GX, 2), q = way[0] * g(GY, 0) + way[1] * g(GY, 1) + way[2] * g(GY, 2), D = a * b - c * c; if (D < 1e-16) continue
+  let vx = (p * b - q * c) / D, vy = (q * a - p * c) / D; const l = Math.hypot(vx, vy) || 1; vx /= l; vy /= l; fx[i] = mix(fx[i], vx, w); fy[i] = mix(fy[i], vy, w); if (face > 0) len[i] = mix(len[i], mix(0.0045, mix(0.017, 0.034, cheek), soft(0.655, 0.5, z)), face)
+}
 const box = (a, r) => { for (const [d, wide] of [[1, true], [S, false]]) { const o = new Float32Array(N); for (let k = 0; k < S; k++) { let s = 0, n = 0; const at = (j) => (wide ? k * S + j : j * S + k); for (let j = -r; j < S; j++) { if (j + r < S) { const i = at(j + r); if (on[i]) { s += a[i]; n++ } } if (j - r - 1 >= 0) { const i = at(j - r - 1); if (on[i]) { s -= a[i]; n-- } } if (j >= 0 && on[at(j)]) o[at(j)] = n ? s / n : 0 } } a = o } return a }
-fx = box(box(fx, 10), 10); fy = box(box(fy, 10), 10); len = box(len, 8); for (let i = 0; i < N; i++) { const l = Math.hypot(fx[i], fy[i]) || 1; fx[i] /= l; fy[i] /= l }
+fx = box(box(fx, 7), 7); fy = box(box(fy, 7), 7); len = box(len, 8); for (let i = 0; i < N; i++) { const l = Math.hypot(fx[i], fy[i]) || 1; fx[i] /= l; fy[i] /= l }
 // ---- Streaks: noise smeared along the hair.
 let seed = 4711; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
 const grain = (cell) => { const n = Math.ceil(S / cell) + 2, g = Float32Array.from({ length: n * n }, rnd); return (x, y) => { x /= cell; y /= cell; const i = Math.floor(x), j = Math.floor(y), a = soft(0, 1, x - i), b = soft(0, 1, y - j), o = Math.max(0, Math.min(n - 2, j)) * n + Math.max(0, Math.min(n - 2, i)); return mix(mix(g[o], g[o + 1], a), mix(g[o + n], g[o + n + 1], a), b) } }
@@ -42,7 +48,7 @@ const spot = (y, z, y0, z0, ry, rz) => Math.exp(-(((y - y0) / ry) ** 2 + ((z - z
 for (let i = 0; i < N; i++) {
   if (!on[i]) continue; const x = Math.abs(P[i * 3]), y = P[i * 3 + 1], z = P[i * 3 + 2], ny = M[i * 3 + 1], nz = M[i * 3 + 2], nx = M[i * 3] * Math.sign(P[i * 3] || 1), nm = name[B[i]], tail = /^tail/.test(nm) ? 1 : 0, ear = /^ear/.test(nm) ? 1 : 0, head = ear ? 0 : /^(head|jaw|lid|eye)/.test(nm) ? soft(0.505, 0.56, z + (0.83 - y) * 0.25) : 0, body = (1 - tail) * (1 - ear)
   // Round the eye the lines run out like rays: there they are only half as strong.
-  const calm = 0.6 * (1 - tail) * (1 - ear) * soft(0.45, 0.36, y), eyes = Math.max(calm, spot(y, z, 0.836, 0.613, 0.04, 0.045) * soft(0.012, 0.024, x)), a1 = mix(s1[i], 0.5, 0.7 * eyes), a2 = mix(s2[i], 0.5, 0.7 * eyes), a3 = mix(s3[i], 0.5, 0.6 * eyes), n = big[i] - 0.5
+  const eyes = 0.55 * (1 - tail) * (1 - ear) * soft(0.45, 0.36, y), a1 = mix(s1[i], 0.5, 0.7 * eyes), a2 = mix(s2[i], 0.5, 0.7 * eyes), a3 = mix(s3[i], 0.5, 0.6 * eyes), n = big[i] - 0.5
   // Every border is a wide change that single hairs break up.
   const edge = (w, k = 0.95) => soft(0.2, 0.8, w + (a1 - 0.5) * k + (a2 - 0.5) * 0.5 + n * 0.45) * soft(0, 0.18, w) + soft(0.82, 1, w) * (1 - soft(0.2, 0.8, w + (a1 - 0.5) * k + (a2 - 0.5) * 0.5 + n * 0.45)) * 0.7
   const high = soft(0.56, 0.72, y), leg = body * (z > -0.1 ? soft(0.44, 0.33, y) : soft(0.42, 0.26, y))
@@ -62,7 +68,7 @@ for (let i = 0; i < N; i++) {
     c = mix(c, SILVER[k], 0.62 * clamp(0.35 + light + 0.4 * collar + 0.3 * fore - 0.75 * leg) * soft(0.5, 0.78, a2)); c = mix(c, DEEP[k], 0.85 * soft(1 - dark - 0.24, 1 - dark + 0.16, a1)); c = mix(c, INK[k], 0.9 * soft(1 - dark * 0.86 - 0.14, 1 - dark * 0.86 + 0.12, a1 * 0.75 + a3 * 0.25)); c = mix(c, SILVER[k], 0.55 * dark * (1 - end) * soft(0.66, 0.86, a2))
     const w = mix(mix(CREAM[k], DUST[k], clamp(0.25 + 0.9 * n + 0.3 * (1 - head))), DUST[k], 0.45 * soft(0.5, 0.85, a1)); c = mix(c, w, white); col[i * 3 + k] = c * mix(0.76, 1.14, a3) * (1 + 0.3 * n) * (1 - 0.18 * soft(0.05, 0.01, y)) }
   // A dark rim round the eye that runs out to the front and to the back, and the black lips.
-  const eye = spot(y, z, 0.836, 0.614, 0.0115, 0.0165) * soft(0.018, 0.03, x), tear = Math.exp(-(((z - 0.632) / 0.02) ** 2 + ((y - (0.832 - (z - 0.614) * 0.6)) / 0.006) ** 2)) * soft(0.012, 0.02, x); for (let k = 0; k < 3; k++) col[i * 3 + k] = mix(col[i * 3 + k], INK[k], clamp(0.92 * eye + 0.6 * tear))
+  const lips = head * soft(0.0052, 0.002, Math.abs(y - 0.7405)) * band(z, 0.605, 0.622, 0.735, 0.75), eye = spot(y, z, 0.836, 0.614, 0.0125, 0.021) * soft(0.018, 0.03, x), tear = Math.exp(-(((z - 0.632) / 0.02) ** 2 + ((y - (0.832 - (z - 0.614) * 0.6)) / 0.006) ** 2)) * soft(0.012, 0.02, x); for (let k = 0; k < 3; k++) col[i * 3 + k] = mix(col[i * 3 + k], INK[k], clamp(1.1 * eye + 0.6 * tear + 0.8 * lips))
   tuft[i] = clamp(0.1 + 0.95 * (0.5 * s3[i] + 0.35 * s1[i] + 0.15 * big[i]) * 1.15); len[i] *= (1 + 0.45 * n)
 }
 // ---- Pictures

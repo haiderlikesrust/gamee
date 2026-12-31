@@ -144,7 +144,7 @@ export class Mood {
     }
     // ---- Eyes go first and stay level; the lids follow the nose down.
     const gy = Number.isNaN(look) ? 0 : wrap(look - this.headYaw); this.gazeYaw = this.gaze.to(clamp(gy, -0.45, 0.45), 38, dt); this.gazePitch = this.eyeUp.to(clamp(-(this.nose + 0.35) * 0.7, -0.5, 0.5), 20, dt)
-    this.blinkT -= dt; if (this.blinkT < 0) { this.blinkT = frozen ? 6 + 6 * this.dice() : 2.5 + 6 * this.dice(); this.blink = 0 } this.blink += dt; const doze = L > 0.99 ? 0.28 + 0.2 * smooth(Math.sin(this.t * 0.11) * 2) : G * 0.22; this.lids = Math.max(lerp(Math.max(doze, 0.2), 0.1, W) + (b?.prey ? 0.2 : 0), this.blink < 0.17 ? Math.sin(Math.PI * this.blink / 0.17) : 0, F * 0.7)
+    this.blinkT -= dt; if (this.blinkT < 0) { this.blinkT = frozen ? 6 + 6 * this.dice() : 2.5 + 6 * this.dice(); this.blink = 0 } this.blink += dt; const doze = L > 0.99 ? 0.28 + 0.2 * smooth(Math.sin(this.t * 0.11) * 2) : G * 0.22; this.lids = Math.max(lerp(Math.max(doze, 0.2), 0.1, W) + (b?.prey ? 0.3 : 0), this.blink < 0.17 ? Math.sin(Math.PI * this.blink / 0.17) : 0, F * 0.7)
     // ---- Mouth
     const c = Math.sin(this.chewT), open = Math.max(0, Math.cos(this.chewT)); this.jaw = clamp(jaw + this.chewing * 0.028 * open + (down && this.bite < 0.45 ? 0.2 * Math.sin(Math.PI * clamp(this.bite / 0.24)) * (this.bite < 0.24 ? 1 : 0) : 0) + (drink && G > 0.95 ? 0.03 * (1 + Math.sin(this.t * 7)) : 0) + clamp(this.effort - 0.55, 0, 0.45) * 0.2, 0, 0.6); this.chew = this.chewing * c * (0.4 + 0.6 * open)
     // ---- Tail

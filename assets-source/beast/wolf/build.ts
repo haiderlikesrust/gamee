@@ -19,9 +19,11 @@ const tail = (p) => { const q = along(p), k = soft(0, 0.16, q.t); if (q.t >= 0.9
 const slim = (p, a, b, much) => { const side = p[0] < 0 ? -1 : 1, d = [(b[0] - a[0]) * side, b[1] - a[1], b[2] - a[2]], l2 = d[0] ** 2 + d[1] ** 2 + d[2] ** 2, t = Math.min(1, Math.max(0, ((p[0] - a[0] * side) * d[0] + (p[1] - a[1]) * d[1] + (p[2] - a[2]) * d[2]) / l2)), k = 1 - much * soft(0, 0.3, t) * soft(1, 0.8, t), c = [a[0] * side + d[0] * t, a[1] + d[1] * t, a[2] + d[2] * t]; return [c[0] + (p[0] - c[0]) * k, c[1] + (p[1] - c[1]) * k, c[2] + (p[2] - c[2]) * k] }
 const LIMB = { forearmF: ['forearmFL', 'cannonFL', 0.2], cannonF: ['cannonFL', 'pasternFL', 0.1], cannonH: ['cannonHL', 'pasternHL', 0.2], shinH: ['shinHL', 'cannonHL', 0.1] }
 const shape = (p, n, bone, part) => { if (part === 'nose') return [p[0] * 0.92, 0.7615 + (p[1] - 0.761) * 0.95, p[2] - 0.0135]; if (/^tail/.test(bone)) return tail(p); const l = LIMB[bone.slice(0, -1)]; return l ? slim(p, small(l[0]), small(l[1]), l[2]) : p }
+/** In the model the right ear and the middle of the face lie on one place of the atlas. The right ear moves onto the left one: they are mirror images. */
+const move = (p, u, v) => (v > 0.795 && p[2] < 0.585 && u > 0.497 && u < 0.645 ? [u - 157.696 / 1024, v] : [u, v])
 if (src) {
   const m = fromGlb(`${src}/high.glb`, {
-    bones: BONES, size: SIZE, leave: ['eye', 'teeth'], places: PLACES, look: { nose: LOOK.nose, claw: LOOK.claw, mouth: LOOK.wet, lid_edge: LOOK.wet }, levels: [6000, 1500, 350], shell: 3200, shape,
+    bones: BONES, size: SIZE, leave: ['eye', 'teeth'], places: PLACES, look: { nose: LOOK.nose, claw: LOOK.claw, mouth: LOOK.wet, lid_edge: LOOK.wet }, levels: [6000, 1500, 350], shell: 3200, shape, move,
     bumps: [[0, off(mix(at('thighHL'), at('shinHL'), 0.35), [0.02, 0, -0.08]), 0.18], [1, mix(at('shinHL'), at('cannonHL'), 0.3), 0.1], [2, mix(at('bladeFL'), at('armFL'), 0.45), 0.15], [3, mix(at('armFL'), at('forearmFL'), 0.55), 0.11], [4, mix(at('forearmFL'), at('cannonFL'), 0.2), 0.07]],
     // Long hair in layers: cheeks, the heavy collar round the whole neck, breast, withers and saddle, breeches, belly, tail.
     card: (p, n, bone) => {
