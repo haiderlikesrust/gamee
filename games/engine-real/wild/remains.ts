@@ -44,20 +44,49 @@ export function inside(r: RawBeast): THREE.BufferGeometry {
   const o = skeleton(r, 0.012, false), core = new Set(r.bones.flatMap((b, i) => (/^(arm|forearm|cannon|pastern|hoof|shin|neck|throat|head|jaw|ear|tail)/.test(b.name) ? [] : [i]))), t = r.levels[1]!, map = new Map<number, number>(), W: number[] = [], J: number[] = [], N = o.p.length / 3
   for (let i = 0; i < N; i++) { let best = 9, k = 0; for (let j = 0; j < r.p.length; j += 9) { const d = (r.p[j]! - o.p[i * 3]!) ** 2 + (r.p[j + 1]! - o.p[i * 3 + 1]!) ** 2 + (r.p[j + 2]! - o.p[i * 3 + 2]!) ** 2; if (d < best) { best = d; k = j / 3 } } for (let e = 0; e < 4; e++) { J.push(r.bone[k * 4 + e]!); W.push(r.weight[k * 4 + e]!) } }
   const belongs = (k: number) => { let w = 0; for (let e = 0; e < 4; e++) if (core.has(r.bone[k * 4 + e]!)) w += r.weight[k * 4 + e]!; return w > 90 }
-  // The meat: the skin once more, further in.
-  const point = (v: number) => { let i = map.get(v); if (i !== undefined) return i; map.set(v, (i = o.p.length / 3)); const z = r.p[v * 3 + 2]!, y = r.p[v * 3 + 1]!, thin = z < -0.34 ? 0.03 + 0.02 * Math.min(1, (-0.34 - z) / 0.1) : 0.05 + 0.03 * Math.min(1, Math.max(0, (0.12 - z) / 0.12)) * Math.min(1, Math.max(0, (1.02 - y) / 0.2)); for (let k = 0; k < 3; k++) { o.p.push(r.p[v * 3 + k]! - r.n[v * 3 + k]! * thin); o.n.push(r.n[v * 3 + k]!) } o.kind.push(0); for (let e = 0; e < 4; e++) { J.push(r.bone[v * 4 + e]!); W.push(r.weight[v * 4 + e]!) } return i }
+  // The meat: the skin once more, further in, fallen in behind the last ribs, and uneven.
+  const soft = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }, sink = (z: number, y: number) => soft(0.16, 0.0, z) * soft(-0.44, -0.3, z) * soft(1.04, 0.9, y)
+  const point = (v: number) => { let i = map.get(v); if (i !== undefined) return i; map.set(v, (i = o.p.length / 3)); const z = r.p[v * 3 + 2]!, y = r.p[v * 3 + 1]!, near = 1 - 0.55 * soft(0.97, 1.06, y), thin = near * (z < -0.34 ? 0.03 + 0.02 * Math.min(1, (-0.34 - z) / 0.1) : 0.05 + 0.03 * Math.min(1, Math.max(0, (0.12 - z) / 0.12)) * Math.min(1, Math.max(0, (1.02 - y) / 0.2)) + 0.032 * sink(z, y) + 0.0075 * Math.sin(z * 71 + y * 23) * Math.sin(y * 57 - z * 31) + 0.006 * Math.sin(z * 131 + y * 90)); for (let k = 0; k < 3; k++) { o.p.push(r.p[v * 3 + k]! - r.n[v * 3 + k]! * thin); o.n.push(r.n[v * 3 + k]!) } o.kind.push(0); for (let e = 0; e < 4; e++) { J.push(r.bone[v * 4 + e]!); W.push(r.weight[v * 4 + e]!) } return i }
   for (let i = 0; i < t.length; i += 3) { const v = [t[i]!, t[i + 1]!, t[i + 2]!]; if (v.every((k) => r.p[k * 3 + 1]! > 0.5 && r.p[k * 3 + 2]! < 0.42 && r.p[k * 3 + 2]! > -0.66 && belongs(k))) o.t.push(...v.map(point)) }
+  { // It is lit by its own shape, not by that of the skin.
+    const P = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], sum = new Float32Array(o.p.length); for (let i = 0; i < o.t.length; i += 3) { if (o.t[i]! < N) continue; for (let k = 0; k < 3; k++) P[k]!.fromArray(o.p, o.t[i + k]! * 3); P[1]!.sub(P[0]!); P[2]!.sub(P[0]!); P[1]!.cross(P[2]!); for (let k = 0; k < 3; k++) for (let e = 0; e < 3; e++) sum[o.t[i + k]! * 3 + e]! += P[1]!.getComponent(e) }
+    for (let i = N; i < o.p.length / 3; i++) { const l = Math.hypot(sum[i * 3]!, sum[i * 3 + 1]!, sum[i * 3 + 2]!); if (l > 1e-12) for (let e = 0; e < 3; e++) o.n[i * 3 + e] = sum[i * 3 + e]! / l }
+  }
+  { // Leaves that the wind has blown on it, and that stick.
+    let q = 977; const rnd = () => (q = (q * 16807) % 2147483647) / 2147483647, end = o.p.length / 3, from = new THREE.Vector3(), up = new THREE.Vector3(), x = new THREE.Vector3(), y = new THREE.Vector3()
+    for (let k = 0, tries = 0; k < 16 && tries < 900; tries++) {
+      const v = N + Math.floor(rnd() * (end - N)); from.fromArray(o.p, v * 3); up.fromArray(o.n, v * 3); if (from.z > 0.2 || from.z < -0.5 || from.y < 0.66 || from.y > 0.98 || Math.abs(from.x) < 0.03) continue; k++
+      x.set(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).cross(up).normalize(); y.crossVectors(up, x); const long = 0.024 + 0.018 * rnd(), wide = long * (0.42 + 0.2 * rnd()), tone = 3 + 0.9 * rnd(), first = o.p.length / 3, curl = 0.006 + 0.012 * rnd()
+      for (const [a, b, h] of [[-1, 0, 0.004], [-0.3, 1, 0.004 + curl], [0.35, 0.8, 0.004 + curl], [1, 0, 0.007], [0.35, -0.8, 0.003 + curl], [-0.3, -1, 0.003 + curl * 0.6]] as const) { o.p.push(from.x + x.x * a * long + y.x * b * wide + up.x * h, from.y + x.y * a * long + y.y * b * wide + up.y * h, from.z + x.z * a * long + y.z * b * wide + up.z * h); o.n.push(up.x, up.y, up.z); o.kind.push(tone); for (let e = 0; e < 4; e++) { J.push(J[v * 4 + e]!); W.push(W[v * 4 + e]!) } }
+      o.t.push(first, first + 3, first + 1, first + 1, first + 3, first + 2, first, first + 5, first + 3, first + 3, first + 5, first + 4)
+    }
+  }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(o.n, 3)); g.setAttribute('aKind', new THREE.Float32BufferAttribute(o.kind, 1)); g.setAttribute('aBone', new THREE.BufferAttribute(Uint8Array.from(J), 4)); g.setAttribute('aWeight', new THREE.BufferAttribute(Uint8Array.from(W), 4, true)); g.setIndex(o.t); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0.1), 1.9); return g
 }
-/** Colours of meat (kind 0) and fresh bone (kind 1). Needs vRest, vKind and tStrand. */
+/** How meat stands: long fibres, some torn. For the light on it. */
+export const FIBRES = /* glsl */ `
+float wetHere = 0.;
+float fibres(vec2 q){ return texture2D(tStrand, q * vec2(.45, 3.2)).r * 1.1 + texture2D(tStrand, q * .9 + .4).g * 1.3 + texture2D(tStrand, q * vec2(2.2, 7.)).b * .16; }
+vec2 meatAt(vec3 p){ return p.zy + vec2(p.x * .7, p.x * .4); }
+`
+/** In the light: bumps out of fibres(), and wet only in places. */
+export const RAW = /* glsl */ `
+if (vKind < .5) {
+  vec2 q = meatAt(vRest), qx = dFdx(q), qy = dFdy(q); float h = fibres(q), k = .012 * smoothstep(.03, .004, length(qx) + length(qy)); vec2 d = vec2(fibres(q + qx) - h, fibres(q + qy) - h) * k;
+  vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1); vec3 g = sign(det) * (d.x * r1 + d.y * r2); normal = normalize(abs(det) * normal - g);
+}
+`
+/** Colours of meat (kind 0), fresh bone (kind 1) and leaves that stick to it (kind 3). Needs vRest, vKind, vGore and tStrand. */
 export const MEAT = /* glsl */ `
 {
-  vec2 q = vRest.zy + vec2(vRest.x * .7, vRest.x * .4); vec4 a = texture2D(tStrand, q * vec2(.9, 5.)), b = texture2D(tStrand, q * 1.7 + .37), c = texture2D(tStrand, q * 5.3);
-  vec3 meat = mix(vec3(.014, .0012, .0011), vec3(.034, .0024, .0020), smoothstep(.2, .75, a.r * .6 + b.g * .5)); meat = mix(meat, vec3(.050, .0125, .0095), smoothstep(.72, 1., a.b * .75 + b.r * .4) * .6);
-  // Empty under the last ribs.
-  float hollow = smoothstep(.12, -.02, vRest.z) * smoothstep(-.44, -.32, vRest.z) * smoothstep(1.02, .90, vRest.y); meat *= mix(.8 + .5 * c.b, .42 + .25 * b.r, hollow);
+  vec2 q = meatAt(vRest); vec4 a = texture2D(tStrand, q * vec2(.9, 5.)), b = texture2D(tStrand, q * 1.7 + .37), c = texture2D(tStrand, q * 5.3);
+  vec3 meat = mix(vec3(.012, .0016, .0012), vec3(.052, .0062, .0040), smoothstep(.25, .8, a.r * .6 + b.g * .5)); meat = mix(meat, vec3(.030, .0085, .0045), smoothstep(.35, .7, texture2D(tStrand, q * .6 + .11).g) * .7); meat = mix(meat, vec3(.105, .052, .032), smoothstep(.80, 1.02, a.b * .75 + c.r * .4) * .55); meat *= .5 + .42 * fibres(q);
+  // Empty under the last ribs, and in the shade of the hide all around.
+  float hollow = smoothstep(.12, -.02, vRest.z) * smoothstep(-.44, -.32, vRest.z) * smoothstep(1.02, .90, vRest.y); meat *= mix(1., .34 + .3 * b.r, hollow * smoothstep(.05, .5, vGore.y)); meat *= .22 + .78 * smoothstep(.0, .30, vGore.y + (b.b - .5) * .12);
+  wetHere = vKind < .5 ? smoothstep(.55, .74, b.b * .55 + texture2D(tStrand, q * .9 + .6).r * .5) : 0.;
   float own = clamp((vKind - 1.) / .45, 0., 1.); vec3 bone = mix(vec3(.25, .16, .10), vec3(.15, .058, .036), c.g) * mix(1.05, .62, own); bone = mix(bone, vec3(.045, .0040, .0032), smoothstep(.34 - .3 * own, .74 - .2 * own, b.b * .7 + c.r * .45) * .92);
-  diffuseColor.rgb = mix(meat, bone, step(.5, vKind));
+  bone *= .45 + .55 * smoothstep(.04, .26, vGore.y);
+  diffuseColor.rgb = vKind > 2.5 ? mix(vec3(.17, .072, .020), vec3(.075, .034, .014), clamp((vKind - 3.) / .9, 0., 1.)) * (.6 + .6 * c.g) : mix(meat, bone, step(.5, vKind));
 }
 `
 
