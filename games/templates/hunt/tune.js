@@ -72,10 +72,10 @@ export const BRUIN = { ...DEER, walk: 1.3, wander: 1.1, trot: 2.3, run: 12.1, tu
 /** A bear and the hunter. It says so three times before it comes, comes in a line one can step out of, and does no more than knock him down. */
 export const BEAR = {
   /** So near it stands its ground when it notices him: the first time, and after it has given way once. How often in a hunt, and seconds of quiet after each time. */ ground: [21, 30], most: 2, rests: [45, 65],
-  /** Up on its hind legs and down, in parts of the way a second, and seconds it looks at him from up there. */ up: 0.62, down: 1, looks: 1.7,
-  /** The false charge: metres a second, how hard it gets going and brakes, and metres before him at which it stops. */ bluff: 7.6, push: 4.6, brake: 6, stops: 6,
+  /** Up on its hind legs and down, in parts of the way a second, how quickly it drops at the end, and seconds it looks at him from up there. */ up: 0.62, down: 2.6, falls: 5.5, looks: 1.7,
+  /** The false charge: metres a second, how hard it gets going and brakes, metres before him at which it stops, and when it strikes the ground there. */ bluff: 7.8, push: 4.6, brake: 11, stops: 6, stamps: [0.25, 1.9],
   /** Seconds it stamps and huffs there before it comes, and metres he has to go back so that it lets him. */ warns: 3.4, lets: 2.5,
-  /** The real one: metres a second, from so near it hardly bends any more, metres beside its line in which it catches him, seconds it runs on. */ fast: 8, sure: 5.4, bend: 0.04, wide: 0.55, past: 1,
+  /** The real one: metres a second, from so near it hardly bends any more, metres beside its line in which it catches him, seconds it runs on. */ fast: 9.6, hard: 8, sure: 5.4, bend: 0.04, wide: 0.55, past: 1, /** The blow: seconds before it reaches him in which the paw goes up, metres from its middle to him when it lands, metres it goes beside him, how hard it stops then and seconds it stands over him. */ blow: 0.22, meets: 0.86, beside: 0.44, halts: 13, over: 1.1,
   /** What it is worth when a shot stops it, once it has stood up: as if hit from so many metres in a herd that knew, and this share of it. */ counts: 60, stopped: 0.4,
   /** Seconds of one pull at a log, and metres from it. */ pull: 2.6, reach: 0.72, /** Metres it keeps from the camp, from his way in, and from wolves. */ camp: 52, start: 74, wolves: 27,
 }

@@ -11,15 +11,21 @@ import { BEAR, BRUIN, LAND, SENSE } from './tune.js'
 
 const near = [], far = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 
-/** herd: the bear as a herd of one. say(what, member, more): 'rears' it stands up, 'huffs', 'feints' it runs at him to scare him, 'holds' it has stopped and stamps, 'springs' it comes, 'rams' (more: the side), 'misses', 'lets' he has stepped back and it goes, 'scared' a shot has driven it off. attacks: whether it may stand its ground. safe(): he is in his camp. */
+/** herd: the bear as a herd of one. say(what, member, more): 'rears' it stands up, 'huffs', 'feints' it runs at him to scare him, 'holds' it has stopped and stamps, 'springs' it comes, 'rams' (more: the side), 'misses', 'swats' it strikes the ground, 'thuds' it has dropped on its fore paws, 'lets' he has stepped back and it goes, 'scared' a shot has driven it off. attacks: whether it may stand its ground. safe(): he is in his camp. */
 export function createBear({ land, places, rng, herds, herd, say = () => {}, attacks = true, safe = () => false }) {
   const m = herd.members[0], s = m.at, logs = land.plants.filter((p) => p.kind === 'log' && p.size > 0.7 && far(p, CAMP) > BEAR.camp - 20)
   const me = { herd, /** What it is at: '' nothing, 'stands', 'drops', 'feint', 'holds', 'comes', 'past', 'goes'. */ phase: '', /** Seconds until it stands its ground again, how often it has, and how often it has given way. */ rests: 0, times: 0, shy: 0, /** Nothing stops it now but a hit. */ get firm() { return me.phase === 'comes' || me.phase === 'past' }, step, breaks, drops, lives, meets }
-  let t = 0, n = 0, turn = 0, stuck = 0, sure = false, way = null, leg = 0, plan = 0, veer = null, puff = 0, then = 'graze', log = null, moved = 0
-  herd.pack = me; s.tall = m.old.tall = 0; m.plan = 'graze'
+  let t = 0, n = 0, turn = 0, stuck = 0, sure = false, way = null, leg = 0, plan = 0, veer = null, aims = null, struck = null, drop = 0, puff = 0, then = 'graze', log = null, moved = 0
+  herd.pack = me; s.tall = m.old.tall = 0; s.swat = 9; s.swing = 0; m.plan = 'graze'
   const to = (p) => { me.phase = p; t = 0 }, busy = (man) => !!man.beside || !!man.fall
   /** Up on its hind legs, or down again, slower where it ends. */
-  function lift(up, dt) { const left = up - s.tall; s.tall = Math.abs(left) < 0.004 ? up : clamp(s.tall + clamp(left * 5, -BEAR.down, BEAR.up) * dt) }
+  function lift(up, dt) {
+    if (up >= s.tall) { drop = 0; const left = up - s.tall; s.tall = left < 0.004 ? up : clamp(s.tall + Math.min(left * 5, BEAR.up) * dt); return }
+    // Down it lets itself fall, and all of it lands on the fore paws.
+    drop = Math.min(BEAR.down, drop + BEAR.falls * dt); s.tall = Math.max(0, s.tall - drop * dt); if (!s.tall) { if (drop > 1.6) say('thuds', m); drop = 0 }
+  }
+  /** A blow with a fore paw. how: 1 the left at the ground, 2 the left at him, minus: the right. */
+  function strikes(how) { s.swat = 0; s.swing = how }
 
   // ---- In peace ----
   function walk(p, after) { then = after; m.plan = 'walk'; s.look = NaN; herds.walks(m, p.x, p.z, BRUIN.wander) }
@@ -69,40 +75,47 @@ export function createBear({ land, places, rng, herds, herd, say = () => {}, att
     if (me.phase === 'stands') {
       // It turns to him, stands up, looks at him, and comes down again.
       const o = faces(man, dt, 'alert'); lift(o < 0.7 || s.tall > 0.1 ? 1 : 0, dt); if (s.tall < 0.97) { a.up = 0; if (t < 7) return } a.up += dt; if (gives(man)) return goes('lets', man); if (a.up > BEAR.looks && !busy(man)) to('drops')
-    } else if (me.phase === 'drops') { lift(0, dt); faces(man, dt, s.tall > 0.02 ? 'alert' : 'warn'); if (s.tall) { a.t = 0; return } if (a.t > 0.9) { a.stage = 'feint'; plan = stuck = 0; way = null; sure = false; to('feint'); say('feints', m) } }
+    } else if (me.phase === 'drops') { lift(0, dt); faces(man, dt, s.tall > 0.02 ? 'alert' : 'warn'); if (s.tall) { a.t = 0; return } if (a.t > 0.9) { a.stage = 'feint'; plan = stuck = 0; way = null; sure = false; s.brace = 0; to('feint'); say('feints', m) } }
     else if (me.phase === 'feint') {
       // At him, and it stops before him: the last metres on stiff fore legs.
-      const w = steers(man, dt, 1.7), top = Math.min(BEAR.bluff, Math.sqrt(2 * BEAR.brake * Math.max(0, d - BEAR.stops))) * (Math.abs(w) > 0.9 ? 0.5 : 1); s.speed = Math.max(0, Math.min(Math.max(top, s.speed - dt * 9), s.speed + dt * BEAR.push)); const gone = runs(dt); stuck = gone < s.speed * dt * 0.4 && t > 0.5 ? stuck + dt : 0; act(m, s.speed > 1 ? 'charge' : 'warn'); s.look = NaN; s.fear = 0.8
-      if ((s.speed < 0.25 && (d < BEAR.stops + 0.9 || t > 2)) || stuck > 0.3 || t > 6) { a.stage = 'holds'; a.t = 0; a.from = Math.min(d, 14); puff = 0.35; to('holds'); say('holds', m) }
+      const w = steers(man, dt, 1.7), top = Math.min(BEAR.bluff, Math.sqrt(2 * BEAR.brake * Math.max(0, d - BEAR.stops))) * (Math.abs(w) > 0.9 ? 0.5 : 1); s.speed = Math.max(0, Math.min(Math.max(top, s.speed - dt * 9), s.speed + dt * BEAR.push)); const gone = runs(dt); stuck = gone < s.speed * dt * 0.4 && t > 0.5 ? stuck + dt : 0; act(m, s.speed > 1 ? 'charge' : 'warn'); s.look = NaN; s.fear = 0.8; s.brace = s.speed > top - 0.3 && d < BEAR.stops + 3.2 && s.speed > 0.6 ? 1 : 0
+      if ((s.speed < 0.25 && (d < BEAR.stops + 0.9 || t > 2)) || stuck > 0.3 || t > 6) { a.stage = 'holds'; a.t = 0; a.from = Math.min(d, 14); a.hits = 0; s.brace = 0; puff = 0.35; to('holds'); say('holds', m) }
     } else {
       // Six metres from him: the last word. While he goes back it waits.
-      const o = faces(man, dt, 'warn'); if (gives(man)) return goes('lets', man); if (!busy(man) && d > (a.last ?? d) + dt * 0.35) a.t -= dt; a.last = d; if (t > 16) return goes('lets', man)
-      if (a.t < a.warns || o > 0.3 || !open(man)) return; a.comes = true; a.t = 0; stuck = 0; sure = false; plan = 0; way = null; to('comes'); say('springs', m)
+      const o = faces(man, dt, 'warn'); if (gives(man)) return goes('lets', man); if (a.hits < BEAR.stamps.length && t > BEAR.stamps[a.hits] && Math.abs(turn) < 0.25) { strikes(a.hits % 2 ? -1 : 1); a.hits++; say('swats', m) } if (!busy(man) && d > (a.last ?? d) + dt * 0.35) a.t -= dt; a.last = d; if (t > 16) return goes('lets', man)
+      if (a.t < a.warns || o > 0.3 || !open(man)) return; a.comes = true; a.t = 0; stuck = 0; sure = false; plan = 0; way = null; aims = struck = null; to('comes'); say('springs', m)
     }
   }
   /** Now it comes for good. Near him it hardly bends any more, so a step aside is enough. */
   function comes(man, dt) {
-    const d = far(s, man), straight = angleDelta(s.yaw, Math.atan2(man.x - s.x, man.z - s.z)); sure ||= (d < BEAR.sure && Math.abs(straight) < 0.04) || d < 3.2; const w = steers(man, dt, sure ? BEAR.bend : 1.7); s.speed = Math.min(BEAR.fast * (Math.abs(w) > 0.9 ? 0.5 : 1), s.speed + dt * BEAR.push); const gone = runs(dt); stuck = gone < s.speed * dt * 0.4 && t > 0.4 ? stuck + dt : 0; act(m, 'charge'); s.look = NaN; s.fear = 0.9
+    const d = far(s, man), straight = angleDelta(s.yaw, Math.atan2(man.x - s.x, man.z - s.z)); sure ||= (d < BEAR.sure && Math.abs(straight) < 0.04) || d < 3.2; const w = steers(man, dt, sure ? BEAR.bend : 1.7); s.speed = Math.min(BEAR.fast * (Math.abs(w) > 0.9 ? 0.5 : 1), s.speed + dt * BEAR.hard); const gone = runs(dt); stuck = gone < s.speed * dt * 0.4 && t > 0.4 ? stuck + dt : 0; act(m, 'charge'); s.look = NaN; s.fear = 0.9
     const c = Math.cos(s.yaw), k = Math.sin(s.yaw), on = k * (man.x - s.x) + c * (man.z - s.z), side = c * (man.x - s.x) - k * (man.z - s.z)
-    if (!man.fall && on > -0.2 && on < 1.2 && Math.abs(side) < BEAR.wide) { const q = side > 0 ? 1 : -1; veer = { to: -q, left: 0.95 - Math.abs(side) }; s.speed *= 0.72; m.rage = null; to('past'); say('rams', m, q); return }
-    if (stuck > 0.3 || t > 7 || (on < 0 && (sure || d < 4))) { m.rage = null; veer = null; to('past'); say('misses', m) }
+    // Just before him it throws its chest up and strikes. It goes beside him, not over him, on the side of his left shoulder when it comes straight at him.
+    if (!aims && !man.fall && on > 0 && on < BEAR.meets + s.speed * BEAR.blow && Math.abs(side) < BEAR.wide) { const his = Math.sin(man.yaw - s.yaw) * 0.4 - Math.cos(man.yaw - s.yaw); aims = Math.abs(side) > 0.3 ? Math.sign(side) : his > 0 ? 1 : -1; strikes(aims * 2) }
+    if (aims) { const by = Math.max(-dt * 2.2, Math.min(dt * 2.2, side - aims * BEAR.beside)); if (Math.abs(side) < BEAR.beside) slides(by) }
+    if (!man.fall && on > -0.2 && on < BEAR.meets && Math.abs(side) < BEAR.wide + 0.05) { const q = aims ?? (side > 0 ? 1 : -1); veer = null; struck = { q, t: 0 }; s.speed *= 0.62; m.rage = null; to('past'); say('rams', m, q); return }
+    if (stuck > 0.3 || t > 7 || (on < 0 && (sure || d < 4))) { m.rage = null; veer = Math.abs(side) < 1.5 ? { to: side > 0 ? -1 : 1, left: 1.5 - Math.abs(side) } : null; to('past'); say('misses', m) }
   }
-  /** Past him, never through him, and away. */
-  function past(man, dt) { if (veer) { const by = Math.min(veer.left, dt * 2.6), p = { x: s.x + Math.cos(s.yaw) * veer.to * by, z: s.z - Math.sin(s.yaw) * veer.to * by }; outOf(land, p, 0.42, near, 0.05); s.x = p.x; s.z = p.z; if ((veer.left -= by) <= 0.001) veer = null } s.speed = Math.min(BEAR.fast, s.speed + dt * 3); runs(dt); act(m, 'run'); if (t > BEAR.past) { over(); herd.x = s.x; herd.z = s.z; herds.flee(herd, man.x, man.z, 'over', m); herds.sends(m, herd.x, herd.z) } }
+  /** A little to its left (or right) while it runs. */
+  function slides(by) { const p = { x: s.x + Math.cos(s.yaw) * by, z: s.z - Math.sin(s.yaw) * by }; outOf(land, p, 0.42, near, 0.05); s.x = p.x; s.z = p.z }
+  /** Past him, never through him, and away. When it has hit him it stops there, stands over him for a moment, and that was all. */
+  function past(man, dt) {
+    if (struck) { s.speed = Math.max(0, s.speed - dt * BEAR.halts); s.brace = s.speed > 0.8 ? 1 : 0; if (s.speed > 0.02) runs(dt); else s.speed = 0; act(m, 'warn'); s.look = Math.atan2(man.x - s.x, man.z - s.z); if (t > BEAR.over) { struck = null; s.brace = 0; over(); herd.x = s.x; herd.z = s.z; herds.flee(herd, man.x, man.z, 'over', m); herds.sends(m, herd.x, herd.z) } return }
+    if (veer) { const by = Math.min(veer.left, dt * 2.6); slides(veer.to * by); if ((veer.left -= by) <= 0.001) veer = null } s.speed = Math.min(BEAR.fast, s.speed + dt * 3); runs(dt); act(m, 'run'); if (t > BEAR.past) { over(); herd.x = s.x; herd.z = s.z; herds.flee(herd, man.x, man.z, 'over', m); herds.sends(m, herd.x, herd.z) } }
   /** It has had its way: it looks after him for a moment and walks off, without haste. */
   function goes(what, man) { m.rage = null; const p = away(man); herd.x = p.x; herd.z = p.z; way = null; m.spin = 0; to('goes'); say(what, m) }
   function leaves(man, dt) { lift(0, dt); if (s.tall || t < 1.1) { faces(man, dt, 'alert'); return } way ??= places.way(s.x, s.z, herd.x, herd.z); if (t < 1.2 || leg >= way.length) leg = 0; const p = way[leg], d = drive(m, p[0], p[1], BRUIN.trot, dt, { land, turn: 1.1, push: 1.5, fear: 0 }); if (d < 1.2 && leg < way.length - 1) leg++; if (t > 15 || far(s, man) > 42 || (d < 1 && leg === way.length - 1)) { over(); herds.walks(m, herd.x, herd.z, BRUIN.walk); m.plan = 'walk'; then = 'graze' } }
   /** An open place away from somebody, not towards the camp. */
   function away(from) { const w = Math.atan2(s.x - from.x, s.z - from.z); let best = null, most = -1e9; for (const p of places.spots) { const d = far(p, s); if (d < 22 || far(p, CAMP) < BEAR.camp) continue; const k = Math.cos(angleDelta(w, Math.atan2(p.x - s.x, p.z - s.z))) * 60 - Math.abs(d - 50) * 0.3; if (k > most) { most = k; best = p } } return best ?? { x: s.x, z: s.z } }
   /** herds.js moves it again. */
-  function over() { m.rage = null; me.phase = ''; herd.led = false; me.rests = rng.range(...BEAR.rests); m.path = m.to = null; m.turn = m.acc = 0; m.state = 'calm'; m.plan = 'look'; m.left = rng.range(1.5, 3); m.alarm = 0.2; s.look = NaN }
+  function over() { m.rage = null; me.phase = ''; herd.led = false; me.rests = rng.range(...BEAR.rests); m.path = m.to = null; m.turn = m.acc = 0; s.brace = 0; m.state = 'calm'; m.plan = 'look'; m.left = rng.range(1.5, 3); m.alarm = 0.2; s.look = NaN }
   /** Something has frightened it: a shot. */
   function breaks() { me.shy++; if (!herd.led) return; const told = !!m.rage; over(); herd.x = s.x; herd.z = s.z; if (told && !m.hit) say('scared', m) }
   /** Struck. */
   function drops() { if (herd.led) { over(); me.phase = '' } }
 
   function step(dt, man) {
-    n++; if (me.rests > 0) me.rests -= dt; if (m.hit) return
+    n++; if (s.swat < 9) s.swat += dt; if (me.rests > 0) me.rests -= dt; if (m.hit) return
     if (!herd.led) {
       // It gives way to wolves, long before they meet.
       if (n % 45 === 11 && n - moved > 480 && m.state === 'calm' && m.alarm < SENSE.up) for (const h of herds.list) if (h.kind === 'wolf') for (const q of h.members) if (!q.hit && far(q.at, s) < BEAR.wolves) { const p = away(q.at); moved = n; herd.x = p.x; herd.z = p.z; herd.next = Math.max(herd.next, 40); then = 'sniff'; s.look = NaN; herds.walks(m, p.x, p.z, BRUIN.trot); return }
