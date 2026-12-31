@@ -138,7 +138,7 @@ export class Mood {
     const flop = soft(this.flop.to(0, 24, 0.22, dt, g.accF * 9 * clamp(g.walk + g.trot + g.run) * carried), 0.3)
     for (let j = 0; j < 2; j++) {
       this.earT[j]! -= dt; if (this.earT[j]! < 0) { this.earT[j] = (W > 0.5 ? 0.9 : 0.8) + (W > 0.5 ? 2.6 : 3.2) * this.dice(); const d = this.dice(); this.earTo[j] = W > 0.5 ? (d < 0.72 ? -0.25 : 1.5 * d) : d < 0.35 ? -0.1 : d < 0.7 ? 0.5 + 0.5 * this.dice() : 1.2 + 0.7 * this.dice() }
-      const s = j ? -1 : 1, off = Number.isNaN(look) || scared ? 0 : wrap(look - hy) * s, to = scared ? 1.25 + 0.3 * Math.sin(this.t * 1.7 + j * 2) : alert ? this.earTo[j]! - clamp(off, -1.2, 0.3) * 0.9 : this.earTo[j]!, flat = scared ? 0.5 + 0.15 * g.run : at.act === 'charge' ? 0.9 : at.act === 'hurt' ? 0.45 : low ? 0.12 : 0
+      const s = j ? -1 : 1, keen = b?.prey ? 0.28 : 1 /* A hunter's ears stand up and look ahead. */, off = Number.isNaN(look) || scared ? 0 : wrap(look - hy) * s, to = scared ? 1.25 + 0.3 * Math.sin(this.t * 1.7 + j * 2) : alert ? this.earTo[j]! * keen - clamp(off, -1.2, 0.3) * 0.9 * keen : this.earTo[j]! * keen, flat = scared ? 0.5 + 0.15 * g.run : at.act === 'charge' ? 0.9 : at.act === 'hurt' ? 0.45 : low ? 0.12 : 0
       let f = 0; if (this.play === 'fly-ear' && (j === 0) === (this.haunch > 0)) f = Math.sin(this.playT * 52) * Math.exp(-this.playT * 5)
       this.ears[j * 2] = this.e[j * 2]!.to(to, alert ? 24 : 15, dt) + f * 0.8; this.ears[j * 2 + 1] = this.e[j * 2 + 1]!.to(flat, 14, dt) + flop * (j ? 0.85 : 1) + earFlat + Math.abs(f) * 0.35
     }
