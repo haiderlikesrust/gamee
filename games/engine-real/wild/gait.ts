@@ -234,7 +234,7 @@ export class Walker implements Gait {
   /** Plans a leap: the stride is stretched or shortened so that the hind feet push off at the right place. Returns strides a second. */
   private leap(dt: number, v: number, rate: number): number {
     const S = Math.sin(this.yaw), C = Math.cos(this.yaw)
-    if (!this.over && this.bars && v > 2.6) { const b = this.bars(this.x, this.z, S, C, v * 1.15 + 1); if (b && b.far > 0.6 && b.top > 0.12) { const H = clamp(b.top * 0.9 - 0.13, 0.14, 0.95); this.over = { ...b, x: this.x + S * b.far, z: this.z + C * b.far, H, T: 2 * Math.sqrt(2 * H / G), done: false, goAt: 0, left: 0 }; for (const t of this.feet) t.down = t.leaps = false } }
+    if (!this.over && this.bars && v > 2.6) { const b = this.bars(this.x, this.z, S, C, v * 1.15 + 1); if (b && b.far > 0.6 && b.top > (this.hot ? 0.12 : this.dials.hop ?? 0.12)) { const H = clamp(b.top * 0.9 - 0.13, 0.14, 0.95); this.over = { ...b, x: this.x + S * b.far, z: this.z + C * b.far, H, T: 2 * Math.sqrt(2 * H / G), done: false, goAt: 0, left: 0 }; for (const t of this.feet) t.down = t.leaps = false } }
     // The first bound of a flight: down on the hocks, a push that stretches the hind legs, a short low flight.
     if (this.spring && !this.over && this.burst > 0.05 && this.burst < 1.2 && !(Math.abs(this.w) > 1.1 && v < 3.2) && this.ph < 0.45) {
       // It goes when the hind legs are nearly stretched, not before.
