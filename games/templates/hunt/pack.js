@@ -10,7 +10,7 @@ const near = [], smooth = (t) => { t = clamp(t); return t * t * (3 - 2 * t) }
 const act = (m, name) => { if (m.at.act !== name) { m.at.act = name; m.at.since = 0 } }
 
 /** deer: a running member of a herd, wolf: one of the pack, side: 1 it comes on the left of the deer, -1 on its right. say(what, wolf, deer) */
-export function takedown({ land, deer, wolf, side = 1, say = () => {} }) {
+export function takedown({ land, deer, wolf, side = 1, say = (..._) => {} }) {
   const d = deer.at, w = wolf.at, size = deer.size ?? KIND[deer.kind].size, B = WOLF.bite, g = { herd: deer.herd.id, i: deer.i, spot: 'ham', side, way: 0, k: 0, shake: 0 }, start = d.speed; let t = 0, on = -1, falls = -1, slide = 0, turn = 0
   const me = { phase: 'chase', /** Seconds since its teeth are in. */ get on() { return on < 0 ? 0 : t - on }, deer, wolf, step }
   /** Where the bitten place is, by the rules alone. */
@@ -35,7 +35,7 @@ export function takedown({ land, deer, wolf, side = 1, say = () => {} }) {
       w.speed += clamp(v - w.speed, -dt * 6, dt * 6); const to = d.yaw + Math.atan2(across, Math.max(3, w.speed)) * (1 - smooth((0.5 - far) / 0.4)) - lean * smooth((1.6 - far) / 1.4); w.yaw += clamp(angleDelta(w.yaw, to) * 6, -2.4, 2.4) * dt
       w.x += (s * w.speed + c * across) * dt; w.z += (c * w.speed - s * across) * dt; w.way += w.speed * dt; act(wolf, w.speed > 4 ? 'run' : 'trot'); w.fear = 0.7; w.look = NaN
       // The last strides: its mouth is open and it reaches.
-      g.k = far < 0.32 || g.k > 0 ? Math.min(1, g.k + dt / B.snap) : 0; w.grip = g.k > 0 ? g : null; if (g.k > 0) { const e = Math.min(1, dt * 14); w.x += dx * e; w.z += dz * e }
+      g.k = far < 0.32 || g.k > 0 ? Math.min(1, g.k + dt / B.snap) : 0; w.grip = g.k > 0 ? g : null; if (g.k > 0) { const e = Math.min(1, dt * 14) * g.k * g.k; w.x += dx * e; w.z += dz * e }
       if (g.k >= 1) { on = t; me.phase = 'holds on'; deer.held = wolf; say('grips', wolf, deer) }
     } else {
       const e = Math.min(1, dt * 14), ox = w.x, oz = w.z; w.x += dx * e; w.z += dz * e; w.yaw += clamp(angleDelta(w.yaw, yaw) * 8, -2.6, 2.6) * dt; const gone = ((w.x - ox) * Math.sin(w.yaw) + (w.z - oz) * Math.cos(w.yaw)) / dt; w.speed = Math.max(0, gone); w.way += w.speed * dt
