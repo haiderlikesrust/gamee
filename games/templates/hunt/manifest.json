@@ -57,7 +57,7 @@
     { "key": "wolf-turned", "label": "a wolf turns on the hunter", "also": ["a wolf growls", "the wolves get angry"] },
     { "key": "wolves-driven-off", "label": "a shot drives off angry wolves", "also": ["scare off the wolves"] },
     { "key": "charge-stopped", "label": "a charging boar, wolf or bear is stopped", "also": ["stop the charge"] },
-    { "key": "charge-dodged", "label": "a boar, a wolf or a bear runs past the hunter", "also": ["dodge the boar", "dodge the wolf", "dodge the bear", "dodge a charge"] },
+    { "key": "charge-dodged", "label": "a boar or a wolf runs past the hunter", "also": ["dodge the boar", "dodge the wolf", "dodge the bear", "dodge a charge"] },
     { "key": "all-tags", "label": "all tags are filled", "also": ["finish the hunt", "take all of them"] },
     { "key": "herd-fled", "label": "the herd flees", "also": ["scare the deer", "the deer flee"] },
     { "key": "missed", "label": "a shot misses" }
