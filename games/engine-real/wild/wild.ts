@@ -84,9 +84,12 @@ class Body implements Beast {
     const k = this.tone * (1 + 0.047 * clamp((12 - n) / 9)); c.uniforms.uTone.value.setScalar(k); this.level = hero ? 'hero' : 'near'; c.flesh = dots > (c.flesh ? 60 : 80) * (this.w.ctx.renderer.quality ? 1 : 1.7) ? (this.sheet ??= this.den.flesh.own()) : null
   }
   step(dt: number) {
-    const s = this.size, a = this.at, o = this.own, h = this.w.land, tempo = this.tempo; o.x = a.x / s; o.z = a.z / s; o.yaw = a.yaw; o.speed = a.speed / s / tempo; o.way = a.way / s; o.act = a.act; o.since = a.since * tempo; o.fear = a.fear; o.look = a.look; o.pulled = a.pulled; o.side = a.side; o.kick = a.kick; o.brace = a.brace; this.bleed(a); this.mauls(a); if (this.fresh) { this.fresh = false; this.walker.start(o) }
+    const s = this.size, a = this.at, o = this.own, h = this.w.land, tempo = this.tempo; o.x = a.x / s; o.z = a.z / s; o.yaw = a.yaw; o.speed = a.speed / s / tempo; o.way = a.way / s; o.act = a.act; o.since = a.since * tempo; o.fear = a.fear; o.look = a.look; o.pulled = a.pulled; o.side = a.side; o.kick = a.kick; o.brace = a.brace; this.bleed(a); this.mauls(a); this.bristles(a, dt); if (this.fresh) { this.fresh = false; this.walker.start(o) }
     const p = (this.pose = this.walker.step(dt * tempo, o, (x, z) => h.height(x * s, z * s) / s)); this.object.position.set(a.x, h.height(a.x, a.z), a.z); this.object.rotation.y = a.yaw; this.caster.position.copy(this.object.position); this.caster.rotation.y = a.yaw; const m = this.walker.life, gone = this.at.act === 'fall' ? Math.min(1, Math.max(0, (this.at.since - 0.6) / 1.5)) : 0; this.coat.pose(p, this.at.act === 'fall' ? 0.04 * gone : m.breath * (0.006 + 0.014 * m.effort), this.at.act === 'fall' ? -0.03 * gone : 0.1 * Math.min(1, Math.max(0, (this.at.speed - 3) / 5))); this.eyes.pose(p)
   }
+  private stands = 0
+  /** The hair on its neck stands up while it threatens, and lies down again slowly. */
+  private bristles(a: Stand, dt: number) { const h = this.den.species.coat.hackles; if (!h) return; const to = a.act === 'warn' || a.act === 'charge' || a.maul ? h : 0, was = this.stands; this.stands += (to - was) * (1 - Math.exp(-dt * (to > was ? 5 : 0.9))); if (Math.abs(this.stands - was) > 1e-4) this.coat.raise(this.stands, this.den.species.legs.hip[2] - 0.05, this.den.file.bones[HEAD]!.at[2] + 0.04) }
   private readonly spotted = new Map<object, number>(); private bloody = false
   /** Its wounds spread through the coat, a muzzle in the prey gets red, and what is eaten is gone. */
   private bleed(a: Stand) {

@@ -219,7 +219,7 @@ attribute vec4 aU, aWay; attribute vec2 aSwell, aShade;
 #define OWN(v) (v)
 #define OWNP(v) (v)
 #endif
-uniform sampler2D tComb; uniform vec4 uFur; uniform vec2 uWet; uniform float uSwell[11]; uniform vec3 uTone;
+uniform sampler2D tComb; uniform vec4 uFur; uniform vec2 uWet; uniform float uSwell[11]; uniform vec3 uTone, uRise;
 varying vec2 vAt, vWay; varying vec4 vHair; varying vec3 vT; varying float vOpen, vHead, vSeam;
 #ifdef RAWSKIN
 varying vec3 vRest;
@@ -230,13 +230,15 @@ const PLACE = /* glsl */ `
 mat2x4 bend = beastBend(); vec3 rest = position + normal * uSwell[int(aSwell.x + .5)] * aSwell.y / 255.;
 vec3 skin = beastAt(bend, rest), skinN = normalize(beastTurn(bend[0], normal));
 vec4 cb = textureLod(tComb, uv, 0.); vec2 way = cb.rg * 2. - 1.; float hairL = aWay.w * uFur.y;
+// The hair on neck, withers and back stands up when it threatens: longer to look at, and off the skin.
+float rise = uRise.x * smoothstep(uRise.y, mix(uRise.y, uRise.z, .55), position.z) * (1. - smoothstep(uRise.z - .1, uRise.z, position.z)) * smoothstep(.1, .75, normal.y); hairL *= 1. + .5 * rise;
 vec3 along = beastTurn(bend[0], aWay.xyz); along = normalize(along - skinN * dot(along, skinN) + 1e-5);
 float k = 0.;
 #ifdef FUR
 { // A steady lens looks between the layers as well: in each of its pictures they stand a little lower, together they are one depth.
   float tick = fract(52.9829189 * fract(dot(${TICK}, vec2(.06711056, .00583715)))); k = (float(gl_InstanceID) + 1. - .92 * tick) / uFur.x; }
-float up = 1. - pow(1. - k, 1.8), run = pow(k, 1.25), lift = mix(.36, .30, smoothstep(.01, .03, hairL)) + .16 * smoothstep(.034, .06, hairL);
-skin += skinN * hairL * lift * up + along * hairL * .92 * run; float hang = smoothstep(.03, .06, hairL) * hairL * .30 * k * k; skin -= (vec4(0., hang, 0., 0.) * modelMatrix).xyz;
+float up = 1. - pow(1. - k, 1.8), run = pow(k, 1.25), lift = mix(.36, .30, smoothstep(.01, .03, hairL)) + .16 * smoothstep(.034, .06, hairL); lift = mix(lift, .92, rise);
+skin += skinN * hairL * lift * up + along * hairL * .92 * run * (1. - .62 * rise); float hang = smoothstep(.03, .06, hairL) * hairL * .30 * k * k; skin -= (vec4(0., hang * (1. - rise), 0., 0.) * modelMatrix).xyz;
 if (hairL < .0018) skin = vec3(0. / 0.);
 #endif
 #ifndef FUR
@@ -370,7 +372,7 @@ export class Coat {
     this.uniforms = {
       uDual: { value: Array.from({ length: 88 }, (_, i) => new THREE.Vector4(0, 0, 0, i % 2 ? 0 : 1)) }, uSwell: { value: new Array<number>(11).fill(0) }, tCoat: { value: maps.colour }, tComb: { value: maps.comb }, tStrand: { value: s.map }, uMean: { value: s.mean },
       /** Layers, length, strands across the atlas. */ uFur: { value: new THREE.Vector4(dials.layers[o.step ?? 2], o.long ?? 1, 19 * dials.density, 0) }, /** Tufts, darkness at the root, shine, glow. */ uLook: { value: new THREE.Vector4(dials.clump, 0.55, 0.006 * dials.sheen, 1.5 * dials.glow) },
-      uTone: { value: new THREE.Vector3(...(o.tone ?? [1.25, 1.25, 1.25])) }, uWet: { value: new THREE.Vector2(0, 0) },
+      uTone: { value: new THREE.Vector3(...(o.tone ?? [1.25, 1.25, 1.25])) }, uWet: { value: new THREE.Vector2(0, 0) }, /** How far the hair stands up, and from where to where: metres ahead of the middle. */ uRise: { value: new THREE.Vector3(0, -1, 1) },
       tFlesh: { value: NONE as THREE.DataTexture }, uFlesh: { value: 0 },
       /** Places in the stand and how far around them. */ uWound: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 0)) }, uGone: { value: Array.from({ length: 3 }, () => new THREE.Vector4(0, 0, 0, 0)) }, /** 1: there is any. */ uGore: { value: new THREE.Vector2() }, /** How far the hide is off, where the cut is (metres ahead), which side lies on top, 1: there is any. */ uPeel: { value: new THREE.Vector4() }, uMid: { value: new THREE.Vector2(0.88, 0) },
     }
@@ -403,6 +405,8 @@ export class Coat {
     }
     const s = side, part = (a: number, b: number) => Math.min(1, Math.max(0, (k - a) / (b - a))); g[0]!.set(s * 0.15, 0.80, -0.13, 0.09 + 0.17 * part(0, 0.8)); g[1]!.set(s * 0.17, 0.90, 0.07, k > 0.35 ? 0.11 + 0.15 * part(0.35, 1) : 0); g[2]!.set(s * 0.17, 0.92, -0.50, k > 0.2 ? 0.05 + 0.08 * part(0.2, 1) : 0)
   }
+  /** Hair on neck and back, 0 flat to 1 standing. from, to: metres ahead of its middle. */
+  raise(k: number, from: number, to: number) { this.uniforms.uRise.value.set(k, from, to) }
   /** How much of the hide is off, 0 to 1, how far the cut along the belly has come (metres ahead of the middle, it goes backwards) and which side lies on top (1 left). mid: hide.ts. */
   peeled(k: number, cut: number, top: number, mid: readonly [number, number]) { this.uniforms.uPeel.value.set(k, cut, top, k > 0 || cut < 0.5 ? 1 : 0); this.uniforms.uMid.value.set(mid[0], mid[1]) }
   /** Hair and hide for a loose piece of this coat (hide.ts), with its colours. The points of g carry uv, aU, aHair (way and length of the hair) as those of the body do. */
