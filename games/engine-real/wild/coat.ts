@@ -437,8 +437,8 @@ vT = normalize(normalMatrix * (along + normal * .25)); vAt = aFlat / 2.; vWay = 
   set flesh(s: Sheet | null) { this.uniforms.uFlesh.value = 0; if (s === this.sheet) return; this.sheet = s; if (s && this.uniforms.tFlesh.value === NONE) { const m = new THREE.DataTexture(s.data, WIDE * 2, s.data.length / WIDE / 8, THREE.RGBAIntegerFormat, THREE.ShortType); m.internalFormat = 'RGBA16I'; this.uniforms.tFlesh.value = m } }
 
   /** Takes the pose of the movement: turn and place of all bones. deep: metres the flanks go out with the breath. tuck: metres the belly is drawn in. */
-  pose(p: Pose, deep = 0, tuck = 0) {
-    if (this.sheet) { if (this.sheet.run(p, deep, tuck, !this.fine)) this.uniforms.tFlesh.value.needsUpdate = true; this.uniforms.uFlesh.value = 1 }
+  pose(p: Pose, deep = 0, tuck = 0, sunk = 0, shake = 0) {
+    if (this.sheet) { if (this.sheet.run(p, deep, tuck, !this.fine, sunk, shake)) this.uniforms.tFlesh.value.needsUpdate = true; this.uniforms.uFlesh.value = 1 }
     const b = p.bones, D = this.uniforms.uDual.value
     for (let i = 0; i < this.bones.length; i++) {
       const a = i * 7, r = this.bones[i]!.at; q.set(b[a]!, b[a + 1]!, b[a + 2]!, b[a + 3]!); v.set(-r[0], -r[1], -r[2]).applyQuaternion(q); v.x += b[a + 4]!; v.y += b[a + 5]!; v.z += b[a + 6]!

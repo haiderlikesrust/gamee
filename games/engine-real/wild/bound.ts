@@ -52,12 +52,22 @@ function along(keys: readonly LegKey[], f: 'a' | 'b' | 'c' | 'p', s: number): nu
   const k = keys[i]!, l = keys[i + 1]!, h = l.s - k.s, t = Math.min(1, Math.max(0, (s - k.s) / h)), slope = (j: number) => { const p = keys[Math.max(0, j - 1)]!, q = keys[Math.min(keys.length - 1, j + 1)]!; return (q[f] - p[f]) / (q.s - p.s) }, m0 = slope(i) * h, m1 = slope(i + 1) * h, t2 = t * t, t3 = t2 * t
   return k[f] * (2 * t3 - 3 * t2 + 1) + m0 * (t3 - 2 * t2 + t) + l[f] * (3 * t2 - 2 * t3) + m1 * (t3 - t2)
 }
-export interface Bones2 { a: number; b: number; c: number; past: number }
+export interface Bones2 { a: number; b: number; c: number; past: number; /** A foot that goes on its sole: its heel seen from the joint of the toes, [up, forward]. */ sole?: readonly [number, number] }
+/** A bear: heavy and round. The hind feet come forward past the hands, the hands hang from the wrist. Thigh and shank, upper arm and forearm; p: how far the heel is up. */
+export const HIND_SOLE: readonly LegKey[] = [
+  { s: 0, a: -14, b: -46, c: 0, p: 58 }, { s: 0.18, a: -8, b: -72, c: 0, p: 74 }, { s: 0.36, a: 20, b: -84, c: 0, p: 58 }, { s: 0.54, a: 46, b: -66, c: 0, p: 34 }, { s: 0.72, a: 58, b: -40, c: 0, p: 14 }, { s: 0.88, a: 56, b: -16, c: 0, p: 0 }, { s: 1, a: 48, b: -6, c: 0, p: 0 }]
+export const FORE_SOLE: readonly LegKey[] = [
+  { s: 0, a: -62, b: -30, c: 0, p: 58 }, { s: 0.17, a: -66, b: -14, c: 0, p: 92 }, { s: 0.36, a: -58, b: 24, c: 0, p: 104 }, { s: 0.54, a: -36, b: 52, c: 0, p: 84 }, { s: 0.7, a: -14, b: 58, c: 0, p: 44 }, { s: 0.86, a: -6, b: 46, c: 0, p: 8 }, { s: 1, a: -16, b: 28, c: 0, p: 0 }]
 /** Where the tip of the hoof is, seen from the first joint (hip, point of the shoulder); how far the heel is up; how far the elbow is open. */
 export interface AirSpot { z: number; y: number; roll: number; elbow: number }
 const D = Math.PI / 180
 /** slope: angle of the pastern in the stand. toe: tip of the hoof seen from its joint, [down, forward]. heel: how far the heel really is up; without it, what the key says. */
 export function airSpot(keys: readonly LegKey[], s: number, l: Bones2, slope: number, toe: readonly [number, number], out: AirSpot, heel = NaN): AirSpot {
+  if (l.sole) {
+    const a = along(keys, 'a', s) * D, b = along(keys, 'b', s) * D, r = Number.isNaN(heel) ? along(keys, 'p', s) * D : heel, t = r * 0.95, C = Math.cos(r), S = Math.sin(r), c = Math.cos(t), q = Math.sin(t), [y, z] = l.sole
+    // Heel, from there to the joint of the toes, from there to their tip.
+    out.z = Math.sin(a) * l.a + Math.sin(b) * l.b - (y * S + z * C) - toe[0] * q + toe[1] * c; out.y = -Math.cos(a) * l.a - Math.cos(b) * l.b - (y * C - z * S) - toe[0] * c - toe[1] * q; out.roll = r; out.elbow = 2; return out
+  }
   const a = along(keys, 'a', s) * D, b = along(keys, 'b', s) * D, c = along(keys, 'c', s) * D, p = Number.isNaN(heel) ? c + along(keys, 'p', s) * D : slope - heel * 0.95, roll = (slope - p) / 0.95
   const kz = Math.sin(a) * l.a, ky = -Math.cos(a) * l.a, fz = kz + Math.sin(b) * l.b + Math.sin(c) * l.c, fy = ky - Math.cos(b) * l.b - Math.cos(c) * l.c, r = roll * 0.95, C = Math.cos(r), S = Math.sin(r)
   // The hoof turns as one piece with the pastern.

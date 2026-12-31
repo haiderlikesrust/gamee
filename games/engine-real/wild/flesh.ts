@@ -21,7 +21,7 @@ export class Flesh {
   readonly n: number; readonly of: Int32Array; readonly p: Float32Array; readonly at: { name: string; at: readonly number[] }[]
   readonly start: Int32Array; readonly next: Int32Array; readonly hold: Float32Array; readonly bone: Uint8Array; readonly weight: Float32Array
   /** Softer weights, eight bones a point: only the sheet is bent with them. */ readonly bone8: Uint8Array; readonly weight8: Float32Array
-  readonly tris: Int32Array; readonly delta: Float32Array; readonly ribs: Float32Array; readonly gut: Float32Array
+  readonly tris: Int32Array; readonly delta: Float32Array; readonly ribs: Float32Array; readonly gut: Float32Array; /** Upright all of it sinks: belly, hips and thighs, and the shoulders. */ readonly pear: Float32Array; readonly broad: Float32Array
   /** Every point of the body as a mix of coarse ones. */
   readonly rows: Int32Array; readonly mixAt: Int32Array; readonly mix: Float32Array; readonly points: number
   readonly high: number
@@ -33,14 +33,14 @@ export class Flesh {
     const N = (this.points = r.p.length / 3), first = new Map<string, number>(), same = new Int32Array(N); this.at = r.bones as never; this.high = Math.ceil(N / WIDE)
     for (let i = 0; i < N; i++) { const k = `${Math.round(r.p[i * 3]! * 5000)},${Math.round(r.p[i * 3 + 1]! * 5000)},${Math.round(r.p[i * 3 + 2]! * 5000)}`, f = first.get(k); if (f === undefined) { first.set(k, i); same[i] = i } else same[i] = f }
     const id = new Map<number, number>(), of: number[] = [], tri: number[] = []; for (let i = 0; i < r.shell.length; i++) { const v = same[r.shell[i]!]!; let c = id.get(v); if (c === undefined) { id.set(v, (c = of.length)); of.push(v) } tri.push(c) }
-    const n = (this.n = of.length); this.of = Int32Array.from(of); this.tris = Int32Array.from(tri); this.p = new Float32Array(n * 3); this.bone = new Uint8Array(n * 4); this.weight = new Float32Array(n * 4); this.hold = new Float32Array(n); this.ribs = new Float32Array(n); this.gut = new Float32Array(n)
+    const n = (this.n = of.length); this.of = Int32Array.from(of); this.tris = Int32Array.from(tri); this.p = new Float32Array(n * 3); this.bone = new Uint8Array(n * 4); this.weight = new Float32Array(n * 4); this.hold = new Float32Array(n); this.ribs = new Float32Array(n); this.gut = new Float32Array(n); this.pear = new Float32Array(n); this.broad = new Float32Array(n)
     const near: Set<number>[] = Array.from({ length: n }, () => new Set()); for (let i = 0; i < tri.length; i += 3) for (let e = 0; e < 3; e++) { const a = tri[i + e]!, b = tri[i + (e + 1) % 3]!; near[a]!.add(b); near[b]!.add(a) }
     // Points at an open rim (nose, hoof, eye) have to stay on their bones.
     const edges = new Map<string, number>(); for (let i = 0; i < tri.length; i += 3) for (let e = 0; e < 3; e++) { const a = tri[i + e]!, b = tri[i + (e + 1) % 3]!, k = a < b ? `${a},${b}` : `${b},${a}`; edges.set(k, (edges.get(k) ?? 0) + 1) } const rim = new Set<number>(); for (const [k, c] of edges) if (c < 2) for (const v of k.split(',')) rim.add(+v)
     for (let c = 0; c < n; c++) {
       const v = of[c]!; for (let k = 0; k < 3; k++) this.p[c * 3 + k] = r.p[v * 3 + k]!; let free = 1
       for (let k = 0; k < 4; k++) { const w = r.weight[v * 4 + k]! / 255, name = r.bones[r.bone[v * 4 + k]!]!.name; this.bone[c * 4 + k] = r.bone[v * 4 + k]!; this.weight[c * 4 + k] = w; if (PINNED.test(name)) free -= w * 1.15; else if (HALF.test(name)) free -= w * 0.75 }
-      this.hold[c] = rim.has(c) ? 0 : Math.max(0, free); const y = this.p[c * 3 + 1]!, z = this.p[c * 3 + 2]!; this.ribs[c] = bell((z + 0.10) / 0.34) * bell((y - 0.92) / 0.26); this.gut[c] = bell((z + 0.14) / 0.44) * Math.min(1, Math.max(0, (0.98 - y) / 0.22)) }
+      this.hold[c] = rim.has(c) ? 0 : Math.max(0, free); const y = this.p[c * 3 + 1]!, z = this.p[c * 3 + 2]!; this.ribs[c] = bell((z + 0.10) / 0.34) * bell((y - 0.92) / 0.26); this.gut[c] = bell((z + 0.14) / 0.44) * Math.min(1, Math.max(0, (0.98 - y) / 0.22)); this.pear[c] = bell((z + 0.42) / 0.78) * Math.min(1, Math.max(0, (y - 0.5) / 0.3)); this.broad[c] = bell((z - 0.42) / 0.4) * Math.min(1, Math.max(0, (y - 0.75) / 0.3)) }
     for (let q = 0; q < 2; q++) { const h = this.hold.slice(); for (let c = 0; c < n; c++) if (!rim.has(c)) { let s = 0; for (const j of near[c]!) s += h[j]!; this.hold[c] = 0.5 * h[c]! + 0.5 * s / near[c]!.size } }
     const start = [0], next: number[] = []; for (const s of near) { next.push(...s); start.push(next.length) } this.start = Int32Array.from(start); this.next = Int32Array.from(next)
     let W = Array.from({ length: n }, (_, c) => new Map<number, number>([0, 1, 2, 3].filter((k) => this.weight[c * 4 + k]! > 0).map((k) => [this.bone[c * 4 + k]!, this.weight[c * 4 + k]!])))
@@ -106,13 +106,14 @@ export class Sheet {
   }
   private last: Float32Array | null = null; private lastDeep = 0; private lastTuck = 0; private whole = false
   /** Nothing moved by more than a millimetre since the last time. */
-  private same(B: ArrayLike<number>, deep: number, tuck: number, all: boolean) {
+  private same(B: ArrayLike<number>, deep: number, tuck: number, all: boolean, sunk: number) {
+    if (sunk) { this.last = null; return false }
     const l = this.last, n = this.f.at.length * 7; if (l && (this.whole || !all) && Math.abs(deep - this.lastDeep) < 8e-4 && Math.abs(tuck - this.lastTuck) < 8e-4) { let i = 0; while (i < n && Math.abs(B[i]! - l[i]!) < 8e-4) i++; if (i === n) return true }
     const to = (this.last ??= new Float32Array(n)); for (let i = 0; i < n; i++) to[i] = B[i]!; this.lastDeep = deep; this.lastTuck = tuck; this.whole = all; return false
   }
-  /** deep: how far the flanks go out with the breath, metres. tuck: how far the belly is drawn in while it runs. all: false for the lighter body. False when nothing has changed. */
-  run(pose: Pose, deep = 0, tuck = 0, all = true) {
-    const { f, q, s, t, turn, t4, m, n0, n1, d: D, data } = this, B = pose.bones, N = f.n, bones = f.at, many = all ? f.many : f.some; if (this.same(B, deep, tuck, all)) return false
+  /** deep: how far the flanks go out with the breath, metres. tuck: how far the belly is drawn in while it runs. all: false for the lighter body. sunk: how far it is upright, and all that is loose hangs down. False when nothing has changed. */
+  run(pose: Pose, deep = 0, tuck = 0, all = true, sunk = 0, shake = 0) {
+    const { f, q, s, t, turn, t4, m, n0, n1, d: D, data } = this, B = pose.bones, N = f.n, bones = f.at, many = all ? f.many : f.some; if (this.same(B, deep, tuck, all, sunk)) return false
     for (let i = 0; i < bones.length; i++) { const a = i * 7, r = bones[i]!.at, x = B[a]!, y = B[a + 1]!, z = B[a + 2]!, w = B[a + 3]!, px = -r[0]!, py = -r[1]!, pz = -r[2]!, tx = 2 * (y * pz - z * py), ty = 2 * (z * px - x * pz), tz = 2 * (x * py - y * px), vx = (px + w * tx + y * tz - z * ty + B[a + 4]!) / 2, vy = (py + w * ty + z * tx - x * tz + B[a + 5]!) / 2, vz = (pz + w * tz + x * ty - y * tx + B[a + 6]!) / 2, o = i * 8; D[o] = x; D[o + 1] = y; D[o + 2] = z; D[o + 3] = w; D[o + 4] = vx * w + vy * z - vz * y; D[o + 5] = vy * w + vz * x - vx * z; D[o + 6] = vz * w + vx * y - vy * x; D[o + 7] = -(vx * x + vy * y + vz * z) }
     // Once like the shader of the coat, once with the softer weights.
     this.bend(f.p, f.n, f.bone, f.weight, 4, q, null); this.bend(f.p, f.n, f.bone8, f.weight8, MANY, s, turn); f.smooth(s, t); f.smooth(turn, t4, 6, 4); f.normals(s, n0); f.spread(s, this.wide)
@@ -123,9 +124,9 @@ export class Sheet {
       const ax = f.restN[i]!, ay = f.restN[i + 1]!, az = f.restN[i + 2]!, ux = 2 * (y * az - z * ay), uy = 2 * (z * ax - x * az), uz = 2 * (x * ay - y * ax), nx = ax + w * ux + y * uz - z * uy, ny = ay + w * uy + z * ux - x * uz, nz = az + w * uz + x * uy - y * ux, kx = n0[i]!, ky = n0[i + 1]!, kz = n0[i + 2]!, dot = nx * kx + ny * ky + nz * kz
       let bx = ny * kz - nz * ky, by = nz * kx - nx * kz, bz = nx * ky - ny * kx, bw = 1 + dot; if (bw < 0.2) { bx = by = bz = 0; bw = 1 } const g = 1 / Math.sqrt(bx * bx + by * by + bz * bz + bw * bw); bx *= g; by *= g; bz *= g; bw *= g
       // Kept for the finer points.
-      const X = bw * x + bx * w + by * z - bz * y, Y = bw * y + by * w + bz * x - bx * z, Z = bw * z + bz * w + bx * y - by * x, W = bw * w - bx * x - by * y - bz * z, press = Math.min(1, Math.max(0, (this.wide[c]! / f.wide[c]! - 0.35) / 0.5)), dx = f.delta[i]! * press, dy = f.delta[i + 1]! * press, dz = f.delta[i + 2]! * press, tx = 2 * (Y * dz - Z * dy), ty = 2 * (Z * dx - X * dz), tz = 2 * (X * dy - Y * dx), air = deep * f.ribs[c]! - tuck * f.gut[c]!
+      const X = bw * x + bx * w + by * z - bz * y, Y = bw * y + by * w + bz * x - bx * z, Z = bw * z + bz * w + bx * y - by * x, W = bw * w - bx * x - by * y - bz * z, press = Math.min(1, Math.max(0, (this.wide[c]! / f.wide[c]! - 0.35) / 0.5)), dx = f.delta[i]! * press, dy = f.delta[i + 1]! * press, dz = f.delta[i + 2]! * press, tx = 2 * (Y * dz - Z * dy), ty = 2 * (Z * dx - X * dz), tz = 2 * (X * dy - Y * dx), fat = sunk * f.pear[c]!, air = deep * f.ribs[c]! - tuck * f.gut[c]! + fat * (0.07 + 0.1 * Math.max(0, -ay) + 0.13 * ax * ax) + sunk * f.broad[c]! * 0.05 * Math.abs(ax)
       turn[u] = X; turn[u + 1] = Y; turn[u + 2] = Z; turn[u + 3] = W
-      m[i] = s[i]! + dx + W * tx + Y * tz - Z * ty + kx * air; m[i + 1] = s[i + 1]! + dy + W * ty + Z * tx - X * tz + ky * air; m[i + 2] = s[i + 2]! + dz + W * tz + X * ty - Y * tx + kz * air
+      m[i] = s[i]! + dx + W * tx + Y * tz - Z * ty + kx * air; m[i + 1] = s[i + 1]! + dy + W * ty + Z * tx - X * tz + ky * air - fat * (0.06 + shake); m[i + 2] = s[i + 2]! + dz + W * tz + X * ty - Y * tx + kz * air
     }
     f.normals(m, n1); const { mixAt, rows, mix, twin, fr, fh, fn, fo } = f, G = this.fine, O = this.off; this.bend(f.fp, many, f.fb, f.fw, 4, G, this.own)
     for (let i = 0; i < many; i++) {

@@ -134,6 +134,7 @@ export class Rig {
   /** Longest legs: stifle and hock never open beyond 163 degrees, the elbow never beyond 158. */
   readonly hind: number; readonly fore: number; /** How far the knee of a fore leg folds at most, radians. A paw stands on a short cannon bone: there the elbow folds instead. */ wrist = 9
   readonly inv: THREE.Quaternion[] = []; readonly at: THREE.Vector3[]; private readonly seg: number[]; private readonly bowRest: number
+  /** It goes on its whole sole: foot and hand are stiff pieces from the heel to the toes. */ sole = false; private readonly heels: readonly (readonly THREE.Vector3[])[]; /** Longest leg down to the heel, hind and fore. */ private readonly soleHind: number; private readonly soleFore: number; private readonly stands: readonly (readonly [number, number])[][]
   private readonly fan: number; private readonly chord: number; private readonly past: number; private readonly slope: number
   private readonly qp = Q(); private readonly qc = Q(); private readonly qh = Q(); private readonly ql = Q(); private readonly qa = Q(); private readonly qb = Q(); private readonly qf = Q()
   private readonly R = V(); private readonly P = V(); private readonly F = V(); private readonly J = V(); private readonly T = V(); private readonly a = V(); private readonly b = V(); private readonly n = V(); private readonly t = V(); private readonly u = V(); private readonly left = V(); private readonly side = V(); private readonly hd = V()
@@ -149,6 +150,15 @@ export class Rig {
     const n0 = bone('neck1'), h = at[bone('head')]!, line = h.clone().sub(at[n0]!).normalize(); this.seg = [0, 1, 2, 3].map((i) => at[n0 + i]!.distanceTo(at[n0 + i + 1]!)); const d = at[n0 + 1]!.clone().sub(at[n0]!); this.bowRest = d.z * line.y - d.y * line.z
     const e = at[bone('hoofFL')]!, g2 = at[bone('pasternFL')]!; this.past = Math.hypot(e.y - g2.y, e.z - g2.z); this.slope = Math.atan2(e.z - g2.z, g2.y - e.y)
     this.chord = at[bone('loin1')]!.distanceTo(at[bone('chest1')]!)
+    // From the joint of the toes back to the ball, from the ball to the heel, hind and fore.
+    this.heels = [['hoofHL', 'pasternHL', 'cannonHL'], ['hoofFL', 'pasternFL', 'cannonFL']].map((l) => [0, 1].map((i) => at[bone(l[i + 1]!)]!.clone().sub(at[bone(l[i]!)]!).setX(0))); this.soleHind = span(k.femur, k.tibia, 164); this.soleFore = span(k.humer, k.radius, 162)
+    // Where the heel is over a toe on the ground: height and place along the way, flat and with the heel up.
+    this.stands = [0, 1].map((h) => [0, 0.95].map((r) => { this.toes(h, r * 0.4, r, V(), 0); return [this.o[5]!.y, this.o[5]!.z] as const }))
+  }
+  /** Toes, ball and heel of a foot that goes on its sole. at: tip of the toes. Out: o[3] joint of the toes, o[4] ball, o[5] heel. */
+  private toes(kind: number, toe: number, foot: number, at: THREE.Vector3, yaw: number) {
+    const [, , , j, b, h] = this.o as [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3], [p, c] = this.heels[kind]! as [THREE.Vector3, THREE.Vector3]
+    this.ql.setFromEuler(E.set(toe, yaw, 0, 'YXZ')); j.set(-TOE[0], -TOE[1], -TOE[2]).applyQuaternion(this.ql).add(at); this.qf.setFromEuler(E.set(foot, yaw, 0, 'YXZ')); b.copy(p).applyQuaternion(this.qf).add(j); h.copy(c).applyQuaternion(this.qf).add(b)
   }
   /** Bow of the neck at a height angle: hangs forward when it stands, arches over when it reaches down, straight in between. */
   bow(up: number) { return up > 0.35 ? this.bowRest * smooth((up - 0.35) / 0.75) : -0.05 * smooth((0.35 - up) / 1.1) }
@@ -161,7 +171,8 @@ export class Rig {
   hang(out: THREE.Vector3, i: number, from: THREE.Vector3, q: THREE.Quaternion, base: THREE.Vector3) { return out.copy(this.at[i]!).sub(from).applyQuaternion(q).add(base) }
   /** Highest place of hip or shoulder line over a hoof that stands `dz` metres before (or behind) its joint and `dx` beside it. */
   top(i: number, dz: number, dx: number, rolled: boolean, pitch: number) {
-    const k = this.k, fz = dz - (rolled ? 0.055 : 0.1), fy = rolled ? 0.13 : 0.1
+    const k = this.k; if (this.sole) { const [s0, s1] = this.stands[i < 2 ? 0 : 1]! as [readonly [number, number], readonly [number, number]], up = rolled ? 1 : smooth((-dz - 0.12) / 0.34), y = lerp(s0[0], s1[0], up), z = lerp(s0[1], s1[1], up), sz = dz + z; if (i < 2) return y + Math.sqrt(Math.max(0.09, this.soleHind ** 2 - sz * sz - dx * dx)); const a = k.scapRest + 0.55 * Math.atan2(sz - 0.02, k.blade[1] - y) + pitch, d = Math.sin(a) * k.scap - sz; return y + Math.sqrt(Math.max(0.09, this.soleFore ** 2 - d * d - dx * dx)) + Math.cos(a) * k.scap }
+    const fz = dz - (rolled ? 0.055 : 0.1), fy = rolled ? 0.13 : 0.1
     if (i < 2) return fy + Math.sqrt(Math.max(0.09, this.hind ** 2 - fz * fz - dx * dx))
     const a = k.scapRest + 0.55 * Math.atan2(fz - 0.02, k.blade[1] - fy) + pitch, d = Math.sin(a) * k.scap - fz; return fy + Math.sqrt(Math.max(0.09, this.fore ** 2 - d * d - dx * dx)) + Math.cos(a) * k.scap
   }
@@ -200,7 +211,31 @@ export class Rig {
     for (let i = 0; i < 4; i++) this.leg(i, f, o, i < 2 ? hip : C, LEG[i]!)
     return o
   }
+  /** A leg that stands on its whole sole: two bones down to the heel, and a stiff foot. */
+  private bear(i: number, f: Frame, o: Pose, base: THREE.Vector3, first: number) {
+    const { k, R, P, T, a, b, n, u, at } = this, w = f.legs[i]!, hind = i < 2, kind = hind ? 0 : 1, sg = i % 2 ? -1 : 1, q = hind ? this.qp : this.qc, air = w.s >= 0, p = this.p, J = this.o[3]!, F = this.o[4]!, H = this.o[5]!
+    T.set(w.x, w.y, w.z)
+    // The toes stay flat while the heel comes up; off the ground the whole foot hangs from it.
+    const foot = () => this.toes(kind, w.roll * lerp(0.4, 0.95, clamp(w.up / 0.07)) - w.tilt, w.roll - w.tilt, T, w.yaw); foot()
+    if (hind) R.copy(at[first]!).sub(at[0]!).applyQuaternion(q).add(base); else {
+      const rx = at[first]!.x; u.copy(H).sub(base); this.qa.copy(q).invert(); u.applyQuaternion(this.qa); const g = clamp(0.55 * Math.atan2(u.z - 0.02, -u.y), -0.42, 0.62), an = k.scapRest + g
+      R.set(rx, slide(w.load) * 1.35, -0.05 * g).applyQuaternion(q).add(base); P.set(at[first + 1]!.x - rx, -Math.cos(an) * k.scap, Math.sin(an) * k.scap).applyQuaternion(q).add(R)
+    }
+    const from = hind ? R : P, A = hind ? k.femur : k.humer, B = hind ? k.tibia : k.radius, most = hind ? this.soleHind : this.soleFore
+    if (!air && H.distanceTo(from) > most) { let lo = w.roll, hi = Math.max(w.roll, Math.min(1.35, w.hi)); for (let z = 0; z < 9; z++) { w.roll = (lo + hi) / 2; foot(); if (H.distanceTo(from) > most) lo = w.roll; else hi = w.roll } }
+    // Folded as far as the flesh allows: first the heel comes down again, then the foot goes out along the ground.
+    const near = (A + B) * (hind ? 0.36 : 0.36); if (w.roll > 0 && H.distanceTo(from) < near) { let lo = 0, hi = w.roll; for (let z = 0; z < 8; z++) { w.roll = (lo + hi) / 2; foot(); if (H.distanceTo(from) < near) hi = w.roll; else lo = w.roll } w.roll = lo; foot() }
+    { const h = Math.hypot(H.x - from.x, H.z - from.z), y = H.y - from.y; if (h * h + y * y < near * near) { const down = air ? Math.min(w.up, Math.sqrt(near * near - h * h) + y) : 0; T.y -= Math.max(0, down); const y2 = y - Math.max(0, down); if (h * h + y2 * y2 < near * near) { const e = Math.sqrt(Math.max(0, near * near - y2 * y2)) / Math.max(h, 1e-3), x = H.x - from.x, z = H.z - from.z; T.x += x * (e - 1); T.z += z * (e - 1) } foot() } }
+    a.subVectors(H, from); const d = a.length(); a.divideScalar(d); w.far = d / most
+    n.set(1, 0, -sg * w.out).applyQuaternion(q); n.z -= Math.sin(w.yaw) * 0.4; n.addScaledVector(a, -n.dot(a)).normalize(); b.crossVectors(a, n)
+    const D = clamp(d, Math.abs(A - B) + 0.02, most), th = (hind ? 1 : -1) * Math.acos(clamp((A * A + D * D - B * B) / (2 * A * D), -1, 1)); w.miss = Math.abs(d - D)
+    p[0]!.copy(from); p[1]!.copy(from).addScaledVector(a, Math.cos(th) * A).addScaledVector(b, Math.sin(th) * A); p[2]!.copy(from).addScaledVector(a, D)
+    if (w.miss > 1e-6) { const m2 = this.t.subVectors(p[2]!, H); J.add(m2); F.add(m2); H.add(m2) }
+    const last = first + (hind ? 1 : 2), hl = this.side.set(1, 0, 0).applyQuaternion(this.qf); if (!hind) this.lay(o, first, R, P, n); this.lay(o, last - 1, p[0]!, p[1]!, n); this.lay(o, last, p[1]!, p[2]!, n)
+    this.put(o, last + 1, this.qf, H); this.put(o, last + 2, this.qf, F); this.put(o, last + 3, this.ql, J); void hl
+  }
   private leg(i: number, f: Frame, o: Pose, base: THREE.Vector3, first: number) {
+    if (this.sole) return this.bear(i, f, o, base, first)
     const { k, R, P, F, J, T, a, b, n, u, at } = this, w = f.legs[i]!, hind = i < 2, sg = i % 2 ? -1 : 1, q = hind ? this.qp : this.qc, air = w.s >= 0
     T.set(w.x, w.y, w.z)
     const foot = () => { E.set(w.roll * 0.95 - w.tilt, w.yaw, 0, 'YXZ'); this.ql.setFromEuler(E); J.set(-TOE[0], -TOE[1], -TOE[2]).applyQuaternion(this.ql).add(T); const back = this.slope + give(w.load) - 0.95 * w.roll - w.tilt * 0.6; F.set(-Math.sin(w.yaw) * Math.sin(back), Math.cos(back), -Math.cos(w.yaw) * Math.sin(back)).multiplyScalar(this.past).add(J) }

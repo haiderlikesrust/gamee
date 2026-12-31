@@ -52,7 +52,7 @@ export const TEMPLATES = {
   boatrace: { name: 'Harbour Run', blurb: 'Eight power boats around the buoys below the cliffs, three laps.', cover: '/brand/covers/boatrace.png' },
   planerace: { name: 'Cape Race', blurb: 'Eight race planes low through eighteen gates, or free flight over the whole coast.', cover: '/brand/covers/planerace.png' },
   bikerace: { name: 'Knee Down', blurb: 'Eight superbikes on one coast road, two laps, knee on the ground.', cover: '/brand/covers/bikerace.png' },
-  hunt: { name: 'Quiet Wood', blurb: 'Stalk deer and wild boars through an old forest where wolves hunt too, one good shot at a time.', cover: '/brand/covers/hunt.png' },
+  hunt: { name: 'Quiet Wood', blurb: 'Stalk deer and wild boars through an old forest where wolves hunt and a brown bear lives, one good shot at a time.', cover: '/brand/covers/hunt.png' },
   golf: { name: 'Tiny golf', blurb: 'Nine odd holes, as few strokes as you can.', cover: '/brand/covers/golf.png' },
   puzzle: { name: 'Gem trays', blurb: 'Match, chain and beat the goal.', cover: '/brand/covers/puzzle.png' },
   party: { name: 'Wobble run', blurb: 'Thirty racers, one obstacle course, few qualify.', cover: '/brand/covers/party.png' },
@@ -436,6 +436,8 @@ export type Dial = z.infer<typeof dialSchema>
 /** start: what the game itself uses. */
 export type DialView = Dial & { start: number }
 
+/** So many different things can happen in one game and start a rule. A hunt with many kinds of animals needs more than two dozen. */
+export const MOST_MOMENTS = 40
 export const momentSchema = z.object({
   /** "rule-<rule id>" is the moment the AI built for a rule in words. */
   key: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
@@ -661,7 +663,7 @@ export const manifestSchema = z.object({
   /** The params a creator can turn without an AI. A range must stay playable from end to end. */
   dials: z.array(dialSchema).max(16).default([]),
   /** Things that happen in this game and can start a rule. The game reports them with ctx.moment(key). */
-  moments: z.array(momentSchema).max(24).default([]),
+  moments: z.array(momentSchema).max(MOST_MOMENTS).default([]),
   /** Where this game offers card packs. The AI writes it from the creator's words, the server checks every line and picks the pack. */
   packs: z.array(spotSchema.omit({ pack: true })).max(4).default([]),
   /** What makes no sense in this game, see WITHOUT. */

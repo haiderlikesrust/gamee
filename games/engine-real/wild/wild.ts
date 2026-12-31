@@ -13,6 +13,7 @@ import type { Hold } from './carried'
 import { Pelt, cutOf, stage, type Cut } from './hide'
 import { Walker, type Bar } from './gait'
 import { fenceOf, Held, onSkin, SPOTS, spotOf, type Bite, type Grip } from './jaws'
+import { BEAR } from './bear'
 import { BOAR } from './boar'
 import { FOX } from './fox'
 import { WOLF } from './wolf'
@@ -35,7 +36,7 @@ export const KINDS: Partial<Record<Kind, Species>> = {
   red: { kind: 'red', plan: 'hoof', file: 'stag.beast', withers: 1.28, legs: sizes(SKELETON), gait: RED, coat: RED_COAT, antlers: 'red', hide: true },
   hind: { kind: 'hind', plan: 'hoof', file: 'hind.beast', withers: 1.28, scale: 0.87, legs: sizes(SKELETON), gait: BARE, coat: HIND_COAT, plain: true, hide: true },
   calf: { kind: 'calf', plan: 'hoof', file: 'hind.beast', withers: 1.28, scale: 0.66, legs: sizes(SKELETON), gait: BARE, coat: HIND_COAT, plain: true, young: true },
-  boar: BOAR, fox: FOX, wolf: WOLF,
+  boar: BOAR, fox: FOX, wolf: WOLF, bear: BEAR,
 }
 /** Heights on the screen in dots, from the ground to the withers, at which the next better version begins. */
 const sizeOf = (s: Species, a: Animal) => (s.scale ?? 1) * (a.giant ? 1.21 : 0.94 + 0.12 * a.q)
@@ -74,18 +75,18 @@ class Body implements Beast {
     }
     this.trails = coat.trail(this.horn?.geometry); this.caster.userData.ball = new THREE.Sphere(new THREE.Vector3(0, 1, 0.2), 2.1); this.object.name = `${a.kind} ${herd}.${i}`; this.object.traverse((o) => { o.userData.noBounce = true }); this.object.scale.setScalar(this.size); this.caster.scale.setScalar(this.size)
     this.walker.onSkid = (x, z, speed) => w.stir.skid(x * this.size, z * this.size, this.way0, speed * this.size)
-    this.walker.onStep = (leg, x, z, speed) => { void leg; w.stir.step(x * this.size, z * this.size, this.at.yaw, speed * this.size); w.onStep?.(a.kind, x * this.size, z * this.size, speed) }
+    this.walker.onStep = (leg, x, z, speed) => { void leg; w.stir.step(x * this.size, z * this.size, this.at.yaw, speed * this.size, den.species.heavy); w.onStep?.(a.kind, x * this.size, z * this.size, speed) }
   }
   readonly size: number; private readonly tone: number; private readonly tempo: number; private readonly nose: V3
   /** dots: height of the withers on the screen. */
   dress(dots: number, layers: number, hero: boolean) {
     const c = this.coat; c.level = dots > (c.level ? 170 : 140) ? 0 : 1; const n = hero ? Math.round(clamp(dots / 20, 6, layers)) : Math.min(3, layers); if (c.layers !== n) c.layers = n
     // Fewer layers are a little darker: 3 % at six, 4.5 % at three.
-    const k = this.tone * (1 + 0.047 * clamp((12 - n) / 9)); c.uniforms.uTone.value.setScalar(k); this.level = hero ? 'hero' : 'near'; c.flesh = dots > (c.flesh ? 60 : 80) * (this.w.ctx.renderer.quality ? 1 : 1.7) ? (this.sheet ??= this.den.flesh.own()) : null
+    const k = this.tone * (1 + 0.047 * clamp((12 - n) / 9)); c.uniforms.uTone.value.setScalar(k); this.level = hero ? 'hero' : 'near'; c.flesh = dots > (this.walker.sunk ? 18 : c.flesh ? 60 : 80) * (this.w.ctx.renderer.quality ? 1 : 1.7) ? (this.sheet ??= this.den.flesh.own()) : null
   }
   step(dt: number) {
-    const s = this.size, a = this.at, o = this.own, h = this.w.land, tempo = this.tempo; o.x = a.x / s; o.z = a.z / s; o.yaw = a.yaw; o.speed = a.speed / s / tempo; o.way = a.way / s; o.act = a.act; o.since = a.since * tempo; o.fear = a.fear; o.look = a.look; o.pulled = a.pulled; o.side = a.side; o.kick = a.kick; o.brace = a.brace; this.bleed(a); this.mauls(a); this.bristles(a, dt); if (this.fresh) { this.fresh = false; this.walker.start(o) }
-    const p = (this.pose = this.walker.step(dt * tempo, o, (x, z) => h.height(x * s, z * s) / s)); this.object.position.set(a.x, h.height(a.x, a.z), a.z); this.object.rotation.y = a.yaw; this.caster.position.copy(this.object.position); this.caster.rotation.y = a.yaw; const m = this.walker.life, gone = this.at.act === 'fall' ? Math.min(1, Math.max(0, (this.at.since - 0.6) / 1.5)) : 0; this.coat.pose(p, this.at.act === 'fall' ? 0.04 * gone : m.breath * (0.006 + 0.014 * m.effort), this.at.act === 'fall' ? -0.03 * gone : 0.1 * Math.min(1, Math.max(0, (this.at.speed - 3) / 5))); this.eyes.pose(p)
+    const s = this.size, a = this.at, o = this.own, h = this.w.land, tempo = this.tempo; o.x = a.x / s; o.z = a.z / s; o.yaw = a.yaw; o.speed = a.speed / s / tempo; o.way = a.way / s; o.act = a.act; o.since = a.since * tempo; o.fear = a.fear; o.look = a.look; o.pulled = a.pulled; o.side = a.side; o.kick = a.kick; o.brace = a.brace; o.tall = a.tall; o.swat = a.swat; o.swing = a.swing; this.bleed(a); this.mauls(a); this.bristles(a, dt); if (this.fresh) { this.fresh = false; this.walker.start(o) }
+    const p = (this.pose = this.walker.step(dt * tempo, o, (x, z) => h.height(x * s, z * s) / s)); this.object.position.set(a.x, h.height(a.x, a.z), a.z); this.object.rotation.y = a.yaw; this.caster.position.copy(this.object.position); this.caster.rotation.y = a.yaw; const m = this.walker.life, gone = this.at.act === 'fall' ? Math.min(1, Math.max(0, (this.at.since - 0.6) / 1.5)) : 0; this.coat.pose(p, this.at.act === 'fall' ? 0.04 * gone : m.breath * (0.006 + 0.014 * m.effort), this.at.act === 'fall' ? -0.03 * gone : 0.1 * Math.min(1, Math.max(0, (this.at.speed - 3) / 5)), this.walker.sunk, m.belly[1] * 1.6); this.eyes.pose(p)
   }
   private stands = 0
   /** The hair on its neck stands up while it threatens, and lies down again slowly. */
@@ -106,7 +107,8 @@ class Body implements Beast {
   hide(layers: number) { const d = this.den; return d.cut && this.pose ? new Pelt(d.raw, this.coat, d.cut, this.lies(), this.size, layers) : null }
   /** Out of the nostrils while it breathes out. */
   breathe(dt: number, stir: Stir) {
-    const m = this.walker.life; if (m.puff) { this.blows = this.at.speed > 5 ? 0.12 : 0.75; this.next = 0 } if (this.blows <= 0) return; this.blows -= dt
+    // While it noses the air it draws it in.
+    if (this.at.act === 'sniff') { this.blows = 0; return } const m = this.walker.life; if (m.puff) { this.blows = this.at.speed > 5 ? 0.12 : 0.75; this.next = 0 } if (this.blows <= 0) return; this.blows -= dt
     const b = this.pose.bones, a = HEAD * 7; for (this.next -= dt; this.next <= 0; this.next += 0.045) { Q.set(b[a]!, b[a + 1]!, b[a + 2]!, b[a + 3]!); this.point(V.set(0.012, this.nose[1] - 0.012, this.nose[2] - 0.012).applyQuaternion(Q).add(W.set(b[a + 4]!, b[a + 5]!, b[a + 6]!))); W.set(0, -0.35, 1).normalize().applyQuaternion(Q).applyAxisAngle(Y, this.at.yaw); stir.breath(V, W, m.effort, this.at.speed * 0.6) }
   }
   /** The way it really goes, for one that is dragged. */ private get way0() { return this.at.grip?.way ?? this.at.yaw }

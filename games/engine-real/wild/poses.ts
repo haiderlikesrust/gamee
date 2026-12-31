@@ -97,9 +97,11 @@ export class Mood {
     const b = this.b; if (b) { if (at.act === 'charge') { up = 0.66; nose = -0.62 } up = b.carry[0] + b.carry[1] * up; nose = -0.349 + (nose + 0.42) * b.carry[2] + b.carry[3]; yaw = clamp(yaw, -b.side, b.side) }
     if (b?.heads) {
       // A beast of prey: level with the back on its way, up only to look, far down when it creeps or threatens.
-      const H = b.heads, q = at.act === 'walk' || at.act === 'trot' || at.act === 'run' ? H.still : H[at.act as 'still'] ?? H.still, own = at.act === 'warn' || at.act === 'charge' || at.act === 'stalk' || at.act === 'howl' || at.act === 'hurt'; up = q[0]; nose = q[1]
+      const H = b.heads, q = (at.act === 'sniff' ? b.sniff : at.act === 'dig' ? b.dig : at.act === 'walk' || at.act === 'trot' || at.act === 'run' ? H.still : H[at.act as 'still']) ?? H.still, own = at.act === 'sniff' || at.act === 'dig' || at.act === 'warn' || at.act === 'charge' || at.act === 'stalk' || at.act === 'howl' || at.act === 'hurt'; up = q[0]; nose = q[1]
       if (!own) { up = lerp(up, H.walk[0], m * (alert ? 0.6 : 1)); nose = lerp(nose, H.walk[1], m); up = lerp(up, H.trot[0], g.trot); nose = lerp(nose, H.trot[1], g.trot); up = lerp(up, H.run[0], g.run); nose = lerp(nose, H.run[1], g.run) }
       if (at.act === 'howl') { const e = window(this.actT % 7.2, 0.9, 4.3, 5.4, 0.9); up = lerp(H.still[0], up, 0.35 + 0.65 * e); nose = lerp(H.still[1], nose, e); w = 3.6 } if (at.act === 'warn' || at.act === 'stalk') w = 5
+      // Nose in the wind: slowly to and fro, with short pulls of breath.
+      if (at.act === 'sniff') { yaw = 0.55 * Math.sin(this.actT * 0.95); up += 0.09 * Math.sin(this.actT * 0.7 + 1); nose += 0.028 * Math.sin(this.actT * 15) * smooth(Math.sin(this.actT * 1.5) * 2); w = 3.2 } if (at.act === 'dig') { nose += 0.1 * Math.sin(this.actT * 2.4); w = 3.5 }
     }
     // Somebody hangs at its hind leg: the head flies up and back to him, then forward again to get away, over and over.
     const pull = at.pulled ?? 0, torn = Math.abs(pull) > 0.05; this.tornT = torn ? this.tornT + dt : 0; const back = torn ? Math.max(window(this.tornT, 0.12, 0.5, 0.85, 0.12), window((this.tornT + 0.35) % 1.25, 0.3, 0.6, 0.95, 0.3) * 0.8) : 0
@@ -111,7 +113,7 @@ export class Mood {
     if (b?.prey) { jaw += 0.3 * howls + (at.act === 'warn' ? 0.19 + 0.035 * Math.sin(this.t * 23) : at.act === 'charge' ? 0.24 : 0) + g.run * 0.12; earFlat += 0.55 * howls + (at.act === 'warn' ? 0.7 : at.act === 'stalk' ? 0.25 : 0); this.flyT = Math.max(this.flyT, 0.5) }
     // ---- Small acts
     this.flyT -= dt * (calm ? 1 : 0); if (this.flyT < 0 && this.play === null) { const d = this.dice(); this.flyT = 7 + 13 * this.dice(); this.ask(d < 0.62 ? 'fly-ear' : d < 0.84 ? 'fly-head' : d < 0.93 && !eats ? 'fly-flank' : L > 0 ? 'fly-ear' : 'stamp'); this.swish = 0 }
-    if (at.act === 'warn' && !b?.prey) { this.stampT -= dt; if (this.stampT < 0) { this.pawing++; const n = this.pawing; this.stampT = 2.1 + 1.6 * this.dice() + (n % 3 === 0 ? 3 : 0); this.ask(n % 3 === 0 ? 'scrape' : 'stamp'); this.pawing = n } }
+    if (at.act === 'warn' && (!b?.prey || b.dig)) { this.stampT -= dt; if (this.stampT < 0) { this.pawing++; const n = this.pawing; this.stampT = 2.1 + 1.6 * this.dice() + (n % 3 === 0 ? 3 : 0); this.ask(n % 3 === 0 && !b?.prey ? 'scrape' : 'stamp'); this.pawing = n } }
     if (this.play) {
       const p = this.play, T = LASTS[p], t = (this.playT += dt)
       if (p === 'fly-head') { const e = Math.sin(Math.PI * clamp(t / T)) ** 0.7; roll += 0.24 * e * Math.sin(t * 34); extraYaw += 0.1 * e * Math.sin(t * 34 + 1); earFlat += 0.5 * e * (0.5 + 0.5 * Math.sin(t * 34 - 1.2)) }
@@ -128,7 +130,7 @@ export class Mood {
     const root = this.sRoot.to(g.rootY, lerp(5, moving ? 9 : 3.5, Math.max(g.run, moving ? 1 : 0)), dt), carried = clamp(1 - G - L), pace = clamp(g.walk + g.trot + g.run), cosUp = Math.max(0.45, Math.cos(this.sUp.x)), own = lerp(lerp(11, 6, g.trot), 4.5, g.run), nod = this.neck.to(0, lerp(9, own, pace), lerp(0.7, lerp(0.32, 0.5, g.trot + g.run), pace), dt, -g.accF / 0.58 * lerp(cosUp * (1 + 1.6 * g.walk), 0.8 / cosUp, g.trot) * (1 - 0.85 * clamp(g.run)) * carried), level = clamp((root - g.rootY) / 0.575 / cosUp, -0.5, 0.5) * 0.62 * g.run * carried
     const upS = this.sUp.to(up, w, dt) + soft(nod + level, 0.45), noseS = this.sNose.to(nose, w, dt) + soft(nod, 0.45) * lerp(0.35, -0.1, g.trot + g.run) - this.neck.v * 0.02
     // Muzzle on the ground: the height angle of the neck is worked out from where the root is now.
-    const drink = at.act === 'drink', stretch = 1 + 0.17 * smooth(G), face = drink ? -0.7 : -1.08 + 0.14 * tear + 0.04 * Math.sin(this.t * 1.9), stepping = g.v > 0.08 && at.act !== 'drink' ? 1 : 0, clear = this.skim.to(stepping * 0.05 + 0.006 + 0.05 * tear, 9, dt), want = (g.groundAhead + clear + this.nose0 * Math.sin(b ? -(face + 0.349 + b.face) : -face) - g.rootY) / (this.neckLong * stretch), reach = Math.asin(clamp(want, -0.97, 0.9))
+    const drink = at.act === 'drink', stretch = 1 + 0.17 * smooth(G), face = drink ? -0.7 : -1.08 + 0.14 * tear + 0.04 * Math.sin(this.t * 1.9), stepping = g.v > 0.08 && at.act !== 'drink' ? 1 : 0, clear = this.skim.to(stepping * 0.05 + 0.006 + 0.05 * tear, 9, dt), want = (g.groundAhead + clear + (b?.food ?? 0) + this.nose0 * Math.sin(b ? -(face + 0.349 + b.face) : -face) - g.rootY) / (this.neckLong * stretch), reach = Math.asin(clamp(want, -0.97, 0.9))
     this.need = clamp(this.need + (want < -0.86 ? 0.5 : want > -0.78 ? -0.25 : 0) * dt * G, 0, 0.13)
     this.long = stretch; this.up = lerp(upS, reach, smooth(G)); this.nose = lerp(noseS, face, smooth(G * 1.1)); this.side = side + this.patch.to(this.nibble + this.lookTo * G * 0.5, 5, dt) * G; this.headYaw = hy + extraYaw + this.side * G * 0.5 * (eats ? 1 : 0); this.headRoll = this.sRoll.to(-this.side * 0.18, 5, dt) + roll
     const F = this.hitT < 0.6 ? window(this.hitT, 0.09, 0.15, 0.6, 0.09) : 0; this.flinch = F
@@ -141,7 +143,7 @@ export class Mood {
     const flop = soft(this.flop.to(0, 24, 0.22, dt, g.accF * 9 * clamp(g.walk + g.trot + g.run) * carried), 0.3)
     for (let j = 0; j < 2; j++) {
       this.earT[j]! -= dt; if (this.earT[j]! < 0) { this.earT[j] = (W > 0.5 ? 0.9 : 0.8) + (W > 0.5 ? 2.6 : 3.2) * this.dice(); const d = this.dice(); this.earTo[j] = W > 0.5 ? (d < 0.72 ? -0.25 : 1.5 * d) : d < 0.35 ? -0.1 : d < 0.7 ? 0.5 + 0.5 * this.dice() : 1.2 + 0.7 * this.dice() }
-      const s = j ? -1 : 1, keen = b?.prey ? 0.28 : 1 /* A hunter's ears stand up and look ahead. */, off = Number.isNaN(look) || scared ? 0 : wrap(look - hy) * s, to = scared ? 1.25 + 0.3 * Math.sin(this.t * 1.7 + j * 2) : alert ? this.earTo[j]! * keen - clamp(off, -1.2, 0.3) * 0.9 * keen : this.earTo[j]! * keen, flat = scared ? 0.5 + 0.15 * g.run : at.act === 'charge' ? 0.9 : at.act === 'hurt' ? 0.45 : low ? 0.12 : 0
+      const s = j ? -1 : 1, keen = b?.prey ? 0.28 : 1 /* A hunter's ears stand up and look ahead. */, off = Number.isNaN(look) || scared ? 0 : wrap(look - hy) * s, to = scared ? 1.25 + 0.3 * Math.sin(this.t * 1.7 + j * 2) : alert ? this.earTo[j]! * keen - clamp(off, -1.2, 0.3) * 0.9 * keen : this.earTo[j]! * keen, flat = scared ? 0.5 + 0.15 * g.run : at.act === 'charge' ? (b?.dig ? 1.35 : 0.9) : at.act === 'hurt' ? 0.45 : low ? 0.12 : 0
       let f = 0; if (this.play === 'fly-ear' && (j === 0) === (this.haunch > 0)) f = Math.sin(this.playT * 52) * Math.exp(-this.playT * 5)
       this.ears[j * 2] = this.e[j * 2]!.to(to, alert ? 24 : 15, dt) + f * 0.8; this.ears[j * 2 + 1] = this.e[j * 2 + 1]!.to(flat, 14, dt) + flop * (j ? 0.85 : 1) + earFlat + Math.abs(f) * 0.35
     }

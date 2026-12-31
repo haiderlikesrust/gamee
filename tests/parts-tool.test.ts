@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { BuildContext } from '../src/lib/server/ai/builder'
-import type { TemplateId } from '../src/lib/types'
+import { MOST_MOMENTS, type TemplateId } from '../src/lib/types'
 import { MANIFEST, sandbox } from './builder-helpers'
 
 // The library of parts for the builder: its labels, parts.json, the protected files, and the tool that copies a part.
@@ -240,7 +240,7 @@ describe('take', () => {
     await L.partTool(game({ manifest: { dials } }), { take: 'lift' })
     expect(manifest().dials).toHaveLength(16)
     expect(manifest().params).toMatchObject({ liftSlow: 0.75 })
-    await refused(game({ manifest: { moments: Array.from({ length: 24 }, (_, i) => ({ key: `m${i}`, label: `thing ${i} happens` })) } }), 'lift', '24 are possible')
+    await refused(game({ manifest: { moments: Array.from({ length: MOST_MOMENTS }, (_, i) => ({ key: `m${i}`, label: `thing ${i} happens` })) } }), 'lift', `${MOST_MOMENTS} are possible`)
   })
   test('deleting and taking again does not raise the limits for points twice', async () => {
     const c = game()

@@ -33,13 +33,13 @@ export class Stir {
     for (let i = 0; i < n; i++) { const f = i < this.floating, crumb = !f && i % 2 === 0; this.list.push({ x: 0, y: -99, z: 0, vx: 0, vy: 0, vz: 0, a: r.next() * TAU, b: 0, c: r.next() * TAU, va: 0, vb: 0, size: 0, how: f ? FLOAT : LIE, t: 0, life: 0, crumb }); this.paint.setXYZW(i, r.chance(0.12) ? 0.42 : r.range(0.52, 0.95), r.chance(0.15) ? 1 : 0, r.next(), crumb ? -1 : r.range(0.7, 1.2)); M.makeScale(0, 0, 0); x.setMatrixAt(i, M) }
   }
   /** A hoof comes down. */
-  step(x: number, z: number, yaw: number, speed: number) {
+  step(x: number, z: number, yaw: number, speed: number, heavy = 1) {
     const u = press.uPress.value, k = 6 + this.print; u[k]!.set(x, z, 0.19, 1); this.prints[this.print] = 0; this.print = (this.print + 1) % 6
     if (speed < 3) return
-    const hard = clamp((speed - 2) / 8), r = this.r, y = this.land.height(x, z), bx = -Math.sin(yaw), bz = -Math.cos(yaw), n = Math.round((4 + 17 * hard) * this.fx.share(x, y, z)), all = this.list.length - this.floating
+    const hard = clamp((speed - 2) / 8), r = this.r, y = this.land.height(x, z), bx = -Math.sin(yaw), bz = -Math.cos(yaw), n = Math.round((4 + 17 * hard) * heavy * this.fx.share(x, y, z)), all = this.list.length - this.floating
     for (let i = 0; i < n; i++) {
       const l = this.list[this.floating + this.next]!; this.next = (this.next + 1) % all; const a = r.next() * TAU, d = r.range(0.02, 0.2), s = r.range(0.4, 2.6) * (0.4 + hard)
-      l.x = x + Math.cos(a) * d; l.z = z + Math.sin(a) * d; l.y = y + 0.03; l.vx = bx * s + Math.cos(a) * s * 0.55; l.vz = bz * s + Math.sin(a) * s * 0.55; l.vy = r.range(0.8, 3.1) * (0.35 + 0.65 * hard); l.va = r.range(-9, 9); l.vb = r.range(-12, 12); l.size = l.crumb ? r.range(0.010, 0.038) : r.range(0.05, 0.088); l.how = FLY; l.t = 0; l.life = r.range(4, 8)
+      l.x = x + Math.cos(a) * d; l.z = z + Math.sin(a) * d; l.y = y + 0.03; l.vx = bx * s + Math.cos(a) * s * 0.55; l.vz = bz * s + Math.sin(a) * s * 0.55; l.vy = r.range(0.8, 3.1) * (0.35 + 0.65 * hard); l.va = r.range(-9, 9); l.vb = r.range(-12, 12); l.size = l.crumb ? r.range(0.010, 0.038) * Math.sqrt(heavy) : r.range(0.05, 0.088); l.how = FLY; l.t = 0; l.life = r.range(4, 8)
     }
     // Damp earth hardly gives dust: a breath of it, close to the ground.
     if (hard > 0.3) { const p = this.fx.sprites.next('wisp'); p.x = x + r.range(-0.1, 0.1); p.y = y + 0.05; p.z = z + r.range(-0.1, 0.1); p.vx = bx * 0.7 + r.range(-0.4, 0.4); p.vy = r.range(0.05, 0.2); p.vz = bz * 0.7 + r.range(-0.4, 0.4); p.size = r.range(0.2, 0.34); p.grow = 1.8; p.life = r.range(0.5, 0.9); p.alpha = 0.02 * hard; p.drag = 3; p.color('#5b4632', 0.15); p.soft = 0.2; p.floor = y; this.fx.sprites.put() }

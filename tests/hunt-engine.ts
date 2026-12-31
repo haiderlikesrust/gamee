@@ -2,10 +2,11 @@
 export * from '../games/engine/index'
 export { shortBody, newBody } from '../games/engine-real/wild/short'
 export { readLand } from '../games/engine-real/wild/land'
+import { BEAR } from '../games/engine-real/wild/bear'
 import { BOAR } from '../games/engine-real/wild/boar'
 import { FOX } from '../games/engine-real/wild/fox'
 import { WOLF } from '../games/engine-real/wild/wolf'
-export const WILD_KINDS = { red: { withers: 1.28 }, boar: BOAR, fox: FOX, wolf: WOLF }
+export const WILD_KINDS = { red: { withers: 1.28 }, boar: BOAR, fox: FOX, wolf: WOLF, bear: BEAR }
 
 // Hunter and animals as they move, only without a coat and without a picture: hunter.js of the game moves this one like the real one.
 import { readFileSync } from 'node:fs'
