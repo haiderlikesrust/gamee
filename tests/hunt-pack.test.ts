@@ -35,7 +35,7 @@ describe('the pack', () => {
     for (const seed of [2, 7, 12]) hunt(seed, { each: (h, i) => { const P = h.run.wolves; if (!P.herd.led) return; for (const m of P.herd.members) { const d = Math.hypot(m.at.x - m.old.x, m.at.z - m.old.z); expect(d, `${seed} ${i} ${P.state}`).toBeLessThan(0.32); if (i % 7 === 0) for (const k of W.land.near(m.at.x, m.at.z, 0)) expect(Math.hypot(W.land.trunks[k * 4] - m.at.x, W.land.trunks[k * 4 + 1] - m.at.z), `${seed} ${i} ${P.state}`).toBeGreaterThan(W.land.trunks[k * 4 + 2] - 0.35) } } })
   }, 60_000)
   /** A hunt up to the moment in which the pack is at this. */
-  function until(state: string, from = 1) { for (let seed = from; seed < from + 40; seed++) { const h = S.hunt({ seed, groups: wood(4) }); for (let i = 0; i < 60 * 290; i++) { h.step({}); if (h.run.wolves.state === state) return h } } throw new Error(state) }
+  function until(state: string, from = 1, more: any = {}) { for (let seed = from; seed < from + 40; seed++) { const h = S.hunt({ seed, groups: wood(4), ...more }); for (let i = 0; i < 60 * 290; i++) { h.step({}); if (h.run.wolves.state === state) return h } } throw new Error(state) }
   test('a shot nearby drives it off: a deer that still stands runs on, one that lies stays', () => {
     const a = until('takes'), p = a.run.wolves.prey; for (let i = 0; i < 200 && a.run.wolves.held?.on < 0.5; i++) a.step({}); a.man.x = p.at.x + 40; a.man.z = p.at.z; expect(p.hit).toBe(null); a.run.herds.shot(p.at.x + 40, p.at.z); expect(a.run.wolves.state).toBe('rests'); expect(a.run.wolves.herd.led).toBe(false); expect(p.led).toBe(null); expect(p.at.pulled).toBe(0)
     const x = p.at.x, z = p.at.z, wolves = a.run.wolves.herd.members; for (let i = 0; i < 240; i++) a.step({}); expect(Math.hypot(p.at.x - x, p.at.z - z)).toBeGreaterThan(12); expect(p.hit).toBe(null); for (const m of wolves) { expect(m.at.grip).toBe(null); expect(Math.hypot(m.at.x - x, m.at.z - z)).toBeGreaterThan(12) }
@@ -46,7 +46,7 @@ describe('the pack', () => {
     const b = until('takes'), d = b.run.wolves.prey; b.run.herds.strike(d, 'neck', d.at.x + 30, d.at.z); expect(d.led).toBe(null); for (let i = 0; i < 240; i++) b.step({}); expect(d.hit.lies).toBe(true); expect(d.wolves).toBeUndefined(); expect(b.run.tags).toBe(2)
   }, 60_000)
   test('he cannot take what they killed, and it gets less only while he looks away', () => {
-    const h = until('feeds'), d = h.run.wolves.prey, m = h.man; let last = 0, steps = 0; m.x = d.at.x - 12; m.z = d.at.z; for (const w of h.run.wolves.herd.members) w.alarm = 0
+    const h = until('feeds', 1, { attacks: false }), d = h.run.wolves.prey, m = h.man; let last = 0, steps = 0; m.x = d.at.x - 12; m.z = d.at.z; for (const w of h.run.wolves.herd.members) w.alarm = 0
     const look = (away: number) => { m.yaw = Math.atan2(d.at.x - m.x, d.at.z - m.z) + away }; const fed = h.run.wolves
     // The meal itself, with somebody beside it whom they do not mind.
     S.TUNE.HUNT.heeds.feeds = 0; try { for (let i = 0; i < 60 * 40 && fed.state === 'feeds'; i++) { look(0); h.step({}); if (S.sees(W.land, m.x, 1.6, m.z, d.at.x, 0.7, d.at.z)) expect(d.at.eaten ?? 0).toBe(last); last = d.at.eaten ?? 0 } for (let i = 0; i < 60 * 25; i++) { look(Math.PI); h.step({}); if ((d.at.eaten ?? 0) !== last) { steps++; last = d.at.eaten } } } finally { S.TUNE.HUNT.heeds.feeds = 0.55 }

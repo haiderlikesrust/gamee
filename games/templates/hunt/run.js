@@ -19,7 +19,7 @@ const FIRST = [[0, 20], [36, 30], [-33, 15]].map(([x, z]) => ({ x, z })), REST =
 /** Where the two rides end that he sees along from the low rise beside his way in: a stag there is 90 m away and free to see. */
 const VIEW = [[80, 19], [-83, -41]].map(([x, z]) => ({ x, z }))
 
-export function createRun(ctx, { land, places, level, minutes, tags, rounds, shy, groups }) {
+export function createRun(ctx, { land, places, level, minutes, tags, rounds, shy, groups, attacks = true }) {
   const heard = {}, tell = (what, ...a) => { for (const f of heard[what] ?? []) f(...a) }, { rng } = ctx, base = rng.range(-Math.PI, Math.PI), air = blow({}, base, 0)
   // One herd within the first minute's walk, one at the end of a ride, the others further away.
   const first = rng.pick(FIRST), view = rng.pick(VIEW), others = rng.shuffle ? rng.shuffle([...REST]) : [...REST].sort(() => rng.next() - 0.5), apart = (p, q, d) => Math.hypot(p.x - q.x, p.z - q.z) > d, where = [first, view, ...others.filter((p) => apart(p, first, 40) && apart(p, view, 40) && apart(p, LAND.start, 62))]
@@ -28,18 +28,20 @@ export function createRun(ctx, { land, places, level, minutes, tags, rounds, shy
   groups.forEach((g, i) => { if (g[0] === 'fox') { where[i] = null; const free = places.spots.filter((p) => Math.hypot(p.x - LAND.start.x, p.z - LAND.start.z) > 48 && where.every((q) => !q || Math.hypot(q.x - p.x, q.z - p.z) > 24)); const p = free.length ? rng.pick(free) : rng.pick(REST); where[i] = { x: p.x, z: p.z } } })
   groups.forEach((g, i) => { if (g[0] === 'wolf') { where[i] = null; where[i] = lairOf({ land, places, rng, start: LAND.start, where }) } })
   const herds = createHerds({ land, places, rng, shy: LEVEL.shy[level] * shy, groups, where, say: (what, m, why) => (what === 'lies' ? lies(m) : what === 'rams' ? rams(m, why) : tell(what, m, why)) })
-  const den = herds.list.find((h) => h.kind === 'wolf'), wolves = den ? createWolves({ land, places, rng, herds, herd: den, say: (what, m, more) => tell(what, m, more) }) : null
+  const den = herds.list.find((h) => h.kind === 'wolf'), wolves = den ? createWolves({ land, places, rng, herds, herd: den, attacks, safe: () => run.camp(), say: (what, m, more) => (what === 'rams' ? rams(m, more) : tell(what, m, more)) }) : null
   const man = new Walker(ctx, { land, ...LAND.start, sway: LEVEL.sway[level] }), points = createPoints(ctx, { level })
   const run = { air, herds, wolves, man, points, level, tags, rounds, all: rounds, time: 0, long: minutes * 60, state: 'hunt', chain: 0, best: 0, taken: [], /** What lies in the camp. */ home: [], /** Seconds he rests after the last tag. */ rests: 0, near: null, noticed: 0, on(what, f) { (heard[what] ??= []).push(f); return run } }
   const shots = createShots({
     land, herds,
-    hit(m, zone, far, at, dir, from) { const alarm = run.calmAt; if (m.hit?.anger) { if (herds.stop(m, zone)) { points.stopped(m); run.chain++; tell('stopped', m, far, at, dir) } else tell('grazed', m, far, at, dir); return } if (m.hit) { tell('miss', 'ground', at, dir); return } if (run.tags - run.pending <= 0) { herds.flee(m.herd, from.x, from.z, 'shot', m); return } herds.strike(m, zone, from.x, from.z); const w = points.hit(m, far, alarm, run.chain); run.chain++; run.best = Math.max(run.best, far); tell('hit', m, zone, far, at, dir, w) },
-    miss(what, at, dir) { run.chain = 0; tell('miss', what, at, dir) },
+    hit(m, zone, far, at, dir, from) { const alarm = run.calmAt, mad = m.rage; if (m.hit?.anger) { if (herds.stop(m, zone)) { points.stopped(m); run.chain++; tell('stopped', m, far, at, dir) } else tell('grazed', m, far, at, dir); return } if (m.hit) { tell('miss', 'ground', at, dir); return } if (run.tags - run.pending <= 0) { herds.flee(m.herd, from.x, from.z, 'shot', m); return } herds.strike(m, zone, from.x, from.z); const w = points.hit(m, far, alarm, run.chain); run.chain++; run.best = Math.max(run.best, far); tell('hit', m, zone, far, at, dir, w); if (mad) { points.stopped(m); tell('halts', m) } else if (m.kind === 'wolf') wolves?.angers() },
+    miss(what, at, dir) { run.chain = 0; tell('miss', what, at, dir); if (den?.members.some((m) => !m.hit && passes(m.at, at))) wolves.angers() },
   })
+  /** Whether the bullet that ended there went by near this place. */
+  function passes(p, at) { const dx = at.x - man.x, dz = at.z - man.z, l = dx * dx + dz * dz || 1, k = clamp(((p.x - man.x) * dx + (p.z - man.z) * dz) / l); return Math.hypot(man.x + dx * k - p.x, man.z + dz * k - p.z) < 2.5 }
   /** Struck animals that have not been counted yet. */
   Object.defineProperty(run, 'pending', { get: () => herds.all.filter((m) => m.hit && !m.counted).length })
   function lies(m) { m.counted = true; run.tags--; const got = points.lies(m); tell('lies', m, got) }
-  /** A boar has caught him: he goes down, and what he carried lies beside him. It costs him time and nothing else. */
+  /** A boar or a wolf has caught him: he goes down, and what he carried lies beside him. It costs him time and nothing else. */
   function rams(m, side) {
     const b = man.beside, c = man.load; man.beside = null; if (c) { man.load = null; c.up = false; c.at.x = man.x; c.at.z = man.z; c.at.yaw = man.face + (man.hand * Math.PI) / 2; Object.assign(c.old, c.at) } else if (b?.m.up) b.m.up = false
     man.knock(m.at.yaw + side * 0.6); run.chain = 0; tell('rams', m, side)
@@ -95,7 +97,7 @@ export function createRun(ctx, { land, places, level, minutes, tags, rounds, shy
     if (run.state === 'hunt') { run.time += dt; blow(air, base, run.time) }
     // He does not walk through them, neither standing nor lying.
     const at = man.blocks; at.length = 0; for (const o of SOLID) if (Math.abs(o.x - man.x) + Math.abs(o.z - man.z) < 5) at.push(o)
-    for (const m of herds.all) { const s = m.at; if (m.up || m.hit?.anger?.comes || Math.abs(s.x - man.x) + Math.abs(s.z - man.z) > 6) continue; const cx = Math.sin(s.yaw), cz = Math.cos(s.yaw), small = !!KIND[m.kind]?.hand, long = small ? 0.25 : m.kind === 'boar' ? 0.5 : 0.75; for (const k of [-long, 0, long]) at.push({ x: s.x + cx * k, z: s.z + cz * k, r: small ? 0.4 : 0.55 }) }
+    for (const m of herds.all) { const s = m.at; if (m.up || m.hit?.anger?.comes || m.rage?.comes || (wolves?.state === 'angry' && m.at.speed > 5) || Math.abs(s.x - man.x) + Math.abs(s.z - man.z) > 6) continue; const cx = Math.sin(s.yaw), cz = Math.cos(s.yaw), small = !!KIND[m.kind]?.hand, long = small ? 0.25 : m.kind === 'boar' ? 0.5 : 0.75; for (const k of [-long, 0, long]) at.push({ x: s.x + cx * k, z: s.z + cz * k, r: small ? 0.4 : 0.55 }) }
     herds.step(dt, man, air); shots.step(dt); if (run.bang > 0 && (run.bang -= dt) <= 0) herds.shot(run.noise.x, run.noise.z)
     let near = null, far = REACH; if (!man.load) for (const m of herds.all) if (m.hit?.lies && !m.wolves && !m.home && m.at.since > 2) { const d = Math.hypot(m.at.x - man.x, m.at.z - man.z); if (d < far) { far = d; near = m } } run.near = near
     const b = man.beside; if (b?.there && b.job !== 'take') carries(b); else if (b?.there) { if (!b.m.taken && b.t - b.at > 1.3) { b.m.taken = true; run.taken.push(b.m); tell('taken', b.m, points.taken(b.m)) } if (b.t - b.at > STAY) { man.beside = null; man.crouched = false } }

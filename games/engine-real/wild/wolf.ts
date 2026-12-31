@@ -21,6 +21,6 @@ const ENDLESS: GaitDials = {
 export const WOLF: Species = {
   kind: 'wolf', plan: 'paw', file: 'wolf.beast', withers: 0.78 * D, scale: 1 / D, tempo: 1.28, legs: sizes(SKELETON), gait: ENDLESS, plain: true,
   coat: { layers: [6, 12, 24], density: 1.7, clump: 1.25, sheen: 0.65, glow: 0.65, maps: { colour: 'wolf-colour.webp', comb: 'wolf-comb.webp' } },
-  eye: { iris: ['#1c1108', '#6e5226'], pupil: [0.0055, 0.0055], radius: 0.0168, lashes: 6 },
+  eye: { iris: ['#191209', '#6a5530'], pupil: [0.0052, 0.0052], radius: 0.0168, lashes: 6, lids: [0.4, 0.8, 0.17] },
   zones: { heart: m(0, 0.55, 0.19), half: m(0.075, 0.085, 0.11), trunk: [m(0, 0.62, -0.36), m(0, 0.6, 0.2), 0.14 * D], neck: [m(0, 0.68, 0.3), m(0, 0.8, 0.55), 0.09 * D], low: m(0, 0.2, 0.55), lies: 0.62, legs: 0.42 * D },
 }

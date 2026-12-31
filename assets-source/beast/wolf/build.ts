@@ -28,7 +28,10 @@ const paw = (p, z0) => { const k = soft(0.095, 0.05, p[1]), d = Math.max(0, p[2]
 const FACE = [[0.575, 1, 1], [0.59, 0.08, 0.077], [0.61, 0.057, 0.054], [0.63, 0.045, 0.0435], [0.65, 0.043, 0.0405], [0.667, 0.046, 0.0385], [0.69, 0.047, 0.036], [0.712, 0.046, 0.0335], [0.733, 0.04, 0.029], [0.75, 0.026, 0.0205], [0.8, 0.026, 0.0205]], AXIS = 0.754
 const face = (p) => { const z = p[2]; let k = 1; if (z > 0.575) { const i = Math.min(FACE.length - 1, FACE.findIndex((q) => q[0] > z) < 0 ? FACE.length - 1 : FACE.findIndex((q) => q[0] > z)), a = FACE[i - 1], b = FACE[i], t = soft(a[0], b[0], z); k = a[2] / a[1] + (b[2] / b[1] - a[2] / a[1]) * t } return [p[0] * k, AXIS + (p[1] - AXIS) * (1 - 0.15 * soft(0.63, 0.73, z)), z + 0.05 * Math.max(0, z - 0.64) * soft(0.64, 0.68, z) - 0.006 * soft(0.742, 0.752, z)] }
 const skull = (p) => { const x = Math.abs(p[0]); return [p[0] * (1 - 0.12 * soft(0.44, 0.52, p[2]) * soft(0.64, 0.585, p[2]) * soft(0.045, 0.09, x)), p[1], p[2]] }
-const shape = (p, n, bone, part) => {
+/** The ruff: from the breast up to behind the cheeks the neck of the model was that of a deer. Thicker all round, most below and at the sides, told by the place alone so that no bone has an edge of its own. */
+const ruff = (p) => { const a = [0.665, 0.25], b = [0.805, 0.515], d = [b[0] - a[0], b[1] - a[1]], t = ((p[1] - a[0]) * d[0] + (p[2] - a[1]) * d[1]) / (d[0] ** 2 + d[1] ** 2), k = soft(0, 0.55, t) * soft(1.28, 0.92, t); if (k <= 0) return p; const c = [a[0] + d[0] * t, a[1] + d[1] * t], y = p[1] - c[0], z = p[2] - c[1], l = Math.hypot(p[0], y, z) || 1, under = soft(0.35, -0.9, y / l), side = Math.abs(p[0]) / l, m = 1 + k * (0.05 + (0.15 - 0.17 * soft(0.45, 0.95, t)) * under + 0.17 * side); return [p[0] * m, c[0] + y * m, c[1] + z * m] }
+const shape = (p, n, bone, part) => (part === 'skin' && !/^(eye|lid|ear|tail|arm|forearm|cannon|pastern|hoof)/.test(bone) ? ruff(form(p, n, bone, part)) : form(p, n, bone, part))
+const form = (p, n, bone, part) => {
   if (part === 'nose') { const q = [p[0] * 0.8, 0.7615 + (p[1] - 0.761) * 0.9, p[2] - 0.0065], f = face([0, q[1], q[2]]); return [q[0], f[1], f[2]] }
   if (part === 'claw' && p[1] > 0.06) return [p[0] < 0 ? -0.0654 : 0.0654, 0.105, 0.236] // the fifth claw is gone into the leg: a black chip on the wrist, seen from where one plays
   if (/^tail/.test(bone)) return tail(p); if (/^ear/.test(bone)) return skull([p[0], p[1] + 0.07 * Math.max(0, p[1] - 0.91), p[2]]); if (/^(head|jaw|lid|eye|neck4)/.test(bone) || part !== 'skin' && p[2] > 0.5) return skull(face(p))
@@ -46,8 +49,8 @@ if (src) {
       const [x, y, z] = p.map((v) => v / SIZE)
       if (/^tail/.test(bone)) { const q = along([x, y, z]); return { chance: q.t < 0.1 ? 0.5 : 0.9, long: 0.14 + 0.06 * soft(0.2, 0.7, q.t), wide: 0.07, way: [0, q.way[0], q.way[1]], rise: 0.32 } }
       if (/^(ear|eye|lid|hoof|pastern|cannon|forearm|arm|shin|jaw)/.test(bone)) return null // hair cards on an arm would swing out with the leg
-      if (z > 0.5 && z < 0.585 && x > 0.06 && y < 0.875) return { chance: 0.8, long: 0.07, wide: 0.045, way: [0.35, -0.6, -1], rise: 0.42 }
-      if (z > 0.24 && z <= 0.52 && y > 0.52) return { chance: 0.85, long: 0.088, wide: 0.05, way: n[1] < 0.1 ? [0, -1, -0.75] : [0, -0.45, -1], rise: 0.42 }
+      if (z > 0.5 && z < 0.565 && x > 0.06 && y < 0.83) return { chance: 1, long: 0.075, wide: 0.026, way: [0.3, -0.75, -1], rise: 0.4 }
+      if (z > 0.24 && z <= 0.52 && y > 0.48) return { chance: 0.95, long: 0.1, wide: 0.042, way: n[1] < 0.1 ? [0, -1, -0.75] : [0, -0.45, -1], rise: 0.42 }
       if (z > 0.1 && z <= 0.24 && n[1] > 0) return { chance: 0.5, long: 0.09, wide: 0.055, way: [0, -0.35, -1], rise: 0.36 }
       if (z < -0.36 && y < 0.6 && y > 0.36 && n[2] < -0.4) return { chance: 0.45, long: 0.11, wide: 0.06, way: [0, -1, -0.3], rise: 0.36 }
       if (n[1] > 0.5 && z < 0.24) return { chance: 0.42, long: 0.085, wide: 0.055, way: [0, 0.05, -1], rise: 0.33 }

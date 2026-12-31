@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import type { BeastFile, CoatDials, Pose, Step, V3 } from './types'
 import { share } from '../light'
 import { BENT, FINE, WIDE, type Sheet } from './flesh'
-import { MEAT } from './remains'
+import { FIBRES, MEAT, RAW } from './remains'
 
 // The coat of an animal: skin, layers of fur, hair cards and the shadow it throws, all bent by one pose.
 //
@@ -179,6 +179,8 @@ vec2 goreAt(vec3 p){
   vec2 g = vec2(-1.);
   if (uGore.x > .5) for (int i = 0; i < 6; i++) { vec4 w = uWound[i]; if (w.w <= 0.) continue; vec3 d = p - w.xyz; float low = max(0., -d.y) / w.w; d.y *= d.y < 0. ? mix(.62, .42, step(low, 1.6)) : 1.3; float run = sin(p.z * 95. + p.x * 40.) * .5 + sin(p.z * 57. + 2.) * .5; d.xz *= 1. + low * low * (.55 - .4 * run); g.x = max(g.x, 1. - length(d) / w.w + .16 * sin(p.z * 43. + p.y * 21.) * sin(p.y * 39. - p.z * 13.)); }
   if (uGore.y > .5) for (int i = 0; i < 3; i++) { vec4 w = uGone[i]; if (w.w > 0.) g.y = max(g.y, 1. - length((p - w.xyz) * vec3(.62, 1.05, .82)) / w.w); }
+  // The hide is torn, not cut.
+  if (g.y > -.8) g.y += .085 * sin(p.z * 63. + p.y * 31.) * sin(p.y * 49. - p.z * 27.) + .05 * sin(p.z * 27. - p.y * 88.);
   return g;
 }
 `
@@ -351,7 +353,7 @@ export class Coat {
   eaten(k: number, side: number, shape: () => THREE.BufferGeometry) {
     const g = this.uniforms.uGone.value, on = k > 0.02; this.uniforms.uGore.value.y = on ? 1 : 0; if (this.under) this.under.visible = on; if (!on) return
     if (!this.under) {
-      const m = new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0, side: THREE.DoubleSide, envMapIntensity: 0.5 }); this.hook(m, 'UNDER', (s) => { s.uniforms.uFlesh = { value: 0 }; s.vertexShader = swap(swap(`${this.own?.glsl ?? BEND}${GORE}attribute float aKind; varying float vKind; varying vec3 vRest;\n${s.vertexShader}`, '#include <beginnormal_vertex>', 'mat2x4 bend = beastBend(); vec3 objectNormal = normalize(beastTurn(bend[0], normal));'), '#include <begin_vertex>', 'vec3 transformed = beastAt(bend, position); vKind = aKind; vRest = position; vGore = goreAt(position);'); s.fragmentShader = swap(swap(s.fragmentShader, '#include <common>', '#include <common>\nvarying float vKind; varying vec3 vRest; varying vec2 vGore; uniform sampler2D tStrand;'), '#include <color_fragment>', `#include <color_fragment>\n  if (vKind > .5 && vGore.y < .04) discard; // no rib where the hide still lies over it\n${MEAT}`) })
+      const m = new THREE.MeshStandardMaterial({ roughness: 0.93, metalness: 0, side: THREE.DoubleSide, envMapIntensity: 0.35 }); this.hook(m, 'UNDER', (s) => { s.uniforms.uFlesh = { value: 0 }; s.vertexShader = swap(swap(`${this.own?.glsl ?? BEND}${GORE}attribute float aKind; varying float vKind; varying vec3 vRest;\n${s.vertexShader}`, '#include <beginnormal_vertex>', 'mat2x4 bend = beastBend(); vec3 objectNormal = normalize(beastTurn(bend[0], normal));'), '#include <begin_vertex>', 'vec3 transformed = beastAt(bend, position); vKind = aKind; vRest = position; vGore = goreAt(position);'); s.fragmentShader = swap(swap(s.fragmentShader, '#include <common>', `#include <common>\nvarying float vKind; varying vec3 vRest; varying vec2 vGore; uniform sampler2D tStrand;${FIBRES}`), '#include <color_fragment>', `#include <color_fragment>\n  if (vGore.y < (vKind > .5 ? .04 : -.14)) discard; // no rib where the hide still lies over it\n${MEAT}`); s.fragmentShader = swap(swap(swap(s.fragmentShader, '#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, .38, wetHere);'), '#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${RAW}`), '#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n { float k = mix(.22, .9, wetHere); material.specularColor *= k; material.specularColorBlended *= k; material.specularF90 *= k; }') })
       this.under = new THREE.Mesh(shape(), m); this.under.receiveShadow = true; this.object.add(this.under)
     }
     const s = side, part = (a: number, b: number) => Math.min(1, Math.max(0, (k - a) / (b - a))); g[0]!.set(s * 0.15, 0.80, -0.13, 0.09 + 0.17 * part(0, 0.8)); g[1]!.set(s * 0.17, 0.90, 0.07, k > 0.35 ? 0.11 + 0.15 * part(0.35, 1) : 0); g[2]!.set(s * 0.17, 0.92, -0.50, k > 0.2 ? 0.05 + 0.08 * part(0.2, 1) : 0)

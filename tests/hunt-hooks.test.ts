@@ -142,3 +142,8 @@ describe('the hunt that nobody sees', () => {
     for (const [, a] of main.matchAll(/\bscene\.(\w+)\.\w+ = (?!\()/g)) expect(inner(a!), a).not.toBe('')
   })
 })
+
+it('the warning before an attack is not hidden in the glass', () => {
+  const css = readFileSync('games/templates/hunt/hud.js', 'utf8'), hidden = [...css.matchAll(/([^{}]*)\{visibility:hidden\}/g)].flatMap((m) => m[1]!.split(',')).filter((s) => s.includes('.glass'))
+  expect(hidden.length).toBeGreaterThan(0); expect(hidden.some((s) => s.includes('hu-note'))).toBe(false)
+})

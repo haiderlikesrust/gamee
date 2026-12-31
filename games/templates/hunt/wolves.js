@@ -1,6 +1,7 @@
 import { angleDelta, clamp } from '@ploot/engine'
 import { atBay } from './bay.js'
-import { BAY, HUNT, KIND, WOLF } from './tune.js'
+import { createAnger } from './anger.js'
+import { ANGER, BAY, FOLLOW, HUNT, KIND, WOLF } from './tune.js'
 import { act, drive, fan, inLine, takedown, tick } from './pack.js'
 import { sees } from './places.js'
 import { alarmed, sense } from './senses.js'
@@ -13,10 +14,10 @@ import { alarmed, sense } from './senses.js'
 
 const found = {}, near = [], mid = (h) => { let x = 0, z = 0, n = 0; for (const m of h.members) if (!m.hit) { x += m.at.x; z += m.at.z; n++ } return n ? { x: x / n, z: z / n } : null }
 
-/** herd: the wolves among the herds. say(what, member, more): 'howls', 'hunts', 'bites', 'kicked', 'kills', 'fails', and of a boar 'bays', 'rushes', 'leaves'. */
-export function createWolves({ land, places, rng, herds, herd, say = () => {} }) {
-  const home = { x: herd.x, z: herd.z }, lies = [], me = { herd, home, state: 'rests', /** Herd and animal they are after. */ after: null, prey: null, kills: 0, hunts: 0, held: null, /** What can be heard from afar. */ get loud() { return herd.led && (me.state === 'howls' || me.state === 'chase' || me.state === 'takes') }, step, breaks, frees, drops }
-  let t = 0, n = 0, wait = rng.range(...HUNT.first), long = 0, way = null, leg = 0, plan = 0, seen = 0, rush = 0, tires = 0, wins = false, pack = herd.members, goal = home
+/** herd: the wolves among the herds. say(what, member, more): 'howls', 'hunts', 'bites', 'kicked', 'kills', 'fails', and of a boar 'bays', 'rushes', 'leaves'; of the hunter what anger.js says. attacks: whether they may turn on him. safe(): he stands in his camp. */
+export function createWolves({ land, places, rng, herds, herd, say = () => {}, attacks = true, safe = () => false }) {
+  const home = { x: herd.x, z: herd.z }, lies = [], me = { herd, home, state: 'rests', /** Herd and animal they are after. */ after: null, prey: null, kills: 0, hunts: 0, held: null, /** What can be heard from afar. */ get loud() { return herd.led && (me.state === 'howls' || me.state === 'chase' || me.state === 'takes') }, step, breaks, frees, drops, angers }, anger = createAnger({ land, places, rng, say, safe })
+  let t = 0, n = 0, wait = rng.range(...HUNT.first), long = 0, way = null, leg = 0, plan = 0, seen = 0, rush = 0, tires = 0, wins = false, pack = herd.members, goal = home, mad = 0, guards = false, fresh = 0
   herd.pack = me; herd.next = 1e9; for (const m of herd.members) m.gap = 0.8 + 0.5 * rng.next()
   const live = () => herd.members.filter((m) => !m.hit), far = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), to = (s) => { me.state = s; t = 0 }
   /** From here on this file moves them, or herds.js again. */
@@ -28,7 +29,14 @@ export function createWolves({ land, places, rng, herds, herd, say = () => {} })
   /** A deer they held runs on, or lies where it lies. */
   function frees(m = me.prey) { if (!m?.led) return; m.led = null; m.at.pulled = 0; m.at.kick = 9; if (m.hit) return; if (m.kind === 'boar') { m.path = null; m.turn = m.acc = 0; m.state = 'calm'; m.plan = 'look'; m.left = rng.range(4, 7); return } const p = away(m.at, pack[0].at); herds.sends(m, p.x, p.z) }
   /** Something has frightened them: whatever they are at is over. herds.js lets them run. */
-  function breaks() { if (herd.led) { frees(); const p = mid(herd); if (p) { herd.x = p.x; herd.z = p.z } leads(false) } wait = Math.max(wait, rng.range(...HUNT.again)); me.after = me.prey = me.held = null; to('rests') }
+  function breaks() { anger.scared(); if (herd.led) { frees(); const p = mid(herd); if (p) { herd.x = p.x; herd.z = p.z } leads(false) } wait = Math.max(wait, rng.range(...HUNT.again)); me.after = me.prey = me.held = null; to('rests') }
+  /** He has shot at one of them. They run, and after a while they may come back, when at least two are left. */
+  function angers() { if (!attacks || mad || anger.phase || anger.rests > 0 || anger.times >= ANGER.most || live().length < 2 || !rng.chance(ANGER.returns)) return; mad = rng.range(...ANGER.after) }
+  function turnsOn(why, at) { mad = 0; if (!herd.led) leads(true); for (const m of pack) { drops(m); m.alarm = 0.3 } to('angry'); anger.begins(pack, why, at) }
+  /** It is over: all of them leave, he who ran at him first. */
+  function angry(dt, man) { if (anger.step(dt, man)) return; const a = nearest(man).m; herds.flee(herd, man.x, man.z, 'over', a); herds.sends(a, herd.x, herd.z) }
+  /** Along with somebody who carries an animal. */
+  function follows(dt, man) { if (!anger.around(pack, man, FOLLOW.ring, dt, WOLF.trot * 1.3)) fresh += dt; if (!man.load && t > 5 || t > long || fresh > 40 || safe()) { way = null; goal = away(pack[0].at, man); to('home') } }
   /** An open place away from somebody. */
   function away(a, from) { const w = Math.atan2(a.x - from.x, a.z - from.z); let best = null, most = -1e9; for (const p of places.spots) { const d = far(p, a), k = Math.cos(angleDelta(w, Math.atan2(p.x - a.x, p.z - a.z))) * 60 - Math.abs(d - 80) * 0.5; if (d > 30 && k > most) { most = k; best = p } } return best ?? places.spot(a.x + Math.sin(w) * 60, a.z + Math.cos(w) * 60) }
   const nearest = (p, list = pack) => { let best = null, d = 1e9; for (const m of list) { const q = far(m.at, p); if (q < d) { d = q; best = m } } return { m: best, d } }
@@ -85,8 +93,8 @@ export function createWolves({ land, places, rng, herds, herd, say = () => {} })
     else if (what === 'kicked') say('kicked', m)
     else if (what === 'down') { me.kills++; d.wolves = d.counted = true; d.alarm = 0; d.hit = { zone: 'wolves', x: d.at.x, z: d.at.z, t: 0, ran: 0, far: 0, stand: 0, lies: true, trail: [], at: { x: d.at.x, z: d.at.z, yaw: d.at.yaw }, anger: null }; lies.push({ m: d, fed: 0, step: 0 }); say('kills', d) }
   }
-  function takes(dt) { me.held.step(dt); if (me.held.phase === 'chase' && t > 6) { frees(); say('fails', me.prey); return stands() } if (me.held.phase === 'eats') { long = rng.range(...HUNT.feeds); to('feeds') } }
-  function feeds(dt) { me.held.step(dt); const at = lies.at(-1); at.fed += (dt * Math.min(4, pack.length)) / 4; if (t < long) return; frees(); for (const m of pack) drops(m); me.held = null; way = null; goal = home; to('home') }
+  function takes(dt) { me.held.step(dt); if (me.held.phase === 'chase' && t > 6) { frees(); say('fails', me.prey); return stands() } if (me.held.phase === 'eats') { long = rng.range(...HUNT.feeds); guards = attacks && rng.chance(ANGER.guards); to('feeds') } }
+  function feeds(dt, man) { me.held.step(dt); if (guards && man && anger.rests <= 0 && anger.times < ANGER.most && pack.length > 1 && far(man, me.prey.at) < ANGER.food && !safe()) { const p = me.prey; frees(); me.held = null; turnsOn('food', p.at); return } const at = lies.at(-1); at.fed += (dt * Math.min(4, pack.length)) / 4; if (t < long) return; frees(); for (const m of pack) drops(m); me.held = null; way = null; goal = home; to('home') }
   /** Out of breath, and the deer are gone. */
   function stands() { for (const m of pack) drops(m); way = null; to('stands') }
   function pants(dt) { for (const m of pack) { const s = m.at; drive(m, s.x + Math.sin(s.yaw) * 6, s.z + Math.cos(s.yaw) * 6, t < 1.2 ? 1.6 : 0, dt, { land, push: 3.5, turn: 1 }); if (s.speed < 0.15) { act(m, 'alert'); if (me.prey) s.look = Math.atan2(me.prey.at.x - s.x, me.prey.at.z - s.z) } } if (t > 6.5) rests(rng.range(...HUNT.again)) }
@@ -97,14 +105,16 @@ export function createWolves({ land, places, rng, herds, herd, say = () => {} })
     // While one is hunted or lies there, no other deer stands beside it and watches.
     if (me.prey) for (const h of herds.list) { if (h.kind !== 'red') continue; let p = null; for (const m of h.members) if (m !== me.prey && !m.hit && m.state !== 'runs' && m.state !== 'startled') { const q = nearest(m.at); if (q.d > 27) continue; if (!p) { p = away(m.at, q.m.at); h.x = p.x; h.z = p.z } const g = places.spot(p.x + rng.range(-5, 5), p.z + rng.range(-5, 5)); herds.sends(m, g.x, g.z) } }
     for (const h of herds.list) { if (h === herd || h.runs > 0) continue; for (const m of h.members) { if (m.hit || m.state !== 'calm') continue; const q = nearest(m.at); if (q.d > HUNT.seen || (me.state === 'howls' && q.d > 20)) continue; if (h.kind !== 'boar' && h !== me.after && q.d < 13) { herds.flee(h, q.m.at.x, q.m.at.z, 'wolves', m); break } if (m.alarm < 0.5 && (q.d < 14 || sees(land, m.at.x, 1.5, m.at.z, q.m.at.x, 0.7, q.m.at.z))) { m.alarm = 0.55; m.why = 'wolves' } if (m.alarm > 0.3) { m.alarm = Math.max(m.alarm, 0.5); m.toward = Math.atan2(q.m.at.x - m.at.x, q.m.at.z - m.at.z) } } }
-    if (man) for (const m of pack) { const s = m.at, e = sense(land, { x: s.x, z: s.z, yaw: s.yaw, down: false, keen: KIND.wolf }, man, air, found); m.alarm = alarmed(m.alarm, e.all * (HUNT.heeds[me.state] ?? 1), 0.2); if (m.alarm >= 1) { herds.flee(herd, man.x, man.z, e.why, m); return } }
+    if (man) for (const m of pack) { const s = m.at, e = sense(land, { x: s.x, z: s.z, yaw: s.yaw, down: false, keen: KIND.wolf }, man, air, found); m.alarm = alarmed(m.alarm, e.all * (HUNT.heeds[me.state === 'feeds' && guards ? 'guards' : me.state] ?? 1), 0.2); if (m.alarm >= 1) { herds.flee(herd, man.x, man.z, e.why, m); return } }
   }
   function step(dt, man, air) {
-    n++; t += dt; if (n % 30 === 7) eaten(man)
-    if (!herd.led) { if ((wait -= dt) <= 0 && man && !(herd.runs > 0) && herd.alarm < 0.35 && live().length && live().every((m) => m.state === 'calm')) { if (me.kills && far(herd, home) > 25) { goal = home; leads(true); to('home') } else if (me.kills) { me.after = null; leads(true); long = HUNT.howls; to('howls'); say('howls', pack[0]) } else begins(man) } return }
+    n++; t += dt; if (n % 30 === 7) eaten(man); if (anger.rests > 0) anger.rests -= dt
+    if (mad && !herd.led && man && !(herd.runs > 0) && !safe() && (mad -= dt) <= 0) { mad = 0; if (live().length > 1 && live().every((m) => !m.led) && far(mid(herd), man) < 150) { turnsOn('shot'); return } }
+    if (!man && me.state === 'angry') breaks()
+    if (!herd.led) { if ((wait -= dt) <= 0 && man && !(herd.runs > 0) && herd.alarm < 0.35 && live().length && live().every((m) => m.state === 'calm')) { if (man.load && !mad && !safe() && far(herd, man) > FOLLOW.near[0] && far(herd, man) < FOLLOW.near[1] && rng.chance(FOLLOW.often)) { long = rng.range(...FOLLOW.long); fresh = 0; way = null; leads(true); to('follows') } else if (me.kills && far(herd, home) > 25) { goal = home; leads(true); to('home') } else if (me.kills) { me.after = null; leads(true); long = HUNT.howls; to('howls'); say('howls', pack[0]) } else begins(man) } return }
     if (pack.some((m) => m.hit)) { pack = live(); if (!pack.length) { herd.led = false; frees(); return } }
-    if (me.state !== 'takes' && me.state !== 'feeds' && me.state !== 'bay') for (const m of pack) tick(m, dt)
-    if (me.state === 'howls') howls(); else if (me.state === 'goes') goes(dt, air); else if (me.state === 'stalks') stalks(dt); else if (me.state === 'chase') chase(dt, man); else if (me.state === 'takes') takes(dt); else if (me.state === 'bay') bay(dt); else if (me.state === 'feeds') feeds(dt); else if (me.state === 'stands') pants(dt)
+    if (me.state !== 'takes' && me.state !== 'feeds' && me.state !== 'bay' && me.state !== 'angry' && me.state !== 'follows') for (const m of pack) tick(m, dt)
+    if (me.state === 'howls') howls(); else if (me.state === 'goes') goes(dt, air); else if (me.state === 'stalks') stalks(dt); else if (me.state === 'chase') chase(dt, man); else if (me.state === 'takes') takes(dt); else if (me.state === 'bay') bay(dt); else if (me.state === 'feeds') feeds(dt, man); else if (me.state === 'angry') angry(dt, man); else if (me.state === 'follows') { if (man) follows(dt, man); else rests(20) } else if (me.state === 'stands') pants(dt)
     else if (me.state === 'home' && (walks(goal.x, goal.z, WOLF.trot, dt) || t > (goal === home ? 120 : 16))) rests(rng.range(...HUNT.again))
     if (herd.led) { const p = pack[0].at; herd.x = p.x; herd.z = p.z; if (n % 12 === 3) senses(man, air) }
   }
