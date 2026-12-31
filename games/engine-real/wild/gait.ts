@@ -3,6 +3,7 @@ import type { Quaternion, Vector3 } from 'three'
 import type { Hold } from './carried'
 import { Fall } from './fall'
 import { reach as snap, type Bite } from './jaws'
+import { maul, type Clutch, type Maul } from './maul'
 import { End, Swing, given, ride, way } from './weight'
 import { COUNT, LEG, Rig, SKELETON, TOE, bone, newFrame, newPose, type Bone, type Frame } from './bones'
 import { Mood, Spring, clamp, lerp, smooth, wrap, type Going, type Play } from './poses'
@@ -49,6 +50,8 @@ export class Walker implements Gait {
   onStep: ((leg: number, x: number, z: number, speed: number) => void) | null = null
   /** Tells what lies across the way ahead: place, direction, how far to look. Without it nobody leaps. */
   bars: ((x: number, z: number, dx: number, dz: number, far: number) => Bar | null) | null = null
+  /** It leaps at a man: laid over the gait. size: metres of the world for one of its own. */ leaps: { m: Maul; t: number; size: number; clutch: Clutch | null } | null = null
+  private readonly inside = (v: Vector3) => { const z = this.leaps!.size, dx = v.x / z - this.lx, dz = v.z / z - this.lz, s = Math.sin(this.yaw), c = Math.cos(this.yaw); return v.set(dx * c - dz * s, v.y / z - this.y0, dx * s + dz * c) }
   /** Its teeth are in something. */ bite: Bite | null = null; /** Somebody hangs at its hind quarters: how hard, plus on its left. */ private readonly drag = new Spring()
   name: Name = 'walk'
   private ph: number; private v = 0; private w = 0; private a = 0; private x = 0; private z = 0; private yaw = 0; private y0 = 0
@@ -173,10 +176,10 @@ export class Walker implements Gait {
     const g = this.going; g.v = v; g.push = this.a; g.turn = w; g.phase = this.beat; g.rate = rate; g.walk = this.walk * clamp(v); g.trot = this.trot; g.run = this.run; g.settled = !go && air === 0; g.leap = this.leapt.x > 0.01 ? this.leapt.x * read(OVER, 5, this.leapU) : 0
     const reach = k.blade[2] + 0.65; g.rootY = rig.neckRoot.y || 1.02; g.groundAhead = ground(this.x + s1 * reach, this.z + c1 * reach) - this.y0
     mood.step(dt, at, g)
-    this.fill(); this.fresh = false
+    this.fill(); this.fresh = false; const leaps = this.leaps; if (leaps) maul(f, k, leaps.m, leaps.t, leaps.size, leaps.clutch, this.inside)
     if (this.bite && this.bite.k > 0.001 && this.dials.build?.mouth) snap(rig, f, this.pose, this.bite, this.dials.build.mouth, this.lx, this.lz, this.y0, this.yaw); else rig.pose(f, this.pose)
     // A hoof that cannot reach the ground does not stand on it: one that just came down waits a moment longer, one at its end lets go.
-    for (let i = 0; i < 4; i++) { const t = feet[i]!, l = f.legs[i]!; if (t.air || t.own || skids || l.knee > 0 || L > 0.4 || l.miss < 0.0015) continue; const early = t.s < 0.3, x = t.x, y = t.y, z = t.z, turned = t.yaw, roll = t.roll; this.waits++; this.lift(t, D); if (early) { t.ph = lerp(D, 1, 0.985); this.fly(i, t, go, v, w, D * SL * (i < 2 ? 0.5 : 0.48)); const far = Math.hypot(t.x - x, t.z - z); t.x = x; t.y = y; t.z = z; t.yaw = turned; t.roll = roll; if (far > 0.05) { this.lift(t, D); t.ph = D; t.hop = !(this.over && this.over.top > 0 && !this.over.done && this.time > -this.over.T / 2 - 0.4) } } this.pose.down &= ~(1 << i) }
+    for (let i = 0; i < 4; i++) { const t = feet[i]!, l = f.legs[i]!; if (t.air || t.own || skids || leaps || l.knee > 0 || L > 0.4 || l.miss < 0.0015) continue; const early = t.s < 0.3, x = t.x, y = t.y, z = t.z, turned = t.yaw, roll = t.roll; this.waits++; this.lift(t, D); if (early) { t.ph = lerp(D, 1, 0.985); this.fly(i, t, go, v, w, D * SL * (i < 2 ? 0.5 : 0.48)); const far = Math.hypot(t.x - x, t.z - z); t.x = x; t.y = y; t.z = z; t.yaw = turned; t.roll = roll; if (far > 0.05) { this.lift(t, D); t.ph = D; t.hop = !(this.over && this.over.top > 0 && !this.over.done && this.time > -this.over.T / 2 - 0.4) } } this.pose.down &= ~(1 << i) }
     const b = this.pose.bones, q = this.pose.hoofs; this.rideH = f.hipY; this.rideF = f.bladeY
     for (let i = 0; i < 4; i++) { const t = feet[i]!, a = LEG[i]! * 7, j = a + (i < 2 ? 0 : 7); this.joint[i]![0] = b[j + 6]! - this.localZ(this.x, this.z); this.joint[i]![1] = b[j + 5]!; this.legZ[i] = b[a + 6]! - this.localZ(this.x, this.z); t.roll = f.legs[i]!.roll; const p = i * 4; q[p] = t.x; q[p + 1] = t.y; q[p + 2] = t.z; q[p + 3] = t.air || t.own > 0 || (this.skidding && t.drag) || f.legs[i]!.knee > 0 || (i < 2 && mood.lying > 0.46) ? 0 : 1 }
     return this.pose

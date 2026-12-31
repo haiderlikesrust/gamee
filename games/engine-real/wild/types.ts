@@ -4,6 +4,7 @@
  */
 import type { BufferGeometry, Camera, Object3D, Texture, Vector3 } from 'three'
 import type { Grip } from './jaws'
+import type { Maul } from './maul'
 // World: x east, y up, z south, metres, seconds, radians. yaw = atan2(dx, dz). Local: x LEFT, y up, z forward. Legs: 0 left hind, 1 right hind, 2 left fore, 3 right fore.
 // "Same everywhere" marks what decides something: it may use place, time and seed only, never quality, picture, sound or page time.
 
@@ -38,6 +39,7 @@ export interface Stand { // written into, never allocated while playing
   pulled?: number // somebody hangs at its hind leg: how hard, plus on its left. That leg trails behind and does not step any more
   kick?: number // seconds since it began to strike out with the free hind leg. Nothing or 9: it does not
   brace?: number // a beast of prey that is dragged along by what it holds: 0 runs with it .. 1 all paws against it
+  maul?: Maul | null // a beast of prey that leaps at a man, stands on him or is thrown off
   gore?: number // how much blood its muzzle has, 0 to 1
   wounds?: readonly Wound[] | null // where it bleeds. The last five are drawn
   eaten?: number // how much of it is gone, 0 to 1

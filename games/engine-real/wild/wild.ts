@@ -12,10 +12,12 @@ import type { RealRenderer } from '../lens'
 import type { Hold } from './carried'
 import { Pelt, cutOf, stage, type Cut } from './hide'
 import { Walker, type Bar } from './gait'
-import { fenceOf, Held, onSkin, SPOTS, spotOf, type Grip } from './jaws'
+import { fenceOf, Held, onSkin, SPOTS, spotOf, type Bite, type Grip } from './jaws'
 import { BOAR } from './boar'
 import { FOX } from './fox'
 import { WOLF } from './wolf'
+import { bites, swing, type Clutch } from './maul'
+import { lerp } from './poses'
 import { FALLEN, LOG, SIZES, type Wood } from './land'
 import { Stir } from './stir'
 import { young } from './young'
@@ -82,7 +84,7 @@ class Body implements Beast {
     const k = this.tone * (1 + 0.047 * clamp((12 - n) / 9)); c.uniforms.uTone.value.setScalar(k); this.level = hero ? 'hero' : 'near'; c.flesh = dots > (c.flesh ? 60 : 80) * (this.w.ctx.renderer.quality ? 1 : 1.7) ? (this.sheet ??= this.den.flesh.own()) : null
   }
   step(dt: number) {
-    const s = this.size, a = this.at, o = this.own, h = this.w.land, tempo = this.tempo; o.x = a.x / s; o.z = a.z / s; o.yaw = a.yaw; o.speed = a.speed / s / tempo; o.way = a.way / s; o.act = a.act; o.since = a.since * tempo; o.fear = a.fear; o.look = a.look; o.pulled = a.pulled; o.side = a.side; o.kick = a.kick; o.brace = a.brace; this.bleed(a); if (this.fresh) { this.fresh = false; this.walker.start(o) }
+    const s = this.size, a = this.at, o = this.own, h = this.w.land, tempo = this.tempo; o.x = a.x / s; o.z = a.z / s; o.yaw = a.yaw; o.speed = a.speed / s / tempo; o.way = a.way / s; o.act = a.act; o.since = a.since * tempo; o.fear = a.fear; o.look = a.look; o.pulled = a.pulled; o.side = a.side; o.kick = a.kick; o.brace = a.brace; this.bleed(a); this.mauls(a); if (this.fresh) { this.fresh = false; this.walker.start(o) }
     const p = (this.pose = this.walker.step(dt * tempo, o, (x, z) => h.height(x * s, z * s) / s)); this.object.position.set(a.x, h.height(a.x, a.z), a.z); this.object.rotation.y = a.yaw; this.caster.position.copy(this.object.position); this.caster.rotation.y = a.yaw; const m = this.walker.life, gone = this.at.act === 'fall' ? Math.min(1, Math.max(0, (this.at.since - 0.6) / 1.5)) : 0; this.coat.pose(p, this.at.act === 'fall' ? 0.04 * gone : m.breath * (0.006 + 0.014 * m.effort), this.at.act === 'fall' ? -0.03 * gone : 0.1 * Math.min(1, Math.max(0, (this.at.speed - 3) / 5))); this.eyes.pose(p)
   }
   private readonly spotted = new Map<object, number>(); private bloody = false
@@ -109,6 +111,11 @@ class Body implements Beast {
   /** Its teeth stay in the skin of the other one, which has moved already in this picture. */ private teeth: Held | null = null
   grab(dt: number, g: Grip, prey: Body) {
     const h = (this.teeth ??= new Held()), a = this.at, [root, neck] = this.walker.arm, s = this.size; prey.skin(g.spot, g.side, V, W); h.place(dt, g, V, prey.at.x, prey.at.z, a.yaw, neck * s * 0.97, root * s, a); h.floor = this.w.land.height(V.x, V.z); this.walker.bite = h.aim(dt, g, V, s, a.brace); if (this.pose) { const f = prey.walker.fences, key = this.herd * 1000 + this.i; f.set(key, fenceOf(this.pose, s, (v) => this.point(v), prey.size, f.get(key) ?? null)) }
+  }
+  /** What it leaps at: places on a man, moved already in this picture. */ clutch: Clutch | null = null; private readonly arm: Bite = { x: 0, y: 0, z: 0, k: 0, way: 0, pitch: 0, roll: 0, jaw: 0 }
+  private mauls(a: Stand) {
+    const m = a.maul, w = this.walker; if (!m) { if (w.leaps) w.leaps = w.bite = null; return } const t = m.at ?? m.t, s = this.size, l = (w.leaps ??= { m, t, size: s, clutch: null }), c = this.clutch; l.m = m; l.t = t; l.clutch = c; w.bite = null
+    const k = c ? bites(m, t) : 0; if (k <= 0) return; const b = this.arm, q = c!.teeth, tug = m.free < 0 ? clamp((t - 0.1) / 0.2) : 0; b.x = q.x / s; b.y = q.y / s; b.z = q.z / s; b.k = k; b.way = a.yaw + 0.62 * tug * swing(t); b.pitch = lerp(0.1, -0.75, clamp(t / 0.35)); b.roll = -0.25 * m.side + 0.6 * tug * swing(t - 0.02); b.jaw = lerp(0.6, 0.27, clamp((k - 0.85) / 0.15)); w.bite = b
   }
   loose() { if (this.teeth) for (const s of this.w.others()) s.walker.fences.delete(this.herd * 1000 + this.i); this.teeth = null; this.walker.bite = null }
   /** A place on its skin in the world, and the way out of it. */
@@ -179,7 +186,7 @@ export class Wilds implements Wild {
     for (const s of rank) {
       const den = s.den, had = s.body, want = s.dots > this.least * (had ? 0.85 : 1) && hero + near < this.budget.hero + this.budget.near, first = want && s.dots > HERO * (had?.level === 'hero' ? 0.8 : 1) && hero < this.budget.hero
       if (want) {
-        const b = (s.body ??= this.wake(den, s)); first ? hero++ : near++; Object.assign(b.at, s.at); b.object.visible = b.caster.visible = true; b.dress(s.dots, this.budget.layers, first); const prey = s.at.grip && this.beast(s.at.grip.herd, s.at.grip.i); if (prey?.pose) b.grab(dt, s.at.grip!, prey); else b.loose(); b.step(dt); if (s.far < 60 && !(s.at.grip && s.at.grip.k > 0.5)) b.breathe(dt, this.stir); if (!body && s.far < 45 && !b.aloft) body = b
+        const b = (s.body ??= this.wake(den, s)); first ? hero++ : near++; Object.assign(b.at, s.at); b.object.visible = b.caster.visible = true; b.dress(s.dots, this.budget.layers, first); const prey = s.at.grip && this.beast(s.at.grip.herd, s.at.grip.i); if (prey?.pose) b.grab(dt, s.at.grip!, prey); else b.loose(); b.step(dt); if (s.far < 60 && !s.at.maul && !(s.at.grip && s.at.grip.k > 0.5)) b.breathe(dt, this.stir); if (!body && s.far < 45 && !b.aloft) body = b
         s.phase = b.walker.phase; s.there = Math.max(0, s.there - dt / 0.25)
       } else if (s.dots > 0) { s.there = Math.min(1, s.there + dt / 0.25); if (had) { Object.assign(had.at, s.at); had.step(dt); s.phase = had.walker.phase; if (s.there >= 1) { this.drop(s) } } } else if (had && s.far < 60 && hero + near < this.budget.hero + this.budget.near) { /* Behind the camera: only its shadow and its steps count. */ near++; had.coat.flesh = null; Object.assign(had.at, s.at); had.step(dt) } else { if (had) this.drop(s); s.there = 1 }
       if (s.there > 0 && s.dots > 0) { const f = den.flocks[s.dots > MIDDLE * 2.5 ? 0 : 1], a = this.herds.about(s.herd, s.i), size = sizeOf(den.species, a), tempo = den.species.tempo ?? 1, v = s.at.speed / size / tempo, stride = f.stride(s.at.act, v) * size; if (!s.body && stride) s.phase = (s.phase + (s.at.speed * dt) / stride) % 1; f.add(s.at.x, this.land.height(s.at.x, s.at.z), s.at.z, s.at.yaw, size, s.at.act, v, s.phase, s.at.since * tempo, s.there, a.sex === 'male') }
