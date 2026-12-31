@@ -8,9 +8,9 @@ import { G, LINES } from './tune.js'
 
 const E = new THREE.Euler(0, 0, 0, 'YXZ'), F = new THREE.Vector3(), L = new THREE.Vector3(), U = new THREE.Vector3()
 /** early: seconds it looks ahead for a bend, see: seconds it looks ahead for the edge, room: metres it keeps from it, follow: share of the bend it takes by itself, catch: the same when it is about to miss a buoy. */
-const AID = { early: 0.55, see: 1.5, room: 5, follow: 0.1, catch: 0.62 }
+const AID = { early: 0.9, see: 2, room: 8, catch: 0.62 }
 /** A key is on or off, a hand is not. first: share of the wheel that a tap turns at once, time: seconds until a held key has all of it. */
-const KEY = { first: 0.45, time: 0.4, idle: 2.5 }
+const KEY = { first: 0.45, time: 0.4, idle: 2.5, held: 5 }
 
 export class Boat extends Craft {
   init() {
@@ -33,12 +33,13 @@ export class Boat extends Craft {
     const push = Math.abs(turn) > 0.05 ? Math.sign(turn) : 0; if (push !== this.hand) { this.hand = push; this.long = 0 } else this.long += dt; this.idle = push ? 0 : this.idle + dt
     if (push && V > 9 && hand < 0.3) turn *= KEY.first + (1 - KEY.first) * clamp(this.long / KEY.time)
     if (V > 9 && hand < 0.3 && this.forward.x * Math.sin(o.yaw) + this.forward.z * Math.cos(o.yaw) > 0.4) {
-      const i = Math.round((o.s + V * AID.early) / h) % n, over = V - p.fast[i] * 1.03; save = clamp(over * 0.25); gas *= 1 - save; if (over > 5) brake = Math.max(brake, clamp((over - 5) * 0.15))
+      const i = Math.round((o.s + V * AID.early) / h) % n, over = V - p.fast[i]; save = clamp(over * 0.25); gas *= 1 - save; if (over > 5) brake = Math.max(brake, clamp((over - 5) * 0.15))
       // Where it will be in a moment if the wheel stays as it is, against the course.
       const T = AID.see, half = c.half(o.s) - AID.room, v = this.velocity, aside = v.x * Math.cos(o.yaw) - v.z * Math.sin(o.yaw), bent = c.bends[Math.round((o.s + V * T * 0.5) / h) % n]
       const soon = o.side + aside * T + 0.5 * V * (this.w.y - V * bent) * T * T, near = clamp((Math.abs(soon) - half) / 9), way = Math.sign(soon)
       const own = aim(this, clamp(o.side, -half + 2, half - 2), 14 + V * 1.0)
-      hold = (AID.follow + (AID.catch - AID.follow) * near) * (1 - 0.6 * clamp(this.idle - KEY.idle))
+      // He steers. Only near the edge the help pushes too, and less for whoever does not steer at all or only holds one key down.
+      hold = AID.catch * near * (1 - 0.6 * clamp(Math.max(this.idle - KEY.idle, this.long - KEY.held)))
       turn = clamp(turn * (turn * way < 0 ? 1 - 0.55 * near : 1) + own * hold, -1, 1)
     }
     this.saves += (save - this.saves) * 0.2; this.holds += (hold - this.holds) * 0.2; this.throttle = clamp(gas); this.brake = clamp(brake); this.turn = turn

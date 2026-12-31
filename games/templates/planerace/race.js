@@ -143,7 +143,8 @@ export function createRace(ctx, { course, laps = 2, level = 'normal', before = 0
     // Whoever is suddenly far ahead of where any plane could be has not driven there. A moment to get to know him first, and after he was driven here.
     // What he drove while nothing came from him, or while this window stood still, is not a jump.
     const gone = now - (e.asked ?? now), unseen = (c.hush ?? 0) + (gone > 0.4 ? gone : 0); e.asked = now; c.hush = 0
-    if (mine || room.quiet || !go) e.known = e.far = 0; else if ((e.known += dt) > 3) { e.far = Math.max(Math.min(0, e.far + TOO.far * dt) - TOO.far * unseen, e.far + e.way - before - TOO.far * (dt + unseen)); if (e.far > TOO.jump) e.doubt = true }
+    // After this window itself stood still, the others glide here from where they were last seen, perhaps past another part of the course: get to know them again.
+    if (mine || room.quiet || !go || gone > 1.5) e.known = e.far = 0; else if ((e.known += dt) > 3) { e.far = Math.max(Math.min(0, e.far + TOO.far * dt) - TOO.far * unseen, e.far + e.way - before - TOO.far * (dt + unseen)); if (e.far > TOO.jump) e.doubt = true }
     if (!e.me) return
     const v = c.velocity, o = c.spot, along = v.x * Math.sin(o.yaw) + v.z * Math.cos(o.yaw); e.against = along < -4 && go ? e.against + dt : 0
     const w = !e.time && (e.against > 1.1 || (e.wrong && along < 1)); if (w !== e.wrong) { e.wrong = w; tell('wrong', w) }

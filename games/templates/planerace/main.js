@@ -131,7 +131,7 @@ const usual = (ctx) => clamp(Math.round(ctx.num('level')), 0, 2)
 /** What to press: before the first race, on the runway, and in the first moments of a free flight. */
 function help(ctx) {
   const e = race.own; if (!e) return; const c = e.craft, say = presses(ctx.input.device)
-  if (!race.free) { hud.hint(!settings.races && race.t < 6 && !controls.used ? say.drive : race.t < 0 ? 'Flying start. You take over at green' : ''); return }
+  if (!race.free) { hud.hint((!settings.races && race.t < 6 && !controls.used) || (race.t > 2 && !race.own?.time && controls.idle) ? say.drive : race.t < 0 ? 'Flying start. You take over at green' : ''); return }
   if (c.wheels) { hud.hint(c.wheels.v > 34 ? say.off : ''); return } hinted += 1 / 60; hud.hint(c.far > 0 ? 'End of the map, turning back' : hinted > 2 && hinted < 11 ? say.free : '')
 }
 /** Alone the race waits when the window is not in front any more, and afterwards it counts down with the picture standing still. */

@@ -30,11 +30,13 @@ function drive(name: string, { laps = 1, level = 1, rivals = 7, seed = 1, tier =
   const own = f.race.own; return { score: book.total, uncut: points.total, time: own.time as number, place: own.place as number, told: laps_, best: own.laps as number[], log, events, race: f.race, book, points }
 }
 const mean = (l: number[]) => l.reduce((a, b) => a + b, 0) / l.length
-/** Mean of three races, and points a minute from Play to the end card. */
-const usual = (name: string, o: Drive = {}) => { const all = [1, 2, 3].map((seed) => drive(name, { ...o, seed })); return { score: mean(all.map((x) => x.score)), minute: mean(all.map((x) => (x.score / (x.time + 8)) * 60)), all } }
+/** Somebody new misses a pair of buoys in one lap and none in the next, so three laps say little about him. */
+const often = (name: string, laps = 1) => (laps === 1 && (name === 'clumsy' || name === 'beginner') ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] : [1, 2, 3])
+/** Mean of these races, and points a minute from Play to the end card. */
+const usual = (name: string, o: Drive = {}) => { const all = often(name, o.laps).map((seed) => drive(name, { ...o, seed })); return { score: mean(all.map((x) => x.score)), minute: mean(all.map((x) => (x.score / (x.time + 8)) * 60)), all } }
 
 describe('what a driver earns', () => {
-  test.each([['clumsy', 1, 3300], ['beginner', 1, 2750], ['normal', 1, 3620], ['perfect', 1, 3910], ['clumsy', 3, 8900], ['normal', 3, 10_970]] as const)('%s, %i laps: about %i points', (name, laps, points) => {
+  test.each([['clumsy', 1, 3100], ['beginner', 1, 3290], ['normal', 1, 3620], ['perfect', 1, 3910], ['clumsy', 3, 9900], ['normal', 3, 10_970]] as const)('%s, %i laps: about %i points', (name, laps, points) => {
     const u = usual(name, { laps }); expect(u.all.every((x) => x.time > 0)).toBe(true); expect(Math.abs(u.score / points - 1)).toBeLessThan(0.1)
   }, 60_000)
   // Creators pay for "a lap is finished". It paid one lap of two, and nothing in a race of one lap.
@@ -67,7 +69,7 @@ describe('no way that pays better than racing', () => {
   }, 60_000)
   test.each(['clumsy', 'normal', 'perfect'])('%s: easy, and fewer cars, never pay more a minute than normal with seven', (name) => {
     const full = usual(name).minute; for (const o of [{ level: 0 }, { level: 0, rivals: 0 }, { level: 0, rivals: 3 }, { rivals: 0 }, { rivals: 1 }, { rivals: 3 }] as Drive[]) expect(usual(name, o).minute).toBeLessThan(full)
-  }, 120_000)
+  }, 240_000)
   test('one lap again and again is worth no more a minute than three, within a tenth', () => { expect(usual('normal').minute).toBeLessThan(usual('normal', { laps: 3 }).minute * 1.1) }, 60_000)
   test('alone, others 0: a place is worth nothing', () => { const a = drive('normal', { rivals: 0 }); expect(a.place).toBe(1); expect(a.score).toBeLessThan(0.8 * 111 * 57 + 401) }, 60_000)
   test('the same drive pays the same with others: the table asks for nothing else', () => {

@@ -11,10 +11,10 @@ export const KEY = { on: 3.4, off: 6 }
 export const FREE = { lean: 0.94, brake: 0.55, deep: 0.62, long: 0.4 }
 /**
  * Help for people. A bike that is told how far to lean falls to and fro under a beginner, so with help a key says where to: over: m/s sideways that a held key asks for,
- * quick: how fast it gets there, calm: the same when no key is held, lag: seconds that a lean needs to come, most: m/s2 that a key may ask for beside the bend. follow: share of a bend that it takes without a key, see: seconds it looks ahead for the edge, back: how hard it is held on the road.
+ * quick: how fast it gets there, calm: the same when no key is held, lag: seconds that a lean needs to come, most: m/s2 that a key may ask for beside the bend. shy: how much weaker it holds whoever has not touched a key for a while, see: seconds it looks ahead for the edge, room: metres that it keeps from it, back: how hard it is held on the road.
  * pace: share of the speed of a perfect lap at which it brakes by itself, wide: less of that for each metre beside the best line, idle: and for whoever has not changed a key for a while (seconds, share), but not on a straight.
  */
-export const AID = { over: 5, quick: 1.7, calm: 1.1, lag: 0.5, most: 7.5, follow: 0.86, see: 0.95, back: 3, pace: 0.97, wide: 0.022, idle: [2.5, 0.74] }
+export const AID = { over: 5, quick: 1.7, calm: 1.1, lag: 0.5, most: 7.5, shy: 0.6, see: 1.4, room: 1.6, back: 3, pace: 0.97, wide: 0.022, idle: [2.5, 0.74] }
 /** Balls that touch other bikes: along the bike, and their size. Rails and rock are the business of the ride itself. */
 const BODY = { at: [0.62, -0.55], ball: 0.36 }
 

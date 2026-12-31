@@ -49,7 +49,7 @@ Points are paid sector by sector, so a rule like "three times the points for 10 
 
 ## The riding help and falls
 
-With the help on, which is how everybody begins, a key means "over to that side": `aid()` in `bike.js` works out the lean, brakes before a bend that is too fast and hardly ever lets a bike fall. Whoever does not steer, or only holds one key down, is helped with less speed in the bends. Without the help the keys are the lean itself: faster for somebody who can, and braking hard deep in a lean throws him off. A fall costs about three seconds and the clean part of a sector. The computers ride the same bike and lean it themselves.
+With the help on, which is how everybody begins, a key means "over to that side": `aid()` in `bike.js` works out the lean, brakes before a bend that is too fast and leans against the edge of the road. It does not ride round a bend for him: without a key the bike goes straight on. Whoever does not steer, or only holds one key down, is helped with less speed in the bends. Without the help the keys are the lean itself: faster for somebody who can, and braking hard deep in a lean throws him off. A fall costs about three seconds and the clean part of a sector. The computers ride the same bike and lean it themselves.
 
 ## Rules for changes
 

@@ -68,10 +68,11 @@ export class Bike extends Craft {
     const V = m.v, w = this.press(turn, dt), at = (d) => Math.round((o.s + d) / c.step) % c.count, held = Math.min(1, Math.abs(w)), hand = Math.abs(turn) > 0.05 ? Math.sign(turn) : 0; this.idle = hand === this.hand ? this.idle + dt : 0; this.hand = hand
     if (V > 2 && Math.cos(m.way - o.yaw) > 0.4) {
       // To the left: how fast he moves over, how fast he wants to, and the push for that on top of the bend.
-      const u = V * Math.sin(m.way - o.yaw), bend = V * V * m.bendAt(o.s + V * 0.34), room = c.half(o.s + V * 0.5) - 1.1, has = -m.holds(m.lean) - V * V * m.bendAt(o.s), soon = o.side + u * AID.see + has * AID.see * AID.see * 0.4, out = clamp(soon > room ? soon - room : soon < -room ? soon + room : 0, -3, 3), near = clamp(Math.abs(out) / 1.2)
-      const most = Math.min(AID.most, 1.5 + V * 0.25), key = -w * (w * out < 0 ? 1 - near : 1), to = key * Math.min(AID.over, V * 0.2), follow = AID.follow + (1 - AID.follow) * Math.max(held, near)
+      const u = V * Math.sin(m.way - o.yaw), bend = V * V * m.bendAt(o.s + V * 0.34), room = c.half(o.s + V * 0.5) - AID.room, has = -m.holds(m.lean) - V * V * m.bendAt(o.s), soon = o.side + u * AID.see + has * AID.see * AID.see * 0.4, out = clamp(soon > room ? soon - room : soon < -room ? soon + room : 0, -3, 3), near = clamp(Math.abs(out) / 1.2)
+      const most = Math.min(AID.most, 1.5 + V * 0.25), key = -w * (w * out < 0 ? 1 - near : 1), to = key * Math.min(AID.over, V * 0.2), edge = near * (1 - AID.shy * clamp(this.idle - AID.idle[0])), own = Math.max(held, edge)
       // A lean is not there at once: what the one he has will still do to him counts already.
-      const push = bend * follow + clamp((to - u - has * AID.lag) * (AID.calm + (AID.quick - AID.calm) * held), -most, most) - out * AID.back
+      // Without a key he rides straight on, upright. Only near the edge the help leans too.
+      const push = own * (bend + clamp((to - u - has * AID.lag) * (AID.calm + (AID.quick - AID.calm) * held), -most, most)) - out * AID.back * Math.max(held, 1 - AID.shy * clamp(this.idle - AID.idle[0]))
       const cap = this.tune.ride.mild, lean = clamp(m.leans(clamp(-push, -15, 15)), -cap, cap) / cap
       // The ride takes a key as (0.6 + 0.4 key) of itself, so that small ones are small. This is the way back.
       turn = Math.sign(lean) * (Math.sqrt(0.36 + 1.6 * Math.abs(lean)) - 0.6) / 0.8

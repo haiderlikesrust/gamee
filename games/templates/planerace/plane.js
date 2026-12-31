@@ -9,7 +9,7 @@ const F = new THREE.Vector3(), U = new THREE.Vector3(), N = new THREE.Vector3(),
 /** Help in a race. early: seconds it looks ahead, follow: share of a bend that it takes while no key is pressed, catch: the same when it is about to miss a gate, room: metres it keeps from a pylon,
  *  dive: seconds it looks ahead where the course falls, slow: share of the best speed for a bend above which it slows down.
  *  with: how much the right key becomes the perfect arc, against: how much the wrong key loses near a pylon, wrong: how much of the help is gone while it is held. After `wait` seconds without a key the help is `gone` and it flies straight on: nobody wins a race with his hands in his pockets. */
-export const AID = { early: 1.1, follow: 0.35, catch: 0.8, room: 10, with: 0.5, against: 0.45, wrong: 1, wait: 2, gone: 1, dive: 1.9, slow: 1 }
+export const AID = { early: 1.1, catch: 0.8, room: 10, with: 0.5, against: 0.45, wrong: 1, wait: 2, gone: 1, dive: 1.9, slow: 1 }
 /** Up and down in a race, in metres above and below the course: as much as every gate has room for. Let go, and it comes back to the course. */
 const BAND = 9
 /** How a person's plane leans over: at most so many rad/s, so that a key is a movement and no jerk. How hard its nose goes up and down, m/s2, and how steep at most, rad. */
@@ -55,8 +55,8 @@ export class Plane extends Craft {
     // The push to the right that brings it there on an arc, as a share of what a full key gives.
     const T = AID.early, right = (2 * ((-(dx - m.vx * T) * m.vz + (dz - m.vz * T) * m.vx) / go)) / (T * T), own = clamp(right / (7.4 * G), -1, 1)
     const aside = o.side + (m.vx * Math.cos(o.yaw) - m.vz * Math.sin(o.yaw)) * 0.8, near = clamp((Math.abs(aside) - half) / 14); if (m.vx * Math.sin(o.yaw) + m.vz * Math.cos(o.yaw) > 0.3 * go) {
-      const alone = Math.sign(own) * Math.sqrt(Math.abs(own)) * (AID.follow + (AID.catch - AID.follow) * near) * (1 - AID.gone * clamp((this.idle - AID.wait) / 1.5)), k = Math.abs(turn)
-      // The right key: it becomes the arc that is needed there. The wrong one is made weaker near a pylon. No key: only a part of the bend, and after a few seconds next to nothing.
+      const alone = Math.sign(own) * Math.sqrt(Math.abs(own)) * AID.catch * near * (1 - AID.gone * clamp((this.idle - AID.wait) / 1.5)), k = Math.abs(turn)
+      // The right key: it becomes the arc that is needed there. The wrong one is made weaker near a pylon. No key: straight on, and only near a pylon a push that ends after a few seconds.
       turn = turn * own > 0 ? turn + (own * 1.05 - turn) * AID.with * Math.min(1, k * 2.5) + alone * (1 - Math.min(1, k * 2.5)) : clamp(turn * (1 - AID.against * near) + alone * (1 - AID.wrong * k), -1, 1)
     }
     this.idle = Math.abs(raw[2]) > 0.05 ? 0 : this.idle + 1 / 60

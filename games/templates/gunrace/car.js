@@ -11,7 +11,7 @@ const GRAVEL = 2, wheel = () => ({ i: -1, s: 0, side: 0, y: 0, yaw: 0, bend: 0, 
 const CORNERS = [[1, -1, 1], [-1, -1, 1], [1, -1, -1], [-1, -1, -1], [0.62, 1, 0.12], [-0.62, 1, 0.12], [0.62, 1, -0.4], [-0.62, 1, -0.4]]
 
 /** early: seconds it looks ahead for the brakes, pace: share of the speed that a bend can take, see: seconds it looks ahead for the edge, follow: share of the bend it takes by itself, catch: the same when it is about to leave the road. */
-const AID = { early: 0.2, pace: 0.97, see: 0.75, follow: 0.12, catch: 0.6 }
+const AID = { early: 0.2, pace: 0.97, see: 0.75, catch: 0.6 }
 /** A key is on or off, a hand is not. first: share of the wheel that a tap turns at once, time: seconds until a held key has all of it, bend: metres/s^2 a bend needs to give it at once. idle: seconds without steering after which the help lets go of the wheel. */
 const KEY = { first: 0.3, time: 0.45, bend: 8.5, idle: 2 }
 
@@ -54,8 +54,8 @@ export class Car extends Craft {
       // Where it will be in a moment if the wheel stays as it is.
       const soon = o.side + aside * T + 0.5 * (this.aside * G - V * V * bent) * T * T, near = clamp((Math.abs(soon) - half) / 1.6), way = Math.sign(soon)
       const own = clamp(keep(this, p, bent, clamp(o.side, -half, half), 0, 0, this.lane) / lockAt(this.tune, V), -1, 1)
-      // Whoever does not steer at all is hardly steered for.
-      hold = (AID.follow + (AID.catch - AID.follow) * near) * (1 - 0.6 * clamp(this.idle - KEY.idle))
+      // He steers. Only near the edge the help pushes too, and less for whoever does not steer at all.
+      hold = AID.catch * near * (1 - 0.6 * clamp(this.idle - KEY.idle))
       // A key that still pushes over the edge counts less and less.
       turn = clamp(turn * (turn * way < 0 ? 1 - 0.6 * near : 1) + own * hold, -1, 1)
     }

@@ -56,7 +56,8 @@ export function watcher() {
       if (room.mine(e.seat)) { was.delete(e.seat.n); continue }
       if (w && now > w.t && now - w.t < 0.05) {
         const dt = now - w.t, seen = { x: (p.x - w.p.x) / dt, y: (p.y - w.p.y) / dt, z: (p.z - w.p.z) / dt } as P3, away = Math.hypot(p.x - w.p.x - v.x * dt, p.y - w.p.y - v.y * dt, p.z - w.p.z - v.z * dt)
-        if (away > 6 && (c.ghost > 0 || w.ghost > 0)) out.resets++
+        // Put back to the buoys: far away and nearly standing. The word for it can come a picture after the place.
+        if (away > 6 && (c.ghost > 0 || w.ghost > 0 || (away > 25 && c.speed < 3))) out.resets++
         else { if (away > 1) out.big.push({ away, seat: e.seat.n, t: race.t, from: w.p, to: p, s: c.spot.s, side: c.spot.side, speed: c.speed });
           out.away.push(away); if (away > out.worst.away) out.worst = { away, seat: e.seat.n, t: race.t }; if (w.v) out.shake.push(Math.hypot(seen.x - w.v.x, seen.z - w.v.z)); out.twist.push(o.quaternion.angleTo(w.q) / dt) }
         was.set(e.seat.n, { p, t: now, v: seen, q: o.quaternion.clone(), ghost: c.ghost })

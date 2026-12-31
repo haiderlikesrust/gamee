@@ -7,9 +7,9 @@ export const LEVELS = ['easy', 'normal', 'hard'], LEVEL_NAMES = ['Easy', 'Normal
 /** Letters as they stand on this keyboard, where the browser tells. */
 const letters = { W: 'W', A: 'A', S: 'S', D: 'D', R: 'R', C: 'C', V: 'V', F: 'F', Q: 'Q', E: 'E' }
 /** What to press, in the words of what he holds in his hands. */
-export const presses = (device) => (device === 'touch' ? { drive: 'Slide your left thumb to fly', free: 'Slide your left thumb to fly', off: 'Slide your thumb up to lift off', back: 'press Back' } : device === 'pad' ? { drive: 'Left stick to turn, between the pylons', free: 'Left stick flies, A is smoke, the bumpers roll', off: 'Push the left stick up to lift off', back: 'press X' } : { drive: `Hold ${letters.W} for gas, ${letters.A} and ${letters.D} to turn, between the pylons`, free: `${letters.A} ${letters.D} turn, ${upKey()} up, ${downKey()} down, ${letters.F} smoke, ${letters.Q} ${letters.E} roll`, off: `Hold ${upKey()} to lift off`, back: `press ${letters.R}` })
+export const presses = (device) => (device === 'touch' ? { drive: 'Slide your left thumb to fly', free: 'Slide your left thumb to fly', off: 'Slide your thumb up to lift off', back: 'press Back' } : device === 'pad' ? { drive: 'Hold the right trigger for gas, left stick to turn', free: 'Right trigger is gas, left stick flies, A is smoke', off: 'Push the left stick up to lift off', back: 'press X' } : { drive: `Hold ${letters.W} for gas, ${letters.A} and ${letters.D} to turn, between the pylons`, free: `${letters.W} gas, ${letters.A} ${letters.D} turn, ${upKey()} up, ${downKey()} down, ${letters.F} smoke, ${letters.Q} ${letters.E} roll`, off: `Hold ${upKey()} to lift off`, back: `press ${letters.R}` })
 const upKey = () => (settings.invert ? '↓' : '↑'), downKey = () => (settings.invert ? '↑' : '↓')
-/** Gas while a key for it was used and is let go: enough to fly on, too little to win. */
+/** Gas while nobody holds it: enough to stay in the air, too little to win. On a phone the gas goes by itself. */
 const CRUISE = 0.5
 /** How fast the stick comes back by itself, 1/s: slower than it goes out, so that a tap turns the plane a little instead of only shaking it. */
 const BACK = 3
@@ -22,23 +22,24 @@ export function createControls(ctx, { usual = 1, rivals = 7 } = {}) {
   const kept = ctx.save({ keep: { chosen: -1, races: 0, bonnet: false, help: true, invert: false } }).keep; for (const k of Object.keys(kept)) settings[k === 'chosen' ? 'level' : k] = kept[k]; settings.level = clamp(Math.round(settings.level), -1, 2)
   /** Remembered until next time. */
   const keep = () => { for (const k of Object.keys(kept)) kept[k] = settings[k === 'chosen' ? 'level' : k] }
-  input.bind('up', { keys: ['ArrowUp'] }).bind('down', { keys: ['ArrowDown'] }).bind('higher', { keys: ['Space'] }).bind('lower', { keys: ['ShiftLeft', 'ShiftRight'] }).bind('gas', { keys: ['KeyW'] }).bind('steerLeft', { keys: ['ArrowLeft', 'KeyA'] }).bind('steerRight', { keys: ['ArrowRight', 'KeyD'] })
+  input.bind('up', { keys: ['ArrowUp'] }).bind('down', { keys: ['ArrowDown'] }).bind('higher', { keys: ['Space'] }).bind('lower', { keys: ['ShiftLeft', 'ShiftRight'] }).bind('gas', { keys: ['KeyW'], pad: [7] }).bind('steerLeft', { keys: ['ArrowLeft', 'KeyA'] }).bind('steerRight', { keys: ['ArrowRight', 'KeyD'] })
     .bind('brake', { keys: ['KeyS'], pad: [6], touch: 'Slower' }).bind('smoke', { keys: ['KeyF'], pad: [0], touch: 'Smoke' }).bind('rollLeft', { keys: ['KeyQ'], pad: [4] }).bind('rollRight', { keys: ['KeyE'], pad: [5], touch: 'Roll' })
     .bind('view', { keys: ['KeyC'], pad: [3], touch: 'View' }).bind('behind', { keys: ['KeyV'], pad: [1] }).bind('back', { keys: ['KeyR'], pad: [8, 2], touch: 'Back' })
   input.button('back', null)
   hud.touchHelp = [['Left thumb', 'Turns, up and down'], ['Power', 'Goes by itself'], ['Slower', 'Hold it'], ['Smoke', 'On and off'], ['Roll', 'Once around'], ['View', 'Behind the plane or from the seat']]
-  let wheel = 0, stick = 0, held = 0, back = false, own = false
-  const out = { gas: 1, brake: 0, turn: 0, pull: 0, behind: false }
+  let wheel = 0, stick = 0, held = 0, back = false
+  let idle = 0
+  const out = { gas: CRUISE, brake: 0, turn: 0, pull: 0, behind: false }
   keyboard(ctx); if (rivals > 0) levelChoice(ctx, usual, keep); settingsPage(ctx, keep)
   return {
     keep,
-    /** Something was pressed that drives. */ get used() { return out.turn !== 0 || out.pull !== 0 || out.brake > 0.1 || (own && out.gas === 1) },
+    /** Nobody has given gas for some seconds. */ get idle() { return idle > 2.5 },
+    /** Something was pressed that drives. */ get used() { return out.turn !== 0 || out.pull !== 0 || out.brake > 0.1 || (input.device !== 'touch' && input.down('gas')) },
     /** Once a step. */
     read(dt) {
       const touch = input.device === 'touch', keys = (input.down('steerRight') ? 1 : 0) - (input.down('steerLeft') ? 1 : 0)
       const lift = clamp(((input.down('up') ? 1 : 0) - (input.down('down') ? 1 : 0)) * (settings.invert ? -1 : 1) + (input.down('higher') ? 1 : 0) - (input.down('lower') ? 1 : 0), -1, 1), x = input.stick?.x ?? input.move.x, y = input.stick?.y ?? 0, hand = touch || input.device === 'pad'
-      if (input.down('gas')) own = true; else if (hand) own = false
-      out.brake = input.pull('brake'); out.gas = own && !input.down('gas') ? CRUISE : 1; out.behind = input.down('behind')
+      out.brake = input.pull('brake'); out.gas = touch ? 1 : CRUISE + (1 - CRUISE) * input.pull('gas'); idle = out.gas > 0.6 || out.brake > 0.1 ? 0 : idle + dt; out.behind = input.down('behind')
       // A tap is a small correction, a key that is held becomes the whole stick within half a second.
       held = keys ? Math.min(1, held + dt / 0.5) : 0; const goal = keys ? keys * (0.4 + 0.6 * held) : hand ? soft(clamp(x * 1.1, -1, 1)) : 0; const quick = dt * (keys || hand ? 7 : BACK); wheel += clamp(goal - wheel, -quick, quick)
       const rise = lift ? lift : hand ? soft(clamp(y, -1, 1)) * (settings.invert ? -1 : 1) : 0; stick += clamp(rise - stick, -dt * 4.5, dt * 4.5)
