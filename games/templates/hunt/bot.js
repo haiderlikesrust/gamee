@@ -14,9 +14,9 @@ export function createBot({ land, places, skill = 0.8, carries = true }) {
   return (run, dt) => {
     t += dt; const { man, herds } = run; Object.assign(out, { x: 0, y: 0, run: false, aim: false, hold: false, fire: false, use: false, yaw: 0, pitch: -man.pitch * dt * 3 }); const tap = Math.floor(t * 2) !== Math.floor((t - dt) * 2), can = run.can(), long = Math.hypot(man.x - CAMP.x, man.z - CAMP.z) / WALK.load
     if (can === 'lift' && carries && run.left() > long * 1.3 + 14) { out.use = tap; return out } if (man.beside) return out
-    if (man.load) { if (can === 'home') { out.use = tap; return out } return go(run, camp, dt, true) }
-    // A boar has turned on him: another shot while there is time for it, then out of its line.
-    const mad = herds.all.find((m) => m.hit?.anger?.told); if (mad && !man.fall) { const s = mad.at, dx = man.x - s.x, dz = man.z - s.z, d = Math.hypot(dx, dz); goal = mad; if (mad.hit.anger.comes && d < (skill > 0.85 && on > 0 ? 6 : 9)) { on = 0; const off = Math.cos(s.yaw) * dx - Math.sin(s.yaw) * dz; out.crouch = false; out.x = off * Math.cos(s.yaw - man.yaw) > 0 ? -1 : 1; out.run = true; return out } out.crouch = false; return aims(run, mad, dt) }
+    // A wolf or a boar has turned on him: another shot while there is time for it, then out of its line. With an animal on his shoulders he only steps aside.
+    const wolf = herds.all.find((m) => m.rage), mad = wolf ?? herds.all.find((m) => m.hit?.anger?.told); if (man.load && !(wolf?.rage.comes && !man.fall && Math.hypot(man.x - wolf.at.x, man.z - wolf.at.z) < 10)) { if (can === 'home') { out.use = tap; return out } return go(run, camp, dt, true) }
+    if (mad && !man.fall) { const s = mad.at, dx = man.x - s.x, dz = man.z - s.z, d = Math.hypot(dx, dz); goal = mad; if ((mad.rage ?? mad.hit.anger).comes && d < (skill > 0.85 && on > 0 ? 6 : 9)) { on = 0; const off = Math.cos(s.yaw) * dx - Math.sin(s.yaw) * dz; out.crouch = false; out.x = off * Math.cos(s.yaw - man.yaw) > 0 ? -1 : 1; out.run = true; return out } out.crouch = false; return aims(run, mad, dt) }
     const lying = herds.all.find((m) => m.hit && !m.wolves && !m.taken), far = (m) => Math.hypot(m.at.x - man.x, m.at.z - man.z)
     if (lying) goal = lying; else if (!goal || goal.hit || (plan -= dt) <= 0) { plan = 6; const cost = (m) => far(m) + (m.herd.runs > 0 ? 60 : 0) + (m.kind === 'hind' ? 12 : 0); goal = herds.alive().filter((m) => m.kind !== 'calf' && m.kind !== 'wolf').sort((a, b) => cost(a) - cost(b))[0] ?? null; way = null } if (!goal) return out
     const d = far(goal), runs = goal.herd.runs > 0 && !goal.hit
@@ -30,7 +30,7 @@ export function createBot({ land, places, skill = 0.8, carries = true }) {
   }
   /** The sight onto the place behind its shoulder, and the shot when it is there. */
   function aims(run, goal, dt) {
-      const { man } = run, boar = goal.kind === 'boar', fox = goal.kind === 'fox', d = Math.hypot(goal.at.x - man.x, goal.at.z - man.z); out.aim = true; const s = goal.at, k = fox ? 0.09 : boar ? 0.17 : 0.4, tx = s.x + Math.sin(s.yaw) * k, tz = s.z + Math.cos(s.yaw) * k, ty = land.height(tx, tz) + (fox ? 0.3 : boar ? 0.46 : 0.9), e = man.eye, l = man.line(man.t), yaw = angleDelta(l.yaw, Math.atan2(tx - e.x, tz - e.z)), pitch = Math.atan2(ty - e.y, Math.hypot(tx - e.x, tz - e.z)) - l.pitch, q = clamp(dt * (3 + 5 * skill))
+      const { man } = run, boar = goal.kind === 'boar', fox = goal.kind === 'fox', wolf = goal.kind === 'wolf', d = Math.hypot(goal.at.x - man.x, goal.at.z - man.z); out.aim = true; const s = goal.at, k = fox ? 0.09 : boar ? 0.17 : wolf ? 0.24 : 0.4, tx = s.x + Math.sin(s.yaw) * k, tz = s.z + Math.cos(s.yaw) * k, ty = land.height(tx, tz) + (fox ? 0.3 : boar ? 0.46 : wolf ? 0.55 : 0.9), e = man.eye, l = man.line(man.t), yaw = angleDelta(l.yaw, Math.atan2(tx - e.x, tz - e.z)), pitch = Math.atan2(ty - e.y, Math.hypot(tx - e.x, tz - e.z)) - l.pitch, q = clamp(dt * (3 + 5 * skill))
       out.yaw = yaw * q; out.pitch = pitch * q; out.hold = man.scoped && Math.hypot(yaw, pitch) < 0.012; on = man.scoped && Math.hypot(yaw, pitch) * d < 0.05 + 0.1 * (1 - skill) ? on + dt : 0; out.fire = on > 0.25; return out
   }
   /** On his way. known: it cannot flee. */

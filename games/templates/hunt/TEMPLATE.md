@@ -21,6 +21,7 @@ Engine: players
 | `herds.js` | who is in a herd, and what they do: graze, look up, walk behind the leading hind, flee, lie down | change how they behave |
 | `wolves.js` | the hunt of the pack from the first howl to the meal: when, after whom, whether it ends well, when they leave | change how often and how it ends |
 | `pack.js` | how wolves run together, spread out, take hold of a deer and pull it down | leave alone |
+| `anger.js` | wolves and the hunter: when they stand around him, growl, and one of them runs at him; how they go along with him when he carries an animal | leave alone, use the dial `attacks` |
 | `bay.js` | a wild boar that stands its ground against the pack | |
 | `blood.js` | where the picture shows blood, decides nothing | |
 | `senses.js` | how they smell, hear and see, the wind, `WHY` a herd left | |
@@ -50,6 +51,7 @@ Engine: players
 | `boars` | 2 | wild boars in the thicket: 0 none, 1 one, 2 two by themselves, 3 a pair and one | 0 to 3 |
 | `foxes` | 1 | foxes, each alone and always on its way | 0 to 2 |
 | `wolves` | 4 | wolves in the pack: 0 none, 1 one that only runs after deer and never gets one | 0 to 6 |
+| `attacks` | 1 | 1: a wolf may turn on the hunter after a shot at the pack or beside its food. 0: they always run from him | 0 or 1 |
 | `blood` | 1 | 0 none and no eaten deer or old bones, 1 as in a nature film, 2 more of it; changes only the picture, never the run | 0 to 2 |
 | `shy` | 1 | how watchful the deer are, on top of the level | 0.4 to 2 |
 | `herds` | 3 | herds in the wood | 1 to 5 |
@@ -72,14 +74,16 @@ There are no effect keys: nothing is sold in this game yet, every hunter has the
 
 ## Rules for changes
 
-What may change: names and words, the light, signs, sounds, the picture on the screen, `params`, `PAY` within its limits, `SENSE`, `DEER`, `HOG`, `VIX`, `HUNT` and `BAY` in small steps, `BOAR.turns` (how often a hit boar turns on him).
+What may change: names and words, the light, signs, sounds, the picture on the screen, `params`, `PAY` within its limits, `SENSE`, `DEER`, `HOG`, `VIX`, `HUNT` and `BAY` in small steps, `BOAR.turns` (how often a hit boar turns on him), `ANGER.returns` and `ANGER.guards` (how often wolves do).
 
 A wild boar sees badly and smells well. One that is hit and does not fall may turn on the hunter: it stands and faces him for at least 2.4 seconds, says so on the screen, then runs at him once in a line he can step out of. Another shot stops it and pays a quarter more. If it catches him he is knocked down for under four seconds and drops what he carries; he never dies and loses no points. Keep the warning, the single charge and the harmless fall: they are what makes it fair.
 
 A fox trots about alone, puts its nose down here and there and is seldom long in one place. It hears and smells better than a deer, is small in the glass and gone in a few leaps. It never turns on anybody. He carries it by the hind legs in one hand, a little faster than a deer on his shoulders; the rifle hangs at his back all the same.
 
-The pack lives at the dark side of the wood, far from where the hunter comes in. It howls, goes after a herd one behind the other, creeps up and runs. Most chases end with the deer gone; one deer in a hunt at the most is pulled down and eaten, never a young one, never a strong stag, and never one of the last three (`HUNT`). Now and then it tries a wild boar: that one turns to them, goes for whoever comes too close, and they leave without it (`BAY`). A shot nearby drives them off, and a deer they were holding runs on. Wolves can be shot and taken like the others. They keep away from the hunter and do not attack him.
+The pack lives at the dark side of the wood, far from where the hunter comes in. It howls, goes after a herd one behind the other, creeps up and runs. Most chases end with the deer gone; one deer in a hunt at the most is pulled down and eaten, never a young one, never a strong stag, and never one of the last three (`HUNT`). Now and then it tries a wild boar: that one turns to them, goes for whoever comes too close, and they leave without it (`BAY`). A shot nearby drives them off, and a deer they were holding runs on. Wolves can be shot and taken like the others. They keep away from the hunter; when he carries an animal they may come nearer, stand between the trunks and go along with him for a while (`FOLLOW`).
+
+They attack him for two reasons only (`ANGER`, dial `attacks`): he has shot at one of them and they come back, or he walks up to what they are eating. First they howl and stand around him at a distance. One growls for at least 2.8 seconds, with a sign over it and a sentence on the screen, and then it runs at him once, in a line he can step out of, also with an animal on his shoulders. A shot drives all of them off, a hit stops it and pays a quarter more, and walking away from their food or standing in the camp ends it. If it catches him he is knocked down for under four seconds and drops what he carries. After that they are quiet for at least 44 seconds, and it happens three times in a hunt at the most. Keep all of this: the reason, the warning, one wolf, one run, the harmless fall.
 
 What never changes: the land and its trunks (`wood.land`), `places.js`, `shot.js`, `unseen.js`, and that all of it moves in fixed steps out of the seed and the hands of the player. Our server plays every hunt again and must come to the same points, so nothing that decides may ask the picture, the quality, the clock or `Math.random`.
 
-What is not possible here, so never promise it: animals other than red deer (stags, hinds, young ones), wild boars, foxes and wolves, a bigger land, other seasons, night, rain or snow, a bow, traps, calls, dogs, vehicles, hunting together or against each other, animals that attack the hunter by themselves or kill him, wolves that follow him or eat his deer, skinning, guts and torn off parts, crafting, selling meat or fur, a shop, better rifles. If the creator wants something like that, build the nearest thing that is allowed and say so. The questions before a launch say the same, see src/lib/server/ai/ask/cannot-hunt.ts.
+What is not possible here, so never promise it: animals other than red deer (stags, hinds, young ones), wild boars, foxes and wolves, a bigger land, other seasons, night, rain or snow, a bow, traps, calls, dogs, vehicles, hunting together or against each other, animals that attack the hunter without a reason, hunt him or kill him, wolves that eat his deer, skinning, guts and torn off parts, crafting, selling meat or fur, a shop, better rifles. If the creator wants something like that, build the nearest thing that is allowed and say so. The questions before a launch say the same, see src/lib/server/ai/ask/cannot-hunt.ts.

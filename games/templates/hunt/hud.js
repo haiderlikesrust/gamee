@@ -81,10 +81,10 @@ export function createHud(ctx) {
       if ((slow -= dt) > 0) return; slow = 0.1
       const left = run.left(); put('time', mmss(Math.ceil(left))); el.time.classList.toggle('late', left < 31); put('rounds', String(run.rounds)); el.rounds.classList.toggle('low', run.rounds < 3); [...el.tags.children].forEach((e, i) => e.classList.toggle('on', i < run.taken.length))
       const near = closest(), h = near?.h, toThem = near && Math.cos(angleDelta(air.yaw, near.a)); el.wind.classList.toggle('bad', !!near && toThem > 0.8 && near.d < 110); put('blows', !near || near.d > 110 ? 'Wind' : toThem > 0.8 ? 'Wind blows to them' : toThem < -0.3 ? 'Wind in your face' : 'Wind from the side')
-      // While a boar is after him nothing else is said, not even in the glass.
-      const mad = run.herds.all.find((m) => m.hit?.anger?.told && !m.hit.anger.hit)?.hit.anger, a = mad ? 1 : h ? (h.runs > 0 ? 1 : h.alarm) : 0, mood = mad ? (mad.comes ? 'The boar is coming' : 'An angry boar') : gone > 0 ? WHY[why] ?? 'They are gone' : !h || near.d > 125 ? '' : h.runs > 0 ? 'They are running' : a > 0.7 ? 'They have noticed something' : a > 0.35 ? 'Heads up. Stand still' : a > 0.05 ? 'Listening' : 'Calm'
+      // While a boar or a wolf is after him nothing else is said, not even in the glass.
+      const wolf = run.wolves?.herd.members.find((m) => m.rage)?.rage, mad = run.herds.all.find((m) => m.hit?.anger?.told && !m.hit.anger.hit)?.hit.anger ?? wolf, a = mad ? 1 : h ? (h.runs > 0 ? 1 : h.alarm) : 0, mood = mad ? (mad === wolf ? (mad.comes ? 'The wolf is coming' : 'An angry wolf') : mad.comes ? 'The boar is coming' : 'An angry boar') : gone > 0 ? WHY[why] ?? 'They are gone' : !h || near.d > 125 ? '' : h.runs > 0 ? 'They are running' : a > 0.7 ? 'They have noticed something' : a > 0.35 ? 'Heads up. Stand still' : a > 0.05 ? 'Listening' : 'Calm'
       el.herd.style.opacity = mood ? '1' : '0'; if (mood) { put('mood', mood); el.alarm.style.transform = `scaleX(${(gone > 0 ? 1 : clamp(a)).toFixed(2)})`; el.herd.classList.toggle('hot', gone > 0 || a > 0.7); el.herd.classList.toggle('warm', a > 0.35 && a <= 0.7 && !(gone > 0)) }
-      const say = telling > 0 ? told : mad ? (mad.comes ? 'Step aside' : 'Shoot again, or step aside when it comes') : hint(near); el.note.hidden = !say || (scoped && !mad); if (say) put('note', say)
+      const say = telling > 0 ? told : mad ? (mad.comes ? 'Step aside' : mad === wolf ? 'Shoot, or step aside when it comes' : 'Shoot again, or step aside when it comes') : hint(near); el.note.hidden = !say || (scoped && !mad); if (say) put('note', say)
     },
   }
   const mid = (h) => { let x = 0, z = 0, n = 0; for (const m of h.members) if (!m.hit) { x += m.at.x; z += m.at.z; n++ } return n ? { x: x / n, z: z / n } : null }

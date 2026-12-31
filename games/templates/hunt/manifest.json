@@ -19,7 +19,7 @@
   ],
   "scoring": { "label": "Points", "maxPerSecond": 90, "maxPerRun": 24000 },
   "theme": { "primary": "#e0a640", "secondary": "#1a1c16", "accent": "#e0a640", "sky": "#aebfc6", "ground": "#3a3020", "fog": "#1a1c16", "time": "day", "weather": "clear" },
-  "params": { "minutes": 5, "tags": 3, "rounds": 10, "level": 1, "shy": 1, "herds": 3, "size": 3, "boars": 2, "foxes": 1, "wolves": 4, "blood": 1, "prints": 1, "light": 0 },
+  "params": { "minutes": 5, "tags": 3, "rounds": 10, "level": 1, "shy": 1, "herds": 3, "size": 3, "boars": 2, "foxes": 1, "wolves": 4, "attacks": 1, "blood": 1, "prints": 1, "light": 0 },
   "dials": [
     { "key": "minutes", "label": "Minutes of a hunt", "hint": "Five is one good stalk after the other.", "min": 2, "max": 12, "step": 1 },
     { "key": "tags", "label": "Animals you may take", "hint": "A hunt ends when all of them are taken.", "min": 1, "max": 6, "step": 1 },
@@ -30,7 +30,8 @@
     { "key": "size", "label": "Deer in a herd", "min": 1, "max": 5, "step": 1, "hint": "Hinds; young ones and a stag come on top. More of them see and hear more." },
     { "key": "boars", "label": "Wild boars in the wood", "min": 0, "max": 3, "step": 1, "hint": "One that is hit may turn on the hunter. 0 leaves them out." },
     { "key": "foxes", "label": "Foxes in the wood", "min": 0, "max": 2, "step": 1, "hint": "Small, quick and very shy. He carries one in one hand." },
-    { "key": "wolves", "label": "Wolves in the pack", "min": 0, "max": 6, "step": 1, "hint": "They hunt the deer and mostly fail, never the hunter. 0 leaves them out." },
+    { "key": "wolves", "label": "Wolves in the pack", "min": 0, "max": 6, "step": 1, "hint": "They hunt the deer and mostly fail. 0 leaves them out." },
+    { "key": "attacks", "label": "Wolves may turn on the hunter", "min": 0, "max": 1, "step": 1, "hint": "Only after a shot at one, or at their food. 0: they always run away." },
     { "key": "blood", "label": "Blood", "min": 0, "max": 2, "step": 1, "hint": "0 none, 1 as in a nature film, 2 more of it. Changes only the picture." },
     { "key": "light", "label": "Light", "min": 0, "max": 2, "step": 1, "hint": "0 low sun in the morning, 1 clear day, 2 grey sky." },
     { "key": "prints", "label": "Prints of an animal that was hit", "min": 0, "max": 1, "step": 1, "hint": "0 leaves none, so one has to watch where it runs." }
@@ -49,8 +50,10 @@
     { "key": "fox-taken", "label": "a fox is taken", "also": ["take a fox", "bag a fox", "get a fox"] },
     { "key": "wolf-taken", "label": "a wolf is taken", "also": ["take a wolf", "bag a wolf", "get a wolf"] },
     { "key": "boar-turned", "label": "a wild boar turns on the hunter", "also": ["a boar gets angry"] },
-    { "key": "charge-stopped", "label": "a charging boar is stopped with a shot", "also": ["stop the charge"] },
-    { "key": "charge-dodged", "label": "a charging boar runs past the hunter", "also": ["dodge the boar", "dodge a charge"] },
+    { "key": "wolf-turned", "label": "a wolf turns on the hunter", "also": ["a wolf growls", "the wolves get angry"] },
+    { "key": "wolves-driven-off", "label": "a shot drives off angry wolves", "also": ["scare off the wolves"] },
+    { "key": "charge-stopped", "label": "a charging boar or wolf is stopped", "also": ["stop the charge"] },
+    { "key": "charge-dodged", "label": "a boar or a wolf runs past the hunter", "also": ["dodge the boar", "dodge the wolf", "dodge a charge"] },
     { "key": "all-tags", "label": "all tags are filled", "also": ["finish the hunt", "take all of them"] },
     { "key": "herd-fled", "label": "the herd flees", "also": ["scare the deer", "the deer flee"] },
     { "key": "missed", "label": "a shot misses" }
