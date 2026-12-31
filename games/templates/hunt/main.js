@@ -97,7 +97,7 @@ function listen(ctx) {
     .on('stopped', (m, _far, at, dir) => { sound.hit('beast', at); if (dir) scene.blood.hit(m, m.hit.zone, at, dir); scene.deer.beast(m.herd.id, m.i)?.struck(m.hit.zone, V.set(run.man.x, scene.land.height(run.man.x, run.man.z) + 1.4, run.man.z)); hud.say('Stopped', 2); ctx.moment('charge-stopped') })
     .on('growls', (m, why) => { sound.growl(m, 0); hud.say(why === 'food' ? 'They guard their food. Walk away, or shoot' : 'A wolf turns on you. Shoot, or step aside when it comes', 3.4); ctx.moment('wolf-turned') })
     .on('rears', (m) => { sound.huff(m, 1); hud.say('A bear, and it knows you are here. Walk back slowly', 4); ctx.moment('bear-stands') })
-    .on('huffs', (m) => sound.huff(m, 1)).on('feints', (m) => { sound.huff(m, 2); hud.say('It runs at you to drive you off. Walk back', 3) }).on('holds', (m) => { sound.huff(m, 1); hud.say('Last warning. Walk back, or shoot', 3.4) })
+    .on('huffs', (m) => sound.huff(m, 1)).on('swats', (m) => sound.huff(m, 2)).on('feints', (m) => { sound.huff(m, 2); hud.say('It runs at you to drive you off. Walk back', 3) }).on('holds', (m) => { sound.huff(m, 1); hud.say('Last warning. Walk back, or shoot', 3.4) })
     .on('springs', (m) => { if (m.kind === 'bear') { sound.huff(m, 2); ctx.moment('bear-charges') } else sound.growl(m, 1); hud.say('It is coming! Step aside', 2.4) })
     .on('misses', () => { hud.say('It ran past you', 2.4); ctx.moment('charge-dodged') })
     .on('scared', (m) => { const bear = m.kind === 'bear'; hud.say(`The shot drove the ${bear ? 'bear' : 'wolves'} off`, 2.8); if (!bear) ctx.moment('wolves-driven-off') })
