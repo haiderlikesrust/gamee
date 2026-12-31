@@ -80,6 +80,7 @@ export const HUNT = {
 }
 /** Wolves that turn on the hunter. It says so long before it comes, comes in a line one can step out of, and only one of them, once. */
 export const ANGER = {
+  /** What one that comes at him is worth when a shot stops it: as if hit from so many metres, and this share of it. */ counts: 60, stopped: 0.7,
   /** Chance that they come back after a shot at one of them, and that they stay at their food when he comes. */ returns: 0.65, guards: 0.6, /** How often in a hunt at the most, and seconds of quiet after each time. */ most: 3, rests: [44, 70],
   /** Seconds after they have run away until they come, they howl first, and how long they look for him. */ after: [4, 10], calls: 4.6, gives: 50, /** Metres a second on their way to him. */ trots: 5.4,
   /** Metres from him at which they stand around him, and radians from one to the next. */ ring: 15.5, apart: 0.42, /** So near to their food they growl, and when he goes back so many metres they let him go. */ food: 15, lets: 2.5,

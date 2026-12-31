@@ -52,4 +52,8 @@ describe('wolves and the hunter', () => {
     }); expect(met).toBeGreaterThan(3); expect(left).toBe(met)
   }, 90_000)
   test('in the camp nothing happens to him', () => { for (let seed = 1; seed <= 6; seed++) { const h = attack(seed, { start: (q: any) => { q.man.x = S.CAMP.x; q.man.z = S.CAMP.z } }); expect(T(h, 'springs').length).toBe(0) } }, 60_000)
+  test('and shooting at them so that they come never pays more than stalking', () => {
+    const at = (kind: string, more: any = {}) => S.worthOf({ kind, zone: 'lungs', far: 14, q: 0.5, alarm: 0, chain: 2, level: 1, ...more }).worth, all = many(7, { keys: (_h: any, w: any) => ({ aim: !!w }) }), h = all[0], m = h.run.wolves.herd.members.find((q: any) => !q.hit)
+    m.hit = { zone: 'lungs' }; m.worth = { worth: at('wolf'), words: ['Very close'], far: 14 }; h.run.points.stopped(m); expect(m.worth.worth).toBeLessThan(at('hind', { far: 60, alarm: 1, chain: 0 }) * 1.2); expect(m.worth.worth).toBeLessThan(at('wolf') * 0.5)
+  }, 30_000)
 })
