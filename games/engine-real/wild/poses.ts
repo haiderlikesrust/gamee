@@ -129,7 +129,7 @@ export class Mood {
     this.need = clamp(this.need + (want < -0.86 ? 0.5 : want > -0.78 ? -0.25 : 0) * dt * G, 0, 0.13)
     this.long = stretch; this.up = lerp(upS, reach, smooth(G)); this.nose = lerp(noseS, face, smooth(G * 1.1)); this.side = side + this.patch.to(this.nibble + this.lookTo * G * 0.5, 5, dt) * G; this.headYaw = hy + extraYaw + this.side * G * 0.5 * (eats ? 1 : 0); this.headRoll = this.sRoll.to(-this.side * 0.18, 5, dt) + roll
     const F = this.hitT < 0.6 ? window(this.hitT, 0.09, 0.15, 0.6, 0.09) : 0; this.flinch = F
-    const creep = b?.prey ? (at.act === 'stalk' ? 1 : at.act === 'warn' ? 0.6 : 0) : 0
+    const creep = b?.prey ? (at.act === 'stalk' ? 1.6 : at.act === 'warn' ? 0.6 : 0) : 0
     this.dropF = this.sDropF.to((down ? 0.045 + this.need : 0) + 0.15 * creep + (scared && g.v < 2 ? 0.05 : 0) - W * 0.012, down ? 3.4 : 8, dt) + 0.05 * F; this.sink = this.sSink.to(down ? 0.06 : 0, down ? 3.4 : 7, dt); this.dropH = this.sDropH.to((scared && g.v < 2.5 ? 0.09 : 0) + 0.1 * creep, creep ? 4 : 12, dt) + 0.07 * F
     this.split = this.sSplit.to(down && !drink ? 1 : 0, 4, dt); this.wide = this.sWide.to(drink ? 0.09 : down ? 0.035 : frozen ? 0.01 : 0, 4, dt)
     // Weight goes from one side to the other every few breaths, not while it listens.
