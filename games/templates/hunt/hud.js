@@ -2,6 +2,7 @@ import { angleDelta, clamp } from '@ploot/engine'
 import { CAMP } from './camp.js'
 import { presses, settings } from './controls.js'
 import { WHY } from './senses.js'
+import { hideOf } from './skin.js'
 import { PAY, RESTS } from './tune.js'
 
 // What stands on the picture: time, tags, cartridges and points, a band with the points of the compass where herds and wind stand, how
@@ -75,7 +76,7 @@ export function createHud(ctx) {
       herds.forEach((e, i) => { const h = i < 5 ? deer[i] : i < 8 ? boars[i - 5] : foxes[i - 8], at = h && mid(h), d = at ? Math.hypot(at.x - man.x, at.z - man.z) : 1e9; if (d > REACH * 1.25) { e.style.visibility = 'hidden'; return } place(e, Math.atan2(at.x - man.x, at.z - man.z)); e.style.opacity = clamp(1.25 - d / REACH, 0.25, 1).toFixed(2); e.style.color = h.runs > 0 ? '#ff8a5e' : h.alarm > 0.35 ? '#ffb84d' : '#f4f0e6' })
       // Wolves stand on the band only while they can be heard: when they howl and when they run.
       const pack = run.wolves?.loud ? mid(run.wolves.herd) : null; if (pack) { place(wolf, Math.atan2(pack.x - man.x, pack.z - man.z)); wolf.style.color = run.wolves.state === 'howls' ? '#cfd8dc' : '#ff8a5e' } else wolf.style.visibility = 'hidden'
-      place(camp, Math.atan2(CAMP.x - man.x, CAMP.z - man.z)); camp.style.color = man.load ? '#ffc65c' : '#f4f0e6'; camp.style.opacity = man.load ? '1' : '0.7'
+      place(camp, Math.atan2(CAMP.x - man.x, CAMP.z - man.z)); { const has = man.load || man.hides.length; camp.style.color = has ? '#ffc65c' : '#f4f0e6'; camp.style.opacity = has ? '1' : '0.7' }
       arrow.style.transform = `rotate(${(yaw - air.yaw).toFixed(3)}rad)`
       if (!el.breath.hidden || scoped) { el.breath.hidden = !scoped; el.air.style.transform = `scaleX(${man.breath.toFixed(3)})`; el.air.style.background = man.gasp > 0 ? '#ff8a5e' : '#f4f0e6'; el.hold.classList.toggle('young', me.sight?.kind === 'calf'); put('hold', man.wait > 0.4 ? 'Loading' : me.sight?.kind === 'calf' ? 'A young one. Leave it, it is worth nothing' : man.gasp > 0 ? 'Out of breath' : man.held > 0.3 ? 'Holding' : ctx.input.device === 'pad' ? 'A: hold your breath' : ctx.input.device === 'touch' ? 'Hold Breath' : 'Space: hold your breath') }
       if ((slow -= dt) > 0) return; slow = 0.1
@@ -91,7 +92,11 @@ export function createHud(ctx) {
   function closest() { let best = null; for (const h of run.herds.list) { const at = h.kind !== 'wolf' && mid(h); if (!at) continue; const d = Math.hypot(at.x - run.man.x, at.z - run.man.z); if (!best || d < best.d) best = { h, d, a: Math.atan2(at.x - run.man.x, at.z - run.man.z) } } return best }
   /** What to do next, for the first hunts. */
   function hint(near) {
-    const { man } = run, p = presses(ctx.input.device); const can = run.can(); if (can === 'home') return `${p.use}: lay it down in the camp`; if (can === 'lift' && !man.beside && !run.rests) return `${p.use}: lift your ${nameOf(run.near ?? {})}`
+    const { man } = run, p = presses(ctx.input.device); const can = run.can(), it = can === 'skin' ? null : run.may(), touch = ctx.input.device === 'touch'
+    // Two ways to go on with an animal, and what each of them brings.
+    if (can === 'hang') return `${p.use}: lay your ${man.hides.length > 1 ? 'hides' : 'hide'} down in the camp`; if (can === 'skin' && !man.beside) return `${p.use}: go on with the hide`
+    if (it && !run.rests && (!man.beside || man.beside.t - man.beside.at > 1.6)) { const how = hideOf(it), hide = `its ${['torn', 'good', 'perfect'][how]} hide, light, ${Math.round(PAY.hide[how] * 100)}% more`; if (can === 'take') return touch ? `Go to your ${nameOf(it)}, or take its hide with Skin` : `${p.use}: go to your ${nameOf(it)}. Hold ${p.use}: take its hide`; return `${touch ? 'Lift' : p.use}: carry it to the camp, ${Math.round(PAY.home * 100)}% more. ${touch ? 'Skin' : `Hold ${p.use}`}: ${hide}` }
+    if (can === 'home') return `${p.use}: lay it down in the camp`; if (can === 'lift' && !man.beside && !run.rests) return `${p.use}: lift your ${nameOf(run.near ?? {})}`
     if (run.rests > 2) return `Carry it to the camp, or rest here to end the hunt: ${Math.ceil(RESTS - run.rests)}`; if (man.beside && can === 'lift' && man.beside.t - man.beside.at > 1.6) return `${p.use}: ${man.beside.m.kind === 'fox' ? 'pick it up' : 'take it on your shoulders'}`; if (can === 'take') return `${p.use}: go to your ${nameOf(run.near ?? {})}`; if (man.load && man.load.worth?.worth && run.time - since < 7) return `Bring it to the camp for ${Math.round(PAY.home * 100)}% more points. ${p.use} lays it down`; if (man.load) return ''; if (man.edge) return 'The hunting ground ends here'; if (settings.hunts > 1 || man.beside) return ''
     if (run.time < 9) return p.walk; if (run.time < 17) return 'The signs above show where animals are'; if (!near || near.h.runs > 0) return ''
     if (man.up > 0.5) return p.shoot; if (near.d < 48 && near.h.alarm < 0.6) return `${p.aim} to aim`; if (near.d < 80 && !man.crouched) return `${p.low} to crouch. Go slowly, keep trunks between you`; return ''

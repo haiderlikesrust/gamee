@@ -15,11 +15,12 @@
     { "keys": "Space", "action": "Hold your breath while you aim" },
     { "keys": "Mouse wheel or Q", "action": "Closer in the glass" },
     { "keys": "E", "action": "Go to your animal, lift it, lay it down" },
+    { "keys": "Hold E", "action": "Take only its hide" },
     { "keys": "Gamepad", "action": "Triggers aim and shoot, B crouches" }
   ],
   "scoring": { "label": "Points", "maxPerSecond": 90, "maxPerRun": 24000 },
   "theme": { "primary": "#e0a640", "secondary": "#1a1c16", "accent": "#e0a640", "sky": "#aebfc6", "ground": "#3a3020", "fog": "#1a1c16", "time": "day", "weather": "clear" },
-  "params": { "minutes": 5, "tags": 3, "rounds": 10, "level": 1, "shy": 1, "herds": 3, "size": 3, "boars": 2, "foxes": 1, "wolves": 4, "attacks": 1, "blood": 1, "prints": 1, "light": 0 },
+  "params": { "minutes": 5, "tags": 3, "rounds": 10, "level": 1, "shy": 1, "herds": 3, "size": 3, "boars": 2, "foxes": 1, "wolves": 4, "attacks": 1, "skinning": 1, "blood": 1, "prints": 1, "light": 0 },
   "dials": [
     { "key": "minutes", "label": "Minutes of a hunt", "hint": "Five is one good stalk after the other.", "min": 2, "max": 12, "step": 1 },
     { "key": "tags", "label": "Animals you may take", "hint": "A hunt ends when all of them are taken.", "min": 1, "max": 6, "step": 1 },
@@ -32,6 +33,7 @@
     { "key": "foxes", "label": "Foxes in the wood", "min": 0, "max": 2, "step": 1, "hint": "Small, quick and very shy. He carries one in one hand." },
     { "key": "wolves", "label": "Wolves in the pack", "min": 0, "max": 6, "step": 1, "hint": "They hunt the deer and mostly fail. 0 leaves them out." },
     { "key": "attacks", "label": "Wolves may turn on the hunter", "min": 0, "max": 1, "step": 1, "hint": "Only after a shot at one, or at their food. 0: they always run away." },
+    { "key": "skinning", "label": "Hides can be taken", "min": 0, "max": 1, "step": 1, "hint": "Quicker than carrying a deer, and worth less. 0 leaves it out." },
     { "key": "blood", "label": "Blood", "min": 0, "max": 2, "step": 1, "hint": "0 none, 1 as in a nature film, 2 more of it. Changes only the picture." },
     { "key": "light", "label": "Light", "min": 0, "max": 2, "step": 1, "hint": "0 low sun in the morning, 1 clear day, 2 grey sky." },
     { "key": "prints", "label": "Prints of an animal that was hit", "min": 0, "max": 1, "step": 1, "hint": "0 leaves none, so one has to watch where it runs." }
@@ -40,6 +42,8 @@
     { "key": "animal-taken", "label": "an animal is taken", "also": ["take a stag", "take a hind", "bag a deer", "get a deer"] },
     { "key": "animal-lifted", "label": "an animal is taken on the shoulders", "also": ["carry a deer", "carry an animal"] },
     { "key": "animal-home", "label": "an animal is brought to the camp", "also": ["bring it to the camp", "deliver a deer", "bring home the kill"] },
+    { "key": "hide-taken", "label": "the hide of a deer is taken", "also": ["skin a deer", "skin an animal", "take a hide"] },
+    { "key": "hide-home", "label": "a hide is brought to the camp", "also": ["bring hides to the camp", "deliver a hide"] },
     { "key": "stag-down", "label": "an animal lies down after a shot", "also": ["shoot a deer", "hit a stag", "kill a deer"] },
     { "key": "clean-shot", "label": "a clean shot through the lungs", "also": ["a perfect shot", "a clean hit"] },
     { "key": "close-shot", "label": "a hit from less than 20 metres", "also": ["shoot from very close", "sneak up close"] },

@@ -9,7 +9,7 @@ import { KIND, SKIN } from './tune.js'
 /** How good a hide is: 2 one clean shot, 1 a hole where there should be none, 0 more than one shot or a torn leg. */
 export const hideOf = (m) => (m.again || m.hit?.zone === 'leg' ? 0 : m.hit?.zone === 'body' ? 1 : 2)
 /** Where the n-th hide lies in the camp, in front of the bed, and where he kneels to put it there. */
-export function hideAt(n) { const i = n % SKIN.row, x = BED.x + 0.35 + i * SKIN.step, z = BED.z + 2.2 + 0.34 * Math.floor(n / SKIN.row); return { x, z, stand: { x, z: z + SKIN.puts }, yaw: Math.PI } }
+export function hideAt(n) { const i = n % SKIN.row, x = BED.x + 0.35 + i * SKIN.step, z = BED.z + 2.36 + 0.34 * Math.floor(n / SKIN.row); return { x, z, stand: { x, z: z + SKIN.puts }, yaw: Math.PI } }
 
 /** on: a creator can switch it off. tell(what, animal, more): 'goes', 'cuts', 'hide' it is his, 'stops' he broke it off, 'room' there is none, 'hung' it lies in the camp. */
 export function createSkinner({ run, man, land, points, tell, backOf, takes, on = true }) {

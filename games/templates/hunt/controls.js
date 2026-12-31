@@ -1,5 +1,5 @@
 import { clamp } from '@ploot/engine'
-import { RIFLE } from './tune.js'
+import { RIFLE, SKIN } from './tune.js'
 
 // Keys, gamepad and thumbs, what is remembered between visits, and the choice of the level on the title.
 
@@ -15,24 +15,27 @@ export function createControls(ctx, { usual }) {
   const keep = () => { kept.chosen = settings.level; kept.hunts = settings.hunts }
   input.bind('fire', { touch: 'Shoot', big: true }).bind('aim', { touch: 'Aim' }).bind('crouch', { keys: ['KeyC', 'ControlLeft'], touch: 'Low' }).bind('interact', { keys: ['KeyE', 'KeyF'], touch: 'Use' }).bind('sprint', { touch: 'Run' })
     .bind('breath', { keys: ['Space'], pad: [0], touch: 'Breath' }).bind('glass', { keys: ['WheelUp', 'WheelDown', 'KeyQ'], pad: [11, 5], touch: 'Zoom' })
-  for (const b of ['interact', 'breath', 'glass', 'fire']) input.button(b, null)
+  input.bind('skin', { keys: ['KeyR'], pad: [2], touch: 'Skin' })
+  for (const b of ['interact', 'skin', 'breath', 'glass', 'fire']) input.button(b, null)
   hud.touchHelp = [['Left thumb', 'Walks'], ['Right thumb', 'Looks around'], ['Low', 'Crouch: they see and hear you less'], ['Aim', 'Rifle up and down again'], ['Breath', 'Hold it to be still'], ['Shoot', 'When the cross is on it']]
-  let held = false, shown = ''
+  let held = false, shown = '', holds = 0
   levelChoice(ctx, usual, keep)
   return {
-    keep, /** A new hunt. */ begin() { held = false },
-    /** Once a step: tells the hunter what the hands do. Gives { fire, use }. */
-    read(man) {
+    keep, /** A new hunt. */ begin() { held = false; holds = 0 },
+    /** Once a step: tells the hunter what the hands do. hide: there is an animal whose hide he could take; then a short press means the animal and a long one its hide. Gives { fire, use, skin }. */
+    read(man, hide = false) {
       const w = man.wish, touch = input.device === 'touch', hand = touch || input.device === 'pad', x = input.stick?.x || input.move.x, y = input.stick?.y || input.move.y; w.x = x; w.y = y
       if (touch) { if (input.pressed('aim')) held = !held } else held = input.down('aim')
       w.aim = held; w.run = input.down('sprint') && y > -0.3; w.hold = input.down('breath'); if (input.pressed('crouch') && !man.beside && !man.load) man.crouched = !man.crouched
       // Whoever runs gets up.
       if (w.run && Math.hypot(x, y) > 0.5 && input.pressed('sprint')) man.crouched = false
       if (input.pressed('glass')) w.zoom = man.scoped ? (w.zoom + 1) % RIFLE.glass.length : 0; if (!man.aiming) w.zoom = 0
-      void hand; return { fire: input.pressed('fire'), use: input.pressed('interact') }
+      let use = input.pressed('interact'), skin = hide && input.pressed('skin')
+      if (use && hide) { use = false; holds = 1 / 60 } else if (holds > 0) { if (!input.down('interact')) { use = holds < SKIN.hold; holds = 0 } else if ((holds += 1 / 60) >= SKIN.hold) { skin ||= hide; holds = -1 } } else if (holds < 0 && !input.down('interact')) holds = 0
+      void hand; return { fire: input.pressed('fire'), use, skin }
     },
     /** Buttons on the glass of a phone only stand there when they do something. */
-    buttons(man, near, does = 'Use') { const s = `${man.aiming ? 1 : 0}${near ? does : 0}`; if (s === shown) return; shown = s; input.button('fire', man.aiming ? 'Shoot' : null); input.button('breath', man.aiming ? 'Breath' : null); input.button('glass', man.aiming ? 'Zoom' : null); input.button('interact', near ? does : null) },
+    buttons(man, near, does = 'Use', hide = false) { const s = `${man.aiming ? 1 : 0}${near ? does : 0}${hide ? 1 : 0}`; if (s === shown) return; shown = s; input.button('fire', man.aiming ? 'Shoot' : null); input.button('breath', man.aiming ? 'Breath' : null); input.button('glass', man.aiming ? 'Zoom' : null); input.button('interact', near ? does : null); input.button('skin', hide ? 'Skin' : null) },
   }
 }
 
