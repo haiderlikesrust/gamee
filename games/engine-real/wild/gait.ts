@@ -19,6 +19,7 @@ import type { Gait, GaitDials, Pose, Species, Stand, V3, Zone } from './types'
 //  In the gallop a foot stays on the ground for a way of 0.86 leg lengths at any speed [estimated]; so a faster animal is in the air for longer and its trunk stays high.
 //  Not found for red deer itself: stride length, ground time, joint angles. Those are estimates.
 
+/** Seconds of one kick with a hind leg. */ const KICK = 0.46
 const G = 9.81, TAU = Math.PI * 2, PHONE = 1 / 30, cyc = (x: number) => x - Math.round(x)
 /** Quickest turn of a pastern, in heights of the heel a second: 18 degrees in a sixtieth. */
 const FOLD = 19.8
@@ -38,8 +39,8 @@ const PUSH_H = [[0, 0], [0.05, -0.04], [0.17, -0.15], [0.22, -0.13], [0.40, 0.05
 const along = (l: readonly (readonly [number, number])[], t: number) => { for (let i = 1; i < l.length; i++) if (t < l[i]![0]) { const [a, x] = l[i - 1]!, [b, y] = l[i]!; return lerp(x, y, smooth((t - a) / (b - a))) } return 0 }
 /** A thing that lies across the way: metres to its middle, its top over the ground, half its thickness. */
 export interface Bar { far: number; top: number; half: number }
-interface Foot { /** Came down from the leap that is still going on. */ down: boolean; gx: number; gz: number; s0: number; hi: number; hop: boolean; hold: boolean; x: number; y: number; z: number; yaw: number; fx: number; fy: number; fz: number; fyaw: number; air: boolean; ph: number; s: number; d: number; roll: number; roll0: number; tilt: number; load: number; late: number; own: number; rate: number; ly: number; T: number; ax: number; az: number; /** By key poses: how much, elbow, how much the hoof follows its joint; what the start differs from the keys. */ key: number; elbow: number; ride: number; kz: number; ky: number; /** This way through the air belongs to the leap; at which part of it this fore hoof is over the trunk. */ leaps: boolean; over: number; /** No two steps are alike: how high, how far, how hard and long this one is, -1 to 1. */ n1: number; n2: number; n3: number; /** What it carries against the mean of its pair; how much of its way through the air is that of walk and trot. */ push: number; /** Share of its push that is given. */ sum: number; wk: number }
-const foot = (): Foot => ({ down: false, gx: 0, gz: 0, s0: 0, hi: 1.35, hop: false, hold: false, x: 0, y: 0, z: 0, yaw: 0, fx: 0, fy: 0, fz: 0, fyaw: 0, air: false, ph: 0, s: 0, d: 0, roll: 0, roll0: 0, tilt: 0, load: 0.5, late: 0, own: 0, rate: 2, ly: 0, T: 0.3, ax: 0, az: 0, key: 0, elbow: 0, ride: 0, kz: 0, ky: 0, leaps: false, over: 0.6, n1: 0, n2: 0, n3: 0, push: 0.5, sum: 0, wk: 0 })
+interface Foot { /** Slides over the ground, seconds until it throws up earth again. */ drag: boolean; dust: number; /** Came down from the leap that is still going on. */ down: boolean; gx: number; gz: number; s0: number; hi: number; hop: boolean; hold: boolean; x: number; y: number; z: number; yaw: number; fx: number; fy: number; fz: number; fyaw: number; air: boolean; ph: number; s: number; d: number; roll: number; roll0: number; tilt: number; load: number; late: number; own: number; rate: number; ly: number; T: number; ax: number; az: number; /** By key poses: how much, elbow, how much the hoof follows its joint; what the start differs from the keys. */ key: number; elbow: number; ride: number; kz: number; ky: number; /** This way through the air belongs to the leap; at which part of it this fore hoof is over the trunk. */ leaps: boolean; over: number; /** No two steps are alike: how high, how far, how hard and long this one is, -1 to 1. */ n1: number; n2: number; n3: number; /** What it carries against the mean of its pair; how much of its way through the air is that of walk and trot. */ push: number; /** Share of its push that is given. */ sum: number; wk: number }
+const foot = (): Foot => ({ drag: false, dust: 0, down: false, gx: 0, gz: 0, s0: 0, hi: 1.35, hop: false, hold: false, x: 0, y: 0, z: 0, yaw: 0, fx: 0, fy: 0, fz: 0, fyaw: 0, air: false, ph: 0, s: 0, d: 0, roll: 0, roll0: 0, tilt: 0, load: 0.5, late: 0, own: 0, rate: 2, ly: 0, T: 0.3, ax: 0, az: 0, key: 0, elbow: 0, ride: 0, kz: 0, ky: 0, leaps: false, over: 0.6, n1: 0, n2: 0, n3: 0, push: 0.5, sum: 0, wk: 0 })
 
 export class Walker implements Gait {
   readonly rig: Rig; readonly mood: Mood; readonly frame: Frame; readonly pose: Pose = newPose()
@@ -91,7 +92,7 @@ export class Walker implements Gait {
   step(dt: number, at: Stand, ground: (x: number, z: number) => number): Pose {
     this.pose.down = 0; let n = Math.max(1, Math.ceil(dt / PHONE - 0.01)); if (n > 6) n = 1
     if (n === 1) return this.one(Math.min(dt, 0.1), at, ground)
-    const x0 = this.lx, z0 = this.lz, y0 = this.lyaw, part = this.part; part.speed = at.speed; part.way = at.way; part.act = at.act; part.since = at.since; part.fear = at.fear; part.look = at.look; part.pulled = at.pulled; let down = 0
+    const x0 = this.lx, z0 = this.lz, y0 = this.lyaw, part = this.part; part.speed = at.speed; part.way = at.way; part.act = at.act; part.since = at.since; part.fear = at.fear; part.look = at.look; part.pulled = at.pulled; part.kick = at.kick; part.brace = at.brace; let down = 0
     for (let i = 1; i <= n; i++) { const k = i / n; part.x = lerp(x0, at.x, k); part.z = lerp(z0, at.z, k); part.yaw = y0 + wrap(at.yaw - y0) * k; this.one(dt / n, part, ground); down |= this.pose.down }
     this.pose.down = down; return this.pose
   }
@@ -99,9 +100,9 @@ export class Walker implements Gait {
   get arm() { const r = this.rig, n = r.at[bone('neck1')]!, h = r.at[bone('head')]!; return [n.z, n.distanceTo(h) + (this.dials.build?.mouth?.[2] ?? 0)] as const }
   private readonly part: Stand = { x: 0, z: 0, yaw: 0, speed: 0, way: 0, act: 'still', since: 0, fear: 0, look: NaN }
 
-  private pulled = 0
+  private pulled = 0; private drag0 = false; private kickT: number | undefined
   private one(dt: number, at: Stand, ground: (x: number, z: number) => number): Pose {
-    this.pulled = at.pulled ?? 0
+    this.pulled = at.pulled ?? 0; this.kickT = at.kick
     this.ground = ground; this.dt = dt; const { rig, frame: f, feet, mood, h } = this, k = rig.k
     const mx = at.x - this.lx, mz = at.z - this.lz; if (mx * mx + mz * mz > 2.25 && !this.fall?.moved) this.start(at)
     if (this.fall) return this.lies(dt, at)
@@ -124,7 +125,7 @@ export class Walker implements Gait {
     const fr = froude(v, h), up = this.dials.run / 5.4
     if (flight && !first) this.name = 'gallop'; else if (this.over && !this.over.done) this.name = 'gallop'; else if (this.name === 'walk') { if (fr > 0.5 * (this.dials.trot / 2.3) ** 2) this.name = 'trot' } else if (this.name === 'trot') { if (fr < 0.34) this.name = 'walk'; else if (fr > 2.85 * up * up) this.name = 'gallop' } else if (fr < 2 * up * up) this.name = fr < 0.4 ? 'walk' : 'trot'
     const name = this.name, lands = LANDS[name === 'gallop' && (flight || this.over) ? 'leap' : name], ease = first ? 1 : 1 - Math.exp(-7 * dt)
-    this.D += ((flight && this.burst < 0.7 ? 0.41 : dutyOf(name, v, h) * (name === 'gallop' ? this.dials.ground ?? 1 : 1)) - this.D) * ease; this.SL += (strideOf(name, v, h) * this.dials.stride * (this.dials.steps?.[NAMES.indexOf(name)] ?? 1) * (1 + 0.035 * this.vary) - this.SL) * (first ? 1 : 1 - Math.exp(-9 * dt)); if (first) for (const n of NAMES) { this.mix[n].x = name === n ? 1 : 0; this.mix[n].v = 0 } this.walk = this.mix.walk.to(name === 'walk' ? 1 : 0, 10, dt); this.trot = this.mix.trot.to(name === 'trot' ? 1 : 0, 10, dt); this.run = this.mix.gallop.to(name === 'gallop' ? 1 : 0, 10, dt)
+    this.D += ((flight && this.burst < 0.7 ? 0.41 : dutyOf(name, v, h) * (name === 'gallop' ? this.dials.ground ?? 1 : 1)) - this.D) * ease; this.SL += (strideOf(name, v, h) * this.dials.stride * (this.dials.steps?.[NAMES.indexOf(name)] ?? 1) * (1 + 0.035 * this.vary) * (1 - clamp(Math.abs(this.drag.x)) * (0.3 - 0.16 * this.vary)) - this.SL) * (first ? 1 : 1 - Math.exp(-9 * dt)); if (first) for (const n of NAMES) { this.mix[n].x = name === n ? 1 : 0; this.mix[n].v = 0 } this.walk = this.mix.walk.to(name === 'walk' ? 1 : 0, 10, dt); this.trot = this.mix.trot.to(name === 'trot' ? 1 : 0, 10, dt); this.run = this.mix.gallop.to(name === 'gallop' ? 1 : 0, 10, dt)
     const D = this.D, SL = this.SL, was = this.go, busy = L > 0.02; this.go = !busy && v > (was ? 0.07 : 0.12); const go = this.go; let rate = go ? v / SL : 0
     if (first) { this.yH = k.hip[1]; this.begin(v, lands) }
     if (go && !was && !first) this.wake(lands, flight)
@@ -136,9 +137,11 @@ export class Walker implements Gait {
     // The trunk has its own count that follows the feet: when they hurry or wait, its sway changes softly.
     if (first) { this.beat = this.ph; this.tempo = rate } this.tempo += (rate + 7 * cyc(this.ph - this.beat) - this.tempo) * (1 - Math.exp(-dt * 16)); this.beat += this.tempo * dt
     // ---- Feet
+    const hung = this.pulled ? (this.pulled > 0 ? 0 : 1) : -1, skids = this.brace.to(at.brace ?? 0, 9, dt) > 0.35; if (this.hung >= 0 && hung !== this.hung) this.free(this.hung); this.hung = hung; if (!skids && this.skidding) for (let i = 0; i < 4; i++) this.free(i); if (skids && !this.skidding) for (const t of feet) { t.T = 0; t.drag = false; t.dust = 0 } this.skidding = skids
+    if (vRaw < -0.7 && !first && !skids && !this.backs) for (const [i, t] of feet.entries()) { if (!t.air) this.lift(t, 0.5); t.ph = 0.5; t.hop = false; t.rate = 0.5 / (i < 2 ? 0.3 : 0.23) } this.backs = vRaw < -0.7
     const lying = this.lies0(L), air = +feet[0].air + +feet[1].air + +feet[2].air + +feet[3].air
     for (let i = 0; i < 4; i++) {
-      const t = feet[i]!, l = f.legs[i]!, hind = i < 2, Di = (i === this.limp ? 0.72 : 1) * D * (1 + 0.03 * t.n3); l.knee = 0; t.own = 0
+      const t = feet[i]!, l = f.legs[i]!, hind = i < 2, Di = (i === this.limp ? 0.72 : 1) * D * (1 + 0.03 * t.n3); l.knee = 0; if (i === hung || skids || (this.kicking && i === this.kicks0)) continue; t.own = 0
       if (t.late < 0) t.late = 0
       const want = cyc(this.ph - lands[i]! - t.ph)
       if (go && !t.air && !hind && this.spring && flight && this.burst < 0.4) t.rate = this.burst < 0.1 ? 0 : Math.max(rate, 2.4); else if (go && t.air && !hind && this.spring && this.burst < 0.6) t.rate = Math.min((1 - t.d) / 0.5, Math.max(0, 0.86 - t.ph) / 0.1); else if (go) t.rate = t.air ? Math.max(rate * (1 + clamp(want * 6, -0.45, 0.8)), (1 - t.d) / (flight && this.burst < 1 ? 1.6 : 0.42)) : rate; if (go && t.air) t.rate = Math.min(t.rate, (1 - t.d) / 0.27)
@@ -163,7 +166,7 @@ export class Walker implements Gait {
       }
     }
     // ---- What single fore legs do on their own: stamp, scrape. Then lying down.
-    this.solo(dt)
+    this.solo(dt); if (hung >= 0) this.trail(hung, dt, mx, mz); if (at.kick !== undefined && at.kick < KICK) this.strike(at.kick, hung < 0 ? (this.uneven(3) > 0 ? 0 : 1) : 1 - hung); else this.kicking = 0; if (skids) this.skid(dt, v, w)
     // ---- Trunk
     this.trunk(dt, v, w, go, first, lying); if (first) { mood.settle(at, this.going); this.trunk(dt, v, w, go, true, this.lies0(mood.lying)) }
     // ---- Head and all the rest
@@ -173,9 +176,9 @@ export class Walker implements Gait {
     this.fill(); this.fresh = false
     if (this.bite && this.bite.k > 0.001 && this.dials.build?.mouth) snap(rig, f, this.pose, this.bite, this.dials.build.mouth, this.lx, this.lz, this.y0, this.yaw); else rig.pose(f, this.pose)
     // A hoof that cannot reach the ground does not stand on it: one that just came down waits a moment longer, one at its end lets go.
-    for (let i = 0; i < 4; i++) { const t = feet[i]!, l = f.legs[i]!; if (t.air || t.own || l.knee > 0 || L > 0.4 || l.miss < 0.0015) continue; const early = t.s < 0.3, x = t.x, y = t.y, z = t.z, turned = t.yaw, roll = t.roll; this.waits++; this.lift(t, D); if (early) { t.ph = lerp(D, 1, 0.985); this.fly(i, t, go, v, w, D * SL * (i < 2 ? 0.5 : 0.48)); const far = Math.hypot(t.x - x, t.z - z); t.x = x; t.y = y; t.z = z; t.yaw = turned; t.roll = roll; if (far > 0.05) { this.lift(t, D); t.ph = D; t.hop = !(this.over && this.over.top > 0 && !this.over.done && this.time > -this.over.T / 2 - 0.4) } } this.pose.down &= ~(1 << i) }
+    for (let i = 0; i < 4; i++) { const t = feet[i]!, l = f.legs[i]!; if (t.air || t.own || skids || l.knee > 0 || L > 0.4 || l.miss < 0.0015) continue; const early = t.s < 0.3, x = t.x, y = t.y, z = t.z, turned = t.yaw, roll = t.roll; this.waits++; this.lift(t, D); if (early) { t.ph = lerp(D, 1, 0.985); this.fly(i, t, go, v, w, D * SL * (i < 2 ? 0.5 : 0.48)); const far = Math.hypot(t.x - x, t.z - z); t.x = x; t.y = y; t.z = z; t.yaw = turned; t.roll = roll; if (far > 0.05) { this.lift(t, D); t.ph = D; t.hop = !(this.over && this.over.top > 0 && !this.over.done && this.time > -this.over.T / 2 - 0.4) } } this.pose.down &= ~(1 << i) }
     const b = this.pose.bones, q = this.pose.hoofs; this.rideH = f.hipY; this.rideF = f.bladeY
-    for (let i = 0; i < 4; i++) { const t = feet[i]!, a = LEG[i]! * 7, j = a + (i < 2 ? 0 : 7); this.joint[i]![0] = b[j + 6]! - this.localZ(this.x, this.z); this.joint[i]![1] = b[j + 5]!; this.legZ[i] = b[a + 6]! - this.localZ(this.x, this.z); t.roll = f.legs[i]!.roll; const p = i * 4; q[p] = t.x; q[p + 1] = t.y; q[p + 2] = t.z; q[p + 3] = t.air || t.own > 0 || f.legs[i]!.knee > 0 || (i < 2 && mood.lying > 0.46) ? 0 : 1 }
+    for (let i = 0; i < 4; i++) { const t = feet[i]!, a = LEG[i]! * 7, j = a + (i < 2 ? 0 : 7); this.joint[i]![0] = b[j + 6]! - this.localZ(this.x, this.z); this.joint[i]![1] = b[j + 5]!; this.legZ[i] = b[a + 6]! - this.localZ(this.x, this.z); t.roll = f.legs[i]!.roll; const p = i * 4; q[p] = t.x; q[p + 1] = t.y; q[p + 2] = t.z; q[p + 3] = t.air || t.own > 0 || (this.skidding && t.drag) || f.legs[i]!.knee > 0 || (i < 2 && mood.lying > 0.46) ? 0 : 1 }
     return this.pose
   }
   private localZ(x: number, z: number) { return (x - this.lx) * Math.sin(this.yaw) + (z - this.lz) * Math.cos(this.yaw) - this.ox * Math.sin(this.yaw) - this.oz * Math.cos(this.yaw) }
@@ -262,6 +265,36 @@ export class Walker implements Gait {
     return Math.max(rate, B.top > 0 ? 2.45 : 1.6)
   }
   private low() { return clamp((1.06 - this.yF) / 0.08) }
+  private hung = -1; private readonly brace = new Spring(); private skidding = false; private backs = false; private kicking = 0; private kicks0 = 0; private readonly skids = [0, 0.55, 0.3, 0.8]
+  /** Called while a paw slides over the ground. */ onSkid?: (x: number, z: number, speed: number) => void
+  /** A foot goes back to its own work: it is picked up and set down where it belongs. */
+  private free(i: number) { const t = this.feet[i]!; t.own = 0; if (t.air) return; this.lift(t, this.go ? this.D : 0.5); t.ph = t.d; t.rate = (1 - t.d) / 0.26 }
+  /** The leg somebody has in his teeth: stretched out behind, off the ground, jerked to and fro. */
+  private trail(i: number, dt: number, mx: number, mz: number) {
+    const t = this.feet[i]!, s = Math.sin(this.yaw), c = Math.cos(this.yaw), b = this.base(i, this.b2), k = 1 - Math.exp(-dt * 13), p = this.beat * TAU, lx = b[0] * 1.15, lz = b[1] - 0.46 + 0.06 * Math.sin(p), gx = this.x + lx * c + lz * s, gz = this.z - lx * s + lz * c
+    t.air = false; t.own = 1; t.x += mx; t.z += mz; t.x += (gx - t.x) * k; t.z += (gz - t.z) * k; t.y += (this.ground(t.x, t.z) + 0.05 + 0.04 * Math.sin(p + 1.3) - t.y) * k; t.yaw += wrap(this.yaw - t.yaw) * k; t.roll += (0.75 - t.roll) * k; t.s = 0.42; t.push = 0; t.ph = this.D
+  }
+  /** Strikes out backwards with one hind leg: drawn up, out, and down again. */
+  private strike(q: number, i: number) {
+    const t = this.feet[i]!, s = Math.sin(this.yaw), c = Math.cos(this.yaw), b = this.base(i, this.b2); if (!this.kicking) { this.kicks0 = i; t.air = false; t.fx = this.localX(t.x, t.z); t.fz = this.localZ(t.x, t.z); t.fy = t.y - this.ground(t.x, t.z) } this.kicking = 1
+    const u = q / KICK, up = smooth(u / 0.3), out = smooth((u - 0.26) / 0.2), back = smooth((u - 0.52) / 0.48), z1 = b[1] + 0.02, lx = lerp(lerp(t.fx, b[0], up), b[0] * 1.35, out * (1 - back)), lz = lerp(lerp(lerp(t.fz, z1, up), b[1] - 0.86, out), b[1], back), y = lerp(lerp(lerp(t.fy, 0.34, up), 0.62, out), 0, back)
+    t.x = this.x + lx * c + lz * s; t.z = this.z - lx * s + lz * c; t.y = this.ground(t.x, t.z) + Math.max(0, y); t.yaw = this.yaw; t.roll = lerp(lerp(1.2 * up, 0.5, out), 0, back); t.own = u < 0.98 ? 1 : 0; t.s = 0.5; t.push = 0; t.ph = 0
+  }
+  /** All four paws against it: they stand until the body has left them behind, slide after it, and jump ahead again one after the other. */
+  private skid(dt: number, v: number, w: number) {
+    const s = Math.sin(this.yaw), c = Math.cos(this.yaw), RATE = 1.5 + 0.28 * Math.min(v, 4), AIR = 0.3
+    for (let i = 0; i < 4; i++) {
+      const t = this.feet[i]!, hind = i < 2, b = this.base(i, this.b2), lx = b[0] * (hind ? 1.5 : 1.7), lz = b[1] + (hind ? 0.2 : 0.3), was = this.skids[i]!, u = (this.skids[i] = (was + RATE * dt * (v > 0.5 || Math.abs(w) > 0.6 ? 1 : 0)) % 1); t.air = false; t.own = 0; t.s = 0.3
+      const gx = this.x + lx * c + lz * s, gz = this.z - lx * s + lz * c
+      if (u < AIR) {
+        if (was > u || !t.T) { t.fx = this.localX(t.x, t.z); t.fz = this.localZ(t.x, t.z); t.fy = t.y - this.ground(t.x, t.z); t.T = 1 } const e = smooth(u / AIR), far = clamp(v * 0.09, 0, 0.24), x = lerp(t.fx, lx, e), z = lerp(t.fz, lz + far, e)
+        t.x = this.x + x * c + z * s; t.z = this.z - x * s + z * c; t.y = this.ground(t.x, t.z) + 0.09 * Math.sin(Math.PI * u / AIR); t.roll = 0.6 * Math.sin(Math.PI * u / AIR); t.own = 1; t.push = 0; continue
+      }
+      if (t.T) { t.T = 0; this.pose.down |= 1 << i; this.onSkid?.(t.x, t.z, v) }
+      const dx = gx - t.x, dz = gz - t.z, d = Math.hypot(dx, dz), slack = 0.13; t.push = 0.5; t.roll *= Math.exp(-dt * 14); t.yaw += wrap(this.yaw - t.yaw) * (1 - Math.exp(-dt * 10)); t.drag = false
+      if (d > slack) { const e = (d - slack) / d; t.x += dx * e; t.z += dz * e; t.drag = true; t.dust -= dt; if (t.dust < 0) { t.dust = 0.055; this.onSkid?.(t.x, t.z, Math.min(v, 5)) } } t.y = this.ground(t.x, t.z)
+    }
+  }
   /** Stamping and scraping with a fore foot, and the folding of the fore legs when it lies down. */
   private solo(dt: number) {
     const m = this.mood, i = m.first === 2 ? 3 : 2, t = this.feet[i]!, S = Math.sin(this.yaw), C = Math.cos(this.yaw)
@@ -341,7 +374,9 @@ export class Walker implements Gait {
     const lx = this.ox * c - this.oz * s, lz = this.ox * s + this.oz * c; f.x = lx + this.sway.x + mood.lean + this.side.to(on1 * ((a.push - b.push) * 0.43 + (c1.push - d.push) * 0.57) * (0.026 * W + 0.006 * T), 13, 0.6, dt) + sit * 0.05; f.z = lz + this.surge.x + (lying ? lying.back : 0) - clamp(this.squat.x, 0, 0.1) * 0.35 * Math.sign(this.a || 1) - mood.grazing * 0.02
     f.hipY = yH - this.y0; f.bladeY = yF - this.y0; f.sink = mood.sink
     // Who has somebody hanging at the thigh sinks there, leans to him and is drawn round.
-    const drag = this.drag.to(this.pulled, 6, dt); if (Math.abs(drag) > 0.001) { f.hipY -= 0.16 * Math.abs(drag); f.hipRoll -= 0.16 * drag; f.hipYaw -= 0.14 * drag; f.hipPitch += 0.1 * Math.abs(drag) }
+    if (this.pulled && !this.drag0) this.drag.v += 12 * this.pulled; this.drag0 = this.pulled !== 0; const drag = this.drag.to(this.pulled, 6, dt); if (Math.abs(drag) > 0.001) { const a = Math.abs(drag); f.hipY -= 0.2 * a; f.hipRoll -= 0.2 * drag; f.hipYaw -= 0.2 * drag; f.hipPitch += 0.12 * a; f.x += 0.05 * drag; if (this.kicking) { const u = Math.sin(Math.PI * clamp((this.kickT ?? 9) / KICK)); f.hipY += 0.1 * u; f.hipPitch -= 0.14 * u } }
+    // Dragged along: low behind, the weight against it.
+    const br = this.brace.x; if (br > 0.01) { f.hipY -= 0.3 * br; f.bladeY -= 0.16 * br; f.z -= 0.12 * br; f.hipPitch += 0.24 * br }
   }
   /** What the feet carry now and what that does to both ends of the trunk. */
   private carry(dt: number, v: number, go: boolean, first: boolean, quiet: number) {
@@ -385,8 +420,8 @@ export class Walker implements Gait {
   held(h: Hold | null, size: number) { const F = this.fall; if (!F) return false; F.hold = h; F.size = size; return true }
   /** Middle and turn of the trunk of one that lies. */
   middle(at: Vector3, turn: Quaternion, size: number) { const F = this.fall; if (!F) return false; F.size = size; F.trunk(at, turn); return true }
-  /** Who has it by the leg, see fall.ts. */ fence: Float32Array | null = null
-  private lies(dt: number, at: Stand): Pose { const F = this.fall!; F.fence = this.fence; if (at.act !== 'fall') { this.fall = null; this.start(at); return this.one(dt, at, this.ground) } for (let i = 0; i < 420 && !F.moved && !F.still && F.t < Math.min(at.since, 7) - 0.4; i++) F.step(1 / 60, this.ground, at, this.pose); F.step(dt, this.ground, at, this.pose); const q = this.pose.hoofs; for (let i = 0; i < 4; i++) q[i * 4 + 3] = 0; this.lx = at.x; this.lz = at.z; this.lyaw = at.yaw; return this.pose }
+  /** Everybody who has his teeth in it, see fall.ts. */ readonly fences = new Map<number, Float32Array>(); private fenced: Float32Array | null = null
+  private lies(dt: number, at: Stand): Pose { const F = this.fall!; if (!this.fences.size) F.fence = null; else { let n = 0; for (const a of this.fences.values()) n += a.length; if (this.fenced?.length !== n) this.fenced = new Float32Array(n); n = 0; for (const a of this.fences.values()) { this.fenced.set(a, n); n += a.length } F.fence = this.fenced } if (at.act !== 'fall') { this.fall = null; this.start(at); return this.one(dt, at, this.ground) } for (let i = 0; i < 420 && !F.moved && !F.still && F.t < Math.min(at.since, 7) - 0.4; i++) F.step(1 / 60, this.ground, at, this.pose); F.step(dt, this.ground, at, this.pose); const q = this.pose.hoofs; for (let i = 0; i < 4; i++) q[i * 4 + 3] = 0; this.lx = at.x; this.lz = at.z; this.lyaw = at.yaw; return this.pose }
 
   /** The same movement without a memory, for baked and far bodies: level ground, the moment of the stride from the way walked, everything else from the seconds since the act began. Made once an act and speed, then only read. */
   sample(at: Stand, out: Pose): Pose {

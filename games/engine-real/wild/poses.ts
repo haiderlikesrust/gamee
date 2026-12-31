@@ -47,7 +47,7 @@ export class Mood {
   private n: number; private act: Act = 'still'; private actT = 0; private lastGraze = 99; private t = 0
   private earT = [0.6, 1.7]; private earTo = [0.2, 0.5]; private lookT = 2; private lookTo = 0; private blinkT = 3; private blink = 9; private flyT: number; private swishT = 4; private swish = 9
   private bite = 9; private biteT = 0; private bites = 6; private raise = 0; private nextUp: number; private need = 0; private wind = 0; private chewT = 0; private chewing = 0; private stampT = 1.2; private queue: Play[] = []; private pawing = 0; private lieRate = 0; private nibble = 0
-  private hitT = 9; private readonly nose0: number
+  private hitT = 9; private readonly nose0: number; private tornT = 0
   /** For a body that is no deer: neck from its root to the skull, and nose from there, in metres. */
   constructor(seed: number, private readonly b: Build | null = null, private readonly neckLong = 0.572) { this.nose0 = b ? Math.hypot(b.nose[1], b.nose[2]) : 0.4; this.n = (seed * 2654435761) >>> 0 || 1; this.haunch = this.dice() < 0.5 ? 1 : -1; this.first = this.dice() < 0.5 ? 2 : 3; this.flyT = 5 + 9 * this.dice(); this.nextUp = 14 + 18 * this.dice(); this.wind = this.dice() * 4 }
   /** Own dice: the picture never takes from the dice of the game. */
@@ -101,10 +101,13 @@ export class Mood {
       if (!own) { up = lerp(up, H.walk[0], m * (alert ? 0.6 : 1)); nose = lerp(nose, H.walk[1], m); up = lerp(up, H.trot[0], g.trot); nose = lerp(nose, H.trot[1], g.trot); up = lerp(up, H.run[0], g.run); nose = lerp(nose, H.run[1], g.run) }
       if (at.act === 'howl') { const e = window(this.actT % 7.2, 0.9, 4.3, 5.4, 0.9); up = lerp(H.still[0], up, 0.35 + 0.65 * e); nose = lerp(H.still[1], nose, e); w = 3.6 } if (at.act === 'warn' || at.act === 'stalk') w = 5
     }
+    // Somebody hangs at its hind leg: the head flies up and back to him, then forward again to get away, over and over.
+    const pull = at.pulled ?? 0, torn = Math.abs(pull) > 0.05; this.tornT = torn ? this.tornT + dt : 0; const back = torn ? Math.max(window(this.tornT, 0.12, 0.5, 0.85, 0.12), window((this.tornT + 0.35) % 1.25, 0.3, 0.6, 0.95, 0.3) * 0.8) : 0
+    if (torn) { up = lerp(1.0, 1.3, back) - 0.25 * window((this.tornT + 0.1) % 1.25, 0.2, 0.3, 0.55, 0.2); nose = lerp(-0.3, 0.12, back); w = 11; yaw = lerp(yaw, Math.sign(pull) * 2.1, back) }
     up += g.leap
     // Lying down: nose to the ground first. Getting up: the head swings forward and down, the rump comes up.
     if (moving) { const b = rising ? window(L, 0.86, 0.9, 1.02, 0.42) : window(L, 0.12, 0.3, 0.62, 0.12); up -= (rising ? 0.75 : 0.7) * b; nose -= 0.2 * b; w = 5 }
-    let roll = 0, jaw = 0, earFlat = 0, extraYaw = 0; const howls = b?.prey && at.act === 'howl' ? window(this.actT % 7.2, 1.0, 4.2, 4.7, 0.35) : 0
+    let roll = 0, jaw = torn ? 0.1 + 0.08 * back : 0, earFlat = torn ? 0.6 : 0, extraYaw = 0; const howls = b?.prey && at.act === 'howl' ? window(this.actT % 7.2, 1.0, 4.2, 4.7, 0.35) : 0
     if (b?.prey) { jaw += 0.3 * howls + (at.act === 'warn' ? 0.09 + 0.03 * Math.sin(this.t * 23) : at.act === 'charge' ? 0.24 : 0) + g.run * 0.12; earFlat += 0.55 * howls + (at.act === 'warn' ? 0.7 : at.act === 'stalk' ? 0.25 : 0); this.flyT = Math.max(this.flyT, 0.5) }
     // ---- Small acts
     this.flyT -= dt * (calm ? 1 : 0); if (this.flyT < 0 && this.play === null) { const d = this.dice(); this.flyT = 7 + 13 * this.dice(); this.ask(d < 0.62 ? 'fly-ear' : d < 0.84 ? 'fly-head' : d < 0.93 && !eats ? 'fly-flank' : L > 0 ? 'fly-ear' : 'stamp'); this.swish = 0 }

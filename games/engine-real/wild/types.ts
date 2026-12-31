@@ -35,7 +35,11 @@ export interface Stand { // written into, never allocated while playing
   look: number // where head and ears turn, yaw in the world; NaN: nothing special
   side?: 1 | -1 | 0 // falling: it comes to lie on its left (1) or right side, its back on that side of it. 0 or nothing: the body decides
   grip?: Grip | null // a beast of prey that has its teeth in another animal
-  pulled?: number // somebody hangs at its hind quarters: how hard, plus on its left
+  pulled?: number // somebody hangs at its hind leg: how hard, plus on its left. That leg trails behind and does not step any more
+  kick?: number // seconds since it began to strike out with the free hind leg. Nothing or 9: it does not
+  brace?: number // a beast of prey that is dragged along by what it holds: 0 runs with it .. 1 all paws against it
+  gore?: number // how much blood its muzzle has, 0 to 1
+  eaten?: number // how much of it is gone, 0 to 1
 }
 export interface Animal { herd: number; i: number; kind: Kind; q: number; sex: 'male' | 'female' | 'young'; seed: number; giant: boolean } // q: trophy 0..1, same everywhere
 export interface Herd { id: number; kind: Kind; size: number; gone: ReadonlySet<number>; rest: boolean; alarm: number }

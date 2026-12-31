@@ -69,6 +69,7 @@ class Body implements Beast {
       const s = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })), hold = new THREE.Group(); s.castShadow = true; hold.add(s); this.caster.add(coat.hold('head', hold))
     }
     this.trails = coat.trail(this.horn?.geometry); this.caster.userData.ball = new THREE.Sphere(new THREE.Vector3(0, 1, 0.2), 2.1); this.object.name = `${a.kind} ${herd}.${i}`; this.object.traverse((o) => { o.userData.noBounce = true }); this.object.scale.setScalar(this.size); this.caster.scale.setScalar(this.size)
+    this.walker.onSkid = (x, z, speed) => w.stir.skid(x * this.size, z * this.size, this.way0, speed * this.size)
     this.walker.onStep = (leg, x, z, speed) => { void leg; w.stir.step(x * this.size, z * this.size, this.at.yaw, speed * this.size); w.onStep?.(a.kind, x * this.size, z * this.size, speed) }
   }
   readonly size: number; private readonly tone: number; private readonly tempo: number; private readonly nose: V3
@@ -79,7 +80,7 @@ class Body implements Beast {
     const k = this.tone * (1 + 0.047 * clamp((12 - n) / 9)); c.uniforms.uTone.value.setScalar(k); this.level = hero ? 'hero' : 'near'; c.flesh = dots > (c.flesh ? 60 : 80) * (this.w.ctx.renderer.quality ? 1 : 1.7) ? (this.sheet ??= this.den.flesh.own()) : null
   }
   step(dt: number) {
-    const s = this.size, a = this.at, o = this.own, h = this.w.land, tempo = this.tempo; o.x = a.x / s; o.z = a.z / s; o.yaw = a.yaw; o.speed = a.speed / s / tempo; o.way = a.way / s; o.act = a.act; o.since = a.since * tempo; o.fear = a.fear; o.look = a.look; o.pulled = a.pulled; o.side = a.side; if (this.fresh) { this.fresh = false; this.walker.start(o) }
+    const s = this.size, a = this.at, o = this.own, h = this.w.land, tempo = this.tempo; o.x = a.x / s; o.z = a.z / s; o.yaw = a.yaw; o.speed = a.speed / s / tempo; o.way = a.way / s; o.act = a.act; o.since = a.since * tempo; o.fear = a.fear; o.look = a.look; o.pulled = a.pulled; o.side = a.side; o.kick = a.kick; o.brace = a.brace; if (this.fresh) { this.fresh = false; this.walker.start(o) }
     const p = (this.pose = this.walker.step(dt * tempo, o, (x, z) => h.height(x * s, z * s) / s)); this.object.position.set(a.x, h.height(a.x, a.z), a.z); this.object.rotation.y = a.yaw; this.caster.position.copy(this.object.position); this.caster.rotation.y = a.yaw; const m = this.walker.life, gone = this.at.act === 'fall' ? Math.min(1, Math.max(0, (this.at.since - 0.6) / 1.5)) : 0; this.coat.pose(p, this.at.act === 'fall' ? 0.04 * gone : m.breath * (0.006 + 0.014 * m.effort), this.at.act === 'fall' ? -0.03 * gone : 0.1 * Math.min(1, Math.max(0, (this.at.speed - 3) / 5))); this.eyes.pose(p)
   }
   /** Out of the nostrils while it breathes out. */
@@ -87,12 +88,13 @@ class Body implements Beast {
     const m = this.walker.life; if (m.puff) { this.blows = this.at.speed > 5 ? 0.12 : 0.75; this.next = 0 } if (this.blows <= 0) return; this.blows -= dt
     const b = this.pose.bones, a = HEAD * 7; for (this.next -= dt; this.next <= 0; this.next += 0.045) { Q.set(b[a]!, b[a + 1]!, b[a + 2]!, b[a + 3]!); this.point(V.set(0.012, this.nose[1] - 0.012, this.nose[2] - 0.012).applyQuaternion(Q).add(W.set(b[a + 4]!, b[a + 5]!, b[a + 6]!))); W.set(0, -0.35, 1).normalize().applyQuaternion(Q).applyAxisAngle(Y, this.at.yaw); stir.breath(V, W, m.effort, this.at.speed * 0.6) }
   }
+  /** The way it really goes, for one that is dragged. */ private get way0() { return this.at.grip?.way ?? this.at.yaw }
   private point(v: THREE.Vector3) { return v.multiplyScalar(this.size).applyAxisAngle(Y, this.at.yaw).add(this.object.position) }
   /** Its teeth stay in the skin of the other one, which has moved already in this picture. */ private teeth: Held | null = null
   grab(dt: number, g: Grip, prey: Body) {
-    const h = (this.teeth ??= new Held()), a = this.at, [root, neck] = this.walker.arm, s = this.size; prey.skin(g.spot, g.side, V, W); h.place(dt, g, V, prey.at.x, prey.at.z, a.yaw, neck * s * 0.97, root * s, a); h.floor = this.w.land.height(V.x, V.z); this.walker.bite = h.aim(dt, g, V, s); if (this.pose) prey.walker.fence = fenceOf(this.pose, s, (v) => this.point(v), prey.size, prey.walker.fence)
+    const h = (this.teeth ??= new Held()), a = this.at, [root, neck] = this.walker.arm, s = this.size; prey.skin(g.spot, g.side, V, W); h.place(dt, g, V, prey.at.x, prey.at.z, a.yaw, neck * s * 0.97, root * s, a); h.floor = this.w.land.height(V.x, V.z); this.walker.bite = h.aim(dt, g, V, s, a.brace); if (this.pose) { const f = prey.walker.fences, key = this.herd * 1000 + this.i; f.set(key, fenceOf(this.pose, s, (v) => this.point(v), prey.size, f.get(key) ?? null)) }
   }
-  loose() { this.teeth = null; this.walker.bite = null }
+  loose() { if (this.teeth) for (const s of this.w.others()) s.walker.fences.delete(this.herd * 1000 + this.i); this.teeth = null; this.walker.bite = null }
   /** A place on its skin in the world, and the way out of it. */
   skin(spot: keyof typeof SPOTS, side: 1 | -1, at: THREE.Vector3, out: THREE.Vector3) { const d = this.den, key = side > 0 ? spot : `-${spot}`; let v = d.spots.get(key); if (v === undefined) d.spots.set(key, (v = spotOf(d.raw, SPOTS[spot], side))); onSkin(d.raw, d.file.bones, this.pose, v, at, out); this.point(at); out.applyAxisAngle(Y, this.at.yaw) }
   /** For somebody who lifts it: what holds it, null when he lets go. */ aloft = false
@@ -128,6 +130,7 @@ export class Wilds implements Wild {
       this.dens.set(k, { spots: new Map(), species, raw, file, maps, table: t, flesh: new Flesh(raw, [file.levels[1]!.index!.array, file.shell.index!.array, file.strips.attributes.aNear!.array]), flocks: [flock(2, 40), flock(3, 60)] }); progress?.(++done / kinds.length)
     }
   }
+  others() { const out: Body[] = []; for (const s of this.seen.values()) if (s.body) out.push(s.body); return out }
   beast(herd: number, i: number): Body | null { return this.seen.get(herd * 1000 + i)?.body ?? null }
 
   frame(dt: number, time: number, eye: THREE.Camera) {
@@ -142,7 +145,7 @@ export class Wilds implements Wild {
     }
     rank.sort((a, b) => b.dots - a.dots); let hero = 0, near = 0, body: Body | null = null; const flocks = new Set<Flock>(); for (const d of this.dens.values()) for (const f of d.flocks) { f.begin(); flocks.add(f) }
     // Who has his teeth in another one moves after that one.
-    for (const s of rank) if (s.at.grip) { const g = s.at.grip, p = rank.findIndex((o) => o.herd === g.herd && o.i === g.i), me = rank.indexOf(s); if (p > me) { rank.splice(p + 1, 0, s); rank.splice(me, 1) } }
+    if (rank.some((s) => s.at.grip)) for (const s of rank.slice()) if (s.at.grip) { const g = s.at.grip, p = rank.findIndex((o) => o.herd === g.herd && o.i === g.i), me = rank.indexOf(s); if (p > me) { rank.splice(p + 1, 0, s); rank.splice(me, 1) } }
     for (const s of rank) {
       const den = s.den, had = s.body, want = s.dots > this.least * (had ? 0.85 : 1) && hero + near < this.budget.hero + this.budget.near, first = want && s.dots > HERO * (had?.level === 'hero' ? 0.8 : 1) && hero < this.budget.hero
       if (want) {

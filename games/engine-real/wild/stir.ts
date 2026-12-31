@@ -44,6 +44,16 @@ export class Stir {
     // Damp earth hardly gives dust: a breath of it, close to the ground.
     if (hard > 0.3) { const p = this.fx.sprites.next('wisp'); p.x = x + r.range(-0.1, 0.1); p.y = y + 0.05; p.z = z + r.range(-0.1, 0.1); p.vx = bx * 0.7 + r.range(-0.4, 0.4); p.vy = r.range(0.05, 0.2); p.vz = bz * 0.7 + r.range(-0.4, 0.4); p.size = r.range(0.2, 0.34); p.grow = 1.8; p.life = r.range(0.5, 0.9); p.alpha = 0.02 * hard; p.drag = 3; p.color('#5b4632', 0.15); p.soft = 0.2; p.floor = y; this.fx.sprites.put() }
   }
+  /** A paw slides over the ground: it pushes earth and leaves before it. way: where it is dragged to. */
+  skid(x: number, z: number, way: number, speed: number) {
+    const u = press.uPress.value; u[6 + this.print]!.set(x, z, 0.17, 1); this.prints[this.print] = 0; this.print = (this.print + 1) % 6
+    if (speed < 0.6) return; const r = this.r, y = this.land.height(x, z), s = Math.sin(way), c = Math.cos(way), all = this.list.length - this.floating, n = Math.round((3 + 2.2 * Math.min(speed, 4)) * this.fx.share(x, y, z))
+    for (let i = 0; i < n; i++) {
+      const l = this.list[this.floating + this.next]!; this.next = (this.next + 1) % all; const a = r.next() * TAU, v = speed * r.range(0.35, 1.15)
+      l.x = x + Math.cos(a) * 0.07; l.z = z + Math.sin(a) * 0.07; l.y = y + 0.025; l.vx = s * v + Math.cos(a) * 0.8; l.vz = c * v + Math.sin(a) * 0.8; l.vy = r.range(0.5, 1.9) * (0.5 + 0.12 * speed); l.va = r.range(-9, 9); l.vb = r.range(-12, 12); l.size = l.crumb ? r.range(0.012, 0.042) : r.range(0.05, 0.088); l.how = FLY; l.t = 0; l.life = r.range(5, 9)
+    }
+    const p = this.fx.sprites.next('wisp'); p.x = x; p.y = y + 0.04; p.z = z; p.vx = s * speed * 0.4; p.vy = 0.12; p.vz = c * speed * 0.4; p.size = 0.22; p.grow = 1.9; p.life = 0.7; p.alpha = 0.02; p.drag = 3; p.color('#5b4632', 0.15); p.soft = 0.2; p.floor = y; this.fx.sprites.put()
+  }
   /** One small cloud out of a nostril. share: how hard it breathes. */
   breath(at: THREE.Vector3, way: THREE.Vector3, share: number, speed = 0) {
     if (this.cold <= 0.02) return; const r = this.r, p = this.fx.sprites.next('smoke'), v = 0.55 + 0.7 * share
