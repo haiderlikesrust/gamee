@@ -82,7 +82,7 @@ export const HUNT = {
 export const ANGER = {
   /** Chance that they come back after a shot at one of them, and that they stay at their food when he comes. */ returns: 0.65, guards: 0.6, /** How often in a hunt at the most, and seconds of quiet after each time. */ most: 3, rests: [44, 70],
   /** Seconds after they have run away until they come, they howl first, and how long they look for him. */ after: [4, 10], calls: 4.6, gives: 50, /** Metres a second on their way to him. */ trots: 5.4,
-  /** Metres from him at which they stand around him, and radians from one to the next. */ ring: 19, apart: 0.42, /** So near to their food they growl, and when he goes back so many metres they let him go. */ food: 15, lets: 2.5,
+  /** Metres from him at which they stand around him, and radians from one to the next. */ ring: 15.5, apart: 0.42, /** So near to their food they growl, and when he goes back so many metres they let him go. */ food: 15, lets: 2.5,
   /** Seconds it growls before it comes. Longer at their food and when it is nearer than `near`. */ warns: 2.8, close: 3.4, near: 13,
   /** Metres a second, radians a second it can turn on its way, and from `sure` metres on it hardly bends any more. */ fast: 7.2, turn: 2, sure: 11, bend: 0.01, /** Metres beside its line in which it catches him, and seconds it runs on. */ wide: 0.42, past: 0.9,
 }
