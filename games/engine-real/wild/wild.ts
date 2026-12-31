@@ -146,6 +146,13 @@ export class Wilds implements Wild {
       const flock = (level: 2 | 3, max: number) => { const f = new Flock(file, maps, species.coat, t, species.antlers ? { shape: antlers(species.antlers, 0.6, 5, level === 2 ? 1 : 2, raw.extra.antler), material: hornMaterial(), bone: HEAD } : null, level, max); this.object.add(f.object); return f }
       this.dens.set(k, { spots: new Map(), species, raw, file, maps, table: t, flesh: new Flesh(raw, [file.levels[1]!.index!.array, file.shell.index!.array, file.strips.attributes.aNear!.array]), flocks: [flock(2, 40), flock(3, 60)], cut: species.hide ? cutOf(raw) : undefined }); progress?.(++done / kinds.length)
     }
+    this.ahead()
+  }
+  /** What the first look at a body does not need: lashes, the inside of a carcass, a loose hide. Built once out of sight, so that the shaders are there before anybody plays. The first of them would stop the picture for most of a second. */
+  private ahead() { for (const d of this.dens.values()) if (d.cut) d.inside ??= inside(d.raw);
+    if (this.object.getObjectByName('ahead')) return; const g = new THREE.Group(); g.name = 'ahead'; g.visible = false; const dens = [...this.dens.values()], one = dens.find((d) => d.cut), more = dens.find((d) => d !== one && d.species.eye?.lashes)
+    for (const d of [one, more]) { if (!d) continue; const c = new Coat(d.file, d.maps, d.species.coat, { step: this.ctx.renderer.quality as 0 | 1 | 2 }); new Eyes(d.raw, c, d.species.eye ?? RED_EYE); if (d === one) { c.eaten(0.5, 1, () => (d.inside ??= inside(d.raw))); g.add(new Pelt(d.raw, c, d.cut!, 1, 1, 3).object) } g.add(c.object) }
+    g.traverse((o) => { o.userData.noBounce = true }); this.object.add(g)
   }
   /** Old bones of one of them on the ground. antlers: 0 none, else how strong. For the picture only: nobody runs into them. */
   rests(kind: Kind, x: number, z: number, yaw: number, seed = 1, horns = 0) {
