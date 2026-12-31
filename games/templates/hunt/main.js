@@ -95,7 +95,7 @@ function listen(ctx) {
     .on('turns', (m) => { sound.grunt(m, 1); hud.say('It turns on you. Shoot again, or step aside when it comes', 3.4); ctx.moment('boar-turned') })
     .on('charges', (m) => { sound.grunt(m, 2); hud.say('It is coming! Step aside', 2.4) })
     .on('past', () => { hud.say('It ran past you', 2.4); ctx.moment('charge-dodged') })
-    .on('rams', (m, side) => { hud.say('It knocked you down', 2.8); sound.knock(m); camera.jolt(side) })
+    .on('rams', (m, side) => { hud.say('It knocked you down', 2.8); sound.knock(m); if (m.kind === 'wolf') sound.growl(m, 1); camera.jolt(side) }).on('shoves', (m) => sound.growl(m, 1))
     .on('grazed', (m, _far, at, dir) => { sound.hit('beast', at); if (dir) scene.blood.hit(m, 'leg', at, dir); sound.grunt(m, 1) })
     .on('stopped', (m, _far, at, dir) => { sound.hit('beast', at); if (dir) scene.blood.hit(m, m.hit.zone, at, dir); scene.deer.beast(m.herd.id, m.i)?.struck(m.hit.zone, V.set(run.man.x, scene.land.height(run.man.x, run.man.z) + 1.4, run.man.z)); hud.say('Stopped', 2); ctx.moment('charge-stopped') })
     .on('growls', (m, why) => { sound.growl(m, 0); hud.say(why === 'food' ? 'They guard their food. Walk away, or shoot' : 'A wolf turns on you. Shoot, or step aside when it comes', 3.4); ctx.moment('wolf-turned') })
@@ -121,7 +121,7 @@ function picture(ctx, dt, alpha) {
   const pace = dt * ctx.time.scale, { man } = run; run.herds.alpha = alpha; time += pace
   // Prints appear as it runs.
   for (const m of run.herds.all) if (m.hit) { m.shown ??= 0; while (m.shown < m.hit.trail.length) { const p = m.hit.trail[m.shown++]; scene.blood.drip(m, p, m.shown); if (ctx.num('prints')) scene.prints.add(p.x, p.z, p.yaw) } }
-  hunter.frame(pace, alpha, coat); camera.dim = hidden(man); const sight = man.scoped ? aimed(man) : null; camera.target = sight?.at ?? null; hud.sight = sight ? pointed(man) : null; camera.threat = !!man.fall || run.herds.all.some((m) => m.rage || m.hit?.anger?.told); camera.frame(dt, alpha); posters.clear(ctx.camera.position, man); scene.blood.frame(pace); ctx.camera.updateMatrixWorld(); scene.deer.frame(pace, time, ctx.camera); hunter.tracks(); sound.frame(dt, run.air.wind, run.herds); hud.frame(dt, man.yaw, man.scoped)
+  hunter.frame(pace, alpha, coat); camera.dim = hidden(man); const sight = man.scoped ? aimed(man) : null; camera.target = sight?.at ?? null; hud.sight = sight ? pointed(man) : null; camera.leap = run.wolves?.herd.members.find((m) => m.at.maul)?.at.maul ?? null; camera.threat = !!man.fall || run.herds.all.some((m) => m.rage || m.hit?.anger?.told); camera.frame(dt, alpha); posters.clear(ctx.camera.position, man); scene.blood.frame(pace); ctx.camera.updateMatrixWorld(); scene.deer.frame(pace, time, ctx.camera); hunter.tracks(); sound.frame(dt, run.air.wind, run.herds); hud.frame(dt, man.yaw, man.scoped)
 }
 /** Without blood nobody sees how a hide comes off: the picture is dark meanwhile. */
 function hidden(man) { const b = man.beside, c = b?.clock ?? 0; return scene.stains.much || !b?.there || b.job !== 'skin' ? 0 : 0.97 * smooth(clamp((c - SKIN.knife) / 0.45)) * (1 - smooth(clamp((c - SKIN.rolled - 0.1) / 0.4))) }

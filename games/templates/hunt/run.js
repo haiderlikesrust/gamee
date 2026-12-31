@@ -1,6 +1,6 @@
 import { clamp } from '@ploot/engine'
 import { CAMP, placeOf, SOLID } from './camp.js'
-import { KIND, LAND, LEVEL, liftOf, RESTS } from './tune.js'
+import { KIND, LAND, LEVEL, liftOf, RESTS, THROWS } from './tune.js'
 import { blow } from './senses.js'
 import { createHerds } from './herds.js'
 import { createShots } from './shot.js'
@@ -45,7 +45,7 @@ export function createRun(ctx, { land, places, level, minutes, tags, rounds, shy
   /** A boar or a wolf has caught him: he goes down, and what he carried lies beside him. It costs him time and nothing else. */
   function rams(m, side) {
     const b = man.beside, c = man.load; man.beside = null; if (c) { man.load = null; c.up = false; c.at.x = man.x; c.at.z = man.z; c.at.yaw = man.face + (man.hand * Math.PI) / 2; Object.assign(c.old, c.at) } else if (b?.m.up) b.m.up = false
-    man.knock(m.at.yaw + side * 0.6); run.chain = 0; tell('rams', m, side)
+    const how = THROWS[m.kind]; man.knock(m.at.yaw + side * (how?.by ?? 0.6), { side, ...how }); run.chain = 0; tell('rams', m, side)
   }
   run.shots = shots
   /** Pulls the trigger. */
@@ -101,7 +101,7 @@ export function createRun(ctx, { land, places, level, minutes, tags, rounds, shy
     if (run.state === 'hunt') { run.time += dt; blow(air, base, run.time) }
     // He does not walk through them, neither standing nor lying.
     const at = man.blocks; at.length = 0; for (const o of SOLID) if (Math.abs(o.x - man.x) + Math.abs(o.z - man.z) < 5) at.push(o)
-    for (const m of herds.all) { const s = m.at; if (m.up || m.hit?.anger?.comes || m.rage?.comes || (wolves?.state === 'angry' && m.at.speed > 5) || Math.abs(s.x - man.x) + Math.abs(s.z - man.z) > 6) continue; const cx = Math.sin(s.yaw), cz = Math.cos(s.yaw), small = !!KIND[m.kind]?.hand, long = small ? 0.25 : m.kind === 'boar' ? 0.5 : 0.75; for (const k of [-long, 0, long]) at.push({ x: s.x + cx * k, z: s.z + cz * k, r: small ? 0.4 : 0.55 }) }
+    for (const m of herds.all) { const s = m.at; if (m.up || m.at.maul || m.hit?.anger?.comes || m.rage?.comes || (wolves?.state === 'angry' && m.at.speed > 5) || Math.abs(s.x - man.x) + Math.abs(s.z - man.z) > 6) continue; const cx = Math.sin(s.yaw), cz = Math.cos(s.yaw), small = !!KIND[m.kind]?.hand, long = small ? 0.25 : m.kind === 'boar' ? 0.5 : 0.75; for (const k of [-long, 0, long]) at.push({ x: s.x + cx * k, z: s.z + cz * k, r: small ? 0.4 : 0.55 }) }
     herds.step(dt, man, air); shots.step(dt); if (run.bang > 0 && (run.bang -= dt) <= 0) herds.shot(run.noise.x, run.noise.z)
     let near = null, far = REACH; if (!man.load) for (const m of herds.all) if (m.hit?.lies && !m.wolves && !m.home && !m.skinned && m.at.since > 2) { const d = Math.hypot(m.at.x - man.x, m.at.z - man.z); if (d < far) { far = d; near = m } } run.near = near
     const b = man.beside; if (b?.job === 'skin' || b?.job === 'hang') skinner.step(b); else if (b?.there && b.job !== 'take') carries(b); else if (b?.there) { if (!b.m.taken && b.t - b.at > 1.3) takes(b.m); if (b.t - b.at > STAY) { man.beside = null; man.crouched = false } }

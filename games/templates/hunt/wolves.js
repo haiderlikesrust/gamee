@@ -23,7 +23,7 @@ export function createWolves({ land, places, rng, herds, herd, say = () => {}, a
   /** From here on this file moves them, or herds.js again. */
   function leads(on) { herd.led = on; if (on) { pack = live(); pack[0].track = null; for (const m of pack) { m.path = m.to = null; m.spin = 0; m.state = 'calm' } return } for (const m of herd.members) if (!m.hit) { drops(m); m.path = m.to = null; m.turn = m.acc = 0; m.state = 'calm'; m.plan = 'look'; m.left = rng.range(1.5, 4); m.at.look = NaN } }
   /** It lets go. */
-  function drops(m) { m.at.grip = null; m.at.brace = 0 }
+  function drops(m) { m.at.grip = m.at.maul = null; m.at.brace = 0 }
   /** Quiet again, for so many seconds. */
   function rests(seconds) { const p = pack[0]?.at ?? herd; leads(false); herd.x = p.x; herd.z = p.z; wait = seconds; me.after = me.prey = me.held = null; to('rests') }
   /** A deer they held runs on, or lies where it lies. */
@@ -34,7 +34,9 @@ export function createWolves({ land, places, rng, herds, herd, say = () => {}, a
   function angers() { if (!attacks || mad || anger.phase || anger.rests > 0 || anger.times >= ANGER.most || live().length < 2 || !rng.chance(ANGER.returns)) return; mad = rng.range(...ANGER.after) }
   function turnsOn(why, at) { mad = 0; me.food = null; if (!herd.led) leads(true); for (const m of pack) { drops(m); m.alarm = 0.3 } to('angry'); anger.begins(pack, why, at) }
   /** It is over: all of them leave, he who ran at him first. */
-  function angry(dt, man) { if (anger.step(dt, man)) return; const a = nearest(man).m; herds.flee(herd, man.x, man.z, 'over', a); herds.sends(a, herd.x, herd.z) }
+  function angry(dt, man) { if (anger.step(dt, man)) return; const a = nearest(man).m; herds.flee(herd, man.x, man.z, 'over', a); herds.sends(a, herd.x, herd.z); round(a, man) }
+  /** Not through him: when he stands in its way it goes round him on the side it is on. */
+  function round(m, man) { const p = m.path?.[0]; if (!p) return; const s = m.at, dx = p[0] - s.x, dz = p[1] - s.z, l = Math.hypot(dx, dz) || 1, on = ((man.x - s.x) * dx + (man.z - s.z) * dz) / l, off = ((man.x - s.x) * dz - (man.z - s.z) * dx) / l; if (on < -1 || on > l + 2 || Math.abs(off) > 4) return; const w = off > 0 ? -1 : 1; m.path.unshift([man.x + (dz / l) * w * 7, man.z - (dx / l) * w * 7]) }
   /** Along with somebody who carries an animal. */
   function follows(dt, man) { if (!anger.around(pack, man, FOLLOW.ring, dt, WOLF.trot * 1.3)) fresh += dt; if (!man.load && t > 5 || t > long || fresh > 40 || safe()) { way = null; goal = away(pack[0].at, man); to('home') } }
   /** An open place away from somebody. */

@@ -64,6 +64,8 @@ export const BOAR = {
 }
 /** Knocked down: seconds until he sits, starts to get up and stands. Metres a second he is thrown. */
 export const FALL = { sits: 0.55, rise: 1.7, up: 3.7, thrown: 2.6 }
+/** How each kind throws him, for man.knock(). under: it stays on top of him (anger.js). hard: 0 he sits down where he is .. 1 he flies, lands on his back and slides. by: radians to the side of its line. */
+export const THROWS = { wolf: { under: true, by: 0.1 }, bear: { hard: 1, by: 0.3 } }
 export const DEER = {
   walk: 1.05, wander: 0.85, trot: 3.6, run: 9.2, /** Radians a second it can turn: calm and in flight. */ turn: 1.15, turnRun: 1.75,
   /** Metres of a flight, and seconds of gallop before it trots. */ far: [75, 125], gallop: 6.5, /** Seconds until they graze again. */ wary: 14,
@@ -91,12 +93,14 @@ export const ANGER = {
   /** What one that comes at him is worth when a shot stops it: as if hit from so many metres, and this share of it. */ counts: 60, stopped: 0.7,
   /** Chance that they come back after a shot at one of them, and that they stay at their food when he comes. */ returns: 0.65, guards: 0.6, /** How often in a hunt at the most, and seconds of quiet after each time. */ most: 3, rests: [44, 70],
   /** Seconds after they have run away until they come, they howl first, and how long they look for him. */ after: [4, 10], calls: 4.6, gives: 50, /** Metres a second on their way to him. */ trots: 5.4,
-  /** Metres from him at which they stand around him, and radians from one to the next. */ ring: 15.5, apart: 0.42, /** So near to their food they growl, and when he goes back so many metres they let him go. */ food: 15, lets: 2.5,
-  /** Seconds it growls before it comes. Longer at their food and when it is nearer than `near`. */ warns: 2.8, close: 3.4, near: 13,
-  /** Metres a second, radians a second it can turn on its way, and from `sure` metres on it hardly bends any more. */ fast: 7.2, turn: 2, sure: 11, bend: 0.01, /** Metres beside its line in which it catches him, and seconds it runs on. */ wide: 0.42, past: 0.9,
+  /** Metres from him at which they stand around him, and radians from one to the next. */ ring: 11.5, apart: 0.55, /** So near to their food they growl, and when he goes back so many metres they let him go. */ food: 15, lets: 2.5,
+  /** Seconds it growls before it comes. Longer at their food and when it is nearer than `near`. */ warns: 3.2, close: 3.4, near: 13,
+  /** Metres a second, radians a second it can turn on its way, and from `sure` metres on it hardly bends any more. */ fast: 7.2, turn: 2, sure: 11, bend: 0.01, /** Metres beside its line in which it catches him, and seconds until it leaves when it has missed him. */ wide: 0.42, past: 1.15,
 }
+/** A wolf that has caught him, on top of him. leaps: metres from him at which it gathers for the leap. holds: seconds until he has it off. back: how far before the place where he stood its middle is, when it reaches him and when he lies. thrown: metres a second and seconds it flies to the side. far, looks: how far it runs, and until when it looks back. */
+export const MAUL = { leaps: 3.3, holds: 1.12, back: [0.72, 0.02], thrown: [4.4, 0.4], far: 5.2, looks: 2.5 }
 /** Somebody carries an animal: they come nearer, stand between the trunks and look, and go along with him for a while. Chance, metres, seconds. */
-export const FOLLOW = { often: 0.55, near: [35, 110], ring: 36, long: [30, 55] }
+export const FOLLOW = { /** Radians from one to the next. */ apart: 0.42, often: 0.55, near: [35, 110], ring: 36, long: [30, 55] }
 /** Wolves around a wild boar. Metres, seconds, radians a second. */
 export const BAY = {
   /** Chance that they go for a boar and not for deer, when there is one. */ often: 0.25, /** It turns to them when they are so near. */ stands: 9, /** How far away they go round it, and how fast. */ ring: 3.9, turns: 0.34,

@@ -25,8 +25,8 @@ export class Walker extends Player {
     /** Knocked down: { t, way, v }, or null. down: 0 to 1, how far he is down with it. */ this.fall = null; this.down = 0
     /** Goes to an animal by himself and kneels beside it: { m, job, way, yaw, t }. job: 'take' looks at it, 'lift' takes it on his shoulders, 'lay' puts it down, 'skin' takes its hide, 'hang' puts the hides down in the camp. */ this.beside = null; /** The hides at his pack: the animals they are from. */ this.hides = []; /** The animal on his shoulders, and on which side its head hangs: 1 left, -1 right. */ this.load = null; this.hand = 1; /** What he cannot walk through besides trunks: { x, z, r }. */ this.blocks = []
   }
-  /** Thrown over. way: where to. */
-  knock(way) { this.fall = { t: 0, way, v: FALL.thrown }; this.crouched = false; this.v = this.goal = 0; this.gap = null; this.lowered = this.anyway = false; this.held = 0; this.gasp = 1.6 }
+  /** Thrown over. way: where to. under: something stays on top of him. hard: 0 to 1, how far he flies and slides before he lies. side: on which side he comes down, 1 left. The time it costs him is always the same. */
+  knock(way, { under = false, hard = 0, side = 1 } = {}) { this.fall = { t: 0, way, v: FALL.thrown + 2.2 * hard, under, hard, side }; this.crouched = false; this.v = this.goal = 0; this.gap = null; this.lowered = this.anyway = false; this.held = 0; this.gasp = 1.6 }
   get aiming() { return this.wish.aim && !this.fall && !this.beside && !this.load && !this.lowered && this.wait < RIFLE.bolt + RIFLE.wait + 1 }
   /** Looks through the glass. */ get scoped() { return this.up >= 1 && this.aiming }
   get zoomed() { return RIFLE.glass[this.wish.zoom] ?? RIFLE.glass[0] }
@@ -45,7 +45,7 @@ export class Walker extends Player {
     let mx = w.x, my = w.y, push = Math.min(1, Math.hypot(mx, my)), want = this.yaw + Math.atan2(-mx, my), face = null; const aiming = this.aiming
     if (this.load && !this.beside) this.crouched = false
     // Down he does nothing but get up again. He is thrown so that he sees what threw him.
-    const f = this.fall; if (f) { f.t += dt; push = 0; f.v *= Math.exp(-dt * 5.5); face = this.face; this.crouched = false; const away = angleDelta(this.face, f.way + Math.PI); if (f.t < FALL.sits) this.face += clamp(away, -1.2, 1.2) * dt * 2.4; this.way = this.face; if (f.t >= FALL.up) this.fall = null }
+    const f = this.fall; if (f) { f.t += dt; push = 0; f.v *= Math.exp(-dt * (f.hard && f.t < 0.42 ? 5.5 - 5 * f.hard : 5.5)); face = this.face; this.crouched = false; const away = angleDelta(this.face, f.way + Math.PI); if (f.t < FALL.sits) this.face += clamp(away, -1.2, 1.2) * dt * (f.under || f.hard ? 6 : 2.4); this.way = this.face; if (f.t >= FALL.up) this.fall = null }
     this.down = f ? smooth(clamp((f.t - 0.08) / 0.4)) * (1 - smooth(clamp((f.t - FALL.rise) / (FALL.up - FALL.rise - 0.2)))) : 0
     if (this.beside) ({ push, want, face } = this.goBeside(dt)); else if (w.aim && !this.load) { const go = this.makeRoom(dt, push > 0.12); if (go !== null) { push = 1; want = go } } else { this.gap = null; this.tight = 0; this.lowered = this.anyway = false }
     // ---- Down and up ----
