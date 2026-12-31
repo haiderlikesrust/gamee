@@ -96,7 +96,8 @@ class Body implements Beast {
   private top = 0
   /** Out of the nostrils while it breathes out. */
   breathe(dt: number, stir: Stir) {
-    const m = this.walker.life; if (m.puff) { this.blows = this.at.speed > 5 ? 0.12 : 0.75; this.next = 0 } if (this.blows <= 0) return; this.blows -= dt
+    // While it noses the air it draws it in.
+    if (this.at.act === 'sniff') { this.blows = 0; return } const m = this.walker.life; if (m.puff) { this.blows = this.at.speed > 5 ? 0.12 : 0.75; this.next = 0 } if (this.blows <= 0) return; this.blows -= dt
     const b = this.pose.bones, a = HEAD * 7; for (this.next -= dt; this.next <= 0; this.next += 0.045) { Q.set(b[a]!, b[a + 1]!, b[a + 2]!, b[a + 3]!); this.point(V.set(0.012, this.nose[1] - 0.012, this.nose[2] - 0.012).applyQuaternion(Q).add(W.set(b[a + 4]!, b[a + 5]!, b[a + 6]!))); W.set(0, -0.35, 1).normalize().applyQuaternion(Q).applyAxisAngle(Y, this.at.yaw); stir.breath(V, W, m.effort, this.at.speed * 0.6) }
   }
   /** The way it really goes, for one that is dragged. */ private get way0() { return this.at.grip?.way ?? this.at.yaw }
