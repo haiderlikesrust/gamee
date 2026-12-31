@@ -74,7 +74,7 @@ export class Walker implements Gait {
 
   /** Base of a leg: where the hoof stands under the body. In the space of the body. */
   private base(i: number, out: [number, number]) {
-    const hoof = this.rig.rest[LEG[i]! + (i < 2 ? 4 : 5)]!.at, m = clamp(this.v), k = this.rig.k, narrow = lerp(1, 0.62, m) * lerp(1, 0.75, this.run), mood = this.mood, sg = i % 2 ? -1 : 1
+    const hoof = this.rig.rest[LEG[i]! + (i < 2 ? 4 : 5)]!.at, m = clamp(this.v), k = this.rig.k, narrow = lerp(1, this.dials.track ?? 0.62, m) * lerp(1, 0.75, this.run), mood = this.mood, sg = i % 2 ? -1 : 1
     out[0] = hoof[0] * narrow; out[1] = lerp(hoof[2] + TOE[2], i < 2 ? k.hip[2] + 0.035 : k.blade[2] + lerp(0.11, 0.04, this.run), m)
     if (i > 1) { out[0] += sg * mood.wide; const lead = mood.first; out[1] += mood.split * (i === lead ? 0.17 : -0.14) } else if (mood.split) out[1] += mood.split * (i === mood.first - 2 ? 0.1 : -0.06)
     const L = mood.lying; if (i < 2 && L > 0) out[1] += 0.22 * smooth(L / 0.2)
@@ -118,7 +118,7 @@ export class Walker implements Gait {
     const fr = froude(v, h), up = this.dials.run / 5.4
     if (flight && !first) this.name = 'gallop'; else if (this.over && !this.over.done) this.name = 'gallop'; else if (this.name === 'walk') { if (fr > 0.5 * (this.dials.trot / 2.3) ** 2) this.name = 'trot' } else if (this.name === 'trot') { if (fr < 0.34) this.name = 'walk'; else if (fr > 2.85 * up * up) this.name = 'gallop' } else if (fr < 2 * up * up) this.name = fr < 0.4 ? 'walk' : 'trot'
     const name = this.name, lands = LANDS[name === 'gallop' && (flight || this.over) ? 'leap' : name], ease = first ? 1 : 1 - Math.exp(-7 * dt)
-    this.D += ((flight && this.burst < 0.7 ? 0.41 : dutyOf(name, v, h)) - this.D) * ease; this.SL += (strideOf(name, v, h) * this.dials.stride * (1 + 0.035 * this.vary) - this.SL) * (first ? 1 : 1 - Math.exp(-9 * dt)); if (first) for (const n of NAMES) { this.mix[n].x = name === n ? 1 : 0; this.mix[n].v = 0 } this.walk = this.mix.walk.to(name === 'walk' ? 1 : 0, 10, dt); this.trot = this.mix.trot.to(name === 'trot' ? 1 : 0, 10, dt); this.run = this.mix.gallop.to(name === 'gallop' ? 1 : 0, 10, dt)
+    this.D += ((flight && this.burst < 0.7 ? 0.41 : dutyOf(name, v, h)) - this.D) * ease; this.SL += (strideOf(name, v, h) * this.dials.stride * (this.dials.steps?.[NAMES.indexOf(name)] ?? 1) * (1 + 0.035 * this.vary) - this.SL) * (first ? 1 : 1 - Math.exp(-9 * dt)); if (first) for (const n of NAMES) { this.mix[n].x = name === n ? 1 : 0; this.mix[n].v = 0 } this.walk = this.mix.walk.to(name === 'walk' ? 1 : 0, 10, dt); this.trot = this.mix.trot.to(name === 'trot' ? 1 : 0, 10, dt); this.run = this.mix.gallop.to(name === 'gallop' ? 1 : 0, 10, dt)
     const D = this.D, SL = this.SL, was = this.go, busy = L > 0.02; this.go = !busy && v > (was ? 0.07 : 0.12); const go = this.go; let rate = go ? v / SL : 0
     if (first) { this.yH = k.hip[1]; this.begin(v, lands) }
     if (go && !was && !first) this.wake(lands, flight)
@@ -204,8 +204,11 @@ export class Walker implements Gait {
     const s = (t.s = clamp((t.ph - t.d) / (1 - t.d))), hind = i < 2, left = go ? Math.min((1 - t.ph) / Math.max(t.rate, 0.5), 1) : 0, b = this.base(i, this.b2); let lx: number, lz: number, tx: number, tz: number, yaw = this.yaw
     // Seen from the body the hoof swings from where it left to where it shall land. At both ends it moves back as fast as the ground does, so it neither drags nor stamps.
     const S = Math.sin(this.yaw), C = Math.cos(this.yaw), wx = b[0] + (go ? 0.008 * t.n1 : 0) + (go ? clamp(w * v * 0.004, -0.06, 0.06) - w * reach / Math.max(v, 1) * 0.5 * reach : this.uneven(i + 4) * 0.03), wz = b[1] + (go ? reach * (t.leaps ? (hind ? 0.9 : 0.62) : 1 + 0.045 * t.n2) + (this.a < 0 ? this.brake * (hind ? 0.2 : 0.13) : -Math.min(this.a * 0.008, 0.05)) : this.loose(i))
+    let hx = wx, hz = wz
+    // Into the print of the fore foot of the same side, when that lies about where the hind foot would come down anyway.
+    if (this.dials.prints && hind && go && s > 0.25 && this.run < 0.5) { const p = this.feet[i + 2]!, ahead = clamp(w * left, -0.5, 0.5), mid = this.yaw + ahead / 2, far = v * left, dx = (p.air ? p.fx : p.x) - this.x - Math.sin(mid) * far, dz = (p.air ? p.fz : p.z) - this.z - Math.cos(mid) * far, a = this.yaw + ahead, qx = dx * Math.cos(a) - dz * Math.sin(a), qz = dx * Math.sin(a) + dz * Math.cos(a), near = (1 - smooth((Math.hypot(qx - wx, qz - wz) - 0.16) / 0.14)) * (1 - this.run); hx = lerp(wx, qx, near); hz = lerp(wz, qz, near) }
     // The goal may move while the hoof is on its way, but never at a jerk.
-    if (t.T === 0) { t.gx = wx; t.gz = wz } else { const k = 1 - Math.exp(-this.dt * (this.go ? 22 : 9)); t.gx += (wx - t.gx) * k; t.gz += (wz - t.gz) * k } lx = t.gx; lz = t.gz
+    if (t.T === 0) { t.gx = wx; t.gz = wz } else { const k = 1 - Math.exp(-this.dt * (this.go ? 22 : 9)); t.gx += (hx - t.gx) * k; t.gz += (hz - t.gz) * k } lx = t.gx; lz = t.gz
     { const ahead = clamp(w * left, -0.5, 0.5), mid = this.yaw + ahead / 2, far = v * left; yaw = this.yaw + (go ? ahead : 0); tx = this.x + Math.sin(mid) * far + lx * Math.cos(yaw) + lz * Math.sin(yaw); tz = this.z + Math.cos(mid) * far - lx * Math.sin(yaw) + lz * Math.cos(yaw) }
     const T = Math.min((1 - t.d) / Math.max(t.rate, 0.5), 0.5); t.T = t.T ? t.T + (T - t.T) * 0.12 : T
     const e = smooth(s), gy = (t.ly = this.ground(tx, tz)), s2 = s * s, s3 = s2 * s, m0 = (s3 - 2 * s2 + s) * t.T, m1 = (s3 - s2) * t.T, vz0 = clamp(v - w * t.ax, -0.55 / t.T, 0.55 / t.T), vz1 = clamp(v - w * lx, -0.5 / t.T, 0.5 / t.T), px = lerp(t.ax, lx, e) - w * (m0 * t.az + m1 * lz), pz = lerp(t.az, lz, e) - m0 * vz0 - m1 * vz1
@@ -316,7 +319,7 @@ export class Walker implements Gait {
     const yH = this.pH + this.H.y + this.offY, yF = this.pF + this.F.y + this.offY, vH = (yH - this.yH) / Math.max(dt, 1e-4), vF = (yF - this.yF) / Math.max(dt, 1e-4)
     if (first) { this.vH = this.vF = 0 } else { this.going.accH = clamp((vH - this.vH) / dt, -60, 60); this.going.accF = clamp((vF - this.vF) / dt, -60, 60); this.vH = vH; this.vF = vF } if (first) { this.going.accH = this.going.accF = 0 } this.yH = yH; this.yF = yF
     // ---- Angles. Gallop: the back rounds as the hind legs come forward and stretches as they push.
-    const bend0 = big * quiet * (1 + 0.08 * this.vary) / 57.2958, twice = Math.cos(2 * TAU * p) * m * quiet, tuck = twice * (0.04 * this.walk + 0.03 * this.trot) + ring(TRUNK, 2, p) * bend0 + bw * read(OVER, 1, u) / 57.2958, rise = -0.014 * twice * (this.walk + this.trot) + ring(TRUNK, 3, p) * bend0 + bw * read(OVER, 2, u) / 57.2958, tilt = Math.atan2(yF - yH - (k.blade[1] - k.hip[1]), k.blade[2] - k.hip[2])
+    const bend0 = big * quiet * (1 + 0.08 * this.vary) * (this.dials.flex ?? 1) / 57.2958, twice = Math.cos(2 * TAU * p) * m * quiet, tuck = twice * (0.04 * this.walk + 0.03 * this.trot) + ring(TRUNK, 2, p) * bend0 + bw * read(OVER, 1, u) / 57.2958, rise = -0.014 * twice * (this.walk + this.trot) + ring(TRUNK, 3, p) * bend0 + bw * read(OVER, 2, u) / 57.2958, tilt = Math.atan2(yF - yH - (k.blade[1] - k.hip[1]), k.blade[2] - k.hip[2])
     f.pitch = tilt * 1.0 + rise + mood.flinch * -0.08; f.hipPitch = tilt * lerp(0.9, 0.6, this.run) + tuck + mood.flinch * 0.12 + (lying ? 0.1 * lying.roll : 0) + this.squat.x * 0.9
     const lean = this.bank.to(clamp(-w * v / G, -0.55, 0.55) * 0.42, 6, dt), side = this.tiltRoll.to(clamp(Math.atan2(at(-0.05, 0.22) - at(-0.05, -0.22), 0.44), -0.4, 0.4) * 0.3, 6, dt), sit = lying ? lying.roll * mood.haunch : 0
     const W = m * this.walk, R = this.run * clamp(v / 2), T = this.trot * m

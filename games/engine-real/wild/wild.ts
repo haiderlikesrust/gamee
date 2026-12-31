@@ -12,6 +12,7 @@ import type { Hold } from './carried'
 import { Walker, type Bar } from './gait'
 import { BOAR } from './boar'
 import { FOX } from './fox'
+import { WOLF } from './wolf'
 import { FALLEN, LOG, SIZES, type Wood } from './land'
 import { Stir } from './stir'
 import { young } from './young'
@@ -29,7 +30,7 @@ export const KINDS: Partial<Record<Kind, Species>> = {
   red: { kind: 'red', plan: 'hoof', file: 'stag.beast', withers: 1.28, legs: sizes(SKELETON), gait: RED, coat: RED_COAT, antlers: 'red' },
   hind: { kind: 'hind', plan: 'hoof', file: 'hind.beast', withers: 1.28, scale: 0.87, legs: sizes(SKELETON), gait: BARE, coat: HIND_COAT, plain: true },
   calf: { kind: 'calf', plan: 'hoof', file: 'hind.beast', withers: 1.28, scale: 0.66, legs: sizes(SKELETON), gait: BARE, coat: HIND_COAT, plain: true, young: true },
-  boar: BOAR, fox: FOX,
+  boar: BOAR, fox: FOX, wolf: WOLF,
 }
 /** Heights on the screen in dots, from the ground to the withers, at which the next better version begins. */
 const sizeOf = (s: Species, a: Animal) => (s.scale ?? 1) * (a.giant ? 1.21 : 0.94 + 0.12 * a.q)

@@ -46,6 +46,7 @@ export const KIND = {
   red: { size: 1, load: 1.28 }, hind: { size: 0.87, load: 1.42 }, calf: { size: 0.66, load: 1.52 },
   boar: { size: 1 / 1.75, load: 1.3, see: 0.55, hear: 1.1, smell: 1.15, legs: [0.36, -0.98, 0.16] },
   fox: { size: 1 / 3.2, load: 1.6, see: 0.95, hear: 1.3, smell: 1.25, legs: [0.4, -0.9, 0.11], hand: true },
+  wolf: { size: 1 / 1.64, load: 1.36, see: 1.05, hear: 1.35, smell: 1.35, legs: [0.46, -0.8, 0.13] },
 }
 /** A wild boar that is hit and does not fall may turn on him. It says so long before it comes, comes in a line one can step out of, and once only. */
 export const BOAR = {

@@ -1,6 +1,6 @@
 // @ts-nocheck: the project forbids unchecked array access, which makes geometry code unreadable.
 /**
- * From a finished model (glb with our 44 bones, several materials) to the file of the game. Used by the boar and the fox, whose bodies were not drawn with a cage.
+ * From a finished model (glb with our 44 bones, several materials) to the file of the game. Used by the boar, the fox and the wolf, whose bodies were not drawn with a cage.
  * All levels and the fur shell share the points of the finest one. Small materials (nose, hoof, mouth ..) move into empty corners of the atlas of the skin.
  */
 import { readFileSync } from 'node:fs'
@@ -18,7 +18,7 @@ export type Place = { u: number; v: number; w: number; h: number; /** Part of it
 export type Recipe = {
   bones: readonly BoneAt[]; /** Metres of the model to metres of the body: the body is as tall as a deer, the game makes it small again. */ size: number
   leave?: readonly string[]; places: Record<string, Place>; look: Record<string, number>
-  levels: readonly [number, number, number]; shell: number; /** Changes the form before it is built: metres of the model. */ shape?: (p: V, n: V, bone: string) => V; bumps: readonly [number, V, number][]
+  levels: readonly [number, number, number]; shell: number; /** Changes the form before it is built: metres of the model. */ shape?: (p: V, n: V, bone: string, part: string) => V; bumps: readonly [number, V, number][]
   /** Hair cards: which way and how long at a point of the left side, null for none. */ card: (p: V, n: V, bone: string) => { chance: number; long: number; wide: number; way: V; rise: number } | null
 }
 export function fromGlb(file: string, o: Recipe): Skin & { chart: number[]; info: Record<string, number> } {
@@ -26,7 +26,7 @@ export function fromGlb(file: string, o: Recipe): Skin & { chart: number[]; info
   for (const q of parts) {
     const base = P.length, at = o.places[q.name]
     for (let i = 0; i < q.p.length / 3; i++) {
-      const raw: V = [q.p[i * 3], q.p[i * 3 + 1], q.p[i * 3 + 2]], main = [0, 1, 2, 3].reduce((a, b) => (q.weight[i * 4 + b] > q.weight[i * 4 + a] ? b : a), 0); P.push(mul(o.shape ? o.shape(raw, [q.n[i * 3], q.n[i * 3 + 1], q.n[i * 3 + 2]], o.bones[q.bone[i * 4 + main]].name) : raw, o.size)); norm.push(unit([q.n[i * 3], q.n[i * 3 + 1], q.n[i * 3 + 2]])); let [u, v] = [q.uv[i * 2], q.uv[i * 2 + 1]]; if (at) { const [a, b, c, d] = at.of ?? [0, 0, 1, 1]; u = at.u + ((u - a) / (c - a)) * at.w; v = at.v + ((v - b) / (d - b)) * at.h } uv.push(u, v)
+      const raw: V = [q.p[i * 3], q.p[i * 3 + 1], q.p[i * 3 + 2]], main = [0, 1, 2, 3].reduce((a, b) => (q.weight[i * 4 + b] > q.weight[i * 4 + a] ? b : a), 0); P.push(mul(o.shape ? o.shape(raw, [q.n[i * 3], q.n[i * 3 + 1], q.n[i * 3 + 2]], o.bones[q.bone[i * 4 + main]].name, q.name) : raw, o.size)); norm.push(unit([q.n[i * 3], q.n[i * 3 + 1], q.n[i * 3 + 2]])); let [u, v] = [q.uv[i * 2], q.uv[i * 2 + 1]]; if (at) { const [a, b, c, d] = at.of ?? [0, 0, 1, 1]; u = at.u + ((u - a) / (c - a)) * at.w; v = at.v + ((v - b) / (d - b)) * at.h } uv.push(u, v)
       const w = [0, 1, 2, 3].map((k) => [q.bone[i * 4 + k], q.weight[i * 4 + k]]).sort((a, b) => b[1] - a[1]), s = w.reduce((a, b) => a + b[1], 0), r = w.map((x) => Math.round((x[1] / s) * 255)); r[0] += 255 - r.reduce((a, b) => a + b, 0); bone.push(...w.map((x, k) => (r[k] ? x[0] : 0))); weight.push(...r)
       look.push(o.look[q.name] ?? LOOK.fur); mat.push(q.name)
     }

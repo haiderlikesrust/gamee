@@ -8,7 +8,7 @@ import type { BufferGeometry, Camera, Object3D, Texture, Vector3 } from 'three'
 
 export type Kind = 'red' | 'hind' | 'calf' | 'roe' | 'boar' | 'moose' | 'hare' | 'fox' | 'wolf' | 'bear' | 'grouse'
 export type Plan = 'hoof' | 'paw' | 'wing'
-export type Act = 'graze' | 'drink' | 'lie' | 'alert' | 'walk' | 'trot' | 'run' | 'warn' | 'charge' | 'hurt' | 'fall' | 'still'
+export type Act = 'graze' | 'drink' | 'lie' | 'alert' | 'walk' | 'trot' | 'run' | 'warn' | 'charge' | 'hurt' | 'fall' | 'still' | 'stalk' | 'howl' // stalk, howl: only beasts of prey
 export type Zone = 'lungs' | 'neck' | 'body' | 'leg'
 export type Step = 0 | 1 | 2 // quality: phone, laptop, strong PC
 
@@ -60,7 +60,7 @@ export interface Verdict { ok: boolean; zone: Zone; share: number; first: number
 
 // ---- Bodies (A, B, C, D) ----
 export interface LegSizes { hip: V3; femur: number; tibia: number; meta: number; blade: V3; scap: number; scapRest: number; humer: number; radius: number; cannon: number; past: number; h: number }
-export interface GaitDials { spring: number; stride: number; bounce: number; walk: number; trot: number; run: number; order: 'deer' | 'heavy' | 'wolf' | 'bound' | 'roll'; /** false: a dead head has nothing to rest on but its cheek. */ horns?: boolean; /** For bodies that are no deer. */ build?: Build } // speeds in m/s
+export interface GaitDials { spring: number; stride: number; bounce: number; walk: number; trot: number; run: number; order: 'deer' | 'heavy' | 'wolf' | 'bound' | 'roll'; /** false: a dead head has nothing to rest on but its cheek. */ horns?: boolean; /** Longer or shorter strides than `stride` in walk, trot and gallop. */ steps?: readonly [number, number, number]; /** How near the line under its middle the feet come down (1: as wide as in the stand; a deer 0.62). */ track?: number; /** The hind foot comes down in the print of the fore foot. */ prints?: boolean; /** How much the back bends in the gallop beside a deer. */ flex?: number; /** For bodies that are no deer. */ build?: Build } // speeds in m/s
 /** Measures of a body that is no deer, in metres of the drawn body (as tall as a deer; `scale` in Species makes it small). */
 export interface Build {
   /** Tip of the nose from the joint of the head, and its angle over the horizon in the stand. */ nose: V3; face: number
@@ -69,6 +69,8 @@ export interface Build {
   /** How far a carried trunk bends over his shoulders, beside a deer. */ sag: number
   /** A light body: its own legs do not spin it round while it falls. */ light?: boolean
   /** How much higher it carries its tail than a deer: standing and walking, in trot and gallop. */ tail?: readonly [number, number]
+  /** Neck (its angle over the horizon) and nose (-0.35: as the body is drawn) by what it does, instead of `carry`: for one that goes with its head level with its back and only lifts it to look. */ heads?: Readonly<Record<'still' | 'walk' | 'trot' | 'run' | 'alert' | 'warn' | 'charge' | 'stalk' | 'howl' | 'hurt', readonly [neck: number, nose: number]>>
+  /** Eats no grass: does not chew, stamp or scrape, growls when it warns. */ prey?: boolean
 }
 export type V3 = readonly [number, number, number]
 export interface CoatDials { layers: readonly [number, number, number]; density: number; clump: number; sheen: number; glow: number; maps: { colour: string; comb: string } } // colour: rgb + length; comb: direction, clump, wetness

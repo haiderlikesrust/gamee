@@ -75,7 +75,7 @@ export class Mood {
     }
     this.bite += dt; const tear = this.bite < 0.45 ? Math.sin(Math.PI * clamp(this.bite / 0.45)) ** 2 : 0
     // ---- Chewing: sideways mill, a pause to swallow.
-    const mill = (this.raise > 0 && G < 0.3) || (L > 0.98 && this.actT % 52 < 46) || (at.act === 'still' && this.actT % 31 < 12) || (down && this.bite > 0.5 && at.act === 'graze'); this.chewing += ((mill && !alert && !scared ? 1 : 0) - this.chewing) * (1 - Math.exp(-dt * 6)); this.chewT += dt * (81 / 60) * Math.PI * 2
+    const mill = (this.raise > 0 && G < 0.3) || (L > 0.98 && this.actT % 52 < 46) || (at.act === 'still' && this.actT % 31 < 12 && !this.b?.prey) || (down && this.bite > 0.5 && at.act === 'graze'); this.chewing += ((mill && !alert && !scared ? 1 : 0) - this.chewing) * (1 - Math.exp(-dt * 6)); this.chewT += dt * (81 / 60) * Math.PI * 2
     // ---- Waking up
     const W = clamp(this.wake.to(alert ? 1 : 0, alert ? 13 : 2.2, dt)), frozen = alert && this.actT < 5
     // ---- Where to look
@@ -95,13 +95,20 @@ export class Mood {
     if (g.push < -2) { up += clamp((-g.push - 2) * 0.05, 0, 0.3); nose += clamp((-g.push - 2) * 0.03, 0, 0.12) }
     // Another build carries its head in its own way: a boar level and before him. Attacking he only lowers it a little.
     const b = this.b; if (b) { if (at.act === 'charge') { up = 0.66; nose = -0.62 } up = b.carry[0] + b.carry[1] * up; nose = -0.349 + (nose + 0.42) * b.carry[2] + b.carry[3]; yaw = clamp(yaw, -b.side, b.side) }
+    if (b?.heads) {
+      // A beast of prey: level with the back on its way, up only to look, far down when it creeps or threatens.
+      const H = b.heads, q = at.act === 'walk' || at.act === 'trot' || at.act === 'run' ? H.still : H[at.act as 'still'] ?? H.still, own = at.act === 'warn' || at.act === 'charge' || at.act === 'stalk' || at.act === 'howl' || at.act === 'hurt'; up = q[0]; nose = q[1]
+      if (!own) { up = lerp(up, H.walk[0], m * (alert ? 0.6 : 1)); nose = lerp(nose, H.walk[1], m); up = lerp(up, H.trot[0], g.trot); nose = lerp(nose, H.trot[1], g.trot); up = lerp(up, H.run[0], g.run); nose = lerp(nose, H.run[1], g.run) }
+      if (at.act === 'howl') { const e = window(this.actT % 7.2, 0.9, 4.3, 5.4, 0.9); up = lerp(H.still[0], up, 0.35 + 0.65 * e); nose = lerp(H.still[1], nose, e); w = 3.6 } if (at.act === 'warn' || at.act === 'stalk') w = 5
+    }
     up += g.leap
     // Lying down: nose to the ground first. Getting up: the head swings forward and down, the rump comes up.
     if (moving) { const b = rising ? window(L, 0.86, 0.9, 1.02, 0.42) : window(L, 0.12, 0.3, 0.62, 0.12); up -= (rising ? 0.75 : 0.7) * b; nose -= 0.2 * b; w = 5 }
-    let roll = 0, jaw = 0, earFlat = 0, extraYaw = 0
+    let roll = 0, jaw = 0, earFlat = 0, extraYaw = 0; const howls = b?.prey && at.act === 'howl' ? window(this.actT % 7.2, 1.0, 4.2, 4.7, 0.35) : 0
+    if (b?.prey) { jaw += 0.3 * howls + (at.act === 'warn' ? 0.09 + 0.03 * Math.sin(this.t * 23) : at.act === 'charge' ? 0.24 : 0) + g.run * 0.12; earFlat += 0.55 * howls + (at.act === 'warn' ? 0.7 : at.act === 'stalk' ? 0.25 : 0); this.flyT = Math.max(this.flyT, 0.5) }
     // ---- Small acts
     this.flyT -= dt * (calm ? 1 : 0); if (this.flyT < 0 && this.play === null) { const d = this.dice(); this.flyT = 7 + 13 * this.dice(); this.ask(d < 0.62 ? 'fly-ear' : d < 0.84 ? 'fly-head' : d < 0.93 && !eats ? 'fly-flank' : L > 0 ? 'fly-ear' : 'stamp'); this.swish = 0 }
-    if (at.act === 'warn') { this.stampT -= dt; if (this.stampT < 0) { this.pawing++; const n = this.pawing; this.stampT = 2.1 + 1.6 * this.dice() + (n % 3 === 0 ? 3 : 0); this.ask(n % 3 === 0 ? 'scrape' : 'stamp'); this.pawing = n } }
+    if (at.act === 'warn' && !b?.prey) { this.stampT -= dt; if (this.stampT < 0) { this.pawing++; const n = this.pawing; this.stampT = 2.1 + 1.6 * this.dice() + (n % 3 === 0 ? 3 : 0); this.ask(n % 3 === 0 ? 'scrape' : 'stamp'); this.pawing = n } }
     if (this.play) {
       const p = this.play, T = LASTS[p], t = (this.playT += dt)
       if (p === 'fly-head') { const e = Math.sin(Math.PI * clamp(t / T)) ** 0.7; roll += 0.24 * e * Math.sin(t * 34); extraYaw += 0.1 * e * Math.sin(t * 34 + 1); earFlat += 0.5 * e * (0.5 + 0.5 * Math.sin(t * 34 - 1.2)) }
@@ -122,7 +129,8 @@ export class Mood {
     this.need = clamp(this.need + (want < -0.86 ? 0.5 : want > -0.78 ? -0.25 : 0) * dt * G, 0, 0.13)
     this.long = stretch; this.up = lerp(upS, reach, smooth(G)); this.nose = lerp(noseS, face, smooth(G * 1.1)); this.side = side + this.patch.to(this.nibble + this.lookTo * G * 0.5, 5, dt) * G; this.headYaw = hy + extraYaw + this.side * G * 0.5 * (eats ? 1 : 0); this.headRoll = this.sRoll.to(-this.side * 0.18, 5, dt) + roll
     const F = this.hitT < 0.6 ? window(this.hitT, 0.09, 0.15, 0.6, 0.09) : 0; this.flinch = F
-    this.dropF = this.sDropF.to((down ? 0.045 + this.need : 0) + (scared && g.v < 2 ? 0.05 : 0) - W * 0.012, down ? 3.4 : 8, dt) + 0.05 * F; this.sink = this.sSink.to(down ? 0.06 : 0, down ? 3.4 : 7, dt); this.dropH = this.sDropH.to(scared && g.v < 2.5 ? 0.09 : 0, 12, dt) + 0.07 * F
+    const creep = b?.prey ? (at.act === 'stalk' ? 1 : at.act === 'warn' ? 0.6 : 0) : 0
+    this.dropF = this.sDropF.to((down ? 0.045 + this.need : 0) + 0.15 * creep + (scared && g.v < 2 ? 0.05 : 0) - W * 0.012, down ? 3.4 : 8, dt) + 0.05 * F; this.sink = this.sSink.to(down ? 0.06 : 0, down ? 3.4 : 7, dt); this.dropH = this.sDropH.to((scared && g.v < 2.5 ? 0.09 : 0) + 0.1 * creep, creep ? 4 : 12, dt) + 0.07 * F
     this.split = this.sSplit.to(down && !drink ? 1 : 0, 4, dt); this.wide = this.sWide.to(drink ? 0.09 : down ? 0.035 : frozen ? 0.01 : 0, 4, dt)
     // Weight goes from one side to the other every few breaths, not while it listens.
     this.lean = this.sLean.to(frozen || g.v > 0.1 ? 0 : 0.016 * Math.sin(this.t * 0.37) + 0.007 * Math.sin(this.t * 0.93 + 1), 2.5, dt)
@@ -136,7 +144,7 @@ export class Mood {
     }
     // ---- Eyes go first and stay level; the lids follow the nose down.
     const gy = Number.isNaN(look) ? 0 : wrap(look - this.headYaw); this.gazeYaw = this.gaze.to(clamp(gy, -0.45, 0.45), 38, dt); this.gazePitch = this.eyeUp.to(clamp(-(this.nose + 0.35) * 0.7, -0.5, 0.5), 20, dt)
-    this.blinkT -= dt; if (this.blinkT < 0) { this.blinkT = frozen ? 6 + 6 * this.dice() : 2.5 + 6 * this.dice(); this.blink = 0 } this.blink += dt; const doze = L > 0.99 ? 0.28 + 0.2 * smooth(Math.sin(this.t * 0.11) * 2) : G * 0.22; this.lids = Math.max(lerp(Math.max(doze, 0.2), 0.1, W), this.blink < 0.17 ? Math.sin(Math.PI * this.blink / 0.17) : 0, F * 0.7)
+    this.blinkT -= dt; if (this.blinkT < 0) { this.blinkT = frozen ? 6 + 6 * this.dice() : 2.5 + 6 * this.dice(); this.blink = 0 } this.blink += dt; const doze = L > 0.99 ? 0.28 + 0.2 * smooth(Math.sin(this.t * 0.11) * 2) : G * 0.22; this.lids = Math.max(lerp(Math.max(doze, 0.2), 0.1, W) + (b?.prey ? 0.2 : 0), this.blink < 0.17 ? Math.sin(Math.PI * this.blink / 0.17) : 0, F * 0.7)
     // ---- Mouth
     const c = Math.sin(this.chewT), open = Math.max(0, Math.cos(this.chewT)); this.jaw = clamp(jaw + this.chewing * 0.028 * open + (down && this.bite < 0.45 ? 0.2 * Math.sin(Math.PI * clamp(this.bite / 0.24)) * (this.bite < 0.24 ? 1 : 0) : 0) + (drink && G > 0.95 ? 0.03 * (1 + Math.sin(this.t * 7)) : 0) + clamp(this.effort - 0.55, 0, 0.45) * 0.2, 0, 0.6); this.chew = this.chewing * c * (0.4 + 0.6 * open)
     // ---- Tail
