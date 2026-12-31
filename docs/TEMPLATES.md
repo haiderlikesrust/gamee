@@ -58,7 +58,7 @@ Original designs in all three: no real weapon or car brands, no uniforms, maps, 
 | boatrace | Harbour Run | Eight power boats around the buoys below the cliffs, three laps | boat race, power boat racing, speedboat racing, racing around buoys |
 | planerace | Cape Race | Eight race planes low through eighteen gates, or free flight over the whole coast | plane race, air race, race planes, free flight |
 | bikerace | Knee Down | Eight superbikes on one coast road, two laps, knee on the ground | motorbike race, motorcycle racing, superbike racing |
-| hunt | Quiet Wood | Stalk deer and wild boars through an old forest at sunrise, one good shot at a time | hunting game, deer hunt, deer stalking, the hunter call of the wild |
+| hunt | Quiet Wood | Stalk deer and wild boars through an old forest where wolves hunt too, one good shot at a time | hunting game, deer hunt, deer stalking, the hunter call of the wild |
 | golf | Tiny golf | Nine odd holes, as few strokes as you can | golf, mini golf, bowling, billiards, marble |
 | puzzle | Gem trays | Match, chain and beat the goal | candy crush, match three, tetris, puzzle, brain |
 | party | Wobble run | Thirty racers, one obstacle course, few qualify | fall guys, party, obstacle course, battle of friends |

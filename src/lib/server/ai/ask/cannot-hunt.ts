@@ -1,7 +1,7 @@
 import type { Entry } from './can'
 import type { Lock } from './locks'
 
-// What our realistic hunt cannot do yet: it has one autumn wood, one morning, one rifle, deer, wild boars and foxes, and one hunter.
+// What our realistic hunt cannot do yet: it has one autumn wood, one morning, one rifle, deer, wild boars, foxes and wolves, and one hunter.
 // Read by can.ts and locks.ts like every other entry there, and found only when a game starts from the hunt. The same list for the builder stands in games/templates/hunt/TEMPLATE.md.
 
 export type HuntCannot = 'hunt-sky' | 'hunt-land' | 'hunt-prey' | 'hunt-arms' | 'hunt-extras' | 'hunt-size' | 'hunt-rivals'
@@ -13,7 +13,7 @@ const BIG = '(?:[5-9]\\d|\\d{3,}|fifty|sixty|seventy|eighty|ninety|a hundred|hun
 const LONG = '(?:1[3-9]|[2-9]\\d|\\d{3,}|fifteen|twenty|thirty|forty|sixty|ninety)'
 /** Animals that are not in this wood. */
 const OTHERS = [
-  '(?<!lone )wolf', 'wolves', 'bears', '(?:a|an|the|grizzly|brown|black|polar|big|old|giant) bear', `bear(?= ${HUNT})`, 'griz{1,2}l(?:y|ies)', 'moose', 'elks?', 'reindeers?', 'caribous?', 'roe ?deers?', '(?:mountain )?lions?', 'tigers?', 'leopards?', 'panthers?', 'cougars?', 'pumas?', 'lynx(?:es)?', 'coyotes?', 'jackals?', 'hyenas?', 'elephants?', 'rhinos?', 'rhinoceros(?:es)?', 'hippos?', 'buffalos?', 'buffaloes', 'bisons?', 'zebras?', 'giraffes?', 'gazelles?', 'antelopes?', 'kangaroos?', 'monkeys?', 'gorillas?',
+  'bears', '(?:a|an|the|grizzly|brown|black|polar|big|old|giant) bear', `bear(?= ${HUNT})`, 'griz{1,2}l(?:y|ies)', 'moose', 'elks?', 'reindeers?', 'caribous?', 'roe ?deers?', '(?:mountain )?lions?', 'tigers?', 'leopards?', 'panthers?', 'cougars?', 'pumas?', 'lynx(?:es)?', 'coyotes?', 'jackals?', 'hyenas?', 'elephants?', 'rhinos?', 'rhinoceros(?:es)?', 'hippos?', 'buffalos?', 'buffaloes', 'bisons?', 'zebras?', 'giraffes?', 'gazelles?', 'antelopes?', 'kangaroos?', 'monkeys?', 'gorillas?',
   'rabbits?', 'hares', '(?:a|the) hare', 'squirrels?', 'rac{1,2}oons?', 'badgers?', 'beavers?', 'mountain goats?', 'ibex(?:es)?', 'ducks', `duck(?= ${HUNT})`, 'geese', 'pheasants?', 'grouse', 'partridges?', 'quails?', 'wild turkeys?', 'turkeys', `turkey(?= ${HUNT})`, `${SHOT} (?:\\w+ ){0,2}birds?`, `bird(?= ${HUNT})`, 'crocodiles?', 'alligators?', 'snakes?', 'sharks?', 'whales?', 'fishing',
   'dinosaurs?', 't ?rex(?:es)?', 'raptors?', 'mammoths?', 'dragons?', 'unicorns?', 'monsters?', 'zombies?', 'aliens?', 'ghosts?', 'robots?', 'demons?', 'big ?foots?', 'yetis?', 'were ?wol(?:f|ves)', 'vampires?', 'goblins?',
 ]
@@ -39,12 +39,12 @@ export const HUNT_CANNOT: Record<HuntCannot, Entry> = {
     ],
   },
   'hunt-prey': {
-    ...only, what: 'other animals than red deer, wild boars and foxes in this hunt: bears, wolves, moose, rabbits, birds, fish, lions, dinosaurs, monsters',
-    says: 'Red deer, wild boars and foxes live in this wood. Bears, wolves, birds and other animals are not possible yet.',
-    build: 'Only the red deer, wild boars and foxes that are there. No other animal and no monster.',
+    ...only, what: 'other animals than red deer, wild boars, foxes and wolves in this hunt: bears, moose, rabbits, birds, fish, lions, dinosaurs, monsters',
+    says: 'Red deer, wild boars, foxes and a pack of wolves live in this wood. Bears, birds and other animals are not possible yet.',
+    build: 'Only the red deer, wild boars, foxes and wolves that are there. No other animal and no monster.',
     words: [
       ...OTHERS, `${SHOT} (?:\\w+ ){0,2}(?:fish|fishes)`, '(?:\\d\\d+|dozens of|hundreds of|many|lots of|all) (?:different )?(?:species|kinds of animals|types of animals)', '(?:legendary|mythical|magic(?:al)?) (?:animals?|beasts?|creatures?|deers?|stags?)', 'big five',
-      'baren', 'wolfe', 'hasen', 'kaninchen', 'enten', 'elche?', 'rehe?', 'osos?', 'lobos?', 'conejos?', 'liebres?', 'patos?', 'leones', 'alces?', 'loups?', 'lapins?', 'lievres?', 'canards?', 'orignaux', 'ursos?', 'coelhos?', 'lebres?', 'leoes',
+      'baren', 'hasen', 'kaninchen', 'enten', 'elche?', 'rehe?', 'osos?', 'conejos?', 'liebres?', 'patos?', 'leones', 'alces?', 'lapins?', 'lievres?', 'canards?', 'orignaux', 'ursos?', 'coelhos?', 'lebres?', 'leoes',
     ],
   },
   'hunt-arms': {
@@ -59,22 +59,22 @@ export const HUNT_CANNOT: Record<HuntCannot, Entry> = {
     ],
   },
   'hunt-extras': {
-    ...only, what: 'survival in this hunt: hunger, health, dying, animals that attack by themselves, cooking, crafting, skinning, blood, selling meat or fur, building a camp, trophies on a wall, skills to level up',
-    says: 'Nothing here can kill the hunter: only a wild boar that was hit may knock him down. Hunger, crafting, skinning, blood and levels are not possible.',
-    build: 'No health, hunger, crafting, skinning, blood or skills. Only a boar that was hit turns on the hunter, and it never kills him. Points come from points.js alone.',
+    ...only, what: 'survival in this hunt: hunger, health, dying, animals that attack him by themselves, cooking, crafting, skinning, guts and torn off parts, selling meat or fur, building a camp, trophies on a wall, skills to level up',
+    says: 'Nothing here can kill the hunter: only a wild boar that was hit may knock him down. The wolves hunt deer and keep away from him. Hunger, crafting, skinning and levels are not possible.',
+    build: 'No health, hunger, crafting, skinning, guts or skills. Only a boar that was hit turns on the hunter, and it never kills him. The wolves never attack him. Blood is the dial blood, 0 to 2, and nothing beyond it. Points come from points.js alone.',
     words: [
-      '(?:animals?|deers?|stags?|boars?|foxes|fox|they|prey) (?:that |which |who )?(?:(?:can|will|may|also|sometimes) )*(?:attacks?|fights? back|hunts? (?:you|the (?:hunter|player))|kills? (?:you|the (?:hunter|player))|eats? (?:you|the (?:hunter|player)))', '(?:attacked|killed|eaten|chased|mauled) by (?:\\w+ ){0,2}(?:animals?|deers?|stags?|boars?|foxes|beasts?)', '(?:you|the hunter|the player|hunters|players) (?:(?:can|will|may) )?(?:dies?|starves?|bleeds?|freezes?)', 'health ?(?:bars?|points|packs?)', '(?:until|before) (?:you|the hunter|the player) dies?',
-      'surviv(?:e|es|al|ing)', 'hunger', 'thirst', 'starv(?:e|ing|ation)', 'crafting', 'craft(?:s)? (?:\\w+ ){0,3}(?:gear|weapons?|clothes|coats?|tools?|arrows?|rifles?|camps?)', 'cook(?:s|ing)?', 'skinning', 'skins? (?:the|your|an?|every|each) (?:\\w+ )?(?:animals?|deers?|stags?|boars?|foxes|fox|kills?)', 'pelts?', 'furs', '(?:sell|sells|selling|collect|collects) (?:\\w+ ){0,2}(?:fur|meat|antlers|hides?|animals?)', 'meat', 'blood(?:y)?', 'gore', 'gory', 'butcher(?:s|ing)?',
+      '(?:animals?|deers?|stags?|boars?|foxes|fox|wolf|wolves|packs?|they|prey) (?:that |which |who )?(?:(?:can|will|may|also|sometimes) )*(?:attacks?(?! (?:\\w+ ){0,3}(?:deers?|stags?|hinds?|herds?|boars?|each other))|fights? back|(?:hunts?|chases?|follows?|stalks?) (?:you|me|him|the (?:hunter|player))|kills? (?:you|the (?:hunter|player))|eats? (?:you|the (?:hunter|player)))', '(?:attacked|killed|eaten|chased|mauled) by (?:\\w+ ){0,2}(?:animals?|deers?|stags?|boars?|foxes|beasts?)', '(?:you|me|he|him|hunters?|players?) (?:(?:is|are|am|gets?|being|can|be) )*(?:attacked|killed|eaten|chased|hunted|followed|mauled) by (?:\\w+ ){0,3}(?:wolf|wolves)', '(?:run|runs|running|escape|flee) from (?:\\w+ ){0,2}(?:wolf|wolves)', '(?:play|plays|playing) (?:as )?(?:a|the) wolf', '(?:you|the hunter|the player|hunters|players) (?:(?:can|will|may) )?(?:dies?|starves?|bleeds?|freezes?)', 'health ?(?:bars?|points|packs?)', '(?:until|before) (?:you|the hunter|the player) dies?',
+      'surviv(?:e|es|al|ing)', 'hunger', 'thirst', 'starv(?:e|ing|ation)', 'crafting', 'craft(?:s)? (?:\\w+ ){0,3}(?:gear|weapons?|clothes|coats?|tools?|arrows?|rifles?|camps?)', 'cook(?:s|ing)?', 'skinning', 'skins? (?:the|your|an?|every|each) (?:\\w+ )?(?:animals?|deers?|stags?|boars?|foxes|fox|kills?)', 'pelts?', 'furs', '(?:sell|sells|selling|collect|collects) (?:\\w+ ){0,2}(?:fur|meat|antlers|hides?|animals?)', 'meat', '(?:sea|seas|rivers?|fountains?|pools?|buckets?) of blood', 'blood (?:everywhere|fountains?|baths?)', 'gore', 'gory', 'guts', 'entrails', 'intestines', 'butcher(?:s|ing)?',
       'trophy (?:rooms?|walls?|lodges?|houses?|hall)', '(?:trophies|heads|antlers) on (?:the|a|your|my) walls?', '(?:build|builds|building|upgrade|upgrades|upgrading) (?:\\w+ ){0,2}(?:camps?|cabins?|shelters?|lodges?|houses?|base)', 'skill (?:trees?|points)', 'level(?:s|ling|ing)? up', 'x ?p', 'perks?',
-      'uberleben', 'blut(?:ig)?', 'kochen', 'supervivencia', 'sobrevivir', 'hambre', 'sangre', 'cocinar', 'survie', 'survivre', 'faim', 'sang', 'cuisiner', 'sobrevivencia', 'sobreviver', 'fome', 'sangue', 'cozinhar',
+      'uberleben', 'kochen', 'supervivencia', 'sobrevivir', 'hambre', 'cocinar', 'survie', 'survivre', 'faim', 'cuisiner', 'sobrevivencia', 'sobreviver', 'fome', 'cozinhar',
     ],
   },
   'hunt-size': {
-    ...only, what: 'fifty animals or more, more than six tags, more than twenty cartridges, or a hunt of more than twelve minutes',
-    says: 'A hunt has up to five herds, six tags, twenty cartridges and twelve minutes. More than that is not possible yet.',
-    build: 'Never more than five herds, six tags, twenty cartridges or twelve minutes.',
+    ...only, what: 'fifty animals or more, more than six wolves, more than six tags, more than twenty cartridges, or a hunt of more than twelve minutes',
+    says: 'A hunt has up to five herds, six wolves, six tags, twenty cartridges and twelve minutes. More than that is not possible yet.',
+    build: 'Never more than five herds, six wolves, six tags, twenty cartridges or twelve minutes.',
     words: [
-      `${BIG} (?:\\w+ ){0,2}(?:animals?|deers?|stags?|boars?|foxes|herds?|hinds?)`, '(?:[7-9]|\\d\\d+|seven|eight|nine|ten|twelve|fifteen|twenty|fifty) tags', '(?:2[1-9]|[3-9]\\d|\\d{3,}|thirty|forty|fifty|a hundred) (?:cartridges|bullets|rounds|shots)', '(?:unlimited|endless|infinite) (?:ammo|bullets|cartridges|shots|time|tags|animals|hunts?|hunting)', 'endless mode',
+      `${BIG} (?:\\w+ ){0,2}(?:animals?|deers?|stags?|boars?|foxes|wolves|herds?|hinds?)`, '(?:[7-9]|\\d\\d+|seven|eight|nine|ten|twelve|fifteen|twenty) (?:\\w+ )?wolves', '(?:[7-9]|\\d\\d+|seven|eight|nine|ten|twelve|fifteen|twenty|fifty) tags', '(?:2[1-9]|[3-9]\\d|\\d{3,}|thirty|forty|fifty|a hundred) (?:cartridges|bullets|rounds|shots)', '(?:unlimited|endless|infinite) (?:ammo|bullets|cartridges|shots|time|tags|animals|hunts?|hunting)', 'endless mode',
       `${LONG} minutes? (?:long )?(?:hunts?|runs?|games?)`, `(?:hunts?|runs?|games?) (?:\\w+ ){0,2}(?:of|for|takes?|lasts?|lasting|is|are) (?:\\w+ )?${LONG} minutes?`, '(?:an|one|two|half an) hours? (?:long )?(?:hunts?|runs?)', `(?:hunts?|runs?) (?:\\w+ ){0,2}(?:of|for|takes?|lasts?|lasting) (?:an|one|two|half an) hours?`,
       '(?:hunderte|tausende)(?: von)? (?:tiere|tieren|hirsche|hirschen)', '(?:cientos|miles) de (?:animales|ciervos|venados)', '(?:centaines|milliers) d(?:e |\')(?:animaux|cerfs)', '(?:centenas|milhares) de (?:animais|veados|cervos)',
     ],
@@ -98,9 +98,9 @@ const stops = 'game' as const
 export const HUNT_LOCKS: Record<HuntCannot, Lock & { stops: 'game' }> = {
   'hunt-sky': { stops, why: 'Somebody who asks for a hunt in the snow gets another one.', ask: 'Which light is fine instead?', ways: [['A low morning sun', 'The hunt is on an autumn morning with a low sun.'], ['A clear day', 'The hunt is on a clear autumn day.'], ['A grey sky', 'The hunt is on an autumn day under a grey sky.']] },
   'hunt-land': { stops, why: 'Another place is what they want to see.', ask: 'Is one old autumn wood fine?', ways: [['Yes, an old autumn wood', 'The hunt is in an old autumn wood with clearings and long open rides.']] },
-  'hunt-prey': { stops, why: 'The animal is the hunt. A hunt for bears is not one for deer.', ask: 'Which animals are fine instead?', ways: [['Deer, wild boars and a fox', 'Red deer, wild boars and a fox live in the wood.'], ['Mostly wild boars', 'More wild boars than usual live in the wood, beside the red deer.'], ['Only red deer', 'Only red deer live in the wood.']] },
+  'hunt-prey': { stops, why: 'The animal is the hunt. A hunt for bears is not one for deer.', ask: 'Which animals are fine instead?', ways: [['Deer, wild boars and wolves', 'Red deer, wild boars, a fox and a pack of wolves live in the wood.'], ['Mostly wild boars', 'More wild boars than usual live in the wood, beside the red deer.'], ['Only red deer', 'Only red deer live in the wood.']] },
   'hunt-arms': { stops, why: 'A hunt with a bow, a dog or a car is another game than one on foot with a rifle.', ask: 'Is one rifle with a scope fine?', ways: [['Yes, on foot with one rifle', 'The hunter goes on foot and has one rifle with a scope.']] },
-  'hunt-extras': { stops, why: 'A fight to stay alive is another game than a quiet hunt.', ask: 'Is a quiet hunt that nobody dies in fine?', ways: [['Yes, a quiet hunt', 'It is a quiet hunt, and nothing can kill the hunter.'], ['Yes, with boars that turn on him', 'A wild boar that was hit may turn on the hunter and knock him down.']] },
+  'hunt-extras': { stops, why: 'A fight to stay alive is another game than a quiet hunt.', ask: 'Is a quiet hunt that nobody dies in fine?', ways: [['Yes, a quiet hunt', 'It is a quiet hunt, and nothing can kill the hunter.'], ['Yes, with boars that turn on him', 'A wild boar that was hit may turn on the hunter and knock him down.'], ['Yes, with wolves after the deer', 'A pack of wolves hunts the deer and keeps away from the hunter.']] },
   'hunt-size': { stops, why: 'The size of a hunt is said to players.', ask: 'Which hunt is fine instead?', ways: [['A long one with many herds', 'A hunt takes twelve minutes, with five herds in the wood.'], ['The usual one', 'A hunt takes five minutes, with three herds in the wood.']] },
   'hunt-rivals': { stops, why: 'Whoever comes to beat other hunters finds nobody there.', ask: 'Is it fine to be alone in the wood?', ways: [['Yes, alone', 'The hunter is alone in the wood.']] },
 }

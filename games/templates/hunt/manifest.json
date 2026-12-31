@@ -3,7 +3,7 @@
   "template": "hunt",
   "look": "real",
   "title": "Quiet Wood",
-  "tagline": "An old forest at sunrise. Deer, wild boars and a fox see, hear and smell you. Come close, take one good shot.",
+  "tagline": "An old forest at sunrise, with deer, wild boars, a fox and a pack of wolves. Come close, take one good shot.",
   "without": ["time", "weather", "life", "heal", "damage", "speed"],
   "controls": [
     { "keys": "W A S D", "action": "Walk" },
@@ -30,7 +30,7 @@
     { "key": "size", "label": "Deer in a herd", "min": 1, "max": 5, "step": 1, "hint": "Hinds; young ones and a stag come on top. More of them see and hear more." },
     { "key": "boars", "label": "Wild boars in the wood", "min": 0, "max": 3, "step": 1, "hint": "One that is hit may turn on the hunter. 0 leaves them out." },
     { "key": "foxes", "label": "Foxes in the wood", "min": 0, "max": 2, "step": 1, "hint": "Small, quick and very shy. He carries one in one hand." },
-    { "key": "wolves", "label": "Wolves in the pack", "min": 0, "max": 6, "step": 1, "hint": "They hunt the deer, and sometimes they win. 0 leaves them out." },
+    { "key": "wolves", "label": "Wolves in the pack", "min": 0, "max": 6, "step": 1, "hint": "They hunt the deer and mostly fail, never the hunter. 0 leaves them out." },
     { "key": "blood", "label": "Blood", "min": 0, "max": 2, "step": 1, "hint": "0 none, 1 as in a nature film, 2 more of it. Changes only the picture." },
     { "key": "light", "label": "Light", "min": 0, "max": 2, "step": 1, "hint": "0 low sun in the morning, 1 clear day, 2 grey sky." },
     { "key": "prints", "label": "Prints of an animal that was hit", "min": 0, "max": 1, "step": 1, "hint": "0 leaves none, so one has to watch where it runs." }
@@ -47,6 +47,7 @@
     { "key": "big-stag", "label": "a stag with 14 points or more is taken", "also": ["a trophy stag", "a big one"] },
     { "key": "boar-taken", "label": "a wild boar is taken", "also": ["take a boar", "bag a boar", "get a wild boar"] },
     { "key": "fox-taken", "label": "a fox is taken", "also": ["take a fox", "bag a fox", "get a fox"] },
+    { "key": "wolf-taken", "label": "a wolf is taken", "also": ["take a wolf", "bag a wolf", "get a wolf"] },
     { "key": "boar-turned", "label": "a wild boar turns on the hunter", "also": ["a boar gets angry"] },
     { "key": "charge-stopped", "label": "a charging boar is stopped with a shot", "also": ["stop the charge"] },
     { "key": "charge-dodged", "label": "a charging boar runs past the hunter", "also": ["dodge the boar", "dodge a charge"] },
