@@ -19,7 +19,7 @@ const ROLLS: GaitDials = {
   },
 }
 export const BEAR: Species = {
-  kind: 'bear', plan: 'paw', file: 'bear.beast', withers: 1.1 * D, scale: 1 / D, tempo: 1.22, legs: sizes(SKELETON), gait: ROLLS, plain: true,
+  kind: 'bear', plan: 'paw', file: 'bear.beast', withers: 1.1 * D, scale: 1 / D, tempo: 1.22, legs: sizes(SKELETON), gait: ROLLS, plain: true, heavy: 2,
   coat: { layers: [6, 12, 24], density: 1.25, clump: 1.9, sheen: 0.7, glow: 0.8, maps: { colour: 'bear-colour.webp', comb: 'bear-comb.webp' } },
   eye: { iris: ['#1a0d06', '#5a3417'], pupil: [0.0075, 0.0075], radius: 0.0225, lashes: 6, lids: [0.32, 0.7, 0.06] },
   zones: { hip: m(0, 0.6449, -0.5201), heart: m(0, 0.56, 0.3), half: m(0.17, 0.15, 0.18), trunk: [m(0, 0.68, -0.5), m(0, 0.7, 0.35), 0.3 * D], neck: [m(0, 0.8, 0.5), m(0, 0.8, 0.98), 0.17 * D], low: m(0, 0.32, 0.95), lies: 0.6, legs: 0.36 * D },

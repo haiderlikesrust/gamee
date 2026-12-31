@@ -82,6 +82,7 @@ export class Walker implements Gait {
     const hoof = this.rig.rest[LEG[i]! + (i < 2 ? 4 : 5)]!.at, m = clamp(this.v), k = this.rig.k, sole = this.dials.sole, narrow = lerp(1, this.dials.track ?? 0.62, m) * lerp(1, 0.75, this.run), mood = this.mood, sg = i % 2 ? -1 : 1
     out[0] = hoof[0] * narrow; out[1] = lerp(hoof[2] + TOE[2], i < 2 ? k.hip[2] + (sole ? sole[0] : 0.035) : k.blade[2] + (sole ? sole[1] : lerp(0.11, 0.04, this.run)), m)
     if (i > 1) { out[0] += sg * mood.wide; const lead = mood.first; out[1] += mood.split * (i === lead ? 0.17 : -0.14) } else if (mood.split) out[1] += mood.split * (i === mood.first - 2 ? 0.1 : -0.06)
+    if (i < 2 && this.tall > 0.02) { out[0] = hoof[0] + sg * (0.17 + this.stance[i]!); out[1] = k.hip[2] + (sole ? sole[0] : 0) + 0.11 + this.stance[i + 2]! }
     const L = mood.lying; if (i < 2 && L > 0) out[1] += 0.22 * smooth(L / 0.2)
     return out
   }
@@ -94,7 +95,7 @@ export class Walker implements Gait {
   step(dt: number, at: Stand, ground: (x: number, z: number) => number): Pose {
     this.pose.down = 0; let n = Math.max(1, Math.ceil(dt / PHONE - 0.01)); if (n > 6) n = 1
     if (n === 1) return this.one(Math.min(dt, 0.1), at, ground)
-    const x0 = this.lx, z0 = this.lz, y0 = this.lyaw, part = this.part; part.speed = at.speed; part.way = at.way; part.act = at.act; part.since = at.since; part.fear = at.fear; part.look = at.look; part.pulled = at.pulled; part.kick = at.kick; part.brace = at.brace; part.tall = at.tall; let down = 0
+    const x0 = this.lx, z0 = this.lz, y0 = this.lyaw, part = this.part; part.speed = at.speed; part.way = at.way; part.act = at.act; part.since = at.since; part.fear = at.fear; part.look = at.look; part.pulled = at.pulled; part.kick = at.kick; part.brace = at.brace; part.tall = at.tall; part.swat = at.swat; part.swing = at.swing; let down = 0
     for (let i = 1; i <= n; i++) { const k = i / n; part.x = lerp(x0, at.x, k); part.z = lerp(z0, at.z, k); part.yaw = y0 + wrap(at.yaw - y0) * k; this.one(dt / n, part, ground); down |= this.pose.down }
     this.pose.down = down; return this.pose
   }
@@ -143,7 +144,7 @@ export class Walker implements Gait {
     if (vRaw < -0.7 && !first && !skids && !this.backs) for (const [i, t] of feet.entries()) { if (!t.air) this.lift(t, 0.5); t.ph = 0.5; t.hop = false; t.rate = 0.5 / (i < 2 ? 0.3 : 0.23) } this.backs = vRaw < -0.7
     const lying = this.lies0(L), air = +feet[0].air + +feet[1].air + +feet[2].air + +feet[3].air
     for (let i = 0; i < 4; i++) {
-      const t = feet[i]!, l = f.legs[i]!, hind = i < 2, Di = (i === this.limp ? 0.72 : 1) * D * (1 + 0.03 * t.n3); l.knee = 0; if (i === hung || skids || (this.kicking && i === this.kicks0)) continue; t.own = 0
+      const t = feet[i]!, l = f.legs[i]!, hind = i < 2, Di = (i === this.limp ? 0.72 : 1) * D * (1 + 0.03 * t.n3); l.knee = 0; if (i === hung || skids || i === this.claws || (this.kicking && i === this.kicks0)) continue; t.own = 0
       if (t.late < 0) t.late = 0
       const want = cyc(this.ph - lands[i]! - t.ph)
       if (go && !t.air && !hind && this.spring && flight && this.burst < 0.4) t.rate = this.burst < 0.1 ? 0 : Math.max(rate, 2.4); else if (go && t.air && !hind && this.spring && this.burst < 0.6) t.rate = Math.min((1 - t.d) / 0.5, Math.max(0, 0.86 - t.ph) / 0.1); else if (go) t.rate = t.air ? Math.max(rate * (1 + clamp(want * 6, -0.45, 0.8)), (1 - t.d) / (flight && this.burst < 1 ? 1.6 : 0.42)) : rate; if (go && t.air) t.rate = Math.min(t.rate, (1 - t.d) / 0.27)
@@ -160,7 +161,7 @@ export class Walker implements Gait {
 
       if (stretched && t.ph < Di) t.ph = Di
       if (!t.air && !land && go && t.ph >= Di) this.lift(t, Di)
-      if (!go && !t.air && !land && !busy && this.digs !== i) this.shuffle(i, t, dt, air)
+      if (!go && !t.air && !land && !busy && this.digs !== i && !(this.tall && !hind)) this.shuffle(i, t, dt, air)
       if (t.air && !land) this.fly(i, t, go, v, w, D * SL * (hind ? 0.5 : 0.48))
       else {
         if (land || t.air) { t.air = t.hop = false; t.sum = 0; t.n3 = this.rnd(); if (i === 0) this.vary = this.rnd(); if (hind && this.over?.done && !feet[i ^ 1]!.down) this.ph = lands[i]!; if (this.over && (!hind && this.over.top === 0 || (hind ? this.time > 0 : this.time > -this.over.T / 2))) t.down = true; t.y = ground(t.x, t.z); this.pose.down |= 1 << i; this.onStep?.(i, t.x, t.z, v); t.roll0 = t.roll }
@@ -168,14 +169,14 @@ export class Walker implements Gait {
       }
     }
     // ---- What single fore legs do on their own: stamp, scrape. Then lying down.
-    this.solo(dt); if (at.act === 'dig' && !go && !this.tall) this.dig(at.since); else if (this.digs >= 0) this.dig(-1); this.stands(at.tall ?? 0, v); if (hung >= 0) this.trail(hung, dt, mx, mz); if (at.kick !== undefined && at.kick < KICK) this.strike(at.kick, hung < 0 ? (this.uneven(3) > 0 ? 0 : 1) : 1 - hung); else this.kicking = 0; if (skids) this.skid(dt, v, w)
+    this.solo(dt); if (at.act === 'dig' && !go && !this.tall) this.dig(at.since); else if (this.digs >= 0) this.dig(-1); this.stands(at.tall ?? 0, v); if (hung >= 0) this.trail(hung, dt, mx, mz); if (at.kick !== undefined && at.kick < KICK) this.strike(at.kick, hung < 0 ? (this.uneven(3) > 0 ? 0 : 1) : 1 - hung); else this.kicking = 0; if (skids) this.skid(dt, v, w); this.claw(at.swat ?? 9, at.swing ?? 0, v)
     // ---- Trunk
     this.trunk(dt, v, w, go, first, lying); if (first) { mood.settle(at, this.going); this.trunk(dt, v, w, go, true, this.lies0(mood.lying)) }
     // ---- Head and all the rest
     const g = this.going; g.v = v; g.push = this.a; g.turn = w; g.phase = this.beat; g.rate = rate; g.walk = this.walk * clamp(v); g.trot = this.trot; g.run = this.run; g.settled = !go && air === 0; g.leap = this.leapt.x > 0.01 ? this.leapt.x * read(OVER, 5, this.leapU) : 0
     const reach = k.blade[2] + 0.65; g.rootY = rig.neckRoot.y || 1.02; g.groundAhead = ground(this.x + s1 * reach, this.z + c1 * reach) - this.y0
-    mood.step(dt, at, g)
-    this.fill(); if (this.digs < 0) this.heave[0] = this.heave[1] = 0; for (let i = 0; i < 2; i++) this.heaved[i]! += (this.heave[i]! - this.heaved[i]!) * (1 - Math.exp(-dt * 8)); f.bladeY -= this.heaved[0]!; f.z += this.heaved[1]!; if (this.tall > 0) this.upright(); this.fresh = false
+    { const was = this.slam.v; this.slam.to(0, 15, 0.3, dt); g.accF += clamp((this.slam.v - was) / dt, -60, 60) * 0.8 } mood.step(dt, at, g)
+    this.fill(); if (this.digs < 0 && this.claws < 0) this.heave[0] = this.heave[1] = 0; for (let i = 0; i < 2; i++) this.heaved[i]! += (this.heave[i]! - this.heaved[i]!) * (1 - Math.exp(-dt * (this.claws < 0 ? 8 : 17))); f.bladeY -= this.heaved[0]! + this.slam.x; f.z += this.heaved[1]!; if (this.claws >= 0 || Math.abs(this.leans) > 0.001) { this.leans += ((this.claws < 0 ? 0 : -this.heave[0]!) - this.leans) * (1 - Math.exp(-dt * 14)); f.pitch += this.leans * 0.9; f.roll += this.leans * (this.claws === 2 ? -0.5 : 0.5) } if (this.tall > 0) this.upright(); this.fresh = false
     if (this.bite && this.bite.k > 0.001 && this.dials.build?.mouth) snap(rig, f, this.pose, this.bite, this.dials.build.mouth, this.lx, this.lz, this.y0, this.yaw); else rig.pose(f, this.pose)
     // A hoof that cannot reach the ground does not stand on it: one that just came down waits a moment longer, one at its end lets go.
     for (let i = 0; i < 4; i++) { const t = feet[i]!, l = f.legs[i]!; if (t.air || t.own || skids || l.knee > 0 || L > 0.4 || l.miss < 0.0015) continue; const early = t.s < 0.3, x = t.x, y = t.y, z = t.z, turned = t.yaw, roll = t.roll; this.waits++; this.lift(t, D); if (early) { t.ph = lerp(D, 1, 0.985); this.fly(i, t, go, v, w, D * SL * (i < 2 ? 0.5 : 0.48)); const far = Math.hypot(t.x - x, t.z - z); t.x = x; t.y = y; t.z = z; t.yaw = turned; t.roll = roll; if (far > 0.05) { this.lift(t, D); t.ph = D; t.hop = !(this.over && this.over.top > 0 && !this.over.done && this.time > -this.over.T / 2 - 0.4) } } this.pose.down &= ~(1 << i) }
@@ -204,7 +205,7 @@ export class Walker implements Gait {
   }
   /** Standing: a foot that is no longer where it belongs takes a small step of its own. */
   private shuffle(i: number, t: Foot, dt: number, air: number) {
-    const b = this.base(i, this.b2), s = Math.sin(this.yaw), c = Math.cos(this.yaw), lx = b[0] + this.uneven(i + 4) * 0.03, lz = b[1] + this.loose(i), tx = this.x + lx * c + lz * s, tz = this.z - lx * s + lz * c, d = Math.hypot(tx - t.x, tz - t.z), hurry = Math.abs(this.w) > 0.15 || this.mood.lying > 0 || d > 0.3
+    const b = this.base(i, this.b2), s = Math.sin(this.yaw), c = Math.cos(this.yaw), lx = b[0] + this.uneven(i + 4) * 0.03, lz = b[1] + this.loose(i), tx = this.x + lx * c + lz * s, tz = this.z - lx * s + lz * c, d = Math.hypot(tx - t.x, tz - t.z), hurry = Math.abs(this.w) > 0.15 || this.mood.lying > 0 || d > 0.3 || this.tall > 0
     const tol = hurry ? 0.07 : this.mood.split > 0.3 ? 0.13 : 0.17; t.late = d > tol || Math.abs(wrap(t.yaw - this.yaw)) > 0.5 ? t.late + dt * (d / 0.17) : 0
     if (t.late < (hurry ? 0.05 : 0.5 * (1 - clamp((d - 0.17) / 0.1))) + 0.2 * (this.uneven(i + 9) + 0.5)) return
     // One at a time, only the farthest; in a hurry its diagonal may go too.
@@ -232,7 +233,7 @@ export class Walker implements Gait {
       if (t.leaps && !hind && go) { const till = this.over ? -0.6 / Math.max(v, 3) - this.time : -1; if (till > 0 && left > till) t.over = clamp(1 - ((1 - s) * (left - till)) / left, 0.45, 0.85) } const sk = !t.leaps || hind ? s : s < t.over ? (0.6 * s) / t.over : 0.6 + (0.4 * (s - t.over)) / (1 - t.over)
       airSpot(keys, 1, len, slope, toe, spot, 0); const ez = lz - j0[0] - spot.z, ey = gy - y0 - j0[1] - spot.y, from = 1 - smooth(sk / 0.4), to = smooth((sk - 0.55) / 0.45); airSpot(keys, sk, len, slope, toe, spot); heel = this.heel(t, lerp(t.roll0, lerp(spot.roll * curl, 0, smooth((s - 0.8) / 0.2)), smooth(s / 0.22)), left); airSpot(keys, sk, len, slope, toe, spot, heel); kz = j0[0] + spot.z + t.kz * from + ez * to; spot.y = y0 + j0[1] + spot.y + t.ky * from + ey * (t.leaps ? smooth((sk - 0.86) / 0.14) : to); t.elbow = spot.elbow
     }
-    const w8 = way(hind, this.trot / Math.max(this.trot + this.walk, 1e-3), s, WAY); t.wk = go && !t.hop ? smooth((v - 0.3) / 0.6) : 0; const mine = t.wk * (1 - t.key), pz1 = lerp(lerp(pz, lerp(t.az, lz, (w8.z + 1) / 2), mine), kz, t.key); t.x = this.x + px * C + pz1 * S; t.z = this.z - px * S + pz1 * C; t.yaw = t.fyaw + wrap(this.yaw - t.fyaw) * smooth(s * 1.2)
+    const w8 = way(hind, this.trot / Math.max(this.trot + this.walk, 1e-3), s, WAY); t.wk = go && !t.hop ? smooth((v - 0.3) / 0.6) : 0; const mine = t.wk * (1 - t.key), pz1 = lerp(lerp(pz, lerp(t.az, lz, (w8.z + 1) / 2), mine), kz, t.key); t.x = this.x + px * C + pz1 * S; t.z = this.z - px * S + pz1 * C; t.yaw = t.fyaw + wrap(this.yaw + (this.tall && hind ? (i ? -0.26 : 0.26) : 0) - t.fyaw) * smooth(s * 1.2)
     // With the chest low over the grass a fore leg has little room, so the hoof is hardly picked up.
     const low = hind ? 0 : this.low() * clamp(2 - v / 0.8), slow = clamp(v / 1.1), lift = (1 - 0.35 * low) * (hind ? lerp(0.05, 0.085, slow) : lerp(0.055, 0.085, slow)) + clamp((v - 1.2) / 11) * (hind ? 0.28 : 0.27) + (hind ? 0 : 1.3 * this.rear.x), quick = clamp((v - 2) / 6), arc0 = lift * Math.sin(Math.PI * s ** (hind ? 0.75 + 0.2 * quick : 0.85 + 0.2 * quick)) ** (1 + 0.25 * quick), g = this.ground(t.x, t.z), arc = lerp(arc0, w8.h * (1 + 0.16 * t.n1) * (1 - 0.4 * low), t.wk)
     t.y = Math.max(lerp(t.fy, gy, e) + arc, g + arc * 0.7); if (t.key > 0.001) t.y = lerp(t.y, Math.max(spot.y, g + 0.012 * Math.sin(Math.PI * s)), t.key)
@@ -308,19 +309,37 @@ export class Walker implements Gait {
   private stands(k: number, v: number) {
     const was = this.tall; this.tall = v > 0.4 ? 0 : clamp(k); if (!this.tall) { if (was) for (const i of [2, 3]) { const t = this.feet[i]!; t.own = 0; t.air = false; t.roll = t.roll0 = 0 } return } this.sways += this.dt
     // Both hands come down one after the other, with all the weight behind them.
-    for (const i of [2, 3]) { const t = this.feet[i]!, end = i === this.mood.first ? 0.05 : 0.09; if (!was && t.air) { t.x = lerp(t.fx, t.x, t.s); t.z = lerp(t.fz, t.z, t.s) } t.air = false; t.own = this.tall > 0.003 + (end - 0.05) * 0.75 ? 1 : 0; t.y = this.ground(t.x, t.z); if (was > end && this.tall <= end) { this.pose.down |= 1 << i; this.onStep?.(i, t.x, t.z, 4.5) } }
+    for (const i of [2, 3]) { const t = this.feet[i]!, end = i === this.mood.first ? 0.05 : 0.09; if (!was && t.air) { t.x = lerp(t.fx, t.x, t.s); t.z = lerp(t.fz, t.z, t.s) } t.air = false; t.own = this.tall > 0.003 + (end - 0.05) * 0.75 ? 1 : 0; t.y = this.ground(t.x, t.z); if (was > end && this.tall <= end) { const hard = clamp((was - this.tall) / Math.max(this.dt, 1e-4) / 2.4); this.pose.down |= 1 << i; this.slam.v += 0.35 + 0.65 * hard; this.onStep?.(i, t.x, t.z, 4.5 + 5 * hard) } }
+    // Its weight goes over one foot, then the other is picked up and set down a little elsewhere.
+    const s = this.sways, w = Math.sin(s * 1.75 + 0.8 * Math.sin(s * 0.53)); this.weight = Math.sign(w) * smooth(Math.abs(w) * 1.25); if (this.tall < 0.9) this.nextStep = s + 0.9
+    else if (s > this.nextStep && Math.abs(w) > 0.86 && !this.feet[0].air && !this.feet[1].air) { const i = w > 0 ? 1 : 0, t = this.feet[i]!; this.stance[i] = this.rnd() * 0.035; this.stance[i + 2] = this.rnd() * 0.09; this.lift(t, 0.5); t.ph = 0.5; t.rate = 0.5 / 0.44; this.nextStep = s + 1.5 }
   }
+  /** Feet of one that stands upright: how far each is beside its place. Which foot carries, 1 the left. Its fall onto the fore paws. */ private readonly stance = [0, 0, 0, 0]; private weight = 0; private nextStep = 0; private readonly slam = new Swing(); private leans = 0
+  /** How far all that is loose on it hangs down. */ get sunk() { return this.fall ? 0 : smooth(this.tall / 0.85) }
+  /** The fore paw that strikes, -1: none. */ private claws = -1
+  /** One blow with a fore paw: up and out, down or across with the chest behind it, and back under the body. */
+  private claw(u: number, how: number, v: number) {
+    const LAST = 0.72; if (u >= LAST || !how || this.tall) { if (this.claws >= 0) { const i = this.claws; this.claws = -1; this.free(i) } return }
+    const i = how > 0 ? 2 : 3, t = this.feet[i]!, sg = i === 2 ? 1 : -1, s = Math.sin(this.yaw), c = Math.cos(this.yaw), b = this.base(i, this.b2), high = Math.abs(how) > 1.5 ? 1 : 0
+    if (this.claws !== i) { if (this.claws >= 0) this.free(this.claws); this.claws = i; t.air = false; t.fx = this.localX(t.x, t.z); t.fz = this.localZ(t.x, t.z); t.fy = t.y - this.ground(t.x, t.z); this.struckDown = false }
+    const up = smooth(u / 0.2), hit = smooth((u - 0.19) / 0.1), back = smooth((u - 0.34) / (LAST - 0.34)), lx = lerp(lerp(lerp(t.fx, b[0] + sg * 0.24, up), b[0] - sg * (high ? 0.26 : 0.06), hit), b[0], back), lz = lerp(lerp(lerp(t.fz, b[1] + (high ? 0.42 : 0.3), up), b[1] + (high ? 0.62 : 0.44), hit), b[1] - 0.06, back), y = high ? lerp(lerp(lerp(t.fy, 1.16, up), 0.86, hit), 0, back) : lerp(lerp(t.fy, 0.62, up), 0.004, hit)
+    t.x = this.x + lx * c + lz * s; t.z = this.z - lx * s + lz * c; t.y = this.ground(t.x, t.z) + Math.max(0, y); t.yaw = this.yaw; t.roll = lerp(lerp(0.9 * up, high ? 0.15 : 0.25, hit), 0, back); t.own = 1; t.s = 0.5; t.push = 0; t.ph = 0
+    this.heave[0] = -(high ? 0.3 : 0.11) * up * (1 - (high ? 0.4 : 1) * hit) * (1 - back) + (high ? 0 : 0.07 * hit * (1 - back)); this.heave[1] = (high ? 0.12 : 0.05) * hit * (1 - back)
+    if (!high && hit > 0.92 && back < 0.8) { if (!this.struckDown) { this.struckDown = true; this.onStep?.(i, t.x, t.z, 8) } this.onSkid?.(t.x, t.z, 2.4) } void v
+  }
+  private struckDown = false
   /** The trunk swings up round the hips as one piece, the hips over the feet; the hands hang before the breast. */
   private upright() {
-    const f = this.frame, k = this.rig.k, T = this.tall, turn = 1.25 * T, C = Math.cos(turn), S = Math.sin(turn), dy = k.blade[1] - k.hip[1], dz = k.blade[2] - k.hip[2], deep = Math.sin(Math.PI * clamp(T * 1.15)), e = smooth(T / 0.3), rock = Math.sin(this.sways * 1.3) * 0.02 * T + Math.sin(this.sways * 0.57 + 1) * 0.025 * T
-    const hipY = lerp(f.hipY, 1.03, e) - 0.09 * deep, hipZ = k.hip[2] + f.z * (1 - e) - 0.09 * e - 0.05 * deep; f.hipY = hipY; f.bladeY = lerp(f.bladeY, hipY + dy * C + dz * S, smooth(T / 0.06)); f.z = lerp(f.z, hipZ + dz * C - dy * S - k.blade[2], smooth(T / 0.06)); f.pitch = lerp(f.pitch, turn, e) + rock * 0.4; f.hipPitch = lerp(f.hipPitch, turn, e) + rock * 0.4; f.sink *= 1 - e; f.roll += rock; f.hipRoll += rock * 0.4; f.x += rock * 0.5
-    const m = this.mood; f.neckUp = lerp(m.up, 0.84 + 0.35 * (m.up - 0.3), e); f.throat[1] += 0.05 * e; f.throat[2] -= 0.13 * e; f.headPitch = lerp(m.nose, clamp(m.nose, -0.42, 0.3), e) + 0.349; f.belly[1] -= 0.03 * T
+    const f = this.frame, k = this.rig.k, T = this.tall, turn = 1.3 * T, C = Math.cos(turn), S = Math.sin(turn), dy = k.blade[1] - k.hip[1], dz = k.blade[2] - k.hip[2], deep = Math.sin(Math.PI * clamp(T * 1.15)), e = smooth(T / 0.3), side = (this.heavy += (this.weight - this.heavy) * (1 - Math.exp(-this.dt * 3.2))) * T, late = this.arms.to(side, 5.5, 0.35, this.dt), rock = 0.05 * side, looks = 0.2 * Math.sin(this.sways * 0.83 + 0.6) * T
+    const hipY = lerp(f.hipY, 0.9 + 0.012 * Math.sin(this.sways * 3.5), e) - 0.07 * deep, hipZ = k.hip[2] + f.z * (1 - e) + 0.03 * e - 0.05 * deep; f.hipY = hipY; f.bladeY = lerp(f.bladeY, hipY + dy * C + dz * S, smooth(T / 0.06)); f.z = lerp(f.z, hipZ + dz * C - dy * S - k.blade[2], smooth(T / 0.06)); f.pitch = lerp(f.pitch, turn - 0.16 * T, e); f.hipPitch = lerp(f.hipPitch, turn + 0.14 * T, e); f.sink *= 1 - e; f.x += 0.12 * side; f.roll -= 0.1 * side; f.hipRoll += 0.085 * side; f.yaw += looks
+    const m = this.mood; f.neckUp = lerp(m.up, 0.84 + 0.35 * (m.up - 0.3), e); f.throat[1] += 0.05 * e; f.throat[2] -= 0.13 * e; f.headYaw += looks * 1.4; f.headPitch = lerp(m.nose, clamp(m.nose, -0.42, 0.3) + 0.1 * Math.sin(this.sways * 0.9) + 0.03 * Math.sin(this.sways * 13) * smooth(Math.sin(this.sways * 1.3) * 2), e) + 0.349; f.belly[1] -= 0.03 * T
     for (const i of [2, 3]) {
-      const l = f.legs[i]!, sg = i === 2 ? 1 : -1, q = smooth((T - (i === m.first ? 0 : 0.03)) / 0.16), P = this.rig.rest[LEG[i]! + 1]!.at, py = P[1] - k.blade[1], pz = P[2] - k.blade[2], sy = f.bladeY + py * C + pz * S, sz = f.z + k.blade[2] + pz * C - py * S, late = 0.03 * Math.sin(this.sways * 1.3 - 0.7 + i) * T
-      l.x = lerp(l.x, sg * 0.21 + rock, q); l.y = lerp(l.y, sy - 0.6 + late, q); l.z = lerp(l.z, sz + 0.27 + late, q); l.roll = lerp(l.roll, 1.25, q); l.up = Math.max(l.up, q * 0.5); l.s = q > 0 ? 0.5 : l.s; l.load *= 1 - q; l.tilt *= 1 - q; l.key = 0
+      const l = f.legs[i]!, sg = i === 2 ? 1 : -1, q = smooth((T - (i === m.first ? 0 : 0.03)) / 0.16), P = this.rig.rest[LEG[i]! + 1]!.at, py = P[1] - k.blade[1], pz = P[2] - k.blade[2], sy = f.bladeY + py * C + pz * S, sz = f.z + k.blade[2] + pz * C - py * S, loose = 0.09 * (side - late)
+      l.x = lerp(l.x, sg * 0.33 + 0.12 * side - loose, q); l.y = lerp(l.y, sy - 1.02 + 0.02 * sg * side, q); l.z = lerp(l.z, sz + 0.12 + sg * 0.05 * late, q); l.roll = lerp(l.roll, 1.3, q); l.up = Math.max(l.up, q * 0.5); l.s = q > 0 ? 0.5 : l.s; l.load *= 1 - q; l.tilt *= 1 - q; l.key = 0
     }
-    for (const i of [0, 1]) f.legs[i]!.load = lerp(f.legs[i]!.load, 0.5, e)
+    for (const i of [0, 1]) { const l = f.legs[i]!; l.load = lerp(l.load, clamp(0.5 + (i ? -0.4 : 0.4) * side), e); l.out = lerp(l.out, 0.42, e) } void rock
   }
+  private heavy = 0; private readonly arms = new Swing()
   /** Stamping and scraping with a fore foot, and the folding of the fore legs when it lies down. */
   private solo(dt: number) {
     const m = this.mood, i = m.first === 2 ? 3 : 2, t = this.feet[i]!, S = Math.sin(this.yaw), C = Math.cos(this.yaw)
