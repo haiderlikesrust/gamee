@@ -185,9 +185,9 @@ export class Mover {
     // A leg is only so long. A foot in front holds the pelvis down, a foot behind has to come up on its ball.
     const most = this.body.body.upper + this.body.body.lower - 0.007; let over1 = 0
     for (const i of [0, 1] as const) { const f = this.feet[i]; if (!f.stands || f.u > 0.45 || k > 0.02) continue; f.roll(this.rolling(f, g, k)); const h = this.body.body.hip(i, p, A), q = Math.hypot(h.x - f.at.x, h.z - f.at.z), top = f.at.y + Math.sqrt(Math.max(0.05, most * most - q * q)); if (h.y > top) over1 = Math.max(over1, h.y - top) }
-    // Where the ground falls away he sinks while the foot is still in the air, not when it touches: what the leg will lack then is given up bit by bit.
+    // Where the ground falls away he sinks while the foot is still in the air, not when it touches: what the leg will lack then is given up bit by bit, and downhill his knees stay bent from step to step.
     let soon = 0; if (go > 0 && k < 0.02) for (const i of [0, 1] as const) { const f = this.feet[i]; if (f.stands || f.long || f.fresh) continue; const left = ((1 - f.u) * (1 - g.duty)) / (cad / 2), h = this.body.body.hip(i, p, A), q = Math.hypot(h.x + Math.sin(this.way) * this.v * left - f.goal.x, h.z + Math.cos(this.way) * this.v * left - f.goal.z), y1 = h.y + go * g.amp * (wave - Math.cos(TAU * g.low)), top = f.goal.y + 0.03 + Math.sqrt(Math.max(0.05, most * most - q * q)); if (y1 > top) soon = Math.max(soon, (y1 - top) * smooth(clamp((f.u - 0.05) / 0.85))) }
-    const give = Math.max(over1, soon); this.held += (give - this.held) * (1 - Math.exp(-dt * (over1 > this.held ? 55 : give > this.held ? 24 : 5))); pel.y -= this.held
+    const give = Math.max(over1, soon); this.held += (give - this.held) * (1 - Math.exp(-dt * (over1 > this.held ? 55 : give > this.held ? 14 : this.moving && k < 0.02 ? 0.7 : 5))); pel.y -= this.held
     // ---- Feet ----
     for (const i of [0, 1] as const) {
       const f = this.feet[i]
@@ -204,7 +204,7 @@ export class Mover {
     }
     // ---- What the step does to the rest: the fall of the pelvis is caught by back, shoulders, pack and rifle ----
     const vy = this.was.started && dt > 0 ? (pel.y - this.was.y) / dt : 0, ay = this.was.started && dt > 0 ? clamp((vy - this.was.v) / dt, -9, 9) : 0; this.was.y = pel.y; this.was.v = vy; this.was.started = true
-    const late = this.phase - 0.05 * (cad / 2), ts = -go * g.twist * Math.cos(TAU * late), ls = go * g.list * Math.cos(TAU * (late - 0.2)); const nod = this.nod.to(0, dt, ay * 0.55), arm = this.armY.to(0, dt, -ay * 0.75), bag = this.bagY.to(0, dt, -ay * 0.45), bagA = this.bagA.to(0, dt, ay * 0.9 + (this.v - this.rate) * 0), kick = this.kick
+    const late = this.phase - 0.05 * (cad / 2), ts = -go * g.twist * Math.cos(TAU * late), ls = go * g.list * Math.cos(TAU * (late - 0.2)); const nod = this.nod.to(0, dt, ay * 0.55), arm = this.armY.to(0, dt, -ay * 0.75), bag = this.bagY.to(0, dt, -ay * 0.3), bagA = this.bagA.to(0, dt, ay * 0.9 + (this.v - this.rate) * 0), kick = this.kick
     const back = kick.back.to(0, dt), rise = kick.rise.to(0, dt), jolt = kick.body.to(0, dt), spin = kick.turn.to(0, dt)
     const bagX = this.bagX.to(0, dt, -ls * 60); p.pack.set(bagX * 0.05, bag, -Math.abs(bagA) * 0.04); p.packTurn.setFromEuler(E.set(-bagA * 0.45, ts * 0.3, bagX * 0.35))
     const blade = this.blade.to(aim * -0.36 - (1 - aim) * lerp(0.1, 0.18, w.ready), dt), yaw = this.face + hy * 0.4 + blade - ts * lerp(0.95, 1.25, clamp((g.v - 1.4) / 2)) - spin * 0.5
