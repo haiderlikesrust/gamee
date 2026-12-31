@@ -17,7 +17,7 @@ const POINTS: readonly [name: string, x: number, y: number, z: number, thick: nu
 const LEGS_H = ['shin', 'cannon', 'pastern', ''] as const, LEGS_F = ['arm', 'forearm', 'cannon', 'pastern', ''] as const, THICK_H = [0.075, 0.045, 0.032, 0.012], THICK_F = [0.09, 0.06, 0.038, 0.032, 0.012], MASS_H = [5, 2, 0.8, 0.5], MASS_F = [6, 4, 1.4, 0.8, 0.5]
 const HL = 15, HR = 19, FL = 23, FR = 28, HORN = 33, COUNT = 37
 const V = () => new THREE.Vector3(), Q = () => new THREE.Quaternion(), M = new THREE.Matrix4(), a = V(), b = V(), c = V(), d = V(), q = Q(), qp = Q(), qc = Q(), qh = Q(), ql = Q(), r = V(), one = Q(), qo = Q(), X = new THREE.Vector3(1, 0, 0)
-export interface Going { vx: number; vz: number; yaw: number; w: number; side: 1 | -1; seed: number; /** Without them the head comes to rest on its cheek. */ horns?: boolean; build?: Build }
+export interface Going { vx: number; vz: number; yaw: number; w: number; side: 1 | -1; seed: number; /** Without them the head comes to rest on its cheek. */ horns?: boolean; build?: Build; /** Somebody hangs at its thigh: the hind legs give way first and it sits down, the fore legs hold out a little longer. */ dragged?: boolean }
 
 export class Fall {
   still = false; t = 0
@@ -27,6 +27,16 @@ export class Fall {
   lids = 0
   private readonly p = new Float64Array(COUNT * 3); private readonly o = new Float64Array(COUNT * 3); private readonly thick: number[] = []; private readonly heavy: number[] = []; private readonly rest: THREE.Vector3[] = []
   private readonly links: number[] = []; private readonly limits: number[] = []; private readonly fix: THREE.Quaternion[] = []; private readonly fixAt: THREE.Vector3[] = []; private first = true
+  /** Trunk and fore legs of who hangs on it, in metres of this body: from x, y, z to x, y, z and how thick, one after the other. */ fence: Float32Array | null = null
+  private off(i: number, j: number, k: number) {
+    const p = this.p, F = this.fence!; i *= 3; j *= 3; const x = p[i]! + (p[j]! - p[i]!) * k, y = p[i + 1]! + (p[j + 1]! - p[i + 1]!) * k, w = p[i + 2]! + (p[j + 2]! - p[i + 2]!) * k
+    for (let f = 0; f < F.length; f += 7) {
+      const ax = F[f]!, ay = F[f + 1]!, az = F[f + 2]!, dx = F[f + 3]! - ax, dy = F[f + 4]! - ay, dz = F[f + 5]! - az, r = F[f + 6]!, u = clamp(((x - ax) * dx + (y - ay) * dy + (w - az) * dz) / (dx * dx + dy * dy + dz * dz || 1)), ex = x - ax - dx * u, ey = y - ay - dy * u, ez = w - az - dz * u, d = Math.hypot(ex, ey, ez)
+      if (d >= r || d < 1e-5) continue; const m = ((r - d) / d) * 0.35; for (const n of i === j ? [i] : [i, j]) { p[n]! += ex * m; p[n + 1]! += ey * m * 0.5; p[n + 2]! += ez * m }
+    }
+  }
+  /** Caught in the middle of a stride with the hips drawn down, the joints are folded further than they would lie. They open by and by, or the hips would jump. */ private lo0: Float32Array | null = null
+  /** Legs that were bent already push no further out than that. */ private readonly short = [9, 9, 9, 9];
   private readonly give: number[]; private readonly legLen: number[] = []; private readonly lean: number[][] = []; private readonly fp: THREE.Quaternion; private readonly fc: THREE.Quaternion; private readonly fh: THREE.Quaternion; private readonly from: Pose; private calm = 0
   constructor(pose: Pose, private readonly rig: Rig, private readonly g: Going) {
     this.from = { bones: pose.bones.slice(), hoofs: pose.hoofs.slice(), down: 0 }; const R = rig.rest, dice = (k: number) => { const s = Math.sin(g.seed * 12.9898 + k * 78.233) * 43758.5453; return s - Math.floor(s) }
@@ -51,7 +61,7 @@ export class Fall {
     // Left and right never lie in one another.
     for (const j of [0, 1, 2, 3]) this.limits.push(HL + j, HR + j, j ? 0.085 : 0.13, 1.3); for (const j of [1, 2, 3, 4]) this.limits.push(FL + j, FR + j, 0.085, 1.3); for (const j of [2, 3]) for (const m of [2, 3]) this.limits.push(HL + j, HR + m, 0.075, 2)
     // One fore leg first, the other right after, then the hind legs.
-    const e = dice(1) < 0.5 ? 0 : 1; this.give = [0.16 + 0.1 * dice(2) + e * 0.08, 0.16 + 0.1 * dice(3) + (1 - e) * 0.08, 0.02 + e * 0.14, 0.02 + (1 - e) * 0.14]
+    const e = dice(1) < 0.5 ? 0 : 1; this.give = [0.16 + 0.1 * dice(2) + e * 0.08, 0.16 + 0.1 * dice(3) + (1 - e) * 0.08, 0.02 + e * 0.14, 0.02 + (1 - e) * 0.14]; if (g.dragged) this.give = [0.05 * (1 - e), 0.05 * e, 0.2 + e * 0.14, 0.2 + (1 - e) * 0.14]
     // Turn of the whole leg, bend from hock or carpus on, bend of the fetlock (radians, plus: the hoof goes back). The upper legs lie a little apart from the lower ones.
     for (let l = 0; l < 4; l++) { const low = (l % 2 ? -1 : 1) === g.side, d = (k: number) => dice(20 + l * 3 + k) - 0.5; this.lean.push(l < 2 ? [(low ? -0.10 : 0.16) + 0.2 * d(0), 0.12 * d(1), 0.35] : [(low ? -0.24 : 0.12) + 0.2 * d(0), (low ? 0.18 : 0.42) + 0.2 * d(1), 0.4]) }
     for (let l = 0; l < 4; l++) this.legLen.push(this.far(l < 2 ? l : l + 2, this.foot(l)))
@@ -113,6 +123,8 @@ export class Fall {
   /** How the hand it hangs from moves on: its swinging dies down against that, not against the wood, or it would trail behind him. */ private wx = 0; private wz = 0
   private q = 1
   private sub(h: number, ground: (x: number, z: number) => number) {
+    if (this.g.dragged && this.t === 0) { for (let l = 0; l < 2; l++) this.short[l] = this.far(l, this.foot(l)) * 0.98; this.lo0 = this.limits.length ? Float32Array.from({ length: this.limits.length / 4 }, (_, i) => this.far(this.limits[i * 4]!, this.limits[i * 4 + 1]!)) : null }
+    const lo0 = this.lo0, ease = smooth((this.t - 0.7) / 0.9)
     const carried = this.held, soft = (this.soft = carried ? 1 : Math.max(0, this.soft - h / 1.1)); this.since = carried ? this.since + h : 0
     const { p, o, heavy, thick } = this, t = (this.t += h), G = 9.81 * h * h, side = this.g.side
     this.frame(qc, 4, 5, 9, 7); const lx = M.elements[0]!, lz = M.elements[2]!, ly = M.elements[1]!, fx = M.elements[8]!, fy = M.elements[9]!, fz = M.elements[10]!
@@ -132,6 +144,8 @@ export class Fall {
     // The hind end never overtakes the front: once it has swung too far round or over, only its way on is taken from it, never its way back.
     if (!this.moved) { const cx = p[21]! - p[6]!, cz = p[23]! - p[8]!, flat = Math.hypot(cx, cz) || 1e-6, ux = cx / flat, uz = cz / flat, sn = Math.sin(this.g.yaw), cn = Math.cos(this.g.yaw), turn = Math.atan2(ux * cn - uz * sn, ux * sn + uz * cn), k = smooth((Math.abs(turn) - 0.3) / 0.3) * clamp(flat / 0.4) * 0.25, up2 = smooth((p[7]! - p[22]! - 0.3) / 0.25) * 0.2, sg = Math.sign(turn)
       if (k > 0 || up2 > 0) for (const i of REAR) { const n = i * 3, vx = p[n]! - o[n]! - p[21]! + o[21]!, vz = p[n + 2]! - o[n + 2]! - p[23]! + o[23]!, vy = p[n + 1]! - o[n + 1]!, out = (-vx * uz + vz * ux) * sg; if (k > 0 && out > 0) { o[n]! += -uz * sg * out * k; o[n + 2]! += ux * sg * out * k } if (up2 > 0) { if (vy > 0) o[n + 1]! += vy * up2; const on = vx * ux + vz * uz; if (on > 0) { o[n]! += ux * on * up2; o[n + 2]! += uz * on * up2 } } } }
+    // The weight of who hangs there: hips that are down do not come up again.
+    if (this.g.dragged && t < 1.6 && !this.moved) for (const i of [0, 1, 2, 3]) { const n = i * 3 + 1, up = p[n]! - o[n]!; if (up > 0) o[n]! += up * 0.9; p[n]! -= 6 * h * h }
     // Hips that are still up after the chest lies go down to the same side.
     const high = this.moved ? 0 : smooth((t - 0.8) / 0.4) * smooth((p[7]! - ground(p[6]!, p[8]!) - 0.38) / 0.2) * 5 * h * h; if (high > 0) for (const i of [0, 1, 2, 3]) { p[i * 3]! += hx * side * high; p[i * 3 + 2]! += hz * side * high; p[i * 3 + 1]! -= high * 0.6 }
     // The neck holds the head up for a while.
@@ -139,11 +153,13 @@ export class Fall {
     for (let z = 0; z < 7; z++) {
       if (carried || this.laid) this.carry(this.q)
       for (let i = 0; i < this.links.length; i += 3) this.pull(this.links[i]!, this.links[i + 1]!, this.links[i + 2]!, 1)
-      for (let i = 0; i < this.limits.length; i += 4) { const A = this.limits[i]!, B = this.limits[i + 1]!, l = this.far(A, B); if (soft > 0 && B < 10) { const lo = this.limits[i + 2]! * lerp(1, 0.89, soft), hi = this.limits[i + 3]! * lerp(1, 1.06, soft); if (l < lo) this.pull(A, B, lo, 0.6); else if (l > hi) this.pull(A, B, hi, 0.6) } else if (soft > 0 && B < HL) { const lo = this.limits[i + 2]! * lerp(1, 0.62, soft), hi = this.limits[i + 3]! * lerp(1, 1.2, soft); if (l < lo) this.pull(A, B, lo, 0.4); else if (l > hi) this.pull(A, B, hi, 0.4) } else if (l < this.limits[i + 2]!) this.pull(A, B, this.limits[i + 2]!, 0.6); else if (l > this.limits[i + 3]!) this.pull(A, B, this.limits[i + 3]!, 0.6) }
+      for (let i = 0; i < this.limits.length; i += 4) { const A = this.limits[i]!, B = this.limits[i + 1]!, l = this.far(A, B); if (soft > 0 && B < 10) { const lo = this.limits[i + 2]! * lerp(1, 0.89, soft), hi = this.limits[i + 3]! * lerp(1, 1.06, soft); if (l < lo) this.pull(A, B, lo, 0.6); else if (l > hi) this.pull(A, B, hi, 0.6) } else if (soft > 0 && B < HL) { const lo = this.limits[i + 2]! * lerp(1, 0.62, soft), hi = this.limits[i + 3]! * lerp(1, 1.2, soft); if (l < lo) this.pull(A, B, lo, 0.4); else if (l > hi) this.pull(A, B, hi, 0.4) } else if (l < (lo0 ? Math.min(this.limits[i + 2]!, lerp(lo0[i / 4]!, this.limits[i + 2]!, ease)) : this.limits[i + 2]!)) this.pull(A, B, lo0 ? Math.min(this.limits[i + 2]!, lerp(lo0[i / 4]!, this.limits[i + 2]!, ease)) : this.limits[i + 2]!, 0.6); else if (l > this.limits[i + 3]!) this.pull(A, B, this.limits[i + 3]!, 0.6) }
       // Without strength the folded fore legs open again and lie before the breast.
       const loose = carried ? 0 : (1 - soft) * smooth((t - 0.55) / 0.9) * (1 - 0.75 * smooth((t - 2.6) / 1.2)); if (loose > 0 && z === 0) for (let l = 0; l < 4; l++) this.open(l, loose)
+      // Her legs come to rest against who holds her, not in him.
+      if (this.fence && z % 2 === 0) for (let l = HL; l < FL; l++) { if (l !== HL + 3 && l !== HR + 3) this.off(l, l + 1, 0.5); this.off(l, l, 0) }
       // Strength of each leg: its length from the joint to the fetlock may shrink, first slowly, then freely.
-      for (let l = 0; l < 4; l++) { const s = 1 - smooth((t - this.give[l]!) / (l < 2 ? 0.55 : 0.4)); if (s > 0.01) { const len = this.legLen[l]! * lerp(0.35, 0.985, s), F = this.foot(l); if (this.far(l < 2 ? l : l + 2, F) < len) this.pull(l < 2 ? l : l + 2, F, len, 0.5 * s) } }
+      for (let l = 0; l < 4; l++) { const s = 1 - smooth((t - this.give[l]!) / (this.g.dragged ? (l < 2 ? 0.26 : 0.6) : l < 2 ? 0.55 : 0.4)); if (s > 0.01) { const F = this.foot(l), len = Math.min(this.legLen[l]! * lerp(0.35, 0.985, s), this.short[l]!); if (this.far(l < 2 ? l : l + 2, F) < len) this.pull(l < 2 ? l : l + 2, F, len, 0.5 * s) } }
       // The spine hardly twists: hips, shoulders and head keep nearly the same side up.
       for (const [A, B, C, D, most0] of TWIST) { const most = most0 * (1 + 0.8 * soft); const x1 = p[A * 3]! - p[B * 3]!, y1 = p[A * 3 + 1]! - p[B * 3 + 1]!, z1 = p[A * 3 + 2]! - p[B * 3 + 2]!, l1 = Math.hypot(x1, y1, z1), x2 = p[C * 3]! - p[D * 3]!, y2 = p[C * 3 + 1]! - p[D * 3 + 1]!, z2 = p[C * 3 + 2]! - p[D * 3 + 2]!, l2 = Math.hypot(x2, y2, z2), dx = x2 / l2 - x1 / l1, dy = y2 / l2 - y1 / l1, dz = z2 / l2 - z1 / l1, e = Math.hypot(dx, dy, dz); if (e <= most) continue; const k = (1 - most / e) * 0.12, a1 = k * l1, a2 = k * l2; p[A * 3]! += dx * a1; p[A * 3 + 1]! += dy * a1; p[A * 3 + 2]! += dz * a1; p[B * 3]! -= dx * a1; p[B * 3 + 1]! -= dy * a1; p[B * 3 + 2]! -= dz * a1; p[C * 3]! -= dx * a2; p[C * 3 + 1]! -= dy * a2; p[C * 3 + 2]! -= dz * a2; p[D * 3]! += dx * a2; p[D * 3 + 1]! += dy * a2; p[D * 3 + 2]! += dz * a2 }
       // Joints only bend the way they bend: stifle and carpus to the front, hock and elbow to the back.

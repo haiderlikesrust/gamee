@@ -9,7 +9,7 @@ const D = 1.64, m = (x: number, y: number, z: number): V3 => [x * D, y * D, z * 
 const ENDLESS: GaitDials = {
   spring: 240, stride: 1, bounce: 0.3, walk: 1.3, trot: 2, run: 6.2, order: 'wolf', horns: false, steps: [0.86, 1.08, 1.06], ground: 0.8, track: 0.52, prints: true, flex: 1.45, hop: 0.4, curl: [0.5, 0.45], wrist: 1.05,
   build: {
-    nose: m(0, -0.0955, 0.24), face: -0.387, carry: [0, 0.7, 0.5, 0], side: 1.3, sag: 0.75, tail: [-0.04, 0.3], prey: true,
+    nose: m(0, -0.0955, 0.24), mouth: m(0, -0.119, 0.222), face: -0.387, carry: [0, 0.7, 0.5, 0], side: 1.3, sag: 0.75, tail: [-0.04, 0.3], prey: true,
     heads: { still: [0.5, -0.38], walk: [0.05, -0.42], trot: [0.0, -0.4], run: [0.16, -0.3], alert: [0.78, -0.33], warn: [-0.12, -0.36], charge: [0.05, -0.28], stalk: [-0.22, -0.28], howl: [0.98, 0.62], hurt: [0.1, -0.5] },
     points: [
       [0, 0, 0, 0.12], [0, 0, 0, 0.12], [0, 0, 0, 0.18], [0, 0, 0, 0.08], [0, 0, 0, 0.16], [0, 0, 0, 0.16], [...m(0, 0.46, 0.24), 0.15], [0, 0, 0, 0.21], [...m(0, 0.5, -0.04), 0.19], [0, 0, 0, 0.18],

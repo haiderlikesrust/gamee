@@ -66,6 +66,9 @@ export const DEER = {
 export const HOG = { ...DEER, walk: 0.95, wander: 0.75, trot: 2.8, run: 7.2, turn: 1.4, turnRun: 2, far: [60, 105], gallop: 5, wary: 9 }
 /** A fox: always on its way from one place to the next in a light trot, gone in a few leaps, and long on its guard. */
 export const VIX = { ...DEER, walk: 2.5, wander: 2.3, trot: 3, run: 8.4, turn: 2.2, turnRun: 3, far: [70, 120], gallop: 6, wary: 16 }
+/** Wolves. Metres a second, and the bite: where it holds a deer (metres beside and ahead of its middle, before size), from the root of its neck to its teeth and from its middle to the root of its neck (metres of the drawn body),
+ *  the angle at which its head comes in and by how much it goes round behind her when she lies, seconds of the last snap, how fast the deer loses its speed under the weight, seconds until it goes down, and when the wolf shakes it after that. */
+export const WOLF = { ...DEER, walk: 1.15, wander: 1.1, trot: 2.6, run: 10.2, turn: 1.9, turnRun: 2.6, bite: { ham: [0.155, -0.58], neck: 0.93, root: 0.42, from: 0.78, round: 0.5, snap: 0.22, slows: 0.5, falls: 1.5, shakes: [[1.5, 2.3], [3.1, 3.7]] } }
 /** Points. Base times what the hit, the way there and the rest were worth. */
 export const PAY = {
   base: 1000, fall: 0.6, hit: { lungs: 1.5, neck: 1.1, body: 0.9, leg: 0.5 }, /** What a strong stag is worth more. */ trophy: [0.88, 0.34], /** A hind, beside a stag. A young one is worth nothing and takes a tag all the same. */ hind: 0.6, /** A wild boar, by its strength. */ boar: [0.78, 0.3], /** A fox: small and shy, hard to come near and hard to hit. */ fox: [0.85, 0.15],

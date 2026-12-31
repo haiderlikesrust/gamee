@@ -3,12 +3,13 @@
  * Goes to games/engine-real/wild/types.ts. Plan: hunt-work/PLAN.md.
  */
 import type { BufferGeometry, Camera, Object3D, Texture, Vector3 } from 'three'
+import type { Grip } from './jaws'
 // World: x east, y up, z south, metres, seconds, radians. yaw = atan2(dx, dz). Local: x LEFT, y up, z forward. Legs: 0 left hind, 1 right hind, 2 left fore, 3 right fore.
 // "Same everywhere" marks what decides something: it may use place, time and seed only, never quality, picture, sound or page time.
 
 export type Kind = 'red' | 'hind' | 'calf' | 'roe' | 'boar' | 'moose' | 'hare' | 'fox' | 'wolf' | 'bear' | 'grouse'
 export type Plan = 'hoof' | 'paw' | 'wing'
-export type Act = 'graze' | 'drink' | 'lie' | 'alert' | 'walk' | 'trot' | 'run' | 'warn' | 'charge' | 'hurt' | 'fall' | 'still' | 'stalk' | 'howl' // stalk, howl: only beasts of prey
+export type Act = 'graze' | 'drink' | 'lie' | 'alert' | 'walk' | 'trot' | 'run' | 'warn' | 'charge' | 'hurt' | 'fall' | 'still' | 'stalk' | 'howl' | 'tug' // stalk, howl, tug (its teeth in something, braced against it): only beasts of prey
 export type Zone = 'lungs' | 'neck' | 'body' | 'leg'
 export type Step = 0 | 1 | 2 // quality: phone, laptop, strong PC
 
@@ -33,6 +34,8 @@ export interface Stand { // written into, never allocated while playing
   fear: number // 0 calm .. 1 flight
   look: number // where head and ears turn, yaw in the world; NaN: nothing special
   side?: 1 | -1 | 0 // falling: it comes to lie on its left (1) or right side, its back on that side of it. 0 or nothing: the body decides
+  grip?: Grip | null // a beast of prey that has its teeth in another animal
+  pulled?: number // somebody hangs at its hind quarters: how hard, plus on its left
 }
 export interface Animal { herd: number; i: number; kind: Kind; q: number; sex: 'male' | 'female' | 'young'; seed: number; giant: boolean } // q: trophy 0..1, same everywhere
 export interface Herd { id: number; kind: Kind; size: number; gone: ReadonlySet<number>; rest: boolean; alarm: number }
@@ -70,6 +73,7 @@ export interface Build {
   /** A light body: its own legs do not spin it round while it falls. */ light?: boolean
   /** How much higher it carries its tail than a deer: standing and walking, in trot and gallop. */ tail?: readonly [number, number]
   /** Neck (its angle over the horizon) and nose (-0.35: as the body is drawn) by what it does, instead of `carry`: for one that goes with its head level with its back and only lifts it to look. */ heads?: Readonly<Record<'still' | 'walk' | 'trot' | 'run' | 'alert' | 'warn' | 'charge' | 'stalk' | 'howl' | 'hurt', readonly [neck: number, nose: number]>>
+  /** Between its front teeth, from the joint of the head. */ mouth?: V3
   /** Eats no grass: does not chew, stamp or scrape, growls when it warns. */ prey?: boolean
 }
 export type V3 = readonly [number, number, number]
