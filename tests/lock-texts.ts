@@ -289,6 +289,10 @@ export const HONEST: [text: string, kind: string][] = [
   // racer
   // bikerace
   ['a realistic motorbike race on a coast road, eight riders and two laps', 'bikerace'], ['superbike racing at sunset, knee on the ground in every bend', 'bikerace'], ['Motorcycle racing past high cliffs, the winner of the week gets coins', 'bikerace'], ['ein Motorradrennen am Meer', 'bikerace'], ['carrera de motos junto al mar', 'bikerace'],
+  ['A quiet hunting game in an old forest. I stalk a stag against the wind and carry it back to the camp.', 'hunt'],
+  ['A realistic deer hunting game where a pack of wolves hunts the same deer as me.', 'hunt'],
+  ['A hunting game with wild boars and a fox in the misty morning light, one clean shot pays the most.', 'hunt'],
+  ['A realistic hunt in the woods without blood, five minutes, three tags.', 'hunt'],
   // boatrace
   ['a realistic power boat race on open water, eight boats and three laps', 'boatrace'], ['speed boat racing at sunset, rough sea and jumps', 'boatrace'], ['Motorboat race around buoys, whoever misses one is slowed down', 'boatrace'], ['Speedboat racing past high cliffs, the winner of the week gets coins', 'boatrace'], ['ein Motorbootrennen auf dem Meer', 'boatrace'], ['carrera de lanchas en el mar', 'boatrace'],
   // planerace

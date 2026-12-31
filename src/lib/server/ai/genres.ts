@@ -570,7 +570,7 @@ export const GENRES: Record<TemplateId, Genre> = {
     near: ['fps', 'royale', 'slasher'],
     has: ['fps'],
     does: [
-      ['(?:realistic |real |quiet )*(?:deer|stag|elk|moose|boar|wolf|fox|game|animal|wildlife|forest|big game) ?(?:hunt|hunts|hunting|hunter|hunters|stalking)(?: (?:games?|sims?|simulators?))?', '(?:hunt|hunts|hunting|stalk|stalks|stalking|track|tracking) (?:\\w+ ){0,3}(?:deers?|stags?|elks?|moose|boars?|wild animals?|wildlife|animals)', 'hunting (?:games?|sims?|simulators?|trips?)'],
+      ['(?:realistic |real |quiet )*(?:deer|stag|elk|moose|boar|wolf|fox|game|animal|wildlife|forest|big game) ?(?:hunt|hunts|hunting|hunter|hunters|stalking)(?: (?:games?|sims?|simulators?))?', '(?:hunt|hunts|hunting|stalk|stalks|stalking|track|tracking) (?:\\w+ ){0,3}(?:deers?|stags?|elks?|moose|boars?|wild animals?|wildlife|animals)', 'hunting (?:games?|sims?|simulators?|trips?)', '(?<!(?:treasure|egg|ghost|zombie|monster|witch|scavenger|vampire|demon|bounty|man) )hunt(?:s|ing)? in (?:the|a|an) (?:\\w+ ){0,2}(?:woods?|forests?)'],
       ['(?:read|follow|find)(?:s|ing)? (?:\\w+ ){0,2}(?:hoof ?prints?|animal tracks?)', '(?:down|up|against the) wind', 'hunting rifles?', 'antlers?', 'deer calls?'],
     ],
     abroad: ['juegos? de (?:caza|caceria)', 'caza de (?:ciervos?|venados?)', 'jagd(?:spiel|simulator)', 'hirsch ?jagd', 'jeux? de chasse', 'chasse au cerf', 'jogos? de caca', 'gioco di caccia', 'охот[^ ]+ на олен[^ ]+'],
