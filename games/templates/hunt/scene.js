@@ -21,7 +21,7 @@ export function footing(land) {
 export async function createScene(ctx, herds, say, { light = 0 } = {}) {
   await say('Walking into the wood', 0.06); const land = camped(await loadLand({ url: LAND_FILE })), name = LIGHTS[light] ?? 'gold'
   await say('Growing the trees', 0.14); const wood = await deepWood(ctx, land, { light: name, far: true }); ctx.renderer.setQuality(ctx.renderer.quality); ctx.renderer.begin?.(ctx.scene, ctx.camera)
-  await say('Waking the deer', 0.5); const deer = wild(ctx, land, herds); deer.stir.cold = name === 'gold' ? 0.8 : 0.35; await deer.load(['red', 'hind', 'calf', 'boar', 'fox', 'wolf'])
+  await say('Waking the deer', 0.5); const deer = wild(ctx, land, herds); deer.stir.cold = name === 'gold' ? 0.8 : 0.35; await deer.load(['red', 'hind', 'calf', 'boar', 'fox', 'wolf', 'bear'])
   ctx.camera.far = 900; ctx.camera.near = 0.1; ctx.camera.updateProjectionMatrix()
   pitch(ctx, land); const prints = trail(ctx, land), blood = stains(ctx, land)
   return (deer.object.userData.scene = { land, wood, deer, prints, stains: blood, blood: createBlood({ land, blood, deer }), bones: old(land, deer), ground: footing(land) })
