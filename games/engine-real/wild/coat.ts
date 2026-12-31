@@ -230,15 +230,15 @@ const PLACE = /* glsl */ `
 mat2x4 bend = beastBend(); vec3 rest = position + normal * uSwell[int(aSwell.x + .5)] * aSwell.y / 255.;
 vec3 skin = beastAt(bend, rest), skinN = normalize(beastTurn(bend[0], normal));
 vec4 cb = textureLod(tComb, uv, 0.); vec2 way = cb.rg * 2. - 1.; float hairL = aWay.w * uFur.y;
-// The hair on neck, withers and back stands up when it threatens: longer to look at, and off the skin.
-float rise = uRise.x * smoothstep(uRise.y, mix(uRise.y, uRise.z, .55), position.z) * (1. - smoothstep(uRise.z - .1, uRise.z, position.z)) * smoothstep(.1, .75, normal.y); hairL *= 1. + .5 * rise;
+// The hair along the ridge of neck and withers stands up when it threatens: a little longer to look at, and off the skin. Not more, or the layers stand apart and one looks between them.
+float rise = uRise.x * smoothstep(uRise.y, mix(uRise.y, uRise.z, .55), position.z) * (1. - smoothstep(uRise.z - .30, uRise.z - .10, position.z)) * smoothstep(.42, .9, normal.y); hairL *= 1. + .15 * rise;
 vec3 along = beastTurn(bend[0], aWay.xyz); along = normalize(along - skinN * dot(along, skinN) + 1e-5);
 float k = 0.;
 #ifdef FUR
 { // A steady lens looks between the layers as well: in each of its pictures they stand a little lower, together they are one depth.
-  float tick = fract(52.9829189 * fract(dot(${TICK}, vec2(.06711056, .00583715)))); k = (float(gl_InstanceID) + 1. - .92 * tick) / uFur.x; }
-float up = 1. - pow(1. - k, 1.8), run = pow(k, 1.25), lift = mix(.36, .30, smoothstep(.01, .03, hairL)) + .16 * smoothstep(.034, .06, hairL); lift = mix(lift, .92, rise);
-skin += skinN * hairL * lift * up + along * hairL * .92 * run * (1. - .62 * rise); float hang = smoothstep(.03, .06, hairL) * hairL * .30 * k * k; skin -= (vec4(0., hang * (1. - rise), 0., 0.) * modelMatrix).xyz;
+  float tick = fract(52.9829189 * fract(dot(${TICK}, vec2(.06711056, .00583715)))); k = (float(gl_InstanceID) + 1. - .92 * tick * (1. - .4 * rise)) / uFur.x; }
+float up = mix(1. - pow(1. - k, 1.8), k * (.8 + .2 * k), rise), run = pow(k, 1.25), lift = mix(.36, .30, smoothstep(.01, .03, hairL)) + .16 * smoothstep(.034, .06, hairL); lift = mix(lift, .6, rise);
+skin += skinN * hairL * lift * up + along * hairL * .92 * run * (1. - .45 * rise); float hang = smoothstep(.03, .06, hairL) * hairL * .30 * k * k; skin -= (vec4(0., hang * (1. - rise), 0., 0.) * modelMatrix).xyz;
 if (hairL < .0018) skin = vec3(0. / 0.);
 #endif
 #ifndef FUR
@@ -288,6 +288,8 @@ const COLOUR = /* glsl */ `
   // Between two layers the strand goes on: half a layer back and ahead along the hair.
   vec2 half1 = vWay * uFur.z * (.5 / uFur.x); vec4 s2 = texture2D(tStrand, q - half1); float h0 = max(s.r, s2.r - .03), hh = k / full;
   float cover = clamp((h0 - hh) / clamp(px * .35, .035, .5) + .5, 0., 1.) * step(hh, 1.02); cover = mix(cover, 1. - pow(1. - furMean(hh), 1. / max(.16, abs(dot(normalize(vNormal), normalize(vViewPosition))))), far);
+  // On the outline one looks along the strands, and every layer has its gaps at the same place: long hair is closed there, only its tips are loose.
+  cover = max(cover, smoothstep(1., .66, hh) * smoothstep(.022, .04, vHair.y) * (1. - smoothstep(.45, .8, abs(dot(normalize(vNormal), normalize(vViewPosition))))));
   diffuseColor.a = cover * smoothstep(.0018, .004, vHair.y); if (diffuseColor.a < .05) discard;
   if (s2.r > s.r) tone = mix(s2.g - .5, 0., far); root = mix(uLook.y, 1.22, pow(min(hh, 1.), .75)); furEdge = k;
 #else
