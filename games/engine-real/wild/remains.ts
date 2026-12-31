@@ -6,11 +6,11 @@ import type { V3 } from './types'
 // bones of the hind legs. All of it is made out of the shape of the body itself, stands in the places of the stand and bends with the same bones.
 
 /** Shape of the trunk under the skin: how far the skin is from the middle, by the place along the body and the angle from the back (0) down to the belly (PI). */
-export function trunk(r: RawBeast) {
+export function trunk(r: RawBeast, line?: readonly [number, number]) {
   const Z0 = -0.46, DZ = 0.04, NZ = 25, NA = 13, R = new Float32Array(NZ * NA), mid = new Float32Array(NZ), of = new Set(r.bones.flatMap((b, i) => (/^(pelvis|loin|chest|throat|neck1)/.test(b.name) ? [i] : [])))
   const pts: V3[] = []; for (let i = 0; i < r.p.length / 3; i++) if (of.has(r.bone[i * 4]!)) pts.push([Math.abs(r.p[i * 3]!), r.p[i * 3 + 1]!, r.p[i * 3 + 2]!])
   for (let k = 0; k < NZ; k++) {
-    const z = Z0 + k * DZ, near = pts.filter((p) => Math.abs(p[2] - z) < DZ); let lo = 9, hi = -9; for (const p of near) { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]) } mid[k] = near.length ? (lo + hi) / 2 : mid[k - 1] ?? 0.85
+    const z = Z0 + k * DZ, near = pts.filter((p) => Math.abs(p[2] - z) < DZ); let lo = 9, hi = -9; for (const p of near) { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]) } mid[k] = line ? line[0] + line[1] * z : near.length ? (lo + hi) / 2 : mid[k - 1] ?? 0.85
     for (let a = 0; a < NA; a++) { const want = (a / (NA - 1)) * Math.PI; let s = 0, w = 0; for (const p of near) { const ang = Math.atan2(p[0], p[1] - mid[k]!), g = Math.exp(-(((ang - want) / 0.2) ** 2)); s += g * Math.hypot(p[0], p[1] - mid[k]!); w += g } R[k * NA + a] = w > 0.01 ? s / w : 0.12 }
   }
   const pick = (z: number) => { const f = Math.min(NZ - 1.001, Math.max(0, (z - Z0) / DZ)); return [Math.floor(f), f % 1] as const }

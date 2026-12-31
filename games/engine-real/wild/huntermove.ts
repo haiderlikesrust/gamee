@@ -5,6 +5,7 @@ import { Load, type Carrying } from './carried'
 import type { Hunter } from './hunter'
 import type { Grip } from './rifle'
 import { BUTT, SCOPE } from './rifle'
+import { PALM, type Handling } from './skinning'
 
 // How the hunter moves. A foot that stands on the ground stays where it is in the world: heel, sole and ball roll over
 // fixed places. The pelvis is carried by the legs: it sinks when a foot takes the weight, moves over the foot that stands
@@ -55,7 +56,7 @@ class Step {
 }
 
 export type Stance = 'stand' | 'kneel' | 'beside'
-export interface Want { /** Metres a second over the ground. */ speed: number; style: Style; /** The way he goes and the way he faces, radians. */ way: number; face?: number; stance: Stance; /** What he aims at, in the world. */ aim: THREE.Vector3 | null; /** What he looks at. */ look: THREE.Vector3 | null; /** 0 rifle low, 1 held ready before the chest. */ ready: number; /** 1: the low rifle is drawn upright to the chest, for a place with no room. */ tuck?: number; /** Place under his left hand when he kneels beside an animal. */ touch: THREE.Vector3 | null; /** An animal he lifts, carries or lays down. */ load?: Carrying | null; /** Knocked down: seconds since the blow, and when he sits, starts to get up and stands. */ fall?: { t: number; sits: number; rise: number; up: number } | null }
+export interface Want { /** Kneeling: the middle of his hips comes to exactly there. */ spot?: THREE.Vector3 | null; /** Metres a second over the ground. */ speed: number; style: Style; /** The way he goes and the way he faces, radians. */ way: number; face?: number; stance: Stance; /** What he aims at, in the world. */ aim: THREE.Vector3 | null; /** What he looks at. */ look: THREE.Vector3 | null; /** 0 rifle low, 1 held ready before the chest. */ ready: number; /** 1: the low rifle is drawn upright to the chest, for a place with no room. */ tuck?: number; /** Place under his left hand when he kneels beside an animal. */ touch: THREE.Vector3 | null; /** An animal he lifts, carries or lays down. */ load?: Carrying | null; /** Both hands are at a hide. */ skin?: Handling | null; /** Knocked down: seconds since the blow, and when he sits, starts to get up and stands. */ fall?: { t: number; sits: number; rise: number; up: number } | null }
 
 export class Mover {
   /** For a game: where he is, how fast and which way, decided somewhere else. The body follows it, and its own speed and turning rest. */ rail: { x: number; z: number; v: number; way: number } | null = null; private railX = 0; private railZ = 0; private railed = false
@@ -72,7 +73,7 @@ export class Mover {
   /** Puts him somewhere, standing still. */
   place(x: number, z: number, yaw: number, ground: (x: number, z: number) => number) {
     this.ground = ground; this.root.set(x, ground(x, z), z); this.face = this.way = this.want.way = yaw; this.v = 0; this.moving = false; this.h = this.root.y; for (const f of this.feet) { this.home(f, A, 0.125, 0); f.plant.copy(A); f.yaw = yaw; this.floor(f); f.stands = true; f.u = 0.3; f.long = 0; f.roll(0) }
-    this.load.drop(); this.bear = this.hung = 0; this.weight.set(0); this.bow.set(0); this.was.started = false; this.kneelAt = this.riseAt = -1; this.kneel = 0; this.slung = false; for (const s of [this.low, this.ahead, this.across, this.lean, this.blade, this.hipsYaw, this.bounce, this.nod, this.up, this.bagY, this.bagA, this.bagX, this.sitting, ...this.carry, this.armY, this.armYaw, this.armPitch, this.tuck]) s.set(0)
+    this.load.drop(); this.bear = this.hung = this.busyHands = 0; this.weight.set(0); this.bow.set(0); this.was.started = false; this.kneelAt = this.riseAt = -1; this.kneel = 0; this.slung = false; for (const s of [this.low, this.ahead, this.across, this.lean, this.blade, this.hipsYaw, this.bounce, this.nod, this.up, this.bagY, this.bagA, this.bagX, this.sitting, ...this.carry, this.armY, this.armYaw, this.armPitch, this.tuck]) s.set(0)
   }
   private home(f: Step, out: THREE.Vector3, wide: number, ahead: number) { const s = Math.sin(this.face), c = Math.cos(this.face); out.set(this.root.x + c * wide * f.side + s * ahead, 0, this.root.z - s * wide * f.side + c * ahead); out.y = this.ground(out.x, out.z) + SOLE.up; return out }
   /** Height and slope of the ground under a planted foot. */
@@ -88,11 +89,16 @@ export class Mover {
   get busy() { return this.action.t < 1.75 }
   dispose() {}
 
+  /** How much his hands are at a hide, and what they do there. */ private busyHands = 0; private works: Handling | null = null
+  private skins(k: number) {
+    const w = this.works!, p = this.body.pose, b = this.body.body; if (this.want.skin) w.place()
+    for (const i of [0, 1] as const) { const h = p.hands[i], o = w.hands[i], s = i ? -1 : 1, S = b.on('chest', A.set(s * 0.184, 1.48, 0), C); P1.copy(PALM).applyQuaternion(o.turn).negate().add(o.at); const far = P1.distanceTo(S); if (far > 0.535) P1.sub(S).multiplyScalar(0.535 / far).add(S); h.at.lerp(P1, k); h.turn.slerp(o.turn, k); for (let n = 0; n < 21; n++) h.fingers[n] = lerp(h.fingers[n]!, lerp(REST[n]!, CLOSED[n]!, o.grip), k); h.pole.lerp(A.set(s * 0.75, -0.75, -0.5).applyAxisAngle(UPV, this.face), k) }
+  }
   /** Seconds are his own: how deep he bends to the animal and how much of it he bears. */
   private duck = 0; /** How far his hand is down at the animal, 0 beside his leg. */ private reach = 0
   private burden(dt: number) {
     { const c = this.want.load, s = this.load.share, over = c?.way && !c.one ? smooth(clamp((s - 0.35) / 0.25)) * (1 - smooth(clamp((s - 0.88) / 0.12))) : 0; this.duck += (over - this.duck) * (1 - Math.exp(-dt * 9)) }
-    const c = this.want.load ?? null, L = this.load; if (!c) { if (L.now) L.drop(); this.hung = Math.max(0, this.hung - dt / 0.6); this.bear = Math.max(0, this.bear - dt / 0.4); this.weight.to(0, dt); this.bow.to(0, dt); return }
+    const c = this.want.load ?? null, L = this.load; if (!c) { const s = this.want.skin; if (L.now) L.drop(); if (s) this.works = s; this.busyHands = clamp(this.busyHands + (s ? dt / 0.4 : -dt / 0.35)); this.hung = clamp(this.hung + (s ? dt / 0.4 : -dt / 0.6)); this.bear = Math.max(0, this.bear - dt / 0.4); this.weight.to(0, dt); this.bow.to(s ? s.bow : 0, dt); return } this.busyHands = 0
     if (c.one) {
       // A light one: down to it with one hand, and up again. It hardly pulls at him.
       const t = c.t; this.hung = Math.min(1, this.hung + dt / 0.4); this.bear = c.way === 1 ? smooth(clamp((t - 0.05) / 0.3)) : c.way === -1 ? 1 - smooth(clamp((t - c.on) / 0.3)) : 1; const near = c.way === 1 ? 1 - smooth(clamp((t - c.on + 0.1) / 0.4)) : c.way === -1 ? smooth(clamp((t - 0.25) / (c.on - 0.45))) * (1 - smooth(clamp((t - c.on) / 0.35))) : 0
@@ -215,10 +221,12 @@ export class Mover {
   /** Ankle at the moment the foot touches the ground. */
   private landing(f: Step, strike: number) { const p = f.plant.clone(), y = f.yaw, s = f.slope, at = f.at.clone(), q = f.turn.clone(), pi = f.pitch, to = f.toe; f.plant.copy(f.goal); f.yaw = f.goalYaw; this.floor(f); f.roll(strike); const r = LAND.copy(f.at); f.plant.copy(p); f.yaw = y; f.slope = s; f.at.copy(at); f.turn.copy(q); f.pitch = pi; f.toe = to; return r }
 
+  /** For a place where his hips have to be: the right foot goes behind it before the knee comes down. */
+  private stepped() { const t = this.want.spot; if (!t) return true; const ahead = this.along(t) - SOLE.ball - 0.262; if (Math.abs(this.along(this.feet[1].plant) - ahead) < 0.09) return true; this.step1(1, 0.12, ahead, 0.42, 0.06); return false }
   /** Down on the right knee, and up again. */
   private kneeling(dt: number, down: boolean) {
     const [L, S] = this.feet
-    if (down && this.kneelAt < 0 && !this.moving && L.stands && S.stands && !this.kneel) { this.kneelAt = 0; this.riseAt = -1; const ahead = this.along(S.plant) + (this.want.stance === 'kneel' ? 0.73 : 0.66); this.step1(0, this.want.stance === 'kneel' ? 0 : 0.13, ahead, 0.62, 0.06, 0.06); this.from.copy(this.root); const sn = Math.sin(this.face), cs = Math.cos(this.face), a = this.along(S.plant) + SOLE.ball + 0.262; this.to.set(this.root.x + sn * a, 0, this.root.z + cs * a) }
+    if (down && this.kneelAt < 0 && !this.moving && L.stands && S.stands && !this.kneel && this.stepped()) { this.kneelAt = 0; this.riseAt = -1; const ahead = this.along(S.plant) + (this.want.stance === 'kneel' ? 0.73 : 0.66); this.step1(0, this.want.stance === 'kneel' ? 0 : 0.13, ahead, 0.62, 0.06, 0.06); this.from.copy(this.root); const sn = Math.sin(this.face), cs = Math.cos(this.face), a = this.along(S.plant) + SOLE.ball + 0.262; if (this.want.spot) this.to.copy(this.want.spot); else this.to.set(this.root.x + sn * a, 0, this.root.z + cs * a) }
     if (this.kneelAt >= 0) {
       const t = (this.kneelAt += dt), way = smooth(clamp(t / 1.15)); this.root.x = lerp(this.from.x, this.to.x, way); this.root.z = lerp(this.from.z, this.to.z, way); const was = this.kneel; this.kneel = clamp((t - 0.22) / 1.0); if (was < 1 && this.kneel >= 1) this.bounce.v -= 0.16
       if (!down && this.kneel >= 1) { this.kneelAt = -1; this.riseAt = 0; this.from.copy(this.root); const sn = Math.sin(this.face), cs = Math.cos(this.face), a = this.along(L.plant) - 0.1; this.to.set(this.root.x + sn * a, 0, this.root.z + cs * a) }
@@ -259,7 +267,7 @@ export class Mover {
     const hang = smooth(this.hung); gun.hung = hang > 0.5; if (hang > 0) { const low = o.k; R.setFromEuler(E.set(lerp(1.25, 0.42, low), this.face + Math.PI - 0.12, 0, 'YXZ')); b.on('hips', A.set(-0.25, lerp(1.0, 1.12, low), lerp(-0.1, -0.12, low)), P1); gun.turn.slerp(R, hang); gun.at.lerp(P1, hang) }
     this.hands(act, work, dt)
     if (w.stance === 'beside') this.beside(o.k * (1 - hang))
-    if (this.bear > 0) this.grips(this.bear)
+    if (this.bear > 0) this.grips(this.bear); else if (this.busyHands > 0 && this.works) this.skins(smooth(this.busyHands))
     if (this.tumble.hand > 0) this.props(smooth(this.tumble.hand) * this.tumble.on)
   }
   /** Down: the left hand flat on the ground beside and behind him. */

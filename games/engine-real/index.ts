@@ -96,5 +96,6 @@ export type { Animal, Body as WildBody, Herd, Herds, Stand as WildStand, Zone as
 export { Hunter } from './wild/hunter'
 export { Mover as HunterMove, GAITS as HUNTER_GAITS } from './wild/huntermove'
 export type { Carrying, Hold } from './wild/carried'
+export { Hides, type Taking } from './wild/skinning'
 export { hunterFire, hunterTracks } from './wild/hunterfire'
 export { RifleGlass } from './wild/rifleglass'

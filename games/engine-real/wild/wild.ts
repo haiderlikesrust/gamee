@@ -10,6 +10,7 @@ import { beastFile, Coat, coatMaps, HIND_COAT, openBeast, RED_COAT, rut, strands
 import { Eyes, RED_EYE } from './eyes'
 import type { RealRenderer } from '../lens'
 import type { Hold } from './carried'
+import { Pelt, cutOf, stage, type Cut } from './hide'
 import { Walker, type Bar } from './gait'
 import { fenceOf, Held, onSkin, SPOTS, spotOf, type Grip } from './jaws'
 import { BOAR } from './boar'
@@ -29,15 +30,15 @@ import type { Animal, Beast, BeastFile, Herds, Kind, Land, Pose, Species, Stand,
 const FOLDER = '/game-assets/real/wild/'
 const BARE = { ...RED, horns: false }
 export const KINDS: Partial<Record<Kind, Species>> = {
-  red: { kind: 'red', plan: 'hoof', file: 'stag.beast', withers: 1.28, legs: sizes(SKELETON), gait: RED, coat: RED_COAT, antlers: 'red' },
-  hind: { kind: 'hind', plan: 'hoof', file: 'hind.beast', withers: 1.28, scale: 0.87, legs: sizes(SKELETON), gait: BARE, coat: HIND_COAT, plain: true },
+  red: { kind: 'red', plan: 'hoof', file: 'stag.beast', withers: 1.28, legs: sizes(SKELETON), gait: RED, coat: RED_COAT, antlers: 'red', hide: true },
+  hind: { kind: 'hind', plan: 'hoof', file: 'hind.beast', withers: 1.28, scale: 0.87, legs: sizes(SKELETON), gait: BARE, coat: HIND_COAT, plain: true, hide: true },
   calf: { kind: 'calf', plan: 'hoof', file: 'hind.beast', withers: 1.28, scale: 0.66, legs: sizes(SKELETON), gait: BARE, coat: HIND_COAT, plain: true, young: true },
   boar: BOAR, fox: FOX, wolf: WOLF,
 }
 /** Heights on the screen in dots, from the ground to the withers, at which the next better version begins. */
 const sizeOf = (s: Species, a: Animal) => (s.scale ?? 1) * (a.giant ? 1.21 : 0.94 + 0.12 * a.q)
 const HERO = 120, NEAR = 30, MIDDLE = 12
-interface Den { species: Species; raw: RawBeast; file: Omit<BeastFile, 'coat'>; maps: CoatMaps; table: Table; flesh: Flesh; flocks: [Flock, Flock]; /** Points of the skin where others bite. */ spots: Map<string, number>; /** What is under the coat of a carcass. */ inside?: THREE.BufferGeometry }
+interface Den { species: Species; raw: RawBeast; file: Omit<BeastFile, 'coat'>; maps: CoatMaps; table: Table; flesh: Flesh; flocks: [Flock, Flock]; /** Points of the skin where others bite. */ spots: Map<string, number>; /** What is under the coat of a carcass. */ inside?: THREE.BufferGeometry; /** Where its hide comes off. */ cut?: Cut }
 
 /** The walker counts in metres of its own body, the logs lie in metres of the wood. */
 export const barsFor = (bars: Walker['bars'], k: number): Walker['bars'] => bars && ((x, z, dx, dz, far) => { const b = bars(x * k, z * k, dx, dz, far * k); return b && { far: b.far / k, top: b.top / k, half: b.half / k } })
@@ -87,12 +88,17 @@ class Body implements Beast {
   private readonly spotted = new Map<object, number>(); private bloody = false
   /** Its wounds spread through the coat, a muzzle in the prey gets red, and what is eaten is gone. */
   private bleed(a: Stand) {
-    const k = this.w.blood, c = this.coat, all = k ? (a.wounds ?? null) : null, gore = k ? (a.gore ?? 0) : 0, eaten = k ? (a.eaten ?? 0) : 0; if (!all?.length && !gore && !eaten && !this.bloody) return; this.bloody = !!(all?.length || gore || eaten); const p = this.den.raw.p, much = k > 1 ? 1.4 : 1
+    const k = this.w.blood, c = this.coat, all = k ? (a.wounds ?? null) : null, gore = k ? (a.gore ?? 0) : 0, eaten = k ? (a.eaten ?? 0) : 0, peel = k ? (a.peel ?? 0) : 0; if (!all?.length && !gore && !eaten && !peel && !this.bloody) return; this.bloody = !!(all?.length || gore || eaten || peel); const p = this.den.raw.p, much = k > 1 ? 1.4 : 1
     for (let i = 0; i < 5; i++) { const w = all?.[Math.max(0, all.length - 5) + i]; if (!w) { c.wound(i, 0, 0, 0, 0); continue } let v = this.spotted.get(w); if (v === undefined) this.spotted.set(w, (v = spotOf(this.den.raw, [w.x, w.y, w.z], 1) * 3)); c.wound(i, p[v]!, p[v + 1]!, p[v + 2]!, w.r * much * (0.3 + 0.7 * (1 - Math.exp(-w.age / 6)))) }
     const m = this.den.species.gait.build?.mouth, h = this.den.file.bones[HEAD]!.at; if (m) c.wound(5, 0, h[1] + m[1] - 0.01, h[2] + m[2], gore > 0.02 ? (0.05 + 0.12 * gore) * much : 0)
-    if (eaten > 0 && this.pose) { const b = this.pose.bones, n = LOIN * 7; Q.set(b[n]!, b[n + 1]!, b[n + 2]!, b[n + 3]!); this.top ||= V.set(1, 0, 0).applyQuaternion(Q).y > 0 ? 1 : -1; c.eaten(eaten, this.top, () => (this.den.inside ??= inside(this.den.raw))) } else c.eaten(0, 1, () => this.den.inside!)
+    if ((eaten > 0 || peel > 0) && this.pose) this.lies(); if (this.den.cut && this.top) { const s = stage(peel); c.peeled(s.k, peel ? s.cut : 0.5, this.top, this.den.cut.mid) }
+    if (eaten > 0 && this.pose) { c.eaten(eaten, this.top, () => (this.den.inside ??= inside(this.den.raw))) } else c.eaten(0, 1, () => this.den.inside!)
   }
-  private top = 0
+  private top: 0 | 1 | -1 = 0
+  /** The side that lies on top. */
+  private lies() { const b = this.pose.bones, n = LOIN * 7; Q.set(b[n]!, b[n + 1]!, b[n + 2]!, b[n + 3]!); return (this.top ||= V.set(1, 0, 0).applyQuaternion(Q).y > 0 ? 1 : -1) }
+  /** Its hide as a thing of its own (skinning.ts), null when this kind has none. */
+  hide(layers: number) { const d = this.den; return d.cut && this.pose ? new Pelt(d.raw, this.coat, d.cut, this.lies(), this.size, layers) : null }
   /** Out of the nostrils while it breathes out. */
   breathe(dt: number, stir: Stir) {
     const m = this.walker.life; if (m.puff) { this.blows = this.at.speed > 5 ? 0.12 : 0.75; this.next = 0 } if (this.blows <= 0) return; this.blows -= dt
@@ -138,7 +144,7 @@ export class Wilds implements Wild {
       const species = KINDS[k]; if (!species) throw new Error(`There is no body for "${k}" yet`); if (this.dens.has(k)) continue
       const own = openBeast(await file1(species.file)), raw = species.young ? young(own) : species.plain ? own : rut(own), file = beastFile(raw), maps = coats.get(species.coat.maps.colour)!, t = table(new Walker(species.gait, file.bones, 7), file.bones); await maps.combed
       const flock = (level: 2 | 3, max: number) => { const f = new Flock(file, maps, species.coat, t, species.antlers ? { shape: antlers(species.antlers, 0.6, 5, level === 2 ? 1 : 2, raw.extra.antler), material: hornMaterial(), bone: HEAD } : null, level, max); this.object.add(f.object); return f }
-      this.dens.set(k, { spots: new Map(), species, raw, file, maps, table: t, flesh: new Flesh(raw, [file.levels[1]!.index!.array, file.shell.index!.array, file.strips.attributes.aNear!.array]), flocks: [flock(2, 40), flock(3, 60)] }); progress?.(++done / kinds.length)
+      this.dens.set(k, { spots: new Map(), species, raw, file, maps, table: t, flesh: new Flesh(raw, [file.levels[1]!.index!.array, file.shell.index!.array, file.strips.attributes.aNear!.array]), flocks: [flock(2, 40), flock(3, 60)], cut: species.hide ? cutOf(raw) : undefined }); progress?.(++done / kinds.length)
     }
   }
   /** Old bones of one of them on the ground. antlers: 0 none, else how strong. For the picture only: nobody runs into them. */

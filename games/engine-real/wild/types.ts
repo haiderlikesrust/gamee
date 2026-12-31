@@ -41,6 +41,7 @@ export interface Stand { // written into, never allocated while playing
   gore?: number // how much blood its muzzle has, 0 to 1
   wounds?: readonly Wound[] | null // where it bleeds. The last five are drawn
   eaten?: number // how much of it is gone, 0 to 1
+  peel?: number // how far its hide is off, 0 to 1
 }
 export interface Animal { herd: number; i: number; kind: Kind; q: number; sex: 'male' | 'female' | 'young'; seed: number; giant: boolean } // q: trophy 0..1, same everywhere
 export interface Herd { id: number; kind: Kind; size: number; gone: ReadonlySet<number>; rest: boolean; alarm: number }
@@ -83,7 +84,7 @@ export interface Build {
 }
 export type V3 = readonly [number, number, number]
 export interface CoatDials { layers: readonly [number, number, number]; density: number; clump: number; sheen: number; glow: number; maps: { colour: string; comb: string } } // colour: rgb + length; comb: direction, clump, wetness
-export interface Species { kind: Kind; plan: Plan; file: string; withers: number; legs: LegSizes; gait: GaitDials; coat: CoatDials; antlers?: 'red' | 'roe' | 'moose'; /** How large it is beside the size its body is drawn in. */ scale?: number; /** Without mane and heavy neck. */ plain?: boolean; /** Made out of the grown body in the same file. */ young?: boolean; /** Small animals move quicker: time in its body runs so much faster (1 / root of scale). */ tempo?: number; eye?: { iris: readonly [string, string]; pupil: readonly [wide: number, high: number]; radius: number; lashes: number; lids?: readonly [upper: number, lower: number, slant: number] }; /** Where it can be hit, metres of the drawn body, when it is no deer. */ zones?: { heart: V3; half: V3; trunk: readonly [V3, V3, number]; neck: readonly [V3, V3, number]; /** End of the neck zone with the nose on the ground. */ low: V3; /** How far all of it sinks when it lies. */ lies: number; legs: number } }
+export interface Species { kind: Kind; plan: Plan; file: string; withers: number; legs: LegSizes; gait: GaitDials; coat: CoatDials; /** Its hide can be taken. */ hide?: boolean; antlers?: 'red' | 'roe' | 'moose'; /** How large it is beside the size its body is drawn in. */ scale?: number; /** Without mane and heavy neck. */ plain?: boolean; /** Made out of the grown body in the same file. */ young?: boolean; /** Small animals move quicker: time in its body runs so much faster (1 / root of scale). */ tempo?: number; eye?: { iris: readonly [string, string]; pupil: readonly [wide: number, high: number]; radius: number; lashes: number; lids?: readonly [upper: number, lower: number, slant: number] }; /** Where it can be hit, metres of the drawn body, when it is no deer. */ zones?: { heart: V3; half: V3; trunk: readonly [V3, V3, number]; neck: readonly [V3, V3, number]; /** End of the neck zone with the nose on the ground. */ low: V3; /** How far all of it sinks when it lies. */ lies: number; legs: number } }
 /** Blood in the coat: a place in the stand in metres of the body as it is drawn (a hit: seen from the animal, divided by its size), how far it spreads and how many seconds ago. */
 export interface Wound { x: number; y: number; z: number; r: number; age: number }
 /** Local to the animal, y from the ground. One array of numbers per bone: quaternion and place. */
