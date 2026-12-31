@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import { Physics } from '../games/engine/physics'
@@ -128,5 +129,16 @@ describe('clear air in a glass', () => {
   }
   it('is as always at 0, and takes most of the haze away at 1', () => {
     expect(picture()).toEqual({ haze: 1, contrast: picture(0).contrast }); const c = picture(1); expect(c.haze).toBeCloseTo(0.3); expect(c.contrast - picture().contrast).toBeCloseTo(0.12); expect(picture(0.5).haze).toBeCloseTo(0.65)
+  })
+})
+
+describe('the hunt that nobody sees', () => {
+  // Our server plays every run again without a picture. What main.js calls there and unseen.js does not have breaks every run at its first step.
+  const read = (f: string) => readFileSync(new URL(`../games/templates/hunt/${f}`, import.meta.url), 'utf8'), main = read('main.js'), stand = read('unseen.js')
+  const inner = (name: string) => { const at = stand.indexOf(`${name}: {`); let i = stand.indexOf('{', at), deep = 0; const from = i; do { deep += stand[i] === '{' ? 1 : stand[i] === '}' ? -1 : 0; i++ } while (deep && i < stand.length); return at < 0 ? '' : stand.slice(from, i) }
+  it('has a stand-in for everything that main.js calls in the scene and in the sound', () => {
+    const calls = [...main.matchAll(/\bscene\.(\w+)\.(\w+)\(/g)].map((m) => [m[1]!, m[2]!]).concat([...main.matchAll(/\bsound\.(\w+)\(/g)].map((m) => ['sound', m[1]!])).filter(([a]) => a !== 'land')
+    expect(calls.length).toBeGreaterThan(20); expect([...new Set(calls.filter(([a, b]) => !new RegExp(`\\b${b}: `).test(inner(a!))).map((c) => c.join('.')))]).toEqual([])
+    for (const [, a] of main.matchAll(/\bscene\.(\w+)\.\w+ = (?!\()/g)) expect(inner(a!), a).not.toBe('')
   })
 })
