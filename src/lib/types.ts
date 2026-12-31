@@ -436,8 +436,10 @@ export type Dial = z.infer<typeof dialSchema>
 /** start: what the game itself uses. */
 export type DialView = Dial & { start: number }
 
-/** So many different things can happen in one game and start a rule. A hunt with many kinds of animals needs more than two dozen. */
+/** So many different things can happen in one game and start a rule. A hunt with many kinds of animals needs more than two dozen. The engine says the same in games/engine/manifest.ts. */
 export const MOST_MOMENTS = 40
+/** So many of its numbers can be turned by a creator without an AI. The engine says the same. */
+export const MOST_DIALS = 24
 export const momentSchema = z.object({
   /** "rule-<rule id>" is the moment the AI built for a rule in words. */
   key: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
@@ -661,7 +663,7 @@ export const manifestSchema = z.object({
   /** Template specific tuning. Each template documents its own keys. */
   params: z.record(z.string(), z.union([z.number(), z.string(), z.boolean()])),
   /** The params a creator can turn without an AI. A range must stay playable from end to end. */
-  dials: z.array(dialSchema).max(16).default([]),
+  dials: z.array(dialSchema).max(MOST_DIALS).default([]),
   /** Things that happen in this game and can start a rule. The game reports them with ctx.moment(key). */
   moments: z.array(momentSchema).max(MOST_MOMENTS).default([]),
   /** Where this game offers card packs. The AI writes it from the creator's words, the server checks every line and picks the pack. */

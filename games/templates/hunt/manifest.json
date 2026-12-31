@@ -18,7 +18,7 @@
     { "keys": "Hold E", "action": "Take only its hide" },
     { "keys": "Gamepad", "action": "Triggers aim and shoot, B crouches" }
   ],
-  "scoring": { "label": "Points", "maxPerSecond": 120, "maxPerRun": 30000 },
+  "scoring": { "label": "Points", "maxPerSecond": 90, "maxPerRun": 24000 },
   "theme": { "primary": "#e0a640", "secondary": "#1a1c16", "accent": "#e0a640", "sky": "#aebfc6", "ground": "#3a3020", "fog": "#1a1c16", "time": "day", "weather": "clear" },
   "params": { "minutes": 5, "tags": 3, "rounds": 10, "level": 1, "shy": 1, "herds": 3, "size": 3, "boars": 2, "foxes": 1, "wolves": 4, "bears": 1, "attacks": 1, "skinning": 1, "blood": 1, "prints": 1, "light": 0 },
   "dials": [

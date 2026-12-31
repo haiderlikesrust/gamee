@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { BuildContext } from '../src/lib/server/ai/builder'
-import { MOST_MOMENTS, type TemplateId } from '../src/lib/types'
+import { MOST_DIALS, MOST_MOMENTS, type TemplateId } from '../src/lib/types'
 import { MANIFEST, sandbox } from './builder-helpers'
 
 // The library of parts for the builder: its labels, parts.json, the protected files, and the tool that copies a part.
@@ -236,9 +236,9 @@ describe('take', () => {
     await refused(game({ manifest: { params: { ...MANIFEST.params, liftSlow: 'often' } } }), 'lift', 'something else called liftSlow')
   })
   test('full lists: a dial is left out, a moment is not', async () => {
-    const dials = Array.from({ length: 16 }, (_, i) => ({ key: `d${i}`, label: `Dial ${i}`, min: 0, max: 2, step: 1 }))
+    const dials = Array.from({ length: MOST_DIALS }, (_, i) => ({ key: `d${i}`, label: `Dial ${i}`, min: 0, max: 2, step: 1 }))
     await L.partTool(game({ manifest: { dials } }), { take: 'lift' })
-    expect(manifest().dials).toHaveLength(16)
+    expect(manifest().dials).toHaveLength(MOST_DIALS)
     expect(manifest().params).toMatchObject({ liftSlow: 0.75 })
     await refused(game({ manifest: { moments: Array.from({ length: MOST_MOMENTS }, (_, i) => ({ key: `m${i}`, label: `thing ${i} happens` })) } }), 'lift', `${MOST_MOMENTS} are possible`)
   })

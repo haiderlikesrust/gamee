@@ -2,7 +2,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, writeFileSync
 import path from 'node:path'
 import { z } from 'zod'
 import { gameName, judgePart, partLine, wantedIn, type Part } from '../../parts'
-import { MOST_MOMENTS, dialSchema, LOOKS, momentSchema, TEMPLATE_IDS, type Manifest, type TemplateId } from '../../types'
+import { MOST_DIALS, MOST_MOMENTS, dialSchema, LOOKS, momentSchema, TEMPLATE_IDS, type Manifest, type TemplateId } from '../../types'
 import { settingsOf } from '../lookup'
 import type { BuildContext } from './builder'
 import type { ToolDef } from './openrouter'
@@ -373,4 +373,3 @@ async function take(c: BuildContext, all: Part[], p: Part): Promise<string> {
   return out.join('\n')
 }
 /** The same numbers as in manifestSchema. */
-const MOST_DIALS = 16

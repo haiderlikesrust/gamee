@@ -1,9 +1,9 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { checkManifest } from '../games/engine/manifest'
 import { ABLE, FIT, GOALS } from '../src/lib/match-parts'
 import { ROOM_KINDS, ROOM_WAYS, WAY_MOST } from '../src/lib/rooms'
-import { LOOKS, manifestSchema } from '../src/lib/types'
+import { LOOKS, manifestSchema, MOST_DIALS, MOST_MOMENTS } from '../src/lib/types'
 
 // The engine checks manifests by hand to stay small. It must agree with the schema of the server.
 const good = JSON.parse(readFileSync('games/templates/fps/manifest.json', 'utf8'))
@@ -17,7 +17,8 @@ const agree = (m: unknown) => {
 const VALUES = [undefined, null, 0, 1, -1, NaN, Infinity, 1e12, '', ' ', ' x ', 'x'.repeat(21), 'x'.repeat(200), '#12345', '#a1b2c3', true, [], {}, [1], { a: 1 }]
 
 describe('manifest check of the engine', () => {
-  it('accepts every template and cleans it the same way', () => { for (const t of ['fps', 'slasher', 'racer', 'runner']) agree(JSON.parse(readFileSync(`games/templates/${t}/manifest.json`, 'utf8'))) })
+  it('accepts four templates and cleans them the same way', () => { for (const t of ['fps', 'slasher', 'racer', 'runner']) agree(JSON.parse(readFileSync(`games/templates/${t}/manifest.json`, 'utf8'))) })
+  it('accepts every template', () => { for (const t of readdirSync('games/templates')) if (existsSync(`games/templates/${t}/manifest.json`)) expect(() => checkManifest(JSON.parse(readFileSync(`games/templates/${t}/manifest.json`, 'utf8'))), t).not.toThrow() })
   it('agrees with the server on every changed field', () => {
     const walk = (o: Record<string, unknown>, put: (v: Record<string, unknown>) => unknown) => {
       for (const k of Object.keys(o)) {
@@ -45,6 +46,8 @@ describe('manifest check of the engine', () => {
     }
   })
   it('agrees on which places a moment can mean', () => {
+    const many = (n: number) => ({ ...good, moments: Array.from({ length: n }, (_, i) => ({ key: `m${i}`, label: `thing ${i}` })) }); agree(many(MOST_MOMENTS)); agree(many(MOST_MOMENTS + 1)); expect(checkManifest(many(MOST_MOMENTS)).moments).toHaveLength(MOST_MOMENTS)
+    const turned = (n: number) => ({ ...good, params: Object.fromEntries(Array.from({ length: n }, (_, i) => [`p${i}`, 1])), dials: Array.from({ length: n }, (_, i) => ({ key: `p${i}`, label: `Dial ${i}`, min: 0, max: 2, step: 1 })) }); agree(turned(MOST_DIALS)); agree(turned(MOST_DIALS + 1)); expect(checkManifest(turned(MOST_DIALS)).dials).toHaveLength(MOST_DIALS)
     for (const place of [...VALUES, 2, 3, 4, 1.5]) agree({ ...good, moments: [{ key: 'won', label: 'You win', place }] })
     expect(checkManifest({ ...good, moments: [{ key: 'won', label: 'You win' }] }).moments[0]).not.toHaveProperty('place')
   })
