@@ -1,8 +1,9 @@
+import { hideOf } from './skin.js'
 import { ANGER, BOAR, PAY } from './tune.js'
 
 // What an animal is worth: a stag most, a wild boar and a fox a little less, a hind six tenths of an ordinary stag, a young one nothing. No picture and no chance in here: the same hunt gives the same points, also when our server plays it again.
 // Six tenths are paid when it lies, the rest when the hunter has gone to it. Carrying it to the camp pays half of it again: his time against
-// more points. Walking around, waiting and shooting at trees pay nothing.
+// more points. Its hide alone pays less than that, and is much lighter. Walking around, waiting and shooting at trees pay nothing.
 
 /** o: kind, zone, far (metres), q (how strong it is), alarm (of its herd when the shot fell), chain (hits in a row before), level. Gives { worth, words }. */
 export function worthOf({ kind = 'red', zone, far, q, alarm, chain, level }) {
@@ -21,6 +22,7 @@ export function createPoints(ctx, { level }) {
     /** A boar that comes at him is stopped by another shot. */ stopped(m) { if (!m.worth) return; if (m.kind === 'wolf') { /* It came to him, he did not stalk it: nothing for how near it was, or provoking them would pay more than hunting. */ const w = worthOf({ kind: 'wolf', zone: m.hit.zone, far: ANGER.counts, q: m.q, alarm: 1, chain: 0, level }); m.worth.worth = Math.round(w.worth * ANGER.stopped); m.worth.words = ['Stopped its charge']; return } m.worth.worth = Math.round(m.worth.worth * BOAR.stopped); m.worth.words.push('Stopped its charge') },
     /** It lies. */ lies(m) { if (!m.worth || m.paid) return 0; m.paid = 1; return pay(m.worth.worth * PAY.fall) },
     /** He is beside it. */ taken(m) { if (!m.worth || m.paid !== 1) return 0; m.paid = 2; return pay(m.worth.worth * (1 - PAY.fall)) },
+    /** He has brought its hide to the camp, and left the rest where it was. */ hide(m) { if (!m.worth || m.paid !== 2) return 0; m.paid = 3; return pay(m.worth.worth * PAY.hide[hideOf(m)]) },
     /** He has carried it to the camp. */ home(m) { if (!m.worth || m.paid !== 2) return 0; m.paid = 3; return pay(m.worth.worth * PAY.home) },
   }
 }

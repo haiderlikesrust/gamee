@@ -5,6 +5,7 @@ import { blow } from './senses.js'
 import { createHerds } from './herds.js'
 import { createShots } from './shot.js'
 import { createPoints } from './points.js'
+import { createSkinner } from './skin.js'
 import { Walker } from './walk.js'
 import { createWolves, lairOf } from './wolves.js'
 
@@ -19,7 +20,7 @@ const FIRST = [[0, 20], [36, 30], [-33, 15]].map(([x, z]) => ({ x, z })), REST =
 /** Where the two rides end that he sees along from the low rise beside his way in: a stag there is 90 m away and free to see. */
 const VIEW = [[80, 19], [-83, -41]].map(([x, z]) => ({ x, z }))
 
-export function createRun(ctx, { land, places, level, minutes, tags, rounds, shy, groups, attacks = true }) {
+export function createRun(ctx, { land, places, level, minutes, tags, rounds, shy, groups, attacks = true, skinning = true }) {
   const heard = {}, tell = (what, ...a) => { for (const f of heard[what] ?? []) f(...a) }, { rng } = ctx, base = rng.range(-Math.PI, Math.PI), air = blow({}, base, 0)
   // One herd within the first minute's walk, one at the end of a ride, the others further away.
   const first = rng.pick(FIRST), view = rng.pick(VIEW), others = rng.shuffle ? rng.shuffle([...REST]) : [...REST].sort(() => rng.next() - 0.5), apart = (p, q, d) => Math.hypot(p.x - q.x, p.z - q.z) > d, where = [first, view, ...others.filter((p) => apart(p, first, 40) && apart(p, view, 40) && apart(p, LAND.start, 62))]
@@ -28,12 +29,12 @@ export function createRun(ctx, { land, places, level, minutes, tags, rounds, shy
   groups.forEach((g, i) => { if (g[0] === 'fox') { where[i] = null; const free = places.spots.filter((p) => Math.hypot(p.x - LAND.start.x, p.z - LAND.start.z) > 48 && where.every((q) => !q || Math.hypot(q.x - p.x, q.z - p.z) > 24)); const p = free.length ? rng.pick(free) : rng.pick(REST); where[i] = { x: p.x, z: p.z } } })
   groups.forEach((g, i) => { if (g[0] === 'wolf') { where[i] = null; where[i] = lairOf({ land, places, rng, start: LAND.start, where }) } })
   const herds = createHerds({ land, places, rng, shy: LEVEL.shy[level] * shy, groups, where, say: (what, m, why) => (what === 'lies' ? lies(m) : what === 'rams' ? rams(m, why) : tell(what, m, why)) })
-  const den = herds.list.find((h) => h.kind === 'wolf'), wolves = den ? createWolves({ land, places, rng, herds, herd: den, attacks, safe: () => run.camp(), say: (what, m, more) => (what === 'rams' ? rams(m, more) : tell(what, m, more)) }) : null
+  const den = herds.list.find((h) => h.kind === 'wolf'), wolves = den ? createWolves({ land, places, rng, herds, herd: den, attacks, safe: () => run.camp(), remains: () => run.taken.filter((m) => m.skinned), say: (what, m, more) => (what === 'rams' ? rams(m, more) : tell(what, m, more)) }) : null
   const man = new Walker(ctx, { land, ...LAND.start, sway: LEVEL.sway[level] }), points = createPoints(ctx, { level })
   const run = { air, herds, wolves, man, points, level, tags, rounds, all: rounds, time: 0, long: minutes * 60, state: 'hunt', chain: 0, best: 0, taken: [], /** What lies in the camp. */ home: [], /** Seconds he rests after the last tag. */ rests: 0, near: null, noticed: 0, on(what, f) { (heard[what] ??= []).push(f); return run } }
   const shots = createShots({
     land, herds,
-    hit(m, zone, far, at, dir, from) { const alarm = run.calmAt, mad = m.rage; if (m.hit?.anger) { if (herds.stop(m, zone)) { points.stopped(m); run.chain++; tell('stopped', m, far, at, dir) } else tell('grazed', m, far, at, dir); return } if (m.hit) { tell('miss', 'ground', at, dir); return } if (run.tags - run.pending <= 0) { herds.flee(m.herd, from.x, from.z, 'shot', m); return } herds.strike(m, zone, from.x, from.z); const w = points.hit(m, far, alarm, run.chain); run.chain++; run.best = Math.max(run.best, far); tell('hit', m, zone, far, at, dir, w); if (mad) { points.stopped(m); tell('halts', m) } else if (m.kind === 'wolf') wolves?.angers() },
+    hit(m, zone, far, at, dir, from) { const alarm = run.calmAt, mad = m.rage; if (m.hit?.anger) { m.again = true; if (herds.stop(m, zone)) { points.stopped(m); run.chain++; tell('stopped', m, far, at, dir) } else tell('grazed', m, far, at, dir); return } if (m.hit) { tell('miss', 'ground', at, dir); return } if (run.tags - run.pending <= 0) { herds.flee(m.herd, from.x, from.z, 'shot', m); return } herds.strike(m, zone, from.x, from.z); const w = points.hit(m, far, alarm, run.chain); run.chain++; run.best = Math.max(run.best, far); tell('hit', m, zone, far, at, dir, w); if (mad) { points.stopped(m); tell('halts', m) } else if (m.kind === 'wolf') wolves?.angers() },
     miss(what, at, dir) { run.chain = 0; tell('miss', what, at, dir); if (den?.members.some((m) => !m.hit && passes(m.at, at))) wolves.angers() },
   })
   /** Whether the bullet that ended there went by near this place. */
@@ -58,20 +59,23 @@ export function createRun(ctx, { land, places, level, minutes, tags, rounds, shy
   function aimed(l) { let best = null, off = 0.08; for (const m of herds.all) { if (m.hit) continue; const a = Math.abs(Math.atan2(m.at.x - man.x, m.at.z - man.z) - l.yaw), d = Math.min(a % (Math.PI * 2), Math.PI * 2 - (a % (Math.PI * 2))); if (d < off) { off = d; best = m } } return best && (best.herd.runs > 0 ? 1 : best.alarm) }
   /** Whether he stands in the camp. */
   run.camp = () => Math.hypot(man.x - CAMP.x, man.z - CAMP.z) < CAMP.reach
-  /** What E does now: 'take' goes to it, 'lift' takes it up, 'lay' puts it down, 'home' lays it on the bed in the camp, or ''. */
-  run.can = () => { const b = man.beside; if (run.state !== 'hunt' || man.fall) return ''; if (b) return b.job === 'take' && b.m.taken && !b.m.home && !b.rises ? 'lift' : ''; if (man.load) return run.camp() ? 'home' : 'lay'; return !run.near ? '' : run.near.taken ? 'lift' : 'take' }
+  /** What E does now: 'take' goes to it, 'lift' takes it up, 'lay' puts it down, 'home' lays it on the bed in the camp, 'skin' goes on with a hide that is half off, 'hang' puts the hides down in the camp, or ''. */
+  run.can = () => { const b = man.beside; if (run.state !== 'hunt' || man.fall) return ''; if (b) return b.job === 'take' && b.m.taken && !b.m.home && !b.rises ? 'lift' : ''; if (man.load) return run.camp() ? 'home' : 'lay'; return run.near ? (run.near.skin ? 'skin' : run.near.taken ? 'lift' : 'take') : man.hides.length && run.camp() ? 'hang' : '' }
+  const skinner = createSkinner({ run, man, land, points, tell, backOf: (m) => backOf(m), takes: (m) => takes(m), on: skinning })
+  /** The animal whose hide he could take instead of all of it: E held down. */ run.may = skinner.may
+  function takes(m) { m.taken = true; run.taken.push(m); tell('taken', m, points.taken(m)) }
   /** Side of the animal at which its back is: 1 its left. It lies on the side away from the shot, or as he has laid it. */
   const backOf = (m) => (m.back ??= m.at.side || 1)
   function lay() {
-    const m = man.load, L = liftOf(m); if (run.camp()) { const p = placeOf(run.home.length); p.stand.x = p.x + L.ahead; man.beside = { m, job: 'lay', home: p, way: [...(man.x < p.stand.x + 0.4 && Math.abs(man.z - p.z) < 1.6 ? [{ x: p.stand.x + 0.9, z: man.z }] : []), { ...p.stand }], yaw: p.yaw, t: 0, there: false, at: 0 }; tell('goes', m); return }
+    const m = man.load, L = liftOf(m); if (run.camp()) { const p = placeOf(run.home.filter((q) => !q.skinned).length); p.stand.x = p.x + L.ahead; man.beside = { m, job: 'lay', home: p, way: [...(man.x < p.stand.x + 0.4 && Math.abs(man.z - p.z) < 1.6 ? [{ x: p.stand.x + 0.9, z: man.z }] : []), { ...p.stand }], yaw: p.yaw, t: 0, there: false, at: 0 }; tell('goes', m); return }
     // Where it has room: straight ahead of him, or turned a little until no trunk is in it.
     const free = (a) => { for (const k of [-1.15, -0.4, 0.4, 0.9]) if (land.near(man.x + Math.sin(a) * L.ahead + Math.cos(a) * k * man.hand, man.z + Math.cos(a) * L.ahead - Math.sin(a) * k * man.hand, 0.5).length) return false; return true }
     let yaw = man.face; for (let i = 1; i < 13 && !free(yaw); i++) yaw = man.face + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.5; const ahead = man.v * 0.3
     man.beside = { m, job: 'lay', way: [{ x: man.x + Math.sin(man.way) * ahead, z: man.z + Math.cos(man.way) * ahead }], yaw, t: 0, there: false, at: 0 }; tell('goes', m)
   }
-  /** Goes to the animal that lies near him, lifts it, lays it down: whatever can() says. */
-  run.use = () => {
-    const can = run.can(); if (!can) return; run.rests = 0; if (man.load) return lay()
+  /** Goes to the animal that lies near him, lifts it, lays it down: whatever can() says. hide: only its hide, when may() gives it. */
+  run.use = (hide = false) => {
+    const can = run.can(), it = hide || can === 'skin' ? skinner.may() : null; if (it) { run.rests = 0; return skinner.goes(it) } if (!can || can === 'skin') return; run.rests = 0; if (can === 'hang') return skinner.hangs(); if (man.load) return lay()
     if (man.beside) { const b = man.beside; b.job = 'lift'; b.at = b.t; man.hand = b.hand; tell('lifts', b.m); return }
     const m = run.near
     // He kneels at its back, away from hoofs and antlers.
@@ -99,8 +103,8 @@ export function createRun(ctx, { land, places, level, minutes, tags, rounds, shy
     const at = man.blocks; at.length = 0; for (const o of SOLID) if (Math.abs(o.x - man.x) + Math.abs(o.z - man.z) < 5) at.push(o)
     for (const m of herds.all) { const s = m.at; if (m.up || m.hit?.anger?.comes || m.rage?.comes || (wolves?.state === 'angry' && m.at.speed > 5) || Math.abs(s.x - man.x) + Math.abs(s.z - man.z) > 6) continue; const cx = Math.sin(s.yaw), cz = Math.cos(s.yaw), small = !!KIND[m.kind]?.hand, long = small ? 0.25 : m.kind === 'boar' ? 0.5 : 0.75; for (const k of [-long, 0, long]) at.push({ x: s.x + cx * k, z: s.z + cz * k, r: small ? 0.4 : 0.55 }) }
     herds.step(dt, man, air); shots.step(dt); if (run.bang > 0 && (run.bang -= dt) <= 0) herds.shot(run.noise.x, run.noise.z)
-    let near = null, far = REACH; if (!man.load) for (const m of herds.all) if (m.hit?.lies && !m.wolves && !m.home && m.at.since > 2) { const d = Math.hypot(m.at.x - man.x, m.at.z - man.z); if (d < far) { far = d; near = m } } run.near = near
-    const b = man.beside; if (b?.there && b.job !== 'take') carries(b); else if (b?.there) { if (!b.m.taken && b.t - b.at > 1.3) { b.m.taken = true; run.taken.push(b.m); tell('taken', b.m, points.taken(b.m)) } if (b.t - b.at > STAY) { man.beside = null; man.crouched = false } }
+    let near = null, far = REACH; if (!man.load) for (const m of herds.all) if (m.hit?.lies && !m.wolves && !m.home && !m.skinned && m.at.since > 2) { const d = Math.hypot(m.at.x - man.x, m.at.z - man.z); if (d < far) { far = d; near = m } } run.near = near
+    const b = man.beside; if (b?.job === 'skin' || b?.job === 'hang') skinner.step(b); else if (b?.there && b.job !== 'take') carries(b); else if (b?.there) { if (!b.m.taken && b.t - b.at > 1.3) takes(b.m); if (b.t - b.at > STAY) { man.beside = null; man.crouched = false } }
     // What he carries goes with him.
     if (man.load) { const s = man.load.at; s.x = man.x; s.z = man.z; s.yaw = man.face + (man.hand * Math.PI) / 2 }
     if (run.state === 'hunt') {

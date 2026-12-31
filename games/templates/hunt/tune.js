@@ -18,6 +18,13 @@ export const LIFT = {
 }
 /** A small animal in one hand: quicker, and nearer to him. */
 export const HAND = { first: 0.7, on: 1, rise: 1.15, up: 2.2, slowUp: 0.85, slowDown: 0.9, off: 0.5, lies: 1.45, done: 1.65, ahead: 1.15 }
+/** Taking a hide. Seconds since he is down beside its belly. */
+export const SKIN = {
+  /** First he kneels down. */ first: 0.85, /** The knife is in his hand, the belly is open, the hide is free, it is rolled, he gets up with it, it is tied to his pack. */ knife: 0.55, cuts: 1.45, frees: 4.25, rolled: 5.2, stows: 5.3, done: 6.75,
+  /** Where he kneels: metres ahead of the middle of the animal, before its size. */ on: -0.02,
+  /** So many hides he can carry, and how much slower each of them makes him. */ most: 3, slow: 0.03, /** Seconds E is held until it means the hide. */ hold: 0.38,
+  /** In the camp: seconds for each of them, metres from one to the next, places in a row, and how far before him he puts it. */ hang: 1, step: 0.62, row: 6, puts: 0.85,
+}
 /** How this one is lifted and laid down. */
 export const liftOf = (m) => (KIND[m?.kind]?.hand ? HAND : LIFT)
 /** All tags used and an animal still out there: seconds he has to stand still before the hunt ends. */
@@ -41,9 +48,9 @@ export const SENSE = {
   /** Alarm: head up, stiff, flight. */ up: 0.35, stiff: 0.7, flee: 1, /** How fast it calms down, in a second. */ calm: 0.14, calmStiff: 0.07,
   /** A shot drives off what is this near, and lifts heads further away. */ shot: 95, far: 210,
 }
-/** Size of the drawn body, metres a second he walks with one on his shoulders, how well it sees, hears and smells beside a deer, and where its legs stand (metres ahead, behind, to the side, before size). */
+/** Size of the drawn body, metres a second he walks with one on his shoulders, how far from its middle he kneels to take its hide (without that he cannot), how well it sees, hears and smells beside a deer, and where its legs stand (metres ahead, behind, to the side, before size). */
 export const KIND = {
-  red: { size: 1, load: 1.28 }, hind: { size: 0.87, load: 1.42 }, calf: { size: 0.66, load: 1.52 },
+  red: { size: 1, load: 1.28, skin: 0.98 }, hind: { size: 0.87, load: 1.42, skin: 0.9 }, calf: { size: 0.66, load: 1.52 },
   boar: { size: 1 / 1.75, load: 1.3, see: 0.55, hear: 1.1, smell: 1.15, legs: [0.36, -0.98, 0.16] },
   fox: { size: 1 / 3.2, load: 1.6, see: 0.95, hear: 1.3, smell: 1.25, legs: [0.4, -0.9, 0.11], hand: true },
   wolf: { size: 1 / 1.64, load: 1.36, see: 1.05, hear: 1.35, smell: 1.35, legs: [0.46, -0.8, 0.13] },
@@ -76,7 +83,8 @@ export const HUNT = {
   /** Chance that a chase may end with a kill at all, kills in a run, grown deer that have to be left. */ wins: 0.36, kills: 1, leaves: 3,
   /** Seconds they keep running, and at the most when they are about to get one. */ tires: [5, 9], longest: 19, /** So near they get hold of it, where there is so much room ahead, and to each side. */ reach: 5, room: [22, 1.2],
   /** Seconds at the meal, seconds after which more of it is gone, and how much. */ feeds: [70, 105], eats: [9, 26, 50], left: [0.35, 0.65, 1],
-  /** How much of what they could notice of the hunter gets through to them. */ heeds: { chase: 0.2, takes: 0.12, feeds: 0.55, angry: 0, guards: 0, follows: 0.12 },
+  /** Chance that they come to what is left of an animal without its hide, and metres he has to be away from it. */ scents: [0.8, 38],
+  /** How much of what they could notice of the hunter gets through to them. */ heeds: { chase: 0.2, scents: 0.35, takes: 0.12, feeds: 0.55, angry: 0, guards: 0, follows: 0.12 },
 }
 /** Wolves that turn on the hunter. It says so long before it comes, comes in a line one can step out of, and only one of them, once. */
 export const ANGER = {
@@ -98,7 +106,7 @@ export const BAY = {
 /** Points. Base times what the hit, the way there and the rest were worth. */
 export const PAY = {
   base: 1000, fall: 0.6, hit: { lungs: 1.5, neck: 1.1, body: 0.9, leg: 0.5 }, /** What a strong stag is worth more. */ trophy: [0.88, 0.34], /** A hind, beside a stag. A young one is worth nothing and takes a tag all the same. */ hind: 0.6, /** A wild boar, by its strength. */ boar: [0.78, 0.3], /** A fox: small and shy, hard to come near and hard to hit. */ fox: [0.85, 0.15], /** A wolf: between a hind and a stag. */ wolf: [0.76, 0.12],
-  /** Brought to the camp: this share of what it was worth, on top. */ home: 0.5,
+  /** Brought to the camp: this share of what it was worth, on top. */ home: 0.5, /** Only its hide: torn, good, perfect. */ hide: [0.08, 0.15, 0.22],
   near: [[20, 1.35, 'Very close'], [35, 1.15, 'Close']], long: [80, 1.25, 'Long shot'], unseen: 1.3, chain: 0.1, level: [0.8, 1, 1.25],
 }
 /** Easy, normal, hard: how fast they notice something, and how much the sight moves. */

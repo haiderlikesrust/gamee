@@ -47,11 +47,12 @@ export function fan(wolves, deer, dt, since, { land = null, close = 0.5, side = 
   }
 }
 
-/** deer: a running member of a herd. wolves: the pack, the first bites first, the second takes the neck, the others circle. side: 1 the first comes on the left of the deer. steer(t): how the deer turns before it is held, radians a second. */
-export function takedown({ land, deer, wolves, side = 1, steer = () => 0, say = (..._) => {} }) {
+/** lies: it lies there already, skinned, and they only come to eat. deer: a running member of a herd. wolves: the pack, the first bites first, the second takes the neck, the others circle. side: 1 the first comes on the left of the deer. steer(t): how the deer turns before it is held, radians a second. */
+export function takedown({ land, deer, wolves, side = 1, steer = () => 0, say = (..._) => {}, lies = false }) {
   const d = deer.at, size = deer.size ?? KIND[deer.kind].size, start = d.speed; let t = 0, on = -1, falls = -1, bent = 0
   const pack = wolves.map((m, i) => ({ m, i, side: i % 2 ? -side : side, g: { herd: deer.herd.id, i: deer.i, spot: i === 0 ? 'leg' : i === 1 ? 'neck' : 'belly', side: i === 1 || i === 3 ? -side : side, way: 0, k: 0, shake: 0 }, in: false, eats: -1, back: 0, rest: 0 }))
   const me = { phase: 'chase', deer, wolves, pack, get on() { return on < 0 ? -1 : t - on }, get down() { return falls < 0 ? -1 : t - falls }, step }
+  if (lies) { on = -20; falls = -12; me.phase = 'eats'; for (const p of pack) { p.eats = 0; Object.assign(p.g, { spot: B.meal[p.i][0], side, near: 0 }) } }
   const local = (x, z, o = {}) => { const s = Math.sin(d.yaw), c = Math.cos(d.yaw); o.x = d.x + x * c + z * s; o.z = d.z - x * s + z * c; return o }
   /** Where a place of the body is, metres beside (plus: left) and ahead of its middle: standing, and lying on the side away from the first wolf. */
   function spot(name, sd) { const l = B.lies[name], [x, z] = B.spots[name] ?? l, lies = falls < 0 ? 0 : smooth((t - falls - 0.1) / 0.9); return local(lerp(x * sd, l[0] * side, lies) * size, lerp(z, l[1], lies) * size) }
@@ -65,7 +66,7 @@ export function takedown({ land, deer, wolves, side = 1, steer = () => 0, say = 
   function snap(p, dt) { p.g.k = Math.min(1, p.g.k + dt / B.snap); if (p.g.k >= 1 && !p.in) { p.in = true; return true } return false }
 
   function step(dt) {
-    t += dt; tick(deer, dt); for (const p of pack) tick(p.m, dt); const held = on < 0 ? -1 : t - on
+    t += dt; if (!lies) tick(deer, dt); for (const p of pack) tick(p.m, dt); const held = on < 0 ? -1 : t - on
     // ---- The deer: flat out until it is held, then it drags the wolf along, kicks, and loses its hind legs.
     if (falls < 0) {
       const base = on < 0 ? start : held < 0.8 ? lerp(start, 4.1, smooth(held / 0.8)) : held < 1.7 ? lerp(4.1, 2.7, (held - 0.8) / 0.9) : lerp(2.7, 1.7, smooth((held - 1.7) / 1)), want = base * (on < 0 ? 1 : 1 - 0.2 * Math.max(0, Math.sin(held * 7.5))); d.speed += clamp(want - d.speed, -dt * 9, dt * 4)

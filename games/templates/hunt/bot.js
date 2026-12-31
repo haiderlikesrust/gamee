@@ -8,11 +8,15 @@ import { WALK } from './tune.js'
 // skill 0 to 1.
 
 const camp = { at: CAMP, herd: { runs: 0 }, hit: true }
-export function createBot({ land, places, skill = 0.8, carries = true }) {
+/** skins: 'some' takes hides as long as he has tags and carries the last one whole, 'all' only hides, '' none. */
+export function createBot({ land, places, skill = 0.8, carries = true, skins = '' }) {
   let goal = null, way = null, leg = 0, plan = 0, t = 0, on = 0
-  const out = { x: 0, y: 0, run: false, aim: false, hold: false, crouch: false, fire: false, use: false, yaw: 0, pitch: 0 }
+  const out = { x: 0, y: 0, run: false, aim: false, hold: false, crouch: false, fire: false, use: false, skin: false, yaw: 0, pitch: 0 }
   return (run, dt) => {
-    t += dt; const { man, herds } = run; Object.assign(out, { x: 0, y: 0, run: false, aim: false, hold: false, fire: false, use: false, yaw: 0, pitch: -man.pitch * dt * 3 }); const tap = Math.floor(t * 2) !== Math.floor((t - dt) * 2), can = run.can(), long = Math.hypot(man.x - CAMP.x, man.z - CAMP.z) / WALK.load
+    t += dt; const { man, herds } = run; Object.assign(out, { x: 0, y: 0, run: false, aim: false, hold: false, fire: false, use: false, skin: false, yaw: 0, pitch: -man.pitch * dt * 3 }); const tap = Math.floor(t * 2) !== Math.floor((t - dt) * 2), can = run.can(), long = Math.hypot(man.x - CAMP.x, man.z - CAMP.z) / WALK.load
+    // Hides: E held down at the animal, and to the camp with them when there is nothing left to shoot or little time.
+    if (skins && !man.load && run.may() && (skins === 'all' || run.tags > 0 || run.left() < long * 1.3 + 14)) { out.skin = true; return out }
+    if (man.hides.length && !man.load && !man.beside && !run.near && (run.tags <= 0 || run.left() < (Math.hypot(man.x - CAMP.x, man.z - CAMP.z) / WALK.walk) * 1.35 + 9 + man.hides.length)) { if (can === 'hang') { out.use = tap; return out } return go(run, camp, dt, true) }
     if (can === 'lift' && carries && run.left() > long * 1.3 + 14) { out.use = tap; return out } if (man.beside) return out
     // A wolf or a boar has turned on him: another shot while there is time for it, then out of its line. With an animal on his shoulders he only steps aside.
     const wolf = herds.all.find((m) => m.rage), mad = wolf ?? herds.all.find((m) => m.hit?.anger?.told); if (man.load && !(wolf?.rage.comes && !man.fall && Math.hypot(man.x - wolf.at.x, man.z - wolf.at.z) < 10)) { if (can === 'home') { out.use = tap; return out } return go(run, camp, dt, true) }

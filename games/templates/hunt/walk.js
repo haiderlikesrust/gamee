@@ -1,5 +1,5 @@
 import { angleDelta, clamp, Player, smooth, THREE } from '@ploot/engine'
-import { EYE, FALL, KIND, LAND, liftOf, LOUD, RIFLE, WALK } from './tune.js'
+import { EYE, FALL, KIND, LAND, liftOf, LOUD, RIFLE, SKIN, WALK } from './tune.js'
 import { outOf } from './places.js'
 
 // Where the hunter is, how he stands, where he aims. Only numbers in fixed steps: the same keys give the same way, also on our server.
@@ -23,7 +23,7 @@ export class Walker extends Player {
     /** Seconds until the rifle can be fired again. */ this.wait = 0; this.sinceShot = 99; this.moved = 0; this.dodge = 0
     /** A trunk is where his rifle would be: { back, side, by } with the metres he has to go, or null. tight: seconds of that. lowered: gets up from the knee first. anyway: there is no room on either side, he aims all the same. */ this.gap = null; this.tight = 0; this.lowered = this.anyway = false; this.gapFree = { back: 0, side: 0, by: 0 }
     /** Knocked down: { t, way, v }, or null. down: 0 to 1, how far he is down with it. */ this.fall = null; this.down = 0
-    /** Goes to an animal by himself and kneels beside it: { m, job, way, yaw, t }. job: 'take' looks at it, 'lift' takes it on his shoulders, 'lay' puts it down. */ this.beside = null; /** The animal on his shoulders, and on which side its head hangs: 1 left, -1 right. */ this.load = null; this.hand = 1; /** What he cannot walk through besides trunks: { x, z, r }. */ this.blocks = []
+    /** Goes to an animal by himself and kneels beside it: { m, job, way, yaw, t }. job: 'take' looks at it, 'lift' takes it on his shoulders, 'lay' puts it down, 'skin' takes its hide, 'hang' puts the hides down in the camp. */ this.beside = null; /** The hides at his pack: the animals they are from. */ this.hides = []; /** The animal on his shoulders, and on which side its head hangs: 1 left, -1 right. */ this.load = null; this.hand = 1; /** What he cannot walk through besides trunks: { x, z, r }. */ this.blocks = []
   }
   /** Thrown over. way: where to. */
   knock(way) { this.fall = { t: 0, way, v: FALL.thrown }; this.crouched = false; this.v = this.goal = 0; this.gap = null; this.lowered = this.anyway = false; this.held = 0; this.gasp = 1.6 }
@@ -49,14 +49,14 @@ export class Walker extends Player {
     this.down = f ? smooth(clamp((f.t - 0.08) / 0.4)) * (1 - smooth(clamp((f.t - FALL.rise) / (FALL.up - FALL.rise - 0.2)))) : 0
     if (this.beside) ({ push, want, face } = this.goBeside(dt)); else if (w.aim && !this.load) { const go = this.makeRoom(dt, push > 0.12); if (go !== null) { push = 1; want = go } } else { this.gap = null; this.tight = 0; this.lowered = this.anyway = false }
     // ---- Down and up ----
-    const low = this.crouched || (this.beside && this.beside.there && !this.beside.rises), heavy = !!this.beside && this.beside.job !== 'take' && this.beside.there, settled = this.v < 0.08; this.still = settled ? this.still + dt : 0
+    const low = this.crouched || (this.beside && this.beside.there && !this.beside.rises), heavy = !!this.beside && (this.beside.job === 'lift' || this.beside.job === 'lay') && this.beside.there, settled = this.v < 0.08; this.still = settled ? this.still + dt : 0
     const kneels = this.beside ? this.beside.there && !this.beside.rises : low && aiming && settled && this.still > 0.1 && (!this.gap || this.anyway || this.knee > 0); this.kneels = kneels
     this.low = toward(this.low, low ? 1 : 0, dt / 0.55); this.knee = toward(this.knee, kneels ? 1 : 0, dt / (heavy ? (kneels ? (this.beside.job === 'lay' ? liftOf(this.beside.m).slowDown : RIFLE.knee) : liftOf(this.beside.m).slowUp) : RIFLE.knee)); if (kneels || this.knee > 0.02) push = 0
     // Going down on the knee and getting up again he comes forward a little, as his body does.
     const shift = this.beside ? 0 : Math.abs(smooth(this.knee) - smooth(b.knee)) * (kneels ? WALK.down : WALK.rise)
     // ---- On his way ----
     const load = !!this.load, runs = w.run && !low && !aiming && !this.beside && !load && push > 0.5, top = load ? KIND[this.load.kind]?.load ?? WALK.load : this.beside ? WALK.walk : aiming || this.up > 0.6 ? WALK.aim : low ? WALK.low : runs ? WALK.run : WALK.walk
-    this.runs = runs; this.goal = push > 0.12 ? top * (w.run && !load ? 1 : Math.max(0.35, push)) * this.speedScale : 0
+    this.runs = runs; this.goal = push > 0.12 ? top * (w.run && !load ? 1 : Math.max(0.35, push)) * this.speedScale * (1 - SKIN.slow * this.hides.length) : 0
     const free = aiming || this.up > 0.6; if (free && !this.beside) face = this.yaw
     if (this.goal > 0) {
       if (!free && !this.beside) want = this.around(want)
@@ -121,7 +121,7 @@ export class Walker extends Player {
   /** The last metres to the animal, then down beside it. */
   goBeside(dt) {
     const b = this.beside; b.t += dt; while (b.way.length > 1 && Math.hypot(b.way[0].x - this.x, b.way[0].z - this.z) < 0.4) b.way.shift()
-    const dx = b.way[0].x - this.x, dz = b.way[0].z - this.z, last = b.way.length < 2, d = Math.hypot(dx, dz); if (!b.there && ((last && d < 0.1 && (!this.load || this.v < 0.12)) || b.t > (this.load ? 14 : 10))) { b.there = true; b.at = b.t + (b.job === 'lift' ? liftOf(b.m).first : 0) } if (b.there) { if (this.v < 0.05) this.way = b.yaw; return { push: 0, want: b.yaw, face: b.yaw } }
+    const dx = b.way[0].x - this.x, dz = b.way[0].z - this.z, last = b.way.length < 2, d = Math.hypot(dx, dz); if (!b.there && ((last && d < 0.1 && (!this.load || this.v < 0.12)) || b.t > (this.load ? 14 : 10))) { b.there = true; b.at = b.t + (b.job === 'lift' ? liftOf(b.m).first : b.job === 'skin' || b.job === 'hang' ? SKIN.first : 0) } if (b.there) { if (this.v < 0.05) this.way = b.yaw; return { push: 0, want: b.yaw, face: b.yaw } }
     return { push: last ? (this.load && d < 0.14 ? 0 : clamp(d / 0.9, 0.36, 1)) : 1, want: Math.atan2(dx, dz), face: null }
   }
   /** Where his eye is. alpha: between the last two steps. */
