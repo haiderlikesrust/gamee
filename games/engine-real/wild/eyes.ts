@@ -8,13 +8,13 @@ import type { Pose, V3 } from './types'
 //   const eyes = new Eyes(raw, coat, RED_EYE)     hangs itself onto the bones of the coat
 //   eyes.pose(pose)                               every picture, after coat.pose
 
-export interface EyeDials { iris: readonly [string, string]; pupil: readonly [wide: number, high: number]; radius: number; lashes: number }
+export interface EyeDials { iris: readonly [string, string]; pupil: readonly [wide: number, high: number]; radius: number; lashes: number; /** Lids of its own over the ball, in parts of the iris: how high the upper one stands over the middle, how low the lower one, how much higher the outer corner is. Without: the round opening of the body. */ lids?: readonly [upper: number, lower: number, slant: number] }
 /** Metres. A stag looks out of an almost black brown eye with a wide level pupil. */
 export const RED_EYE: EyeDials = { iris: ['#0b0604', '#1f120a'], pupil: [0.0098, 0.0056], radius: 0.0172, lashes: 34 }
 
 const PIECE = /* glsl */ `
-varying vec3 vBall, vSee; uniform vec3 uIris1, uIris2, uUp; uniform vec4 uPupil; uniform float uShut;
-float eyeLid = 1.; float eh(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
+varying vec3 vBall, vSee; uniform vec3 uIris1, uIris2, uUp; uniform vec4 uPupil; uniform float uShut; uniform vec4 uLids;
+float eyeLid = 1., eyeSkin = 0.; float eh(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
 float en(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(eh(i), eh(i + vec2(1., 0.)), f.x), mix(eh(i + vec2(0., 1.)), eh(i + vec2(1.)), f.x), f.y); }
 `
 const COLOUR = /* glsl */ `
@@ -28,6 +28,9 @@ const COLOUR = /* glsl */ `
   vec3 c = mix(vec3(.0025, .003, .005), iris, smoothstep(.94, 1.08, hole)); c = mix(c, vec3(.010, .006, .004), smoothstep(.90, 1.02, r)); c = mix(c, vec3(.011, .0065, .005), smoothstep(1.02, 1.2, length(vBall.xy) / uPupil.z));
   // The upper lid and its lashes keep the sky away.
   eyeLid = mix(.08, 1., smoothstep(.80, .42, dot(vBall.xy, up) / uPupil.z)); diffuseColor.rgb = c * mix(.35, 1.15, eyeLid);
+  // Lids of dark skin over the ball: the upper one hangs over the iris and throws its shade on it, the lower one meets it in two corners.
+  if (uLids.x > 0.) { vec2 l = vBall.xy / uPupil.z; l.x *= uLids.w; float w = l.x / 1.12, arch = max(0., 1. - w * w), line = uLids.z * l.x, up2 = l.y - line - uLids.x * arch, low = -(l.y - line + uLids.y * arch); eyeSkin = max(smoothstep(-.02, .05, up2), smoothstep(-.02, .05, low));
+    float fold = smoothstep(.0, .10, max(up2, low)) * (.7 + .6 * en(l * 9.)); diffuseColor.rgb = mix(diffuseColor.rgb * mix(1., .2, smoothstep(-.36, 0., up2)), vec3(.020, .015, .012) * (.35 + fold), eyeSkin); eyeLid *= (1. - eyeSkin) * mix(1., .08, smoothstep(-.30, -.04, up2)); }
 }`
 const MIRROR = /* glsl */ `
 #include <lights_fragment_maps>
@@ -44,10 +47,10 @@ export class Eyes {
     const lash = new THREE.MeshStandardMaterial({ color: '#0b0705', roughness: 1, envMapIntensity: 0.2, side: THREE.DoubleSide })
     for (const s of [1, -1] as const) {
       const i = find(s > 0 ? 'eyeL' : 'eyeR'), at = raw.bones[i]!.at, out = v.set(raw.extra.eye.out[0] * s, raw.extra.eye.out[1], raw.extra.eye.out[2]).normalize().clone(), up = { value: new THREE.Vector3(0, 1, 0) }
-      const m = new THREE.MeshStandardMaterial({ roughness: 0.035 }), k = { uIris1: { value: new THREE.Color(o.iris[0]) }, uIris2: { value: new THREE.Color(o.iris[1]) }, uUp: up, uPupil: { value: new THREE.Vector4(o.pupil[0], o.pupil[1], o.radius, R * Math.cos(Math.asin(o.radius / R)) - 0.0004) } }
+      const m = new THREE.MeshStandardMaterial({ roughness: 0.035 }), k = { uIris1: { value: new THREE.Color(o.iris[0]) }, uIris2: { value: new THREE.Color(o.iris[1]) }, uUp: up, uLids: { value: new THREE.Vector4(...(o.lids ?? [0, 0, 0]), s) }, uPupil: { value: new THREE.Vector4(o.pupil[0], o.pupil[1], o.radius, R * Math.cos(Math.asin(o.radius / R)) - 0.0004) } }
       m.onBeforeCompile = (h) => {
         Object.assign(h.uniforms, k); h.vertexShader = 'varying vec3 vBall, vSee;\n' + h.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvBall = position; vSee = position - (inverse(modelViewMatrix) * vec4(0., 0., 0., 1.)).xyz;')
-        h.fragmentShader = h.fragmentShader.replace('#include <common>', () => `#include <common>\n${PIECE}`).replace('#include <color_fragment>', () => `#include <color_fragment>\n${COLOUR}`).replace('#include <lights_fragment_maps>', () => MIRROR)
+        h.fragmentShader = h.fragmentShader.replace('#include <common>', () => `#include <common>\n${PIECE}`).replace('#include <color_fragment>', () => `#include <color_fragment>\n${COLOUR}`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .75, eyeSkin);').replace('#include <lights_fragment_maps>', () => MIRROR)
           .replace('#include <opaque_fragment>', 'outgoingLight -= reflectedLight.directSpecular * (1. - eyeLid);\n#include <opaque_fragment>')
       }
       m.customProgramCacheKey = () => 'beast EYE'
