@@ -113,21 +113,21 @@ export class Mover {
     this.weight.to(c.way === 1 ? smooth(clamp((t - c.on + 0.2) / 0.25)) : c.way === -1 ? 1 - smooth(clamp((t - 0.35) / 0.4)) : 1, dt); if (c.way === 1 && was < 0.97 && t >= c.on - 0.08 && !this.stood) { this.bounce.v -= 0.5; this.nod.v += 0.7; this.stood = true } if (c.way !== 1) this.stood = false
   }
   /** Knocked over backwards: he is off his feet, comes down on his seat, catches himself with the left hand, draws his feet under him and gets up over them. */
-  private tumble = { under: 0, push: 0, flung: 0, roll: 0, on: 0, sit: 0, back: 0, tuck: 0, hand: 0, air: 0, up: 0 }
+  private tumble = { under: 0, push: 0, flung: 0, roll: 0, chin: 0, on: 0, sit: 0, back: 0, tuck: 0, hand: 0, air: 0, up: 0 }
   private falls(dt: number) {
-    const w = this.want.fall, f = this.tumble; if (!w) { f.on = Math.max(0, f.on - dt / 0.25); f.sit = f.back = f.hand = f.air = f.under = f.push = f.flung = f.roll = 0; f.tuck = 1; return }
+    const w = this.want.fall, f = this.tumble; if (!w) { f.on = Math.max(0, f.on - dt / 0.25); f.sit = f.back = f.hand = f.air = f.under = f.push = f.flung = f.roll = f.chin = 0; f.tuck = 1; return }
     const { t, sits, rise, up } = w, S = (a: number, b: number) => smooth(clamp((t - a) / (b - a))), g = Math.max(0, t - 0.09), drop = Math.min(1, (4.9 * g * g) / 0.76), stand = S(rise + 0.35, up - 0.1); if (t < 0.05 && this.kneelAt >= 0) { this.kneelAt = -1; this.kneel = 0 }
     if (g > 0 && drop >= 1 && !this.landed) { this.landed = true; this.nod.v += 1.6; this.bagY.v -= 1.2 } if (t < 0.1) this.landed = false
-    f.up = 0; f.on = S(0, 0.1) * (1 - S(up - 0.25, up)); f.sit = drop * (1 - stand); f.air = S(0.06, 0.24) * (1 - S(sits - 0.12, sits + 0.2)); f.tuck = S(rise - 0.25, rise + 0.45)
+    f.up = f.chin = 0; f.on = S(0, 0.1) * (1 - S(up - 0.25, up)); f.sit = drop * (1 - stand); f.air = S(0.06, 0.24) * (1 - S(sits - 0.12, sits + 0.2)); f.tuck = S(rise - 0.25, rise + 0.45)
     if (w.under) {
       // Onto his back under the weight, the pack below him. He pushes it off, sits up behind that push, and gets up as after any fall.
       const U = w.under, q = Math.max(0, t - 0.02); f.sit = Math.min(1, (1.6 * q + 4.9 * q * q) / 0.84) * (1 - stand); f.air = S(0.03, 0.16) * (1 - S(0.5, 0.9)); f.under = S(0, 0.1) * (1 - S(U + 0.12, U + 0.5)); f.push = S(U - 0.2, U + 0.06) * (1 - S(U + 0.16, U + 0.5))
       f.back = -0.1 * bump(t / 0.16) + 1.22 * S(0.02, 0.4) - 0.07 * bump((t - 0.4) / 0.34) - 0.1 * f.push - 0.78 * S(U + 0.14, U + 0.66) - 1.02 * S(rise - 0.05, rise + 0.55) + 0.58 * S(rise + 0.7, up); f.hand = S(U + 0.24, U + 0.56) * (1 - S(rise + 0.45, rise + 0.95)); return
     }
     if (w.hard) {
-      // Through the air: both feet leave the ground, he lands on his shoulders and the pack, slides, and lies for a moment.
-      const H = w.hard, L = lerp(0.3, 0.42, H), q = Math.max(0, t - 0.06), U = 0.95; f.sit = (t >= L ? 1 : (q / (L - 0.06)) ** 2) * (1 - stand); f.up = 0.2 * H * Math.sin(Math.PI * clamp(t / L)); f.air = S(0.02, 0.18) * (1 - S(L + 0.12, L + 0.5)); f.flung = S(0.02, 0.2) * (1 - S(U, U + 0.45)); f.roll = (w.side ?? 1) * 0.5 * H * S(0.1, L) * (1 - S(U, U + 0.5))
-      f.back = -0.16 * bump(t / 0.14) + lerp(0.9, 1.3, H) * S(0.02, L) - 0.12 * bump((t - L) / 0.3) - (lerp(0.9, 1.3, H) - 0.44) * S(U + 0.05, U + 0.65) - 1.02 * S(rise - 0.05, rise + 0.55) + 0.58 * S(rise + 0.7, up); f.hand = S(U + 0.15, U + 0.55) * (1 - S(rise + 0.45, rise + 0.95)); return
+      // Hit in the chest: that goes first, the trunk is almost flat while the hips are still up, the chin drops, legs and arms trail behind. He lands on shoulder and pack, half on one side, slides, and lies for a moment.
+      const H = w.hard, L = lerp(0.3, 0.42, H), q = Math.max(0, t - 0.06), U = 0.95; f.sit = (t >= L ? 1 : (q / (L - 0.06)) ** 2) * (1 - stand); f.up = 0.24 * H * Math.sin(Math.PI * clamp(t / (L + 0.05))); f.chin = H * S(0.03, 0.14) * (1 - S(L - 0.12, L + 0.1)); f.air = S(0.02, 0.18) * (1 - S(L + 0.12, L + 0.5)); f.flung = S(0.02, 0.2) * (1 - S(U, U + 0.45)); f.roll = (w.side ?? 1) * 0.85 * H * S(0.08, L + 0.04) * (1 - S(U, U + 0.5))
+      f.back = lerp(0.9, 1.3, H) * S(0, lerp(0.34, 0.22, H)) + 0.12 * H * bump((t - 0.12) / 0.3) - 0.1 * bump((t - L) / 0.3) - (lerp(0.9, 1.3, H) - 0.44) * S(U + 0.05, U + 0.65) - 1.02 * S(rise - 0.05, rise + 0.55) + 0.58 * S(rise + 0.7, up); f.hand = S(U + 0.15, U + 0.55) * (1 - S(rise + 0.45, rise + 0.95)); return
     }
     // Chest: thrown back, a little too far, then upright, then well forward to get the weight over the feet.
     f.back = -0.16 * bump(t / 0.24) + 0.78 * S(0.1, 0.48) - 0.34 * S(sits, sits + 0.55) - 1.02 * S(rise - 0.1, rise + 0.5) + 0.58 * S(rise + 0.7, up); f.hand = S(0.22, 0.5) * (1 - S(rise + 0.45, rise + 0.95))
@@ -181,7 +181,7 @@ export class Mover {
     const ahead = this.ahead.to(k ? 0 : go * 0.02 * clamp(g.lean * 4), dt) - 0.155 * sit; this.root.y = this.h; const pel = p.hips.at.set(this.root.x + cosF * shift + sinF * ahead, y + thud * (1 - k * 0.3), this.root.z - sinF * shift + cosF * ahead)
     const hy = this.hipsYaw.to(-0.22 * aim * (1 - 0.2 * k) - 0.1 * k, dt), ly = go * g.list * Math.cos(TAU * (this.phase - 0.2)), ty = -go * g.twist * Math.cos(TAU * this.phase), leanTo = lerp(lerp(0.015, Math.min(g.lean, lerp(1.2, 0.5, aim)), w.style === 'stalk' || w.style === 'crouch' ? Math.max(this.keep ? 0.85 : 0.5, go) : go), w.stance === 'beside' ? 0.5 : lerp(0.16, 0.27, aim) + 0.4 * sit, k) + aim * (1 - k) * 0.05 + this.bow.x + bears * lerp(lerp(0.34, 0.02, go), 0.08, k), lean = this.lean.to(leanTo, dt)
     const fl = this.tumble; if (fl.on > 0) { const sit = fl.sit * fl.on, on = this.ground(pel.x - sinF * 0.4, pel.z - cosF * 0.4) + 0.125; pel.y = lerp(pel.y, on + Math.max(0, thud), sit) + fl.up * fl.on; pel.x -= sinF * 0.4 * sit; pel.z -= cosF * 0.4 * sit }
-    p.hips.turn.setFromEuler(E.set(lean * 0.42 + go * 0.012 * wave - fl.back * fl.on * 0.8, this.face + hy + ty, ly + fl.roll * fl.on * 0.8, 'YXZ'))
+    p.hips.turn.setFromEuler(E.set(lean * 0.42 + go * 0.012 * wave - fl.back * fl.on * 0.8, this.face + hy + ty, ly, 'YXZ')); if (fl.roll) p.hips.turn.multiply(Q1.setFromAxisAngle(UPV, fl.roll * fl.on * 0.8))
     // A leg is only so long. A foot in front holds the pelvis down, a foot behind has to come up on its ball.
     const most = this.body.body.upper + this.body.body.lower - 0.007; let over1 = 0
     for (const i of [0, 1] as const) { const f = this.feet[i]; if (!f.stands || f.u > 0.45 || k > 0.02) continue; f.roll(this.rolling(f, g, k)); const h = this.body.body.hip(i, p, A), q = Math.hypot(h.x - f.at.x, h.z - f.at.z), top = f.at.y + Math.sqrt(Math.max(0.05, most * most - q * q)); if (h.y > top) over1 = Math.max(over1, h.y - top) }
@@ -203,7 +203,7 @@ export class Mover {
     }
     if (fl.on > 0) for (const i of [0, 1] as const) {
       // Feet: thrown up in front of him, heels down again, then drawn in one after the other until they stand where he will stand.
-      const s = i ? -1 : 1, o = p.feet[i], tuck = smooth(clamp(fl.tuck * 1.7 - (i ? 0.7 : 0))), ahead = lerp(0.36 + (i ? 0.05 : -0.03) - fl.under * (i ? 0.2 : 0.05) + (i ? 0.05 * fl.push : 0) + (i ? -0.14 : 0.1) * fl.flung, 0.02, tuck), wide = lerp(0.17, 0.125, tuck), x = this.root.x + cosF * wide * s + sinF * ahead, z = this.root.z - sinF * wide * s + cosF * ahead, high = 0.34 * (fl.flung ? lerp(fl.air, fl.air ** (i ? 1.3 : 3.2), fl.flung) : fl.air) * (i ? 0.8 : 1) * (1 - 0.3 * fl.under) + 0.05 * bump(tuck) + fl.up + (i ? 0.36 * fl.push : 0) + 0.17 * fl.under * (1 - fl.push) * Math.max(0, Math.sin(t * 11 + i * 3.1)) * (1 - 0.6 * fl.air), heel = -0.5 * fl.air - 0.12 * (1 - tuck)
+      const s = i ? -1 : 1, o = p.feet[i], tuck = smooth(clamp(fl.tuck * 1.7 - (i ? 0.7 : 0))), ahead = lerp(0.36 + (i ? 0.05 : -0.03) - fl.under * (i ? 0.2 : 0.05) + (i ? 0.05 * fl.push : 0) + (i ? 0.08 : -0.1) * fl.flung, 0.02, tuck), wide = lerp(0.17, 0.125, tuck), x = this.root.x + cosF * wide * s + sinF * ahead, z = this.root.z - sinF * wide * s + cosF * ahead, high = 0.34 * (fl.flung ? lerp(fl.air, fl.air ** (i ? 3.2 : 1.3) * (i ? 0.9 : 1.75), fl.flung) : fl.air) * (i ? 0.8 : 1) * (1 - 0.3 * fl.under) + 0.05 * bump(tuck) + fl.up + (i ? 0.36 * fl.push : 0) + 0.17 * fl.under * (1 - fl.push) * Math.max(0, Math.sin(t * 11 + i * 3.1)) * (1 - 0.6 * fl.air), heel = -0.5 * fl.air - 0.12 * (1 - tuck)
       A.set(x, this.ground(x, z) + SOLE.up + high + 0.02 * (1 - tuck), z); o.at.lerp(A, fl.on); R.setFromAxisAngle(UPV, this.face + s * 0.12).multiply(Q.setFromAxisAngle(XV, heel)); o.turn.slerp(R, fl.on); o.toe *= 1 - fl.on; p.knees[i].lerp(A.set(s * 0.28, 1.1, 0.7).applyAxisAngle(UPV, this.face), fl.on * (1 - 0.7 * tuck))
     }
     // ---- What the step does to the rest: the fall of the pelvis is caught by back, shoulders, pack and rifle ----
@@ -214,7 +214,7 @@ export class Mover {
     const blade = this.blade.to(aim * -0.36 - (1 - aim) * lerp(0.1, 0.18, w.ready), dt), yaw = this.face + hy * 0.4 + blade - ts * lerp(0.95, 1.25, clamp((g.v - 1.4) / 2)) - spin * 0.5
     // Under the weight nothing is quite still: he shakes a little while he gets up.
     const effort = bears * k * (1 - k) * 4, shiver = effort * (0.009 * Math.sin(t * 27) + 0.006 * Math.sin(t * 41 + 1)), sway = bears * (1 - go) * 0.02 * wander(t * 1.2, 9)
-    p.chest.setFromEuler(E.set(lean - fl.back * fl.on + 0.16 * fl.under * (1 - fl.push) * pull(t - 0.04) + shiver + effort * 0.16 + nod * 0.6 + 0.017 * breath * (1 - 0.7 * this.calm) - jolt * 0.8, yaw, -ls * lerp(0.6, 0.25, clamp((g.v - 1.4) / 2)) + go * g.side * 0.55 * Math.cos(TAU * (late - g.duty / 2)) + aim * 0.05 + sway + shiver * 0.6 + fl.roll * fl.on + 0.17 * fl.under * (1 - fl.push) * swing(t - 0.05), 'YXZ'))
+    p.chest.setFromEuler(E.set(lean - fl.back * fl.on + 0.16 * fl.under * (1 - fl.push) * pull(t - 0.04) + shiver + effort * 0.16 + nod * 0.6 + 0.017 * breath * (1 - 0.7 * this.calm) - jolt * 0.8, yaw, -ls * lerp(0.6, 0.25, clamp((g.v - 1.4) / 2)) + go * g.side * 0.55 * Math.cos(TAU * (late - g.duty / 2)) + aim * 0.05 + sway + shiver * 0.6 + 0.17 * fl.under * (1 - fl.push) * swing(t - 0.05), 'YXZ')); if (fl.roll) p.chest.multiply(Q1.setFromAxisAngle(UPV, fl.roll * fl.on))
     for (const i of [0, 1] as const) { p.lift[i] = 0.007 * breath * (1 - 0.7 * this.calm) + arm * 0.35 + aim * (i ? 0.052 : 0.02) + (i ? jolt * 0.1 : 0) + bears * 0.028; p.pull[i] = bears * 0.03 + (i ? aim * 0.036 - (1 - aim) * 0.006 - back * 0.55 : 0.018 + aim * 0.034) }
     // The rucksack gives way: it slides down his back.
     if (bears > 0.001) { p.pack.y -= 0.2 * bears; p.pack.z -= 0.035 * bears }
@@ -283,13 +283,13 @@ export class Mover {
     // Up in an arc: the muzzle leads, the butt comes to the shoulder last.
     const lead = smooth(clamp(this.aim * 1.25)); gun.turn.slerpQuaternions(g0, g1, lead); gun.at.lerpVectors(at0, at1, aim); gun.at.y -= 0.02 * bump(aim); void BUTT
     // On his back: the rifle lies beside him in his right hand until he sits up.
-    const T1 = this.tumble, laid = Math.max(T1.under, T1.flung); if (laid > 0 && !w.aim) { const G = b.on('chest', A.set(-0.42, 1.17, 0.08), P1); R.copy(p.chest).multiply(Q1.setFromUnitVectors(ZV, A.set(-0.34, -1, 0.1).normalize())); gun.turn.slerp(R, laid); G.sub(A.copy(h.hold.grip.at).applyQuaternion(gun.turn)); gun.at.lerp(G, laid) }
+    const T1 = this.tumble, laid = Math.max(T1.under, T1.flung); if (laid > 0 && !w.aim) { const out = T1.chin, G = b.on('chest', A.set(lerp(-0.42, -0.55, out), lerp(1.17, 1.36, out), lerp(0.08, 0.36, out)), P1); R.copy(p.chest).multiply(Q1.setFromUnitVectors(ZV, A.set(lerp(-0.34, -0.8, out), lerp(-1, 0.1, out), lerp(0.1, 0.7, out)).normalize())); gun.turn.slerp(R, laid); G.sub(A.copy(h.hold.grip.at).applyQuaternion(gun.turn)); gun.at.lerp(G, laid) }
     // On his shoulder by its sling, the muzzle down behind him, while both hands are needed.
     const hang = smooth(this.hung); gun.hung = hang > 0.5; if (hang > 0) { const low = o.k; R.setFromEuler(E.set(lerp(1.25, 0.42, low), this.face + Math.PI - 0.12, 0, 'YXZ')); b.on('hips', A.set(-0.25, lerp(1.0, 1.12, low), lerp(-0.1, -0.12, low)), P1); gun.turn.slerp(R, hang); gun.at.lerp(P1, hang) }
     this.hands(act, work, dt)
     if (w.stance === 'beside') this.beside(o.k * (1 - hang))
     if (this.bear > 0) this.grips(this.bear); else if (this.busyHands > 0 && this.works) this.skins(smooth(this.busyHands))
-    this.guarding += clamp((w.guard && !w.aim ? 1 : 0) - this.guarding, -dt / 0.3, dt / 0.13); const arm0 = Math.max(smooth(this.guarding), T1.under); if (arm0 > 0) this.shields(arm0, T1.push, t); if (T1.flung > 0) this.flings(T1.flung, t); if (laid > 0) p.head.multiply(Q1.setFromAxisAngle(XV, -0.3 * laid))
+    this.guarding += clamp((w.guard && !w.aim ? 1 : 0) - this.guarding, -dt / 0.3, dt / 0.13); const arm0 = Math.max(smooth(this.guarding), T1.under); if (arm0 > 0) this.shields(arm0, T1.push, t); if (T1.flung > 0) this.flings(T1.flung, w.fall?.t ?? 1); if (laid > 0) p.head.multiply(Q1.setFromAxisAngle(XV, -0.3 * laid + 0.85 * T1.chin))
     if (this.tumble.hand > 0) this.props(smooth(this.tumble.hand) * this.tumble.on)
   }
   /** His left forearm across before his throat, the elbow out. That is what it gets. */ private guarding = 0
@@ -299,7 +299,7 @@ export class Mover {
   }
   /** Thrown through the air: the left arm flies out to the side and comes down beside him. */
   private flings(k: number, t: number) {
-    const h = this.body.pose.hands[0], q = this.body.pose.chest, P = this.body.body.on('chest', A.set(0.52, 1.5 + 0.12 * Math.sin(Math.min(t, 1) * 9), lerp(0.34, -0.26, smooth(clamp(t / 0.55)))), P1), low = this.ground(P.x, P.z) + 0.05; if (P.y < low) P.y = low; const S = this.body.body.on('chest', B.set(0.184, 1.48, 0), C), far = P.distanceTo(S); if (far > 0.5) P.sub(S).multiplyScalar(0.5 / far).add(S)
+    const h = this.body.pose.hands[0], q = this.body.pose.chest, P = this.body.body.on('chest', A.set(0.5, lerp(1.42, 1.62, bump(t / 0.6)), lerp(0.42, -0.26, smooth(clamp((t - 0.12) / 0.45)))), P1), low = this.ground(P.x, P.z) + 0.05; if (P.y < low) P.y = low; const S = this.body.body.on('chest', B.set(0.184, 1.48, 0), C), far = P.distanceTo(S); if (far > 0.5) P.sub(S).multiplyScalar(0.5 / far).add(S)
     R.copy(q).multiply(Q1.setFromEuler(E.set(-0.1, 1.35, 0, 'YXZ'))); h.at.lerp(P, k); h.turn.slerp(R, k); for (let n = 0; n < 21; n++) h.fingers[n] = lerp(h.fingers[n]!, REST[n]! * 0.6, k); h.pole.lerp(A.set(0.4, -0.8, -0.3).applyQuaternion(q), k)
   }
   /** What a wolf on top of him holds, once his body has been laid: its left paw lies on his right shoulder, it stands beside his hips, and its teeth are in his left forearm. */
