@@ -7,6 +7,7 @@ import { createRun } from '../games/templates/hunt/run.js'
 import { createHerds, family } from '../games/templates/hunt/herds.js'
 import { createBot } from '../games/templates/hunt/bot.js'
 import { alarmed, sense, WHY } from '../games/templates/hunt/senses.js'
+import { atBay } from '../games/templates/hunt/bay.js'
 import { createShots, meets } from '../games/templates/hunt/shot.js'
 import { worthOf } from '../games/templates/hunt/points.js'
 import { Walker } from '../games/templates/hunt/walk.js'
@@ -14,7 +15,7 @@ import { BED, CAMP, placeOf, SOLID } from '../games/templates/hunt/camp.js'
 import * as TUNE from '../games/templates/hunt/tune.js'
 
 makeSure()
-export { creature, BED, CAMP, placeOf, SOLID, alarmed, createBot, createHerds, createPlaces, createRun, createShots, family, meets, outOf, Rng, sees, sense, THREE, TUNE, Walker, WHY, worthOf }
+export { atBay, creature, BED, CAMP, placeOf, SOLID, alarmed, createBot, createHerds, createPlaces, createRun, createShots, family, meets, outOf, Rng, sees, sense, THREE, TUNE, Walker, WHY, worthOf }
 export const D = 1 / 60
 let land = null, places = null
 export const useLand = (bytes) => { land = readLand(bytes); places = createPlaces(land); return { land, places } }
@@ -23,7 +24,7 @@ export const wood = () => ({ land, places })
 export function world(seed = 1) { let score = 0; const run = { active: true, boost: () => 1, add(n) { score += n; return n }, get score() { return score } }; return { scene: { add() {} }, fx: { setLowHealth() {} }, room: { watched: false }, physics: { add: () => ({ move() {}, remove() {} }) }, run, player: null, rng: new Rng(seed), time: { now: 0 } } }
 /** A hunt. step(keys): keys as the bot gives them. */
 export function hunt({ seed = 1, level = 1, minutes = 5, tags = 3, rounds = 10, shy = 1, groups = [family(3), 2, family(3)], ctx = world(seed) } = {}) {
-  const run = createRun(ctx, { land, places, level, minutes, tags, rounds, shy, groups }), heard = []; for (const k of ['flee', 'shot', 'hit', 'miss', 'lies', 'taken', 'goes', 'lifts', 'up', 'down', 'home', 'over', 'empty', 'turns', 'charges', 'rams', 'past', 'stopped', 'grazed', 'howls', 'hunts', 'bites', 'kills', 'fails']) run.on(k, (...a) => heard.push([k, run.time, ...a]))
+  const run = createRun(ctx, { land, places, level, minutes, tags, rounds, shy, groups }), heard = []; for (const k of ['flee', 'shot', 'hit', 'miss', 'lies', 'taken', 'goes', 'lifts', 'up', 'down', 'home', 'over', 'empty', 'turns', 'charges', 'rams', 'past', 'stopped', 'grazed', 'howls', 'hunts', 'bites', 'kills', 'fails', 'bays', 'rushes', 'leaves']) run.on(k, (...a) => heard.push([k, run.time, ...a]))
   return { run, ctx, heard, man: run.man, step(k = {}) {
     const m = run.man, w = m.wish; w.x = k.x ?? 0; w.y = k.y ?? 0; w.run = !!k.run; w.aim = !!k.aim; w.hold = !!k.hold; if (k.crouch !== undefined) m.crouched = k.crouch; if (k.yaw) m.yaw += k.yaw; if (k.pitch) m.pitch += k.pitch
     m.tick(D); if (k.fire) run.fire(); if (k.use) run.use(); run.step(D); ctx.time.now += D

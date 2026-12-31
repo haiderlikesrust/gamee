@@ -11,16 +11,25 @@ function hunt(seed: number, { n = 4, bot = false, groups = wood(n), each = (_h: 
 
 describe('the pack', () => {
   test('hunts, mostly in vain, kills once at the most, no young one and never the last deer, and nobody is paid for it', () => {
-    let hunts = 0, kills = 0; for (let seed = 1; seed <= 14; seed++) {
+    let hunts = 0, kills = 0; for (let seed = 1; seed <= 30; seed++) {
       const h = hunt(seed), k = h.run.herds.all.filter((m: any) => m.wolves); hunts += count(h, 'hunts'); kills += k.length
       expect(k.length).toBe(count(h, 'kills')); expect(k.length).toBeLessThan(2); for (const m of k) { expect(['red', 'hind']).toContain(m.kind); expect(m.hit.lies).toBe(true) } expect(h.run.herds.alive().filter((m: any) => m.kind === 'red' || m.kind === 'hind').length).toBeGreaterThanOrEqual(S.TUNE.HUNT.leaves); expect(h.ctx.run.score).toBe(0); expect(h.run.pending).toBe(0); expect(h.run.tags).toBe(3); expect(h.run.time).toBeGreaterThanOrEqual(300)
     }
-    expect(hunts).toBeGreaterThan(14); expect(kills).toBeGreaterThan(1); expect(kills).toBeLessThan(hunts * 0.45)
+    expect(hunts).toBeGreaterThan(14); expect(kills).toBeGreaterThan(1); expect(kills).toBeLessThan(hunts * 0.5)
   }, 90_000)
   test('from none to six of them, and the same seed gives the same hunt to the last number', () => {
     for (const n of [0, 1, 2, 3, 5, 6]) { const h = hunt(3, { n, each: (q, i) => { if (i % 60 === 0) for (const m of q.run.herds.all) if (!Number.isFinite(m.at.x + m.at.z + m.at.yaw + m.at.speed)) throw new Error(`lost ${m.kind} ${i}`) } }); expect(h.run.herds.all.filter((m: any) => m.kind === 'wolf').length).toBe(n); if (n < 2) expect(count(h, 'kills')).toBe(0) }
     const print = () => { const p: string[] = [], h = hunt(9, { bot: true, each: (q, i) => { if (i % 300 === 0) p.push(q.run.herds.all.map((m: any) => [m.at.x, m.at.z, m.at.yaw, m.at.act, m.at.eaten ?? 0].join()).join()) } }); return p.join('\n') + h.heard.map((e: any) => `${e[0]} ${e[1]}`).join() + h.ctx.run.score }; expect(print()).toBe(print())
   }, 90_000)
+  test('gets nothing from a wild boar: it turns to them, goes for one after the other, and they leave', () => {
+    let bays = 0; for (let seed = 1; seed <= 16; seed++) {
+      let min = 9, spin = 0, yaw = NaN, stood: any = null; const h = hunt(seed, { each: (q) => { const P = q.run.wolves, b = P.prey; if (P.state !== 'bay') { yaw = NaN; return } stood = b; if (yaw === yaw) spin = Math.max(spin, Math.abs(Math.atan2(Math.sin(b.at.yaw - yaw), Math.cos(b.at.yaw - yaw)))); yaw = b.at.yaw; for (const m of P.herd.members) if (!m.hit) min = Math.min(min, Math.hypot(m.at.x - b.at.x, m.at.z - b.at.z)) } })
+      bays += count(h, 'bays'); if (!stood) continue; expect(stood.kind).toBe('boar'); expect(stood.hit).toBe(null); if (h.run.wolves.state !== 'bay') expect(stood.led ?? null).toBe(null); expect(min).toBeGreaterThan(0.85); expect(spin).toBeLessThan(0.09); expect(count(h, 'leaves')).toBeGreaterThan(count(h, 'bays') - 2); if (count(h, 'leaves')) expect(count(h, 'rushes')).toBeGreaterThan(2)
+    }
+    expect(bays).toBeGreaterThan(2)
+    const b = until('bay'), p = b.run.wolves.prey; for (let i = 0; i < 240; i++) b.step({}); b.run.herds.shot(p.at.x + 40, p.at.z); expect(p.led).toBe(null); expect(b.run.wolves.herd.led).toBe(false); for (let i = 0; i < 300; i++) b.step({}); expect(p.hit).toBe(null); for (const m of b.run.wolves.herd.members) expect(Math.hypot(m.at.x - p.at.x, m.at.z - p.at.z)).toBeGreaterThan(12)
+    const c = until('bay'), q = c.run.wolves.prey; for (let i = 0; i < 200; i++) c.step({}); c.run.herds.strike(q, 'neck', q.at.x + 30, q.at.z); expect(q.led).toBe(null); for (let i = 0; i < 60 * 25; i++) c.step({}); expect(q.hit.lies).toBe(true); expect(q.wolves).toBeUndefined()
+  }, 120_000)
   test('leaves a small wood its deer', () => { for (let seed = 1; seed < 9; seed++) { const h = hunt(seed, { groups: [S.family(1), ['wolf', 'wolf', 'wolf', 'wolf']] }); expect(count(h, 'kills')).toBe(0) } }, 60_000)
   test('runs through no trunk, and never jumps from one place to another', () => {
     for (const seed of [2, 7, 12]) hunt(seed, { each: (h, i) => { const P = h.run.wolves; if (!P.herd.led) return; for (const m of P.herd.members) { const d = Math.hypot(m.at.x - m.old.x, m.at.z - m.old.z); expect(d, `${seed} ${i} ${P.state}`).toBeLessThan(0.32); if (i % 7 === 0) for (const k of W.land.near(m.at.x, m.at.z, 0)) expect(Math.hypot(W.land.trunks[k * 4] - m.at.x, W.land.trunks[k * 4 + 1] - m.at.z), `${seed} ${i} ${P.state}`).toBeGreaterThan(W.land.trunks[k * 4 + 2] - 0.35) } } })

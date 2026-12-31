@@ -73,10 +73,16 @@ export const WOLF = { ...DEER, walk: 1.15, wander: 1.1, trot: 2.6, run: 10.2, tu
 export const HUNT = {
   /** Until the first hunt, and quiet after each. */ first: [22, 45], again: [32, 50], /** They howl before they go. */ howls: 9,
   /** So near to the herd they stop trotting. Deer lift their heads, and the run begins at the latest: so near, or so long after that. */ creeps: 36, seen: 30, rush: [15, 20], waits: [3.5, 6.5],
-  /** Chance that a chase may end with a kill at all, kills in a run, grown deer that have to be left. */ wins: 0.42, kills: 1, leaves: 3,
+  /** Chance that a chase may end with a kill at all, kills in a run, grown deer that have to be left. */ wins: 0.36, kills: 1, leaves: 3,
   /** Seconds they keep running, and at the most when they are about to get one. */ tires: [5, 9], longest: 19, /** So near they get hold of it, where there is so much room ahead, and to each side. */ reach: 5, room: [22, 1.2],
   /** Seconds at the meal, seconds after which more of it is gone, and how much. */ feeds: [70, 105], eats: [9, 26, 50], left: [0.35, 0.65, 1],
   /** How much of what they could notice of the hunter gets through to them. */ heeds: { chase: 0.2, takes: 0.12, feeds: 0.55 },
+}
+/** Wolves around a wild boar. Metres, seconds, radians a second. */
+export const BAY = {
+  /** Chance that they go for a boar and not for deer, when there is one. */ often: 0.25, /** It turns to them when they are so near. */ stands: 9, /** How far away they go round it, and how fast. */ ring: 3.9, turns: 0.34,
+  /** Until the first one tries, and between two of them. */ first: [2.2, 3.2], again: [1, 2], /** How often before they have had enough. */ tries: [3, 5], longest: 34,
+  /** So near is too near: it is round, and goes for him so fast. */ near: 2.7, wheel: 4.6, rush: 5.2,
 }
 /** Points. Base times what the hit, the way there and the rest were worth. */
 export const PAY = {
