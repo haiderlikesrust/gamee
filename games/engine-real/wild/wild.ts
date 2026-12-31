@@ -88,7 +88,7 @@ class Body implements Beast {
   /** Its wounds spread through the coat, a muzzle in the prey gets red, and what is eaten is gone. */
   private bleed(a: Stand) {
     const k = this.w.blood, c = this.coat, all = k ? (a.wounds ?? null) : null, gore = k ? (a.gore ?? 0) : 0, eaten = k ? (a.eaten ?? 0) : 0; if (!all?.length && !gore && !eaten && !this.bloody) return; this.bloody = !!(all?.length || gore || eaten); const p = this.den.raw.p, much = k > 1 ? 1.4 : 1
-    for (let i = 0; i < 5; i++) { const w = all?.[Math.max(0, all.length - 5) + i]; if (!w) { c.wound(i, 0, 0, 0, 0); continue } let v = this.spotted.get(w); if (v === undefined) this.spotted.set(w, (v = spotOf(this.den.raw, [w.x, w.y, w.z], 1) * 3)); c.wound(i, p[v]!, p[v + 1]!, p[v + 2]!, w.r * much * (0.3 + 0.7 * (1 - Math.exp(-w.age / 9)))) }
+    for (let i = 0; i < 5; i++) { const w = all?.[Math.max(0, all.length - 5) + i]; if (!w) { c.wound(i, 0, 0, 0, 0); continue } let v = this.spotted.get(w); if (v === undefined) this.spotted.set(w, (v = spotOf(this.den.raw, [w.x, w.y, w.z], 1) * 3)); c.wound(i, p[v]!, p[v + 1]!, p[v + 2]!, w.r * much * (0.3 + 0.7 * (1 - Math.exp(-w.age / 6)))) }
     const m = this.den.species.gait.build?.mouth, h = this.den.file.bones[HEAD]!.at; if (m) c.wound(5, 0, h[1] + m[1] - 0.01, h[2] + m[2], gore > 0.02 ? (0.05 + 0.12 * gore) * much : 0)
     if (eaten > 0 && this.pose) { const b = this.pose.bones, n = LOIN * 7; Q.set(b[n]!, b[n + 1]!, b[n + 2]!, b[n + 3]!); this.top ||= V.set(1, 0, 0).applyQuaternion(Q).y > 0 ? 1 : -1; c.eaten(eaten, this.top, () => (this.den.inside ??= inside(this.den.raw))) } else c.eaten(0, 1, () => this.den.inside!)
   }
