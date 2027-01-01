@@ -130,7 +130,7 @@ test('what the build pot pays reaches the AI budget once, minus the usual haircu
 })
 
 describe('starter money', () => {
-  const usd = 0.5 * 1e6, by = (id: string, creator: string) => { addGame(id); run('UPDATE games SET creator = ? WHERE id = ?', creator, id); return L.creditStarter(id) }
+  const usd = 1e6, by = (id: string, creator: string) => { addGame(id); run('UPDATE games SET creator = ? WHERE id = ?', creator, id); return L.creditStarter(id) }
   const starter = (id: string) => all<{ usd: number }>(`SELECT usd FROM ledger WHERE game_id = ? AND kind = 'starter'`, id).map((l) => l.usd)
   test('two coins of a wallet in a day have it at once, the third earns it first, once', () => {
     expect([by('w1', 'w'), by('w2', 'w')]).toEqual([true, true])
