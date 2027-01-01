@@ -333,14 +333,14 @@ describe('the diary', () => {
 
 test('a version with an own card that is taken down brings its card back, and nothing starts by itself', async () => {
   const g = await grown(5)
-  does(g, { do: 'add', text: 'A dog that follows me', most: 700_000 }); S.scheduleBuilds()
+  does(g, { do: 'add', text: 'A dog that follows me', most: 1_200_000 }); S.scheduleBuilds()
   const j = job(g.id)!
   k.run(`UPDATE jobs SET status = 'passed', finished_at = ? WHERE id = ?`, Date.now(), j.id)
   k.publish(g.id); k.run(`UPDATE versions SET job_id = ? WHERE game_id = ? AND n = ?`, j.id, g.id, k.row(g.id).version_n); T.dropCard(g.id, j.card)
   expect(plan(g.id)).toBeUndefined()
   k.run(`UPDATE versions SET status = 'rolled_back' WHERE game_id = ? AND n = ?`, g.id, k.row(g.id).version_n)
   T.returnCard(g.id, k.row(g.id).version_n!)
-  expect(plan(g.id)!.cards!.find((c) => c.text)).toMatchObject({ id: j.card, text: 'A dog that follows me', most: 700_000 })
+  expect(plan(g.id)!.cards!.find((c) => c.text)).toMatchObject({ id: j.card, text: 'A dog that follows me', most: 1_200_000 })
   expect(studioPlan(k.row(g.id)).rows.find((r) => r.own)).toMatchObject({ state: 'stuck', why: 'The version with it crashed for players and was taken down.' })
   S.scheduleBuilds()
   expect(job(g.id)).toBeUndefined()

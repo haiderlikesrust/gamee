@@ -192,8 +192,8 @@ describe('who builds and how careful', () => {
     await runJob(j)
     return router.chats[0]!.body.model
   }
-  test('the small one for quick work, the big one from $2, and always the one that was chosen', async () => {
-    const [small, big, other] = ['anthropic/claude-sonnet-5.6', 'anthropic/claude-opus-5.6', 'openai/gpt-6.2-sol']
+  test('the same strong one for quick and for big work, and always the one that was chosen', async () => {
+    const [small, big, other] = ['anthropic/claude-opus-5.6', 'anthropic/claude-opus-5.6', 'openai/gpt-6.2-sol']
     expect(await model({})).toBe(small)
     expect(await model({ budget: 3_000_000 })).toBe(big)
     expect(await model({ budget: 3_000_000, care: 'quick' })).toBe(small)

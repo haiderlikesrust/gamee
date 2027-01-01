@@ -239,14 +239,14 @@ describe('sent back', () => {
 
   test('with nothing left it needs more money or a yes, and the sum of the card says so', async () => {
     const id = await newGame()
-    does(id, { do: 'add', text: 'Build a tower', most: 500_000 })
-    await go(id, { 'tower.js': A }, 0.4)
+    does(id, { do: 'add', text: 'Build a tower', most: 1_000_000 })
+    await go(id, { 'tower.js': A }, 0.9)
     const t = Y.openTryout(id)!
-    expect(why(() => Y.sendBack(g(id), 'creator', t.id, 'Higher please'))).toMatchObject({ code: 'nothing_left', message: 'The money of this card is used up. Add at least $0.50, or take it as it is.' })
+    expect(why(() => Y.sendBack(g(id), 'creator', t.id, 'Higher please'))).toMatchObject({ code: 'nothing_left', message: 'The money of this card is used up. Add at least $1.00, or take it as it is.' })
     expect(Y.openTryout(id)!.id).toBe(t.id)
-    Y.sendBack(g(id), 'creator', t.id, 'Higher please', 500_000)
+    Y.sendBack(g(id), 'creator', t.id, 'Higher please', 1_000_000)
     pass(61_000); S.scheduleBuilds()
-    expect(active(id)!.budget_usd).toBe(590_000)
+    expect(active(id)!.budget_usd).toBe(1_090_000)
   })
 
   test('a second try after a failed one still has the files', async () => {
@@ -288,7 +288,7 @@ describe('a repair in the meantime', () => {
     Y.take(g(id), 'creator', Y.openTryout(id)!.id); await Y.tendTryouts()
     expect([g(id).version_n, live(id, 'tower.js'), live(id, 'rules.js')]).toEqual([3, A, 'export const speed = 9\n'])
   })
-  test('in the same file it goes to the AI for at most $0.50, and the page says why', async () => {
+  test('in the same file it goes to the AI for at most $1.00, and the page says why', async () => {
     const id = await newGame()
     await build(id, 'Build a tower', { 'rules.js': 'export const speed = 5\n', 'tower.js': A }, 1.2)
     await repair(id, { 'rules.js': 'export const speed = 9\n' })
@@ -296,7 +296,7 @@ describe('a repair in the meantime', () => {
     expect(Y.openTryout(id)).toBeUndefined()
     expect(feed(id).at(-1)!.message).toBe('The new version has to be brought together with version 2 first.')
     pass(61_000); S.scheduleBuilds()
-    expect(active(id)).toMatchObject({ instructions: 'Build a tower', budget_usd: 500_000 })
+    expect(active(id)).toMatchObject({ instructions: 'Build a tower', budget_usd: 1_000_000 })
     await go(id, { 'rules.js': 'export const speed = 9.5\n' })
     expect(task()).toContain('Both changed rules.js. Put your work back in on top of the version that is live now')
     expect(task()).toContain('--- rules.js ---\nexport const speed = 9\n')

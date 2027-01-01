@@ -33,7 +33,7 @@ export function sandbox(env: Record<string, string> = {}) {
   writeFileSync(path.join(template, 'main.js'), MAIN)
   writeFileSync(path.join(template, 'rules.js'), 'export const speed = 3\n')
   process.chdir(root)
-  Object.assign(process.env, { DATA_DIR: path.join(root, 'data'), CHAIN_MODE: 'demo', AI_MODE: 'openrouter', OPENROUTER_API_KEY: 'test-key-not-real', STARTER_BUDGET_USD: '0.5', TARGET_BUDGET_USD: '100', DESIGN_FIRST: 'off', ...env })
+  Object.assign(process.env, { DATA_DIR: path.join(root, 'data'), CHAIN_MODE: 'demo', AI_MODE: 'openrouter', OPENROUTER_API_KEY: 'test-key-not-real', STARTER_BUDGET_USD: '1', TARGET_BUDGET_USD: '100', DESIGN_FIRST: 'off', ...env })
   return root
 }
 

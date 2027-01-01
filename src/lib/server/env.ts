@@ -81,7 +81,7 @@ const schema = z.object({
   MODEL_CLAUDE: z.preprocess(blankAsUndefined, z.string().default('anthropic/claude-opus-5.6')),
   MODEL_CHATGPT: z.preprocess(blankAsUndefined, z.string().default('openai/gpt-6.2-sol')),
   MODEL_PLANNER: z.preprocess(blankAsUndefined, z.string().default('anthropic/claude-haiku-5.5')),
-  MODEL_FIXER: z.preprocess(blankAsUndefined, z.string().default('anthropic/claude-sonnet-5.6')),
+  MODEL_FIXER: z.preprocess(blankAsUndefined, z.string().default('anthropic/claude-opus-5.6')),
   MODEL_IMAGE: z.preprocess(blankAsUndefined, z.string().default('openai/gpt-image-2.6-sunburst')),
   RPC_URL: str(),
   BROWSER_RPC_URL: str(),
@@ -91,7 +91,7 @@ const schema = z.object({
   TREASURY_SEED_OLD: str(),
   PAYOUTS_ENABLED: z.preprocess((v) => String(v ?? '').trim().toLowerCase() === 'true', z.boolean()),
   TARGET_BUDGET_USD: num(30, 5, 100000),
-  STARTER_BUDGET_USD: num(0.5, 0, 50),
+  STARTER_BUDGET_USD: num(1, 0, 50),
   /** New games that get starter money and a picture in one day, for the whole site. The ones after that get it as soon as their own creator fees come in. */
   STARTERS_A_DAY: int(60, 0, 100_000),
   OPS_HAIRCUT_BPS: num(1000, 0, 9000),

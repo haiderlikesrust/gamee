@@ -134,8 +134,8 @@ async function simulate(o: { builder: string; milestone: 'playable' | 'core'; /*
   const job = D.get<{ id: string }>('SELECT id FROM jobs WHERE game_id = ? AND milestone = ?', id, o.milestone)!.id
   await runJob(job)
   const done = J.jobById(job)!
-  // The cover is paid from the same half dollar, and it is ordered first.
-  if (o.budget === 'starter') expect(done.budget_usd).toBe(o.earned ? 500_000 : 420_000)
+  // The cover is paid from the same dollar, and it is ordered first.
+  if (o.budget === 'starter') expect(done.budget_usd).toBe(o.earned ? 1_000_000 : 920_000)
   return { ...r, status: done.status, usd: done.spent_usd / 1e6, turns: router.chats.length }
 }
 
@@ -145,9 +145,9 @@ const report = (name: string, r: Result) => {
 
 test('the starter credit pays for a real first build', async () => {
   const r = await simulate({ builder: 'claude', milestone: 'playable', budget: 'starter', work: { bytes: 2_400, reasoning: 400 } })
-  report('starter, $0.42 of $0.50, Sonnet', r)
+  report('starter, $0.92 of $1.00, Opus', r)
   expect(r.status).toBe('passed')
-  expect(r.usd).toBeLessThanOrEqual(0.42)
+  expect(r.usd).toBeLessThanOrEqual(0.92)
   expect(r.turns).toBeGreaterThanOrEqual(9)
 })
 
@@ -161,9 +161,9 @@ test.each([0, 5])('and it does with the 30 dollars the site really has, when the
 
 test('and it does with a brief, which stands in every request', async () => {
   const r = await simulate({ builder: 'claude', milestone: 'playable', budget: 'starter', work: { bytes: 2_400, reasoning: 400 }, brief: BRIEF })
-  report('starter with a brief, $0.42 of $0.50, Sonnet', r)
+  report('starter with a brief, $0.92 of $1.00, Opus', r)
   expect(r.status).toBe('passed')
-  expect(r.usd).toBeLessThanOrEqual(0.42)
+  expect(r.usd).toBeLessThanOrEqual(0.92)
   expect(r.turns).toBeGreaterThanOrEqual(8)
 })
 
@@ -181,20 +181,20 @@ test.each([['the small model', { prompt: '0.0000001', completion: '0.0000005', i
     expect(r.asked[0]).toMatch(/^plan/)
     expect(r.asked.length).toBeLessThanOrEqual(2)
     expect(r.extra).toBeLessThan(0.05)
-    expect(r.usd).toBeLessThanOrEqual(0.42)
+    expect(r.usd).toBeLessThanOrEqual(0.92)
   } finally { perToken = USUAL; env().DESIGN_FIRST = 'off'; delete router.prices['anthropic/claude-haiku-5.5']; forget() }
 })
 
 test('and it does with as many tokens as a real build had', async () => {
-  // Sonnet 5.6, 24 December 2026: 54,800 tokens in the first request, $0.137 for them, and done after four requests and $0.31.
+  // Opus 5.6 costs twice as much a token. Sonnet 5.6, 24 December 2026: 54,800 tokens in the first request, $0.137 for them, and done after four requests and $0.31.
   // That was before a small job got only the pages and files it needs.
   perToken = MEASURED
   try {
     const r = await simulate({ builder: 'claude', milestone: 'playable', budget: 'starter', work: { bytes: 2_400, reasoning: 400 }, brief: BRIEF })
     report('starter with a brief and the tokens of a real build', r)
     expect(r.status).toBe('passed')
-    expect(r.usd).toBeLessThanOrEqual(0.42)
-    expect(r.firstUsd).toBeLessThan(0.127)
+    expect(r.usd).toBeLessThanOrEqual(0.92)
+    expect(r.firstUsd).toBeLessThan(0.254)
     expect(r.turns).toBeGreaterThanOrEqual(6)
   } finally { perToken = USUAL }
 })
@@ -205,7 +205,7 @@ test('a mix of two games is built for the same money, with all of the second gam
     const r = await simulate({ builder: 'claude', milestone: 'playable', budget: 'starter', work: { bytes: 2_400, reasoning: 400 }, brief: BRIEF, second: 'racer' })
     report('starter for a mix, with a brief and the tokens of a real build', r)
     expect(r.status).toBe('passed')
-    expect(r.usd).toBeLessThanOrEqual(0.42)
+    expect(r.usd).toBeLessThanOrEqual(0.92)
     expect(r.turns).toBeGreaterThanOrEqual(5)
     // The second half of it is one step of nine dollars, and stays inside of it as well.
     const core = await simulate({ builder: 'claude', milestone: 'core', budget: 9_000_000, work: { bytes: 4_000, reasoning: 900 }, brief: BRIEF, second: 'racer' })
@@ -224,11 +224,11 @@ test('and it does with every lock and every test a creator can write down', asyn
   const r = await simulate({ builder: 'claude', milestone: 'playable', budget: 'starter', work: { bytes: 2_400, reasoning: 400 }, brief: BRIEF, build: ORDERS })
   report('starter with a brief, 20 locks and 12 tests', r)
   expect(r.status).toBe('passed')
-  expect(r.usd).toBeLessThanOrEqual(0.42)
+  expect(r.usd).toBeLessThanOrEqual(0.92)
   expect(r.turns).toBeGreaterThanOrEqual(8)
 })
 
-test.each([['quick', 500_000, 6], ['normal', 1_500_000, 12], ['careful', 4_000_000, 20]] as const)('what "%s" pays for, with all of these orders', async (care, budget, turns) => {
+test.each([['quick', 1_000_000, 6], ['normal', 1_500_000, 10], ['careful', 4_000_000, 20]] as const)('what "%s" pays for, with all of these orders', async (care, budget, turns) => {
   perToken = MEASURED
   try {
     const r = await simulate({ builder: 'claude', milestone: 'core', budget, work: { bytes: 4_000, reasoning: 900 }, brief: BRIEF, build: { ...ORDERS, care } })

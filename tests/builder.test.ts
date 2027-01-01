@@ -94,7 +94,7 @@ test('tool loop: edits a copy, must pass a playtest, publishes and records exact
 })
 
 test.each([
-  ['claude', 9_000_000, 'anthropic/claude-opus-5.6'], ['claude', 500_000, 'anthropic/claude-sonnet-5.6'], ['chatgpt', 9_000_000, 'openai/gpt-6.2-sol'],
+  ['claude', 9_000_000, 'anthropic/claude-opus-5.6'], ['claude', 500_000, 'anthropic/claude-opus-5.6'], ['chatgpt', 9_000_000, 'openai/gpt-6.2-sol'],
 ])('%s with %i micros: right model, cached opening, one session, nothing personal', async (builder, budget, model) => {
   const g = await newGame(undefined, { builder })
   router.replies = [router.tools([['write_file', { path: 'a.js', content: 'export const a = 1\n' }]]), router.tools([['finish', { notes: 'A small change for players.' }]])]
@@ -679,7 +679,7 @@ test('a milestone that was taken down is repaired from its own files, with the c
     router.tools([['edit_file', { path: 'rules.js', old: 'speed = 99', new: 'speed = 9' }], ['finish', { notes: 'Fast, and it no longer stops.' }]]),
   ]
   await runJob(job(g, 3_000_000))
-  expect(router.chats.at(-1)!.body.model).toBe('anthropic/claude-sonnet-5.6')
+  expect(router.chats.at(-1)!.body.model).toBe('anthropic/claude-opus-5.6')
   expect(lastTool(2)).toContain('Nothing has changed yet')
   expect(readFileSync(path.join(root, 'data/games', g, 'v3/src/rules.js'), 'utf8')).toContain('speed = 9')
   expect(D.get(`SELECT status, fixed_in FROM bugs WHERE id = 'crash-1'`)).toEqual({ status: 'fixed', fixed_in: 3 })

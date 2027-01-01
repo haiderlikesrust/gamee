@@ -32,7 +32,7 @@ A build that passed is kept in `data/games/<id>/try-<tryout>/` with a row in `tr
 - **Yes** or no answer in time: the worker publishes it (`tendTryouts()`, every 5 seconds). With "wait for the contest" it waits for the running one, once, and a day at most.
 - **Send it back**: the AI goes on with these files, the remarks and what is left of the money of the card.
 - **Throw it away**: the card stays on the plan as left out. The first own version cannot be thrown away, because everything is built on it.
-- When a repair goes live in the meantime, its files are carried in and both are tested together. When both changed the same file, the AI brings them together for at most $0.50.
+- When a repair goes live in the meantime, its files are carried in and both are tested together. When both changed the same file, the AI brings them together for at most $1.00.
 
 ## Going back
 

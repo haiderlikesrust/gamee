@@ -122,7 +122,7 @@ function Repair({ build, plan, onDone }: { build: Build; plan: Plan; onDone: () 
   const [way, setWay] = useState<'now' | 'ask' | 'hours'>(r?.ask ? 'ask' : r?.hours ? 'hours' : 'now'), [from, setFrom] = useState(r?.hours?.from ?? 1), [to, setTo] = useState(r?.hours?.to ?? 7)
   const [limited, setLimited] = useState(r?.daily !== undefined), [daily, setDaily] = useState(r?.daily === undefined ? NaN : r.daily / 1e6), [checked, setChecked] = useState(false)
   const { wrong, save } = useSave(plan, onDone)
-  const cap = limited && way !== 'ask', sum = !cap || (daily >= 0.25 && daily * 1e6 <= DIRECT.most) ? undefined : `Between $0.25 and ${money(DIRECT.most)}.`, same = way === 'hours' && from === to
+  const cap = limited && way !== 'ask', sum = !cap || (daily >= 0.5 && daily * 1e6 <= DIRECT.most) ? undefined : `Between $0.50 and ${money(DIRECT.most)}.`, same = way === 'hours' && from === to
   const go = () => {
     setChecked(true)
     if (sum || same) return

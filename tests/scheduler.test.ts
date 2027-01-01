@@ -47,13 +47,13 @@ const finish = (id: string, status: 'passed' | 'failed', spent = 0) => {
 }
 beforeEach(() => { pt.errors = []; pt.played = []; pt.holders.clear(); D.run('DELETE FROM jobs'); D.run(`UPDATE games SET status = 'failed'`); D.run('DELETE FROM kv') })
 
-test('the first milestone runs on the starter credit, from 25 cents up', () => {
-  const g = newGame({ earned: 249_999 })
+test('the first milestone runs on the starter credit, from 50 cents up', () => {
+  const g = newGame({ earned: 499_999 })
   S.scheduleBuilds()
   expect(jobs(g)).toEqual([])
   earn(g, 1)
   S.scheduleBuilds()
-  expect(active(g)).toMatchObject({ milestone: 'playable', budget_usd: 250_000 })
+  expect(active(g)).toMatchObject({ milestone: 'playable', budget_usd: 500_000 })
   S.scheduleBuilds()
   expect(jobs(g)).toHaveLength(1)
 

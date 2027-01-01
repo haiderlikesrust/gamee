@@ -32,9 +32,9 @@ import { ringsAt } from './wiring'
 /** Dollars in millionths, times in milliseconds. */
 export const PART = {
   /** For one try, and what has to be there before one starts. */
-  most: USD, least: DIRECT.least,
+  most: 1.5 * USD, least: DIRECT.least,
   /** What all of them may cost in one game without a word of its creator. */
-  all: 2 * USD,
+  all: 3 * USD,
   /** What the model may take for one try. Tests do not count. */
   model: 8 * 60_000,
   /** Both tries with every test and every wait for a place, but not the wait for money. */

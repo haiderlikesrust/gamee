@@ -105,7 +105,7 @@ function Decide({ game, plan, view, t, n, now }: { game: GameDetail; plan: Plan;
   const [add, setAdd] = useState(NaN), [checked, setChecked] = useState(false), [wrong, setWrong] = useState<string | null>(null)
   // Whoever left in the middle of a remark finds it open again.
   useEffect(() => { if (words) setOpen(true) }, [words])
-  const said = (words ?? '').trim(), empty = t.left < 250_000, ready = view.money.available, starter = view.rows.some((r) => r.state === 'look' && view.steps.some((s) => s.starter && s.id === r.id))
+  const said = (words ?? '').trim(), empty = t.left < 500_000, ready = view.money.available, starter = view.rows.some((r) => r.state === 'look' && view.steps.some((s) => s.starter && s.id === r.id))
   const noWords = said.length < 3 ? 'Say what should be different.' : undefined
   const badSum = (Number.isNaN(add) && !empty) || (add * 1e6 >= DIRECT.least && add * 1e6 <= ready) ? undefined : ready < DIRECT.least ? `Your game has only ${money(ready)} ready.` : `Between ${money(DIRECT.least)} and ${money(ready)}.`
   const does = async (body: Record<string, unknown>, done: string) => {

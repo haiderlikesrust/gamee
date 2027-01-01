@@ -20,7 +20,7 @@ export const DIRECT = {
   cards: 24, cardText: 2000, /** All cards together. Settings are read all the time, so they stay small. */ allText: 12_000,
   locks: 20, checks: 12, things: 6, helpers: 8,
   /** The least and the most for one card. The least is MIN_REQUEST_USD, which every change costs today. */
-  least: 500_000, most: 40 * dollar,
+  least: dollar, most: 40 * dollar,
   /** Times a day a creator puts another version live by hand. Otherwise he could swap an easy and a hard one while a contest runs. */
   switches: 4,
   /** Own code that nobody took is thrown away after this. */
@@ -34,9 +34,9 @@ export const DIRECT = {
  * least: below this the AI could read the game but not change it.
  */
 export const CARE = {
-  quick: { name: 'Quick', line: 'One small thing.', most: 500_000, least: 500_000 },
-  normal: { name: 'Normal', line: 'A real change.', most: 1_500_000, least: 500_000 },
-  careful: { name: 'Careful', line: 'The strongest AI, and a second look at its own work.', most: 4 * dollar, least: 2 * dollar },
+  quick: { name: 'Quick', line: 'One small thing.', most: dollar, least: dollar },
+  normal: { name: 'Normal', line: 'A real change.', most: 1_500_000, least: dollar },
+  careful: { name: 'Careful', line: 'More thinking, and a second look at its own work.', most: 4 * dollar, least: 2 * dollar },
 } as const
 export type Care = keyof typeof CARE
 export const CARES = ['quick', 'normal', 'careful'] as const satisfies readonly Care[]
@@ -202,7 +202,7 @@ export const buildSchema = z.object({
     /** Ask before money goes into a bug that breaks nothing. */
     ask: z.literal(true).optional(),
     hours: hoursSchema.optional(),
-    daily: micros(250_000, DIRECT.most).optional(),
+    daily: micros(500_000, DIRECT.most).optional(),
   }).optional(),
   locks: z.array(lockSchema).max(DIRECT.locks).refine((l) => new Set(l.map(lockKey)).size === l.length, 'This is locked already').optional(),
   checks: z.array(checkSchema).max(DIRECT.checks).refine((c) => new Set(c.map((x) => x.id)).size === c.length, 'A check is there twice').optional(),
@@ -228,7 +228,7 @@ export function repairNow(rule: Build['repair'], o: { broken: boolean; now: numb
 
 // ---- The plan ------------------------------------------------------------------------
 
-/** A step every game has. cost: milestoneCost(). starter: paid by the first half dollar, so it waits for nothing and stays first. */
+/** A step every game has. cost: milestoneCost(). starter: paid by the starter money, so it waits for nothing and stays first. */
 export interface Step { id: string; name: string; cost: number; starter?: true }
 
 /** All cards in the order of the work, every step in it exactly once, whatever was saved. */
@@ -611,7 +611,7 @@ export function hear(said: string, zone = 'UTC'): Heard {
   if (/\b(?:use|upload|take)\b.{0,16}\bmy own\b.*\b(?:pictures?|images?|art|drawings?|logo|photos?)\b/.test(t)) return { opens: 'things' }
 
   if (/\b(?:at most|max(?:imum)?|not more than|no more than|up to|limit)\b/.test(t) && money !== null && /\b(?:a|per|each|every) day\b|\bdaily\b/.test(t)) {
-    return /\b(?:fix|repair|bug)/.test(t) ? does({ do: 'set', repair: { daily: Math.max(money, 250_000) } }) : does({ do: 'set', daily: Math.min(Math.max(money, DIRECT.least), DIRECT.most) })
+    return /\b(?:fix|repair|bug)/.test(t) ? does({ do: 'set', repair: { daily: Math.max(money, 500_000) } }) : does({ do: 'set', daily: Math.min(Math.max(money, DIRECT.least), DIRECT.most) })
   }
   if (/\b(?:ask|tell|show) me\b.*\b(?:before|first)\b.*\b(?:fix|repair|bug)|\b(?:fix|repair)\b.*\b(?:ask|tell) me\b/.test(t)) return does({ do: 'set', repair: { ask: true } })
   const span = /\b(?:fix|repair)\w*\b.*\bbetween (\d{1,2}) ?(?:and|-) ?(\d{1,2})\b/.exec(t)

@@ -17,7 +17,7 @@ import { jobDir } from './versions'
 export const LEASE_MS = 90_000
 export const MAX_ATTEMPTS = 3
 /** A smaller job could pay for reading the game, but not for changing it. tests/builder-cost.test.ts does the sum. */
-export const MIN_JOB_USD = 250_000
+export const MIN_JOB_USD = 500_000
 
 /** Most that a bug fix or a repair may cost. */
 export const FIX_BUDGET = USD

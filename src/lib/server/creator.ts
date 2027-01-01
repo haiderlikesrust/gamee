@@ -307,7 +307,7 @@ export function callOffEvent(row: GameRow, wallet: string, id: string): void {
 
 // ---- Work for the AI ----------------------------------------------------------------------------
 
-export const MIN_REQUEST_USD = 0.5
+export const MIN_REQUEST_USD = 1
 
 /**
  * A change that starts right now: a card that comes next on the plan. The studio puts cards there itself, and this is for

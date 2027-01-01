@@ -85,8 +85,8 @@ const said = (i: number) => String(router.chats[i]!.body.messages.filter((m) => 
 describe('one card from the words of the creator', () => {
   test('directly after the first version, before the core step, and it starts by itself', async () => {
     const id = await coin(), job = next(id)
-    expect(cards(id).map((c) => [c.name, c.most, c.state])).toEqual([['Build a missing part: grappling hook', 1_000_000, 'now']])
-    expect(job).toMatchObject({ kind: 'request', budget_usd: 1_000_000, instructions: 'Build a missing part: grappling hook' })
+    expect(cards(id).map((c) => [c.name, c.most, c.state])).toEqual([['Build a missing part: grappling hook', 1_500_000, 'now']])
+    expect(job).toMatchObject({ kind: 'request', budget_usd: 1_500_000, instructions: 'Build a missing part: grappling hook' })
     expect(events(id).join(' ')).toContain('The grappling hook comes next, because no finished part does it. It starts right away.')
     expect(P.planView(row(id)).rows.map((r) => r.id === job!.card ? 'part' : r.id).slice(0, 3)).toEqual(['playable', 'part', 'core'])
     // Asked again and again, it stays one.
@@ -137,18 +137,18 @@ describe('one card from the words of the creator', () => {
     expect(M.laterPart(c('core')).join()).toContain('- grappling hook')
     expect(K.designPart(c('core')).join('\n')).not.toContain('# Build the special move first')
   })
-  test('half a dollar is enough to begin, and without it the page says how much is missing', async () => {
-    const id = await coin(undefined, { usd: 0.2 })
+  test('one dollar is enough to begin, and without it the page says how much is missing', async () => {
+    const id = await coin(undefined, { usd: 0.7 })
     expect(next(id)).toBeUndefined()
     expect(events(id).at(-1)).toContain('It starts by itself as soon as $0.30 more in trading fees has come in.')
     expect(P.planView(row(id)).next).toMatchObject({ go: false, why: 'money', missing: 300_000 })
-    L.post({ gameId: id, account: 'ops', kind: 'ops_fee', usd: 400_000, ref: `more-${id}` })
-    expect(next(id)).toMatchObject({ kind: 'request', budget_usd: 600_000 })
+    L.post({ gameId: id, account: 'ops', kind: 'ops_fee', usd: 500_000, ref: `more-${id}` })
+    expect(next(id)).toMatchObject({ kind: 'request', budget_usd: 1_200_000 })
   })
-  test('one after the other, and more than two dollars only with a word of the creator', async () => {
+  test('one after the other, and more than three dollars only with a word of the creator', async () => {
     const id = await coin('A walk with a grappling hook, a jetpack and portal guns', { usd: 20 }), first = next(id)!
     expect(cards(id)).toHaveLength(1)
-    D.run(`UPDATE jobs SET status = 'passed', spent_usd = 1700000, started_at = 1, finished_at = ? WHERE id = ?`, Date.now(), first.id)
+    D.run(`UPDATE jobs SET status = 'passed', spent_usd = 2500000, started_at = 1, finished_at = ? WHERE id = ?`, Date.now(), first.id)
     D.run(`INSERT INTO versions(game_id, n, status, notes, job_id, created_at) VALUES(?,2,'archived','A hook.',?,1)`, id, first.id)
     expect(next(id)?.kind).toBe('milestone')
     const card = cards(id).find((c) => c.name.includes('jetpack'))!
@@ -275,20 +275,20 @@ const state = (id: string) => D.kvGet<{ all: { name: string; key: string; end?: 
 const act = (id: string, ...a: Action[]) => P.direct(row(id), 'creator', a)
 
 describe('when something comes in between', () => {
-  test('two parts: no try takes more than what is left of the two dollars', async () => {
+  test('two parts: no try takes more than what is left of the three dollars', async () => {
     const id = await coin('A walk with a grappling hook and a jetpack', { usd: 50 })
-    ended(id, 700_000); ended(id, 600_000)
-    expect(next(id)).toMatchObject({ kind: 'request', instructions: 'Build a missing part: jetpack', budget_usd: 700_000 })
-    // 0.6 are gone by now, so there is not enough for a second try. The plan goes on.
+    ended(id, 1_000_000); ended(id, 800_000)
+    expect(next(id)).toMatchObject({ kind: 'request', instructions: 'Build a missing part: jetpack', budget_usd: 1_200_000 })
+    // 0.9 are gone by now, so there is not enough for a second try. The plan goes on.
     ended(id, 300_000)
     expect(events(id).at(-1)).toContain('We could not build “jetpack”')
     expect(next(id)?.kind).toBe('milestone')
     const other = await coin('A walk with a grappling hook and a jetpack', { usd: 50 })
-    ended(other, 500_000); ended(other, 400_000); ended(other, 500_000)
-    expect(next(other)).toMatchObject({ budget_usd: 600_000 })
+    ended(other, 600_000); ended(other, 500_000); ended(other, 700_000)
+    expect(next(other)).toMatchObject({ budget_usd: 1_200_000 })
   })
   test('the second try says it when money is missing for it', async () => {
-    const id = await coin(undefined, { usd: 1.2 }); ended(id, 1_000_000)
+    const id = await coin(undefined, { usd: 2.2 }); ended(id, 1_500_000)
     expect(events(id).at(-1)).toContain('The AI tries it once more as soon as $0.30 more in trading fees has come in, and it knows')
   })
   test('left out, stopped or thrown off the plan by its creator: the next part comes, and it comes back when he says so', async () => {
@@ -327,10 +327,10 @@ describe('when something comes in between', () => {
     for (const works of [true, false]) {
       const id = await coin(undefined, { usd: 50 }), job = next(id)!
       pt.usual = { moments: works ? ['part-hook'] : [] }
-      router.replies = [router.tools(built(id), { cost: 0.999 })]
+      router.replies = [router.tools(built(id), { cost: 1.499 })]
       await runJob(job.id)
       expect([J.jobById(job.id)!.status, row(id).version_n]).toEqual(works ? ['passed', 2] : ['failed', 1])
-      expect(J.jobById(job.id)!.spent_usd).toBeLessThanOrEqual(1_000_000)
+      expect(J.jobById(job.id)!.spent_usd).toBeLessThanOrEqual(1_500_000)
     }
   })
   test('the worker starts again in the middle: the same job goes on with its files, and its minutes are not new', async () => {

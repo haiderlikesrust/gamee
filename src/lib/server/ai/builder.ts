@@ -501,7 +501,7 @@ const startLine = (job: JobRow, bugs: number, redo: number | null, back = false)
 
 // ---- The model loop ---------------------------------------------------------------
 
-/** The first build and quick changes. Too small a budget for the large model to get anywhere. */
+/** The first build and quick changes: short answers and little thinking, so that the money lasts and nobody waits long. */
 const isSmall = (job: JobRow) => job.milestone === 'playable' || job.care === 'quick' || job.budget_usd < 2 * USD
 /** Repairs change little code, whoever built the game. */
 const isRepair = (c: BuildContext) => c.job.kind === 'autofix' || (c.redo !== null && c.from === c.redo)

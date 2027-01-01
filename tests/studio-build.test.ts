@@ -50,7 +50,7 @@ test('what it can cost stands there before the button, whatever is written', () 
     expect([t, u.is, u.most]).toEqual([t, 'card', CARE[care].most])
     expect(sumOf(untouched, { care }).most).toBe(u.most)
   }
-  expect(read('Make the boss slower', untouched, { most: 700_000 })).toMatchObject({ most: 700_000, actions: [{ do: 'add', most: 700_000 }] })
+  expect(read('Make the boss slower', untouched, { most: 1_200_000 })).toMatchObject({ most: 1_200_000, actions: [{ do: 'add', most: 1_200_000 }] })
   // What is free says no sum at all.
   for (const t of ['pause', 'Never touch the controls', 'It must be playable in 15 seconds']) expect(read(t, untouched)).not.toHaveProperty('most')
 })
