@@ -5,6 +5,7 @@ import { addressIn } from '../src/lib/address'
 import { SHARE_HEADER } from '../src/lib/share'
 import type { Files } from './files'
 import { createLine, Full, kindOf, type Back, type Kind, type Seat } from './line'
+import { createLock, type LockOptions } from './lock'
 import { createShared, DIFFER, handOut, readsGzip, type Copy, type Shared } from './shared'
 
 // The front of the site. Everybody comes in here, and most of what they want is here already: files in files.ts, pages that look
@@ -22,6 +23,8 @@ export interface FrontOptions {
   log?: (line: string) => void
   patience?: Record<Kind, number>
   sendingMost?: number
+  /** Nobody comes in without this password, see lock.ts. Empty: everybody does. */
+  lock?: { password?: string } & Pick<LockOptions, 'secret' | 'secure' | 'now'>
 }
 
 /** Belongs to one connection and not to the question. */
@@ -54,7 +57,7 @@ const waitPage = `<!doctype html><html lang="en"><head><meta charset="utf-8"><me
 /** Somebody sends more than anybody here takes. */
 class TooLarge extends Error {}
 
-export function createFront({ files, backs, shared = createShared(), notReady, log = console.error, patience, sendingMost = SENDING_MOST }: FrontOptions) {
+export function createFront({ files, backs, shared = createShared(), notReady, log = console.error, patience, sendingMost = SENDING_MOST, lock }: FrontOptions) {
   // The line alone decides how many ask at once. With a limit here too, some would wait a second time and nobody would know.
   const line = createLine(backs, patience), agent = new http.Agent({ keepAlive: true, maxSockets: Infinity, maxFreeSockets: 64, keepAliveMsecs: 5000 })
   const open = new Set<ServerResponse>()
@@ -62,6 +65,7 @@ export function createFront({ files, backs, shared = createShared(), notReady, l
   /** Addresses that play right now, and until when that counts. The page says how many others play, and never means the one who asks. */
   const playing = new Map<string, number>()
   const addressOf = (req: IncomingMessage) => addressIn(String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? ''))
+  const stopped = createLock(lock?.password, { ...lock, addressOf })
   function plays(req: IncomingMessage) {
     playing.delete(addressOf(req))
     playing.set(addressOf(req), Date.now() + PLAYS_FOR)
@@ -223,6 +227,7 @@ export function createFront({ files, backs, shared = createShared(), notReady, l
       res.writeHead(why ? 503 : 200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Content-Length': body.length }).end(body)
       return
     }
+    if (stopped && await stopped(req, res, at)) return
     if (files?.serve(req, res, at, query)) return
     const kind = kindOf(req.method ?? 'GET', at), asked = { method: req.method, url, headers: req.headers }, key = kind === 'heavy' ? null : shared.keyOf(asked)
     if (kind === 'write' && PLAYS.test(at)) plays(req)

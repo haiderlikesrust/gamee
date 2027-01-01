@@ -150,6 +150,7 @@ ADMIN_WALLETS=
 | `CHAIN_MODE` | `demo` is play money, `devnet` is the test network, `mainnet` is real |
 | `AI_MODE` | `demo` costs nothing, `openrouter` is the real model |
 | `SESSION_SECRET` | signs people in. The demo needs none: it makes its own and keeps it as `session.key` in `ploot-data`. With real money the web does not get ready without 32 characters or more. Another value signs everybody out |
+| `SITE_PASSWORD` | locks the whole site: only who types it comes in, for 30 days. Take the value out to open the site. It counts after the next Deploy of the web, and only there. While it is locked, the details and pictures of coins (`/m/...`, `/uploads/...`) and the files inside games stay readable, because wallets and game frames ask for them without a cookie |
 | `ADMIN_WALLETS` | your wallet address. It may open `/admin`. Several with commas between them |
 
 Before real money, make the secret on your own computer: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`

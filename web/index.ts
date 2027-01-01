@@ -58,7 +58,9 @@ async function look(p: Running) {
 
 let front: ReturnType<typeof createFront> | null = null
 const files = await loadFiles(root, dist)
-front = createFront({ files, backs: programs, notReady: () => (programs[0]!.up ? null : programs[0]!.why ?? 'starting') })
+const password = process.env.SITE_PASSWORD?.trim()
+if (password) console.log(`[web] The site is locked with SITE_PASSWORD.${password.length < 8 ? ' It is very short, eight letters or more are better.' : ''}`)
+front = createFront({ files, backs: programs, lock: { password, secret: process.env.SESSION_SECRET, secure: process.env.SITE_URL?.startsWith('https://') }, notReady: () => (programs[0]!.up ? null : programs[0]!.why ?? 'starting') })
 for (const p of programs) {
   start(p)
   const again = async () => { await look(p); if (!leaving) setTimeout(() => void again(), p.up ? 2000 : 200) }
