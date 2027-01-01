@@ -108,11 +108,14 @@ test('a launch that nobody pays for costs nothing. A live coin orders its cover 
   expect(await Q.paintNext(never)).toBe(false)
   expect([order(p.id), stage.taken, router.pictures.length]).toEqual([undefined, 0, 0])
 
-  await p.pay()
+  // The site gives a dollar. The other tests here go by half of one, which is too little for a build.
+  const { env } = await import('../src/lib/server/env')
+  env().STARTER_BUDGET_USD = 1
+  try { await p.pay() } finally { env().STARTER_BUDGET_USD = 0.5 }
   expect(order(p.id)).toMatchObject({ state: 'waiting', held_usd: 80_000, paid: 0 })
   // The first build is in line at once and takes what is there, but not that.
-  expect(L.budget(p.id)).toMatchObject({ earned: 500_000, spent: 0, reserved: 500_000, available: 0 })
-  expect(D.get('SELECT milestone, budget_usd FROM jobs WHERE game_id = ?', p.id)).toEqual({ milestone: 'playable', budget_usd: 420_000 })
+  expect(L.budget(p.id)).toMatchObject({ earned: 1_000_000, spent: 0, reserved: 1_000_000, available: 0 })
+  expect(D.get('SELECT milestone, budget_usd FROM jobs WHERE game_id = ?', p.id)).toEqual({ milestone: 'playable', budget_usd: 920_000 })
 
   // The painter waits for the title view, because that is what he goes by.
   await paintAll(1, 0.0487)
@@ -126,7 +129,7 @@ test('a launch that nobody pays for costs nothing. A live coin orders its cover 
   expect(spent(p.id)).toEqual([{ usd: -48_700, ref: 'gen-p1', note: 'cover picture' }])
   expect(order(p.id)).toMatchObject({ state: 'done', held_usd: 0, paid: 1, asked: null, tries: 0 })
   // What was not needed is free again.
-  expect(L.budget(p.id)).toMatchObject({ spent: 48_700, reserved: 420_000, available: 31_300 })
+  expect(L.budget(p.id)).toMatchObject({ spent: 48_700, reserved: 920_000, available: 31_300 })
   const { body } = router.pictures[0]!
   expect(body).toMatchObject({ model: 'openai/gpt-image-2.6-sunburst', quality: 'high', aspect_ratio: '16:9' })
   for (const words of ['neon arena shooter', 'giant robot spider']) expect(body.prompt).toContain(words)

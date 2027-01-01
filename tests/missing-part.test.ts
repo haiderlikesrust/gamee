@@ -180,7 +180,7 @@ describe('while it is built', () => {
     for (const x of ['a part that is missing', 'You have 8 minutes', 'part-hook', '--- main.js ---', 'rules.js: Something that this game can do.']) expect(task).toContain(x)
     for (const x of ['--- rules.js ---', 'Shop items', 'Goal:']) expect(task).not.toContain(x)
     const told = events(id)
-    expect(told.filter((e) => /grappling hook/.test(e))).toEqual([expect.stringContaining('comes next'), 'The grappling hook is funded with $1.00 and is next in line.', 'Building the grappling hook, this takes a few minutes.', 'Testing the grappling hook.', 'It is in the game: the grappling hook.'])
+    expect(told.filter((e) => /grappling hook/.test(e))).toEqual([expect.stringContaining('comes next'), 'The grappling hook is funded with $1.50 and is next in line.', 'Building the grappling hook, this takes a few minutes.', 'Testing the grappling hook.', 'It is in the game: the grappling hook.'])
     expect(cards(id)).toEqual([])
     expect(next(id)).toMatchObject({ milestone: 'core' })
   })

@@ -739,12 +739,13 @@ describe('creator controls', () => {
   })
 
   test('a change request needs budget and an idle builder', () => {
-    expect(() => owner.requestChange(game, stranger.wallet, 'Make it rain', 0.5)).toThrow(/Only the wallet/)
-    expect(() => owner.requestChange(game, creator.wallet, 'Make it rain', 0.4)).toThrow(/at least \$0.50/)
+    expect(() => owner.requestChange(game, stranger.wallet, 'Make it rain', 1)).toThrow(/Only the wallet/)
+    expect(() => owner.requestChange(game, creator.wallet, 'Make it rain', 0.9)).toThrow(/at least \$1.00/)
     expect(() => owner.requestChange(game, creator.wallet, 'Make it rain', 5)).toThrow(/ready to spend/)
-    const id = owner.requestChange(game, creator.wallet, 'Make it rain', 0.5)
-    expect(get('SELECT kind, status, budget_usd b FROM jobs WHERE id = ?', id)).toMatchObject({ kind: 'request', status: 'queued', b: 500_000 })
-    expect(() => owner.requestChange(game, creator.wallet, 'Make it snow', 0.5)).toThrow(/already working/)
+    run(`INSERT INTO ledger(game_id, account, kind, usd, ref, created_at) VALUES(?, 'ops', 'ops_fee', 500000, 'rain', ?)`, game.id, Date.now())
+    const id = owner.requestChange(game, creator.wallet, 'Make it rain', 1)
+    expect(get('SELECT kind, status, budget_usd b FROM jobs WHERE id = ?', id)).toMatchObject({ kind: 'request', status: 'queued', b: 1_000_000 })
+    expect(() => owner.requestChange(game, creator.wallet, 'Make it snow', 1)).toThrow(/already working/)
   })
 })
 
