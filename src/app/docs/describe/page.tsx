@@ -1,13 +1,18 @@
 import type { Metadata } from 'next'
 import Image from 'next/image'
-import { B, List, Note, P, Prompt, Section, Table, To, Top } from '@/components/docs/parts'
+import { B, List, Note, P, Prompt, Section, Shot, Table, To, Top } from '@/components/docs/parts'
 import { docsPage } from '@/lib/docs-pages'
 import { BETTER, MIXED, PROMPTS } from '@/lib/server/docs-examples'
+import { blockGames, PART, readyBlocks } from '@/lib/server/docs-facts'
 import { starterOf } from '@/lib/server/starters'
 
 export const metadata: Metadata = { title: 'Describe your game', description: docsPage('describe').line }
 
+const listed = (all: string[]) => (all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`)
+const usd = (n: number) => `$${(n / 1_000_000).toFixed(2)}`
+
 export default function DescribePage() {
+  const games = blockGames(), ready = readyBlocks()
   return (
     <>
       <Top slug="describe">The AI builds from your words. Four clear sentences bring you further than a long page of ideas.</Top>
@@ -55,6 +60,20 @@ export default function DescribePage() {
         <P>A description can also mix two of these games. Write what the player does in both, and the page says how it read you, for example “Racing game with parts of the shooter”. One press puts the other one first or leaves it out.</P>
         <Prompt>{MIXED}</Prompt>
         <P>The first game gives the rules, the look and the ways to play together. You start with that one alone, and the AI builds the parts of the second into it step by step. Some pairs fit better than others, and the page warns you when there is little room for the second.</P>
+      </Section>
+
+      <Section page="describe" id="blocks">
+        <P>Some starting games are made of <B>building blocks</B>. A block is a finished piece that was tested by itself, like the guns, the soldiers who shoot back, or the way a car drives. The AI puts your game around them, so it does not write again what already works. It cannot change the blocks that carry the game, so a build cannot break them.</P>
+        <P>These games have blocks today: <B>{listed(games)}</B>. In all others the AI builds your wishes in its usual steps.</P>
+        <P>When your description asks for something special, the page tells you before the launch which of these it is:</P>
+        <Shot name="blocks" alt="The line about building blocks: carry a case is ready, and the AI builds a grappling hook">For a shooter where you carry a case to a boat and swing on a grappling hook.</Shot>
+        <Table label="What happens when you ask for something special" head={['There is', 'For example', 'What happens']} rows={[
+          ['A ready block', ready.map((r) => `${r.name} (${r.game})`).join(', '), 'The AI takes it and fits it into your game.'],
+          ['No block yet', 'A grappling hook, a glider, a zip line', 'The AI builds the block for you, right after the first version.'],
+          ['A block for another game', 'Carry a case, in a car race', 'The page says so, and which starting game has it.'],
+        ]} />
+        <P><B>A missing block never stops your game.</B> It is a card of its own on your plan, before the large steps, and it is tested like every version. The AI has two tries and {PART.end / 60_000} minutes for it. If it does not work out, players keep the version they have, you get a message, and the plan goes on. You can ask for another try in the <To page="studio">studio</To>.</P>
+        <P>One try costs {usd(PART.most)} at most, and all missing blocks of a game together {usd(PART.all)}, unless you say that it may be more. That comes from the building money of your game. When there is not enough yet, the card waits for it.</P>
       </Section>
 
       <Section page="describe" id="questions">

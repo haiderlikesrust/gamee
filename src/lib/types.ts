@@ -18,6 +18,8 @@ export const BRAND = {
   name: 'Ploot',
   tagline: 'Launch a game. Players earn its coin.',
   description: 'Describe any kind of game, and an AI builds it in 3D for the browser. Every game has its own coin as its money, and players can earn it by playing.',
+  /** Our own account on X, without the @. */
+  x: 'plootgames',
 } as const
 
 export const COIN_DECIMALS = 6

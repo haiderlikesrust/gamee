@@ -24,7 +24,7 @@ export function generateMetadata(): Metadata {
     description: BRAND.description,
     applicationName: BRAND.name,
     openGraph: { type: 'website', siteName: BRAND.name, title, description: BRAND.description, url: '/' },
-    twitter: { card: 'summary_large_image', title, description: BRAND.description },
+    twitter: { card: 'summary_large_image', site: `@${BRAND.x}`, title, description: BRAND.description },
   }
 }
 

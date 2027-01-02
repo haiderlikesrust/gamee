@@ -39,12 +39,15 @@ export default async function LaunchPage() {
       </Section>
 
       <Section page="launch" id="game">
-        <P>Describe the game in your own words, from 8 up to 2,000 characters. Ploot picks the closest starting game by itself and shows you which one. You can play that one before you launch, and pick another.</P>
+        <P>Describe the game in your own words, from 8 up to 2,000 characters. Ploot picks the closest starting game by itself and shows it behind your words, with your coin in it. Words in yellow change that preview, like “night” or “snow”. Press <B>Try it</B> to play the starting game, or <B>Surprise me</B> if you have no idea yet.</P>
         <Prompt label="An example">{PROMPTS[0]!.prompt}</Prompt>
-        <Shot name="prompt" alt="Step 2 of the launch with a description of a game and the starting game that fits it">Step 2. Below the description stand the starting game that fits, and what the AI is going to build.</Shot>
-        <P>Then come a few choices. All of them have a sensible answer already:</P>
+        <Shot name="prompt" alt="Step 2 of the launch with a description of a game, over moving pictures of the starting game that fits it">Step 2. What you see is a preview of the starting game, not the finished one.</Shot>
+        <P>Press <B>Next</B>, and a sheet shows what the AI is going to build. Is it the wrong starting game? Close the sheet and say more clearly what the player does.</P>
+        <Shot name="check" alt="The sheet Check your game beside the preview, with the starting game and what the AI builds">The sheet “Check your game”.</Shot>
+        <P>In it are a few choices. All of them have a sensible answer already:</P>
         <List>
           <li><B>Questions from the AI.</B> Short ones with answers to tap, about what your description leaves open. Skip what you do not care about.</li>
+          <li><B>Building blocks.</B> If you ask for something special, like a grappling hook, a line says whether it is ready or the AI builds it for you. See <To page="describe" section="blocks">Building blocks</To>.</li>
           <li><B>What must be in it, and what never.</B> One line each. The AI gets them with every build step.</li>
           <li><B>Playing together.</B> Alone, as a team or against each other. See <To page="together">Playing together</To>.</li>
           <li><B>Who builds it.</B> Claude or ChatGPT. You can change that later.</li>
@@ -82,6 +85,7 @@ export default async function LaunchPage() {
         <P>The starting game is playable at once. The AI begins with your own version of it as soon as it is its turn. When that first version is published, prizes start, and the AI goes on as people trade. A good first hour:</P>
         <List steps>
           <li><B>Play your own game</B> full screen, so you know what people see.</li>
+          <li><B>Watch the AI at work</B> on <To href="/building">Building now</To>. Everybody can see it there, so it is a good link to share, too.</li>
           <li><B>Share the play link,</B> not only the chart. A game is the reason to stay.</li>
           <li><B>Prepare one short contest.</B> For example every 30 minutes, for the best 3. It begins by itself once the first version is there. See <To page="rules" section="contests">Contests</To>.</li>
           <li><B>Open the studio</B> and say what should come first. See <To page="studio">Direct the AI</To>.</li>

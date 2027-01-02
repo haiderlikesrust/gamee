@@ -137,6 +137,10 @@ function Footer() {
         </div>
         <nav aria-label="Footer" className="-mx-3 flex flex-wrap">
           {[...nav, ...MORE].map((n) => <Link key={n.href} href={n.href} className="flex h-11 items-center rounded-control px-3 text-sm font-medium text-ink-2 hover:text-ink">{n.label}</Link>)}
+          <a href={`https://x.com/${BRAND.x}`} target="_blank" rel="noopener noreferrer" aria-label={`@${BRAND.x} on X`} className="flex h-11 items-center gap-2 rounded-control px-3 text-sm font-medium text-ink-2 hover:text-ink">
+            <svg viewBox="0 0 24 24" className="size-3.5" fill="currentColor" aria-hidden><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.66l-5.21-6.82-5.97 6.82H1.67l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z" /></svg>
+            @{BRAND.x}
+          </a>
         </nav>
       </div>
     </div></footer>

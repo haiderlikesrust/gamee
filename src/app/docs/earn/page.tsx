@@ -3,9 +3,11 @@ import { B, List, Note, P, Section, Shot, Table, To, Top } from '@/components/do
 import { ButtonLink } from '@/components/ui'
 import { docsPage } from '@/lib/docs-pages'
 import { NOBODY_LINE } from '@/lib/fair'
+import { CLIP } from '@/lib/clip'
 import { LEAST_HOLD } from '@/lib/rooms'
 import { COIN_RULES_A_DAY, COIN_RUN_SECONDS } from '@/lib/rules'
 import { payoutsOn } from '@/lib/server/games'
+import { BRAND } from '@/lib/types'
 
 export const metadata: Metadata = { title: 'Earn by playing', description: docsPage('earn').line }
 
@@ -41,7 +43,7 @@ export default function EarnPage() {
         <List>
           <li><B>Contests and events</B> pay after they end. Larger prizes can be looked at by a person first.</li>
           <li><B>Rules</B> pay at midnight UTC, or as often as the game says, up to every hour.</li>
-          <li><B>The coins come to your wallet by themselves.</B> There is nothing to claim, and no page that asks you to.</li>
+          <li><B>The coins come to your wallet by themselves.</B> There is nothing to claim, and no page that asks you to. <To href="/earned">What you have earned</To> lists them all.</li>
           <li><B>Keep the coins you hold until then.</B> If you sell before the payment, the prize goes to others.</li>
         </List>
         <P>Every amount in dollars is what it is worth at this moment. The pot grows and shrinks, and so does the price of the coin.</P>
@@ -61,9 +63,28 @@ export default function EarnPage() {
         ]} />
       </Section>
 
+      <Section page="earn" id="clip">
+        <P>After a run, press <B>Make a clip</B> over the game. You get a video of up to {CLIP.seconds} seconds with the best moment of that run. Save it, or share it from there.</P>
+        <List>
+          <li>The video has no sound, and it stays on your device until you share it.</li>
+          <li>It works in the newest Chrome, Edge and Safari.</li>
+          <li>There is no clip when the run was very short, or when recording would slow the game down on your device.</li>
+        </List>
+      </Section>
+
+      <Section page="earn" id="page">
+        <P>On <To href="/me">your player page</To> you choose a name, an address and a face. It shows the games you have played, your first places, the matches you have won and your best moments.</P>
+        <List>
+          <li><B>Nobody sees it until you make it public.</B> You can hide it again at any time, or delete it.</li>
+          <li><B>You decide whether it shows what you have earned,</B> and whether search engines may list it.</li>
+          <li><B>Only what counts is on it.</B> Private lobbies and the free starting games are for practice.</li>
+        </List>
+      </Section>
+
       <Section page="earn" id="safe">
         <List>
           <li><B>Never write down your secret words</B> for anybody. Nobody from Ploot will ask for them.</li>
+          <li><B>Our account on X is</B> <To href={`https://x.com/${BRAND.x}`}>@{BRAND.x}</To>. Be careful with others that use our name.</li>
           <li><B>Read what your wallet shows</B> before you sign. Signing in is a message and costs nothing.</li>
           <li><B>A game cannot reach your wallet.</B> It runs in a locked box. Buying something always opens a window of the site, never one of the game.</li>
           <li><B>Do not buy a coin only to win.</B> The coin can lose more than the prize is worth.</li>

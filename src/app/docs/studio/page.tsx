@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { B, List, Note, P, Section, Shot, Table, Top } from '@/components/docs/parts'
+import { B, List, Note, P, Section, Shot, Table, To, Top } from '@/components/docs/parts'
 import { docsPage } from '@/lib/docs-pages'
 import { CARE, DIRECT } from '@/lib/director'
 import { GROW } from '@/lib/grow'
@@ -27,6 +27,7 @@ export default function StudioPage() {
           <li><B>Say more</B> about a step, like “The world: more snow, fewer houses”.</li>
           <li><B>Point at the picture.</B> Pause your game, mark the spot, and write what should change there.</li>
         </List>
+        <P>If you asked for something that no finished block does, a card “Build a missing part” stands before the large steps. You can move it, leave it out, or ask for another try. See <To page="describe" section="blocks">Building blocks</To>.</P>
         <P>Be exact about one thing at a time. “The second boss is too fast, players die in 10 seconds” is easier to build than “make bosses better”.</P>
       </Section>
 

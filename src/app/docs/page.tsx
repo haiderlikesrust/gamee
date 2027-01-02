@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { B, List, P, Section, Shot, To, Top } from '@/components/docs/parts'
+import { B, List, P, Section, Shot, Table, To, Top } from '@/components/docs/parts'
 import { ButtonLink } from '@/components/ui'
 import { DOCS, DOCS_FOR, docsPath } from '@/lib/docs-pages'
 import { percentOf } from '@/lib/prizes'
@@ -58,6 +58,17 @@ export default async function DocsPage() {
           </div>
         ))}
         <P>In a hurry? <To href="/how">How it works</To> explains the whole idea on one page.</P>
+      </Section>
+
+      <Section page="" id="site">
+        <Table label="Other pages of the site" head={['Page', 'What you find there']} rows={[
+          [<To key="e" href="/explore">Explore</To>, 'All coins with their games. Search them and sort them.'],
+          [<To key="b" href="/building">Building now</To>, 'What the AI is working on at this moment, what comes next, and pictures from before and after a build.'],
+          [<To key="s" href="/stats">Stats</To>, 'What was traded, what players have earned, and where the trading fee went.'],
+          [<To key="t" href="/#starts">The starting games</To>, 'Free to play, alone or with others, without a wallet.'],
+          [<To key="r" href="/earned">What you have earned</To>, 'Your own coins, game by game, and what is on its way.'],
+          [<To key="m" href="/me">Your player page</To>, 'Your wins and best moments on a page you can share.'],
+        ]} />
       </Section>
     </>
   )
