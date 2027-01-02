@@ -1,5 +1,5 @@
-import { createHmac, scryptSync, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { createPass, same, signer } from '../src/lib/site-pass'
 
 // The lock in front of the whole site. It is on while SITE_PASSWORD has a value, and off when it is empty or gone.
 // Whoever types the password gets a cookie for 30 days. Another password makes every cookie worthless at once.
@@ -41,17 +41,10 @@ export interface LockOptions {
 export function createLock(password: string | undefined, { secret = '', secure = false, addressOf, now = Date.now }: LockOptions) {
   const right = password?.trim()
   if (!right) return null
-  const key = scryptSync(right, `ploot-lock ${secret}`, 32), sign = (what: string) => createHmac('sha256', key).update(what).digest()
-  const same = (a: Buffer, b: Buffer) => a.length === b.length && timingSafeEqual(a, b)
+  const sign = signer(right, secret), good = createPass(right, secret, now, sign)!
   const tries = new Map<string, { wrong: number; until: number }>()
 
-  function hasPass(req: IncomingMessage): boolean {
-    for (const c of (req.headers.cookie ?? '').split(';')) {
-      const m = /^\s*ploot_lock=(\d{13})\.([\w-]{43})\s*$/.exec(c)
-      if (m && Number(m[1]) > now() && same(Buffer.from(m[2]!, 'base64url'), sign(`pass ${m[1]}`))) return true
-    }
-    return false
-  }
+  const hasPass = (req: IncomingMessage) => good(req.headers.cookie ?? '')
 
   function say(res: ServerResponse, status: number, page: boolean, body: string, more: Record<string, string> = {}) {
     res.writeHead(status, {

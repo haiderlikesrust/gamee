@@ -77,7 +77,7 @@ CMD ["node", "--import", "tsx", "rooms/index.ts"]
 FROM run AS web
 COPY package.json next.config.ts tsconfig.json ./
 COPY web ./web
-COPY src/lib/address.ts src/lib/share.ts src/lib/clock.ts ./src/lib/
+COPY src/lib/address.ts src/lib/share.ts src/lib/clock.ts src/lib/site-pass.ts ./src/lib/
 COPY --from=engine /app/public ./public
 COPY games ./games
 COPY deploy ./deploy

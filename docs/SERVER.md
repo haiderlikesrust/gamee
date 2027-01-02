@@ -153,6 +153,8 @@ ADMIN_WALLETS=
 | `SITE_PASSWORD` | locks the whole site: only who types it comes in, for 30 days. Take the value out to open the site. It counts after the next Deploy of the web, and only there. While it is locked, the details and pictures of coins (`/m/...`, `/uploads/...`) and the files inside games stay readable, because wallets and game frames ask for them without a cookie |
 | `ADMIN_WALLETS` | your wallet address. It may open `/admin`. Several with commas between them |
 
+**What is still missing?** `https://ploot.games/api/production` says it: which settings of the web and the worker are missing, wrong or different from each other, and what to do. It only has names, never a value. While the site is locked, whoever has typed its password may open it, and after that only a wallet from `ADMIN_WALLETS` that is signed in. The worker writes down its part when it starts, so after a change deploy both. With a setting that stops the web or the worker from starting, the reason is in the log of its deployment.
+
 Before real money, make the secret on your own computer: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
 
 **Only for real money or the real model.** Do them in the order of [README, "Going live"](../README.md#going-live-in-this-order).

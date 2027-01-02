@@ -31,6 +31,7 @@ import { tidyTapes } from '../src/lib/server/fair/tapes'
 import { tidyReports } from '../src/lib/server/chat-reports'
 import { tellChat } from '../src/lib/server/here'
 import { noteSeed, sweepLaunches } from '../src/lib/server/launch'
+import { noteSettings } from '../src/lib/server/production'
 import { sweepOrders } from '../src/lib/server/plugins'
 import { rehearseNext } from '../src/lib/server/pump-watch'
 import { comparePass } from '../src/lib/server/reconcile'
@@ -198,6 +199,8 @@ async function main() {
   requeueExpired(true)
   resetPainters()
   noteSeed()
+  // For /api/production, because the site cannot see the settings of this process.
+  noteSettings()
 
   const heartbeat = setInterval(() => {
     try {

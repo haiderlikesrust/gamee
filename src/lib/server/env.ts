@@ -189,6 +189,9 @@ export function env(): Env {
   return (cached ??= load())
 }
 
+/** Whether there is a seed that is long enough, for code that has no business with the seed itself. */
+export const seedGiven = () => (env().TREASURY_SEED?.length ?? 0) >= 32
+
 export function dataPath(...parts: string[]) {
   return path.resolve(/* turbopackIgnore: true */ process.cwd(), env().DATA_DIR, ...parts)
 }

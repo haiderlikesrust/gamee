@@ -57,7 +57,7 @@ describe('Dockerfile', () => {
     const site = stages.site!
     expect(site.indexOf('next build')).toBeLessThan(site.indexOf('web/pack.ts'))
     expect(stages.web).toContain('CMD ["node", "--import", "tsx", "web/index.ts"]')
-    expect(copied('web').filter((f) => f.startsWith('src'))).toEqual(['src/lib/address.ts', 'src/lib/share.ts', 'src/lib/clock.ts'])
+    expect(copied('web').filter((f) => f.startsWith('src'))).toEqual(['src/lib/address.ts', 'src/lib/share.ts', 'src/lib/clock.ts', 'src/lib/site-pass.ts'])
   })
 
   test('the worker gets both engines that "npm run engine" makes, and the one with the test player goes nowhere else', () => {
